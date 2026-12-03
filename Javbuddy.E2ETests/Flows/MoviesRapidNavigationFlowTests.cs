@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using Javbuddy.E2ETests.Fixtures;
 using Javbuddy.E2ETests.Support;
@@ -24,10 +25,10 @@ public class MoviesRapidNavigationFlowTests(E2EFixture fixture)
     {
         await DbSeeding.SeedManyMoviesAsync(fixture.DbFactory, 40, "E2E-BOUNCE");
         var page = await fixture.NewPageAsync();
-        var consoleErrors = new List<string>();
+        var consoleErrors = new ConcurrentQueue<string>();
         page.Console += (_, msg) =>
         {
-            if (msg.Type == "error") consoleErrors.Add(msg.Text);
+            if (msg.Type == "error") consoleErrors.Enqueue(msg.Text);
         };
 
         // MapStaticAssets fingerprints the collocated module (Movies.<hash>.razor.js), hence the

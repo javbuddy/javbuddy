@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Javbuddy.E2ETests.Fixtures;
 using Javbuddy.E2ETests.Support;
 using Javbuddy.Models;
@@ -468,12 +469,12 @@ public class NfoEditorFlowTests : IAsyncLifetime
         await DbSeeding.SeedLocalLibraryRootPathAsync(fixture.App.Services, scratchRoot);
         var page = await fixture.NewPageAsync();
 
-        var monacoErrors = new List<string>();
+        var monacoErrors = new ConcurrentQueue<string>();
         page.Console += (_, msg) =>
         {
-            if (msg.Type == "error") monacoErrors.Add(msg.Text);
+            if (msg.Type == "error") monacoErrors.Enqueue(msg.Text);
         };
-        page.PageError += (_, error) => monacoErrors.Add(error);
+        page.PageError += (_, error) => monacoErrors.Enqueue(error);
 
         // Movies grid → movie A by in-page navigation, so the whole test stays on one circuit and
         // one Monaco ModelService, exactly where leaked models would accumulate.

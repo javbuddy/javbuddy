@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using Javbuddy.E2ETests.Fixtures;
 using Javbuddy.E2ETests.Support;
@@ -32,8 +33,8 @@ public class MoviesBrowseAllReleasesFlowTests
     {
         await using var catalog = await CatalogScope.CreateAsync(fixture, "HIST");
         var page = await fixture.NewPageAsync();
-        var errors = new List<string>();
-        page.PageError += (_, message) => errors.Add(message);
+        var errors = new ConcurrentQueue<string>();
+        page.PageError += (_, message) => errors.Enqueue(message);
 
         // "Hide previously deleted" is a toggle in the Movies toolbar's Filter dropdown; the
         // dropdown closes via its full-page backdrop, which would otherwise cover the cards.

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Javbuddy.E2ETests.Fixtures;
 using Javbuddy.E2ETests.Fixtures.FakeServices;
 using Javbuddy.E2ETests.Support;
@@ -51,8 +52,8 @@ public class TorrentSortPosterFlowTests(E2EFixture fixture)
         };
 
         var page = await fixture.NewPageAsync();
-        var pageErrors = new List<string>();
-        page.PageError += (_, error) => pageErrors.Add(error);
+        var pageErrors = new ConcurrentQueue<string>();
+        page.PageError += (_, error) => pageErrors.Enqueue(error);
         try
         {
             await page.RouteAsync("**/e2e-poster.svg", route => route.FulfillAsync(new()
