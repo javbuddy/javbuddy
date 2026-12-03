@@ -163,18 +163,20 @@ public class TorrentSortServiceTests
             {
                 Results = new Dictionary<string, BatchFileResultDto>
                 {
-                    ["res-1"] = new() { ResultId = "res-1", FilePath = "/path/1.mp4", Movie = movie }
+                    ["res-1"] = new() { ResultId = "res-1", FilePath = "/path/1.mp4", Movie = movie, Revision = 7 }
                 }
             }, null));
-        javinizerClient.UpdateResultAsync("job-1", "res-1", Arg.Any<MovieViewDto>(), Arg.Any<CancellationToken>())
+        javinizerClient.UpdateResultAsync("job-1", "res-1", Arg.Any<MovieViewDto>(), Arg.Any<CancellationToken>(), Arg.Any<ulong?>())
             .Returns(new JavinizerUpdateResult(true, null));
 
         var service = CreateService(factory, javinizerClient, localLibraryClient);
         var result = await service.OrganizeAsync(torrentId, "/media/dest");
 
         Assert.True(result.Success);
+        // The revision is required by javinizer-go 1.6.4+ (409 "explicit cast changes require an
+        // authoritative cast version and result revision" otherwise).
         await javinizerClient.Received(1).UpdateResultAsync(
-            "job-1", "res-1", Arg.Is<MovieViewDto>(m => m.ShouldCropPoster == true), Arg.Any<CancellationToken>());
+            "job-1", "res-1", Arg.Is<MovieViewDto>(m => m.ShouldCropPoster == true), Arg.Any<CancellationToken>(), 7UL);
     }
 
     [Fact]

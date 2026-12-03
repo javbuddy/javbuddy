@@ -130,8 +130,8 @@ public sealed class ReviewStep(WizardSession session, ITorrentSortService torren
 
     private async Task ApplyScreenshotActionAsync(string resultId, string screenshotUrl, Action<MovieViewDto> mutate, CancellationToken ct)
     {
-        var movie = session.JobData?.Results?.Values.FirstOrDefault(r => r.ResultId == resultId)?.Movie;
-        if (movie is null) return;
+        var live = session.JobData?.Results?.Values.FirstOrDefault(r => r.ResultId == resultId);
+        if (live?.Movie is not { } movie) return;
 
         var busyKey = $"{resultId}:{screenshotUrl}";
         UpdatingScreenshots.Add(busyKey);
@@ -141,7 +141,7 @@ public sealed class ReviewStep(WizardSession session, ITorrentSortService torren
         var clone = TorrentSortEditingHelper.Clone(movie);
         mutate(clone);
 
-        var result = await torrentSortService.UpdateResultAsync(session.TorrentDownloadId, resultId, clone, ct);
+        var result = await torrentSortService.UpdateResultAsync(session.TorrentDownloadId, resultId, clone, ct, live.Revision);
         if (!result.Success)
         {
             session.ReviewError = result.ErrorMessage ?? "Failed to update screenshot.";

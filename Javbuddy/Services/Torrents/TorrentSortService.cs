@@ -202,7 +202,9 @@ public class TorrentSortService(
             }
 
             movie.ShouldCropPoster = shouldCrop;
-            var update = await javinizerClient.UpdateResultAsync(jobId, result.ResultId, movie, ct);
+            // javinizer-go (1.6.4+) rejects a PATCH it reads as a cast change with 409 unless it
+            // carries both the echoed cast_version and the result revision fetched above.
+            var update = await javinizerClient.UpdateResultAsync(jobId, result.ResultId, movie, ct, result.Revision);
             if (!update.Success)
             {
                 return new OperationResult(false, update.ErrorMessage ?? "Could not save poster settings before organizing.");
