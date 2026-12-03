@@ -162,7 +162,7 @@ public class SystemStatusTests : BunitContext
         {
             db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://127.0.0.1:50730", ApiToken = "jv_test" });
             db.ProwlarrSettings.Add(new ProwlarrSettings { BaseUrl = "http://127.0.0.1:9696", ApiKey = "prowlarr_key" });
-            db.QBittorrentSettings.Add(new QBittorrentSettings { BaseUrl = "http://127.0.0.1:8080", Username = "user", Password = "password" });
+            db.QBittorrentSettings.Add(new QBittorrentSettings { BaseUrl = "http://127.0.0.1:8080", ApiKey = "qbt_key" });
             db.JellyfinSettings.Add(new JellyfinSettings { BaseUrl = "http://127.0.0.1:8096", ApiKey = "jf_key", Enabled = true });
             db.SaveChanges();
         }
@@ -199,7 +199,7 @@ public class SystemStatusTests : BunitContext
         using (var db = factory.CreateDbContext())
         {
             db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://127.0.0.1:50730", ApiToken = "jv_test" });
-            db.QBittorrentSettings.Add(new QBittorrentSettings { BaseUrl = "http://127.0.0.1:8080", Username = "user", Password = "password" });
+            db.QBittorrentSettings.Add(new QBittorrentSettings { BaseUrl = "http://127.0.0.1:8080", ApiKey = "qbt_key" });
             db.SaveChanges();
         }
         javinizer.TestConnectionAsync(Arg.Any<CancellationToken>())

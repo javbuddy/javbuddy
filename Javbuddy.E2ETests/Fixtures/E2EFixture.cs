@@ -56,8 +56,7 @@ public sealed class E2EFixture : IAsyncLifetime
                 ["Jellyfin:BaseUrl"] = FakeJellyfin.Address,
                 ["Jellyfin:ApiKey"] = FakeJellyfinServer.ApiKey,
                 ["QBittorrent:BaseUrl"] = FakeQBittorrent.Address,
-                ["QBittorrent:Username"] = FakeQBittorrentServer.Username,
-                ["QBittorrent:Password"] = FakeQBittorrentServer.Password,
+                ["QBittorrent:ApiKey"] = FakeQBittorrentServer.ApiKey,
                 // Never the developer's real object store.
                 ["ObjectStore:Path"] = DbSeeding.ObjectStoreRoot,
             },

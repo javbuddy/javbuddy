@@ -39,7 +39,7 @@ In Linux, Docker, and shell environments, nested JSON configuration keys use dou
 
 ### Database Backups
 
-Set on **System → Backups**; each setting here overrides its field there and locks it. A backup holds the database only, which includes the connection settings you saved on the Settings pages (the qBittorrent password and the Prowlarr, Jellyfin and javinizer-go keys) in plain text. Javbuddy has no login, so anyone who can reach it can download a backup (`/api/backups/{file}/download`); keep backup files and exports private, and put Javbuddy behind an authenticating reverse proxy if the network isn't trusted. A restore applies at the next start, so *Restart now* only brings Javbuddy back up under a restart policy (such as Docker's `restart: unless-stopped`).
+Set on **System → Backups**; each setting here overrides its field there and locks it. A backup holds the database only, which includes the connection settings you saved on the Settings pages (the qBittorrent, Prowlarr, Jellyfin and javinizer-go keys) in plain text. Javbuddy has no login, so anyone who can reach it can download a backup (`/api/backups/{file}/download`); keep backup files and exports private, and put Javbuddy behind an authenticating reverse proxy if the network isn't trusted. A restore applies at the next start, so *Restart now* only brings Javbuddy back up under a restart policy (such as Docker's `restart: unless-stopped`).
 
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
@@ -102,8 +102,7 @@ Add either one next to Javbuddy in Compose (Trawl is a self-hosted alternative t
 |---|---|---|---|
 | `QBittorrent:BaseUrl` | `QBittorrent__BaseUrl` | *(none)* | Base URL of qBittorrent Web UI (e.g. `http://qbittorrent:8080`). |
 | `QBittorrent:ExternalUrl` | `QBittorrent__ExternalUrl` | *(none)* | Optional browser-facing URL if different from `BaseUrl`. |
-| `QBittorrent:Username` | `QBittorrent__Username` | *(none)* | Username for qBittorrent Web UI authentication. |
-| `QBittorrent:Password` | `QBittorrent__Password` | *(none)* | Password for qBittorrent Web UI authentication. |
+| `QBittorrent:ApiKey` | `QBittorrent__ApiKey` | *(none)* | Web UI API key, generated in qBittorrent under Options → Web UI → API Key. Requires qBittorrent 5.2.0 or later. |
 | `QBittorrent:Category` | `QBittorrent__Category` | *(none)* | Torrent category monitored and assigned by Javbuddy (e.g. `jav`). |
 | `QBittorrent:SyncIntervalSeconds`| `QBittorrent__SyncIntervalSeconds` | `30` | Background poll interval in seconds for downloading torrent status. |
 
@@ -254,8 +253,7 @@ services:
       - Jellyfin__BaseUrl=http://jellyfin:8096
       - Jellyfin__ApiKey=your-jellyfin-api-key
       - QBittorrent__BaseUrl=http://qbittorrent:8080
-      - QBittorrent__Username=admin
-      - QBittorrent__Password=adminadmin
+      - QBittorrent__ApiKey=your-qbittorrent-api-key
       - QBittorrent__Category=jav
       - PathMapping__QBittorrentPrefix=/downloads/complete
       - PathMapping__JavinizerPrefix=/media/downloads

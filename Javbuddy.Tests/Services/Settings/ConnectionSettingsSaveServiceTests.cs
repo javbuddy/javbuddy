@@ -80,8 +80,7 @@ public class ConnectionSettingsServiceTests
         {
             BaseUrl = "http://qb.test",
             ExternalUrl = "http://qb-ext.test",
-            Username = "user",
-            Password = "pass",
+            ApiKey = "qbt_key",
             Category = "javbuddy"
         });
 
@@ -89,8 +88,7 @@ public class ConnectionSettingsServiceTests
         var row = await db.QBittorrentSettings.SingleAsync();
         Assert.Equal("http://qb.test", row.BaseUrl);
         Assert.Equal("http://qb-ext.test", row.ExternalUrl);
-        Assert.Equal("user", row.Username);
-        Assert.Equal("pass", row.Password);
+        Assert.Equal("qbt_key", row.ApiKey);
         Assert.Equal("javbuddy", row.Category);
     }
 
@@ -114,7 +112,7 @@ public class ConnectionSettingsServiceTests
     {
         using var factory = new TestDbContextFactory();
         var service = new ConnectionSettingsSaveService(factory);
-        await service.SaveQBittorrentAsync(new QBittorrentSettings { BaseUrl = "http://qb.test", Username = "u", Password = "p", Category = "javbuddy" });
+        await service.SaveQBittorrentAsync(new QBittorrentSettings { BaseUrl = "http://qb.test", ApiKey = "qbt_key", Category = "javbuddy" });
 
         var row = await service.GetQBittorrentAsync();
 

@@ -107,7 +107,7 @@ public class ConnectionStatusService(IDbContextFactory<AppDbContext> dbFactory, 
     {
         var envConfigured = QBittorrentEnvConfig.IsSet(configuration);
         var baseUrl = envConfigured ? QBittorrentEnvConfig.GetBaseUrl(configuration) : db?.BaseUrl;
-        var configured = envConfigured || !string.IsNullOrWhiteSpace(db?.BaseUrl) && !string.IsNullOrWhiteSpace(db?.Username) && !string.IsNullOrWhiteSpace(db?.Password);
+        var configured = envConfigured || !string.IsNullOrWhiteSpace(db?.BaseUrl) && !string.IsNullOrWhiteSpace(db?.ApiKey);
         return new ConnectionStatus("qbittorrent", configured, envConfigured, configured ? baseUrl ?? "Configured" : "Not configured");
     }
 

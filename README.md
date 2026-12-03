@@ -57,7 +57,7 @@ Javbuddy is a self-hosted manager for JAV collections, modeled on Sonarr/Radarr:
 |---|---|---|
 | [javinizer-go](https://github.com/javinizer/javinizer-go) | Movie and actor metadata, cover images | Yes |
 | [Prowlarr](https://prowlarr.com/) | Torrent search | For downloads |
-| [qBittorrent](https://www.qbittorrent.org/) | Downloading | For downloads |
+| [qBittorrent](https://www.qbittorrent.org/) 5.2.0 or later | Downloading | For downloads |
 | [Jellyfin](https://jellyfin.org/) | "Open in Jellyfin" links for movies and actors | No |
 | [DeoVR](https://deovr.com/) | Browsing and playing movies in VR through its JSON API | No (off by default) |
 | [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) or [Trawl](https://github.com/germondai/trawl) | Gets minnano-av.com past a Cloudflare challenge | No |

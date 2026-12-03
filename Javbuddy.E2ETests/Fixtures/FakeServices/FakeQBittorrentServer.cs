@@ -6,7 +6,7 @@ namespace Javbuddy.E2ETests.Fixtures.FakeServices;
 
 public sealed record FakeQBittorrentAddedTorrent(string? Urls, string? FileName, string? Tags, string? Category);
 
-/// <summary>Fake qBittorrent WebUI API v2: cookie-session login, add (magnet or uploaded
+/// <summary>Fake qBittorrent WebUI API v2: API-key (Bearer) auth on every request, add (magnet or uploaded
 /// .torrent file), list, and delete — enough to drive the Activity Queue page end to end. Unlike
 /// the real client's async download lifecycle, an added torrent is reflected in
 /// <see cref="Torrents"/> immediately (synchronously, on the /add call) rather than needing a
@@ -14,12 +14,8 @@ public sealed record FakeQBittorrentAddedTorrent(string? Urls, string? FileName,
 /// grab" flow note.</summary>
 public sealed class FakeQBittorrentServer : FakeHttpServer
 {
-    public const string Username = "fake-user";
-    public const string Password = "fake-pass";
-    public const string Version = "v4.6.0";
-    private const string Sid = "fake-qbittorrent-sid";
-
-    public bool LoginSucceeds { get; set; } = true;
+    public const string ApiKey = "qbt_fakeqbittorrentapikey0000000";
+    public const string Version = "v5.3.1";
 
     public List<QBittorrentTorrentDto> Torrents { get; set; } = [];
 
@@ -28,15 +24,16 @@ public sealed class FakeQBittorrentServer : FakeHttpServer
 
     protected override void MapEndpoints(WebApplication app)
     {
-        app.MapPost("/api/v2/auth/login", (HttpContext ctx) =>
+        // Like qBittorrent 5.2+, every request without the right API key is answered 403.
+        app.Use(async (ctx, next) =>
         {
-            if (!LoginSucceeds)
+            if (ctx.Request.Headers.Authorization != $"Bearer {ApiKey}")
             {
-                return Results.Text("Fails.");
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
             }
 
-            ctx.Response.Headers.Append("Set-Cookie", $"SID={Sid}; Path=/");
-            return Results.Text("Ok.");
+            await next(ctx);
         });
 
         app.MapGet("/api/v2/app/version", () => Results.Text(Version));
@@ -95,7 +92,6 @@ public sealed class FakeQBittorrentServer : FakeHttpServer
 
     public override void Reset()
     {
-        LoginSucceeds = true;
         Torrents = [];
         AddedTorrents.Clear();
         DeletedHashes.Clear();

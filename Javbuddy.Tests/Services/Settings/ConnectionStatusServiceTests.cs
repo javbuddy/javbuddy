@@ -179,6 +179,46 @@ public class ConnectionStatusServiceTests
     }
 
     [Fact]
+    public async Task QBittorrentWithBaseUrlAndApiKey_IsConfigured()
+    {
+        var (db, config, pathMappings) = SetUp();
+        using (db)
+        {
+            await using (var ctx = await db.CreateDbContextAsync())
+            {
+                ctx.QBittorrentSettings.Add(new QBittorrentSettings { BaseUrl = "http://localhost:8080", ApiKey = "qbt_key" });
+                await ctx.SaveChangesAsync();
+            }
+
+            var service = new ConnectionStatusService(db, config, pathMappings);
+            var statuses = await service.GetStatusesAsync();
+
+            var qbittorrent = statuses.Single(s => s.Key == "qbittorrent");
+            Assert.True(qbittorrent.Configured);
+            Assert.Equal("http://localhost:8080", qbittorrent.Summary);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QBittorrentEnv_NeedsBaseUrlAndApiKey(bool withApiKey)
+    {
+        var env = new Dictionary<string, string?> { ["QBittorrent:BaseUrl"] = "http://qbittorrent:8080" };
+        if (withApiKey) env["QBittorrent:ApiKey"] = "qbt_key";
+        var (db, config, pathMappings) = SetUp(env);
+        using (db)
+        {
+            var service = new ConnectionStatusService(db, config, pathMappings);
+            var statuses = await service.GetStatusesAsync();
+
+            var qbittorrent = statuses.Single(s => s.Key == "qbittorrent");
+            Assert.Equal(withApiKey, qbittorrent.Configured);
+            Assert.Equal(withApiKey, qbittorrent.EnvConfigured);
+        }
+    }
+
+    [Fact]
     public async Task QBittorrentPartiallyConfigured_IsNotConfigured()
     {
         var (db, config, pathMappings) = SetUp();

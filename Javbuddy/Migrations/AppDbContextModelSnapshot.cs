@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261123163437_AddTagPropagation";
+    public override string LastMigrationId => "20261203091745_QBittorrentApiKey";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1849,6 +1849,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("INTEGER");
 
+                b.Property<string>("ApiKey")
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("BaseUrl")
                     .HasMaxLength(500)
                     .HasColumnType("TEXT");
@@ -1859,14 +1863,6 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("ExternalUrl")
                     .HasMaxLength(500)
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Password")
-                    .HasMaxLength(200)
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Username")
-                    .HasMaxLength(200)
                     .HasColumnType("TEXT");
 
                 b.HasKey("Id");

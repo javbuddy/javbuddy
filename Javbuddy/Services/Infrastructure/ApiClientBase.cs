@@ -9,7 +9,7 @@ namespace Javbuddy.Services.Infrastructure;
 /// CTS-timeout + "timed out"/"could not reach"/"unexpected response" error-mapping wrapper that used to be hand-copied
 /// into every method of every client. Auth and per-endpoint request/response shape stay in the
 /// derived client, since those genuinely differ per integration (Bearer token, API-key header,
-/// API-key query param, cookie session).</summary>
+/// API-key query param).</summary>
 public abstract class ApiClientBase<TSettings>(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) where TSettings : class, IHasConnectionUrls
 {
     protected IHttpClientFactory HttpClientFactory { get; } = httpClientFactory;

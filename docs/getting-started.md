@@ -9,7 +9,7 @@ This guide takes you from nothing to a working Javbuddy with metadata, downloads
 | Docker with Compose | Running Javbuddy | Yes |
 | [javinizer-go](https://github.com/javinizer/javinizer-go) | Movie metadata, cover images, and organizing finished downloads | Yes |
 | [Prowlarr](https://prowlarr.com/) | Searching torrent indexers | Only for downloading |
-| [qBittorrent](https://www.qbittorrent.org/) | Downloading | Only for downloading |
+| [qBittorrent](https://www.qbittorrent.org/) 5.2.0 or later | Downloading | Only for downloading |
 | [Jellyfin](https://jellyfin.org/) | "Open in Jellyfin" links | No |
 
 Javbuddy has no login of its own, so run it on a trusted network or behind an authenticating reverse proxy.
@@ -85,7 +85,7 @@ Start it with `docker compose up -d`. Services in the same compose project reach
 
 ### qBittorrent
 
-1. Open its web UI and set a username and password (**Options → Web UI**). The linuxserver image prints a temporary password in its log on first start.
+1. Open its web UI and log in; the linuxserver image prints a temporary password in its log on first start. Under **Options → Web UI → API Key**, generate an API key and keep it for the first run below. API keys need qBittorrent 5.2.0 or later.
 2. Set the default save path to `/downloads`.
 3. Optionally pick a category (e.g. `jav`) for Javbuddy to assign to the torrents it adds; you enter it in Javbuddy's connection settings below.
 
@@ -179,7 +179,7 @@ Open <http://localhost:8080>.
 1. **Settings → Connections** (`/settings/connections`). Enter each service and press its test button:
    - **javinizer-go**: URL `http://javinizer:8765` and the API token from above. This is required.
    - **Prowlarr**: URL `http://prowlarr:9696` and its API key.
-   - **qBittorrent**: URL `http://qbittorrent:8080` (the port *inside* the compose network), username, password, and optionally the category.
+   - **qBittorrent**: URL `http://qbittorrent:8080` (the port *inside* the compose network), the API key from above, and optionally the category.
    - **Jellyfin** (optional): URL and an API key from Jellyfin's **Dashboard → Advanced → API Keys**. See the [Jellyfin guide](jellyfin-integration.md).
    - **Destination aliases**: named folders that Torrent sort can move finished downloads into. They can only be set through environment variables on Javbuddy, e.g. `Javinizer__DestinationAliases__0__Name: jav` and `Javinizer__DestinationAliases__0__Path: /media/jav`. The path is as *javinizer-go* sees it, and should be inside one of your library roots.
 

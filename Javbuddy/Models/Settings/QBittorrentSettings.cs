@@ -14,11 +14,9 @@ public class QBittorrentSettings : IHasConnectionUrls
     [StringLength(500)]
     public string? ExternalUrl { get; set; }
 
+    /// <summary>qBittorrent WebUI API key (qBittorrent 5.2.0 or later), sent as a Bearer token.</summary>
     [StringLength(200)]
-    public string? Username { get; set; }
-
-    [StringLength(200)]
-    public string? Password { get; set; }
+    public string? ApiKey { get; set; }
 
     /// <summary>qBittorrent category applied to every torrent this app adds, so they're kept
     /// separate from unrelated torrents in the same qBittorrent instance. Optional.</summary>

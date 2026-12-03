@@ -44,7 +44,7 @@ public class SystemStatusServiceTests
         await using (var db = await factory.CreateDbContextAsync())
         {
             db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://j", ApiToken = "t" });
-            db.QBittorrentSettings.Add(new QBittorrentSettings { BaseUrl = "http://q", Username = "u", Password = "p" });
+            db.QBittorrentSettings.Add(new QBittorrentSettings { BaseUrl = "http://q", ApiKey = "qbt_key" });
             db.ProwlarrSettings.Add(new ProwlarrSettings { BaseUrl = "http://p" });
             await db.SaveChangesAsync();
         }

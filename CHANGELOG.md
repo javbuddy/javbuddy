@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** qBittorrent now connects with an API key instead of a username and password, and needs qBittorrent 5.2.0 or later. Password login is gone, which also fixes "login response had no session cookie" on qBittorrent 5.2 and later. After upgrading, qBittorrent shows as not configured until you add a key: generate one in qBittorrent under **Options → Web UI → API Key**, then enter it on **Settings → Connections** or set `QBittorrent__ApiKey`. The saved username and password are deleted (the URLs and category are kept), and `QBittorrent__Username` and `QBittorrent__Password` are no longer read, so remove them. Backups made before the upgrade still contain the old password in plain text.
+
 ## [0.10.1] - 2026-11-24
 
 ### Fixed

@@ -65,13 +65,9 @@ public static class ServiceRegistration
         services.AddHttpClient("NoRedirect")
             .ConfigureHttpClient(client => client.DefaultRequestHeaders.UserAgent.ParseAdd(DefaultUserAgent))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
-        // QBittorrentClient manages its own session cookie explicitly (see AddAuthHeaders) rather than
-        // relying on HttpClient's automatic cookie jar — which matters because IHttpClientFactory pools
-        // and reuses handler instances (including their internal CookieContainer) across separate
-        // CreateClient() calls for a couple of minutes. With cookies left on, a second login within that
-        // window silently resends the first login's SID cookie; qBittorrent then treats the client as
-        // already authenticated and doesn't send back a new Set-Cookie header at all, which QBittorrentClient
-        // was reading as a rejected login. UseCookies = false stops the framework from doing this.
+        // QBittorrentClient authenticates every request with its API key (Authorization: Bearer) and needs no
+        // cookies. UseCookies = false keeps the pooled handler, which IHttpClientFactory shares across
+        // CreateClient() calls, from storing a cookie qBittorrent sets and replaying it on later requests.
         services.AddHttpClient("QBittorrent")
             .ConfigureHttpClient(client => client.DefaultRequestHeaders.UserAgent.ParseAdd(DefaultUserAgent))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false });
@@ -99,7 +95,6 @@ public static class ServiceRegistration
         services.AddScoped<ILocalLibraryClient, LocalLibraryClient>();
         services.AddSingleton<MediaProbeGate>();
         services.AddScoped<IMediaInfoProber, MediaInfoProber>();
-        services.AddSingleton<QBittorrentSessionCache>();
         services.AddScoped<IQBittorrentClient, QBittorrentClient>();
         services.AddScoped<ITorrentGrabService, TorrentGrabService>();
         services.AddScoped<ITorrentQueueService, TorrentQueueService>();

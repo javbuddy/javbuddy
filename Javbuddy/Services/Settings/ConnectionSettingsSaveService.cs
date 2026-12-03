@@ -57,8 +57,7 @@ public class ConnectionSettingsSaveService(IDbContextFactory<AppDbContext> dbFac
             {
                 existing.BaseUrl = form.BaseUrl;
                 existing.ExternalUrl = form.ExternalUrl;
-                existing.Username = form.Username;
-                existing.Password = form.Password;
+                existing.ApiKey = form.ApiKey;
                 existing.Category = form.Category;
             });
 

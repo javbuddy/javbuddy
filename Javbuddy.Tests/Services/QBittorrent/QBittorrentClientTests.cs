@@ -2,242 +2,177 @@ using System.Net;
 using Javbuddy.Models;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Tests.TestSupport;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 
 namespace Javbuddy.Tests.Services.QBittorrent;
 
 public class QBittorrentClientTests
 {
-    private static async Task<TestDbContextFactory> SeededFactoryAsync()
+    private const string ApiKey = "qbt_0123456789abcdefghijklmnopqrstuv";
+
+    private static async Task<TestDbContextFactory> SeededFactoryAsync(string? apiKey = ApiKey, string? category = null)
     {
         var factory = new TestDbContextFactory();
         await using var db = await factory.CreateDbContextAsync();
         db.QBittorrentSettings.Add(new QBittorrentSettings
         {
             BaseUrl = "http://localhost:8080",
-            Username = "admin",
-            Password = "adminadmin"
+            ApiKey = apiKey,
+            Category = category
         });
         await db.SaveChangesAsync();
         return factory;
     }
 
-    /// <summary>Fake qBittorrent: hands out sequential SIDs on login (or rejects it), and answers
-    /// /torrents/info with 403 unless the request carries the SID the server currently accepts.</summary>
-    private sealed class FakeQBittorrent
+    /// <summary>Fake qBittorrent 5.2+: every request must carry <c>Authorization: Bearer &lt;key&gt;</c>, or it gets
+    /// <see cref="RejectStatus"/>. Records every request (path and auth header) so a test can check them.</summary>
+    private sealed class FakeQBittorrent(string acceptedKey = ApiKey)
     {
-        public int Logins;
-        public bool AcceptLogin = true;
-        public HttpStatusCode? LoginStatusOverride;
-        public bool LoginWithoutCookie;
-        public string ValidSid = "sid-1";
+        public HttpStatusCode RejectStatus = HttpStatusCode.Forbidden;
+        public HttpStatusCode? CreateCategoryStatus;
+        public string Version = "v5.3.1\n";
+        public string TorrentsBody = "[]";
+        public readonly List<(string Path, string? Authorization)> Requests = [];
 
         public FakeHttpMessageHandler Handler => new((req, _) =>
         {
-            if (req.RequestUri?.AbsolutePath == "/api/v2/auth/login")
-            {
-                Logins++;
-                if (LoginStatusOverride is { } status) return Task.FromResult(new HttpResponseMessage(status));
-                if (LoginWithoutCookie) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("Ok.") });
-                if (!AcceptLogin) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("Fails.") });
-                var login = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("Ok.") };
-                login.Headers.Add("Set-Cookie", $"SID=sid-{Logins}; Path=/");
-                return Task.FromResult(login);
-            }
+            var path = req.RequestUri!.AbsolutePath;
+            var authorization = req.Headers.Authorization?.ToString();
+            Requests.Add((path, authorization));
 
-            if (req.Headers.GetValues("Cookie").FirstOrDefault() != $"SID={ValidSid}")
-            {
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
-            }
+            if (authorization != $"Bearer {acceptedKey}") return Respond(RejectStatus);
 
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            return path switch
             {
-                Content = new StringContent("[]", System.Text.Encoding.UTF8, "application/json")
-            });
+                "/api/v2/app/version" => Respond(HttpStatusCode.OK, Version),
+                "/api/v2/torrents/info" => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(TorrentsBody, System.Text.Encoding.UTF8, "application/json")
+                }),
+                "/api/v2/torrents/createCategory" => Respond(CreateCategoryStatus ?? HttpStatusCode.OK),
+                "/api/v2/torrents/createTags" or "/api/v2/torrents/delete" => Respond(HttpStatusCode.OK),
+                "/api/v2/torrents/add" => Respond(HttpStatusCode.OK, """{"added_torrent_ids":["abc"],"failure_count":0,"pending_count":0,"success_count":1}"""),
+                _ => Respond(HttpStatusCode.NotFound)
+            };
         });
+
+        private static Task<HttpResponseMessage> Respond(HttpStatusCode status, string? body = null) =>
+            Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body ?? "") });
     }
 
+    private static QBittorrentClient CreateClient(FakeQBittorrent server, TestDbContextFactory factory, IConfiguration? configuration = null) =>
+        new(new FakeHttpClientFactory(server.Handler), factory, configuration ?? new ConfigurationBuilder().Build());
+
     [Fact]
-    public async Task GetTorrentsAsync_ReusesCachedSession_AcrossCallsAndClients()
+    public async Task EveryCall_SendsTheBearerKey_AndNeverCallsAuthEndpoints()
     {
-        using var factory = await SeededFactoryAsync();
+        using var factory = await SeededFactoryAsync(category: "javbuddy");
         var server = new FakeQBittorrent();
-        var cache = new QBittorrentSessionCache();
-        var http = new FakeHttpClientFactory(server.Handler);
+        var client = CreateClient(server, factory);
 
-        for (var i = 0; i < 3; i++)
-        {
-            var client = new QBittorrentClient(http, factory, new ConfigurationBuilder().Build(), cache);
-            Assert.True((await client.GetTorrentsAsync()).Success);
-        }
+        Assert.True((await client.TestConnectionAsync()).Success);
+        Assert.True((await client.GetTorrentsAsync()).Success);
+        Assert.True((await client.AddMagnetAsync("ABC-123", "magnet:?xt=urn:btih:abc")).Success);
+        Assert.True((await client.AddTorrentFileAsync("ABC-124", "abc.torrent", [1, 2, 3])).Success);
+        Assert.True(await client.DeleteTorrentAsync("abc"));
 
-        Assert.Equal(1, server.Logins);
+        Assert.Equal(
+            [
+                "/api/v2/app/version", "/api/v2/torrents/info",
+                "/api/v2/torrents/createTags", "/api/v2/torrents/createCategory", "/api/v2/torrents/add",
+                "/api/v2/torrents/createTags", "/api/v2/torrents/createCategory", "/api/v2/torrents/add",
+                "/api/v2/torrents/delete"
+            ],
+            server.Requests.Select(r => r.Path));
+        Assert.All(server.Requests, r => Assert.Equal($"Bearer {ApiKey}", r.Authorization));
+        Assert.DoesNotContain(server.Requests, r => r.Path.StartsWith("/api/v2/auth/", StringComparison.Ordinal));
     }
 
     [Fact]
-    public async Task GetTorrentsAsync_ExpiredSession_ReLogsInOnceOn403AndRetries()
+    public async Task AddMagnetAsync_ExistingCategory409_StillAddsTheTorrent()
     {
-        using var factory = await SeededFactoryAsync();
-        var server = new FakeQBittorrent();
-        var client = new QBittorrentClient(new FakeHttpClientFactory(server.Handler), factory, new ConfigurationBuilder().Build(), new QBittorrentSessionCache());
+        using var factory = await SeededFactoryAsync(category: "javbuddy");
+        var server = new FakeQBittorrent { CreateCategoryStatus = HttpStatusCode.Conflict };
 
-        Assert.True((await client.GetTorrentsAsync()).Success);
-        server.ValidSid = "sid-2";
-        Assert.True((await client.GetTorrentsAsync()).Success);
-
-        Assert.Equal(2, server.Logins);
-    }
-
-    [Fact]
-    public async Task GetTorrentsAsync_RejectedLogin_IsNotRetriedUntilForcedTestConnection()
-    {
-        using var factory = await SeededFactoryAsync();
-        var server = new FakeQBittorrent { AcceptLogin = false };
-        var client = new QBittorrentClient(new FakeHttpClientFactory(server.Handler), factory, new ConfigurationBuilder().Build(), new QBittorrentSessionCache());
-
-        for (var i = 0; i < 3; i++)
-        {
-            var result = await client.GetTorrentsAsync();
-            Assert.False(result.Success);
-            Assert.Equal("qBittorrent login was rejected.", result.ErrorMessage);
-        }
-        Assert.Equal(1, server.Logins);
-
-        // Credentials fixed on the qBittorrent side: an explicit connection test tries again and lifts the block.
-        server.AcceptLogin = true;
-        server.ValidSid = "sid-2";
-        Assert.True((await client.TestConnectionAsync(forceLogin: true)).Success);
-        Assert.Equal(2, server.Logins);
-        Assert.True((await client.GetTorrentsAsync()).Success);
-        Assert.Equal(2, server.Logins);
-    }
-
-    [Theory]
-    [InlineData(HttpStatusCode.BadGateway)]
-    [InlineData(HttpStatusCode.TooManyRequests)]
-    [InlineData(HttpStatusCode.ServiceUnavailable)]
-    public async Task GetTorrentsAsync_TemporaryLoginFailure_IsReportedButNotRemembered(HttpStatusCode status)
-    {
-        using var factory = await SeededFactoryAsync();
-        var server = new FakeQBittorrent { LoginStatusOverride = status };
-        var client = new QBittorrentClient(new FakeHttpClientFactory(server.Handler), factory, new ConfigurationBuilder().Build(), new QBittorrentSessionCache());
-
-        var failed = await client.GetTorrentsAsync();
-        Assert.False(failed.Success);
-        Assert.Contains("Could not reach qBittorrent", failed.ErrorMessage);
-
-        server.LoginStatusOverride = null;
-        server.ValidSid = "sid-2";
-        Assert.True((await client.GetTorrentsAsync()).Success);
-        Assert.Equal(2, server.Logins);
-    }
-
-    [Fact]
-    public async Task GetTorrentsAsync_LoginWithoutSessionCookie_IsTemporary()
-    {
-        using var factory = await SeededFactoryAsync();
-        var server = new FakeQBittorrent { LoginWithoutCookie = true };
-        var client = new QBittorrentClient(new FakeHttpClientFactory(server.Handler), factory, new ConfigurationBuilder().Build(), new QBittorrentSessionCache());
-
-        Assert.False((await client.GetTorrentsAsync()).Success);
-        server.LoginWithoutCookie = false;
-        server.ValidSid = "sid-2";
-        Assert.True((await client.GetTorrentsAsync()).Success);
-        Assert.Equal(2, server.Logins);
+        Assert.True((await CreateClient(server, factory).AddMagnetAsync("ABC-123", "magnet:?xt=urn:btih:abc")).Success);
+        Assert.Contains(server.Requests, r => r.Path == "/api/v2/torrents/add");
     }
 
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized)]
     [InlineData(HttpStatusCode.Forbidden)]
-    public async Task GetTorrentsAsync_LoginRejectedWith401Or403_IsRemembered(HttpStatusCode status)
+    public async Task RejectedKey_IsReportedAsARejectedApiKey_OnEveryCall(HttpStatusCode status)
     {
-        using var factory = await SeededFactoryAsync();
-        var server = new FakeQBittorrent { LoginStatusOverride = status };
-        var client = new QBittorrentClient(new FakeHttpClientFactory(server.Handler), factory, new ConfigurationBuilder().Build(), new QBittorrentSessionCache());
+        using var factory = await SeededFactoryAsync(category: "javbuddy");
+        var server = new FakeQBittorrent("qbt_some-other-key") { RejectStatus = status };
+        var client = CreateClient(server, factory);
 
-        for (var i = 0; i < 2; i++)
-        {
-            Assert.Equal("qBittorrent login was rejected.", (await client.GetTorrentsAsync()).ErrorMessage);
-        }
-        Assert.Equal(1, server.Logins);
+        var test = await client.TestConnectionAsync();
+        Assert.False(test.Success);
+        Assert.Equal(QBittorrentClient.ApiKeyRejectedMessage, test.Message);
+        Assert.Contains("5.2.0", test.Message);
+        Assert.Null(test.Version);
+
+        var torrents = await client.GetTorrentsAsync();
+        Assert.False(torrents.Success);
+        Assert.Equal(QBittorrentClient.ApiKeyRejectedMessage, torrents.ErrorMessage);
+
+        var add = await client.AddMagnetAsync("ABC-123", "magnet:?xt=urn:btih:abc");
+        Assert.False(add.Success);
+        Assert.Equal(QBittorrentClient.ApiKeyRejectedMessage, add.ErrorMessage);
+
+        Assert.False(await client.DeleteTorrentAsync("abc"));
+
+        // A rejected createTags stops the add flow; nothing is retried or logged in.
+        Assert.Equal(
+            ["/api/v2/app/version", "/api/v2/torrents/info", "/api/v2/torrents/createTags", "/api/v2/torrents/delete"],
+            server.Requests.Select(r => r.Path));
     }
 
     [Fact]
-    public async Task GetTorrentsAsync_ChangingTheCredentials_LiftsTheRejectedMark()
+    public async Task ApiKeyWithSurroundingWhitespace_IsTrimmed()
     {
-        using var factory = await SeededFactoryAsync();
-        var server = new FakeQBittorrent { AcceptLogin = false };
-        var client = new QBittorrentClient(new FakeHttpClientFactory(server.Handler), factory, new ConfigurationBuilder().Build(), new QBittorrentSessionCache());
-
-        Assert.False((await client.GetTorrentsAsync()).Success);
-        Assert.False((await client.GetTorrentsAsync()).Success);
-        Assert.Equal(1, server.Logins);
-
-        server.AcceptLogin = true;
-        server.ValidSid = "sid-2";
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            (await db.QBittorrentSettings.SingleAsync()).Password = "new-password";
-            await db.SaveChangesAsync();
-        }
-
-        Assert.True((await client.GetTorrentsAsync()).Success);
-        Assert.Equal(2, server.Logins);
-    }
-
-    [Fact]
-    public async Task TestConnectionAsync_WithoutForceLogin_KeepsValidSessionAndRejectedMark()
-    {
-        using var factory = await SeededFactoryAsync();
+        // A key read from a secrets file often ends with a newline, which a header value can't contain.
+        using var factory = await SeededFactoryAsync(apiKey: $" {ApiKey}\r\n");
         var server = new FakeQBittorrent();
-        var cache = new QBittorrentSessionCache();
-        var client = new QBittorrentClient(new FakeHttpClientFactory(server.Handler), factory, new ConfigurationBuilder().Build(), cache);
 
-        Assert.True((await client.GetTorrentsAsync()).Success);
-        Assert.True((await client.TestConnectionAsync()).Success);
-        Assert.True((await client.TestConnectionAsync()).Success);
-        Assert.Equal(1, server.Logins);
+        Assert.True((await CreateClient(server, factory).TestConnectionAsync()).Success);
+    }
 
-        var rejectedServer = new FakeQBittorrent { AcceptLogin = false };
-        var rejectedClient = new QBittorrentClient(new FakeHttpClientFactory(rejectedServer.Handler), factory, new ConfigurationBuilder().Build(), new QBittorrentSessionCache());
-        Assert.False((await rejectedClient.GetTorrentsAsync()).Success);
-        Assert.False((await rejectedClient.TestConnectionAsync()).Success);
-        Assert.Equal(1, rejectedServer.Logins);
+    [Fact]
+    public async Task EnvConfigured_UsesTheEnvApiKey()
+    {
+        using var factory = new TestDbContextFactory();
+        var server = new FakeQBittorrent();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["QBittorrent:BaseUrl"] = "http://qbittorrent:8080",
+            ["QBittorrent:ApiKey"] = ApiKey,
+        }).Build();
+
+        Assert.True(QBittorrentEnvConfig.IsSet(configuration));
+        Assert.True((await CreateClient(server, factory, configuration).TestConnectionAsync()).Success);
+        Assert.Equal($"Bearer {ApiKey}", Assert.Single(server.Requests).Authorization);
+    }
+
+    [Fact]
+    public void EnvConfig_BaseUrlWithoutApiKey_IsNotSet()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["QBittorrent:BaseUrl"] = "http://qbittorrent:8080",
+        }).Build();
+
+        Assert.False(QBittorrentEnvConfig.IsSet(configuration));
     }
 
     [Fact]
     public async Task GetTorrentsAsync_NonJsonBody_ReturnsUnexpectedResponseFailure()
     {
-        using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.QBittorrentSettings.Add(new QBittorrentSettings
-            {
-                BaseUrl = "http://localhost:8080",
-                Username = "admin",
-                Password = "adminadmin"
-            });
-            await db.SaveChangesAsync();
-        }
+        using var factory = await SeededFactoryAsync();
+        var server = new FakeQBittorrent { TorrentsBody = "<html>proxy login</html>" };
 
-        var handler = new FakeHttpMessageHandler((req, _) =>
-        {
-            if (req.RequestUri?.AbsolutePath == "/api/v2/auth/login")
-            {
-                var login = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("Ok.") };
-                login.Headers.Add("Set-Cookie", "SID=fake-sid-123; Path=/");
-                return Task.FromResult(login);
-            }
-
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("<html>proxy login</html>", System.Text.Encoding.UTF8, "application/json")
-            });
-        });
-
-        var client = new QBittorrentClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
-        var result = await client.GetTorrentsAsync();
+        var result = await CreateClient(server, factory).GetTorrentsAsync();
 
         Assert.False(result.Success);
         Assert.Equal("Unexpected response from qBittorrent.", result.ErrorMessage);
@@ -246,170 +181,50 @@ public class QBittorrentClientTests
     [Fact]
     public async Task TestConnectionAsync_ReturnsSuccess_WithVersion()
     {
-        using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.QBittorrentSettings.Add(new QBittorrentSettings
-            {
-                BaseUrl = "http://localhost:8080",
-                Username = "admin",
-                Password = "adminadmin"
-            });
-            await db.SaveChangesAsync();
-        }
+        using var factory = await SeededFactoryAsync();
 
-        var handler = new FakeHttpMessageHandler((req, _) =>
-        {
-            if (req.RequestUri?.AbsolutePath == "/api/v2/auth/login")
-            {
-                var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("Ok.") };
-                response.Headers.Add("Set-Cookie", "SID=fake-sid-123; Path=/");
-                return Task.FromResult(response);
-            }
-
-            if (req.RequestUri?.AbsolutePath == "/api/v2/app/version")
-            {
-                Assert.Equal("SID=fake-sid-123", req.Headers.GetValues("Cookie").FirstOrDefault());
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent("v4.6.0\n")
-                });
-            }
-
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-        });
-
-        var client = new QBittorrentClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
-        var result = await client.TestConnectionAsync();
+        var result = await CreateClient(new FakeQBittorrent(), factory).TestConnectionAsync();
 
         Assert.True(result.Success);
         Assert.Equal("Connected successfully.", result.Message);
-        Assert.Equal("v4.6.0", result.Version);
+        Assert.Equal("v5.3.1", result.Version);
     }
 
     [Fact]
     public async Task TestConnectionAsync_ReturnsSuccess_WhenVersionIsEmpty()
     {
-        using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.QBittorrentSettings.Add(new QBittorrentSettings
-            {
-                BaseUrl = "http://localhost:8080",
-                Username = "admin",
-                Password = "adminadmin"
-            });
-            await db.SaveChangesAsync();
-        }
+        using var factory = await SeededFactoryAsync();
 
-        var handler = new FakeHttpMessageHandler((req, _) =>
-        {
-            if (req.RequestUri?.AbsolutePath == "/api/v2/auth/login")
-            {
-                var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("Ok.") };
-                response.Headers.Add("Set-Cookie", "SID=fake-sid-123; Path=/");
-                return Task.FromResult(response);
-            }
-
-            if (req.RequestUri?.AbsolutePath == "/api/v2/app/version")
-            {
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent("   ")
-                });
-            }
-
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-        });
-
-        var client = new QBittorrentClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
-        var result = await client.TestConnectionAsync();
+        var result = await CreateClient(new FakeQBittorrent { Version = "   " }, factory).TestConnectionAsync();
 
         Assert.True(result.Success);
         Assert.Equal("Connected successfully.", result.Message);
         Assert.Null(result.Version);
     }
 
-    [Fact]
-    public async Task TestConnectionAsync_ReturnsFailure_WhenNotConfigured()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestConnectionAsync_ReturnsFailure_WhenNotConfigured(bool baseUrlWithoutKey)
     {
-        using var factory = new TestDbContextFactory();
-        var handler = new FakeHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
-        var client = new QBittorrentClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        using var factory = baseUrlWithoutKey ? await SeededFactoryAsync(apiKey: null) : new TestDbContextFactory();
+        var server = new FakeQBittorrent();
 
-        var result = await client.TestConnectionAsync();
+        var result = await CreateClient(server, factory).TestConnectionAsync();
 
         Assert.False(result.Success);
-        Assert.Equal("Set a base URL, username and password first.", result.Message);
+        Assert.Equal("Set a base URL and API key first.", result.Message);
         Assert.Null(result.Version);
-    }
-
-    [Fact]
-    public async Task TestConnectionAsync_ReturnsFailure_WhenLoginFails()
-    {
-        using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.QBittorrentSettings.Add(new QBittorrentSettings
-            {
-                BaseUrl = "http://localhost:8080",
-                Username = "admin",
-                Password = "wrongpassword"
-            });
-            await db.SaveChangesAsync();
-        }
-
-        var handler = new FakeHttpMessageHandler((req, _) =>
-        {
-            if (req.RequestUri?.AbsolutePath == "/api/v2/auth/login")
-            {
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("Fails.") });
-            }
-
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-        });
-
-        var client = new QBittorrentClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
-        var result = await client.TestConnectionAsync();
-
-        Assert.False(result.Success);
-        Assert.Equal("Reached the server, but the login was rejected.", result.Message);
-        Assert.Null(result.Version);
+        Assert.Empty(server.Requests);
     }
 
     [Fact]
     public async Task TestConnectionAsync_ReturnsFailure_WhenVersionEndpointReturnsError()
     {
-        using var factory = new TestDbContextFactory();
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            db.QBittorrentSettings.Add(new QBittorrentSettings
-            {
-                BaseUrl = "http://localhost:8080",
-                Username = "admin",
-                Password = "adminadmin"
-            });
-            await db.SaveChangesAsync();
-        }
-
-        var handler = new FakeHttpMessageHandler((req, _) =>
-        {
-            if (req.RequestUri?.AbsolutePath == "/api/v2/auth/login")
-            {
-                var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("Ok.") };
-                response.Headers.Add("Set-Cookie", "SID=fake-sid-123; Path=/");
-                return Task.FromResult(response);
-            }
-
-            if (req.RequestUri?.AbsolutePath == "/api/v2/app/version")
-            {
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError));
-            }
-
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-        });
-
+        using var factory = await SeededFactoryAsync();
+        var handler = new FakeHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)));
         var client = new QBittorrentClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+
         var result = await client.TestConnectionAsync();
 
         Assert.False(result.Success);

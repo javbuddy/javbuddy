@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using Javbuddy.Data;
@@ -12,7 +11,7 @@ public record QBittorrentTestResult(bool Success, string Message, string? Versio
 public record QBittorrentAddResult(bool Success, string? ErrorMessage);
 
 /// <summary>Outcome of listing torrents. <see cref="Success"/> false means qBittorrent couldn't be
-/// queried (not configured, login rejected, non-2xx, timeout/unreachable) — distinct from a
+/// queried (not configured, API key rejected, non-2xx, timeout/unreachable) — distinct from a
 /// successful query that returned no torrents, so callers must not treat it as "nothing exists".</summary>
 public record QBittorrentTorrentsResult(bool Success, List<QBittorrentTorrentDto> Torrents, string? ErrorMessage = null)
 {
@@ -23,10 +22,7 @@ public interface IQBittorrentClient
 {
     Task<string?> GetBaseUrlAsync(CancellationToken ct = default);
     Task<string?> GetExternalUrlAsync(CancellationToken ct = default);
-    /// <summary>Checks the connection. A plain call reuses the cached session and honours a remembered
-    /// "login rejected" state, so background health checks don't hammer qBittorrent; the Settings
-    /// "Test connection" passes <paramref name="forceLogin"/> to always try a real login and lift that state.</summary>
-    Task<QBittorrentTestResult> TestConnectionAsync(CancellationToken ct = default, bool forceLogin = false);
+    Task<QBittorrentTestResult> TestConnectionAsync(CancellationToken ct = default);
 
     /// <summary>For magnet links only — qBittorrent resolves these itself via DHT/trackers, so
     /// handing it the URL is safe regardless of qBittorrent's network position.</summary>
@@ -44,68 +40,61 @@ public interface IQBittorrentClient
 }
 
 /// <summary>Reads qBittorrent connection settings from environment variables / appsettings
-/// ("QBittorrent:BaseUrl", "QBittorrent:ExternalUrl", "QBittorrent:Username", "QBittorrent:Password" —
+/// ("QBittorrent:BaseUrl", "QBittorrent:ExternalUrl", "QBittorrent:ApiKey" —
 /// standard .NET env form "QBittorrent__BaseUrl", "QBittorrent__ExternalUrl" etc.), which take precedence over the Settings page when set.</summary>
 public static class QBittorrentEnvConfig
 {
     public static string? GetBaseUrl(IConfiguration configuration) => configuration["QBittorrent:BaseUrl"];
     public static string? GetExternalUrl(IConfiguration configuration) => configuration["QBittorrent:ExternalUrl"];
-    public static string? GetUsername(IConfiguration configuration) => configuration["QBittorrent:Username"];
-    public static string? GetPassword(IConfiguration configuration) => configuration["QBittorrent:Password"];
+    public static string? GetApiKey(IConfiguration configuration) => configuration["QBittorrent:ApiKey"];
 
-    /// <summary>Optional — unlike BaseUrl/Username/Password, a category isn't required for the
+    /// <summary>Optional — unlike BaseUrl/ApiKey, a category isn't required for the
     /// connection to work, and can be set here even when the rest of the settings row comes
     /// from the Settings page (or vice versa).</summary>
     public static string? GetCategory(IConfiguration configuration) => configuration["QBittorrent:Category"];
 
     public static bool IsSet(IConfiguration configuration) =>
-        EnvConfig.AllSet(GetBaseUrl(configuration), GetUsername(configuration), GetPassword(configuration));
+        EnvConfig.AllSet(GetBaseUrl(configuration), GetApiKey(configuration));
 }
 
-/// <summary>Talks to qBittorrent's WebUI API v2. Unlike Prowlarr/Jellyfin this isn't API-key
-/// auth — qBittorrent uses a cookie-based session (POST /api/v2/auth/login returns a SID
-/// cookie), so every operation here logs in fresh and manually attaches the cookie to its one
-/// follow-up request, matching the rest of the codebase's stateless-per-call client style. Uses
-/// the "QBittorrent" named HttpClient (UseCookies = false — see Program.cs) so the framework's
-/// own automatic cookie jar never interferes with this manual cookie handling; a pooled handler
-/// silently resending an old SID on a later login made qBittorrent skip issuing a new one,
-/// which read as a rejected login.
+/// <summary>Talks to qBittorrent's WebUI API v2, authenticating every request with the WebUI API key
+/// (<c>Authorization: Bearer</c>, qBittorrent 5.2.0 or later): no login call and no session cookie.
+/// A key-authenticated request is exempt from qBittorrent's CSRF Referer check, and a wrong key doesn't
+/// count towards its WebUI IP ban, so a rejected key is simply reported on every call.
 /// Newly added torrents aren't returned with a hash, so grabs are correlated to a live torrent
 /// later by tagging them with the movie's code (see QBittorrentSyncTask). If a Category is
 /// configured, every torrent added here also gets tagged with it and torrents/info calls are
 /// scoped to it, so this app's downloads don't mix with unrelated torrents in the same
 /// qBittorrent instance.
 /// GetSettingsAsync stays bespoke (not EffectiveSettingsResolver) because Category is independently
-/// overridable regardless of whether the connection fields (BaseUrl/Username/Password) come
+/// overridable regardless of whether the connection fields (BaseUrl/ApiKey) come
 /// from env or the DB row — a shape EffectiveSettingsResolver's single env-or-DB switch doesn't fit.</summary>
-public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration, QBittorrentSessionCache? sessionCache = null) : ApiClientBase<QBittorrentSettings>(httpClientFactory, dbFactory, configuration), IQBittorrentClient
+public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : ApiClientBase<QBittorrentSettings>(httpClientFactory, dbFactory, configuration), IQBittorrentClient
 {
-    private readonly QBittorrentSessionCache sessions = sessionCache ?? new();
-
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
+
+    public const string NotConfiguredMessage = "Set a base URL and API key first.";
+    public const string ApiKeyRejectedMessage = "qBittorrent rejected the API key. Check the key; API keys need qBittorrent 5.2.0 or later.";
 
     protected override string ServiceName => "qBittorrent";
     protected override string HttpClientName => "QBittorrent";
 
-    public async Task<QBittorrentTestResult> TestConnectionAsync(CancellationToken ct = default, bool forceLogin = false)
+    public async Task<QBittorrentTestResult> TestConnectionAsync(CancellationToken ct = default)
     {
         var settings = await GetSettingsAsync(ct);
         if (settings is null)
         {
-            return new QBittorrentTestResult(false, "Set a base URL, username and password first.");
+            return new QBittorrentTestResult(false, NotConfiguredMessage);
         }
 
         return await ExecuteAsync(TimeSpan.FromSeconds(15), ct,
             async (client, token) =>
             {
-                // Only the explicit Settings test forces a real login (lifting a "login rejected" block);
-                // the periodic health check must not drop a valid session or retry a rejected login.
-                if (forceLogin) sessions.Forget(settings);
-                using var response = await SendAuthenticatedAsync(client, settings, sid =>
-                    BuildRequest(HttpMethod.Get, settings, "/api/v2/app/version", sid), token);
-                if (response is null)
+                using var request = BuildRequest(HttpMethod.Get, settings, "/api/v2/app/version");
+                using var response = await client.SendAsync(request, token);
+                if (IsRejected(response))
                 {
-                    return new QBittorrentTestResult(false, "Reached the server, but the login was rejected.");
+                    return new QBittorrentTestResult(false, ApiKeyRejectedMessage);
                 }
 
                 if (response.IsSuccessStatusCode)
@@ -152,7 +141,7 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
             return content;
         }, ct);
 
-    /// <summary>Shared add flow: log in, make sure the movie-code tag (and category, if
+    /// <summary>Shared add flow: make sure the movie-code tag (and category, if
     /// configured) exist, then submit the caller-built content — either a magnet URL or an
     /// uploaded .torrent file, already including the tags/category fields — to
     /// /api/v2/torrents/add.</summary>
@@ -161,39 +150,36 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
         var settings = await GetSettingsAsync(ct);
         if (settings is null)
         {
-            return new QBittorrentAddResult(false, "qBittorrent is not configured. Set a base URL, username and password in Settings.");
+            return new QBittorrentAddResult(false, "qBittorrent is not configured. Set a base URL and API key in Settings.");
         }
 
         return await ExecuteAsync(RequestTimeout, ct,
             async (client, token) =>
             {
-                const string LoginFailed = "Could not log in to qBittorrent — check the username/password.";
-
                 // Idempotent — makes sure the movie-code tag exists before tagging the new torrent
                 // with it, so QBittorrentSyncTask can later correlate this grab to a live torrent.
-                using (var createTagsResponse = await SendAuthenticatedAsync(client, settings, sid =>
-                    BuildRequest(HttpMethod.Post, settings, "/api/v2/torrents/createTags", sid,
-                        new FormUrlEncodedContent(new Dictionary<string, string> { ["tags"] = movieCode })), token))
+                using (var createTagsRequest = BuildRequest(HttpMethod.Post, settings, "/api/v2/torrents/createTags",
+                    new FormUrlEncodedContent(new Dictionary<string, string> { ["tags"] = movieCode })))
+                using (var createTagsResponse = await client.SendAsync(createTagsRequest, token))
                 {
-                    // Best-effort — some qBittorrent versions auto-create tags on add anyway.
-                    if (createTagsResponse is null) return new QBittorrentAddResult(false, LoginFailed);
+                    // Otherwise best-effort — some qBittorrent versions auto-create tags on add anyway.
+                    if (IsRejected(createTagsResponse)) return new QBittorrentAddResult(false, ApiKeyRejectedMessage);
                 }
 
                 var category = settings.Category;
                 if (!string.IsNullOrWhiteSpace(category))
                 {
                     // Idempotent — qBittorrent errors if the category doesn't exist yet on add, and
-                    // simply no-ops (or 409s) if it's already there.
-                    using var createCategoryResponse = await SendAuthenticatedAsync(client, settings, sid =>
-                        BuildRequest(HttpMethod.Post, settings, "/api/v2/torrents/createCategory", sid,
-                            new FormUrlEncodedContent(new Dictionary<string, string> { ["category"] = category })), token);
-                    if (createCategoryResponse is null) return new QBittorrentAddResult(false, LoginFailed);
+                    // answers 409 if it's already there.
+                    using var createCategoryRequest = BuildRequest(HttpMethod.Post, settings, "/api/v2/torrents/createCategory",
+                        new FormUrlEncodedContent(new Dictionary<string, string> { ["category"] = category }));
+                    using var createCategoryResponse = await client.SendAsync(createCategoryRequest, token);
+                    if (IsRejected(createCategoryResponse)) return new QBittorrentAddResult(false, ApiKeyRejectedMessage);
                 }
 
-                // The request (and so its Content) is rebuilt if the session has to be renewed.
-                using var addResponse = await SendAuthenticatedAsync(client, settings, sid =>
-                    BuildRequest(HttpMethod.Post, settings, "/api/v2/torrents/add", sid, buildAddContent(settings)), token);
-                if (addResponse is null) return new QBittorrentAddResult(false, LoginFailed);
+                using var addRequest = BuildRequest(HttpMethod.Post, settings, "/api/v2/torrents/add", buildAddContent(settings));
+                using var addResponse = await client.SendAsync(addRequest, token);
+                if (IsRejected(addResponse)) return new QBittorrentAddResult(false, ApiKeyRejectedMessage);
 
                 var body = await addResponse.Content.ReadAsStringAsync(token);
 
@@ -228,9 +214,9 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
                     infoPath += $"?category={Uri.EscapeDataString(settings.Category)}";
                 }
 
-                using var response = await SendAuthenticatedAsync(client, settings, sid =>
-                    BuildRequest(HttpMethod.Get, settings, infoPath, sid), token);
-                if (response is null) return QBittorrentTorrentsResult.Failure("qBittorrent login was rejected.");
+                using var request = BuildRequest(HttpMethod.Get, settings, infoPath);
+                using var response = await client.SendAsync(request, token);
+                if (IsRejected(response)) return QBittorrentTorrentsResult.Failure(ApiKeyRejectedMessage);
                 if (!response.IsSuccessStatusCode) return QBittorrentTorrentsResult.Failure($"qBittorrent returned {(int)response.StatusCode}.");
 
                 var torrents = await response.Content.ReadFromJsonAsync<List<QBittorrentTorrentDto>>(cancellationToken: token);
@@ -247,111 +233,29 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
         return await ExecuteAsync(RequestTimeout, ct,
             async (client, token) =>
             {
-                using var response = await SendAuthenticatedAsync(client, settings, sid =>
-                    BuildRequest(HttpMethod.Post, settings, "/api/v2/torrents/delete", sid,
-                        new FormUrlEncodedContent(new Dictionary<string, string>
-                        {
-                            ["hashes"] = hash,
-                            ["deleteFiles"] = deleteFiles ? "true" : "false"
-                        })), token);
-                return response is { IsSuccessStatusCode: true };
+                using var request = BuildRequest(HttpMethod.Post, settings, "/api/v2/torrents/delete",
+                    new FormUrlEncodedContent(new Dictionary<string, string>
+                    {
+                        ["hashes"] = hash,
+                        ["deleteFiles"] = deleteFiles ? "true" : "false"
+                    }));
+                using var response = await client.SendAsync(request, token);
+                return response.IsSuccessStatusCode;
             },
             _ => false);
     }
 
-    private static HttpRequestMessage BuildRequest(HttpMethod method, QBittorrentSettings settings, string pathAndQuery, string sid, HttpContent? content = null)
+    private static HttpRequestMessage BuildRequest(HttpMethod method, QBittorrentSettings settings, string pathAndQuery, HttpContent? content = null)
     {
         var request = new HttpRequestMessage(method, CombineUrl(settings.BaseUrl!, pathAndQuery)) { Content = content };
-        AddAuthHeaders(request, settings.BaseUrl!, sid);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.ApiKey!.Trim());
         return request;
     }
 
-    /// <summary>Sends a request under the cached session for these credentials, logging in only when
-    /// there is none. qBittorrent answers 403 once a session has expired, so a 403 is retried once
-    /// after a fresh login. Returns null when the login is rejected; that is remembered, and no
-    /// further login is attempted (a wrong password would trip qBittorrent's WebUI ban) until the
-    /// mark expires (<see cref="QBittorrentSessionCache.RejectionLifetime"/>), the connection settings change or <see cref="TestConnectionAsync"/> is run with <c>forceLogin</c>. The caller disposes the response.</summary>
-    private async Task<HttpResponseMessage?> SendAuthenticatedAsync(HttpClient client, QBittorrentSettings settings, Func<string, HttpRequestMessage> buildRequest, CancellationToken ct)
-    {
-        if (sessions.IsLoginRejected(settings)) return null;
-
-        var sid = sessions.TryGetSid(settings);
-        var fresh = sid is null;
-        if (sid is null)
-        {
-            sid = await LoginAsync(client, settings, ct);
-            if (sid is null)
-            {
-                sessions.MarkLoginRejected(settings);
-                return null;
-            }
-            sessions.SetSid(settings, sid);
-        }
-
-        using (var request = buildRequest(sid))
-        {
-            var response = await client.SendAsync(request, ct);
-            if (response.StatusCode != HttpStatusCode.Forbidden || fresh) return response;
-            response.Dispose();
-        }
-
-        sessions.Forget(settings);
-        sid = await LoginAsync(client, settings, ct);
-        if (sid is null)
-        {
-            sessions.MarkLoginRejected(settings);
-            return null;
-        }
-        sessions.SetSid(settings, sid);
-
-        using var retry = buildRequest(sid);
-        return await client.SendAsync(retry, ct);
-    }
-
-    /// <summary>Logs in and returns the SID cookie value, or null if the login was rejected.</summary>
-    private static async Task<string?> LoginAsync(HttpClient client, QBittorrentSettings settings, CancellationToken ct)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Post, CombineUrl(settings.BaseUrl!, "/api/v2/auth/login"));
-        request.Headers.Referrer = new Uri(settings.BaseUrl!);
-        request.Content = new FormUrlEncodedContent(new Dictionary<string, string>
-        {
-            ["username"] = settings.Username ?? "",
-            ["password"] = settings.Password ?? ""
-        });
-
-        using var response = await client.SendAsync(request, ct);
-
-        // Only these are a real "wrong credentials / banned" answer; anything else (5xx, 429, a 200
-        // without a session cookie) is a temporary failure, surfaced as an error and not remembered.
-        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) return null;
-        if (!response.IsSuccessStatusCode)
-        {
-            throw new HttpRequestException($"login returned {(int)response.StatusCode}");
-        }
-
-        if (response.Headers.TryGetValues("Set-Cookie", out var cookies))
-        {
-            foreach (var cookie in cookies)
-            {
-                var sidPart = cookie.Split(';')[0];
-                if (sidPart.StartsWith("SID=", StringComparison.OrdinalIgnoreCase))
-                {
-                    return sidPart["SID=".Length..];
-                }
-            }
-        }
-
-        var body = (await response.Content.ReadAsStringAsync(ct)).Trim();
-        if (body.Equals("Fails.", StringComparison.OrdinalIgnoreCase)) return null;
-        throw new HttpRequestException("login response had no session cookie");
-    }
-    /// <summary>qBittorrent requires a Referer/Origin header matching its own host on
-    /// state-changing requests (CSRF protection) in addition to the session cookie.</summary>
-    private static void AddAuthHeaders(HttpRequestMessage request, string baseUrl, string sid)
-    {
-        request.Headers.Add("Cookie", $"SID={sid}");
-        request.Headers.Referrer = new Uri(baseUrl);
-    }
+    /// <summary>qBittorrent answers 403 for a wrong API key, and 401 when it refuses the request before
+    /// authenticating it (host header validation); a server older than 5.2.0 doesn't know API keys and answers 403 too.</summary>
+    private static bool IsRejected(HttpResponseMessage response) =>
+        response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;
 
     protected override async Task<QBittorrentSettings?> GetSettingsAsync(CancellationToken ct)
     {
@@ -360,8 +264,7 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
             await using var db = await DbFactory.CreateDbContextAsync(ct);
             var settings = await db.QBittorrentSettings.ReadSingleRowAsync(ct);
             return string.IsNullOrWhiteSpace(settings?.BaseUrl)
-                || string.IsNullOrWhiteSpace(settings?.Username)
-                || string.IsNullOrWhiteSpace(settings?.Password)
+                || string.IsNullOrWhiteSpace(settings?.ApiKey)
                 ? null
                 : settings;
         }
@@ -380,60 +283,8 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
         {
             BaseUrl = QBittorrentEnvConfig.GetBaseUrl(Configuration),
             ExternalUrl = QBittorrentEnvConfig.GetExternalUrl(Configuration),
-            Username = QBittorrentEnvConfig.GetUsername(Configuration),
-            Password = QBittorrentEnvConfig.GetPassword(Configuration),
+            ApiKey = QBittorrentEnvConfig.GetApiKey(Configuration),
             Category = category
         };
-    }
-}
-
-/// <summary>Process-wide qBittorrent session state, keyed by the connection credentials so changing
-/// the URL, username or password starts from scratch. Singleton because <see cref="QBittorrentClient"/>
-/// is scoped, and the Queue page polls every few seconds.</summary>
-public class QBittorrentSessionCache
-{
-    private readonly ConcurrentDictionary<(string, string, string), string> sids = new();
-    private readonly ConcurrentDictionary<(string, string, string), DateTime> rejected = new();
-
-    // The password is only kept as a hash, so it isn't held in plain text here.
-    private static (string, string, string) KeyOf(QBittorrentSettings s) =>
-        (s.BaseUrl ?? "", s.Username ?? "", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(s.Password ?? ""))));
-
-    public string? TryGetSid(QBittorrentSettings settings) => sids.GetValueOrDefault(KeyOf(settings));
-
-    public void SetSid(QBittorrentSettings settings, string sid)
-    {
-        var key = KeyOf(settings);
-        sids[key] = sid;
-        rejected.TryRemove(key, out _);
-    }
-
-    /// <summary>How long a rejected login is remembered. qBittorrent also answers a login with 403 when it has
-    /// temporarily banned the IP after repeated failures, and the password can be fixed on the qBittorrent side,
-    /// so the mark expires and a later call tries again instead of failing until the settings change.</summary>
-    internal static readonly TimeSpan RejectionLifetime = TimeSpan.FromMinutes(10);
-
-    public bool IsLoginRejected(QBittorrentSettings settings)
-    {
-        var key = KeyOf(settings);
-        if (!rejected.TryGetValue(key, out var markedAt)) return false;
-        if (DateTime.UtcNow - markedAt < RejectionLifetime) return true;
-        rejected.TryRemove(key, out _);
-        return false;
-    }
-
-    public void MarkLoginRejected(QBittorrentSettings settings)
-    {
-        var key = KeyOf(settings);
-        sids.TryRemove(key, out _);
-        rejected[key] = DateTime.UtcNow;
-    }
-
-    /// <summary>Drops the cached session and any "login rejected" mark, so the next call logs in again.</summary>
-    public void Forget(QBittorrentSettings settings)
-    {
-        var key = KeyOf(settings);
-        sids.TryRemove(key, out _);
-        rejected.TryRemove(key, out _);
     }
 }
