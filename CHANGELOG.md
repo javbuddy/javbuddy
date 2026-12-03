@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-03
+
 ### Fixed
 
 - **Organizing a torrent through javinizer-go 1.6.4 or later no longer fails with "409 explicit cast changes require an authoritative cast version and result revision".** The poster-crop fix-up Javbuddy saves just before organizing, and the review step's "use as cover" and "remove screenshot" actions, now send the result revision that newer javinizer-go requires.
