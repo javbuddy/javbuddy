@@ -10,30 +10,26 @@
 
 <PageTitle>Torrents · Javbuddy</PageTitle>
 
-<div class="activity-toolbar">
-    <button class="activity-toolbar-btn" @onclick="LoadAsync" disabled="@loading">
-        <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2v1z" /><path d="M8 4.466V.534a.25.25 0 0 1 .41-.192l2.36 1.966c.12.1.12.284 0 .384L8.41 4.658A.25.25 0 0 1 8 4.466z" /></svg>
-        @(loading ? "Refreshing…" : "Refresh")
-    </button>
-    @if (!string.IsNullOrWhiteSpace(qbittorrentUrl))
+<div class="activity-torrents-header">
+    <h1 class="activity-torrents-title">Torrents</h1>
+    @if (list is { Success: true })
     {
-        <a class="activity-toolbar-btn" href="@qbittorrentUrl" target="_blank" rel="noopener noreferrer">
-            <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.636 3.5a.5.5 0 0 0-.5-.5H1.5A1.5 1.5 0 0 0 0 4.5v10A1.5 1.5 0 0 0 1.5 16h10a1.5 1.5 0 0 0 1.5-1.5V7.864a.5.5 0 0 0-1 0V14.5a.5.5 0 0 1-.5.5h-10a.5.5 0 0 1-.5-.5v-10a.5.5 0 0 1 .5-.5h6.636a.5.5 0 0 0 .5-.5z"/><path fill-rule="evenodd" d="M16 .5a.5.5 0 0 0-.5-.5h-5a.5.5 0 0 0 0 1h3.793L6.146 9.146a.5.5 0 1 0 .708.708L15 1.707V5.5a.5.5 0 0 0 1 0v-5z"/></svg>
-            Open qBittorrent
-        </a>
+        <span class="activity-count-badge" title="Torrents in qBittorrent">@list.Torrents.Count</span>
     }
-</div>
-
-<h1 class="data-page-title activity-title">Torrents</h1>
-
-<p class="text-muted activity-intro">Every torrent in qBittorrent, including ones Javbuddy didn't grab. Sort a finished one to link it to a movie and run it through the sort wizard.</p>
-
-@if (list?.Category is { } category)
-{
-    <div class="mb-3">
-        <StatusFilterButtonGroup Options="@CategoryOptions(category)" />
+    <InfoTip PageHeader="true" Text="Every torrent in qBittorrent, including ones Javbuddy didn't grab. Sort a finished one to link it to a movie and run it through the sort wizard." />
+    <div class="activity-torrents-actions">
+        <button type="button" class="activity-icon-btn" @onclick="LoadAsync" disabled="@loading"
+                aria-label="@(loading ? "Refreshing" : "Refresh")" title="@(loading ? "Refreshing…" : "Refresh")">
+            <svg class="@(loading ? "activity-spin" : null)" viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2v1z" /><path d="M8 4.466V.534a.25.25 0 0 1 .41-.192l2.36 1.966c.12.1.12.284 0 .384L8.41 4.658A.25.25 0 0 1 8 4.466z" /></svg>
+        </button>
+        @if (!string.IsNullOrWhiteSpace(qbittorrentUrl))
+        {
+            <a class="activity-icon-btn" href="@qbittorrentUrl" target="_blank" rel="noopener noreferrer" aria-label="Open qBittorrent" title="Open qBittorrent">
+                <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.636 3.5a.5.5 0 0 0-.5-.5H1.5A1.5 1.5 0 0 0 0 4.5v10A1.5 1.5 0 0 0 1.5 16h10a1.5 1.5 0 0 0 1.5-1.5V7.864a.5.5 0 0 0-1 0V14.5a.5.5 0 0 1-.5.5h-10a.5.5 0 0 1-.5-.5v-10a.5.5 0 0 1 .5-.5h6.636a.5.5 0 0 0 .5-.5z"/><path fill-rule="evenodd" d="M16 .5a.5.5 0 0 0-.5-.5h-5a.5.5 0 0 0 0 1h3.793L6.146 9.146a.5.5 0 1 0 .708.708L15 1.707V5.5a.5.5 0 0 0 1 0v-5z"/></svg>
+            </a>
+        }
     </div>
-}
+</div>
 
 @if (list is null)
 {
@@ -49,69 +45,143 @@ else if (list.Torrents.Count == 0)
 }
 else
 {
-    <div class="activity-table">
-        <div class="data-table-row data-table-stack data-table-header activity-row activity-header activity-row-torrents">
-            <span>Name</span>
-            <span>Size</span>
-            <span>Progress</span>
-            <span>Category</span>
-            <span>Tags</span>
-            <span>Path</span>
-            <span>Movie</span>
-        </div>
-        @foreach (var item in list.Torrents)
+    var shown = query.Apply(list.Torrents);
+    <div class="activity-filters">
+        <input type="search" class="form-control form-control-sm activity-filter-search" placeholder="Search name, path or code…"
+               aria-label="Search torrents" value="@searchText" @oninput="OnSearchInput" />
+        <select class="form-select form-select-sm" aria-label="Status" value="@query.Status" @onchange="e => SetStatus(e.Value)">
+            <option value="@ClientTorrentStatus.All">All statuses</option>
+            <option value="@ClientTorrentStatus.Downloading">Downloading</option>
+            <option value="@ClientTorrentStatus.Finished">Finished</option>
+            <option value="@ClientTorrentStatus.Paused">Paused</option>
+            <option value="@ClientTorrentStatus.Error">Error</option>
+        </select>
+        <select class="form-select form-select-sm" aria-label="Tracked by Javbuddy" value="@query.Tracking" @onchange="e => SetTracking(e.Value)">
+            <option value="@ClientTorrentTracking.All">Tracked or not</option>
+            <option value="@ClientTorrentTracking.NotTracked">Not tracked</option>
+            <option value="@ClientTorrentTracking.Tracked">Tracked</option>
+        </select>
+        <select class="form-select form-select-sm" aria-label="Category" value="@(query.Category ?? "")" @onchange="e => SetCategory(e.Value)">
+            <option value="">All categories</option>
+            <option value="@ClientTorrentQuery.None">Uncategorized</option>
+            @if (query.Category is { } activeCategory && activeCategory != ClientTorrentQuery.None && !categories.Contains(activeCategory))
+            {
+                @* From a link or a reload that left no torrent in it: show it rather than a select that claims "All". *@
+                <option value="@activeCategory">@activeCategory</option>
+            }
+            @foreach (var category in categories)
+            {
+                <option value="@category">@category</option>
+            }
+        </select>
+        <select class="form-select form-select-sm" aria-label="Tag" value="@(query.Tag ?? "")" @onchange="e => SetTag(e.Value)">
+            <option value="">All tags</option>
+            <option value="@ClientTorrentQuery.None">Untagged</option>
+            @if (query.Tag is { } activeTag && activeTag != ClientTorrentQuery.None && !tags.Contains(activeTag))
+            {
+                <option value="@activeTag">@activeTag</option>
+            }
+            @foreach (var tag in tags)
+            {
+                <option value="@tag">@tag</option>
+            }
+        </select>
+        @if (query.HasFilters)
         {
-            var torrent = item.Torrent;
-            <div class="data-table-row data-table-stack activity-row activity-row-torrents" @key="torrent.Hash">
-                <span class="text-break">@torrent.Name</span>
-                <span>@ByteSizeFormatter.Format(torrent.Size)</span>
-                <span class="activity-status">
-                    <span>@($"{torrent.Progress:P0}")</span>
-                    <div class="activity-progress" title="@torrent.State">
-                        <div class="activity-progress-bar" style="width: @((torrent.Progress * 100).ToString("0"))%"></div>
-                    </div>
-                </span>
-                <span>@(string.IsNullOrEmpty(torrent.Category) ? "—" : torrent.Category)</span>
-                <span class="text-break">@(string.IsNullOrEmpty(torrent.Tags) ? "—" : torrent.Tags)</span>
-                <span class="text-break activity-path" title="@torrent.SavePath">@(torrent.ContentPath ?? torrent.SavePath)</span>
-                <span class="activity-torrent-action">
-                    @if (item.TrackedDownloadId is int downloadId)
-                    {
-                        <a class="data-table-link activity-movie-link" href="@($"/movies/{Uri.EscapeDataString(item.TrackedMovieCode!)}")">@item.TrackedMovieCode</a>
-                        @if (item.IsComplete)
-                        {
-                            <a class="activity-sort-link" href="@($"/activity/sort/{downloadId}")">Sort</a>
-                        }
-                    }
-                    else if (!item.IsComplete)
-                    {
-                        <span class="text-muted">Downloading</span>
-                    }
-                    else if (pickingHash == torrent.Hash)
-                    {
-                        <form class="activity-takeover-form" @onsubmit="TakeOverAsync">
-                            <input class="form-control form-control-sm" placeholder="Movie code" aria-label="Movie code for @torrent.Name" @bind="code" @bind:event="oninput" disabled="@takingOver" />
-                            <button type="submit" class="activity-sort-link" disabled="@(takingOver || string.IsNullOrWhiteSpace(code))">@(takingOver ? "Linking…" : "Sort")</button>
-                            <button type="button" class="btn btn-link btn-sm p-0" @onclick="CancelPick" disabled="@takingOver">Cancel</button>
-                        </form>
-                        @if (takeoverError is not null)
-                        {
-                            <div class="text-danger small">@takeoverError</div>
-                        }
-                    }
-                    else
-                    {
-                        <button type="button" class="activity-sort-link" @onclick="() => StartPick(item)">Sort</button>
-                    }
-                </span>
-            </div>
+            <button type="button" class="btn btn-link btn-sm p-0" @onclick="ClearFilters">Clear filters</button>
         }
+        <span class="text-muted small activity-filter-count">@shown.Count of @list.Torrents.Count</span>
     </div>
+
+    @if (shown.Count == 0)
+    {
+        <div class="alert alert-info" style="max-width: 640px;">No torrents match these filters</div>
+    }
+    else
+    {
+        <div class="activity-table">
+            <div class="data-table-row data-table-stack data-table-header activity-row activity-header activity-row-torrents">
+                @SortHeader("Name", ClientTorrentSort.Name)
+                @SortHeader("Size", ClientTorrentSort.Size)
+                @SortHeader("Progress", ClientTorrentSort.Progress)
+                @SortHeader("Added", ClientTorrentSort.Added)
+                @SortHeader("Completed", ClientTorrentSort.Completed)
+                @SortHeader("Category", ClientTorrentSort.Category)
+                <span>Tags</span>
+                <span>Movie</span>
+            </div>
+            @foreach (var item in shown)
+            {
+                var torrent = item.Torrent;
+                <div class="data-table-row data-table-stack activity-row activity-row-torrents" @key="torrent.Hash">
+                    <span class="activity-torrent-name">
+                        <span class="text-break">@torrent.Name</span>
+                        <span class="text-break activity-path" title="@torrent.SavePath">@(torrent.ContentPath ?? torrent.SavePath)</span>
+                    </span>
+                    <span>@ByteSizeFormatter.Format(torrent.Size)</span>
+                    <span class="activity-status">
+                        <span>@($"{torrent.Progress:P0}")</span>
+                        <div class="activity-progress" title="@torrent.State">
+                            <div class="activity-progress-bar" style="width: @((torrent.Progress * 100).ToString("0"))%"></div>
+                        </div>
+                    </span>
+                    <span>@FormatDate(torrent.AddedOn)</span>
+                    @* qBittorrent keeps the old completion time after a recheck finds data missing. *@
+                    <span>@(item.IsComplete ? FormatDate(torrent.CompletionOn) : "—")</span>
+                    <span>@(string.IsNullOrEmpty(torrent.Category) ? "—" : torrent.Category)</span>
+                    <span class="text-break">@(string.IsNullOrEmpty(torrent.Tags) ? "—" : torrent.Tags)</span>
+                    <span class="activity-torrent-action">
+                        @if (item.TrackedDownloadId is int downloadId)
+                        {
+                            <a class="data-table-link activity-movie-link" href="@($"/movies/{Uri.EscapeDataString(item.TrackedMovieCode!)}")">@item.TrackedMovieCode</a>
+                            @if (item.IsComplete)
+                            {
+                                <a class="activity-sort-link" href="@($"/activity/sort/{downloadId}")">Sort</a>
+                            }
+                        }
+                        else if (!item.IsComplete)
+                        {
+                            <span class="text-muted">Downloading</span>
+                        }
+                        else if (pickingHash == torrent.Hash)
+                        {
+                            <form class="activity-takeover-form" @onsubmit="TakeOverAsync">
+                                <input class="form-control form-control-sm" placeholder="Movie code" aria-label="Movie code for @torrent.Name" @bind="code" @bind:event="oninput" disabled="@takingOver" />
+                                <button type="submit" class="activity-sort-link" disabled="@(takingOver || string.IsNullOrWhiteSpace(code))">@(takingOver ? "Linking…" : "Sort")</button>
+                                <button type="button" class="btn btn-link btn-sm p-0" @onclick="CancelPick" disabled="@takingOver">Cancel</button>
+                            </form>
+                            @if (takeoverError is not null)
+                            {
+                                <div class="text-danger small">@takeoverError</div>
+                            }
+                        }
+                        else
+                        {
+                            <button type="button" class="activity-sort-link" @onclick="() => StartPick(item)">Sort</button>
+                        }
+                    </span>
+                </div>
+            }
+        </div>
+    }
 }
 
 @code {
     private ClientTorrentList? list;
-    private bool showAllCategories;
+    private IReadOnlyList<string> categories = [];
+    private IReadOnlyList<string> tags = [];
+
+    private ClientTorrentQuery query = new();
+    private string searchText = "";
+    private readonly Debouncer searchDebouncer = new();
+
+    [SupplyParameterFromQuery(Name = "q")] public string? Search { get; set; }
+    [SupplyParameterFromQuery(Name = "status")] public string? Status { get; set; }
+    [SupplyParameterFromQuery(Name = "tracked")] public string? Tracked { get; set; }
+    [SupplyParameterFromQuery(Name = "category")] public string? Category { get; set; }
+    [SupplyParameterFromQuery(Name = "tag")] public string? Tag { get; set; }
+    [SupplyParameterFromQuery(Name = "sort")] public string? SortBy { get; set; }
+    [SupplyParameterFromQuery(Name = "dir")] public string? Direction { get; set; }
     private bool loading;
     private string? qbittorrentUrl;
 
@@ -127,17 +197,122 @@ else
         await LoadAsync();
     }
 
+    protected override void OnParametersSet()
+    {
+        var sort = ParseEnum(SortBy, ClientTorrentSort.Added);
+        query = new ClientTorrentQuery(
+            Search,
+            ParseEnum(Status, ClientTorrentStatus.All),
+            ParseEnum(Tracked, ClientTorrentTracking.All),
+            string.IsNullOrEmpty(Category) ? null : Category,
+            string.IsNullOrEmpty(Tag) ? null : Tag,
+            sort,
+            Direction switch
+            {
+                "asc" => false,
+                "desc" => true,
+                _ => ClientTorrentQuery.DefaultDescending(sort)
+            });
+        // Only when the URL changed it from elsewhere (back button, Clear filters), so a URL update landing while the
+        // user keeps typing can't overwrite what they've typed since.
+        // Spaces-only text stays in the box, though the URL drops it.
+        if (!searchDebouncePending && !string.Equals(Search ?? "", searchText.Trim(), StringComparison.Ordinal))
+        {
+            searchText = Search ?? "";
+        }
+    }
+
+    /// <summary>A URL value by name only: Enum.TryParse also takes numbers, and "?status=7" would hide every row.</summary>
+    private static TEnum ParseEnum<TEnum>(string? value, TEnum fallback) where TEnum : struct, Enum =>
+        !string.IsNullOrEmpty(value) && !char.IsDigit(value[0]) && !value.StartsWith('-')
+        && Enum.TryParse<TEnum>(value, true, out var parsed) && Enum.IsDefined(parsed) ? parsed : fallback;
+
+    private RenderFragment SortHeader(string label, ClientTorrentSort sort) => __builder =>
+    {
+        var active = query.Sort == sort;
+        @* A real button, so Enter and Space sort; aria-sort belongs on the column header around it. *@
+        <span class="activity-sortable @(active ? "activity-sortable-active" : null)" role="columnheader"
+              aria-sort="@(active ? (query.Descending ? "descending" : "ascending") : "none")">
+            <button type="button" class="activity-sort-btn" @onclick="() => Navigate(query.ToggleSort(sort))">
+                @label
+                @if (active)
+                {
+                    <span class="activity-sort-arrow" aria-hidden="true">@(query.Descending ? "▼" : "▲")</span>
+                }
+            </button>
+        </span>
+    };
+
+    private bool searchDebouncePending;
+
+    private async Task OnSearchInput(ChangeEventArgs e)
+    {
+        searchText = e.Value?.ToString() ?? "";
+        searchDebouncePending = true;
+        await searchDebouncer.RunAsync(_ =>
+        {
+            searchDebouncePending = false;
+            Navigate(query with { Search = string.IsNullOrWhiteSpace(searchText) ? null : searchText });
+            return Task.CompletedTask;
+        });
+    }
+
+    private void SetStatus(object? value) =>
+        Navigate(query with { Status = Enum.TryParse<ClientTorrentStatus>(value?.ToString(), out var v) ? v : ClientTorrentStatus.All });
+
+    private void SetTracking(object? value) =>
+        Navigate(query with { Tracking = Enum.TryParse<ClientTorrentTracking>(value?.ToString(), out var v) ? v : ClientTorrentTracking.All });
+
+    private void SetCategory(object? value) =>
+        Navigate(query with { Category = string.IsNullOrEmpty(value?.ToString()) ? null : value.ToString() });
+
+    private void SetTag(object? value) =>
+        Navigate(query with { Tag = string.IsNullOrEmpty(value?.ToString()) ? null : value.ToString() });
+
+    private void ClearFilters()
+    {
+        searchDebouncer.Cancel();
+        searchDebouncePending = false;
+        Navigate(new ClientTorrentQuery(Sort: query.Sort, Descending: query.Descending));
+    }
+
+    /// <summary>Puts the filters and sort in the URL (replacing the history entry), so a reload or a shared link keeps
+    /// them. Defaults are left out to keep the URL short.</summary>
+    private void Navigate(ClientTorrentQuery next)
+    {
+        var defaults = new ClientTorrentQuery();
+        Nav.NavigateTo(Nav.GetUriWithQueryParameters(new Dictionary<string, object?>
+        {
+            // Untrimmed (Apply trims): a trimmed value coming back through the URL would delete a space being typed.
+            ["q"] = string.IsNullOrWhiteSpace(next.Search) ? null : next.Search,
+            ["status"] = next.Status == defaults.Status ? null : next.Status.ToString().ToLowerInvariant(),
+            ["tracked"] = next.Tracking == defaults.Tracking ? null : next.Tracking.ToString().ToLowerInvariant(),
+            ["category"] = next.Category,
+            ["tag"] = next.Tag,
+            ["sort"] = next.Sort == defaults.Sort ? null : next.Sort.ToString().ToLowerInvariant(),
+            ["dir"] = next.Descending == ClientTorrentQuery.DefaultDescending(next.Sort) ? null : next.Descending ? "desc" : "asc",
+        }), replace: true);
+    }
+
+    private static string FormatDate(long unixSeconds) =>
+        unixSeconds > 0 ? DateTimeOffset.FromUnixTimeSeconds(unixSeconds).LocalDateTime.ToString("MMM d yyyy, HH:mm") : "—";
+
     private int loadVersion;
 
     private async Task LoadAsync()
     {
-        // Loads can overlap (a sync-triggered reload and a toggle click): only the latest one may land.
+        // Loads can overlap (a sync-triggered reload and a Refresh click): only the latest one may land.
         var version = ++loadVersion;
         loading = true;
         try
         {
-            var loaded = await TakeoverService.ListAsync(showAllCategories);
-            if (version == loadVersion) list = loaded;
+            var loaded = await TakeoverService.ListAsync();
+            if (version == loadVersion)
+            {
+                list = loaded;
+                categories = [.. loaded.Torrents.Select(t => t.Torrent.Category).Where(c => !string.IsNullOrEmpty(c)).Distinct().Order(StringComparer.OrdinalIgnoreCase)!];
+                tags = [.. loaded.Torrents.SelectMany(t => ClientTorrentQuery.SplitTags(t.Torrent.Tags)).Distinct().Order(StringComparer.OrdinalIgnoreCase)];
+            }
         }
         finally
         {
@@ -150,19 +325,6 @@ else
         await LoadAsync();
         StateHasChanged();
     });
-
-    private IReadOnlyList<FilterButtonOption> CategoryOptions(string category) =>
-    [
-        new(category, !showAllCategories, EventCallback.Factory.Create(this, () => SetShowAllAsync(false))),
-        new("All torrents", showAllCategories, EventCallback.Factory.Create(this, () => SetShowAllAsync(true))),
-    ];
-
-    private async Task SetShowAllAsync(bool showAll)
-    {
-        if (showAllCategories == showAll) return;
-        showAllCategories = showAll;
-        await LoadAsync();
-    }
 
     private void StartPick(ClientTorrent item)
     {
@@ -204,5 +366,9 @@ else
         }
     }
 
-    public void Dispose() => ChangeNotifier.Changed -= OnChangedElsewhere;
+    public void Dispose()
+    {
+        ChangeNotifier.Changed -= OnChangedElsewhere;
+        searchDebouncer.Dispose();
+    }
 }

@@ -291,15 +291,4 @@ public class QBittorrentClientTests
         Assert.True(result.Success);
         Assert.Empty(server.Requests);
     }
-
-    [Theory]
-    [InlineData("javbuddy", "javbuddy")]
-    [InlineData("", null)]
-    [InlineData(null, null)]
-    public async Task GetCategoryAsync_ReturnsTheConfiguredCategoryOrNull(string? configured, string? expected)
-    {
-        using var factory = await SeededFactoryAsync(category: configured);
-
-        Assert.Equal(expected, await CreateClient(new FakeQBittorrent(), factory).GetCategoryAsync());
-    }
 }

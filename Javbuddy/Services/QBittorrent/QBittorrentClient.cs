@@ -44,9 +44,6 @@ public interface IQBittorrentClient
     /// <summary>The torrents with these hashes (case-insensitive), whatever their category. A hash qBittorrent
     /// doesn't know is simply missing from the result.</summary>
     Task<QBittorrentTorrentsResult> GetTorrentsByHashAsync(IReadOnlyCollection<string> hashes, CancellationToken ct = default);
-
-    /// <summary>The configured category, or null when none is set (or qBittorrent isn't configured).</summary>
-    Task<string?> GetCategoryAsync(CancellationToken ct = default);
     Task<bool> DeleteTorrentAsync(string hash, bool deleteFiles = false, CancellationToken ct = default);
 }
 
@@ -240,12 +237,6 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
 
         // qBittorrent takes a "|"-separated list and matches it case-insensitively.
         return await QueryTorrentsAsync(settings, $"hashes={Uri.EscapeDataString(string.Join('|', hashes))}", ct);
-    }
-
-    public async Task<string?> GetCategoryAsync(CancellationToken ct = default)
-    {
-        var settings = await GetSettingsAsync(ct);
-        return string.IsNullOrWhiteSpace(settings?.Category) ? null : settings.Category;
     }
 
     private Task<QBittorrentTorrentsResult> QueryTorrentsAsync(QBittorrentSettings settings, string? query, CancellationToken ct) =>

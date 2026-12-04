@@ -13,9 +13,8 @@ public sealed record ClientTorrent(QBittorrentTorrentDto Torrent, int? TrackedDo
     public bool IsComplete => Torrent.Progress >= 1;
 }
 
-/// <summary>Outcome of listing qBittorrent's torrents. <see cref="Category"/> is the configured category (null when none
-/// is set), so the page knows whether a "show all" toggle means anything.</summary>
-public sealed record ClientTorrentList(bool Success, string? ErrorMessage, string? Category, List<ClientTorrent> Torrents);
+/// <summary>Outcome of listing qBittorrent's torrents.</summary>
+public sealed record ClientTorrentList(bool Success, string? ErrorMessage, List<ClientTorrent> Torrents);
 
 /// <summary>Outcome of taking a torrent over; <see cref="TorrentDownloadId"/> is the download to open the sort wizard on.</summary>
 public sealed record TorrentTakeoverResult(bool Success, string? ErrorMessage, int? TorrentDownloadId)
@@ -25,9 +24,9 @@ public sealed record TorrentTakeoverResult(bool Success, string? ErrorMessage, i
 
 public interface ITorrentTakeoverService
 {
-    /// <summary>qBittorrent's torrents (only the configured category unless <paramref name="allCategories"/>), each
+    /// <summary>Every torrent in qBittorrent, whatever the configured category, each
     /// marked with the active download already tracking it.</summary>
-    Task<ClientTorrentList> ListAsync(bool allCategories, CancellationToken ct = default);
+    Task<ClientTorrentList> ListAsync(CancellationToken ct = default);
 
     /// <summary>Links a finished torrent to the movie with <paramref name="code"/> (adding the movie first when it isn't
     /// tracked yet) and records it as a download, so it can go through the sort wizard. A torrent already tracked
@@ -43,15 +42,12 @@ public class TorrentTakeoverService(
     IMovieAddService movieAddService,
     TorrentChangeNotifier changeNotifier) : ITorrentTakeoverService
 {
-    public async Task<ClientTorrentList> ListAsync(bool allCategories, CancellationToken ct = default)
+    public async Task<ClientTorrentList> ListAsync(CancellationToken ct = default)
     {
-        var category = await qBittorrentClient.GetCategoryAsync(ct);
-        var result = allCategories || category is null
-            ? await qBittorrentClient.GetAllTorrentsAsync(ct)
-            : await qBittorrentClient.GetTorrentsAsync(ct);
+        var result = await qBittorrentClient.GetAllTorrentsAsync(ct);
         if (!result.Success)
         {
-            return new ClientTorrentList(false, result.ErrorMessage ?? "qBittorrent unreachable.", category, []);
+            return new ClientTorrentList(false, result.ErrorMessage ?? "qBittorrent unreachable.", []);
         }
 
         Dictionary<string, (int Id, string MovieCode)> trackedByHash;
@@ -82,7 +78,7 @@ public class TorrentTakeoverService(
                     CodeNormalization.ExtractMovieCode(t.Name)?.ToUpperInvariant());
             })
             .ToList();
-        return new ClientTorrentList(true, null, category, torrents);
+        return new ClientTorrentList(true, null, torrents);
     }
 
     public async Task<TorrentTakeoverResult> TakeOverAsync(string hash, string code, CancellationToken ct = default)

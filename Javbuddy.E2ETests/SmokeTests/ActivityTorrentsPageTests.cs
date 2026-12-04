@@ -29,7 +29,7 @@ public class ActivityTorrentsPageTests
         await page.GotoInteractiveAsync("/activity/torrents");
 
         await Expect(page).ToHaveTitleAsync("Torrents · Javbuddy");
-        await Expect(page.Locator("h1.activity-title")).ToHaveTextAsync("Torrents");
+        await Expect(page.Locator("h1.activity-torrents-title")).ToHaveTextAsync("Torrents");
         var row = page.Locator(".activity-row-torrents", new() { HasText = "E2E-TORRENTS-1" });
         await Expect(row.Locator("button.activity-sort-link")).ToBeVisibleAsync();
         await Expect(page.Locator("nav.nav a.nav-sublink", new() { HasText = "Torrents" })).ToHaveClassAsync(new Regex("active"));

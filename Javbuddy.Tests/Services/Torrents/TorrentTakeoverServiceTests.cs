@@ -78,17 +78,15 @@ public class TorrentTakeoverServiceTests
         using var f = new Fixture();
         var trackedId = await f.SeedDownloadAsync("AAA");
         await f.SeedDownloadAsync("BBB", removedAt: DateTime.UtcNow);
-        f.Client.GetCategoryAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
         f.Client.GetAllTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true,
         [
             new QBittorrentTorrentDto { Hash = "aaa", Name = "whatever", AddedOn = 2 },
             new QBittorrentTorrentDto { Hash = "bbb", Name = "[site] sivr-505 1080p", AddedOn = 1 }
         ]));
 
-        var list = await f.Service.ListAsync(allCategories: false);
+        var list = await f.Service.ListAsync();
 
         Assert.True(list.Success);
-        Assert.Null(list.Category);
         Assert.Equal(["aaa", "bbb"], list.Torrents.Select(t => t.Torrent.Hash));
         Assert.Equal(trackedId, list.Torrents[0].TrackedDownloadId);
         Assert.Equal("TRK-001", list.Torrents[0].TrackedMovieCode);
@@ -97,21 +95,16 @@ public class TorrentTakeoverServiceTests
         Assert.Equal("SIVR-505", list.Torrents[1].SuggestedCode);
     }
 
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
-    public async Task ListAsync_WithACategory_ListsAllOnlyWhenAsked(bool allCategories, bool expectAll)
+    [Fact]
+    public async Task ListAsync_ListsEveryCategory()
     {
         using var f = new Fixture();
-        f.Client.GetCategoryAsync(Arg.Any<CancellationToken>()).Returns("javbuddy");
         f.Client.GetAllTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true, []));
-        f.Client.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true, []));
 
-        var list = await f.Service.ListAsync(allCategories);
+        await f.Service.ListAsync();
 
-        Assert.Equal("javbuddy", list.Category);
-        await f.Client.Received(expectAll ? 1 : 0).GetAllTorrentsAsync(Arg.Any<CancellationToken>());
-        await f.Client.Received(expectAll ? 0 : 1).GetTorrentsAsync(Arg.Any<CancellationToken>());
+        await f.Client.Received(1).GetAllTorrentsAsync(Arg.Any<CancellationToken>());
+        await f.Client.DidNotReceiveWithAnyArgs().GetTorrentsAsync(default);
     }
 
     [Fact]
@@ -120,7 +113,7 @@ public class TorrentTakeoverServiceTests
         using var f = new Fixture();
         f.Client.GetAllTorrentsAsync(Arg.Any<CancellationToken>()).Returns(QBittorrentTorrentsResult.Failure("down"));
 
-        var list = await f.Service.ListAsync(allCategories: true);
+        var list = await f.Service.ListAsync();
 
         Assert.False(list.Success);
         Assert.Equal("down", list.ErrorMessage);

@@ -166,6 +166,7 @@ Domain services (`Services/<Group>/*.cs`):
 | `TorrentChangeNotifier.cs` | Cross-circuit pub/sub for torrent queue changes |
 | `TorrentGrabService.cs` | Send a torrent to qBittorrent |
 | `TorrentQueueService.cs` | Activity > Queue reads (active downloads, count for the sidebar badge) and removal of selected downloads from qBittorrent |
+| `ClientTorrentQuery.cs` | Pure filter/sort for Activity > Torrents (search, status buckets, tracked, category/tag, column sort) |
 | `TorrentTakeoverService.cs` | Activity > Torrents: lists qBittorrent's torrents marked with the download tracking each, and takes an untracked one over (links it to a movie, adding the movie if needed) for the sort wizard |
 | `TorrentLiveProgress.cs` | Pure merge of qBittorrent's live torrent list (progress, speed, ETA by hash) into the Queue page's loaded rows |
 | `SystemStatusService.cs` | System > Status: migration state, health messages, which integrations are configured (via `ConnectionStatusService`) and their live connection tests |

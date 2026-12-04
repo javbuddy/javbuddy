@@ -36,8 +36,36 @@
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
 }
 
+.info-tip-page:hover::after,
+.info-tip-page:focus-visible::after {
+    right: auto;
+    left: 0;
+}
+
 .info-tip:hover,
 .info-tip:focus-visible {
     color: #ffffff;
     border-color: #ffffff;
 }
+
+.info-tip-page {
+    color: var(--jb-muted);
+    border-color: #adb5bd;
+}
+
+    .info-tip-page:hover,
+    .info-tip-page:focus-visible {
+        color: var(--jb-info);
+        border-color: var(--jb-info);
+    }
+
+:root[data-theme="dark"] .info-tip-page {
+    color: var(--jb-dark-muted);
+    border-color: #5a6177;
+}
+
+    :root[data-theme="dark"] .info-tip-page:hover,
+    :root[data-theme="dark"] .info-tip-page:focus-visible {
+        color: #4fc3e0;
+        border-color: #4fc3e0;
+    }
