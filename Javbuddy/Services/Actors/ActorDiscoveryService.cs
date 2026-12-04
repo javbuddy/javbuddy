@@ -50,6 +50,11 @@ public interface IActorDiscoveryService
     Task<ActorImportResult> ImportCandidatesAsync(IReadOnlyList<DiscoveredActorCandidate> candidates, IProgress<TaskProgress>? progress = null, CancellationToken ct = default);
     Task<ActorImportResult> ImportCandidatesAsync(IReadOnlyList<DiscoveredActorCandidate> candidates, CancellationToken ct) => ImportCandidatesAsync(candidates, null, ct);
 
+    /// <summary>Tracks one name from a movie's cast text as a new actor, named exactly as the cast text has it. The
+    /// movie's .nfo entry for them, if any, adds their Japanese name and remote photo; a local .actors headshot is
+    /// imported too. Fails when the name isn't in the movie's cast or an existing actor already matches it.</summary>
+    Task<ActorOperationResult> ImportCastMemberAsync(int movieId, string castName, CancellationToken ct = default);
+
     Task<ActorDiscoveryResult> DiscoverFromMoviesAsync(IProgress<TaskProgress>? progress = null, CancellationToken ct = default);
     Task<ActorDiscoveryResult> DiscoverFromMoviesAsync(CancellationToken ct) => DiscoverFromMoviesAsync(null, ct);
 }
@@ -488,6 +493,53 @@ public class ActorDiscoveryService(
             }
             throw;
         }
+    }
+
+    public async Task<ActorOperationResult> ImportCastMemberAsync(int movieId, string castName, CancellationToken ct = default)
+    {
+        Movie? movie;
+        List<Actor> existingActors;
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        {
+            movie = await db.Movies.AsNoTracking().FirstOrDefaultAsync(m => m.Id == movieId, ct);
+            if (movie is null) return ActorOperationResult.Fail("Movie not found.");
+            existingActors = await db.Actors.AsNoTracking().Where(a => a.PlaceholderMovieId == null).Include(a => a.Aliases).ToListAsync(ct);
+        }
+
+        var name = ActorMatching.SplitNames(movie.MetaActresses)
+            .FirstOrDefault(n => string.Equals(n, castName.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (name is null) return ActorOperationResult.Fail($"\"{castName}\" is not in this movie's cast.");
+
+        // The cast text's name is the actor's name, so the new actor matches this movie by it. The .nfo entry only
+        // adds what the name lacks: it isn't merged, since its Latin name would replace a Japanese cast name.
+        var candidate = DiscoveredActorCandidate.FromName(name, movie.Code);
+        if (!string.IsNullOrWhiteSpace(movie.Code))
+        {
+            var nfoEntry = (await localLibraryClient.GetMovieActorsAsync(movie.Code, ct))
+                .Select(meta => DiscoveredActorCandidate.FromMetadata(meta, movie.Code))
+                .FirstOrDefault(other => CandidateMatchesCandidate(candidate, other));
+            if (nfoEntry is not null)
+            {
+                candidate.Thumb ??= nfoEntry.Thumb;
+                candidate.JapaneseKanji ??= nfoEntry.JapaneseKanji;
+                candidate.JapaneseKana ??= nfoEntry.JapaneseKana;
+            }
+        }
+
+        // The import would skip them without a word.
+        var existing = existingActors.FirstOrDefault(a => CandidateMatchesActor(candidate, a));
+        if (existing is not null)
+        {
+            return ActorOperationResult.Fail($"\"{name}\" already matches the tracked actor {existing.DisplayName}.");
+        }
+
+        var result = await ImportCandidatesAsync([candidate], null, ct);
+        if (result.Failures.Count > 0) return ActorOperationResult.Fail(result.Failures[0].Reason);
+
+        await using var verifyDb = await dbFactory.CreateDbContextAsync(ct);
+        var actor = await verifyDb.Actors.AsNoTracking()
+            .FirstOrDefaultAsync(a => a.FirstName == candidate.FirstName && a.LastName == candidate.LastName && a.PlaceholderMovieId == null, ct);
+        return actor is null ? ActorOperationResult.Fail($"Could not add \"{name}\" as an actor.") : ActorOperationResult.Ok(actor);
     }
 
     public Task<ActorDiscoveryResult> DiscoverFromMoviesAsync(CancellationToken ct) => DiscoverFromMoviesAsync(null, ct);

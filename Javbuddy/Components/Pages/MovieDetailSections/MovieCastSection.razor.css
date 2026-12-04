@@ -185,3 +185,25 @@ a.movie-detail-cast-avatar {
         color: #5eb4ec;
         border-color: #5eb4ec;
     }
+
+.movie-detail-cast-track-btn {
+    margin-top: 0.3rem;
+    padding: 0.1rem 0.5rem;
+    border-radius: 999px;
+    border: 1px solid #3a3f4d;
+    background: transparent;
+    color: #5eb4ec;
+    font-size: 0.72rem;
+    line-height: 1.4;
+    cursor: pointer;
+}
+
+    .movie-detail-cast-track-btn:hover:not(:disabled) {
+        border-color: #5eb4ec;
+        background: rgba(94, 180, 236, 0.1);
+    }
+
+    .movie-detail-cast-track-btn:disabled {
+        opacity: 0.6;
+        cursor: default;
+    }
