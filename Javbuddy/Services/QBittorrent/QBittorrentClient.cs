@@ -35,7 +35,18 @@ public interface IQBittorrentClient
     /// Prowlarr instance bound to 127.0.0.1 when qBittorrent runs on a different host).</summary>
     Task<QBittorrentAddResult> AddTorrentFileAsync(string movieCode, string fileName, byte[] torrentFileBytes, CancellationToken ct = default);
 
+    /// <summary>Torrents in the configured category, or every torrent when no category is set.</summary>
     Task<QBittorrentTorrentsResult> GetTorrentsAsync(CancellationToken ct = default);
+
+    /// <summary>Every torrent in qBittorrent, whatever the configured category.</summary>
+    Task<QBittorrentTorrentsResult> GetAllTorrentsAsync(CancellationToken ct = default);
+
+    /// <summary>The torrents with these hashes (case-insensitive), whatever their category. A hash qBittorrent
+    /// doesn't know is simply missing from the result.</summary>
+    Task<QBittorrentTorrentsResult> GetTorrentsByHashAsync(IReadOnlyCollection<string> hashes, CancellationToken ct = default);
+
+    /// <summary>The configured category, or null when none is set (or qBittorrent isn't configured).</summary>
+    Task<string?> GetCategoryAsync(CancellationToken ct = default);
     Task<bool> DeleteTorrentAsync(string hash, bool deleteFiles = false, CancellationToken ct = default);
 }
 
@@ -63,9 +74,10 @@ public static class QBittorrentEnvConfig
 /// count towards its WebUI IP ban, so a rejected key is simply reported on every call.
 /// Newly added torrents aren't returned with a hash, so grabs are correlated to a live torrent
 /// later by tagging them with the movie's code (see QBittorrentSyncTask). If a Category is
-/// configured, every torrent added here also gets tagged with it and torrents/info calls are
+/// configured, every torrent added here also gets tagged with it and GetTorrentsAsync is
 /// scoped to it, so this app's downloads don't mix with unrelated torrents in the same
-/// qBittorrent instance.
+/// qBittorrent instance. GetAllTorrentsAsync and GetTorrentsByHashAsync ignore the category,
+/// for Activity &gt; Torrents and for torrents taken over from it.
 /// GetSettingsAsync stays bespoke (not EffectiveSettingsResolver) because Category is independently
 /// overridable regardless of whether the connection fields (BaseUrl/ApiKey) come
 /// from env or the DB row — a shape EffectiveSettingsResolver's single env-or-DB switch doesn't fit.</summary>
@@ -203,17 +215,44 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
         var settings = await GetSettingsAsync(ct);
         if (settings is null) return QBittorrentTorrentsResult.Failure("qBittorrent is not configured.");
 
-        return await ExecuteAsync(RequestTimeout, ct,
+        // Scoped to our category (when one is configured) so torrents added outside this app don't
+        // show up in the Queue/History pages or get touched by the sync. The parameter is left out
+        // entirely without a category: an empty "category=" means "uncategorized" to qBittorrent.
+        var query = string.IsNullOrWhiteSpace(settings.Category)
+            ? null
+            : $"category={Uri.EscapeDataString(settings.Category)}";
+        return await QueryTorrentsAsync(settings, query, ct);
+    }
+
+    public async Task<QBittorrentTorrentsResult> GetAllTorrentsAsync(CancellationToken ct = default)
+    {
+        var settings = await GetSettingsAsync(ct);
+        if (settings is null) return QBittorrentTorrentsResult.Failure("qBittorrent is not configured.");
+        return await QueryTorrentsAsync(settings, null, ct);
+    }
+
+    public async Task<QBittorrentTorrentsResult> GetTorrentsByHashAsync(IReadOnlyCollection<string> hashes, CancellationToken ct = default)
+    {
+        if (hashes.Count == 0) return new QBittorrentTorrentsResult(true, []);
+
+        var settings = await GetSettingsAsync(ct);
+        if (settings is null) return QBittorrentTorrentsResult.Failure("qBittorrent is not configured.");
+
+        // qBittorrent takes a "|"-separated list and matches it case-insensitively.
+        return await QueryTorrentsAsync(settings, $"hashes={Uri.EscapeDataString(string.Join('|', hashes))}", ct);
+    }
+
+    public async Task<string?> GetCategoryAsync(CancellationToken ct = default)
+    {
+        var settings = await GetSettingsAsync(ct);
+        return string.IsNullOrWhiteSpace(settings?.Category) ? null : settings.Category;
+    }
+
+    private Task<QBittorrentTorrentsResult> QueryTorrentsAsync(QBittorrentSettings settings, string? query, CancellationToken ct) =>
+        ExecuteAsync(RequestTimeout, ct,
             async (client, token) =>
             {
-                var infoPath = "/api/v2/torrents/info";
-                if (!string.IsNullOrWhiteSpace(settings.Category))
-                {
-                    // Scoped to our category (when one is configured) so torrents added outside
-                    // this app don't show up in the Queue/History pages or get touched by the sync.
-                    infoPath += $"?category={Uri.EscapeDataString(settings.Category)}";
-                }
-
+                var infoPath = query is null ? "/api/v2/torrents/info" : $"/api/v2/torrents/info?{query}";
                 using var request = BuildRequest(HttpMethod.Get, settings, infoPath);
                 using var response = await client.SendAsync(request, token);
                 if (IsRejected(response)) return QBittorrentTorrentsResult.Failure(ApiKeyRejectedMessage);
@@ -223,7 +262,6 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
                 return new QBittorrentTorrentsResult(true, torrents ?? []);
             },
             QBittorrentTorrentsResult.Failure);
-    }
 
     public async Task<bool> DeleteTorrentAsync(string hash, bool deleteFiles = false, CancellationToken ct = default)
     {

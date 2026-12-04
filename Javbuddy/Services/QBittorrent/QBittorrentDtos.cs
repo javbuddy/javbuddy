@@ -39,6 +39,10 @@ public class QBittorrentTorrentDto
     [JsonPropertyName("content_path")]
     public string? ContentPath { get; set; }
 
+    /// <summary>Empty string for an uncategorized torrent.</summary>
+    [JsonPropertyName("category")]
+    public string? Category { get; set; }
+
     [JsonPropertyName("tags")]
     public string? Tags { get; set; }
 

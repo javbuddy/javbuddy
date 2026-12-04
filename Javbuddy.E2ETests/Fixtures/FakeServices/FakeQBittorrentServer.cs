@@ -74,6 +74,12 @@ public sealed class FakeQBittorrentServer : FakeHttpServer
             var torrents = string.IsNullOrEmpty(category)
                 ? Torrents
                 : Torrents.Where(t => t.Tags?.Contains(category!, StringComparison.OrdinalIgnoreCase) == true).ToList();
+            // Like real qBittorrent: a "|"-separated, case-insensitive hash filter.
+            var hashes = ((string?)ctx.Request.Query["hashes"])?.Split('|');
+            if (hashes is not null)
+            {
+                torrents = [.. torrents.Where(t => hashes.Contains(t.Hash, StringComparer.OrdinalIgnoreCase))];
+            }
             return Results.Ok(torrents);
         });
 

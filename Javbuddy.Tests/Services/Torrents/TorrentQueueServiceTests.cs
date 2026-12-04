@@ -124,6 +124,28 @@ public class TorrentQueueServiceTests
     }
 
     [Fact]
+    public async Task RemoveAsync_TorrentAddedOutsideJavbuddy_OnlyUntracksIt()
+    {
+        using var factory = new TestDbContextFactory();
+        var id = await SeedAsync(factory, "external", hash: "ext");
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            (await db.TorrentDownloads.SingleAsync()).AddedOutsideJavbuddy = true;
+            await db.SaveChangesAsync();
+        }
+        var client = Substitute.For<IQBittorrentClient>();
+        var service = new TorrentQueueService(factory, client, NoTasksLauncher(), new TorrentChangeNotifier());
+
+        await service.RemoveAsync([id]);
+
+        await client.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
+        await using var verify = await factory.CreateDbContextAsync();
+        var row = await verify.TorrentDownloads.SingleAsync();
+        Assert.Equal(TorrentDownloadStatus.Removed, row.Status);
+        Assert.NotNull(row.RemovedFromClientAt);
+    }
+
+    [Fact]
     public async Task RemoveAsync_IgnoresMissingIds()
     {
         using var factory = new TestDbContextFactory();

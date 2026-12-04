@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **Activity > Torrents lists every torrent in qBittorrent, including ones Javbuddy didn't grab, and can sort any finished one.** Each row shows the name, size, progress, category, tags and path, and links a torrent Javbuddy already tracks to its movie and sort page. For any other torrent, **Sort** asks for the movie code (prefilled from the torrent name) and adds the movie if you don't track it yet. The torrent then goes through the usual Merge → Scan → Scrape → Organize wizard. Javbuddy doesn't tag or recategorize the torrent in qBittorrent. When a category is set, the page shows that category by default and has an **All torrents** toggle. Torrents with several movies in them aren't supported yet.
+
+### Changed
+
+- For a torrent added outside Javbuddy, **Remove Selected** on Activity > Queue only stops tracking it and leaves the torrent in qBittorrent. The sort wizard's **Delete via qBittorrent** also asks you to confirm that the torrent wasn't added by Javbuddy.
+
 ## [0.11.1] - 2026-12-03
 
 ### Fixed

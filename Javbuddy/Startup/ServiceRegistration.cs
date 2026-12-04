@@ -98,6 +98,7 @@ public static class ServiceRegistration
         services.AddScoped<IQBittorrentClient, QBittorrentClient>();
         services.AddScoped<ITorrentGrabService, TorrentGrabService>();
         services.AddScoped<ITorrentQueueService, TorrentQueueService>();
+        services.AddScoped<ITorrentTakeoverService, TorrentTakeoverService>();
         services.AddScoped<ITorrentHistoryService, TorrentHistoryService>();
         services.AddScoped<ITorrentSortService, TorrentSortService>();
         services.AddScoped<ISortEditorLookupService, SortEditorLookupService>();

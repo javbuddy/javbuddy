@@ -33,12 +33,14 @@ public class QBittorrentClientTests
         public string Version = "v5.3.1\n";
         public string TorrentsBody = "[]";
         public readonly List<(string Path, string? Authorization)> Requests = [];
+        public readonly List<string> Queries = [];
 
         public FakeHttpMessageHandler Handler => new((req, _) =>
         {
             var path = req.RequestUri!.AbsolutePath;
             var authorization = req.Headers.Authorization?.ToString();
             Requests.Add((path, authorization));
+            Queries.Add(req.RequestUri.Query);
 
             if (authorization != $"Bearer {acceptedKey}") return Respond(RejectStatus);
 
@@ -230,5 +232,74 @@ public class QBittorrentClientTests
         Assert.False(result.Success);
         Assert.Equal("Server returned 500.", result.Message);
         Assert.Null(result.Version);
+    }
+
+    [Fact]
+    public async Task GetTorrentsAsync_WithACategory_FiltersByIt()
+    {
+        using var factory = await SeededFactoryAsync(category: "javbuddy");
+        var server = new FakeQBittorrent();
+
+        await CreateClient(server, factory).GetTorrentsAsync();
+
+        Assert.Equal("?category=javbuddy", Assert.Single(server.Queries));
+    }
+
+    [Fact]
+    public async Task GetTorrentsAsync_WithoutACategory_SendsNoCategoryParameter()
+    {
+        // An empty "category=" would mean "uncategorized" to qBittorrent, not "every category".
+        using var factory = await SeededFactoryAsync();
+        var server = new FakeQBittorrent();
+
+        await CreateClient(server, factory).GetTorrentsAsync();
+
+        Assert.Equal("", Assert.Single(server.Queries));
+    }
+
+    [Fact]
+    public async Task GetAllTorrentsAsync_IgnoresTheCategory_AndReadsEachTorrentsCategory()
+    {
+        using var factory = await SeededFactoryAsync(category: "javbuddy");
+        var server = new FakeQBittorrent { TorrentsBody = """[{"hash":"a","name":"x","category":"movies"},{"hash":"b","name":"y","category":""}]""" };
+
+        var result = await CreateClient(server, factory).GetAllTorrentsAsync();
+
+        Assert.Equal("", Assert.Single(server.Queries));
+        Assert.Equal(["movies", ""], result.Torrents.Select(t => t.Category));
+    }
+
+    [Fact]
+    public async Task GetTorrentsByHashAsync_SendsAPipeSeparatedHashList()
+    {
+        using var factory = await SeededFactoryAsync(category: "javbuddy");
+        var server = new FakeQBittorrent();
+
+        Assert.True((await CreateClient(server, factory).GetTorrentsByHashAsync(["aaa", "bbb"])).Success);
+
+        Assert.Equal("?hashes=aaa%7Cbbb", Assert.Single(server.Queries));
+    }
+
+    [Fact]
+    public async Task GetTorrentsByHashAsync_NoHashes_MakesNoRequest()
+    {
+        using var factory = await SeededFactoryAsync();
+        var server = new FakeQBittorrent();
+
+        var result = await CreateClient(server, factory).GetTorrentsByHashAsync([]);
+
+        Assert.True(result.Success);
+        Assert.Empty(server.Requests);
+    }
+
+    [Theory]
+    [InlineData("javbuddy", "javbuddy")]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public async Task GetCategoryAsync_ReturnsTheConfiguredCategoryOrNull(string? configured, string? expected)
+    {
+        using var factory = await SeededFactoryAsync(category: configured);
+
+        Assert.Equal(expected, await CreateClient(new FakeQBittorrent(), factory).GetCategoryAsync());
     }
 }
