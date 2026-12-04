@@ -39,7 +39,7 @@ Javbuddy is a self-hosted manager for JAV collections, modeled on Sonarr/Radarr:
 ### Actors
 - A tracked actor directory with profile data (birth date, height, measurements) from javinizer-go, r18.dev and minnano-av.
 - Per-actor **Missing** releases from their r18.dev filmography that aren't in your library, with one-click search and add.
-- Photo galleries with albums, batch upload and portrait promotion. Merge duplicate actors, and keep aliases.
+- Photo galleries with albums, batch upload and portrait promotion; animated GIFs/WebPs and short video clips play on hover. Merge duplicate actors, and keep aliases.
 
 ### Downloads & import
 - Search Prowlarr indexers and send a torrent to qBittorrent from any movie or release.
