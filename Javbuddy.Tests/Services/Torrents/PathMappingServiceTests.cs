@@ -1,7 +1,9 @@
+using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Torrents;
 
@@ -9,11 +11,18 @@ public class PathMappingServiceTests
 {
     private static readonly IConfiguration EmptyConfiguration = new ConfigurationBuilder().Build();
 
+    private static IQBittorrentClient QBittorrentWithCategory(string? category)
+    {
+        var client = Substitute.For<IQBittorrentClient>();
+        client.GetCategoryAsync(Arg.Any<CancellationToken>()).Returns(category);
+        return client;
+    }
+
     [Fact]
     public async Task UpdateAsync_RewritesAllThreePrefixes_TrimmingTrailingSlashes()
     {
         using var factory = new TestDbContextFactory();
-        var service = new PathMappingService(factory, EmptyConfiguration);
+        var service = new PathMappingService(factory, EmptyConfiguration, QBittorrentWithCategory(null));
         var mapping = await service.AddAsync("/downloads", "/scratch", appPrefix: null);
 
         await service.UpdateAsync(mapping.Id, "/downloads/javbuddy/", "/scratch/javbuddy/", @"D:\scratch\javbuddy\");
@@ -28,7 +37,7 @@ public class PathMappingServiceTests
     public async Task UpdateAsync_BlankAppPrefix_ClearsIt()
     {
         using var factory = new TestDbContextFactory();
-        var service = new PathMappingService(factory, EmptyConfiguration);
+        var service = new PathMappingService(factory, EmptyConfiguration, QBittorrentWithCategory(null));
         var mapping = await service.AddAsync("/downloads", "/scratch", @"D:\scratch");
 
         await service.UpdateAsync(mapping.Id, "/downloads", "/scratch", "  ");
@@ -40,7 +49,7 @@ public class PathMappingServiceTests
     public async Task UpdateAsync_DuplicateQBittorrentPrefix_Throws()
     {
         using var factory = new TestDbContextFactory();
-        var service = new PathMappingService(factory, EmptyConfiguration);
+        var service = new PathMappingService(factory, EmptyConfiguration, QBittorrentWithCategory(null));
         await service.AddAsync("/downloads/a", "/scratch/a", appPrefix: null);
         var second = await service.AddAsync("/downloads/b", "/scratch/b", appPrefix: null);
 
@@ -51,7 +60,7 @@ public class PathMappingServiceTests
     public async Task TranslateToAppPathAsync_UsesLongestMatchingPrefix()
     {
         using var factory = new TestDbContextFactory();
-        var service = new PathMappingService(factory, EmptyConfiguration);
+        var service = new PathMappingService(factory, EmptyConfiguration, QBittorrentWithCategory(null));
 
         await service.AddAsync("/downloads", "/scratch", @"D:\scratch");
         await service.AddAsync("/downloads/javbuddy", "/scratch/javbuddy", @"D:\scratch\torrent\javbuddy");
@@ -65,7 +74,7 @@ public class PathMappingServiceTests
     public async Task TranslateToAppPathAsync_RequiresSegmentBoundaryMatch()
     {
         using var factory = new TestDbContextFactory();
-        var service = new PathMappingService(factory, EmptyConfiguration);
+        var service = new PathMappingService(factory, EmptyConfiguration, QBittorrentWithCategory(null));
 
         await service.AddAsync("/downloads/javbuddy", "/scratch/javbuddy", @"D:\scratch\javbuddy");
 
@@ -78,7 +87,7 @@ public class PathMappingServiceTests
     public async Task TranslateToAppPathAsync_NoMappingHasAppPrefix_ReturnsInputUnchanged()
     {
         using var factory = new TestDbContextFactory();
-        var service = new PathMappingService(factory, EmptyConfiguration);
+        var service = new PathMappingService(factory, EmptyConfiguration, QBittorrentWithCategory(null));
 
         await service.AddAsync("/downloads", "/scratch", appPrefix: null);
 
@@ -91,7 +100,7 @@ public class PathMappingServiceTests
     public async Task TranslateToAppPathAsync_IgnoresQBittorrentOnlyMapping_FallsThroughToOneWithAppPrefix()
     {
         using var factory = new TestDbContextFactory();
-        var service = new PathMappingService(factory, EmptyConfiguration);
+        var service = new PathMappingService(factory, EmptyConfiguration, QBittorrentWithCategory(null));
 
         await service.AddAsync("/downloads/javbuddy/sub", "/scratch/javbuddy/sub", appPrefix: null);
         await service.AddAsync("/downloads", "/scratch", @"D:\scratch");
@@ -105,7 +114,7 @@ public class PathMappingServiceTests
     public async Task TranslateAsync_StillWorksForJavinizerPrefix_UnaffectedByAppPrefix()
     {
         using var factory = new TestDbContextFactory();
-        var service = new PathMappingService(factory, EmptyConfiguration);
+        var service = new PathMappingService(factory, EmptyConfiguration, QBittorrentWithCategory(null));
 
         await service.AddAsync("/downloads", "/scratch", @"D:\scratch");
 
@@ -195,7 +204,7 @@ public class PathMappingServiceTests
     public async Task GetAllAsync_EnvConfigured_OverridesDbMappings()
     {
         using var factory = new TestDbContextFactory();
-        var service = new PathMappingService(factory, EmptyConfiguration);
+        var service = new PathMappingService(factory, EmptyConfiguration, QBittorrentWithCategory(null));
         await service.AddAsync("/downloads", "/scratch", @"D:\scratch");
 
         var inMemory = new Dictionary<string, string?>
@@ -204,7 +213,7 @@ public class PathMappingServiceTests
             ["PathMapping:JavinizerPrefix"] = "/env-scratch"
         };
         var envConfig = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
-        var envService = new PathMappingService(factory, envConfig);
+        var envService = new PathMappingService(factory, envConfig, QBittorrentWithCategory(null));
 
         var mappings = await envService.GetAllAsync();
 
@@ -217,7 +226,7 @@ public class PathMappingServiceTests
     public async Task TranslateAsync_EnvConfigured_UsesEnvMappingInsteadOfDb()
     {
         using var factory = new TestDbContextFactory();
-        var dbService = new PathMappingService(factory, EmptyConfiguration);
+        var dbService = new PathMappingService(factory, EmptyConfiguration, QBittorrentWithCategory(null));
         await dbService.AddAsync("/downloads", "/db-scratch", appPrefix: null);
 
         var inMemory = new Dictionary<string, string?>
@@ -226,10 +235,103 @@ public class PathMappingServiceTests
             ["PathMapping:JavinizerPrefix"] = "/env-scratch"
         };
         var envConfig = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
-        var envService = new PathMappingService(factory, envConfig);
+        var envService = new PathMappingService(factory, envConfig, QBittorrentWithCategory(null));
 
         var result = await envService.TranslateAsync("/downloads/devr-041");
 
         Assert.Equal("/env-scratch/devr-041", result);
     }
+
+    [Fact]
+    public async Task TranslateAsync_PathInAnotherCategory_MapsThroughTheCategoryFolderParents()
+    {
+        using var factory = new TestDbContextFactory();
+        var service = new PathMappingService(factory, EmptyConfiguration, QBittorrentWithCategory("javbuddy"));
+        await service.AddAsync("/downloads/javbuddy", "/scratch/torrent/javbuddy", "/mnt/torrent/javbuddy");
+
+        Assert.Equal("/scratch/torrent/tv/SNOS-509", await service.TranslateAsync("/downloads/tv/SNOS-509"));
+        Assert.Equal("/mnt/torrent/tv/SNOS-509", await service.TranslateToAppPathAsync("/downloads/tv/SNOS-509"));
+        Assert.Equal("/scratch/torrent/javbuddy/SNOS-509", await service.TranslateAsync("/downloads/javbuddy/SNOS-509"));
+    }
+
+    [Fact]
+    public async Task TranslateAsync_CategoryMatchIgnoresCaseAndSiblingFolderNames()
+    {
+        using var factory = new TestDbContextFactory();
+        var service = new PathMappingService(factory, EmptyConfiguration, QBittorrentWithCategory("JavBuddy"));
+        await service.AddAsync("/downloads/javbuddy", "/scratch/torrent/javbuddy", appPrefix: null);
+
+        // "javbuddy2" is a sibling folder, not inside the mapping: the parent fallback maps it.
+        Assert.Equal("/scratch/torrent/javbuddy2/x", await service.TranslateAsync("/downloads/javbuddy2/x"));
+    }
+
+    [Fact]
+    public async Task TranslateAsync_ExplicitMappingWinsOverTheCategoryParent()
+    {
+        using var factory = new TestDbContextFactory();
+        var service = new PathMappingService(factory, EmptyConfiguration, QBittorrentWithCategory("javbuddy"));
+        await service.AddAsync("/downloads/javbuddy", "/scratch/torrent/javbuddy", appPrefix: null);
+        await service.AddAsync("/downloads/tv", "/media/tv", appPrefix: null);
+
+        Assert.Equal("/media/tv/SNOS-509", await service.TranslateAsync("/downloads/tv/SNOS-509"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("movies")]
+    public async Task TranslateAsync_NoCategoryOrMappingNotEndingInIt_LeavesOtherPathsUnchanged(string? category)
+    {
+        using var factory = new TestDbContextFactory();
+        var service = new PathMappingService(factory, EmptyConfiguration, QBittorrentWithCategory(category));
+        await service.AddAsync("/downloads/javbuddy", "/scratch/torrent/javbuddy", appPrefix: null);
+
+        Assert.Equal("/downloads/tv/SNOS-509", await service.TranslateAsync("/downloads/tv/SNOS-509"));
+    }
+
+    [Fact]
+    public async Task TranslateToAppPathAsync_AppPrefixNotEndingInCategory_LeavesOtherPathsUnchanged()
+    {
+        using var factory = new TestDbContextFactory();
+        var service = new PathMappingService(factory, EmptyConfiguration, QBittorrentWithCategory("javbuddy"));
+        await service.AddAsync("/downloads/javbuddy", "/scratch/torrent/javbuddy", "/mnt/jb");
+
+        Assert.Equal("/scratch/torrent/tv/SNOS-509", await service.TranslateAsync("/downloads/tv/SNOS-509"));
+        Assert.Equal("/downloads/tv/SNOS-509", await service.TranslateToAppPathAsync("/downloads/tv/SNOS-509"));
+    }
+
+    [Fact]
+    public async Task TranslateToAppPathAsync_PathCoveredByAMappingWithoutAppPrefix_DoesNotFallBackToTheCategoryParent()
+    {
+        using var factory = new TestDbContextFactory();
+        var service = new PathMappingService(factory, EmptyConfiguration, QBittorrentWithCategory("javbuddy"));
+        await service.AddAsync("/downloads/javbuddy", "/scratch/torrent/javbuddy", "/mnt/t/javbuddy");
+        await service.AddAsync("/downloads/tv", "/media/tv", appPrefix: null);
+
+        Assert.Equal("/media/tv/X", await service.TranslateAsync("/downloads/tv/X"));
+        Assert.Equal("/downloads/tv/X", await service.TranslateToAppPathAsync("/downloads/tv/X"));
+    }
+
+    [Fact]
+    public async Task TranslateAsync_EnvConfiguredMapping_AlsoFallsBackToTheCategoryParent()
+    {
+        using var factory = new TestDbContextFactory();
+        var envConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["PathMapping:QBittorrentPrefix"] = "/downloads/javbuddy/",
+            ["PathMapping:JavinizerPrefix"] = "/scratch/torrent/javbuddy"
+        }).Build();
+        var service = new PathMappingService(factory, envConfig, QBittorrentWithCategory("javbuddy"));
+
+        Assert.Equal("/scratch/torrent/tv/X", await service.TranslateAsync("/downloads/tv/X"));
+    }
+
+    [Theory]
+    [InlineData("/scratch/torrent/javbuddy", "javbuddy", "/scratch/torrent")]
+    [InlineData(@"D:\torrent\javbuddy", "javbuddy", @"D:\torrent")]
+    [InlineData("/downloads/jav/vr", "jav/vr", "/downloads")]
+    [InlineData("/downloads/javbuddy", "movies", null)]
+    [InlineData("/downloads/xjavbuddy", "javbuddy", null)]
+    [InlineData("/javbuddy", "javbuddy", null)]
+    public void ParentOfCategoryFolder_StripsOnlyAWholeTrailingCategoryFolder(string prefix, string category, string? expected) =>
+        Assert.Equal(expected, PathMappingService.ParentOfCategoryFolder(prefix, category));
 }

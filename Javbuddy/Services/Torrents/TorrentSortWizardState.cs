@@ -101,7 +101,7 @@ public sealed class TorrentSortWizardState : IAsyncDisposable
             return;
         }
 
-        var rawSavePath = !string.IsNullOrWhiteSpace(torrent.ContentPath) ? torrent.ContentPath : (torrent.SavePath ?? "");
+        var rawSavePath = TorrentSourcePath.Resolve(torrent.ContentPath, torrent.SavePath);
         var scanPath = await pathMappingService.TranslateAsync(rawSavePath, ct);
         Scan.SetSourcePath(scanPath, !string.IsNullOrWhiteSpace(rawSavePath) && scanPath != rawSavePath);
 

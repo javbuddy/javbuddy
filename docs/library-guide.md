@@ -75,7 +75,9 @@ Otherwise, add a **path mapping** under **Settings → Connections → Path Mapp
 | javinizer-go prefix | The same folder as javinizer-go sees it | `/data/torrents` |
 | Javbuddy prefix (optional) | The same folder as Javbuddy sees it. Needed for VR part merging, and for matching the destination to your library | `/mnt/torrents` |
 
-Javbuddy rewrites paths between them using the longest matching prefix. A path that matches no mapping is used unchanged. You can add several mappings, for example one for downloads and one for the library.
+Javbuddy rewrites paths between them using the longest matching prefix. A path that matches no mapping is used unchanged, except for the category case below. You can add several mappings, for example one for downloads and one for the library.
+
+A torrent sorted from another qBittorrent category (Activity > Torrents) sits next to Javbuddy's category folder rather than inside it. When no mapping covers its path and both sides of a mapping end in a folder named after Javbuddy's qBittorrent category, Javbuddy maps through the parent folders instead. For example, `/downloads/javbuddy` → `/scratch/torrent/javbuddy` also maps `/downloads/tv/ABCD-123` to `/scratch/torrent/tv/ABCD-123`. The Javbuddy prefix works the same way when it also ends in that folder. That only works when the other containers can see the parent folder, and when the category's folder carries the category's name. Otherwise, add a mapping for the other category's folder.
 
 With environment variables you can set a single mapping (`PathMapping__QBittorrentPrefix`, `PathMapping__JavinizerPrefix`, `PathMapping__AppPrefix`). When set, it overrides the ones in the UI.
 

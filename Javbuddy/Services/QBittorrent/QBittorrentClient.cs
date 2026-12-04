@@ -22,6 +22,9 @@ public interface IQBittorrentClient
 {
     Task<string?> GetBaseUrlAsync(CancellationToken ct = default);
     Task<string?> GetExternalUrlAsync(CancellationToken ct = default);
+
+    /// <summary>The category Javbuddy files its grabs under (env or Settings), or null when none is configured.</summary>
+    Task<string?> GetCategoryAsync(CancellationToken ct = default);
     Task<QBittorrentTestResult> TestConnectionAsync(CancellationToken ct = default);
 
     /// <summary>For magnet links only — qBittorrent resolves these itself via DHT/trackers, so
@@ -87,6 +90,12 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
 
     protected override string ServiceName => "qBittorrent";
     protected override string HttpClientName => "QBittorrent";
+
+    public async Task<string?> GetCategoryAsync(CancellationToken ct = default)
+    {
+        var category = (await GetSettingsAsync(ct))?.Category;
+        return string.IsNullOrWhiteSpace(category) ? null : category.Trim();
+    }
 
     public async Task<QBittorrentTestResult> TestConnectionAsync(CancellationToken ct = default)
     {

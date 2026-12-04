@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- **Sorting a torrent from another qBittorrent category now maps its path for javinizer-go and Javbuddy.** A path mapping usually covers only Javbuddy's category folder (for example `/downloads/javbuddy` → `/scratch/torrent/javbuddy`), so a torrent taken over from Activity > Torrents in another category was passed along unmapped. When no mapping covers a path, and both sides of a mapping end in a folder named after Javbuddy's qBittorrent category, Javbuddy now maps through their parent folders (`/downloads` → `/scratch/torrent`). A mapping that covers the path still wins.
+- **The sort wizard now starts from the torrent's own folder when that folder holds a single file.** qBittorrent reports the file itself as such a torrent's content path. Scan used to pre-select only that file rather than every matched file in the folder, and the wizard opened on the Merge step asking for a folder. A single file sitting straight in the download folder is still scanned on its own.
+
 ## [0.12.0] - 2026-12-04
 
 ### Added

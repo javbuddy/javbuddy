@@ -449,7 +449,7 @@ public class TorrentSortService(
 
     /// <summary>Resolves a torrent's source folder/file to Javbuddy's own process view, for
     /// <see cref="PreviewCleanupAsync"/>'s read-only listing, via the same
-    /// ContentPath-preferred-over-SavePath rule the wizard's scan step uses.</summary>
+    /// <see cref="TorrentSourcePath.Resolve"/> rule the wizard's scan step uses.</summary>
     private async Task<(string? Path, string? Error)> ResolveCleanupPathAsync(int torrentDownloadId, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
@@ -459,7 +459,7 @@ public class TorrentSortService(
             return (null, "Torrent not found.");
         }
 
-        var rawPath = !string.IsNullOrWhiteSpace(row.ContentPath) ? row.ContentPath : row.SavePath;
+        var rawPath = TorrentSourcePath.Resolve(row.ContentPath, row.SavePath);
         if (string.IsNullOrWhiteSpace(rawPath))
         {
             return (null, "No source path is known for this torrent.");
