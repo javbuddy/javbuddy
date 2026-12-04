@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- **The sort wizard's "delete the torrent" step works for torrents whose files Javbuddy can't see**, such as one taken over from another qBittorrent category. The preview before deleting used to list the files from Javbuddy's own disk through the path mapping, and stopped with "Path not found" when the path wasn't mapped. It now lists the files qBittorrent itself reports for the torrent, which is what its delete (with files) removes.
+
 ## [0.12.1] - 2026-12-04
 
 ### Fixed

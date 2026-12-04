@@ -2,7 +2,7 @@ using Javbuddy.Services.Common;
 
 namespace Javbuddy.Services.Torrents;
 
-/// <summary>Where a torrent's files live on qBittorrent's side, for the sort wizard's scan/merge steps and the cleanup preview.</summary>
+/// <summary>Where a torrent's files live on qBittorrent's side, for the sort wizard's scan and merge steps.</summary>
 public static class TorrentSourcePath
 {
     /// <summary>The torrent's own folder when it has one, else its content path (or save path when that's unknown).

@@ -10,6 +10,13 @@ namespace Javbuddy.Services.QBittorrent;
 public record QBittorrentTestResult(bool Success, string Message, string? Version = null);
 public record QBittorrentAddResult(bool Success, string? ErrorMessage);
 
+/// <summary>Outcome of listing one torrent's files; <see cref="Success"/> false means qBittorrent couldn't be queried
+/// or doesn't have the torrent.</summary>
+public record QBittorrentFilesResult(bool Success, List<QBittorrentFileDto> Files, string? ErrorMessage = null)
+{
+    public static QBittorrentFilesResult Failure(string message) => new(false, [], message);
+}
+
 /// <summary>Outcome of listing torrents. <see cref="Success"/> false means qBittorrent couldn't be
 /// queried (not configured, API key rejected, non-2xx, timeout/unreachable) — distinct from a
 /// successful query that returned no torrents, so callers must not treat it as "nothing exists".</summary>
@@ -48,6 +55,10 @@ public interface IQBittorrentClient
     /// doesn't know is simply missing from the result.</summary>
     Task<QBittorrentTorrentsResult> GetTorrentsByHashAsync(IReadOnlyCollection<string> hashes, CancellationToken ct = default);
     Task<bool> DeleteTorrentAsync(string hash, bool deleteFiles = false, CancellationToken ct = default);
+
+    /// <summary>The torrent's files (GET /api/v2/torrents/files), each named relative to its save path and including
+    /// the torrent's own folder. Empty while a magnet is still fetching its metadata.</summary>
+    Task<QBittorrentFilesResult> GetTorrentFilesAsync(string hash, CancellationToken ct = default);
 }
 
 /// <summary>Reads qBittorrent connection settings from environment variables / appsettings
@@ -262,6 +273,26 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
                 return new QBittorrentTorrentsResult(true, torrents ?? []);
             },
             QBittorrentTorrentsResult.Failure);
+
+    public async Task<QBittorrentFilesResult> GetTorrentFilesAsync(string hash, CancellationToken ct = default)
+    {
+        var settings = await GetSettingsAsync(ct);
+        if (settings is null) return QBittorrentFilesResult.Failure("qBittorrent is not configured.");
+
+        return await ExecuteAsync(RequestTimeout, ct,
+            async (client, token) =>
+            {
+                using var request = BuildRequest(HttpMethod.Get, settings, $"/api/v2/torrents/files?hash={Uri.EscapeDataString(hash)}");
+                using var response = await client.SendAsync(request, token);
+                if (IsRejected(response)) return QBittorrentFilesResult.Failure(ApiKeyRejectedMessage);
+                if (response.StatusCode == HttpStatusCode.NotFound) return QBittorrentFilesResult.Failure("qBittorrent no longer has this torrent.");
+                if (!response.IsSuccessStatusCode) return QBittorrentFilesResult.Failure($"qBittorrent returned {(int)response.StatusCode}.");
+
+                var files = await response.Content.ReadFromJsonAsync<List<QBittorrentFileDto>>(cancellationToken: token);
+                return new QBittorrentFilesResult(true, files ?? []);
+            },
+            QBittorrentFilesResult.Failure);
+    }
 
     public async Task<bool> DeleteTorrentAsync(string hash, bool deleteFiles = false, CancellationToken ct = default)
     {

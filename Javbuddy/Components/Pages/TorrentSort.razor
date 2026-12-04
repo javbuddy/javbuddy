@@ -611,8 +611,15 @@ else
                     else
                     {
                         <p class="text-muted mb-1">
-                            This will permanently delete the torrent and @State.Cleanup.CleanupPreviewEntries!.Count file(s)/folder(s) under
-                            <code>@State.Cleanup.CleanupPreviewResolvedPath</code>:
+                            @if (string.IsNullOrWhiteSpace(State.Cleanup.CleanupPreviewResolvedPath))
+                            {
+                                <text>This will permanently delete the torrent and its @State.Cleanup.CleanupPreviewEntries!.Count file(s):</text>
+                            }
+                            else
+                            {
+                                <text>This will permanently delete the torrent and its @State.Cleanup.CleanupPreviewEntries!.Count file(s) in
+                                <code>@State.Cleanup.CleanupPreviewResolvedPath</code> (as qBittorrent sees it):</text>
+                            }
                         </p>
                         <div class="sort-file-list mb-2">
                             @foreach (var entry in State.Cleanup.CleanupPreviewEntries!)

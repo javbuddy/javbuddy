@@ -108,6 +108,24 @@ public class TorrentSortDoneStepTests : BunitContext
         await sortService.DidNotReceive().CleanupSourceAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData("/downloads/tv", "This will permanently delete the torrent and its 2 file(s) in /downloads/tv (as qBittorrent sees it):")]
+    [InlineData(null, "This will permanently delete the torrent and its 2 file(s):")]
+    public async Task CleanupPreview_NamesTheSavePath_OnlyWhenKnown(string? savePath, string expected)
+    {
+        var (factory, torrentDownloadId, sortService) = SetUpServices(hash: "abc123", contentPath: "/media/x");
+        using var f = factory;
+
+        sortService.PreviewCleanupAsync(torrentDownloadId, Arg.Any<CancellationToken>())
+            .Returns(new TorrentCleanupPreviewResult(true, savePath, ["X/movie.mp4", "X/ad.txt"], null));
+
+        var cut = await RenderAtDoneStepAsync(torrentDownloadId);
+        cut.Find("button:contains('Delete via qBittorrent')").Click();
+
+        var text = System.Text.RegularExpressions.Regex.Replace(cut.Find("p:contains('permanently delete')").TextContent, @"\s+", " ").Trim();
+        Assert.Equal(expected, text);
+    }
+
     [Fact]
     public async Task ConfirmingCleanup_CallsCleanupSourceAsync_AndShowsSuccess()
     {

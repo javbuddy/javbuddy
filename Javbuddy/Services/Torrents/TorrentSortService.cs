@@ -20,15 +20,10 @@ public record TorrentBatchScrapeStartResult(bool Success, string? JobId, string?
 /// endpoint then crops itself but stores no crop geometry for.</summary>
 public record PosterCropSource(byte[] Bytes, string ContentType, int Width, int Height, bool IsFullSize = true);
 
-/// <summary>Preview of what <see cref="ITorrentSortService.CleanupSourceAsync"/> would delete —
-/// purely informational (read-only filesystem listing); the actual delete always goes through
-/// qBittorrent's own API, which is independently responsible for only touching this torrent's own
-/// files. <paramref name="EntryPaths"/> holds every file/directory under
-/// <paramref name="ResolvedPath"/>, relative to it (directories suffixed "/"), or just
-/// <paramref name="ResolvedPath"/>'s own name when it resolves to a single file rather than a
-/// folder. Note this can overstate what qBittorrent will actually remove when the torrent has no
-/// dedicated subfolder (ContentPath == SavePath, a directory shared with other torrents) — safe
-/// direction to be wrong in, since nothing here ever deletes the filesystem itself.</summary>
+/// <summary>Preview of what <see cref="ITorrentSortService.CleanupSourceAsync"/> would delete, read from
+/// qBittorrent's own file list for the torrent: <paramref name="EntryPaths"/> are its files relative to
+/// <paramref name="ResolvedPath"/>, the torrent's save path as qBittorrent sees it, each including the torrent's own
+/// folder when it has one. Read-only; the delete itself goes through qBittorrent's API too.</summary>
 public record TorrentCleanupPreviewResult(bool Success, string? ResolvedPath, List<string>? EntryPaths, string? ErrorMessage);
 
 public interface ITorrentSortService
@@ -87,7 +82,6 @@ public interface ITorrentSortService
 public class TorrentSortService(
     IJavinizerClient javinizerClient,
     ILocalLibraryClient localLibraryClient,
-    IPathMappingService pathMappingService,
     IQBittorrentClient qBittorrentClient,
     IDbContextFactory<AppDbContext> dbFactory,
     TorrentChangeNotifier changeNotifier,
@@ -395,29 +389,41 @@ public class TorrentSortService(
 
     public async Task<TorrentCleanupPreviewResult> PreviewCleanupAsync(int torrentDownloadId, CancellationToken ct = default)
     {
-        var (resolvedPath, error) = await ResolveCleanupPathAsync(torrentDownloadId, ct);
-        if (error is not null)
+        string? hash;
+        string? savePath;
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            return new TorrentCleanupPreviewResult(false, null, null, error);
+            var row = await db.TorrentDownloads.FindAsync(new object[] { torrentDownloadId }, ct);
+            if (row is null) return new TorrentCleanupPreviewResult(false, null, null, "Torrent not found.");
+            hash = row.Hash;
+            savePath = row.SavePath;
         }
 
-        if (Directory.Exists(resolvedPath))
+        if (string.IsNullOrWhiteSpace(hash))
         {
-            var entries = Directory.EnumerateFileSystemEntries(resolvedPath, "*", SearchOption.AllDirectories)
-                .Select(entry => Directory.Exists(entry)
-                    ? Path.GetRelativePath(resolvedPath!, entry) + "/"
-                    : Path.GetRelativePath(resolvedPath!, entry))
-                .OrderBy(entry => entry, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            return new TorrentCleanupPreviewResult(true, resolvedPath, entries, null);
+            return new TorrentCleanupPreviewResult(false, null, null, "qBittorrent doesn't know this torrent's hash.");
         }
 
-        if (File.Exists(resolvedPath))
+        // qBittorrent's own file list is exactly what the delete removes, and needs no path mapping: the files may
+        // sit where Javbuddy can't see them (a torrent taken over from another category).
+        var files = await qBittorrentClient.GetTorrentFilesAsync(hash, ct);
+        if (!files.Success)
         {
-            return new TorrentCleanupPreviewResult(true, resolvedPath, [Path.GetFileName(resolvedPath)], null);
+            return new TorrentCleanupPreviewResult(false, savePath, null, files.ErrorMessage ?? "qBittorrent couldn't list the torrent's files.");
         }
 
-        return new TorrentCleanupPreviewResult(false, resolvedPath, null, $"Path not found: {resolvedPath}");
+        var entries = files.Files
+            .Select(f => f.Name)
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Select(name => name!)
+            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (entries.Count == 0)
+        {
+            return new TorrentCleanupPreviewResult(false, savePath, null, "qBittorrent lists no files for this torrent.");
+        }
+
+        return new TorrentCleanupPreviewResult(true, savePath, entries, null);
     }
 
     public async Task<OperationResult> CleanupSourceAsync(int torrentDownloadId, CancellationToken ct = default)
@@ -445,28 +451,6 @@ public class TorrentSortService(
         await db.SaveChangesAsync(ct);
         changeNotifier.NotifyChanged();
         return new OperationResult(true, null);
-    }
-
-    /// <summary>Resolves a torrent's source folder/file to Javbuddy's own process view, for
-    /// <see cref="PreviewCleanupAsync"/>'s read-only listing, via the same
-    /// <see cref="TorrentSourcePath.Resolve"/> rule the wizard's scan step uses.</summary>
-    private async Task<(string? Path, string? Error)> ResolveCleanupPathAsync(int torrentDownloadId, CancellationToken ct)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var row = await db.TorrentDownloads.FindAsync(new object[] { torrentDownloadId }, ct);
-        if (row is null)
-        {
-            return (null, "Torrent not found.");
-        }
-
-        var rawPath = TorrentSourcePath.Resolve(row.ContentPath, row.SavePath);
-        if (string.IsNullOrWhiteSpace(rawPath))
-        {
-            return (null, "No source path is known for this torrent.");
-        }
-
-        var appPath = await pathMappingService.TranslateToAppPathAsync(rawPath, ct);
-        return (appPath, null);
     }
 
     private async Task MarkSortedAsync(int torrentDownloadId, CancellationToken ct)

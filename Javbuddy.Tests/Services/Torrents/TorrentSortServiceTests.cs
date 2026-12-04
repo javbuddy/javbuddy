@@ -18,27 +18,15 @@ public class TorrentSortServiceTests
         IJavinizerClient javinizerClient,
         ILocalLibraryClient? localLibraryClient = null,
         TorrentChangeNotifier? changeNotifier = null,
-        IPathMappingService? pathMappingService = null,
         IQBittorrentClient? qBittorrentClient = null,
         MovieChangeNotifier? movieChangeNotifier = null) =>
         new(
             javinizerClient,
             localLibraryClient ?? Substitute.For<ILocalLibraryClient>(),
-            pathMappingService ?? CreatePassthroughPathMappingService(),
             qBittorrentClient ?? Substitute.For<IQBittorrentClient>(),
             factory,
             changeNotifier ?? new TorrentChangeNotifier(),
             movieChangeNotifier);
-
-    /// <summary>A no-op IPathMappingService substitute that returns whatever path it was given
-    /// unchanged, so tests that don't care about path translation can use plain paths.</summary>
-    private static IPathMappingService CreatePassthroughPathMappingService()
-    {
-        var pathMappingService = Substitute.For<IPathMappingService>();
-        pathMappingService.TranslateToAppPathAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(callInfo => callInfo.Arg<string>());
-        return pathMappingService;
-    }
 
     private static (IJavinizerClient JavinizerClient, ILocalLibraryClient LocalLibraryClient) SetUpOrganizedJob(string jobId, int movieId, bool localMatchFound)
     {
@@ -321,81 +309,73 @@ public class TorrentSortServiceTests
         return torrent.Id;
     }
 
+    private static IQBittorrentClient QBittorrentWithFiles(QBittorrentFilesResult files)
+    {
+        var client = Substitute.For<IQBittorrentClient>();
+        client.GetTorrentFilesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(files);
+        return client;
+    }
+
     [Fact]
-    public async Task PreviewCleanupAsync_NoKnownPath_ReturnsFailure()
+    public async Task PreviewCleanupAsync_NoHash_ReturnsFailureWithoutAskingQBittorrent()
     {
         using var factory = new TestDbContextFactory();
-        var torrentId = await SetUpTorrentAsync(factory, hash: "h1", contentPath: null, savePath: null);
+        var torrentId = await SetUpTorrentAsync(factory, hash: null, contentPath: "/downloads/tv/X", savePath: "/downloads/tv");
+        var qBittorrent = Substitute.For<IQBittorrentClient>();
 
-        var service = CreateService(factory, Substitute.For<IJavinizerClient>());
+        var service = CreateService(factory, Substitute.For<IJavinizerClient>(), qBittorrentClient: qBittorrent);
         var result = await service.PreviewCleanupAsync(torrentId);
 
         Assert.False(result.Success);
+        await qBittorrent.DidNotReceiveWithAnyArgs().GetTorrentFilesAsync(default!, default);
     }
 
     [Fact]
-    public async Task PreviewCleanupAsync_PathDoesNotExist_ReturnsFailure()
+    public async Task PreviewCleanupAsync_ListsQBittorrentsFilesForTheTorrent_WhateverJavbuddyCanSeeOnDisk()
     {
         using var factory = new TestDbContextFactory();
-        var missingPath = Path.Combine(Path.GetTempPath(), "javbuddy-cleanup-test-missing-" + Guid.NewGuid());
-        var torrentId = await SetUpTorrentAsync(factory, hash: "h1", contentPath: missingPath);
+        // A path Javbuddy can't reach (another qBittorrent category, no mapping): the listing comes from qBittorrent.
+        var torrentId = await SetUpTorrentAsync(factory, hash: "h1", contentPath: "/downloads/tv/SNOS-509/SNOS-509.mp4", savePath: "/downloads/tv");
+        var qBittorrent = QBittorrentWithFiles(new QBittorrentFilesResult(true,
+        [
+            new QBittorrentFileDto { Name = "SNOS-509/SNOS-509.mp4", Size = 10 },
+            new QBittorrentFileDto { Name = "SNOS-509/ad.txt", Size = 1 }
+        ]));
 
-        var service = CreateService(factory, Substitute.For<IJavinizerClient>());
+        var service = CreateService(factory, Substitute.For<IJavinizerClient>(), qBittorrentClient: qBittorrent);
+        var result = await service.PreviewCleanupAsync(torrentId);
+
+        Assert.True(result.Success);
+        Assert.Equal("/downloads/tv", result.ResolvedPath);
+        Assert.Equal(["SNOS-509/ad.txt", "SNOS-509/SNOS-509.mp4"], result.EntryPaths);
+        await qBittorrent.Received(1).GetTorrentFilesAsync("h1", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PreviewCleanupAsync_QBittorrentFails_ReturnsItsError()
+    {
+        using var factory = new TestDbContextFactory();
+        var torrentId = await SetUpTorrentAsync(factory, hash: "h1", contentPath: "/downloads/tv/X.mp4", savePath: "/downloads/tv");
+        var qBittorrent = QBittorrentWithFiles(QBittorrentFilesResult.Failure("qBittorrent no longer has this torrent."));
+
+        var service = CreateService(factory, Substitute.For<IJavinizerClient>(), qBittorrentClient: qBittorrent);
         var result = await service.PreviewCleanupAsync(torrentId);
 
         Assert.False(result.Success);
+        Assert.Equal("qBittorrent no longer has this torrent.", result.ErrorMessage);
     }
 
     [Fact]
-    public async Task PreviewCleanupAsync_DirectoryWithNestedFile_ListsEntriesRelativeToRoot()
+    public async Task PreviewCleanupAsync_NoFilesListed_ReturnsFailure()
     {
         using var factory = new TestDbContextFactory();
-        var root = Path.Combine(Path.GetTempPath(), "javbuddy-cleanup-test-" + Guid.NewGuid());
-        var nestedDir = Path.Combine(root, "subfolder");
-        Directory.CreateDirectory(nestedDir);
-        await File.WriteAllTextAsync(Path.Combine(root, "movie.mp4"), "data");
-        await File.WriteAllTextAsync(Path.Combine(nestedDir, "ad.txt"), "data");
+        var torrentId = await SetUpTorrentAsync(factory, hash: "h1", contentPath: null, savePath: "/downloads/tv");
+        var qBittorrent = QBittorrentWithFiles(new QBittorrentFilesResult(true, []));
 
-        try
-        {
-            var torrentId = await SetUpTorrentAsync(factory, hash: "h1", contentPath: root);
+        var service = CreateService(factory, Substitute.For<IJavinizerClient>(), qBittorrentClient: qBittorrent);
+        var result = await service.PreviewCleanupAsync(torrentId);
 
-            var service = CreateService(factory, Substitute.For<IJavinizerClient>());
-            var result = await service.PreviewCleanupAsync(torrentId);
-
-            Assert.True(result.Success);
-            Assert.Equal(root, result.ResolvedPath);
-            Assert.Contains("movie.mp4", result.EntryPaths!);
-            Assert.Contains("subfolder/", result.EntryPaths!);
-            Assert.Contains(Path.Combine("subfolder", "ad.txt").Replace('\\', '/'), result.EntryPaths!.Select(e => e.Replace('\\', '/')));
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
-    [Fact]
-    public async Task PreviewCleanupAsync_SingleFile_ReturnsThatFile()
-    {
-        using var factory = new TestDbContextFactory();
-        var file = Path.Combine(Path.GetTempPath(), "javbuddy-cleanup-test-" + Guid.NewGuid() + ".mp4");
-        await File.WriteAllTextAsync(file, "data");
-
-        try
-        {
-            var torrentId = await SetUpTorrentAsync(factory, hash: "h1", contentPath: file);
-
-            var service = CreateService(factory, Substitute.For<IJavinizerClient>());
-            var result = await service.PreviewCleanupAsync(torrentId);
-
-            Assert.True(result.Success);
-            Assert.Equal([Path.GetFileName(file)], result.EntryPaths);
-        }
-        finally
-        {
-            File.Delete(file);
-        }
+        Assert.False(result.Success);
     }
 
     [Fact]

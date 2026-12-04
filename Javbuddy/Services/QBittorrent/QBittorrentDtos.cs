@@ -52,3 +52,15 @@ public class QBittorrentTorrentDto
     [JsonPropertyName("completion_on")]
     public long CompletionOn { get; set; }
 }
+
+/// <summary>One entry of GET /api/v2/torrents/files (verified against qBittorrent's torrentscontroller.cpp).</summary>
+public class QBittorrentFileDto
+{
+    /// <summary>Path relative to the torrent's save path, "/"-separated, including the torrent's own folder
+    /// ("SNOS-509/SNOS-509.mp4").</summary>
+    [JsonPropertyName("name")]
+    public string? Name { get; set; }
+
+    [JsonPropertyName("size")]
+    public long Size { get; set; }
+}

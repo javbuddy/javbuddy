@@ -32,6 +32,8 @@ public class QBittorrentClientTests
         public HttpStatusCode? CreateCategoryStatus;
         public string Version = "v5.3.1\n";
         public string TorrentsBody = "[]";
+        public string? FilesBody;
+        public HttpStatusCode? FilesStatus;
         public readonly List<(string Path, string? Authorization)> Requests = [];
         public readonly List<string> Queries = [];
 
@@ -50,6 +52,11 @@ public class QBittorrentClientTests
                 "/api/v2/torrents/info" => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = new StringContent(TorrentsBody, System.Text.Encoding.UTF8, "application/json")
+                }),
+                "/api/v2/torrents/files" when FilesStatus is not null => Respond(FilesStatus.Value),
+                "/api/v2/torrents/files" when FilesBody is not null => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(FilesBody, System.Text.Encoding.UTF8, "application/json")
                 }),
                 "/api/v2/torrents/createCategory" => Respond(CreateCategoryStatus ?? HttpStatusCode.OK),
                 "/api/v2/torrents/createTags" or "/api/v2/torrents/delete" => Respond(HttpStatusCode.OK),
@@ -290,5 +297,46 @@ public class QBittorrentClientTests
 
         Assert.True(result.Success);
         Assert.Empty(server.Requests);
+    }
+
+    [Fact]
+    public async Task GetTorrentFilesAsync_ReadsNamesAndSizes_ForTheGivenHash()
+    {
+        using var factory = await SeededFactoryAsync();
+        // Shape of qBittorrent's /api/v2/torrents/files (is_seed only on the first entry).
+        var server = new FakeQBittorrent
+        {
+            FilesBody = """[{"index":0,"name":"SNOS-509/SNOS-509.mp4","size":1234,"progress":1,"priority":1,"is_seed":true,"piece_range":[0,9],"availability":-1},{"index":1,"name":"SNOS-509/ad.txt","size":5,"progress":1,"priority":1,"piece_range":[9,9],"availability":-1}]"""
+        };
+
+        var result = await CreateClient(server, factory).GetTorrentFilesAsync("abc");
+
+        Assert.True(result.Success);
+        Assert.Equal(["SNOS-509/SNOS-509.mp4", "SNOS-509/ad.txt"], result.Files.Select(f => f.Name));
+        Assert.Equal(1234, result.Files[0].Size);
+        Assert.Equal("?hash=abc", Assert.Single(server.Queries));
+    }
+
+    [Fact]
+    public async Task GetTorrentFilesAsync_UnknownHash_Fails()
+    {
+        using var factory = await SeededFactoryAsync();
+
+        var result = await CreateClient(new FakeQBittorrent(), factory).GetTorrentFilesAsync("gone");
+
+        Assert.False(result.Success);
+        Assert.Equal("qBittorrent no longer has this torrent.", result.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task GetTorrentFilesAsync_ServerError_FailsWithTheStatus()
+    {
+        using var factory = await SeededFactoryAsync();
+        var server = new FakeQBittorrent { FilesStatus = HttpStatusCode.InternalServerError };
+
+        var result = await CreateClient(server, factory).GetTorrentFilesAsync("abc");
+
+        Assert.False(result.Success);
+        Assert.Equal("qBittorrent returned 500.", result.ErrorMessage);
     }
 }
