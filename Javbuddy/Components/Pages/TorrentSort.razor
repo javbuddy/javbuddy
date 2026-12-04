@@ -624,8 +624,18 @@ else
                         {
                             <div class="alert alert-danger">@State.Cleanup.CleanupError</div>
                         }
+                        @if (State.Cleanup.RequiresExternalAcknowledgement)
+                        {
+                            <div class="alert alert-warning">
+                                This torrent was added to qBittorrent outside Javbuddy. You may still be seeding it.
+                                <label class="form-check mt-2 mb-0">
+                                    <input class="form-check-input" type="checkbox" @bind="State.Cleanup.ExternalTorrentAcknowledged" />
+                                    <span class="form-check-label">Delete it and its files anyway</span>
+                                </label>
+                            </div>
+                        }
                         <div class="d-flex gap-2">
-                            <button class="btn btn-danger" @onclick="() => State.Cleanup.ConfirmCleanupAsync()" disabled="@State.Cleanup.CleaningUp">
+                            <button class="btn btn-danger" @onclick="() => State.Cleanup.ConfirmCleanupAsync()" disabled="@(!State.Cleanup.CanConfirmCleanup)">
                                 @(State.Cleanup.CleaningUp ? "Deleting…" : "Confirm Delete")
                             </button>
                             <button class="btn btn-outline-secondary" @onclick="State.Cleanup.CancelCleanupPreview" disabled="@State.Cleanup.CleaningUp">Cancel</button>

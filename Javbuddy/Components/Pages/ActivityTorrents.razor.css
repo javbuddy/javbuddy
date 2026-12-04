@@ -1,0 +1,246 @@
+.activity-torrents-header {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-bottom: 0.9rem;
+    max-width: 1400px;
+}
+
+.activity-torrents-title {
+    margin: 0;
+    font-size: 1.4rem;
+    font-weight: 400;
+    color: #333;
+}
+
+.activity-count-badge {
+    font-size: 0.75rem;
+    color: #495057;
+    background-color: #eef0f2;
+    border-radius: 10px;
+    padding: 0.1rem 0.5rem;
+}
+
+.activity-torrents-actions {
+    display: flex;
+    gap: 0.4rem;
+    margin-left: auto;
+}
+
+.activity-icon-btn {
+    width: 31px;
+    height: 31px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    background: none;
+    border: 1px solid #ced4da;
+    border-radius: 4px;
+    color: #495057;
+    cursor: pointer;
+}
+
+    .activity-icon-btn:hover:not(:disabled) {
+        background-color: #eef0f2;
+        border-color: var(--jb-info);
+        color: var(--jb-info);
+    }
+
+    .activity-icon-btn:disabled {
+        opacity: 0.6;
+        cursor: default;
+    }
+
+.activity-spin {
+    animation: activity-spin 0.9s linear infinite;
+}
+
+@keyframes activity-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .activity-spin {
+        animation: none;
+    }
+}
+
+.activity-table {
+    max-width: 1400px;
+}
+
+.activity-row-torrents {
+    grid-template-columns: 2.6fr 0.7fr 0.8fr 1fr 1fr 0.8fr 0.8fr 1.6fr;
+}
+
+.activity-torrent-name {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.activity-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+    max-width: 1400px;
+}
+
+    .activity-filters .form-select {
+        width: auto;
+    }
+
+.activity-filter-search {
+    width: auto;
+    min-width: 240px;
+}
+
+.activity-filter-count {
+    margin-left: auto;
+}
+
+.activity-sort-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0;
+    background: none;
+    border: 0;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    user-select: none;
+}
+
+    .activity-sort-btn:hover,
+    .activity-sortable-active .activity-sort-btn {
+        color: var(--jb-info);
+    }
+
+.activity-sort-arrow {
+    font-size: 0.7rem;
+}
+
+.activity-path {
+    font-size: 0.8rem;
+    color: #6c757d;
+}
+
+.activity-torrent-action {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.activity-takeover-form {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+    .activity-takeover-form input {
+        max-width: 9rem;
+    }
+
+.activity-sort-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    color: var(--jb-info);
+    background-color: #e6f5f9;
+    border: 1px solid var(--jb-info);
+    border-radius: 5px;
+    padding: 0.25rem 0.55rem;
+    font-size: 0.78rem;
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+    .activity-sort-link:disabled {
+        opacity: 0.5;
+        cursor: default;
+    }
+
+    .activity-sort-link:hover:not(:disabled) {
+        background-color: var(--jb-info);
+        color: #ffffff;
+    }
+
+.activity-status {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+}
+
+.activity-progress {
+    margin-top: 0.3rem;
+    width: 100%;
+    max-width: 120px;
+    height: 5px;
+    border-radius: 3px;
+    background-color: #e9ecef;
+    overflow: hidden;
+}
+
+.activity-progress-bar {
+    height: 100%;
+    background-color: var(--jb-info);
+    transition: width 0.3s ease;
+}
+
+:root[data-theme="dark"] .activity-torrents-title {
+    color: var(--jb-dark-text);
+}
+
+:root[data-theme="dark"] .activity-count-badge {
+    color: var(--jb-dark-text-dim);
+    background-color: var(--jb-dark-raised);
+}
+
+:root[data-theme="dark"] .activity-icon-btn {
+    border-color: #4a5062;
+    color: var(--jb-dark-text-dim);
+}
+
+    :root[data-theme="dark"] .activity-icon-btn:hover:not(:disabled) {
+        background-color: var(--jb-dark-hover);
+        border-color: #4fc3e0;
+        color: #4fc3e0;
+    }
+
+:root[data-theme="dark"] .activity-sort-btn:hover,
+:root[data-theme="dark"] .activity-sortable-active .activity-sort-btn {
+    color: #4fc3e0;
+}
+
+:root[data-theme="dark"] .activity-path {
+    color: var(--jb-dark-text-dim);
+}
+
+:root[data-theme="dark"] .activity-progress {
+    background-color: var(--jb-dark-border);
+}
+
+:root[data-theme="dark"] .activity-sort-link {
+    color: #4fc3e0;
+    background-color: #2a3742;
+    border-color: #4fc3e0;
+}
+
+    :root[data-theme="dark"] .activity-sort-link:hover:not(:disabled) {
+        background-color: #4fc3e0;
+        color: var(--jb-dark-bg);
+    }
+
+@media (max-width: 900px) {
+    .activity-row-torrents {
+        grid-template-columns: 1fr;
+    }
+}

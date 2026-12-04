@@ -22,7 +22,8 @@ public interface ITorrentQueueService
 }
 
 /// <summary>Activity &gt; Queue's reads and removals: the active (not sorted, not removed) downloads,
-/// and removing selected ones from qBittorrent (torrent only, files kept) and marking them Removed.</summary>
+/// and removing selected ones from qBittorrent (torrent only, files kept; a torrent added outside Javbuddy stays in
+/// qBittorrent) and marking them Removed.</summary>
 public class TorrentQueueService(
     IDbContextFactory<AppDbContext> dbFactory,
     IQBittorrentClient qBittorrentClient,
@@ -56,7 +57,8 @@ public class TorrentQueueService(
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var rows = await db.TorrentDownloads.Where(d => ids.Contains(d.Id)).ToListAsync(ct);
 
-        foreach (var row in rows.Where(r => r.Hash is not null))
+        // A torrent taken over from Activity > Torrents is the user's own: removing it only stops tracking it.
+        foreach (var row in rows.Where(r => r.Hash is not null && !r.AddedOutsideJavbuddy))
         {
             await qBittorrentClient.DeleteTorrentAsync(row.Hash!, ct: ct);
         }

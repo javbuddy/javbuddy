@@ -1032,6 +1032,55 @@ public class TorrentSortWizardStateTests
         Assert.True(state.Cleanup.CleanupPreviewActive);
     }
 
+    [Fact]
+    public async Task ConfirmCleanupAsync_TorrentAddedOutsideJavbuddy_NeedsTheExtraAcknowledgement()
+    {
+        using var factory = new TestDbContextFactory();
+        var (state, sortService, _, _) = CreateState(factory);
+        state.Session.Torrent = new TorrentDownload { MovieCode = "ABC-123", AddedOutsideJavbuddy = true };
+
+        sortService.PreviewCleanupAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new TorrentCleanupPreviewResult(true, "/scratch/ABC-123", ["movie.mp4"], null));
+        sortService.CleanupSourceAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new OperationResult(true, null));
+        await state.Cleanup.StartCleanupPreviewAsync();
+
+        Assert.True(state.Cleanup.RequiresExternalAcknowledgement);
+        Assert.False(state.Cleanup.CanConfirmCleanup);
+        await state.Cleanup.ConfirmCleanupAsync();
+        await sortService.DidNotReceiveWithAnyArgs().CleanupSourceAsync(default, default);
+
+        state.Cleanup.ExternalTorrentAcknowledged = true;
+        await state.Cleanup.ConfirmCleanupAsync();
+
+        await sortService.Received(1).CleanupSourceAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+        Assert.True(state.Cleanup.CleanupSucceeded);
+    }
+
+    [Fact]
+    public void CancelCleanupPreview_ResetsTheExtraAcknowledgement()
+    {
+        using var factory = new TestDbContextFactory();
+        var (state, _, _, _) = CreateState(factory);
+        state.Session.Torrent = new TorrentDownload { MovieCode = "ABC-123", AddedOutsideJavbuddy = true };
+        state.Cleanup.ExternalTorrentAcknowledged = true;
+
+        state.Cleanup.CancelCleanupPreview();
+
+        Assert.False(state.Cleanup.ExternalTorrentAcknowledged);
+    }
+
+    [Fact]
+    public void CanConfirmCleanup_GrabbedTorrent_NeedsNoAcknowledgement()
+    {
+        using var factory = new TestDbContextFactory();
+        var (state, _, _, _) = CreateState(factory);
+        state.Session.Torrent = new TorrentDownload { MovieCode = "ABC-123" };
+
+        Assert.False(state.Cleanup.RequiresExternalAcknowledgement);
+        Assert.True(state.Cleanup.CanConfirmCleanup);
+    }
+
     private static void SeedJobDataWithMovie(TorrentSortWizardState state, MovieViewDto movie)
     {
         state.Session.JobData = new BatchJobResponseDto

@@ -1,5 +1,4 @@
 using Javbuddy.Data;
-using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Torrents;
@@ -10,7 +9,8 @@ namespace Javbuddy.Services.Tasks;
 /// <summary>Reconciles TorrentDownload rows against qBittorrent's live torrent list: fills in
 /// the Hash for freshly-grabbed rows (correlated by the movie-code tag set at grab time — see
 /// TorrentGrabService), updates progress/speed/ETA/status for already-matched rows, and marks a
-/// row RemovedFromClientAt once qBittorrent no longer reports it — which is what keeps Activity
+/// row RemovedFromClientAt once qBittorrent no longer reports it (in the configured category or, for a torrent taken
+/// over from Activity &gt; Torrents, looked up by hash outside it) — which is what keeps Activity
 /// &gt; History accurate even after a torrent is removed or the app restarts. Runs on the
 /// existing shared 1-minute ScheduledTaskHostedService loop, so — regardless of GetInterval below
 /// — this effectively runs at most once a minute automatically; the Activity &gt; Queue page also
@@ -62,6 +62,27 @@ public class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContex
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var tracked = await db.TorrentDownloads.Where(d => d.RemovedFromClientAt == null).ToListAsync(ct);
 
+        // The list above is scoped to the configured category, but a torrent taken over from Activity > Torrents can
+        // sit outside it: look those up by hash before calling any of them removed. A grabbed torrent moved out of
+        // the category still counts as removed, as before.
+        var missingHashes = tracked
+            .Where(r => r.AddedOutsideJavbuddy && r.Hash is not null && !byHash.ContainsKey(r.Hash))
+            .Select(r => r.Hash!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (missingHashes.Count > 0)
+        {
+            var byHashResult = await qBittorrentClient.GetTorrentsByHashAsync(missingHashes, ct);
+            if (!byHashResult.Success)
+            {
+                return $"skipped: {byHashResult.ErrorMessage ?? "qBittorrent unreachable"}";
+            }
+            foreach (var torrent in byHashResult.Torrents.Where(t => t.Hash is not null))
+            {
+                byHash[torrent.Hash!] = torrent;
+            }
+        }
+
         var correlated = 0;
         var updated = 0;
         var removed = 0;
@@ -78,7 +99,7 @@ public class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContex
                 if (match is not null)
                 {
                     row.Hash = match.Hash;
-                    ApplyLiveState(row, match);
+                    TorrentLiveProgress.ApplyLiveState(row, match);
                     correlated++;
                     meaningfulChange = true;
                 }
@@ -89,7 +110,7 @@ public class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContex
             {
                 // Only a status/completion change is worth waking other pages; pure progress/speed/ETA
                 // ticks are covered by the Queue page's own live polling.
-                meaningfulChange |= ApplyLiveState(row, live);
+                meaningfulChange |= TorrentLiveProgress.ApplyLiveState(row, live);
                 updated++;
             }
             else
@@ -107,34 +128,4 @@ public class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContex
         }
         return $"correlated {correlated}, updated {updated}, removed {removed}";
     }
-
-    /// <summary>Copies qBittorrent's live state onto the row; returns true when the row's Status or
-    /// CompletedAt changed (as opposed to just progress/speed/ETA/paths).</summary>
-    private static bool ApplyLiveState(TorrentDownload row, QBittorrentTorrentDto live)
-    {
-        row.Progress = live.Progress;
-        row.DownloadSpeedBytesPerSec = live.DlSpeed;
-        row.EtaSeconds = live.Eta;
-        var previousStatus = row.Status;
-        var previousCompletedAt = row.CompletedAt;
-        row.Status = MapStatus(live.State);
-        row.SavePath = live.SavePath;
-        row.ContentPath = live.ContentPath;
-        if (live.CompletionOn > 0)
-        {
-            row.CompletedAt = DateTimeOffset.FromUnixTimeSeconds(live.CompletionOn).UtcDateTime;
-        }
-        return row.Status != previousStatus || row.CompletedAt != previousCompletedAt;
-    }
-
-    // qBittorrent's post-completion states, mapped to two distinct statuses: Seeding while it's
-    // still actively (or waiting to) upload, Completed once it's been paused/stopped. Newer
-    // qBittorrent versions renamed pausedUP/pausedDL to stoppedUP/stoppedDL — both are handled.
-    private static TorrentDownloadStatus MapStatus(string? state) => state switch
-    {
-        "error" or "missingFiles" => TorrentDownloadStatus.Error,
-        "uploading" or "stalledUP" or "forcedUP" or "queuedUP" => TorrentDownloadStatus.Seeding,
-        "pausedUP" or "stoppedUP" or "checkingUP" => TorrentDownloadStatus.Completed,
-        _ => TorrentDownloadStatus.Downloading
-    };
 }

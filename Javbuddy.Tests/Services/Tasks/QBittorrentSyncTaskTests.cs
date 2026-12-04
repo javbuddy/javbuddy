@@ -18,7 +18,13 @@ public class QBittorrentSyncTaskTests
         public IQBittorrentClient Client { get; } = Substitute.For<IQBittorrentClient>();
         public int Notifications { get; private set; }
 
-        public Fixture() => Notifier.Changed += () => Notifications++;
+        public Fixture()
+        {
+            Notifier.Changed += () => Notifications++;
+            // A hash missing from the category list is looked up directly; by default qBittorrent doesn't know it either.
+            Client.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+                .Returns(new QBittorrentTorrentsResult(true, []));
+        }
 
         public async Task SeedAsync(Action<TorrentDownload> configure)
         {
@@ -121,5 +127,69 @@ public class QBittorrentSyncTaskTests
         await f.RunAsync();
 
         Assert.Equal(0, f.Notifications);
+    }
+
+    [Fact]
+    public async Task RunAsync_TakenOverTorrentGone_LooksTheHashUpOutsideTheCategoryFirst()
+    {
+        using var f = new Fixture();
+        await f.SeedAsync(r => { r.Hash = "h1"; r.Status = TorrentDownloadStatus.Downloading; r.AddedOutsideJavbuddy = true; });
+
+        await f.RunAsync();
+
+        await f.Client.Received(1).GetTorrentsByHashAsync(
+            Arg.Is<IReadOnlyCollection<string>>(h => h.SequenceEqual(new[] { "h1" })), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RunAsync_TrackedTorrentOutsideTheCategory_IsUpdatedNotRemoved()
+    {
+        using var f = new Fixture();
+        await f.SeedAsync(r => { r.Hash = "h1"; r.Status = TorrentDownloadStatus.Downloading; r.AddedOutsideJavbuddy = true; });
+        f.Client.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(new QBittorrentTorrentsResult(true, [new QBittorrentTorrentDto { Hash = "H1", State = "stalledUP", Progress = 1, ContentPath = "/dl/x" }]));
+
+        var row = await f.RunAsync();
+
+        Assert.Null(row.RemovedFromClientAt);
+        Assert.Equal(TorrentDownloadStatus.Seeding, row.Status);
+        Assert.Equal("/dl/x", row.ContentPath);
+    }
+
+    [Fact]
+    public async Task RunAsync_HashLookupFails_SkipsReconciliation()
+    {
+        using var f = new Fixture();
+        await f.SeedAsync(r => { r.Hash = "h1"; r.Status = TorrentDownloadStatus.Downloading; r.AddedOutsideJavbuddy = true; });
+        f.Client.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(QBittorrentTorrentsResult.Failure("down"));
+
+        var row = await f.RunAsync();
+
+        Assert.Null(row.RemovedFromClientAt);
+        Assert.Equal(0, f.Notifications);
+    }
+
+    [Fact]
+    public async Task RunAsync_EveryTrackedHashInTheList_SkipsTheHashLookup()
+    {
+        using var f = new Fixture();
+        await f.SeedAsync(r => { r.Hash = "h1"; r.Status = TorrentDownloadStatus.Downloading; });
+
+        await f.RunAsync(new QBittorrentTorrentDto { Hash = "h1", State = "downloading" });
+
+        await f.Client.DidNotReceiveWithAnyArgs().GetTorrentsByHashAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task RunAsync_GrabbedTorrentMissingFromTheCategory_IsRemovedWithoutAHashLookup()
+    {
+        using var f = new Fixture();
+        await f.SeedAsync(r => { r.Hash = "h1"; r.Status = TorrentDownloadStatus.Downloading; });
+
+        var row = await f.RunAsync();
+
+        Assert.NotNull(row.RemovedFromClientAt);
+        await f.Client.DidNotReceiveWithAnyArgs().GetTorrentsByHashAsync(default!, default);
     }
 }

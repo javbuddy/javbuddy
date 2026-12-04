@@ -1,0 +1,195 @@
+using Bunit;
+using Javbuddy.Components.Pages;
+using Javbuddy.Services.QBittorrent;
+using Javbuddy.Services.Torrents;
+using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
+
+namespace Javbuddy.Tests.Components.Pages;
+
+/// <summary>Activity &gt; Torrents: the per-row action (open a tracked torrent's movie and sort page, ask an untracked
+/// finished torrent for its movie code, nothing for one still downloading), taking a torrent over then opening the sort
+/// wizard, and the filters and sort read from and written to the URL.</summary>
+public class ActivityTorrentsTests : BunitContext
+{
+    private readonly ITorrentTakeoverService takeover = Substitute.For<ITorrentTakeoverService>();
+
+    public ActivityTorrentsTests()
+    {
+        Services.AddSingleton(takeover);
+        Services.AddSingleton(Substitute.For<IQBittorrentClient>());
+        Services.AddSingleton(new TorrentChangeNotifier());
+    }
+
+    private static ClientTorrent Item(string hash, string name, double progress = 1, int? trackedId = null, string? trackedCode = null,
+        string? suggested = null, string category = "", long size = 0) =>
+        new(new QBittorrentTorrentDto { Hash = hash, Name = name, Progress = progress, Category = category, Size = size, SavePath = "/dl" },
+            trackedId, trackedCode, suggested);
+
+    private NavigationManager Nav => Services.GetRequiredService<NavigationManager>();
+
+    private string[] RowNames(IRenderedComponent<ActivityTorrents> cut) =>
+        [.. cut.FindAll(".activity-row-torrents:not(.activity-header) .activity-torrent-name > span:first-child").Select(e => e.TextContent.Trim())];
+
+    private void List(params ClientTorrent[] items) =>
+        takeover.ListAsync(Arg.Any<CancellationToken>()).Returns(new ClientTorrentList(true, null, [.. items]));
+
+    [Fact]
+    public void Rows_ShowTheRightActionPerTorrent()
+    {
+        List(
+            Item("t", "Tracked", trackedId: 7, trackedCode: "ABP-123"),
+            Item("u", "[site] SIVR-505", suggested: "SIVR-505"),
+            Item("d", "Downloading", progress: 0.5));
+
+        var cut = Render<ActivityTorrents>();
+
+        var rows = cut.FindAll(".activity-row-torrents:not(.activity-header)");
+        Assert.Equal("/activity/sort/7", rows[0].QuerySelector("a.activity-sort-link")!.GetAttribute("href"));
+        Assert.Equal("/movies/ABP-123", rows[0].QuerySelector("a.activity-movie-link")!.GetAttribute("href"));
+        Assert.NotNull(rows[1].QuerySelector("button.activity-sort-link"));
+        Assert.Null(rows[2].QuerySelector(".activity-sort-link"));
+        Assert.Contains("Downloading", rows[2].TextContent);
+    }
+
+    [Fact]
+    public void Sort_PrefillsTheSuggestedCode_TakesTheTorrentOver_AndOpensTheWizard()
+    {
+        List(Item("u", "[site] SIVR-505", suggested: "SIVR-505"));
+        takeover.TakeOverAsync("u", "SIVR-505", Arg.Any<CancellationToken>()).Returns(new TorrentTakeoverResult(true, null, 42));
+
+        var cut = Render<ActivityTorrents>();
+        cut.Find("button.activity-sort-link").Click();
+        Assert.Equal("SIVR-505", cut.Find(".activity-takeover-form input").GetAttribute("value"));
+        cut.Find(".activity-takeover-form").Submit();
+
+        Assert.EndsWith("/activity/sort/42", Services.GetRequiredService<NavigationManager>().Uri);
+    }
+
+    [Fact]
+    public void Sort_Failure_ShowsTheErrorAndStaysOnThePage()
+    {
+        List(Item("u", "x", suggested: "ABP-123"));
+        takeover.TakeOverAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(TorrentTakeoverResult.Failure("qBittorrent no longer has this torrent."));
+
+        var cut = Render<ActivityTorrents>();
+        cut.Find("button.activity-sort-link").Click();
+        cut.Find(".activity-takeover-form").Submit();
+
+        Assert.Contains("qBittorrent no longer has this torrent.", cut.Markup);
+        Assert.DoesNotContain("/activity/sort/", Services.GetRequiredService<NavigationManager>().Uri);
+    }
+
+    [Fact]
+    public void ListFailure_ShowsTheError()
+    {
+        takeover.ListAsync(Arg.Any<CancellationToken>()).Returns(new ClientTorrentList(false, "down", []));
+
+        var cut = Render<ActivityTorrents>();
+
+        Assert.Contains("Couldn't list qBittorrent's torrents: down", cut.Markup);
+    }
+
+    [Fact]
+    public void Header_ShowsTheCountAndDescription()
+    {
+        List(Item("a", "A"), Item("b", "B"));
+
+        var cut = Render<ActivityTorrents>();
+
+        Assert.Equal("Torrents", cut.Find("h1.activity-torrents-title").TextContent);
+        Assert.Equal("2", cut.Find(".activity-count-badge").TextContent);
+        Assert.Contains("including ones Javbuddy didn't grab", cut.Find(".info-tip").GetAttribute("data-tip"));
+        Assert.NotNull(cut.Find("button.activity-icon-btn[aria-label=Refresh]"));
+    }
+
+    [Fact]
+    public void FiltersAndSort_AreReadFromTheUrl()
+    {
+        List(Item("a", "Movies small", category: "movies", size: 1), Item("b", "Movies big", category: "movies", size: 9), Item("c", "Linux", category: "linux"));
+        Nav.NavigateTo("/activity/torrents?category=movies&sort=size&dir=asc");
+
+        var cut = Render<ActivityTorrents>();
+
+        Assert.Equal(["Movies small", "Movies big"], RowNames(cut));
+        Assert.Contains("2 of 3", cut.Find(".activity-filter-count").TextContent);
+        Assert.Equal("ascending", cut.Find(".activity-sortable-active").GetAttribute("aria-sort"));
+    }
+
+    [Fact]
+    public void ChangingAFilter_PutsItInTheUrl()
+    {
+        List(Item("a", "A", category: "movies"));
+        Nav.NavigateTo("/activity/torrents");
+
+        var cut = Render<ActivityTorrents>();
+        cut.Find("select[aria-label=Category]").Change("movies");
+
+        Assert.EndsWith("/activity/torrents?category=movies", Nav.Uri);
+    }
+
+    [Fact]
+    public void ClickingAHeader_SortsByIt_AndAgainReverses()
+    {
+        List(Item("a", "A"));
+        Nav.NavigateTo("/activity/torrents");
+
+        var cut = Render<ActivityTorrents>();
+        cut.FindAll(".activity-sort-btn").Single(h => h.TextContent.Contains("Size")).Click();
+        Assert.EndsWith("/activity/torrents?sort=size", Nav.Uri);
+
+        cut.FindAll(".activity-sort-btn").Single(h => h.TextContent.Contains("Size")).Click();
+        Assert.EndsWith("?sort=size&dir=asc", Nav.Uri);
+    }
+
+    [Fact]
+    public void NoMatches_ShowsAMessageAndClearFilters()
+    {
+        List(Item("a", "A"));
+        Nav.NavigateTo("/activity/torrents?status=error&sort=name");
+
+        var cut = Render<ActivityTorrents>();
+
+        Assert.Contains("No torrents match these filters", cut.Markup);
+        cut.FindAll("button").Single(b => b.TextContent == "Clear filters").Click();
+        Assert.EndsWith("/activity/torrents?sort=name", Nav.Uri);
+    }
+
+    [Fact]
+    public void SortHeaders_AreButtonsInsideColumnHeaders()
+    {
+        List(Item("a", "A"));
+
+        var cut = Render<ActivityTorrents>();
+
+        var active = cut.Find(".activity-sortable-active");
+        Assert.Equal("columnheader", active.GetAttribute("role"));
+        Assert.Equal("descending", active.GetAttribute("aria-sort"));
+        Assert.Equal("button", active.QuerySelector("button.activity-sort-btn")!.GetAttribute("type"));
+    }
+
+    [Fact]
+    public void FilterValueMissingFromTheList_StillShowsInItsSelect()
+    {
+        List(Item("a", "A", category: "movies"));
+        Nav.NavigateTo("/activity/torrents?category=gone");
+
+        var cut = Render<ActivityTorrents>();
+
+        Assert.Contains(cut.FindAll("select[aria-label=Category] option"), o => o.GetAttribute("value") == "gone");
+        Assert.Contains("No torrents match these filters", cut.Markup);
+    }
+
+    [Fact]
+    public void NumericStatusInTheUrl_IsIgnored()
+    {
+        List(Item("a", "A"));
+        Nav.NavigateTo("/activity/torrents?status=7");
+
+        var cut = Render<ActivityTorrents>();
+
+        Assert.Equal(["A"], RowNames(cut));
+    }
+}

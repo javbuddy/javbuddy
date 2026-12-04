@@ -2,7 +2,8 @@ using System.ComponentModel.DataAnnotations;
 
 namespace Javbuddy.Models;
 
-/// <summary>One release grabbed from Prowlarr and sent to qBittorrent. Rows are never deleted —
+/// <summary>One release grabbed from Prowlarr and sent to qBittorrent, or a torrent already in qBittorrent that was
+/// taken over from Activity &gt; Torrents (<see cref="AddedOutsideJavbuddy"/>). Rows are never deleted —
 /// they back both the Activity &gt; Queue view (RemovedFromClientAt == null &amp;&amp; SortedAt == null, still in the
 /// download/sort pipeline) and the Activity &gt; History view (rows that have left the queue: RemovedFromClientAt != null || SortedAt != null).</summary>
 public class TorrentDownload
@@ -57,6 +58,12 @@ public class TorrentDownload
     /// <summary>Set once the javinizer-go batch job for this torrent reaches status "organized".
     /// Non-null switches the Queue/History "Sort" affordance to a "Sorted" badge, but doesn't hard-block re-running.</summary>
     public DateTime? SortedAt { get; set; }
+
+    /// <summary>True for a torrent the user added to qBittorrent by hand (or another tool did) and then took over from
+    /// Activity &gt; Torrents to sort it. Javbuddy never tags or recategorizes it, so the sync follows it by Hash only;
+    /// Queue's remove only untracks it (the torrent stays in qBittorrent), and the sort wizard's
+    /// delete-via-qBittorrent cleanup asks for an extra confirmation.</summary>
+    public bool AddedOutsideJavbuddy { get; set; }
 
     public TorrentDownloadStatus Status { get; set; } = TorrentDownloadStatus.Queued;
 

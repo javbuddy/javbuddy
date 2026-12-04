@@ -13,6 +13,15 @@ public sealed class CleanupStep(WizardSession session, ITorrentSortService torre
     public string? CleanupError { get; private set; }
     public bool CleanupSucceeded { get; private set; }
 
+    /// <summary>True for a torrent added to qBittorrent outside Javbuddy (taken over from Activity &gt; Torrents): the
+    /// user may still be seeding it by hand, so deleting it needs <see cref="ExternalTorrentAcknowledged"/> as well.</summary>
+    public bool RequiresExternalAcknowledgement => session.Torrent?.AddedOutsideJavbuddy == true;
+
+    /// <summary>The extra confirmation for a torrent added outside Javbuddy; reset whenever the preview is cancelled.</summary>
+    public bool ExternalTorrentAcknowledged { get; set; }
+
+    public bool CanConfirmCleanup => !CleaningUp && (!RequiresExternalAcknowledgement || ExternalTorrentAcknowledged);
+
     public async Task StartCleanupPreviewAsync(CancellationToken ct = default)
     {
         CleanupPreviewActive = true;
@@ -44,12 +53,13 @@ public sealed class CleanupStep(WizardSession session, ITorrentSortService torre
         CleanupPreviewError = null;
         CleanupPreviewResolvedPath = null;
         CleanupPreviewEntries = null;
+        ExternalTorrentAcknowledged = false;
         session.NotifyStateChanged();
     }
 
     public async Task ConfirmCleanupAsync(CancellationToken ct = default)
     {
-        if (!CleanupPreviewActive) return;
+        if (!CleanupPreviewActive || !CanConfirmCleanup) return;
 
         CleaningUp = true;
         CleanupError = null;
