@@ -1,7 +1,8 @@
 namespace Javbuddy.Services.Images;
 
 /// <summary>Controls the maximum permitted file size and batch file limit for actor photo uploads and custom actor portrait uploads/imports.
-/// Configured via ImageUpload:MaxSizeMb (default 20 MB) and ImageUpload:MaxBatchFiles (default 500).</summary>
+/// Configured via ImageUpload:MaxSizeMb (default 20 MB) and ImageUpload:MaxBatchFiles (default 500). A video clip
+/// uploaded to an actor photo gallery isn't held to the size limit.</summary>
 public sealed record ImageUploadSettings(
     int MaxSizeMb = ImageUploadSettings.DefaultMaxSizeMb,
     int MaxBatchFiles = ImageUploadSettings.DefaultMaxBatchFiles)

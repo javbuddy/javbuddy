@@ -21,6 +21,10 @@ public interface IActorImageDataStore
     /// <summary>Returns the extension the bytes will be stored under on commit, e.g. ".jpg".</summary>
     Task<string> StageAsync(Guid storageId, ReadOnlyMemory<byte> bytes, CancellationToken ct = default);
 
+    /// <summary>Stages content the caller has already identified, under that extension (e.g. ".gif", ".mp4"),
+    /// streamed rather than buffered, so a large clip never sits in memory. The format isn't checked here.</summary>
+    Task StageAsync(Guid storageId, Stream content, string extension, CancellationToken ct = default);
+
     Task CommitAsync(Guid storageId, CancellationToken ct = default);
 
     void DeleteStaged(Guid storageId);
@@ -65,6 +69,13 @@ public sealed class ActorImageDataStore : IActorImageDataStore
         Directory.CreateDirectory(TempPath);
         await File.WriteAllBytesAsync(tempFile, bytes, ct);
         return ext;
+    }
+
+    public async Task StageAsync(Guid storageId, Stream content, string extension, CancellationToken ct = default)
+    {
+        Directory.CreateDirectory(TempPath);
+        await using var file = File.Create(Path.Combine(TempPath, storageId.ToString("N") + extension));
+        await content.CopyToAsync(file, ct);
     }
 
     public async Task CommitAsync(Guid storageId, CancellationToken ct = default)

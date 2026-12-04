@@ -265,4 +265,43 @@ public class GalleryLightboxTests : BunitContext
 
         Assert.Single(JSInterop.Invocations, i => i.Identifier == "Blazor._internal.domWrapper.focus");
     }
+
+    [Fact]
+    public void VideoUrl_PlaysTheClipInPlaceOfTheImage_WithoutZoomOrOriginal()
+    {
+        var cut = RenderLightbox(
+            originalUrl: i => $"orig-{i}.jpg",
+            configure: p => p.Add(x => x.VideoUrl, i => i == 0 ? "clip-0.mp4" : null));
+
+        var video = cut.Find("video.gallery-image");
+        Assert.Equal("clip-0.mp4", video.GetAttribute("src"));
+        Assert.Equal("full-0.jpg", video.GetAttribute("poster"));
+        Assert.True(video.HasAttribute("muted"));
+        Assert.True(video.HasAttribute("loop"));
+        Assert.Empty(cut.FindAll("img.gallery-image"));
+        Assert.Empty(cut.FindAll(".gallery-original-toggle"));
+        Assert.Empty(cut.FindAll(".image-zoom-controls"));
+
+        cut.Find(".gallery-nav-next").Click();
+
+        Assert.Empty(cut.FindAll("video"));
+        Assert.Equal("full-1.jpg", Src(cut));
+        Assert.NotEmpty(cut.FindAll(".gallery-original-toggle"));
+    }
+
+    [Fact]
+    public void NavigatingToAClip_WithOriginalOn_ShowsNoLoadingSpinner()
+    {
+        var cut = RenderLightbox(
+            originalUrl: i => i == 0 ? "orig-0.jpg" : null,
+            configure: p => p.Add(x => x.VideoUrl, i => i == 1 ? "clip-1.mp4" : null));
+        cut.Find(".gallery-original-toggle").Click();
+        cut.Find(".gallery-image").TriggerEvent("onload", EventArgs.Empty);
+
+        cut.Find(".gallery-nav-next").Click();
+
+        Assert.NotEmpty(cut.FindAll("video.gallery-image"));
+        Assert.Empty(cut.FindAll(".gallery-image-loading"));
+    }
 }
+

@@ -54,4 +54,32 @@ public class ImageUploadPickerTests
         Assert.Empty(files);
         Assert.Equal("Each image must be no larger than 1 MB.", error);
     }
+
+    [Fact]
+    public void Pick_AllowAnimated_AcceptsGifsAndClipsOfAnySize()
+    {
+        var (files, error) = ImageUploadPicker.Pick(
+            Args(File("a.gif"), File("b.MP4", size: 500L * 1024 * 1024)), Settings, "photos", allowAnimated: true);
+
+        Assert.Null(error);
+        Assert.Equal(2, files.Count);
+    }
+
+    [Fact]
+    public void Pick_AllowAnimated_StillHoldsGifsToTheImageLimit()
+    {
+        var (files, error) = ImageUploadPicker.Pick(Args(File("a.gif", size: 2 * 1024 * 1024)), Settings, "photos", allowAnimated: true);
+
+        Assert.Empty(files);
+        Assert.Equal("Each image must be no larger than 1 MB.", error);
+    }
+
+    [Fact]
+    public void Pick_WithoutAllowAnimated_RejectsClips()
+    {
+        var (files, error) = ImageUploadPicker.Pick(Args(File("a.webm")), Settings, "images");
+
+        Assert.Empty(files);
+        Assert.Equal("Only JPEG, PNG, and WebP images are supported.", error);
+    }
 }

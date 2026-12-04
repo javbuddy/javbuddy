@@ -1,5 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Tests.TestSupport;
@@ -161,7 +162,8 @@ public class ActorPhotoServiceTests : IDisposable
         await using var verify = await factory.CreateDbContextAsync();
         var photo = await verify.ActorPhotos.SingleAsync();
         var sourceStorageId = Assert.IsType<Guid>(photo.SourceStorageId);
-        Assert.Equal(".jpg", photo.SourceExtension);
+        Assert.Equal(".png", photo.SourceExtension);
+        Assert.Equal(ActorPhotoMediaKind.Still, photo.MediaKind);
         Assert.Equal(image, await dataStore.ReadAsync(sourceStorageId, photo.SourceExtension));
         Assert.False(File.Exists(StoragePath(photo.ThumbStorageId)));
         Assert.False(File.Exists(StoragePath(photo.FullStorageId)));
@@ -777,13 +779,193 @@ public class ActorPhotoServiceTests : IDisposable
         Assert.False(gallery.Photos.Single(p => p.UploadedAt == gallery.Photos.Min(x => x.UploadedAt)).HasOriginal);
     }
 
-    private ActorPhotoService CreateService(TestDbContextFactory factory, IActorImageDataStore? dataStore = null, ImageUploadSettings? uploadSettings = null, IImageCacheMaintenanceService? cacheMaintenance = null)
+    [Fact]
+    public async Task UploadAsync_AnimatedGif_KeepsOriginalAndServesFirstFrameAsVariants()
+    {
+        using var factory = new TestDbContextFactory();
+        var actorId = await AddActorAsync(factory);
+        var dataStore = new InMemoryDataStore();
+        var service = CreateService(factory, dataStore);
+
+        Assert.True((await service.UploadAsync(actorId, [AnimatedImageFixtures.AnimatedGif], albumId: null)).Success);
+
+        await using var verify = await factory.CreateDbContextAsync();
+        var photo = await verify.ActorPhotos.SingleAsync();
+        Assert.Equal(ActorPhotoMediaKind.AnimatedImage, photo.MediaKind);
+        Assert.Equal(".gif", photo.SourceExtension);
+        Assert.Equal(2.0, photo.AspectRatio);
+        Assert.Equal(AnimatedImageFixtures.AnimatedGif, await dataStore.ReadAsync(photo.SourceStorageId!.Value, photo.SourceExtension));
+
+        var full = await service.GetImageAsync(photo.Id, ActorImageCacheService.VariantFull);
+        Assert.True(File.Exists(full.FilePath));
+        Assert.Equal(ActorPhotoMediaKind.AnimatedImage, (await service.GetGalleryAsync(actorId)).Photos.Single().MediaKind);
+        Assert.Equal(ActorPhotoMediaKind.AnimatedImage, (await service.GetGlobalPhotosAsync()).Single().MediaKind);
+
+        // "Set portrait" gets the still first frame, not the animated original.
+        var portraitBytes = await service.GetPhotoBytesAsync(actorId, photo.Id);
+        Assert.NotNull(portraitBytes);
+        Assert.Equal("RIFF"u8.ToArray(), portraitBytes[..4]);
+    }
+
+    [Fact]
+    public async Task UploadAsync_Video_StoresClipAndPosterAndIgnoresImageSizeLimit()
+    {
+        using var factory = new TestDbContextFactory();
+        var actorId = await AddActorAsync(factory);
+        var dataStore = new InMemoryDataStore();
+        var ffmpeg = PosterFfmpeg();
+        var service = CreateService(factory, dataStore, new ImageUploadSettings(MaxSizeMb: 1), ffmpeg: ffmpeg);
+        var clip = AnimatedImageFixtures.Mp4Header.Concat(new byte[2 * 1024 * 1024]).ToArray();
+
+        var result = await service.UploadAsync(actorId, [clip], albumId: null);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        await using var verify = await factory.CreateDbContextAsync();
+        var photo = await verify.ActorPhotos.SingleAsync();
+        Assert.Equal(ActorPhotoMediaKind.Video, photo.MediaKind);
+        Assert.Equal(".mp4", photo.SourceExtension);
+        Assert.Equal(2.0, photo.AspectRatio);
+        Assert.Equal(clip, await dataStore.ReadAsync(photo.SourceStorageId!.Value, photo.SourceExtension));
+        // The poster is made at upload, while the clip is a local file.
+        Assert.True(File.Exists(StoragePath(photo.ThumbStorageId)));
+        Assert.True(File.Exists(StoragePath(photo.FullStorageId)));
+
+        var original = await service.GetImageAsync(photo.Id, ActorPhotoService.VariantOriginal);
+        await using (original.Object)
+        {
+            Assert.Equal(ImageServingResultKind.Stored, original.Kind);
+            Assert.EndsWith(".mp4", original.Object!.Key);
+        }
+    }
+
+    [Fact]
+    public async Task GetImageAsync_Video_RebuildsPosterFromStoredClip()
+    {
+        using var factory = new TestDbContextFactory();
+        var actorId = await AddActorAsync(factory);
+        var dataStore = new InMemoryDataStore();
+        var ffmpeg = PosterFfmpeg();
+        var service = CreateService(factory, dataStore, ffmpeg: ffmpeg);
+        Assert.True((await service.UploadAsync(actorId, [AnimatedImageFixtures.WebmHeader], albumId: null)).Success);
+        await using var verify = await factory.CreateDbContextAsync();
+        var photo = await verify.ActorPhotos.SingleAsync();
+        File.Delete(StoragePath(photo.ThumbStorageId));
+        File.Delete(StoragePath(photo.FullStorageId));
+
+        var thumb = await service.GetImageAsync(photo.Id, ActorImageCacheService.VariantThumb);
+
+        Assert.Equal(StoragePath(photo.ThumbStorageId), thumb.FilePath);
+        Assert.True(File.Exists(thumb.FilePath));
+        await ffmpeg.Received(2).ExtractFrameWebpAsync(Arg.Any<string>(), 0, false, Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await ffmpeg.Received(1).ExtractFrameWebpAsync(Arg.Is<string>(path => path.EndsWith(".webm")), 0, false, Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task UploadAsync_Video_FailsWithoutFfmpegAndKeepsNothing()
+    {
+        using var factory = new TestDbContextFactory();
+        var actorId = await AddActorAsync(factory);
+        var dataStore = new InMemoryDataStore();
+        var service = CreateService(factory, dataStore);
+
+        var result = await service.UploadAsync(actorId, [AnimatedImageFixtures.AnimatedGif, AnimatedImageFixtures.Mp4Header], albumId: null);
+
+        Assert.False(result.Success);
+        Assert.Contains("ffmpeg", result.ErrorMessage);
+        await using var verify = await factory.CreateDbContextAsync();
+        Assert.Empty(verify.ActorPhotos);
+        Assert.Equal(0, dataStore.StagedCount);
+        Assert.Equal(0, dataStore.Count);
+    }
+
+    [Fact]
+    public async Task UploadAsync_AnimatedImage_FailsWithoutDurableStore()
+    {
+        using var factory = new TestDbContextFactory();
+        var actorId = await AddActorAsync(factory);
+        var service = CreateService(factory);
+
+        var result = await service.UploadAsync(actorId, [AnimatedImageFixtures.AnimatedWebp], albumId: null);
+
+        Assert.False(result.Success);
+        await using var verify = await factory.CreateDbContextAsync();
+        Assert.Empty(verify.ActorPhotos);
+    }
+
+    [Fact]
+    public async Task GetPhotoBytesAsync_SingleFrameGif_ReturnsWebpForThePortrait()
+    {
+        using var factory = new TestDbContextFactory();
+        var actorId = await AddActorAsync(factory);
+        var service = CreateService(factory, new InMemoryDataStore());
+        Assert.True((await service.UploadAsync(actorId, [AnimatedImageFixtures.SingleFrameGif], albumId: null)).Success);
+        await using var verify = await factory.CreateDbContextAsync();
+        var photo = await verify.ActorPhotos.SingleAsync();
+        Assert.Equal(ActorPhotoMediaKind.Still, photo.MediaKind);
+        Assert.Equal(".gif", photo.SourceExtension);
+
+        var portraitBytes = await service.GetPhotoBytesAsync(actorId, photo.Id);
+
+        // A portrait's original must be JPEG, PNG or WebP (ActorImageDataStore rejects a GIF).
+        Assert.NotNull(portraitBytes);
+        Assert.Equal("RIFF"u8.ToArray(), portraitBytes[..4]);
+    }
+
+    [Fact]
+    public async Task UploadAsync_Video_StagingFailure_RemovesItsPosterVariants()
+    {
+        using var factory = new TestDbContextFactory();
+        var actorId = await AddActorAsync(factory);
+        var dataStore = Substitute.For<IActorImageDataStore>();
+        dataStore.StageAsync(Arg.Any<Guid>(), Arg.Any<Stream>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns<Task>(_ => throw new IOException("disk full"));
+        var service = CreateService(factory, dataStore, ffmpeg: PosterFfmpeg());
+
+        var result = await service.UploadAsync(actorId, [AnimatedImageFixtures.Mp4Header], albumId: null);
+
+        Assert.False(result.Success);
+        await using var verify = await factory.CreateDbContextAsync();
+        Assert.Empty(verify.ActorPhotos);
+        Assert.False(Directory.Exists(cacheRoot) && Directory.EnumerateFiles(cacheRoot, "*", SearchOption.AllDirectories).Any());
+        dataStore.Received().DeleteStaged(Arg.Any<Guid>());
+    }
+
+    private static async Task<int> AddActorAsync(TestDbContextFactory factory)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        db.Actors.Add(actor);
+        await db.SaveChangesAsync();
+        return actor.Id;
+    }
+
+    /// <summary>An ffmpeg whose frame extraction writes a 4x2 PNG poster to the requested output path.</summary>
+    private static IFfmpegClient PosterFfmpeg()
+    {
+        using var bitmap = new SKBitmap(4, 2);
+        bitmap.Erase(SKColors.CornflowerBlue);
+        using var image = SKImage.FromBitmap(bitmap);
+        using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+        var poster = encoded.ToArray();
+
+        var ffmpeg = Substitute.For<IFfmpegClient>();
+        ffmpeg.ExtractFrameWebpAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<bool>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                Assert.True(File.Exists(call.ArgAt<string>(0)));
+                File.WriteAllBytes(call.ArgAt<string>(3), poster);
+                return FfmpegRunResult.Ok();
+            });
+        return ffmpeg;
+    }
+
+    private ActorPhotoService CreateService(TestDbContextFactory factory, IActorImageDataStore? dataStore = null, ImageUploadSettings? uploadSettings = null, IImageCacheMaintenanceService? cacheMaintenance = null, IFfmpegClient? ffmpeg = null)
     {
         var cache = Substitute.For<ILocalImageCache>();
         cache.QualityFull.Returns(ImageConverter.WebPQualityFull);
         cache.QualityThumb.Returns(ImageConverter.WebPQualityThumb);
         cache.GetStoragePath(Arg.Any<Guid>()).Returns(call => StoragePath(call.Arg<Guid>()));
-        return new ActorPhotoService(factory, cache, dataStore, uploadSettings, cacheMaintenance);
+        return new ActorPhotoService(factory, cache, dataStore, uploadSettings, cacheMaintenance, ffmpeg);
     }
 
     private string StoragePath(Guid id) => Path.Combine(cacheRoot, id.ToString("N") + ".webp");
@@ -792,6 +974,7 @@ public class ActorPhotoServiceTests : IDisposable
     {
         private readonly Dictionary<Guid, byte[]> files = [];
         private readonly Dictionary<Guid, byte[]> staged = [];
+        private readonly Dictionary<Guid, string> extensions = [];
 
         public Task<string> WriteAsync(Guid storageId, ReadOnlyMemory<byte> bytes, CancellationToken ct = default)
         {
@@ -804,6 +987,16 @@ public class ActorPhotoServiceTests : IDisposable
             staged[storageId] = bytes.ToArray();
             return Task.FromResult(".jpg");
         }
+
+        public async Task StageAsync(Guid storageId, Stream content, string extension, CancellationToken ct = default)
+        {
+            using var memory = new MemoryStream();
+            await content.CopyToAsync(memory, ct);
+            staged[storageId] = memory.ToArray();
+            extensions[storageId] = extension;
+        }
+
+        public string? ExtensionOf(Guid storageId) => extensions.GetValueOrDefault(storageId);
 
         public Task CommitAsync(Guid storageId, CancellationToken ct = default)
         {
@@ -833,7 +1026,7 @@ public class ActorPhotoServiceTests : IDisposable
 
         public Task<StoredObject?> OpenReadAsync(Guid storageId, string? extension, CancellationToken ct = default) =>
             Task.FromResult(files.TryGetValue(storageId, out var bytes)
-                ? new StoredObject($"{storageId:N}.jpg", new MemoryStream(bytes), bytes.Length, DateTimeOffset.UnixEpoch, "\"test\"")
+                ? new StoredObject($"{storageId:N}{extensions.GetValueOrDefault(storageId, ".jpg")}", new MemoryStream(bytes), bytes.Length, DateTimeOffset.UnixEpoch, "\"test\"")
                 : null);
 
         public Task<bool> ExistsAsync(Guid storageId, string? extension, CancellationToken ct = default) => Task.FromResult(files.ContainsKey(storageId));

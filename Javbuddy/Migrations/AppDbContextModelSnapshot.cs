@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261204103442_TorrentDownloadAddedOutsideJavbuddy";
+    public override string LastMigrationId => "20261204151019_ActorPhotoMediaKind";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -279,6 +279,11 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("REAL");
 
                 b.Property<Guid>("FullStorageId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("MediaKind")
+                    .IsRequired()
+                    .HasMaxLength(20)
                     .HasColumnType("TEXT");
 
                 b.Property<string>("SourceExtension")

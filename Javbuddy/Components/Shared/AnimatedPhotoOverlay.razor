@@ -1,0 +1,39 @@
+@using Javbuddy.Models
+@* An actor gallery tile's animation layer: left empty for AnimatedPhotoOverlay.razor.js's bindAnimatedHover,
+   which puts the animated image or the muted, looping clip in while the tile is hovered (Blazor never touches
+   the contents of an element it rendered without children), and a badge saying the tile moves. Shared by
+   ActorPhotoGallery.razor and ActorPhotos.razor; render it right after the tile's still. *@
+@if (Kind != ActorPhotoMediaKind.Still)
+{
+    <div class="animated-photo-live" data-animated-src="@Src" data-animated-kind="@(Kind == ActorPhotoMediaKind.Video ? "video" : "image")"></div>
+    <span class="animated-photo-badge" title="@(Kind == ActorPhotoMediaKind.Video ? "Video clip" : "Animated")">
+        <svg viewBox="0 0 16 16" width="10" height="10" fill="currentColor" aria-hidden="true"><path d="M4 2.5v11l9-5.5z" /></svg>
+        <span class="visually-hidden">@(Kind == ActorPhotoMediaKind.Video ? "Video clip" : "Animated")</span>
+    </span>
+}
+
+@code {
+    /// <summary>The photo's original (the animated image or the clip) the browser plays while the tile is hovered.</summary>
+    [Parameter, EditorRequired] public string Src { get; set; } = string.Empty;
+
+    /// <summary>A still renders nothing.</summary>
+    [Parameter] public ActorPhotoMediaKind Kind { get; set; }
+
+    /// <summary>Starts the app-wide hover listener that plays these overlays; a host calls it once rendered
+    /// (repeat calls are no-ops in the browser).</summary>
+    public static async Task EnsureHoverBoundAsync(IJSRuntime js)
+    {
+        try
+        {
+            await using var module = await js.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/AnimatedPhotoOverlay.razor.js");
+            await module.InvokeVoidAsync("ensureAnimatedHover");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        catch (Exception)
+        {
+            // In test or non-browser environments, JS module import may not resolve.
+        }
+    }
+}

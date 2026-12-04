@@ -231,6 +231,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         modelBuilder.Entity<ActorPhoto>(entity =>
         {
             entity.HasIndex(a => new { a.ActorId, a.UploadedAt });
+            entity.Property(a => a.MediaKind).HasConversion<string>().HasMaxLength(20);
             entity.HasOne(a => a.Actor)
                 .WithMany()
                 .HasForeignKey(a => a.ActorId)

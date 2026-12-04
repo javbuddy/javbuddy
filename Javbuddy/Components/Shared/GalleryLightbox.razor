@@ -21,8 +21,11 @@
                 <span class="gallery-index">@(Index + 1) / @Count</span>
             </div>
             <div class="gallery-topbar-actions">
-                <ImageZoomControls ResetKey="Index" ZoomedChanged="z => zoomed = z" />
-                @if (OriginalUrl?.Invoke(Index) is not null)
+                @if (CurrentVideoUrl is null)
+                {
+                    <ImageZoomControls ResetKey="Index" ZoomedChanged="z => zoomed = z" />
+                }
+                @if (CurrentVideoUrl is null && OriginalUrl?.Invoke(Index) is not null)
                 {
                     <button type="button" class="btn btn-sm @(showOriginal ? "btn-primary" : "btn-outline-light") gallery-original-toggle" @onclick="ToggleOriginal" aria-pressed="@(showOriginal ? "true" : "false")">Original</button>
                 }
@@ -42,7 +45,20 @@
             <span class="gallery-nav-icon"><svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M11.354 1.646a.5.5 0 0 1 0 .708L5.707 8l5.647 5.646a.5.5 0 0 1-.708.708l-6-6a.5.5 0 0 1 0-.708l6-6a.5.5 0 0 1 .708 0z" /></svg></span>
         </button>
     }
+    @if (CurrentVideoUrl is { } videoUrl)
+    {
+        @* Muted and looping like an animated image, with controls to pause it; keyed so navigating starts the next clip
+           afresh. A muted attribute added by script (as Blazor adds it) doesn't mute, and Chrome only autoplays a muted
+           video, so the property is set as loading starts; under reduced motion it waits for the play control. *@
+        <video @key="videoUrl" class="gallery-image gallery-video" src="@videoUrl" poster="@ImageUrl(Index)" autoplay muted loop playsinline controls
+               onloadstart="this.muted = true; if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) this.autoplay = false;"
+               aria-label="@(ImageAlt?.Invoke(Index) ?? $"Video {Index + 1}")"
+               @onclick:stopPropagation="true" @ontouchstart="OnTouchStart" @ontouchend="OnTouchEndAsync"></video>
+    }
+    else
+    {
     <img class="gallery-image" data-zoom-image src="@CurrentImageUrl" alt="@(ImageAlt?.Invoke(Index) ?? $"Image {Index + 1}")" @onclick:stopPropagation="true" @ontouchstart="OnTouchStart" @ontouchend="OnTouchEndAsync" @onload="() => originalLoading = false" @onerror="() => originalLoading = false" />
+    }
     @if (originalLoading)
     {
         <div class="gallery-image-loading" aria-hidden="true">
@@ -73,6 +89,11 @@
     /// <summary>Uncompressed original URL for the image at an index, shown while the "Original"
     /// toggle is on. A null result (or no callback) hides the toggle for that image.</summary>
     [Parameter] public Func<int, string?>? OriginalUrl { get; set; }
+
+    /// <summary>A video clip to play (muted, looping) in place of the image at an index; its <see cref="ImageUrl"/>
+    /// is then the clip's poster. A null result (or no callback) shows the image. Zoom and the "Original" toggle
+    /// are hidden for a clip.</summary>
+    [Parameter] public Func<int, string?>? VideoUrl { get; set; }
 
     /// <summary>Alt text for the image at an index. Defaults to "Image n".</summary>
     [Parameter] public Func<int, string>? ImageAlt { get; set; }
@@ -115,7 +136,9 @@
         // loading indicator even though the toggle itself doesn't change.
         if (previousIndex is { } previous && previous != Index)
         {
-            originalLoading = showOriginal;
+            // A clip has no <img> to clear the spinner, and no zoom controls to reset the zoom state.
+            originalLoading = showOriginal && CurrentVideoUrl is null;
+            if (CurrentVideoUrl is not null) zoomed = false;
         }
 
         previousIndex = Index;
@@ -142,6 +165,8 @@
             }
         }
     }
+
+    private string? CurrentVideoUrl => VideoUrl?.Invoke(Index);
 
     private string CurrentImageUrl =>
         showOriginal && OriginalUrl?.Invoke(Index) is { } original ? original : ImageUrl(Index);

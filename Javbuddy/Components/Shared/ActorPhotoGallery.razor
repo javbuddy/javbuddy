@@ -1,4 +1,5 @@
 @using System.Globalization
+@using Javbuddy.Models
 @inject IServiceProvider ServiceProvider
 @inject IJSRuntime JS
 @implements IAsyncDisposable
@@ -70,6 +71,7 @@
                                  data-src="@PhotoUrl(photo.Id, "thumb")"
                                  alt="@(!string.IsNullOrEmpty(ActorName) ? ActorName : "Photo") @(index + 1)"
                                  decoding="async" />
+                            <AnimatedPhotoOverlay Src="@PhotoUrl(photo.Id, "original")" Kind="photo.MediaKind" />
                         </div>
                     }
                 </div>
@@ -108,8 +110,9 @@
 {
     <GalleryLightbox Count="filteredPhotos.Count"
                      @bind-Index="activeLightboxIndex"
-                     ImageUrl="@(i => PhotoUrl(filteredPhotos[i].Id, "full"))"
-                     OriginalUrl="@(i => filteredPhotos[i].HasOriginal ? PhotoUrl(filteredPhotos[i].Id, "original") : null)"
+                     ImageUrl="@(i => PhotoUrl(filteredPhotos[i].Id, filteredPhotos[i].MediaKind == ActorPhotoMediaKind.AnimatedImage ? "original" : "full"))"
+                     VideoUrl="@(i => filteredPhotos[i].MediaKind == ActorPhotoMediaKind.Video ? PhotoUrl(filteredPhotos[i].Id, "original") : null)"
+                     OriginalUrl="@(i => filteredPhotos[i].HasOriginal && filteredPhotos[i].MediaKind == ActorPhotoMediaKind.Still ? PhotoUrl(filteredPhotos[i].Id, "original") : null)"
                      ImageAlt="@(i => $"Photo {i + 1}")"
                      ItemName="photo"
                      OnClose="CloseLightbox">
@@ -156,6 +159,7 @@
     private IJSObjectReference? jsModule;
 
     private int activeLightboxIndex = -1;
+    private bool animatedHoverBound;
 
     private int UncategorizedCount => gallery.Photos.Count(photo => photo.AlbumId is null);
 
@@ -354,6 +358,12 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (!animatedHoverBound && filteredPhotos.Any(photo => photo.MediaKind != ActorPhotoMediaKind.Still))
+        {
+            animatedHoverBound = true;
+            await AnimatedPhotoOverlay.EnsureHoverBoundAsync(JS);
+        }
+
         if (filteredPhotos.Count > 0)
         {
             if (jsModule is null)

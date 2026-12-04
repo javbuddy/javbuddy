@@ -158,11 +158,14 @@ public static class MediaEndpoints
     private static IResult StoredImage(HttpContext http, StoredObject stored, string? cacheControl = null)
     {
         if (!string.IsNullOrWhiteSpace(cacheControl)) http.Response.Headers.CacheControl = cacheControl;
+        // Range requests for the same reason as ImageFile: an actor gallery clip or animated image served as
+        // its original must seek, and Safari won't play a video without them.
         return Results.Stream(
             stored.Content,
             ImageContentType(stored.Key),
             lastModified: stored.LastModified,
-            entityTag: new EntityTagHeaderValue(stored.ETag));
+            entityTag: new EntityTagHeaderValue(stored.ETag),
+            enableRangeProcessing: stored.Content.CanSeek);
     }
 
     private static IResult ServeImage(HttpContext http, ImageServingResult result, string? cacheControl) => result.Kind switch
@@ -177,7 +180,9 @@ public static class MediaEndpoints
         ".jpg" or ".jpeg" => "image/jpeg",
         ".png" => "image/png",
         ".webp" => "image/webp",
+        ".gif" => "image/gif",
         ".webm" => "video/webm",
+        ".mp4" => "video/mp4",
         _ => "application/octet-stream",
     };
 }

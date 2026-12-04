@@ -1,6 +1,7 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
+using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -10,7 +11,13 @@ namespace Javbuddy.Services.Actors;
 
 public sealed record ActorPhotoAlbumSummary(int Id, string Name, int PhotoCount);
 
-public sealed record ActorPhotoSummary(int Id, int? AlbumId, DateTime UploadedAt, double AspectRatio = 1.0, bool HasOriginal = false);
+public sealed record ActorPhotoSummary(
+    int Id,
+    int? AlbumId,
+    DateTime UploadedAt,
+    double AspectRatio = 1.0,
+    bool HasOriginal = false,
+    ActorPhotoMediaKind MediaKind = ActorPhotoMediaKind.Still);
 
 public sealed record ActorPhotoGalleryData(
     IReadOnlyList<ActorPhotoAlbumSummary> Albums,
@@ -25,7 +32,8 @@ public sealed record GlobalActorPhotoItem(
     double AspectRatio,
     DateTime UploadedAt,
     bool IsFavorite = false,
-    bool HasOriginal = false);
+    bool HasOriginal = false,
+    ActorPhotoMediaKind MediaKind = ActorPhotoMediaKind.Still);
 
 public sealed record ActorWithPhotoCountSummary(
     int Id,
@@ -85,7 +93,8 @@ public sealed class ActorPhotoService(
     ILocalImageCache imageCache,
     IActorImageDataStore? dataStore = null,
     ImageUploadSettings? uploadSettings = null,
-    IImageCacheMaintenanceService? cacheMaintenance = null) : IActorPhotoService
+    IImageCacheMaintenanceService? cacheMaintenance = null,
+    IFfmpegClient? ffmpeg = null) : IActorPhotoService
 {
     public const string VariantOriginal = "original";
 
@@ -105,7 +114,7 @@ public sealed class ActorPhotoService(
             .Where(photo => photo.ActorId == actorId)
             .OrderByDescending(photo => photo.UploadedAt)
             .ThenByDescending(photo => photo.Id)
-            .Select(photo => new ActorPhotoSummary(photo.Id, photo.AlbumId, photo.UploadedAt, photo.AspectRatio ?? 1.0, photo.SourceStorageId != null))
+            .Select(photo => new ActorPhotoSummary(photo.Id, photo.AlbumId, photo.UploadedAt, photo.AspectRatio ?? 1.0, photo.SourceStorageId != null, photo.MediaKind))
             .ToListAsync(ct);
         return new ActorPhotoGalleryData(albums, photos);
     }
@@ -184,7 +193,8 @@ public sealed class ActorPhotoService(
                 p.AspectRatio,
                 p.UploadedAt,
                 IsFavorite = p.Actor != null && p.Actor.IsFavorite,
-                HasOriginal = p.SourceStorageId != null
+                HasOriginal = p.SourceStorageId != null,
+                p.MediaKind
             })
             .ToListAsync(ct);
 
@@ -198,7 +208,8 @@ public sealed class ActorPhotoService(
                 p.AspectRatio ?? 1.0,
                 p.UploadedAt,
                 p.IsFavorite,
-                p.HasOriginal))
+                p.HasOriginal,
+                p.MediaKind))
             .ToList();
 
         // The display name (a one-name actor sorts under her name, a placeholder under its label) has no SQL form.
@@ -254,8 +265,6 @@ public sealed class ActorPhotoService(
         if (items.Count == 0) return OperationResult.Fail("Choose at least one image.");
         if (items.Count > uploadSettings.MaxBatchFiles)
             return OperationResult.Fail($"You can upload at most {uploadSettings.MaxBatchFiles} photos at a time.");
-        if (items.Any(item => item.Length > uploadSettings.MaxSizeBytes))
-            return OperationResult.Fail($"Each image must be no larger than {uploadSettings.MaxSizeMb} MB.");
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         if (!await db.Actors.AnyAsync(actor => actor.Id == actorId, ct)) return OperationResult.Fail("Actor not found.");
@@ -271,51 +280,15 @@ public sealed class ActorPhotoService(
             foreach (var item in items)
             {
                 ct.ThrowIfCancellationRequested();
-                await using var stream = item.OpenStream();
-                using var memory = new MemoryStream();
-                await stream.CopyToAsync(memory, ct);
-                var image = memory.ToArray();
-
-                if (image.LongLength == 0 || image.LongLength > uploadSettings.MaxSizeBytes)
+                // Spooled to a temp file rather than memory: a video clip has no size limit.
+                using var upload = new TempFile(".upload");
+                await using (var stream = item.OpenStream())
+                await using (var file = File.Create(upload.Path))
                 {
-                    foreach (var p in photos)
-                    {
-                        DeleteFile(p.ThumbStorageId);
-                        DeleteFile(p.FullStorageId);
-                        await DeleteSourceAsync(p.SourceStorageId, p.SourceExtension);
-                    }
-                    return OperationResult.Fail($"Each image must be no larger than {uploadSettings.MaxSizeMb} MB.");
+                    await stream.CopyToAsync(file, ct);
                 }
 
-                var aspectRatio = TryExtractAspectRatioFromBytes(image, out var ar) ? ar : (double?)null;
-
-                var photo = new ActorPhoto
-                {
-                    ActorId = actorId,
-                    AlbumId = albumId,
-                    ThumbStorageId = Guid.NewGuid(),
-                    FullStorageId = Guid.NewGuid(),
-                    SourceStorageId = dataStore is null ? null : Guid.NewGuid(),
-                    AspectRatio = aspectRatio,
-                    UploadedAt = DateTime.UtcNow,
-                };
-                photos.Add(photo);
-                if (photo.SourceStorageId is { } sourceStorageId)
-                {
-                    // Source bytes are kept in .tmp staging during upload, then committed to permanent
-                    // storage after the database transaction succeeds.
-                    photo.SourceExtension = await dataStore!.StageAsync(sourceStorageId, image, ct);
-                }
-                else
-                {
-                    // No durable source store configured: the original bytes would otherwise be
-                    // lost once this request completes, so the cache variants must be generated now.
-                    var (thumbBytes, fullBytes) = await ImageConversionGate.RunAsync(() => ImageConverter.ConvertBytesToBothWebP(
-                        image, qualityFull: imageCache.QualityFull, qualityThumb: imageCache.QualityThumb), ct);
-                    await WriteAsync(photo.ThumbStorageId, thumbBytes, ct);
-                    await WriteAsync(photo.FullStorageId, fullBytes, ct);
-                }
-
+                photos.Add(await IngestAsync(actorId, albumId, upload.Path, ct));
                 processed++;
                 progress?.Report(processed);
             }
@@ -346,12 +319,104 @@ public sealed class ActorPhotoService(
                 await DeleteSourceAsync(photo.SourceStorageId, photo.SourceExtension);
             }
 
+            if (ex is UploadRejectedException rejected) return OperationResult.Fail(rejected.Message);
             if (ct.IsCancellationRequested || ex is OperationCanceledException)
             {
                 throw;
             }
 
             return OperationResult.Fail("One or more images could not be processed.");
+        }
+    }
+
+    /// <summary>Builds one upload's row: stages its original (when there's a durable store) and, for a video or
+    /// when there's no store, writes the WebP variants now. A still or an animated image counts against the image
+    /// size limit; a video clip doesn't. Throws <see cref="UploadRejectedException"/> with the message to show.</summary>
+    private async Task<ActorPhoto> IngestAsync(int actorId, int? albumId, string uploadPath, CancellationToken ct)
+    {
+        var length = new FileInfo(uploadPath).Length;
+        var header = new byte[ActorPhotoMedia.HeaderLength];
+        int headerLength;
+        await using (var file = File.OpenRead(uploadPath))
+        {
+            headerLength = await file.ReadAtLeastAsync(header, header.Length, throwOnEndOfStream: false, ct);
+        }
+
+        var format = ActorPhotoMedia.DetectVideo(header.AsSpan(0, headerLength));
+        byte[]? imageBytes = null;
+        if (format is null)
+        {
+            if (length == 0 || length > uploadSettings.MaxSizeBytes)
+            {
+                throw new UploadRejectedException($"Each image must be no larger than {uploadSettings.MaxSizeMb} MB.");
+            }
+
+            imageBytes = await File.ReadAllBytesAsync(uploadPath, ct);
+            format = ActorPhotoMedia.DetectImage(imageBytes)
+                ?? throw new UploadRejectedException("One or more images could not be processed.");
+        }
+
+        if (format.Kind != ActorPhotoMediaKind.Still && dataStore is null)
+        {
+            // Only the WebP variants would survive this request, so the animation would be lost.
+            throw new UploadRejectedException("Animated photos and video clips can't be stored here.");
+        }
+
+        var photo = new ActorPhoto
+        {
+            ActorId = actorId,
+            AlbumId = albumId,
+            ThumbStorageId = Guid.NewGuid(),
+            FullStorageId = Guid.NewGuid(),
+            SourceStorageId = dataStore is null ? null : Guid.NewGuid(),
+            MediaKind = format.Kind,
+            UploadedAt = DateTime.UtcNow,
+        };
+
+        try
+        {
+            await WriteVariantsAndStageAsync(photo, format, uploadPath, imageBytes, ct);
+        }
+        catch
+        {
+            // The photo never reaches the caller's cleanup list, so what it wrote before failing (a video's poster
+            // variants, a partly staged original) is removed here.
+            DeleteFile(photo.ThumbStorageId);
+            DeleteFile(photo.FullStorageId);
+            if (photo.SourceStorageId is { } staged) dataStore?.DeleteStaged(staged);
+            throw;
+        }
+
+        return photo;
+    }
+
+    private async Task WriteVariantsAndStageAsync(ActorPhoto photo, ActorPhotoMediaFormat format, string uploadPath, byte[]? imageBytes, CancellationToken ct)
+    {
+        // A video's poster frame comes from ffmpeg, so it's made now, while the clip is a local file, which also
+        // proves the clip can be read. Images are converted lazily from the staged original, as before.
+        var posterBytes = format.Kind == ActorPhotoMediaKind.Video
+            ? await ExtractVideoPosterAsync(uploadPath, ct)
+                ?? throw new UploadRejectedException("A video clip could not be read. Adding video clips needs ffmpeg.")
+            : imageBytes!;
+        photo.AspectRatio = TryExtractAspectRatioFromBytes(posterBytes, out var aspectRatio) ? aspectRatio : null;
+
+        if (format.Kind == ActorPhotoMediaKind.Video || photo.SourceStorageId is null)
+        {
+            // Without a durable source store the original bytes would otherwise be lost once this request
+            // completes, so the cache variants must be generated now.
+            var (thumbBytes, fullBytes) = await ImageConversionGate.RunAsync(() => ImageConverter.ConvertBytesToBothWebP(
+                posterBytes, qualityFull: imageCache.QualityFull, qualityThumb: imageCache.QualityThumb), ct);
+            await WriteAsync(photo.ThumbStorageId, thumbBytes, ct);
+            await WriteAsync(photo.FullStorageId, fullBytes, ct);
+        }
+
+        if (photo.SourceStorageId is { } sourceStorageId)
+        {
+            // Source bytes are kept in staging during upload, then committed to permanent storage after the
+            // database transaction succeeds.
+            photo.SourceExtension = format.Extension;
+            await using var source = File.OpenRead(uploadPath);
+            await dataStore!.StageAsync(sourceStorageId, source, format.Extension, ct);
         }
     }
 
@@ -440,6 +505,14 @@ public sealed class ActorPhotoService(
         var photo = await db.ActorPhotos.AsNoTracking().FirstOrDefaultAsync(candidate => candidate.Id == photoId && candidate.ActorId == actorId, ct);
         if (photo is null) return null;
 
+        // An animated photo or a clip hands over its still: the full-size first or poster frame.
+        // A GIF still also hands over its WebP: a portrait's original must be JPEG, PNG or WebP.
+        if (photo.MediaKind != ActorPhotoMediaKind.Still || photo.SourceExtension == ".gif")
+        {
+            var (_, fullPath) = await GetOrCreateBothAsync(photoId, ct);
+            return fullPath is not null ? await File.ReadAllBytesAsync(fullPath, ct) : null;
+        }
+
         if (photo.SourceStorageId is { } sourceStorageId && dataStore is not null)
         {
             return await dataStore.ReadAsync(sourceStorageId, photo.SourceExtension, ct);
@@ -506,7 +579,9 @@ public sealed class ActorPhotoService(
 
         if (photo.SourceStorageId is { } sourceStorageId && dataStore is not null)
         {
-            var sourceBytes = await dataStore.ReadAsync(sourceStorageId, photo.SourceExtension, ct);
+            var sourceBytes = photo.MediaKind == ActorPhotoMediaKind.Video
+                ? await ReadVideoPosterAsync(sourceStorageId, photo.SourceExtension, ct)
+                : await dataStore.ReadAsync(sourceStorageId, photo.SourceExtension, ct);
             if (sourceBytes is not null)
             {
                 var (thumbBytes, fullBytes) = await ImageConversionGate.RunAsync(() => ImageConverter.ConvertBytesToBothWebP(
@@ -592,6 +667,45 @@ public sealed class ActorPhotoService(
             dataStore.DeleteStaged(sourceStorageId);
             await dataStore.DeleteAsync(sourceStorageId, extension, CancellationToken.None);
         }
+    }
+
+    /// <summary>The poster frame of a stored clip: copied to a local file first, since ffmpeg reads a path and the
+    /// store hands out streams. Null when the clip is gone or ffmpeg can't read it.</summary>
+    private async Task<byte[]?> ReadVideoPosterAsync(Guid sourceStorageId, string? extension, CancellationToken ct)
+    {
+        await using var stored = await dataStore!.OpenReadAsync(sourceStorageId, extension, ct);
+        if (stored is null) return null;
+
+        using var local = new TempFile(Path.GetExtension(stored.Key));
+        await using (var file = File.Create(local.Path))
+        {
+            await stored.Content.CopyToAsync(file, ct);
+        }
+        return await ExtractVideoPosterAsync(local.Path, ct);
+    }
+
+    /// <summary>The clip's first frame as full-size WebP bytes (ffmpeg applies the clip's rotation, so its
+    /// aspect ratio is the one shown). Null without ffmpeg or when the clip can't be decoded.</summary>
+    private async Task<byte[]?> ExtractVideoPosterAsync(string videoPath, CancellationToken ct)
+    {
+        if (ffmpeg is null) return null;
+
+        using var poster = new TempFile(".webp");
+        var result = await ffmpeg.ExtractFrameWebpAsync(videoPath, 0, leftEyeOnly: false, poster.Path, ct);
+        return result.Success && File.Exists(poster.Path) && new FileInfo(poster.Path).Length > 0
+            ? await File.ReadAllBytesAsync(poster.Path, ct)
+            : null;
+    }
+
+    /// <summary>A rejected upload, with the message to show; the batch is rolled back.</summary>
+    private sealed class UploadRejectedException(string message) : Exception(message);
+
+    /// <summary>A uniquely named file under the OS temp directory, deleted on dispose.</summary>
+    private sealed class TempFile(string extension) : IDisposable
+    {
+        public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"javbuddy-actor-photo-{Guid.NewGuid():N}{extension}");
+
+        public void Dispose() => BestEffortFile.TryDeleteFile(Path);
     }
 
     private static bool TryExtractAspectRatioFromFile(string path, out double aspectRatio)

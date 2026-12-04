@@ -28,6 +28,10 @@ public class ActorPhoto
 
     public double? AspectRatio { get; set; }
 
+    /// <summary>Whether the original is a still, an animated image or a video clip. A non-still needs its
+    /// original (SourceStorageId) to animate; the WebP variants are its static poster.</summary>
+    public ActorPhotoMediaKind MediaKind { get; set; }
+
     public Actor? Actor { get; set; }
 
     public ActorAlbum? Album { get; set; }

@@ -1,5 +1,6 @@
 @page "/actors/photos"
 @using System.Globalization
+@using Javbuddy.Models
 @implements IAsyncDisposable
 @inject IActorPhotoService ActorPhotoService
 @inject NavigationManager Nav
@@ -114,6 +115,7 @@ else
                                      data-src="@($"/actor-photo/{current.Id}/thumb")"
                                      alt="@current.ActorDisplayName"
                                      decoding="async" />
+                                <AnimatedPhotoOverlay Src="@($"/actor-photo/{current.Id}/original")" Kind="current.MediaKind" />
                                 <div class="actor-photo-tile-overlay" @onclick:stopPropagation="true">
                                     <a class="actor-photo-tile-actor" href="@($"/actors/{Uri.EscapeDataString(current.ActorDisplayName)}")">
                                         <img class="actor-photo-tile-avatar"
@@ -151,8 +153,9 @@ else
 {
     <GalleryLightbox Count="FilteredPhotos.Count"
                      @bind-Index="activeLightboxIndex"
-                     ImageUrl="@(i => $"/actor-photo/{FilteredPhotos[i].Id}/full")"
-                     OriginalUrl="@(i => FilteredPhotos[i].HasOriginal ? $"/actor-photo/{FilteredPhotos[i].Id}/original" : null)"
+                     ImageUrl="@(i => $"/actor-photo/{FilteredPhotos[i].Id}/{(FilteredPhotos[i].MediaKind == ActorPhotoMediaKind.AnimatedImage ? "original" : "full")}")"
+                     VideoUrl="@(i => FilteredPhotos[i].MediaKind == ActorPhotoMediaKind.Video ? $"/actor-photo/{FilteredPhotos[i].Id}/original" : null)"
+                     OriginalUrl="@(i => FilteredPhotos[i].HasOriginal && FilteredPhotos[i].MediaKind == ActorPhotoMediaKind.Still ? $"/actor-photo/{FilteredPhotos[i].Id}/original" : null)"
                      ImageAlt="@(i => FilteredPhotos[i].ActorDisplayName)"
                      ItemName="photo"
                      OnClose="CloseLightbox">
@@ -191,6 +194,7 @@ else
     private int activeLightboxIndex = -1;
     private ElementReference gridContainerRef;
     private IJSObjectReference? jsModule;
+    private bool animatedHoverBound;
     private bool deleting;
     private int randomSeed = System.Environment.TickCount;
     private const int PhotoBatchSize = 120;
@@ -489,6 +493,12 @@ else
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (!animatedHoverBound && FilteredPhotos.Any(photo => photo.MediaKind != ActorPhotoMediaKind.Still))
+        {
+            animatedHoverBound = true;
+            await AnimatedPhotoOverlay.EnsureHoverBoundAsync(JS);
+        }
+
         if (gridChanged)
         {
             gridChanged = false;
