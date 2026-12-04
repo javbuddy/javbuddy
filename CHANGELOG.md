@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-04
+
 ### Fixed
 
 - **Sorting a torrent from another qBittorrent category now maps its path for javinizer-go and Javbuddy.** A path mapping usually covers only Javbuddy's category folder (for example `/downloads/javbuddy` → `/scratch/torrent/javbuddy`), so a torrent taken over from Activity > Torrents in another category was passed along unmapped. When no mapping covers a path, and both sides of a mapping end in a folder named after Javbuddy's qBittorrent category, Javbuddy now maps through their parent folders (`/downloads` → `/scratch/torrent`). A mapping that covers the path still wins.
