@@ -160,9 +160,9 @@ else
     // Resolved once per render, not once per row.
     var visibleTableColumns = ActorCardText.TableColumns.Where(IsColumnVisible).ToList();
     var tableTemplate = TableTemplateFor(visibleTableColumns);
-    @* One box around the table's header and rows, so on a narrow or touch screen they scroll sideways together.
+    @* One box around the table's header and rows, so on a touch screen they scroll sideways together.
        Rendered in the grid view too: adding it only for the table would rebuild the VirtualizedGrid. *@
-    <div class="@(viewMode == ActorViewMode.Table ? "actor-table-scroll" : null)" style="@(viewMode == ActorViewMode.Table ? $"--actor-table-min-width: {TableMinWidthPx(visibleTableColumns)}px" : null)">
+    <div class="@(viewMode == ActorViewMode.Table ? "actor-table-scroll" : null)" style="@(viewMode == ActorViewMode.Table ? $"--actor-table-min-width: {ActorCardText.TableMinWidth(visibleTableColumns)}" : null)">
     @if (viewMode == ActorViewMode.Table)
     {
         <div class="actor-row actor-table-header" role="row" style="grid-template-columns: @tableTemplate">
@@ -651,13 +651,6 @@ else
         extraColumns.Contains(column.Key) || (column.SortField is not null && column.SortField == filter.SortField);
 
     private static string TableTemplateFor(IEnumerable<ActorTableColumn> columns) => "32px minmax(180px, 2fr) " + string.Join(' ', columns.Select(c => c.Width));
-
-    /// <summary>The narrowest <see cref="TableTemplateFor"/>'s rows can be: each column's first pixel value (its
-    /// width, or the minimum of its minmax), the favorite and name columns, the 12px column gaps and the row's
-    /// padding.</summary>
-    private static int TableMinWidthPx(IReadOnlyCollection<ActorTableColumn> columns) =>
-        32 + 180 + columns.Sum(c => int.Parse(System.Text.RegularExpressions.Regex.Match(c.Width, @"\d+").Value, System.Globalization.CultureInfo.InvariantCulture))
-        + 12 * (columns.Count + 1) + 16;
 
     private MarkupString SortArrow(string field) =>
         filter.SortField == field ? new MarkupString(filter.SortDescending ? " ▼" : " ▲") : new MarkupString("");

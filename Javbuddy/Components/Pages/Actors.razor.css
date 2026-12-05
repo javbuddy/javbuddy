@@ -536,9 +536,10 @@ button.actor-table-sort:hover,
     }
 }
 
-/* Narrow and touch screens: a table wider than the page scrolls in its own box instead of widening the
-   page. Header and rows share the narrowest width their columns fit in, so they scroll as one. */
-@media (max-width: 900px), (hover: none) {
+/* Touch screens: a table wider than the page scrolls in its own box instead of widening the page. Header and
+   rows share the narrowest width their columns fit in, so they scroll as one. Not with a mouse: the box is as
+   tall as the whole list, so its scrollbar would sit at the list's end. */
+@media (hover: none) {
     .actor-table-scroll {
         overflow-x: auto;
     }

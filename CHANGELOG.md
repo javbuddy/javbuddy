@@ -9,7 +9,7 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 - **Small controls are easier to tap on a touch screen.** The Activity Queue and Backups checkboxes are larger, and the favorite hearts and highlight pins in Movie Detail's scenes and the code prefix badge respond to taps in a larger area.
 - **The photo viewer's counter stays on one line on a phone** instead of breaking "1 / 9" over three.
 - **The Tags toolbar no longer runs off a narrow window.** Just above the phone layout, **Create Tag** and **Run Library Discovery** now wrap onto two lines instead of widening the page.
-- **The Actors table no longer widens the whole page on a phone.** On narrow and touch screens the table scrolls sideways in its own area, header and rows together.
+- **The Actors table no longer widens the whole page on a phone.** On touch screens the table scrolls sideways in its own area, header and rows together.
 - **System > Status no longer scrolls sideways on a landscape phone or a narrow window.** Disk Space now stacks each location above its sizes whenever the table is too narrow for its columns, and a long path there or in About wraps instead of widening the page.
 - **A long file-name title no longer pushes a dialog's close button off screen.** A dialog title with a long run without spaces, such as a movie titled after its file name, now wraps inside the dialog.
 - **Activity > Queue has select all on a phone.** At 900px and below the header holding the checkbox was hidden. It now stays, labelled **Select all**.
