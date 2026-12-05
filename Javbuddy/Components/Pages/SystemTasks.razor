@@ -95,7 +95,7 @@ else
                 <span data-label="Queued">@FormatRelative(run.QueuedAt, future: false)</span>
                 <span data-label="Started">@(run.StartedAt is null ? "—" : FormatRelative(run.StartedAt.Value, future: false))</span>
                 <span data-label="Ended">@(run.EndedAt is null ? "—" : FormatRelative(run.EndedAt.Value, future: false))</span>
-                <span class="tasks-progress-cell" data-label="Progress">
+                <span class="tasks-progress-cell">
                     @if (run.EndedAt is null && CancellationRegistry.IsCancellationRequested(run.Id))
                     {
                         <span class="tasks-progress-stage tasks-cancelling">Cancelling…</span>
@@ -104,7 +104,7 @@ else
                     {
                         <span class="tasks-progress-stage">@run.ProgressStage</span>
                     }
-                    <span>@FormatProgress(run)</span>
+                    <span data-label="Progress">@FormatProgress(run)</span>
                 </span>
                 <span data-label="Duration">@(run.StartedAt is not null && run.EndedAt is not null ? DurationFormatter.Format(run.EndedAt.Value - run.StartedAt.Value) : "—")</span>
                 <span>

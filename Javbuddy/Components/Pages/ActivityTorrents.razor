@@ -119,8 +119,8 @@ else
                         <span class="text-break activity-path" title="@torrent.SavePath">@(torrent.ContentPath ?? torrent.SavePath)</span>
                     </span>
                     <span data-label="Size">@ByteSizeFormatter.Format(torrent.Size)</span>
-                    <span class="activity-status" data-label="Progress">
-                        <span>@($"{torrent.Progress:P0}")</span>
+                    <span class="activity-status">
+                        <span data-label="Progress">@($"{torrent.Progress:P0}")</span>
                         <div class="activity-progress" title="@torrent.State">
                             <div class="activity-progress-bar" style="width: @((torrent.Progress * 100).ToString("0"))%"></div>
                         </div>
