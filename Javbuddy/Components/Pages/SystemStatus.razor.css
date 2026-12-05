@@ -132,9 +132,9 @@
 }
 
 /* Too narrow for four 8rem columns beside a readable location: phones, and wider windows beside the
-   sidebar. Disk Space keeps its header, as three value columns: the location takes a row above them and
+   sidebar. 44rem leaves a 1024px window with a scrollbar (about 713px of table) on the five columns. Disk Space keeps its header, as three value columns: the location takes a row above them and
    the bar one below. */
-@container (max-width: 45rem) {
+@container (max-width: 44rem) {
     .disk-space-row {
         grid-template-columns: repeat(3, 1fr);
         gap: 0.35rem 0.75rem;
