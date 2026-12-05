@@ -8,6 +8,10 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 - **Jasna restoration settings in Media Info.** A version restored by [Jasna](https://github.com/Kruk2/jasna) carries its settings in the file's comment tag; Media Info now shows them after the General/Video/Audio report, in a **Jasna** section (version, restoration model, detection settings, segments), one per restoration model (**Jasna: LTX**, **Jasna: BasicVSR++**) and **Jasna: Output** (codec, encoder settings, and any LUT, sharpening or upscale). A version is marked **Decensored** the first time its Jasna tag is found; changing its content type by hand afterwards sticks, also when the file is renamed. A content type you had set by hand on a Jasna file before this version is replaced once, by the first rescan. The Jasna version and restoration model are stored per version for filtering later. The next Library Rescan probes every file once more, even unchanged ones, to read the tag from your existing library.
 
+### Fixed
+
+- **Changing a movie's default version no longer leaves media from the old one behind.** Scene, highlight and apex screenshots and hover previews made from the previous main file are regenerated, queued as soon as the default changes (picked on Movie Detail or by a library refresh) along with the highlights' own timeline previews. Picking a version on Movie Detail also queues its scrub-bar timeline, even with **Generate trickplay for new movie files** off. The player shows the timeline of the version actually playing, or none if that version has no thumbnails yet. Clip media is no longer taken from another video in the folder when the recorded main file is missing; a library rescan picks the new main file. After upgrading, existing scene, highlight and apex media of movies with several versions is regenerated once, as it's needed.
+
 ## [0.12.2] - 2026-12-04
 
 ### Fixed

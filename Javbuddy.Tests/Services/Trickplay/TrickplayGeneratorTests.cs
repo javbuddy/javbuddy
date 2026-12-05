@@ -115,6 +115,15 @@ public class TrickplayGeneratorTests : IDisposable
     }
 
     [Fact]
+    public async Task ARunForAnotherIdentityThanTheMainFiles_IsSuperseded_AndSavesNothing()
+    {
+        var movieId = await AddMovieAsync("ABC-123.mp4", 7127.8, 1920, 1080);
+
+        Assert.Equal(TrickplayGenerateResult.Superseded, await Generator().GenerateAsync(movieId, expectedIdentity: "0000000000000001"));
+        Assert.Empty(await store.ListSetsAsync());
+    }
+
+    [Fact]
     public async Task AnUnprobedFile_OrAFileThatIsntTheRecordedOne_IsSkipped()
     {
         var unprobed = await AddMovieAsync("ABC-123.mp4", null, null, null);

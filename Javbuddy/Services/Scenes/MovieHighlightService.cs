@@ -122,8 +122,9 @@ public class MovieHighlightService(IDbContextFactory<AppDbContext> dbFactory, IH
         // Only media /highlight-image would serve counts (as for scenes).
         var media = await ClipAssignments.LoadClipMediaVersionsAsync(db, HighlightMediaService.Role, ids,
             highlightMedia is null ? null : highlightMedia.ServesVariant, highlightMedia is null ? null : highlightMedia.IsCurrent, ct);
+        var sources = await ClipMediaSource.LoadAsync(db, media.IsEmpty ? [] : movies, ct);
         long? MediaVersion(MovieHighlight highlight, string variant) =>
-            media.Of(highlight.Id, variant, HighlightMediaService.Window(highlight.StartSeconds, highlight.EndSeconds));
+            media.Of(highlight.Id, variant, HighlightMediaService.Window(highlight.StartSeconds, highlight.EndSeconds, sources.GetValueOrDefault(highlight.MovieId)));
 
         var castCounts = (await db.MovieActors.Where(ma => movies.Contains(ma.MovieId)).GroupBy(ma => ma.MovieId).Select(g => new { MovieId = g.Key, Count = g.Count() }).ToListAsync(ct))
             .ToDictionary(g => g.MovieId, g => g.Count);

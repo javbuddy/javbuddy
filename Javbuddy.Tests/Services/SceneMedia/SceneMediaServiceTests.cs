@@ -101,6 +101,29 @@ public sealed class SceneMediaServiceTests : IDisposable
         return await db.CachedImages.OrderBy(c => c.Variant).ToListAsync();
     }
 
+    [Fact]
+    public async Task GetFilePathAsync_AfterAnotherDefaultVersion_NoLongerServesTheOldFilesMedia()
+    {
+        var (movieId, sceneId) = await SeedAsync();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.MovieFiles.Add(new MovieFile { MovieId = movieId, FileName = "ABC-123.mp4", IsPrimary = true });
+            db.MovieFiles.Add(new MovieFile { MovieId = movieId, FileName = "ABC-123-RIFE.mp4" });
+            await db.SaveChangesAsync();
+        }
+        var service = CreateService();
+        await service.GenerateAsync(sceneId);
+        Assert.NotNull(await service.GetFilePathAsync(sceneId, SceneMediaService.VariantThumb));
+
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            foreach (var file in await db.MovieFiles.ToListAsync()) file.IsPrimary = !file.IsPrimary;
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Null(await service.GetFilePathAsync(sceneId, SceneMediaService.VariantThumb));
+    }
+
     [Theory]
     [InlineData(600, null, 603, 4)]          // no known end: no middle, so 3 s in
     [InlineData(600, 3600.0, 2098, 4)]      // preview centered on the middle

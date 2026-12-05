@@ -179,7 +179,7 @@ public class ClipPlayerModalTests : BunitContext
     {
         var movieSet = new TrickplayLayout(320, 180, 10, 10, 18, 10000, 180, "/trickplay/7/movie/{index}.webp");
         var clipSet = new TrickplayLayout(320, 180, 10, 10, 11, 1000, 10.5, "/trickplay/7/clip/{index}.webp", 90);
-        trickplayService.GetAsync(7, Arg.Any<CancellationToken>()).Returns(movieSet);
+        trickplayService.GetAsync(7, Arg.Any<int?>(), Arg.Any<CancellationToken>()).Returns(movieSet);
         highlightTrickplay.GetAsync(4, Arg.Any<CancellationToken>()).Returns(clipSet);
 
         var cut = Render<ClipPlayerModal>(p => p.Add(x => x.Clip, Highlight));
@@ -191,7 +191,7 @@ public class ClipPlayerModalTests : BunitContext
     public void Scene_UsesTheMoviesTrickplay()
     {
         var movieSet = new TrickplayLayout(320, 180, 10, 10, 18, 10000, 180, "/trickplay/7/movie/{index}.webp");
-        trickplayService.GetAsync(7, Arg.Any<CancellationToken>()).Returns(movieSet);
+        trickplayService.GetAsync(7, Arg.Any<int?>(), Arg.Any<CancellationToken>()).Returns(movieSet);
 
         var cut = Render<ClipPlayerModal>(p => p.Add(x => x.Clip, Highlight with { Kind = PlayerClipKind.Scene }));
 
@@ -204,7 +204,7 @@ public class ClipPlayerModalTests : BunitContext
     {
         var movieSet = new TrickplayLayout(320, 180, 10, 10, 18, 10000, 180, "/trickplay/7/movie/{index}.webp");
         var clipSet = new TrickplayLayout(320, 180, 10, 10, 11, 1000, 10.5, "/trickplay/7/clip/{index}.webp", 90);
-        trickplayService.GetAsync(7, Arg.Any<CancellationToken>()).Returns(movieSet);
+        trickplayService.GetAsync(7, Arg.Any<int?>(), Arg.Any<CancellationToken>()).Returns(movieSet);
         highlightTrickplay.GetAsync(4, Arg.Any<CancellationToken>()).Returns((TrickplayLayout?)null);
         var cut = Render<ClipPlayerModal>(p => p.Add(x => x.Clip, Highlight));
         cut.WaitForAssertion(() => Assert.Equal(movieSet, cut.FindComponent<ClipControls>().Instance.Trickplay));
@@ -224,7 +224,7 @@ public class ClipPlayerModalTests : BunitContext
     {
         var movieSet = new TrickplayLayout(320, 180, 10, 10, 18, 10000, 180, "/trickplay/7/movie/{index}.webp");
         var clipSet = new TrickplayLayout(320, 180, 10, 10, 11, 1000, 10.5, "/trickplay/7/clip/{index}.webp", 90);
-        trickplayService.GetAsync(7, Arg.Any<CancellationToken>()).Returns(movieSet);
+        trickplayService.GetAsync(7, Arg.Any<int?>(), Arg.Any<CancellationToken>()).Returns(movieSet);
         highlightTrickplay.GetAsync(4, Arg.Any<CancellationToken>()).Returns((TrickplayLayout?)null);
         var run = tracker.Start(TrickplayTarget.ForHighlight(7, 90, 100.5));
         run.Report(30);
@@ -243,7 +243,7 @@ public class ClipPlayerModalTests : BunitContext
     [Fact]
     public void AScene_ShowsTheMoviesGeneration_WhileTheMovieHasNoTrickplay()
     {
-        trickplayService.GetAsync(7, Arg.Any<CancellationToken>()).Returns((TrickplayLayout?)null);
+        trickplayService.GetAsync(7, Arg.Any<int?>(), Arg.Any<CancellationToken>()).Returns((TrickplayLayout?)null);
         using var run = tracker.Start(new TrickplayTarget(7));
 
         var cut = Render<ClipPlayerModal>(p => p.Add(x => x.Clip, Highlight with { Kind = PlayerClipKind.Scene }));

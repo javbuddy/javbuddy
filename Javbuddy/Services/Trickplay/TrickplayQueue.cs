@@ -10,7 +10,8 @@ namespace Javbuddy.Services.Trickplay;
 /// <summary>Background trickplay generation, fed by the new-file trigger and the
 /// backfill task. A single consumer works through it one movie at a time: each job decodes a whole
 /// video, possibly 8K VR, so running them serially is the throttle (as for SceneMediaQueue). A movie
-/// already queued isn't queued twice, and one whose generation failed isn't retried for the same
+/// already queued for the same file identity isn't queued twice (a changed main file is, even while
+/// the old one's job runs), and one whose generation failed isn't retried for the same
 /// file identity until the app restarts or a manual rescan asks for it. While it has work, the sidebar's task indicator shows its
 /// progress (TaskActivityTracker), since a library backfill can run for days: the current movie's
 /// percentage and an estimate of the time left for the whole queue.</summary>
@@ -23,7 +24,7 @@ public sealed class TrickplayQueue(IServiceScopeFactory scopeFactory, TaskActivi
     public static readonly TimeSpan MinimumSampleTime = TimeSpan.FromSeconds(30);
 
     private readonly Channel<Job> channel = Channel.CreateUnbounded<Job>(new UnboundedChannelOptions { SingleReader = true });
-    private readonly ConcurrentDictionary<int, byte> pending = new();
+    private readonly ConcurrentDictionary<(int MovieId, string Identity), byte> pending = new();
     private readonly ConcurrentDictionary<(int MovieId, string Identity), byte> failed = new();
     private readonly Lock gate = new();
 
@@ -38,7 +39,7 @@ public sealed class TrickplayQueue(IServiceScopeFactory scopeFactory, TaskActivi
     public bool Enqueue(int movieId, string code, string identity, double? durationSeconds)
     {
         if (failed.ContainsKey((movieId, identity))) return false;
-        if (!pending.TryAdd(movieId, 0)) return false;
+        if (!pending.TryAdd((movieId, identity), 0)) return false;
         lock (gate)
         {
             waitingSeconds += durationSeconds ?? 0;
@@ -99,12 +100,14 @@ public sealed class TrickplayQueue(IServiceScopeFactory scopeFactory, TaskActivi
             double DecodeElapsedSeconds() => decodeStarted is { } t ? timeProvider.GetElapsedTime(t).TotalSeconds : 0;
 
             Report(null);
+            var superseded = false;
             using var span = JavbuddyTracing.StartRoot("trickplay generate", new KeyValuePair<string, object?>("javbuddy.movie.code", job.Code));
             try
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
                 var result = await scope.ServiceProvider.GetRequiredService<ITrickplayGenerator>()
-                    .GenerateAsync(job.MovieId, new ImmediateProgress<FfmpegProgress>(Report), stoppingToken);
+                    .GenerateAsync(job.MovieId, new ImmediateProgress<FfmpegProgress>(Report), job.Identity, stoppingToken);
+                superseded = result == TrickplayGenerateResult.Superseded;
                 span.SetOutcome(TraceOutcome(result));
                 if (result == TrickplayGenerateResult.Generated)
                 {
@@ -134,13 +137,16 @@ public sealed class TrickplayQueue(IServiceScopeFactory scopeFactory, TaskActivi
             }
             finally
             {
-                pending.TryRemove(job.MovieId, out _);
-                done++;
+                pending.TryRemove((job.MovieId, job.Identity), out _);
+                // A job for a file that's no longer the main one isn't a movie of the batch.
+                if (!superseded) done++;
             }
 
             if (pending.IsEmpty)
             {
-                var summary = $"Generated trickplay for {generated} of {done} {(done == 1 ? "movie" : "movies")}" + (failures > 0 ? $", {failures} failed" : "");
+                var summary = done == 0
+                    ? "No trickplay left to generate"
+                    : $"Generated trickplay for {generated} of {done} {(done == 1 ? "movie" : "movies")}" + (failures > 0 ? $", {failures} failed" : "");
                 activities.Complete(activityId.Value, summary, failed: generated == 0 && failures > 0);
                 activityId = null;
                 done = generated = failures = 0;
@@ -154,7 +160,7 @@ public sealed class TrickplayQueue(IServiceScopeFactory scopeFactory, TaskActivi
     public static string TraceOutcome(TrickplayGenerateResult result) => result switch
     {
         TrickplayGenerateResult.Generated => "success",
-        TrickplayGenerateResult.AlreadyCurrent or TrickplayGenerateResult.NotNeeded => "skipped",
+        TrickplayGenerateResult.AlreadyCurrent or TrickplayGenerateResult.NotNeeded or TrickplayGenerateResult.Superseded => "skipped",
         _ => "failure",
     };
 

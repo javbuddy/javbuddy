@@ -102,7 +102,7 @@ public class TrickplayTriggerTests : IDisposable
         var movieId = await AddMovieAsync();
         var identity = TrickplayIdentity.For("ABC-123.mp4", 60, 1920, 1080)!;
         var generator = Substitute.For<ITrickplayGenerator>();
-        generator.GenerateAsync(movieId, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<CancellationToken>()).Returns(TrickplayGenerateResult.Failed);
+        generator.GenerateAsync(movieId, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(TrickplayGenerateResult.Failed);
         using var failing = new TrickplayQueue(
             new ServiceCollection().AddSingleton(generator).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
             new TaskActivityTracker(new ScheduledTaskChangeNotifier(), TimeProvider.System),

@@ -26,6 +26,10 @@ public static class TrickplayIdentity
         return HashKey(key);
     }
 
+    /// <summary>A file's name alone, for clip media's source stamp (ClipMediaSource.Key), which
+    /// must tell files apart before they're probed; no trickplay set is keyed by it.</summary>
+    public static string ForFileName(string fileName) => HashKey($"{fileName.ToLowerInvariant()}|name");
+
     /// <summary>A highlight's own set: the clip [startMs, endMs] of the file with
     /// <paramref name="fileIdentity"/>, one thumbnail every <paramref name="intervalMs"/>. Moving the
     /// highlight or replacing the file changes it, so the old set just stops being used.</summary>

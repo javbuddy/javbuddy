@@ -10,6 +10,32 @@ public class TrickplayGenerationTrackerTests
     public TrickplayGenerationTrackerTests() => tracker.Changed += changes.Add;
 
     [Fact]
+    public void ARunOnAFileNoLongerMain_IsHidden_UntilThatFileIsMainAgain()
+    {
+        var tracker = new TrickplayGenerationTracker();
+        var movie = new TrickplayTarget(1);
+        var clip = TrickplayTarget.ForHighlight(1, 10, 20);
+        var otherMovie = new TrickplayTarget(2);
+        using var run = tracker.Start(movie, "old");
+        using var clipRun = tracker.Start(clip, "old");
+        using var other = tracker.Start(otherMovie, "old");
+        var changes = new List<TrickplayTarget>();
+        tracker.Changed += changes.Add;
+
+        tracker.SetMainFile(1, "new");
+        run.Report(40);
+
+        Assert.Null(tracker.Get(movie));
+        Assert.Null(tracker.Get(clip));
+        Assert.NotNull(tracker.Get(otherMovie));
+        Assert.Equal(2, changes.Count);
+
+        tracker.SetMainFile(1, "old");
+
+        Assert.Equal(40, tracker.Get(movie)?.Percent);
+    }
+
+    [Fact]
     public void ARun_IsGenerating_WithWholePercents_UntilDisposed()
     {
         var target = new TrickplayTarget(7);

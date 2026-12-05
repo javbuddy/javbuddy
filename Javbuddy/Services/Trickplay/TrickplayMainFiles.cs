@@ -16,6 +16,14 @@ public static class TrickplayMainFiles
     public static async Task<TrickplayMainFile?> LoadAsync(AppDbContext db, int movieId, CancellationToken ct = default) =>
         (await LoadAsync(db, db.Movies.Where(m => m.Id == movieId), ct)).FirstOrDefault();
 
+    /// <summary>One version of a movie in the same shape, for a player showing that version; null when
+    /// the file isn't the movie's.</summary>
+    public static Task<TrickplayMainFile?> LoadVersionAsync(AppDbContext db, int movieId, int fileId, CancellationToken ct = default) =>
+        db.MovieFiles.AsNoTracking()
+            .Where(f => f.Id == fileId && f.MovieId == movieId && f.Movie.Code != null && f.Movie.Code != "")
+            .Select(f => new TrickplayMainFile(f.MovieId, f.Movie.Code!, f.FileName, f.DurationSeconds, f.Width, f.Height))
+            .FirstOrDefaultAsync(ct);
+
     /// <summary>Every movie with a local video file, for the backfill.</summary>
     public static Task<List<TrickplayMainFile>> LoadAllWithLocalVideoAsync(AppDbContext db, CancellationToken ct = default) =>
         LoadAsync(db, db.Movies.Where(m => m.LocalFileSizeBytes != null), ct);

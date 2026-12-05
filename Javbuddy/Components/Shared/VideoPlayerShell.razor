@@ -421,7 +421,7 @@
         {
             // Read before loading: a run that ends after this is caught by OnTrickplayGenerationChanged,
             // and one that already ended saved its set first.
-            generating = TrickplayGeneration.Get(new TrickplayTarget(movieId.Value));
+            generating = PlayingMainFile ? TrickplayGeneration.Get(new TrickplayTarget(movieId.Value)) : null;
             _ = LoadTrickplayAsync(movieId.Value);
         }
     }
@@ -451,7 +451,8 @@
         if (disposed || target.Clip is not null) return;
         _ = InvokeAsync(async () =>
         {
-            if (disposed || target.MovieId != streamMovieId) return;
+            // Only the main file's generation is tracked.
+            if (disposed || target.MovieId != streamMovieId || !PlayingMainFile) return;
             var wasGenerating = generating is not null;
             generating = TrickplayGeneration.Get(target);
             StateHasChanged();
@@ -486,7 +487,8 @@
     }
 
     // Swaps the stream to another version, carrying on from where the current one is.
-    // Trickplay, scenes and highlights stay the movie's (from its main file), so they're kept as they are.
+    // The trickplay follows the version played; scenes and highlights are times on the movie, so they're
+    // kept as they are.
     private async Task SwitchVersionAsync(ChangeEventArgs e)
     {
         if (!int.TryParse(e.Value?.ToString(), out var fileId) || fileId == playingFileId || streamMovieId is not { } movieId) return;
@@ -540,6 +542,9 @@
         UseVrViewerFor(vrType);
         resumeAtSeconds = at ?? StartSeconds;
         streamUrl = MovieStreamService.StreamUrl(movieId, fileId);
+        trickplay = null;
+        generating = PlayingMainFile ? TrickplayGeneration.Get(new TrickplayTarget(movieId)) : null;
+        _ = LoadTrickplayAsync(movieId);
     }
 
     // Subtitles are a convenience: without them the video just plays.
@@ -555,12 +560,19 @@
         }
     }
 
+    // Without a version list (or a named version) it's the main file that plays.
+    private bool PlayingMainFile => versions.Count == 0
+        ? playingFileId is null
+        : playingFileId == (versions.FirstOrDefault(v => v.IsPrimary) ?? versions[0]).FileId;
+
     private async Task LoadTrickplayAsync(int movieId)
     {
         try
         {
-            var loaded = await TrickplayService.GetAsync(movieId);
-            if (!Show || MovieId != movieId) return;
+            var fileId = playingFileId;
+            var loaded = await TrickplayService.GetAsync(movieId, fileId);
+            // A later switch (video or version) won the race.
+            if (!Show || MovieId != movieId || playingFileId != fileId) return;
             trickplay = loaded;
             await InvokeAsync(StateHasChanged);
         }

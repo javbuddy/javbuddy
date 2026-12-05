@@ -14,7 +14,7 @@ public static class ClipAssignments
     /// <param name="servesVariant">Whether the media endpoint would serve a variant under the current cache mode;
     /// null (tests without a media service) serves every variant.</param>
     /// <param name="isCurrent">Whether a row is current for a window (unexpired, still on disk);
-    /// null (tests) falls back to the row matching the window.</param>
+    /// null (tests) falls back to the row matching the window and its file.</param>
     public static async Task<ClipMediaVersions> LoadClipMediaVersionsAsync(AppDbContext db, string role, IReadOnlyCollection<int> clipIds,
         Func<string, bool>? servesVariant, Func<CachedImage, SceneMediaWindow, bool>? isCurrent, CancellationToken ct)
     {
@@ -195,13 +195,17 @@ public sealed class ClipMediaVersions(
     Func<string, bool>? servesVariant,
     Func<CachedImage, SceneMediaWindow, bool>? isCurrent)
 {
+    /// <summary>Nothing is cached for any of the clips, so no window needs to know its file.</summary>
+    public bool IsEmpty => rows.Count == 0;
+
     /// <summary>The cache row's version (ticks) when the media endpoint would serve that variant for the clip's current
     /// window, else null: anything else would show as a broken image.</summary>
     public long? Of(int clipId, string variant, SceneMediaWindow window)
     {
         if (servesVariant is not null && !servesVariant(variant)) return null;
         var row = rows[(clipId, variant)].FirstOrDefault();
-        var current = row is not null && (isCurrent?.Invoke(row, window) ?? (row.SceneStartMs == window.StartMs && row.SceneEndMs == window.EndMs));
+        var current = row is not null && (isCurrent?.Invoke(row, window)
+            ?? (row.SceneStartMs == window.StartMs && row.SceneEndMs == window.EndMs && window.Source.Matches(row.SourceIdentity)));
         return current ? row!.UpdatedAt.Ticks : null;
     }
 }

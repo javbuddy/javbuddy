@@ -201,12 +201,13 @@ public class LocalLibraryClientTests
     }
 
     private static LocalLibraryClient CreateClientFor(TestDbContextFactory factory, TempRoot root, IMediaInfoProber? mediaInfoProber = null,
-        Javbuddy.Services.Trickplay.ITrickplayTrigger? trickplayTrigger = null)
+        Javbuddy.Services.Trickplay.ITrickplayTrigger? trickplayTrigger = null,
+        Javbuddy.Services.SceneMedia.IMainVideoChangeHandler? mainVideoChanged = null)
     {
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = root.Path })
             .Build();
-        return new LocalLibraryClient(factory, config, new MemoryCache(new MemoryCacheOptions()), mediaInfoProber ?? Substitute.For<IMediaInfoProber>(), NullLogger<LocalLibraryClient>.Instance, trickplayTrigger);
+        return new LocalLibraryClient(factory, config, new MemoryCache(new MemoryCacheOptions()), mediaInfoProber ?? Substitute.For<IMediaInfoProber>(), NullLogger<LocalLibraryClient>.Instance, trickplayTrigger, mainVideoChanged);
     }
 
     [Fact]
@@ -852,6 +853,66 @@ public class LocalLibraryClientTests
         Assert.Equal(1920, updated.MediaWidth);
         Assert.Null(kept.MediaScanError);
         Assert.Equal(0, kept.MediaProbeRevision);
+    }
+
+    [Fact]
+    public async Task RefreshMediaInfoOnlyAsync_ReportsTheMainFileFromBeforeTheRefresh()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        var (movieId, path) = await SeedScannedMovieAsync(factory, root, "ABC-123.mp4");
+        File.Move(path, Path.Combine(Path.GetDirectoryName(path)!, "ABC-123-new.mp4"));
+        var handler = Substitute.For<Javbuddy.Services.SceneMedia.IMainVideoChangeHandler>();
+
+        await CreateClientFor(factory, root, ProberReturning(new MediaProbeResult { Success = true }), mainVideoChanged: handler)
+            .RefreshMediaInfoOnlyAsync(movieId);
+
+        await handler.Received(1).OnMovieFilesChangedAsync(movieId,
+            Arg.Is<Javbuddy.Services.SceneMedia.ClipMediaSource>(s => s.FileName == "ABC-123.mp4"), false, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RefreshMediaInfoOnlyAsync_EmptiedFolder_ReportsTheMainFileItLost()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        var (movieId, path) = await SeedScannedMovieAsync(factory, root, "ABC-123.mp4");
+        File.Delete(path);
+        var handler = Substitute.For<Javbuddy.Services.SceneMedia.IMainVideoChangeHandler>();
+
+        await CreateClientFor(factory, root, mainVideoChanged: handler).RefreshMediaInfoOnlyAsync(movieId);
+
+        await handler.Received(1).OnMovieFilesChangedAsync(movieId,
+            Arg.Is<Javbuddy.Services.SceneMedia.ClipMediaSource>(s => s.FileName == "ABC-123.mp4"), false, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task RefreshMediaInfoOnlyAsync_AsksForTheTimelineItself_OnlyWhenTheHandlerHasnt(bool handlerAsked, int expectedCalls)
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        var (movieId, path) = await SeedScannedMovieAsync(factory, root, "ABC-123.mp4");
+        await File.WriteAllTextAsync(path, "rewritten");
+        var trigger = Substitute.For<Javbuddy.Services.Trickplay.ITrickplayTrigger>();
+        var handler = Substitute.For<Javbuddy.Services.SceneMedia.IMainVideoChangeHandler>();
+        handler.OnMovieFilesChangedAsync(movieId, Arg.Any<Javbuddy.Services.SceneMedia.ClipMediaSource>(), false, Arg.Any<CancellationToken>()).Returns(handlerAsked);
+
+        // The old files' rows are recorded while the change is still unsaved.
+        long? savedSizeWhenRecording = null;
+        handler.When(h => h.RecordPreviousFileAsync(movieId, Arg.Any<Javbuddy.Services.SceneMedia.ClipMediaSource>(), Arg.Any<Javbuddy.Services.SceneMedia.ClipMediaSource>(), Arg.Any<CancellationToken>()))
+            .Do(_ =>
+            {
+                using var check = factory.CreateDbContext();
+                savedSizeWhenRecording = check.MovieFiles.Single(f => f.MovieId == movieId).FileSizeBytes;
+            });
+
+        await CreateClientFor(factory, root, ProberReturning(new MediaProbeResult { Success = true }), trigger, handler).RefreshMediaInfoOnlyAsync(movieId);
+
+        Assert.NotNull(savedSizeWhenRecording);
+        Assert.NotEqual(new FileInfo(path).Length, savedSizeWhenRecording);
+        await trigger.Received(expectedCalls).OnVideoFilesChangedAsync(movieId, Arg.Any<CancellationToken>());
     }
 
     [Theory]

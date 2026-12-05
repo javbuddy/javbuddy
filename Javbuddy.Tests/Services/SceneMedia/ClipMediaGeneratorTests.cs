@@ -270,6 +270,50 @@ public sealed class ClipMediaGeneratorTests : IDisposable
         await maintenance.DidNotReceive().EnforceSizeLimitAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
     }
 
+    private async Task<ClipMediaSource> SeedVersionsAsync(string primary)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var movie = await db.Movies.Include(m => m.MovieFiles).SingleAsync(m => m.Id == movieId);
+        if (movie.MovieFiles.Count == 0)
+        {
+            foreach (var name in new[] { "ABC-123.mp4", "ABC-123-RIFE.mp4" })
+            {
+                movie.MovieFiles.Add(new MovieFile { FileName = name, DurationSeconds = 3600, Width = 1920, Height = 1080 });
+            }
+        }
+        foreach (var file in movie.MovieFiles) file.IsPrimary = file.FileName == primary;
+        await db.SaveChangesAsync();
+        return ClipMediaSource.From(movie.MovieFiles);
+    }
+
+    [Fact]
+    public async Task IsCurrent_MediaFromAnotherMainFile_IsStale()
+    {
+        await SeedMovieAsync();
+        var original = Window with { Source = await SeedVersionsAsync("ABC-123.mp4") };
+        var generator = Create();
+        await generator.GenerateAsync("scene", 1, movieId, 10, 20, original, [], CancellationToken.None);
+        var rows = await RowsAsync();
+
+        var switched = Window with { Source = await SeedVersionsAsync("ABC-123-RIFE.mp4") };
+
+        Assert.All(rows, r => Assert.Equal(original.Source.Key, r.SourceIdentity));
+        Assert.All(rows, r => Assert.True(generator.IsCurrent(r, original)));
+        Assert.All(rows, r => Assert.False(generator.IsCurrent(r, switched)));
+    }
+
+    [Fact]
+    public async Task GenerateAsync_MainFileMissing_DoesNotSampleAnotherVideoInTheFolder()
+    {
+        await SeedMovieAsync();
+        var window = Window with { Source = await SeedVersionsAsync("ABC-123-RIFE.mp4") }; // not on disk
+
+        var outcome = await Create().GenerateAsync("scene", 1, movieId, 10, 20, window, [], CancellationToken.None);
+
+        Assert.Equal(ClipGenerateOutcome.Failed, outcome);
+        Assert.Empty(calls);
+    }
+
     [Fact]
     public async Task DeleteAsync_RemovesRowsAndFilesOfThatClipOnly()
     {

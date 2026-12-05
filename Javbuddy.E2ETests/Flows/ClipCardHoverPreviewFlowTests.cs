@@ -47,7 +47,7 @@ public class ClipCardHoverPreviewFlowTests(E2EFixture fixture)
         var cache = fixture.App.Services.GetRequiredService<ILocalImageCache>();
         foreach (var scene in await db.Scenes.Where(s => s.MovieId == movie.Id).ToListAsync())
         {
-            var window = SceneMediaService.Window(scene.StartSeconds, scene.EndSeconds);
+            var window = SceneMediaService.Window(scene.StartSeconds, scene.EndSeconds, default);
             foreach (var variant in new[] { SceneMediaService.VariantThumb, SceneMediaService.VariantPreview })
             {
                 var row = new CachedImage
