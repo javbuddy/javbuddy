@@ -26,6 +26,11 @@
 }
 
 .missing-sortable {
+    padding: 0;
+    background: none;
+    border: 0;
+    font: inherit;
+    color: inherit;
     cursor: pointer;
     user-select: none;
     display: inline-flex;

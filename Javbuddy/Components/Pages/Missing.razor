@@ -32,10 +32,11 @@ else if (total == 0)
         <span>Code</span>
         <span>Title</span>
         <span>Studio</span>
-        <span class="missing-sortable" @onclick="ToggleSort">
+        <button type="button" class="missing-sortable" @onclick="ToggleSort"
+                aria-label="Release Date, @(sortDescending ? "newest" : "oldest") first">
             Release Date
-            <span class="missing-sort-arrow">@(sortDescending ? "▼" : "▲")</span>
-        </span>
+            <span class="missing-sort-arrow" aria-hidden="true">@(sortDescending ? "▼" : "▲")</span>
+        </button>
         <span>Status</span>
     </div>
     <VirtualizedGrid @ref="grid"

@@ -116,9 +116,9 @@ public class MobileFlowTests(E2EFixture fixture)
     }
 
     [Theory]
-    [InlineData("/missing", ".missing-sortable", ".missing-header > span:first-child")]
-    [InlineData("/activity/torrents", ".activity-header .activity-sort-btn", ".activity-header > span:last-child")]
-    public async Task StackedTables_OnAPhone_KeepTheirSortControls(string url, string sortControl, string otherColumn)
+    [InlineData("/missing", ".missing-sortable", ".missing-header > span:first-child", "▼", "▲")]
+    [InlineData("/activity/torrents", ".activity-header .activity-sort-btn", ".activity-header > span:last-child", "Name", "Name ▲")]
+    public async Task StackedTables_OnAPhone_KeepTheirSortControls(string url, string sortControl, string otherColumn, string before, string after)
     {
         fixture.ResetFakes();
         fixture.FakeQBittorrent.Torrents.Add(new QBittorrentTorrentDto { Hash = "e2e-mobile-sort", Name = "E2E-MOBILE-SORT", State = "downloading" });
@@ -128,6 +128,10 @@ public class MobileFlowTests(E2EFixture fixture)
 
         await Expect(page.Locator(sortControl).First).ToBeVisibleAsync();
         await Expect(page.Locator(otherColumn)).ToBeHiddenAsync();
+        var control = page.Locator(sortControl).First;
+        await Expect(control).ToContainTextAsync(before);
+        await control.TapAsync();
+        await Expect(control).ToContainTextAsync(after, new() { UseInnerText = true });
     }
 
     [Fact]
