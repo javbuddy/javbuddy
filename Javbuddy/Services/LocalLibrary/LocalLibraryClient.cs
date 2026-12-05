@@ -1026,6 +1026,8 @@ public class LocalLibraryClient(
             movie.LocalFileSizeBytes = null;
             movie.MediaVideoFileName = null;
             movie.VrType = null;
+            // Decided here, while the rows still say why the movie is Decensored.
+            movie.ContentType = ContentTypeForNewVersion(movie);
             if (movie.MovieFiles.Count > 0)
             {
                 db.MovieFiles.RemoveRange(movie.MovieFiles);
@@ -1064,13 +1066,23 @@ public class LocalLibraryClient(
         // files match existing files, none were added or removed, and each file's size and last-write
         // time haven't moved since a successful probe.
         var countsMatch = movie.MovieFiles.Count == diskFileInfos.Count;
+
+        // A file probed by an older MediaInfoProber.ProbeRevision is probed once more to fill the new
+        // fields, but only while MediaInfo is on: a skipped probe can't fill them, so with MediaInfo off
+        // the revision would never catch up and every rescan would treat the movie as changed.
+        var mediaInfoOn = await db.MediaInfoSettings.ReadSingleRowAsync(ct) is not { Enabled: false };
+        bool ProbeRevisionCurrent(MovieFile f) => !mediaInfoOn || f.MediaProbeRevision >= MediaInfoProber.ProbeRevision;
+
+        static bool ProbedAsOnDisk(MovieFile f, FileInfo info) =>
+            f.MediaScannedAt is not null
+            && f.MediaScanError is null
+            && f.FileSizeBytes == info.Length
+            && f.LastWriteUtc == info.LastWriteTimeUtc;
+
         var movieAlreadySucceeded = movie.MediaScannedAt is not null && movie.MediaScanError is null;
-        var allUnchanged = countsMatch && movieAlreadySucceeded && diskFileInfos.All(d =>
-            existingFileMap.TryGetValue(d.FileName, out var existing)
-            && existing.MediaScannedAt is not null
-            && existing.MediaScanError is null
-            && existing.FileSizeBytes == d.Info.Length
-            && existing.LastWriteUtc == d.Info.LastWriteTimeUtc);
+        var filesUnchanged = countsMatch && movieAlreadySucceeded && diskFileInfos.All(d =>
+            existingFileMap.TryGetValue(d.FileName, out var existing) && ProbedAsOnDisk(existing, d.Info));
+        var allUnchanged = filesUnchanged && diskFileInfos.All(d => ProbeRevisionCurrent(existingFileMap[d.FileName]));
 
         if (allUnchanged)
         {
@@ -1113,6 +1125,10 @@ public class LocalLibraryClient(
             }
         }
 
+        // Both read the rows as they were, before any of them is removed.
+        var newVersionContentType = ContentTypeForNewVersion(movie);
+        var renamedFrom = MatchRenamedFiles(movie.MovieFiles, diskFileInfos.Select(d => d.Info).ToList());
+
         // Remove deleted files
         var filesToRemove = movie.MovieFiles.Where(mf => !diskFileMap.ContainsKey(mf.FileName)).ToList();
         foreach (var f in filesToRemove)
@@ -1134,8 +1150,14 @@ public class LocalLibraryClient(
                     FileSizeBytes = fInfo.Length,
                     FileAddedAt = fInfo.CreationTimeUtc,
                     LastWriteUtc = fInfo.LastWriteTimeUtc,
-                    ContentType = movie.ContentType,
+                    ContentType = newVersionContentType,
                 };
+                // Before the probe, which would otherwise mark a renamed Jasna file Decensored again.
+                if (renamedFrom.TryGetValue(fName, out var previous) && previous.JasnaContentTypeApplied)
+                {
+                    mf.ContentType = previous.ContentType;
+                    mf.JasnaContentTypeApplied = true;
+                }
                 movie.MovieFiles.Add(mf);
                 db.MovieFiles.Add(mf);
 
@@ -1147,17 +1169,23 @@ public class LocalLibraryClient(
                 mf.VersionTag = MovieVersionParser.ExtractVersionTag(fName, movie.Code);
                 mf.FileAddedAt ??= fInfo.CreationTimeUtc;
 
-                var fileUnchanged = mf.MediaScannedAt is not null
-                    && mf.MediaScanError is null
-                    && mf.FileSizeBytes == fInfo.Length
-                    && mf.LastWriteUtc == fInfo.LastWriteTimeUtc;
+                var probedAsOnDisk = ProbedAsOnDisk(mf, fInfo);
 
-                if (!fileUnchanged)
+                if (!probedAsOnDisk || !ProbeRevisionCurrent(mf))
                 {
                     mf.FileSizeBytes = fInfo.Length;
                     mf.LastWriteUtc = fInfo.LastWriteTimeUtc;
                     var probe = await mediaInfoProber.ProbeAsync(vPath, ct);
-                    LocalLibraryMetadataMapper.ApplyMediaProbe(mf, probe);
+                    if (probe.Success || !probedAsOnDisk)
+                    {
+                        LocalLibraryMetadataMapper.ApplyMediaProbe(mf, probe);
+                    }
+                    else
+                    {
+                        // Only probed for the newer revision: keep what the file already has, and leave
+                        // the revision behind so a later rescan tries again.
+                        logger.LogWarning("Could not re-read media info for {Code} ({FileName}): {Error}", movie.Code, fName, probe.ErrorMessage);
+                    }
                 }
             }
         }
@@ -1195,12 +1223,43 @@ public class LocalLibraryClient(
 
         await db.SaveChangesAsync(ct);
 
-        // Past the unchanged-files shortcut above, so a video file was added, replaced or rewritten.
-        if (primaryFile.MediaScanError is null && trickplayTrigger is not null)
+        // A video file was added, removed or rewritten, or hadn't probed successfully yet; a re-probe
+        // only for a newer probe revision changes nothing on disk.
+        if (!filesUnchanged && primaryFile.MediaScanError is null && trickplayTrigger is not null)
         {
             await trickplayTrigger.OnVideoFilesChangedAsync(movieId, ct);
         }
         return new OperationResult(primaryFile.MediaScanError is null, primaryFile.MediaScanError);
+    }
+
+    /// <summary>The content type a version new to <paramref name="movie"/> starts with: the movie's own,
+    /// unless the movie is Decensored only because its main version is Jasna output, which says nothing
+    /// about another file.</summary>
+    private static MovieContentType ContentTypeForNewVersion(Movie movie) =>
+        movie.ContentType == MovieContentType.Decensored
+            && movie.MovieFiles.Any(f => f.IsPrimary && f.JasnaContentTypeApplied && f.JasnaVersion is not null)
+            ? MovieAddService.ContentTypeFor(movie.Code!)
+            : movie.ContentType;
+
+    /// <summary>The rows whose file was renamed, keyed by the new file name. A rename keeps size and
+    /// last-write time; only a one-to-one match between a vanished row and a new file counts.</summary>
+    private static Dictionary<string, MovieFile> MatchRenamedFiles(ICollection<MovieFile> rows, IReadOnlyCollection<FileInfo> disk)
+    {
+        var diskNames = disk.Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var rowNames = rows.Select(r => r.FileName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var vanished = rows.Where(r => !diskNames.Contains(r.FileName)).ToLookup(r => (r.FileSizeBytes, r.LastWriteUtc));
+        var added = disk.Where(f => !rowNames.Contains(f.Name)).ToLookup(f => (f.Length, (DateTime?)f.LastWriteTimeUtc));
+
+        var matches = new Dictionary<string, MovieFile>(StringComparer.OrdinalIgnoreCase);
+        foreach (var group in added)
+        {
+            var key = (group.Key.Item1, group.Key.Item2);
+            if (group.Count() == 1 && vanished[key].Count() == 1)
+            {
+                matches[group.Single().Name] = vanished[key].Single();
+            }
+        }
+        return matches;
     }
 
     private static string FormatResolution(int? width, int? height) =>
