@@ -652,6 +652,38 @@ public class VideoPlayerShellTests : BunitContext
     }
 
     [Fact]
+    public void SwitchingVersion_SwitchesToThatVersionsTrickplay()
+    {
+        streamService.GetVersionsAsync(1).Returns(TwoVersions);
+        streamService.GetFilePathAsync(1, 11).Returns("/library/ABC-123/ABC-123-RIFE-3.1.mkv");
+        var primaryId = TwoVersions.Single(v => v.IsPrimary).FileId;
+        var primary = new TrickplayLayout(320, 180, 10, 10, 6, 10000, 60, "/trickplay/1/primary/{index}.webp");
+        var other = primary with { TileUrlTemplate = "/trickplay/1/other/{index}.webp" };
+        trickplayService.GetAsync(1, primaryId, Arg.Any<CancellationToken>()).Returns(primary);
+        trickplayService.GetAsync(1, 11, Arg.Any<CancellationToken>()).Returns(other);
+        var cut = Render<VideoPlayerShell>(p => p.Add(x => x.Show, true).Add(x => x.MovieId, 1).Add(x => x.ShowVersions, true));
+        cut.WaitForAssertion(() => Assert.Equal(primary, cut.FindComponent<ScrubBar>().Instance.Trickplay));
+        // The main file's generation says nothing about another version.
+        using var run = tracker.Start(new TrickplayTarget(1));
+
+        cut.Find(".video-player-version-select").Change("11");
+
+        cut.WaitForAssertion(() => Assert.Equal(other, cut.FindComponent<ScrubBar>().Instance.Trickplay));
+        Assert.Null(cut.FindComponent<VideoPlayerColumn>().Instance.Generating);
+    }
+
+    [Fact]
+    public void ANamedVersionWithoutAVersionList_ShowsNoMainFileGeneration()
+    {
+        streamService.GetFilePathAsync(1, 11).Returns("/library/ABC-123/ABC-123-RIFE-3.1.mkv");
+        using var run = tracker.Start(new TrickplayTarget(1));
+
+        var cut = Render<VideoPlayerShell>(p => p.Add(x => x.Show, true).Add(x => x.MovieId, 1).Add(x => x.FileId, 11));
+
+        cut.WaitForAssertion(() => Assert.Null(cut.FindComponent<VideoPlayerColumn>().Instance.Generating));
+    }
+
+    [Fact]
     public void SwitchingToAVersionThatsGone_SaysSo()
     {
         streamService.GetVersionsAsync(1).Returns(TwoVersions);

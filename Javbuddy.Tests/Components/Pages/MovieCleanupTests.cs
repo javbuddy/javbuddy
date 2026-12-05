@@ -639,7 +639,7 @@ public class MovieCleanupTests : BunitContext
             new Movie { Id = 1, Code = "JF-1", Status = MovieStatus.Got, LocalFileSizeBytes = 1_000_000 },
         ]));
         var trickplayService = Substitute.For<ITrickplayService>();
-        trickplayService.GetAsync(1, Arg.Any<CancellationToken>()).Returns(SampleTrickplay);
+        trickplayService.GetAsync(1, Arg.Any<int?>(), Arg.Any<CancellationToken>()).Returns(SampleTrickplay);
         using var factory = SetUpServices(cleanupService, trickplayService: trickplayService);
 
         var cut = Render<MovieCleanup>();
@@ -659,7 +659,7 @@ public class MovieCleanupTests : BunitContext
             new Movie { Id = 1, Code = "JF-1", Status = MovieStatus.Got, LocalFileSizeBytes = 1_000_000 },
         ]));
         var trickplayService = Substitute.For<ITrickplayService>();
-        trickplayService.GetAsync(1, Arg.Any<CancellationToken>()).Returns((TrickplayLayout?)null);
+        trickplayService.GetAsync(1, Arg.Any<int?>(), Arg.Any<CancellationToken>()).Returns((TrickplayLayout?)null);
         using var factory = SetUpServices(cleanupService, trickplayService: trickplayService);
 
         var cut = Render<MovieCleanup>();
@@ -683,7 +683,7 @@ public class MovieCleanupTests : BunitContext
         ]));
         cleanupService.StampReviewedAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
         var trickplayService = Substitute.For<ITrickplayService>();
-        trickplayService.GetAsync(1, Arg.Any<CancellationToken>()).Returns((TrickplayLayout?)null);
+        trickplayService.GetAsync(1, Arg.Any<int?>(), Arg.Any<CancellationToken>()).Returns((TrickplayLayout?)null);
         using var factory = SetUpServices(cleanupService, trickplayService: trickplayService);
         NavigateTo(route);
 
@@ -712,7 +712,7 @@ public class MovieCleanupTests : BunitContext
         ]));
         var pending = new TaskCompletionSource<TrickplayLayout?>();
         var trickplayService = Substitute.For<ITrickplayService>();
-        trickplayService.GetAsync(1, Arg.Any<CancellationToken>()).Returns(_ => pending.Task);
+        trickplayService.GetAsync(1, Arg.Any<int?>(), Arg.Any<CancellationToken>()).Returns(_ => pending.Task);
         using var factory = SetUpServices(cleanupService, trickplayService: trickplayService);
 
         var cut = Render<MovieCleanup>();
@@ -736,8 +736,8 @@ public class MovieCleanupTests : BunitContext
         ]));
         var firstCardTrickplay = new TaskCompletionSource<TrickplayLayout?>();
         var trickplayService = Substitute.For<ITrickplayService>();
-        trickplayService.GetAsync(1, Arg.Any<CancellationToken>()).Returns(_ => firstCardTrickplay.Task);
-        trickplayService.GetAsync(2, Arg.Any<CancellationToken>()).Returns((TrickplayLayout?)null);
+        trickplayService.GetAsync(1, Arg.Any<int?>(), Arg.Any<CancellationToken>()).Returns(_ => firstCardTrickplay.Task);
+        trickplayService.GetAsync(2, Arg.Any<int?>(), Arg.Any<CancellationToken>()).Returns((TrickplayLayout?)null);
         using var factory = SetUpServices(cleanupService, trickplayService: trickplayService);
 
         var cut = Render<MovieCleanup>();

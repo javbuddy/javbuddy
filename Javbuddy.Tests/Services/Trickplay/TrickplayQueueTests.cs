@@ -23,8 +23,8 @@ public class TrickplayQueueTests
     {
         var (queue, generator, activities) = Create();
         var first = new TaskCompletionSource<TrickplayGenerateResult>();
-        generator.GenerateAsync(1, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<CancellationToken>()).Returns(first.Task);
-        generator.GenerateAsync(2, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<CancellationToken>()).Returns(TrickplayGenerateResult.Generated);
+        generator.GenerateAsync(1, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(first.Task);
+        generator.GenerateAsync(2, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(TrickplayGenerateResult.Generated);
 
         // Both queued before the consumer starts, so the first job already counts the second one;
         // otherwise it could pick up job 1 alone and report "1 of 1".
@@ -34,7 +34,7 @@ public class TrickplayQueueTests
         await queue.StartAsync(CancellationToken.None);
 
         await WaitUntilAsync(() => activities.Current?.Message == "Generating trickplay 1 of 2: ABC-1");
-        await generator.DidNotReceive().GenerateAsync(2, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<CancellationToken>());
+        await generator.DidNotReceive().GenerateAsync(2, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
 
         first.SetResult(TrickplayGenerateResult.Generated);
         await WaitUntilAsync(() => activities.Current is { IsRunning: false });
@@ -45,13 +45,43 @@ public class TrickplayQueueTests
     }
 
     [Fact]
+    public async Task AJobForAFileNoLongerMain_RecordsNoFailure_AndIsntCounted()
+    {
+        var (queue, generator, activities) = Create();
+        generator.GenerateAsync(1, Arg.Any<IProgress<FfmpegProgress>?>(), "0000000000000001", Arg.Any<CancellationToken>()).Returns(TrickplayGenerateResult.Superseded);
+        generator.GenerateAsync(1, Arg.Any<IProgress<FfmpegProgress>?>(), "0000000000000002", Arg.Any<CancellationToken>()).Returns(TrickplayGenerateResult.Failed);
+        queue.Enqueue(1, "ABC-1", "0000000000000001", 60);
+        queue.Enqueue(1, "ABC-1", "0000000000000002", 60);
+
+        await queue.StartAsync(CancellationToken.None);
+        await WaitUntilAsync(() => activities.Current is { IsRunning: false });
+
+        Assert.False(queue.HasFailed(1, "0000000000000001"));
+        Assert.True(queue.HasFailed(1, "0000000000000002"));
+        Assert.Equal("Generated trickplay for 0 of 1 movie, 1 failed", activities.Current!.Message);
+        await queue.StopAsync(CancellationToken.None);
+        queue.Dispose();
+    }
+
+    [Fact]
+    public void AMovieAlreadyQueued_IsQueuedAgainOnlyForAnotherFile()
+    {
+        var (queue, _, _) = Create();
+
+        Assert.True(queue.Enqueue(1, "ABC-1", "0000000000000001", 60));
+        Assert.False(queue.Enqueue(1, "ABC-1", "0000000000000001", 60));
+        Assert.True(queue.Enqueue(1, "ABC-1", "0000000000000002", 60));
+        queue.Dispose();
+    }
+
+    [Fact]
     public async Task FfmpegProgress_ReachesTheSidebar_WithTheTimeLeftForTheQueue()
     {
         var clock = new ManualClock();
         var (queue, generator, activities) = Create(clock);
         var first = new TaskCompletionSource<TrickplayGenerateResult>();
         var second = new TaskCompletionSource<TrickplayGenerateResult>();
-        generator.GenerateAsync(1, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<CancellationToken>()).Returns(call =>
+        generator.GenerateAsync(1, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
             // A minute after ffmpeg's first report, it is 10 minutes into the 2-hour video: 10x real time.
             call.ArgAt<IProgress<FfmpegProgress>?>(1)!.Report(new FfmpegProgress(0, TimeSpan.Zero));
@@ -59,7 +89,7 @@ public class TrickplayQueueTests
             call.ArgAt<IProgress<FfmpegProgress>?>(1)!.Report(new FfmpegProgress(8.3, TimeSpan.FromMinutes(10)));
             return first.Task;
         });
-        generator.GenerateAsync(2, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<CancellationToken>()).Returns(second.Task);
+        generator.GenerateAsync(2, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(second.Task);
 
         // Both queued before the consumer starts, so the first job's estimate includes the second.
         queue.Enqueue(1, "ABC-1", "0000000000000001", 7200);
@@ -86,7 +116,7 @@ public class TrickplayQueueTests
         var clock = new ManualClock();
         var (queue, generator, activities) = Create(clock);
         var first = new TaskCompletionSource<TrickplayGenerateResult>();
-        generator.GenerateAsync(1, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<CancellationToken>()).Returns(call =>
+        generator.GenerateAsync(1, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
             var progress = call.ArgAt<IProgress<FfmpegProgress>?>(1)!;
             // Half an hour queued at the FfmpegGate behind another long ffmpeg job before decoding starts.
@@ -113,7 +143,7 @@ public class TrickplayQueueTests
     public async Task AFailure_IsNotRetriedForTheSameFile_UntilRestart()
     {
         var (queue, generator, _) = Create();
-        generator.GenerateAsync(1, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<CancellationToken>()).Returns(TrickplayGenerateResult.Failed);
+        generator.GenerateAsync(1, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(TrickplayGenerateResult.Failed);
         await queue.StartAsync(CancellationToken.None);
 
         queue.Enqueue(1, "ABC-1", "0000000000000001", 60);

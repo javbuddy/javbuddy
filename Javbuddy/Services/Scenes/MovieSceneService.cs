@@ -141,8 +141,9 @@ public class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory, IScene
         // broken image. Without a media service (tests), whatever is cached for the range counts.
         var media = await ClipAssignments.LoadClipMediaVersionsAsync(db, SceneMediaService.Role, sceneIds,
             sceneMedia is null ? null : sceneMedia.ServesVariant, sceneMedia is null ? null : sceneMedia.IsCurrent, ct);
+        var sources = await ClipMediaSource.LoadAsync(db, media.IsEmpty ? [] : ids, ct);
         long? MediaVersion(ResolvedScene resolved, string variant) =>
-            media.Of(resolved.Scene.Id, variant, SceneMediaService.Window(resolved.Scene.StartSeconds, resolved.EffectiveEndSeconds));
+            media.Of(resolved.Scene.Id, variant, SceneMediaService.Window(resolved.Scene.StartSeconds, resolved.EffectiveEndSeconds, sources.GetValueOrDefault(resolved.Scene.MovieId)));
 
         var scenesByMovie = scenes.ToLookup(s => s.MovieId);
         return ids.ToDictionary(id => id, id => (IReadOnlyList<SceneItem>)SceneRanges.ResolveEffectiveRanges(scenesByMovie[id].ToList(), durations.GetValueOrDefault(id))

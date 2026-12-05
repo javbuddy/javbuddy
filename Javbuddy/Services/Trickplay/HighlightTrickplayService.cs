@@ -62,6 +62,7 @@ public sealed class HighlightTrickplayService(
         }
         if (main?.Identity is not { } fileIdentity) return 0;
 
+        var source = ClipMediaSource.From(main);
         var queued = 0;
         foreach (var highlight in highlights)
         {
@@ -71,7 +72,7 @@ public sealed class HighlightTrickplayService(
                 continue;
             }
 
-            if (queue.EnqueueHighlightTrickplay(highlight.Id, movieId, HighlightMediaService.Window(highlight.StartSeconds, highlight.EndSeconds)))
+            if (queue.EnqueueHighlightTrickplay(highlight.Id, movieId, HighlightMediaService.Window(highlight.StartSeconds, highlight.EndSeconds, source)))
             {
                 queued++;
             }
@@ -88,7 +89,8 @@ public sealed class HighlightTrickplayService(
         var result = await generator.GenerateClipAsync(main.MovieId, highlight.StartSeconds, highlight.EndSeconds, ct);
         if (result is TrickplayGenerateResult.Failed or TrickplayGenerateResult.NoFile or TrickplayGenerateResult.NotProbed)
         {
-            queue.MarkHighlightTrickplayFailed(highlightId, HighlightMediaService.Window(highlight.StartSeconds, highlight.EndSeconds));
+            // Against the file as it was loaded before generating.
+            queue.MarkHighlightTrickplayFailed(highlightId, HighlightMediaService.Window(highlight.StartSeconds, highlight.EndSeconds, ClipMediaSource.From(main)));
         }
         return result == TrickplayGenerateResult.Generated ? main.MovieId : null;
     }

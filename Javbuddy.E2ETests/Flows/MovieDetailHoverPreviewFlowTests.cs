@@ -41,8 +41,8 @@ public class MovieDetailHoverPreviewFlowTests(E2EFixture fixture)
         var apex = await db.MovieApexes.SingleAsync(a => a.MovieId == movie.Id);
         var rows = new List<(string Role, int Index, SceneMediaWindow Window)>
         {
-            (SceneMediaService.Role, scene.Id, SceneMediaService.Window(scene.StartSeconds, scene.EndSeconds)),
-            (ApexMediaService.Role, apex.Id, ApexMediaService.Window(apex.Seconds)),
+            (SceneMediaService.Role, scene.Id, SceneMediaService.Window(scene.StartSeconds, scene.EndSeconds, default)),
+            (ApexMediaService.Role, apex.Id, ApexMediaService.Window(apex.Seconds, default)),
         };
         foreach (var (role, index, window) in rows)
         {

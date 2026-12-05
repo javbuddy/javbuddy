@@ -68,6 +68,21 @@ public class TrickplayServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ANamedVersion_GetsItsOwnSet_NotTheMainFiles()
+    {
+        var primary = File1080();
+        var other = File1080("ABC-123-RIFE.mp4", primary: false);
+        var third = File1080("ABC-123-AI.mp4", primary: false);
+        var movieId = await AddMovieAsync(primary, other, third);
+        await WriteLocalSetAsync(primary);
+        var identity = await WriteLocalSetAsync(other);
+
+        Assert.Equal($"/trickplay/{movieId}/{identity}/{{index}}.webp", (await Service().GetAsync(movieId, other.Id))?.TileUrlTemplate);
+        Assert.Null(await Service().GetAsync(movieId, third.Id));
+        Assert.Null(await Service().GetAsync(movieId + 1, other.Id));
+    }
+
+    [Fact]
     public async Task TheMainFile_IsThePrimaryVersion()
     {
         var primary = File1080("ABC-123-4K.mp4", primary: true);

@@ -136,6 +136,7 @@ public static class ServiceRegistration
         services.AddHostedService<ClipExportSweeper>();
         services.AddScoped<IClipExportService, ClipExportService>();
         services.AddScoped<IMovieClipMediaQueueService, MovieClipMediaQueueService>();
+        services.AddScoped<IMainVideoChangeHandler, MainVideoChangeHandler>();
         services.AddScoped<ISceneChapterWriteService, SceneChapterWriteService>();
         services.AddScoped<ISceneDetectionService, SceneDetectionService>();
         services.AddScoped<ISceneWallQueryService, SceneWallQueryService>();

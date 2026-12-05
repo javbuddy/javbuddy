@@ -19,7 +19,7 @@ public readonly record struct ClipGenerateOutcome(bool WroteAny, bool FailedAny)
 
 /// <summary>The kind-agnostic half of scene/highlight media: find and probe the
 /// movie's main file, sample a still (WebP) and a preview (WebM video) for a time range,
-/// write them as image-cache entries stamped with that range, and keep the cache within its size limit. Callers decide the
+/// write them as image-cache entries stamped with that range and the file, and keep the cache within its size limit. Callers decide the
 /// cache role, the index and the range.</summary>
 public sealed class ClipMediaGenerator(
     IDbContextFactory<AppDbContext> dbFactory,
@@ -34,6 +34,7 @@ public sealed class ClipMediaGenerator(
     public bool IsCurrent(CachedImage row, SceneMediaWindow window) =>
         row.SceneStartMs == window.StartMs
         && row.SceneEndMs == window.EndMs
+        && window.Source.Matches(row.SourceIdentity)
         && !imageCache.Settings.IsExpired(row.UpdatedAt)
         && File.Exists(imageCache.GetStoragePath(row));
 
@@ -46,7 +47,10 @@ public sealed class ClipMediaGenerator(
         var missing = EnabledVariants.Where(v => variants is null || variants.Contains(v)).Where(v => rows.FirstOrDefault(r => r.Variant == v) is not { } row || !IsCurrent(row, window)).ToList();
         if (missing.Count == 0) return ClipGenerateOutcome.NothingToDo;
 
-        var file = await MovieVideoFiles.FindMainAsync(dbFactory, localLibraryClient, movieId, ct);
+        // Exactly the file the rows get stamped with: no falling back to another video in the folder.
+        var file = window.Source.FileId is { } fileId
+            ? await MovieVideoFiles.FindAsync(dbFactory, localLibraryClient, movieId, fileId, ct)
+            : await MovieVideoFiles.FindMainAsync(dbFactory, localLibraryClient, movieId, ct);
         var probe = file is null ? null : await ffmpegClient.ProbeAsync(file.Path, ct);
         if (file is null || probe is null) return ClipGenerateOutcome.Failed;
 
@@ -113,6 +117,7 @@ public sealed class ClipMediaGenerator(
         row.StorageId = storageId;
         row.SceneStartMs = window.StartMs;
         row.SceneEndMs = window.EndMs;
+        row.SourceIdentity = window.Source.Key;
         row.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
     }

@@ -147,7 +147,8 @@ public class MovieApexService(
         var media = await ClipAssignments.LoadClipMediaVersionsAsync(db, ApexMediaService.Role, anyServed ? ids : [],
             variant => variant == SceneMediaService.VariantPreview ? apexMedia?.ServesPreview == true : apexMedia?.ServesVariant(variant) == true,
             (row, window) => apexMedia!.IsCurrent(row, window), ct);
-        long? MediaVersion(MovieApex apex, string variant) => media.Of(apex.Id, variant, ApexMediaService.Window(apex.Seconds));
+        var sources = await ClipMediaSource.LoadAsync(db, media.IsEmpty ? [] : movies, ct);
+        long? MediaVersion(MovieApex apex, string variant) => media.Of(apex.Id, variant, ApexMediaService.Window(apex.Seconds, sources.GetValueOrDefault(apex.MovieId)));
 
         var castCounts = (await db.MovieActors.Where(ma => movies.Contains(ma.MovieId)).GroupBy(ma => ma.MovieId).Select(g => new { MovieId = g.Key, Count = g.Count() }).ToListAsync(ct))
             .ToDictionary(g => g.MovieId, g => g.Count);

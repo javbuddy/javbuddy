@@ -7,6 +7,7 @@ using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.Metrics;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
+using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Tags;
 using Javbuddy.Services.Trickplay;
 using Microsoft.EntityFrameworkCore;
@@ -199,7 +200,8 @@ public class LocalLibraryClient(
     IMemoryCache cache,
     IMediaInfoProber mediaInfoProber,
     ILogger<LocalLibraryClient> logger,
-    ITrickplayTrigger? trickplayTrigger = null) : ILocalLibraryClient
+    ITrickplayTrigger? trickplayTrigger = null,
+    IMainVideoChangeHandler? mainVideoChanged = null) : ILocalLibraryClient
 {
     private static readonly string[] VideoExtensions = MovieVersionParser.VideoExtensions;
 
@@ -1005,6 +1007,8 @@ public class LocalLibraryClient(
         }
 
         movie.LocalRootPath = root;
+        // Read before any file row is changed.
+        var previousMain = ClipMediaSource.From(movie.MovieFiles);
 
         // Independent of whether a video file resolves below — sidecar subtitle/trailer file
         // presence is a property of the folder's contents, not coupled to the video probe's own outcome.
@@ -1032,7 +1036,15 @@ public class LocalLibraryClient(
             {
                 db.MovieFiles.RemoveRange(movie.MovieFiles);
             }
+            if (mainVideoChanged is not null)
+            {
+                await mainVideoChanged.RecordPreviousFileAsync(movieId, previousMain, default, ct);
+            }
             await db.SaveChangesAsync(ct);
+            if (mainVideoChanged is not null)
+            {
+                await mainVideoChanged.OnMovieFilesChangedAsync(movieId, previousMain, pickedByUser: false, ct);
+            }
             return new OperationResult(false, warning);
         }
 
@@ -1221,11 +1233,17 @@ public class LocalLibraryClient(
                 movie.Code, FormatResolution(oldWidth, oldHeight), FormatResolution(primaryFile.Width, primaryFile.Height));
         }
 
+        if (mainVideoChanged is not null)
+        {
+            await mainVideoChanged.RecordPreviousFileAsync(movieId, previousMain, ClipMediaSource.From(movie.MovieFiles), ct);
+        }
         await db.SaveChangesAsync(ct);
 
+        var timelineAsked = mainVideoChanged is not null
+            && await mainVideoChanged.OnMovieFilesChangedAsync(movieId, previousMain, pickedByUser: false, ct);
         // A video file was added, removed or rewritten, or hadn't probed successfully yet; a re-probe
         // only for a newer probe revision changes nothing on disk.
-        if (!filesUnchanged && primaryFile.MediaScanError is null && trickplayTrigger is not null)
+        if (!timelineAsked && !filesUnchanged && primaryFile.MediaScanError is null && trickplayTrigger is not null)
         {
             await trickplayTrigger.OnVideoFilesChangedAsync(movieId, ct);
         }

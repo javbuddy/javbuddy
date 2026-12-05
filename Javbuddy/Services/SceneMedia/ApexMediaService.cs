@@ -49,8 +49,8 @@ public static class ClipMediaExtensions
 /// <summary>A screenshot and a hover preview for apex markers: a still of the frame the preview starts on
 /// and a WebM of the few seconds around the apex, as CachedImage rows with Role "apex", Index =
 /// MovieApex.Id and Variant "thumb" or "preview". The wall shows the still, as a plain lazy image, and
-/// plays the preview only on hover. A row is stamped with the apex's time, so only moving the apex makes
-/// it stale. Generation shares ClipMediaGenerator and the single SceneMediaQueue worker.</summary>
+/// plays the preview only on hover. A row is stamped with the apex's time and the movie's main file, so moving
+/// the apex or changing that file makes it stale. Generation shares ClipMediaGenerator and the single SceneMediaQueue worker.</summary>
 public class ApexMediaService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILocalLibraryClient localLibraryClient,
@@ -68,7 +68,8 @@ public class ApexMediaService(
 
     private readonly ClipMediaGenerator generator = new(dbFactory, localLibraryClient, ffmpegClient, imageCache, cacheMaintenance);
 
-    public static SceneMediaWindow Window(double seconds) => new(SceneMediaService.StartMs(seconds), SceneMediaService.StartMs(seconds));
+    public static SceneMediaWindow Window(double seconds, ClipMediaSource source) =>
+        new(SceneMediaService.StartMs(seconds), SceneMediaService.StartMs(seconds), source);
 
     public bool ServesVariant(string variant) => Variants.Contains(variant) && generator.EnabledVariants.Contains(variant);
 
@@ -81,10 +82,16 @@ public class ApexMediaService(
         if (!ServesVariant(variant)) return null;
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var apex = await db.MovieApexes.AsNoTracking().FirstOrDefaultAsync(a => a.Id == apexId, ct);
+        // One query with the movie's files: this runs for every apex image served.
+        var apex = await db.MovieApexes.AsNoTracking()
+            .Where(a => a.Id == apexId)
+            // The app splits queries by default.
+            .AsSingleQuery()
+            .Select(a => new { a.MovieId, a.Seconds, Files = a.Movie.MovieFiles.AsQueryable().Select(ClipMediaSource.Columns).ToList() })
+            .FirstOrDefaultAsync(ct);
         if (apex is null) return null;
 
-        var window = Window(apex.Seconds);
+        var window = Window(apex.Seconds, ClipMediaSource.From(apex.Files));
         var row = await db.CachedImages.AsNoTracking()
             .FirstOrDefaultAsync(c => c.Role == Role && c.Index == apexId && c.Variant == variant, ct);
         if (row is not null && generator.IsCurrent(row, window))
@@ -106,9 +113,10 @@ public class ApexMediaService(
         if (apexes.Count == 0) return;
         var ids = apexes.Select(a => a.Id).ToList();
         var rows = await db.CachedImages.AsNoTracking().Where(c => c.Role == Role && ids.Contains(c.Index)).ToListAsync(ct);
+        var source = await ClipMediaSource.LoadAsync(db, movieId, ct);
         foreach (var apex in apexes)
         {
-            var window = Window(apex.Seconds);
+            var window = Window(apex.Seconds, source);
             var current = rows.Where(r => r.Index == apex.Id && generator.IsCurrent(r, window)).Select(r => r.Variant).ToHashSet();
             if (!variants.All(current.Contains))
             {
@@ -122,18 +130,20 @@ public class ApexMediaService(
         MovieApex? apex;
         double? duration;
         List<CachedImage> rows;
+        ClipMediaSource source;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             apex = await db.MovieApexes.AsNoTracking().FirstOrDefaultAsync(a => a.Id == apexId, ct);
             if (apex is null) return null;
             duration = await db.Movies.Where(m => m.Id == apex.MovieId).Select(m => m.MediaDurationSeconds).FirstOrDefaultAsync(ct);
+            source = await ClipMediaSource.LoadAsync(db, apex.MovieId, ct);
             rows = await db.CachedImages.AsNoTracking().Where(c => c.Role == Role && c.Index == apexId).ToListAsync(ct);
         }
 
         var start = Math.Max(apex.Seconds - HalfSpanSeconds, 0);
         var end = apex.Seconds + HalfSpanSeconds;
         if (duration is > 0 and var d) end = Math.Min(end, d);
-        var window = Window(apex.Seconds);
+        var window = Window(apex.Seconds, source);
         var outcome = await generator.GenerateAsync(Role, apexId, apex.MovieId, start, end, window, rows, ct, Variants);
         if (outcome.FailedAny) queue.MarkApexFailed(apexId, window);
         return outcome.WroteAny ? apex.MovieId : null;

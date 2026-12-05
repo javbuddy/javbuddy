@@ -42,8 +42,9 @@ public interface ISceneMediaService
 /// entries — CachedImage rows with Role "scene" and Index = Scene.Id, WebP stills and WebM previews
 /// under the cache directory — so they follow ImageCache:Mode (Disabled: none;
 /// Thumbnails: screenshots only), TTL and size eviction, and PurgeAsync like every other cached image. An entry counts as current only
-/// while it was sampled for the scene's current range (SceneStartMs and SceneEndMs);
-/// anything missing, moved or expired is regenerated in the background (SceneMediaQueue) the next
+/// while it was sampled for the scene's current range (SceneStartMs and SceneEndMs)
+/// from the movie's current main file (SourceIdentity);
+/// anything missing, moved, from another file or expired is regenerated in the background (SceneMediaQueue) the next
 /// time it's needed. This class holds the scene rules (effective ends from neighboring scenes); the
 /// ffmpeg and cache work is ClipMediaGenerator's, shared with HighlightMediaService.</summary>
 public class SceneMediaService(
@@ -66,8 +67,8 @@ public class SceneMediaService(
     /// <summary>The range media is sampled for: the scene's start and its effective end as resolved
     /// from the database (SceneRanges), so a boundary change anywhere in the movie that moves either
     /// one makes the media stale.</summary>
-    public static SceneMediaWindow Window(double startSeconds, double? effectiveEndSeconds) =>
-        new(StartMs(startSeconds), effectiveEndSeconds is { } end ? StartMs(end) : null);
+    public static SceneMediaWindow Window(double startSeconds, double? effectiveEndSeconds, ClipMediaSource source) =>
+        new(StartMs(startSeconds), effectiveEndSeconds is { } end ? StartMs(end) : null, source);
 
     private readonly ClipMediaGenerator generator = new(dbFactory, localLibraryClient, ffmpegClient, imageCache, cacheMaintenance);
 
@@ -129,6 +130,7 @@ public class SceneMediaService(
         double? duration;
         List<CachedImage> rows;
         IReadOnlyList<ResolvedScene> resolved;
+        ClipMediaSource source;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             scene = await db.Scenes.AsNoTracking().FirstOrDefaultAsync(s => s.Id == sceneId, ct);
@@ -136,11 +138,12 @@ public class SceneMediaService(
             duration = await db.Movies.Where(m => m.Id == scene.MovieId).Select(m => m.MediaDurationSeconds).FirstOrDefaultAsync(ct);
             var siblings = await db.Scenes.AsNoTracking().Where(s => s.MovieId == scene.MovieId).ToListAsync(ct);
             resolved = SceneRanges.ResolveEffectiveRanges(siblings, duration);
+            source = await ClipMediaSource.LoadAsync(db, scene.MovieId, ct);
             rows = await db.CachedImages.AsNoTracking().Where(c => c.Role == Role && c.Index == sceneId).ToListAsync(ct);
         }
 
         var resolvedEnd = resolved.FirstOrDefault(r => r.Scene.Id == sceneId)?.EffectiveEndSeconds;
-        var window = Window(scene.StartSeconds, resolvedEnd);
+        var window = Window(scene.StartSeconds, resolvedEnd, source);
         var outcome = await generator.GenerateAsync(Role, sceneId, scene.MovieId, scene.StartSeconds, resolvedEnd, window, rows, ct);
         if (outcome.FailedAny) queue.MarkFailed(sceneId, window);
         return outcome.WroteAny ? scene.MovieId : null;
@@ -170,13 +173,19 @@ public class SceneMediaService(
     /// <summary>Each of the movie's scenes' current sample window, keyed by scene id.</summary>
     private static async Task<Dictionary<int, SceneMediaWindow>> ResolveWindowsAsync(AppDbContext db, int movieId, CancellationToken ct)
     {
-        var duration = await db.Movies.Where(m => m.Id == movieId).Select(m => m.MediaDurationSeconds).FirstOrDefaultAsync(ct);
+        var movie = await db.Movies.AsNoTracking()
+            .Where(m => m.Id == movieId)
+            // The app splits queries by default.
+            .AsSingleQuery()
+            .Select(m => new { m.MediaDurationSeconds, Files = m.MovieFiles.AsQueryable().Select(ClipMediaSource.Columns).ToList() })
+            .FirstOrDefaultAsync(ct);
         var scenes = await db.Scenes.AsNoTracking().Where(s => s.MovieId == movieId).ToListAsync(ct);
-        return SceneRanges.ResolveEffectiveRanges(scenes, duration)
-            .ToDictionary(r => r.Scene.Id, r => Window(r.Scene.StartSeconds, r.EffectiveEndSeconds));
+        var source = movie is null ? default : ClipMediaSource.From(movie.Files);
+        return SceneRanges.ResolveEffectiveRanges(scenes, movie?.MediaDurationSeconds)
+            .ToDictionary(r => r.Scene.Id, r => Window(r.Scene.StartSeconds, r.EffectiveEndSeconds, source));
     }
 }
 
-/// <summary>The scene range, in milliseconds, that media was (or is to be) sampled for; EndMs is null
-/// when the effective end is unknown.</summary>
-public readonly record struct SceneMediaWindow(long StartMs, long? EndMs);
+/// <summary>The scene range, in milliseconds, that media was (or is to be) sampled for, and the file
+/// it's sampled from; EndMs is null when the effective end is unknown.</summary>
+public readonly record struct SceneMediaWindow(long StartMs, long? EndMs, ClipMediaSource Source = default);

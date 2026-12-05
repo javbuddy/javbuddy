@@ -114,11 +114,22 @@ public class MovieServiceTests
             (movieId, originalId, rifeId) = (movie.Id, original.Id, rife.Id);
         }
 
-        var trickplayTrigger = Substitute.For<Javbuddy.Services.Trickplay.ITrickplayTrigger>();
-        var result = await new MovieService(factory, trickplayTrigger: trickplayTrigger).SetPrimaryFileAsync(movieId, rifeId);
+        var mainVideoChanged = Substitute.For<Javbuddy.Services.SceneMedia.IMainVideoChangeHandler>();
+        // The old file's rows are recorded while the switch is still unsaved.
+        bool? primarySavedWhenRecording = null;
+        mainVideoChanged.When(h => h.RecordPreviousFileAsync(movieId, Arg.Any<Javbuddy.Services.SceneMedia.ClipMediaSource>(), Arg.Any<Javbuddy.Services.SceneMedia.ClipMediaSource>(), Arg.Any<CancellationToken>()))
+            .Do(_ =>
+            {
+                using var check = factory.CreateDbContext();
+                primarySavedWhenRecording = check.MovieFiles.Single(f => f.Id == rifeId).IsPrimary;
+            });
+        var result = await new MovieService(factory, mainVideoChanged: mainVideoChanged).SetPrimaryFileAsync(movieId, rifeId);
 
         Assert.True(result.Success);
-        await trickplayTrigger.Received(1).OnVideoFilesChangedAsync(movieId, Arg.Any<CancellationToken>());
+        Assert.False(primarySavedWhenRecording);
+        // Handed the main file from before the switch.
+        await mainVideoChanged.Received(1).OnMovieFilesChangedAsync(movieId,
+            Arg.Is<Javbuddy.Services.SceneMedia.ClipMediaSource>(s => s.FileId == originalId && s.MultipleVersions), true, Arg.Any<CancellationToken>());
         await using var readDb = await factory.CreateDbContextAsync();
         var reloaded = await readDb.Movies.Include(m => m.MovieFiles).SingleAsync(m => m.Id == movieId);
         var files = reloaded.MovieFiles.ToDictionary(f => f.Id);

@@ -5,11 +5,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Trickplay;
 
-/// <summary>Finds the trickplay for a movie's player: the locally generated set for its main video
-/// file, else none (the player then shows the stand-in scene timeline).</summary>
+/// <summary>Finds the trickplay for a movie's player: the locally generated set for the video file
+/// played (the main one unless another version is named), else none (the player then shows the
+/// stand-in scene timeline).</summary>
 public interface ITrickplayService
 {
-    Task<TrickplayLayout?> GetAsync(int movieId, CancellationToken ct = default);
+    /// <summary><paramref name="fileId"/> names the version (MovieFile id) being played; null is the
+    /// main file.</summary>
+    Task<TrickplayLayout?> GetAsync(int movieId, int? fileId = null, CancellationToken ct = default);
 
     /// <summary>One of the movie's local tile sheets, for the tile endpoint; null when the movie,
     /// identity or sheet doesn't exist. The caller disposes the result.</summary>
@@ -24,15 +27,17 @@ public sealed class TrickplayService(
     public static string TileUrlTemplate(int movieId, string identity) =>
         string.Create(CultureInfo.InvariantCulture, $"/trickplay/{movieId}/{identity}/{{index}}.webp");
 
-    public async Task<TrickplayLayout?> GetAsync(int movieId, CancellationToken ct = default)
+    public async Task<TrickplayLayout?> GetAsync(int movieId, int? fileId = null, CancellationToken ct = default)
     {
-        TrickplayMainFile? main;
+        TrickplayMainFile? target;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            main = await TrickplayMainFiles.LoadAsync(db, movieId, ct);
+            target = fileId is { } id
+                ? await TrickplayMainFiles.LoadVersionAsync(db, movieId, id, ct)
+                : await TrickplayMainFiles.LoadAsync(db, movieId, ct);
         }
-        if (main is null) return null;
-        var (code, identity) = (main.Code, main.Identity);
+        if (target is null) return null;
+        var (code, identity) = (target.Code, target.Identity);
 
         if (identity is not null && await store.GetSetAsync(code, identity, ct) is { } set)
         {

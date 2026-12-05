@@ -34,7 +34,7 @@ public interface IHighlightMediaService
 
 /// <summary>Screenshots and hover previews for highlights, the highlight twin of
 /// SceneMediaService: CachedImage rows with Role "highlight" and Index = MovieHighlight.Id, sampled
-/// for the highlight's own start and end — so only editing the highlight's times makes them stale.
+/// for the highlight's own start and end — so editing the highlight's times or changing the movie's main file makes them stale.
 /// Generation shares ClipMediaGenerator and the single SceneMediaQueue worker. highlightTrickplay,
 /// when present, has the highlights' own trickplay sets queued along with their media,
 /// so playing a highlight never has to.</summary>
@@ -51,8 +51,8 @@ public class HighlightMediaService(
 
     private readonly ClipMediaGenerator generator = new(dbFactory, localLibraryClient, ffmpegClient, imageCache, cacheMaintenance);
 
-    public static SceneMediaWindow Window(double startSeconds, double endSeconds) =>
-        new(SceneMediaService.StartMs(startSeconds), SceneMediaService.StartMs(endSeconds));
+    public static SceneMediaWindow Window(double startSeconds, double endSeconds, ClipMediaSource source) =>
+        new(SceneMediaService.StartMs(startSeconds), SceneMediaService.StartMs(endSeconds), source);
 
     public bool ServesVariant(string variant) => generator.EnabledVariants.Contains(variant);
 
@@ -63,10 +63,16 @@ public class HighlightMediaService(
         if (!ServesVariant(variant)) return null;
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var highlight = await db.MovieHighlights.AsNoTracking().FirstOrDefaultAsync(h => h.Id == highlightId, ct);
+        // One query with the movie's files: this runs for every highlight image served.
+        var highlight = await db.MovieHighlights.AsNoTracking()
+            .Where(h => h.Id == highlightId)
+            // The app splits queries by default.
+            .AsSingleQuery()
+            .Select(h => new { h.MovieId, h.StartSeconds, h.EndSeconds, Files = h.Movie.MovieFiles.AsQueryable().Select(ClipMediaSource.Columns).ToList() })
+            .FirstOrDefaultAsync(ct);
         if (highlight is null) return null;
 
-        var window = Window(highlight.StartSeconds, highlight.EndSeconds);
+        var window = Window(highlight.StartSeconds, highlight.EndSeconds, ClipMediaSource.From(highlight.Files));
         var row = await db.CachedImages.AsNoTracking()
             .FirstOrDefaultAsync(c => c.Role == Role && c.Index == highlightId && c.Variant == variant, ct);
         if (row is not null && generator.IsCurrent(row, window))
@@ -92,9 +98,10 @@ public class HighlightMediaService(
         if (highlights.Count == 0) return;
         var ids = highlights.Select(h => h.Id).ToList();
         var rows = await db.CachedImages.AsNoTracking().Where(c => c.Role == Role && ids.Contains(c.Index)).ToListAsync(ct);
+        var source = await ClipMediaSource.LoadAsync(db, movieId, ct);
         foreach (var highlight in highlights)
         {
-            var window = Window(highlight.StartSeconds, highlight.EndSeconds);
+            var window = Window(highlight.StartSeconds, highlight.EndSeconds, source);
             var current = rows.Where(r => r.Index == highlight.Id && generator.IsCurrent(r, window)).Select(r => r.Variant).ToHashSet();
             if (!variants.All(current.Contains))
             {
@@ -107,14 +114,16 @@ public class HighlightMediaService(
     {
         MovieHighlight? highlight;
         List<CachedImage> rows;
+        ClipMediaSource source;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             highlight = await db.MovieHighlights.AsNoTracking().FirstOrDefaultAsync(h => h.Id == highlightId, ct);
             if (highlight is null) return null;
+            source = await ClipMediaSource.LoadAsync(db, highlight.MovieId, ct);
             rows = await db.CachedImages.AsNoTracking().Where(c => c.Role == Role && c.Index == highlightId).ToListAsync(ct);
         }
 
-        var window = Window(highlight.StartSeconds, highlight.EndSeconds);
+        var window = Window(highlight.StartSeconds, highlight.EndSeconds, source);
         var outcome = await generator.GenerateAsync(Role, highlightId, highlight.MovieId, highlight.StartSeconds, highlight.EndSeconds, window, rows, ct);
         if (outcome.FailedAny) queue.MarkHighlightFailed(highlightId, window);
         return outcome.WroteAny ? highlight.MovieId : null;

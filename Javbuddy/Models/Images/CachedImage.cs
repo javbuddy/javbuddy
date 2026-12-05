@@ -57,9 +57,10 @@ public class CachedImage
     /// scene being added, moved or deleted — no longer matches either.</summary>
     public long? SceneEndMs { get; set; }
 
-    /// <summary>Set only for a DeoVR timeline mosaic (Role "deovr-timeline"): the identity
-    /// of the trickplay set it was built from. One built from another set no longer matches, so it's
-    /// rebuilt.</summary>
+    /// <summary>What the media was made from: for a DeoVR timeline mosaic (Role "deovr-timeline"),
+    /// the identity of its trickplay set; for scene, highlight and apex media, the movie's main video
+    /// file (ClipMediaSource.Key). One made from something else no longer matches, so it's rebuilt.
+    /// Null for other roles, and for clip media cached before it was recorded.</summary>
     [StringLength(64)]
     public string? SourceIdentity { get; set; }
 

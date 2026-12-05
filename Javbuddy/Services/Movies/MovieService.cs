@@ -6,8 +6,8 @@ using Javbuddy.Services.Images;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Nfo;
+using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Tags;
-using Javbuddy.Services.Trickplay;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Movies;
@@ -145,7 +145,7 @@ public class MovieService(
     MovieChangeNotifier? movieChangeNotifier = null,
     INfoSyncService? nfoSyncService = null,
     IJavinizerClient? javinizerClient = null,
-    ITrickplayTrigger? trickplayTrigger = null,
+    IMainVideoChangeHandler? mainVideoChanged = null,
     ILocalLibraryClient? localLibraryClient = null,
     IActorImageCacheService? actorImageCache = null,
     IActorPhotoService? actorPhotos = null) : IMovieService
@@ -206,20 +206,23 @@ public class MovieService(
             return new OperationResult(false, "That version no longer exists.");
         }
 
+        var previousMain = ClipMediaSource.From(movie.MovieFiles);
         foreach (var file in movie.MovieFiles)
         {
             file.IsPrimary = file == primary;
             file.IsPrimaryPinned = file == primary;
         }
         LocalLibraryMetadataMapper.SyncPrimaryFileToMovie(movie, primary, movie.MovieFiles.Count, movie.MovieFiles.Sum(f => f.FileSizeBytes));
+        if (mainVideoChanged is not null)
+        {
+            await mainVideoChanged.RecordPreviousFileAsync(movieId, previousMain, ClipMediaSource.From(movie.MovieFiles), ct);
+        }
         await db.SaveChangesAsync(ct);
         movieChangeNotifier?.NotifyChanged();
 
-        // The main file changed, as when a library refresh finds a new one: its trickplay is queued
-        // the same way, if it has none yet.
-        if (trickplayTrigger is not null)
+        if (mainVideoChanged is not null)
         {
-            await trickplayTrigger.OnVideoFilesChangedAsync(movieId, ct);
+            await mainVideoChanged.OnMovieFilesChangedAsync(movieId, previousMain, pickedByUser: true, ct);
         }
         return new OperationResult(true);
     }

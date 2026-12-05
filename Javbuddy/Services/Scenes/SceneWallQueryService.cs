@@ -364,8 +364,9 @@ public sealed partial class SceneWallQueryService(
         // Only media /highlight-image would serve counts (as for scene cards).
         var media = await ClipAssignments.LoadClipMediaVersionsAsync(db, HighlightMediaService.Role, ids,
             highlightMedia is null ? null : highlightMedia.ServesVariant, highlightMedia is null ? null : highlightMedia.IsCurrent, ct);
-        long? MediaVersion(int id, double start, double end, string variant) =>
-            media.Of(id, variant, HighlightMediaService.Window(start, end));
+        var sources = await ClipMediaSource.LoadAsync(db, media.IsEmpty ? [] : movieIds, ct);
+        long? MediaVersion(int movieId, int id, double start, double end, string variant) =>
+            media.Of(id, variant, HighlightMediaService.Window(start, end, sources.GetValueOrDefault(movieId)));
         var inherited = await InheritedTagsAsync(db, ClipRollupQueries.HighlightInheritedTags(db), ids, ct);
 
         var cards = page.Select(p =>
@@ -384,8 +385,8 @@ public sealed partial class SceneWallQueryService(
                 actors,
                 tags,
                 p.IsFavorite,
-                MediaVersion(p.Id, p.StartSeconds, p.EndSeconds, SceneMediaService.VariantThumb),
-                MediaVersion(p.Id, p.StartSeconds, p.EndSeconds, SceneMediaService.VariantPreview))
+                MediaVersion(p.MovieId, p.Id, p.StartSeconds, p.EndSeconds, SceneMediaService.VariantThumb),
+                MediaVersion(p.MovieId, p.Id, p.StartSeconds, p.EndSeconds, SceneMediaService.VariantPreview))
             {
                 HasLocalVideo = p.LocalFileSizeBytes != null,
                 JellyfinItemId = p.JellyfinItemId,

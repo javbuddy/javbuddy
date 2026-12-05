@@ -24,6 +24,9 @@ public enum TrickplayGenerateResult
     /// <summary>The highlight is long enough for the movie's own set.</summary>
     NotNeeded,
 
+    /// <summary>The main file is no longer the one the run was asked for.</summary>
+    Superseded,
+
     Failed,
 }
 
@@ -34,7 +37,9 @@ public enum TrickplayGenerateResult
 public interface ITrickplayGenerator
 {
     /// <param name="progress">Receives ffmpeg's progress through the video while it runs.</param>
-    Task<TrickplayGenerateResult> GenerateAsync(int movieId, IProgress<FfmpegProgress>? progress = null, CancellationToken ct = default);
+    /// <param name="expectedIdentity">The identity the run was queued for; when the main file has
+    /// another one by now, nothing is generated (Superseded). Null takes whatever the main file is.</param>
+    Task<TrickplayGenerateResult> GenerateAsync(int movieId, IProgress<FfmpegProgress>? progress = null, string? expectedIdentity = null, CancellationToken ct = default);
 
     /// <summary>Generates a highlight's own denser set for [start, end] of the movie's
     /// main file, at HighlightTrickplay's interval. Always a full decode: keyframes are too far apart
@@ -55,13 +60,14 @@ public sealed class TrickplayGenerator(
     public const int ThumbnailWidth = 320;
     public const int TilesPerSide = 10;
 
-    public async Task<TrickplayGenerateResult> GenerateAsync(int movieId, IProgress<FfmpegProgress>? progress = null, CancellationToken ct = default)
+    public async Task<TrickplayGenerateResult> GenerateAsync(int movieId, IProgress<FfmpegProgress>? progress = null, string? expectedIdentity = null, CancellationToken ct = default)
     {
         TrickplayMainFile? main;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             main = await TrickplayMainFiles.LoadAsync(db, movieId, ct);
         }
+        if (expectedIdentity is not null && main?.Identity != expectedIdentity) return TrickplayGenerateResult.Superseded;
         if (main?.Identity is not { } identity) return TrickplayGenerateResult.NotProbed;
         if (await store.GetSetAsync(main.Code, identity, ct) is not null) return TrickplayGenerateResult.AlreadyCurrent;
 
@@ -111,7 +117,7 @@ public sealed class TrickplayGenerator(
             clip ? startSeconds : null, clip ? lengthSeconds : null);
 
         // Tracked until the set is saved, so a player picking it up once the run ends finds it.
-        using var generating = tracker.Start(target);
+        using var generating = tracker.Start(target, main.Identity);
         var reporting = new ImmediateProgress<FfmpegProgress>(report =>
         {
             generating.Report(report.PercentComplete);

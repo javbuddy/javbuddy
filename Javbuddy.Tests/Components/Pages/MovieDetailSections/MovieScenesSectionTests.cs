@@ -294,7 +294,7 @@ public class MovieScenesSectionTests : BunitContext
     public void Timeline_HandsTheMoviesTrickplayToTheHoverPreview()
     {
         var layout = new TrickplayLayout(320, 180, 10, 10, 360, 10_000, 3600, "/trickplay/7/abc/{index}.webp");
-        trickplayService.GetAsync(7, Arg.Any<CancellationToken>()).Returns(layout);
+        trickplayService.GetAsync(7, Arg.Any<int?>(), Arg.Any<CancellationToken>()).Returns(layout);
         var module = JSInterop.SetupModule("./Components/Pages/MovieDetailSections/MovieScenesSection.razor.js");
 
         var cut = RenderSection();
@@ -302,6 +302,45 @@ public class MovieScenesSectionTests : BunitContext
         cut.WaitForAssertion(() => Assert.Contains(module.Invocations["initTimeline"], i => Equals(i.Arguments[1], layout)));
         Assert.Equal(3600d, module.Invocations["initTimeline"].Last().Arguments[3]);
         Assert.Single(cut.FindAll(".movie-scenes-timeline-preview .movie-scenes-timeline-thumb"));
+    }
+
+    [Fact]
+    public void AnotherDefaultVersion_ReloadsTheTrickplay()
+    {
+        var original = new MovieFile { Id = 1, FileName = "ABC-123.mp4", IsPrimary = true };
+        var other = new MovieFile { Id = 2, FileName = "ABC-123-RIFE.mp4" };
+        var movie = new Movie { Id = 7, Code = "ABC-123", MediaDurationSeconds = 3600 };
+        movie.MovieFiles.Add(original);
+        movie.MovieFiles.Add(other);
+        var cut = RenderSection(movie);
+
+        cut.Render(p => p.Add(x => x.Movie, movie));
+        trickplayService.Received(1).GetAsync(7, Arg.Any<int?>(), Arg.Any<CancellationToken>());
+
+        (original.IsPrimary, other.IsPrimary) = (false, true);
+        cut.Render(p => p.Add(x => x.Movie, movie));
+
+        cut.WaitForAssertion(() => trickplayService.Received(2).GetAsync(7, Arg.Any<int?>(), Arg.Any<CancellationToken>()));
+    }
+
+    [Fact]
+    public async Task ATrickplayLoadFinishingAfterAVersionSwitch_IsDropped()
+    {
+        var original = new MovieFile { Id = 1, FileName = "ABC-123.mp4", IsPrimary = true };
+        var other = new MovieFile { Id = 2, FileName = "ABC-123-RIFE.mp4" };
+        var movie = new Movie { Id = 7, Code = "ABC-123", MediaDurationSeconds = 3600, LocalFileSizeBytes = 1 };
+        movie.MovieFiles.Add(original);
+        movie.MovieFiles.Add(other);
+        var slow = new TaskCompletionSource<TrickplayLayout?>();
+        trickplayService.GetAsync(7, Arg.Any<int?>(), Arg.Any<CancellationToken>()).Returns(_ => slow.Task, _ => Task.FromResult<TrickplayLayout?>(null));
+        var cut = RenderSection(movie);
+
+        (original.IsPrimary, other.IsPrimary) = (false, true);
+        cut.Render(p => p.Add(x => x.Movie, movie));
+        await cut.InvokeAsync(() => slow.SetResult(new TrickplayLayout(320, 180, 10, 10, 360, 10_000, 3600, "/trickplay/7/old/{index}.webp")));
+
+        cut.Render(p => p.Add(x => x.Movie, movie));
+        Assert.Empty(cut.FindAll(".movie-scenes-timeline-preview .movie-scenes-timeline-thumb"));
     }
 
     [Fact]
@@ -602,7 +641,7 @@ public class MovieScenesSectionTests : BunitContext
     public void NoScenes_WithTrickplay_ShowsTheTimelineToScrub_EvenWhenNotPlayable()
     {
         var layout = new TrickplayLayout(320, 180, 10, 10, 360, 10_000, 3600, "/trickplay/7/abc/{index}.webp");
-        trickplayService.GetAsync(7, Arg.Any<CancellationToken>()).Returns(layout);
+        trickplayService.GetAsync(7, Arg.Any<int?>(), Arg.Any<CancellationToken>()).Returns(layout);
         var module = JSInterop.SetupModule("./Components/Pages/MovieDetailSections/MovieScenesSection.razor.js");
 
         var cut = RenderSection(scenes: [], highlights: [], canPlay: false);
