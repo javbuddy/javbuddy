@@ -85,7 +85,7 @@
                             }
                         </div>
                         <span class="movie-detail-cast-name">@cast.Name</span>
-                        @if (!editingCast)
+                        @if (editingCast)
                         {
                             <button type="button" class="movie-detail-cast-track-btn" disabled="@(trackingName is not null)"
                                     @onclick="() => TrackCastMemberAsync(cast.Name)" title="Add them to your tracked actors"

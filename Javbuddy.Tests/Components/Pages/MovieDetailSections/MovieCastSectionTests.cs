@@ -234,15 +234,15 @@ public class MovieCastSectionTests : BunitContext
             .Add(x => x.OnChanged, () => onChanged?.Invoke()));
 
     [Fact]
-    public void OnlyUntrackedCastMembers_HaveATrackButton_AndOnlyOutsideEditCast()
+    public void OnlyUntrackedCastMembers_HaveATrackButton_AndOnlyInEditCast()
     {
         var cut = RenderWithUntracked();
 
-        var button = Assert.Single(cut.FindAll(".movie-detail-cast-track-btn"));
-        Assert.Equal("Track Araki Noa as an actor", button.GetAttribute("aria-label"));
+        Assert.Empty(cut.FindAll(".movie-detail-cast-track-btn"));
 
         EditCast(cut);
-        Assert.Empty(cut.FindAll(".movie-detail-cast-track-btn"));
+        var button = Assert.Single(cut.FindAll(".movie-detail-cast-track-btn"));
+        Assert.Equal("Track Araki Noa as an actor", button.GetAttribute("aria-label"));
     }
 
     [Fact]
@@ -252,6 +252,7 @@ public class MovieCastSectionTests : BunitContext
             .Returns(Javbuddy.Services.Actors.ActorOperationResult.Ok(new Actor { Id = 9, FirstName = "Noa", LastName = "Araki" }));
         var reloads = 0;
         var cut = RenderWithUntracked(() => reloads++);
+        EditCast(cut);
 
         await cut.Find(".movie-detail-cast-track-btn").ClickAsync(new());
 
@@ -266,6 +267,7 @@ public class MovieCastSectionTests : BunitContext
         discovery.ImportCastMemberAsync(5, "Araki Noa", Arg.Any<CancellationToken>())
             .Returns(Javbuddy.Services.Actors.ActorOperationResult.Fail("\"Araki Noa\" already matches the tracked actor Noa."));
         var cut = RenderWithUntracked();
+        EditCast(cut);
 
         await cut.Find(".movie-detail-cast-track-btn").ClickAsync(new());
 
