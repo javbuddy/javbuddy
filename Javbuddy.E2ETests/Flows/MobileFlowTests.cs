@@ -1,6 +1,7 @@
 using Javbuddy.E2ETests.Fixtures;
 using Javbuddy.E2ETests.Support;
 using Javbuddy.Models;
+using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Scenes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
@@ -112,6 +113,21 @@ public class MobileFlowTests(E2EFixture fixture)
         var date = page.Locator(".missing-row-item [data-label='Release Date']").First;
         await Expect(date).ToBeVisibleAsync();
         Assert.NotEqual("none", await date.EvaluateAsync<string>("e => getComputedStyle(e, '::before').content"));
+    }
+
+    [Theory]
+    [InlineData("/missing", ".missing-sortable", ".missing-header > span:first-child")]
+    [InlineData("/activity/torrents", ".activity-header .activity-sort-btn", ".activity-header > span:last-child")]
+    public async Task StackedTables_OnAPhone_KeepTheirSortControls(string url, string sortControl, string otherColumn)
+    {
+        fixture.ResetFakes();
+        fixture.FakeQBittorrent.Torrents.Add(new QBittorrentTorrentDto { Hash = "e2e-mobile-sort", Name = "E2E-MOBILE-SORT", State = "downloading" });
+        await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-MOBILE-SORT-" + url.Length, MovieStatus.Missing);
+        var page = await fixture.NewPhonePageAsync();
+        await page.GotoInteractiveAsync(url);
+
+        await Expect(page.Locator(sortControl).First).ToBeVisibleAsync();
+        await Expect(page.Locator(otherColumn)).ToBeHiddenAsync();
     }
 
     private async Task<IPage> OpenLoopingClipOnAPhoneAsync(string code)

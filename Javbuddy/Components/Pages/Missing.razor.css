@@ -86,3 +86,26 @@
         justify-content: flex-start;
     }
 }
+
+/* Narrow windows: the header comes back as just its sort control. The three classes outrank the shared
+   rule in app.css that hides stacked headers. */
+@media (max-width: 900px) {
+    .missing-row.missing-header.data-table-header {
+        display: flex;
+        padding: 0 0.25rem 0.5rem;
+    }
+
+    .missing-header > :not(.missing-sortable) {
+        display: none;
+    }
+
+    .missing-header > .missing-sortable {
+        padding: 0.35rem 0.6rem;
+        border: 1px solid var(--jb-border);
+        border-radius: 4px;
+    }
+
+    :root[data-theme="dark"] .missing-header > .missing-sortable {
+        border-color: var(--jb-dark-border-strong);
+    }
+}
