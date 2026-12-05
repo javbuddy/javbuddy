@@ -174,6 +174,31 @@ public class MobileFlowTests(E2EFixture fixture)
         Assert.Equal(width, await page.EvaluateAsync<int>("() => document.documentElement.scrollWidth"));
     }
 
+    [Fact]
+    public async Task ActorsTable_OnAPhone_ScrollsInItsOwnArea_AndStillLoadsMoreRows()
+    {
+        for (var i = 0; i < 150; i++)
+        {
+            await DbSeeding.SeedActorAsync(fixture.DbFactory, $"Mobiletable{i:000} Actor");
+        }
+        var page = await fixture.NewPhonePageAsync(360, 740);
+        await page.GotoInteractiveAsync("/actors");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Table", Exact = true }).ClickAsync();
+        await Expect(page.Locator(".actor-table-header")).ToBeVisibleAsync();
+
+        Assert.Equal(360, await page.EvaluateAsync<int>("() => document.documentElement.scrollWidth"));
+        // The columns past the screen are reached by scrolling the table, where each row, with its divider, is as
+        // wide as the header.
+        Assert.True(await page.EvaluateAsync<bool>("() => { const box = document.querySelector('.actor-table-scroll'); box.scrollLeft = 10000; return box.scrollLeft > 0; }"));
+        Assert.Equal(await WidthAsync(page, ".actor-table-header"), await WidthAsync(page, ".actor-grid .actor-row"));
+        Assert.True(await page.EvaluateAsync<bool>("() => document.querySelector('.actor-table-scroll').scrollWidth <= Math.ceil(document.querySelector('.actor-table-header').getBoundingClientRect().width) + 1"), "No cell should spill past the width the rows share.");
+
+        // The windowed grid still follows the page's scroll from inside the box.
+        var first = await page.Locator(".actor-grid .actor-row .actor-name-text").First.InnerTextAsync();
+        await page.EvaluateAsync("() => window.scrollTo(0, document.documentElement.scrollHeight)");
+        await Expect(page.Locator(".actor-grid .actor-row .actor-name-text").First).Not.ToHaveTextAsync(first);
+    }
+
     private async Task<IPage> OpenLoopingClipOnAPhoneAsync(string code)
     {
         var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, code, MovieStatus.Got);

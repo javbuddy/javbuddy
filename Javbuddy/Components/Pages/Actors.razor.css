@@ -535,3 +535,16 @@ button.actor-table-sort:hover,
         --actor-avatar-size: 140px;
     }
 }
+
+/* Narrow and touch screens: a table wider than the page scrolls in its own box instead of widening the
+   page. Header and rows share the narrowest width their columns fit in, so they scroll as one. */
+@media (max-width: 900px), (hover: none) {
+    .actor-table-scroll {
+        overflow-x: auto;
+    }
+
+    .actor-table-scroll > .actor-table-header,
+    .actor-table-scroll > .actor-grid-wrapper {
+        min-width: var(--actor-table-min-width);
+    }
+}
