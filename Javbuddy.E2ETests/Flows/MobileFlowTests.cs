@@ -279,6 +279,25 @@ public class MobileFlowTests(E2EFixture fixture)
         Assert.Equal(5, await row.EvaluateAsync<int>("e => getComputedStyle(e).gridTemplateColumns.split(' ').length"));
     }
 
+    [Fact]
+    public async Task PhotoViewer_OnAPhone_CutsALongActorNameShort_AndKeepsCounterAndCloseOnScreen()
+    {
+        var actor = await DbSeeding.SeedActorAsync(fixture.DbFactory, "Mobileviewerwithaveryveryverylongname");
+        await DbSeeding.SeedActorPhotosAsync(fixture.DbFactory, actor.Id, 120, [(Guid.NewGuid(), 0.7)]);
+        var page = await fixture.NewPhonePageAsync(320, 640);
+        await page.GotoInteractiveAsync("/actors/photos");
+        await page.GetByPlaceholder("Filter by actor or album").FillAsync(actor.FirstName!);
+        await page.GetByRole(AriaRole.Img, new() { Name = actor.FirstName! }).First.ClickAsync();
+
+        var counter = page.Locator(".gallery-index");
+        await Expect(counter).ToBeVisibleAsync();
+        var index = (await counter.BoundingBoxAsync())!;
+        var close = (await page.GetByRole(AriaRole.Button, new() { Name = "Close", Exact = true }).BoundingBoxAsync())!;
+        Assert.True(index.X + index.Width <= close.X, $"The counter ends at {index.X + index.Width}px, past Close at {close.X}px.");
+        Assert.True(close.X + close.Width <= 320, $"Close ends at {close.X + close.Width}px on a 320px screen.");
+    }
+
+
     private async Task<IPage> OpenLoopingClipOnAPhoneAsync(string code)
     {
         var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, code, MovieStatus.Got);

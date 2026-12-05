@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ### Fixed
 
+- On a phone, a long actor name in the photo viewer on Actors > Photos no longer pushes the picture counter and the close button off screen; the name is cut short instead.
 - **Small controls are easier to tap on a touch screen.** The Activity Queue and Backups checkboxes are larger, and the favorite hearts and highlight pins in Movie Detail's scenes and the code prefix badge respond to taps in a larger area.
 - **The photo viewer's counter stays on one line on a phone** instead of breaking "1 / 9" over three.
 - **The Tags toolbar no longer runs off a narrow window.** Just above the phone layout, **Create Tag** and **Run Library Discovery** now wrap onto two lines instead of widening the page.

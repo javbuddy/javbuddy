@@ -13,7 +13,7 @@
             }
         </div>
         <div class="gallery-topbar-row">
-            <div class="gallery-title-area">
+            <div class="gallery-title-area @(Title is null ? null : "has-title")">
                 @if (Title is not null)
                 {
                     @Title(Index)

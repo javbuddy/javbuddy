@@ -221,6 +221,20 @@
     }
 
     /* The caller's album picker narrows, so Close stays on screen. */
+    /* The title takes what the actions leave, but never less than the counter needs; a long actor or album
+       name is cut short instead of pushing the counter and Close off screen. */
+    .gallery-title-area.has-title {
+        flex: 1 1 0;
+        min-width: 5.5rem;
+    }
+
+    .gallery-title-area ::deep > :not(.gallery-index) {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
     .gallery-topbar-actions {
         min-width: 0;
     }
