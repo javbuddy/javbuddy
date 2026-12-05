@@ -43,7 +43,12 @@ else
 {
     <div class="activity-table">
         <div class="data-table-row data-table-stack data-table-header activity-row activity-header activity-row-queue">
-            <span><input type="checkbox" checked="@AllSelected" @onchange="ToggleSelectAll" /></span>
+            <span>
+                <label class="activity-select-all">
+                    <input type="checkbox" aria-label="Select all" checked="@AllSelected" @onchange="ToggleSelectAll" />
+                    <span class="activity-select-all-text">Select all</span>
+                </label>
+            </span>
             <span>Movie</span>
             <span>Release</span>
             <span>Indexer</span>

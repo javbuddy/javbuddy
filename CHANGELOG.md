@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ### Fixed
 
+- **Activity > Queue has select all on a phone.** At 900px and below the header holding the checkbox was hidden. It now stays, labelled **Select all**.
 - **Missing and Activity > Torrents can be sorted on a phone.** At 900px and below their headers were hidden along with the only sort controls. The sort buttons now stay, in a row above the list.
 - **Stacked tables name their values on narrow windows.** At 900px and below, where Missing, Activity > Queue, Torrents and History and System > Tasks hide their column headers, values such as sizes, dates, speeds and intervals are now prefixed with their column name.
 - **Crop Cover and Change Portrait show the image on a phone.** In windows 768px wide or narrower the cropper collapsed to a thin line, leaving no image or crop box to drag. It now fills the dialog's width.

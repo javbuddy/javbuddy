@@ -130,6 +130,23 @@ public class MobileFlowTests(E2EFixture fixture)
         await Expect(page.Locator(otherColumn)).ToBeHiddenAsync();
     }
 
+    [Fact]
+    public async Task Queue_OnAPhone_CanSelectEveryRow()
+    {
+        fixture.ResetFakes();
+        const string hash = "e2e-mobile-select";
+        fixture.FakeQBittorrent.Torrents.Add(new QBittorrentTorrentDto { Hash = hash, Name = "E2E-MOBILE-SELECT", State = "downloading", Tags = "E2E-MOBILE-SELECT" });
+        var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-MOBILE-SELECT");
+        await DbSeeding.SeedTorrentDownloadAsync(fixture.DbFactory, movie, hash: hash);
+        var page = await fixture.NewPhonePageAsync();
+        await page.GotoInteractiveAsync("/activity/queue");
+
+        await page.GetByText("Select all").TapAsync();
+
+        await Expect(page.Locator(".activity-row-queue:not(.activity-header) input[type=checkbox]:not(:checked)")).ToHaveCountAsync(0);
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Remove Selected" })).ToBeEnabledAsync();
+    }
+
     private async Task<IPage> OpenLoopingClipOnAPhoneAsync(string code)
     {
         var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, code, MovieStatus.Got);
