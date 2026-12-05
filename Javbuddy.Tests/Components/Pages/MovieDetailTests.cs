@@ -85,6 +85,7 @@ public class MovieDetailTests : BunitContext
         Services.AddSingleton<IMovieService>(new MovieService(factory, nfoSyncService: nfoSync, localLibraryClient: localLibraryClient));
         Services.AddSingleton<ITagService>(new TagService(factory, nfoSync));
         Services.AddSingleton<IActorService>(new ActorService(factory));
+        Services.AddSingleton(Substitute.For<IActorDiscoveryService>());
         Services.AddSingleton(Substitute.For<IMovieRescanService>());
         Services.AddSingleton(cleanupService ?? Substitute.For<IMovieCleanupService>());
         Services.AddSingleton<ScheduledTaskChangeNotifier>();
