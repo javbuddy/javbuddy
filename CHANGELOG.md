@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- **Crop Cover and Change Portrait show the image on a phone.** In windows 768px wide or narrower the cropper collapsed to a thin line, leaving no image or crop box to drag. It now fills the dialog's width.
+
 ## [0.12.3] - 2026-12-05
 
 ### Added

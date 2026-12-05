@@ -4,6 +4,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.Scenes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
+using SkiaSharp;
 using static Microsoft.Playwright.Assertions;
 
 namespace Javbuddy.E2ETests.Flows;
@@ -37,6 +38,48 @@ public class MobileFlowTests(E2EFixture fixture)
         Assert.True(await WidthAsync(page, ".movie-detail-main") > 150, "The details shouldn't be squeezed out beside the cover in landscape.");
         Assert.True(await LeftAsync(page, ".movie-detail-main") > await LeftAsync(page, ".movie-detail-sidebar") + 100, "The details should sit beside the cover.");
         Assert.Equal(667, await page.EvaluateAsync<int>("() => document.documentElement.scrollWidth"));
+    }
+
+    [Fact]
+    public async Task CropDialogs_OnAPhone_ShowTheImageAtFullWidth_WithTheCropBoxInside()
+    {
+        fixture.ResetFakes();
+        var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-MOBILE-CROP-1", MovieStatus.Missing);
+        await using (var db = await fixture.DbFactory.CreateDbContextAsync())
+        {
+            db.Actors.Add(new Actor { FirstName = "Phone", LastName = "Cropper" });
+            await db.SaveChangesAsync();
+        }
+        using var bmp = new SKBitmap(800, 538);
+        using (var canvas = new SKCanvas(bmp)) canvas.Clear(SKColors.SteelBlue);
+        using var image = SKImage.FromBitmap(bmp);
+        var upload = new FilePayload { Name = "cover.png", MimeType = "image/png", Buffer = image.Encode(SKEncodedImageFormat.Png, 100).ToArray() };
+
+        // Crop Cover.
+        var page = await fixture.NewPhonePageAsync();
+        await page.GotoInteractiveAsync($"/movies/{movie.Code}");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Tools" }).ClickAsync();
+        await page.GetByRole(AriaRole.Menuitem, new() { Name = "Crop Cover" }).ClickAsync();
+        var modal = page.Locator(".modal-shell-panel");
+        await modal.GetByRole(AriaRole.Button, new() { Name = "Upload" }).ClickAsync();
+        await modal.Locator("input[type='file']").SetInputFilesAsync(upload);
+        await AssertCropperFillsTheDialogAsync(page);
+
+        // Change Portrait.
+        page = await fixture.NewPhonePageAsync();
+        await page.GotoInteractiveAsync($"/actors/{Uri.EscapeDataString("Cropper Phone")}");
+        await page.Locator(".actor-hero-avatar").ClickAsync();
+        await page.Locator(".modal-shell-panel input[type='file']").SetInputFilesAsync(upload);
+        await AssertCropperFillsTheDialogAsync(page);
+    }
+
+    private static async Task AssertCropperFillsTheDialogAsync(IPage page)
+    {
+        await Expect(page.Locator(".cropper-viewport[data-ready] .cropper-crop-box")).ToBeVisibleAsync();
+        var viewport = (await page.Locator(".cropper-viewport").BoundingBoxAsync())!;
+        var box = (await page.Locator(".cropper-crop-box").BoundingBoxAsync())!;
+        Assert.True(viewport.Width > 280, $"The cropper should fill the dialog's width, but is {viewport.Width}px wide.");
+        Assert.True(box.X >= viewport.X - 1 && box.X + box.Width <= viewport.X + viewport.Width + 1, "The crop box should sit inside the visible cropper.");
     }
 
     [Fact]
