@@ -127,6 +127,10 @@ public class MovieFile : IMediaTechnicalInfo
     [StringLength(64)]
     public string? JasnaRestoration { get; set; }
 
+    /// <summary>Set the first time a Jasna tag marked this version Decensored, and never cleared: its
+    /// content type is the user's from then on, even if a later probe finds no tag.</summary>
+    public bool JasnaContentTypeApplied { get; set; }
+
     [NotMapped]
     public string FileSizeDisplay => ByteSizeFormatter.Format(FileSizeBytes);
 

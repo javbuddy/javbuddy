@@ -21,9 +21,9 @@ public static class JasnaSettingsTag
 {
     /// <summary>Jasna's own settings stay under 2 000 characters, but it keeps the source file's own
     /// comment as <c>source_comment</c>, cut at 16 000 characters before Python's <c>json.dumps</c>
-    /// escapes it, and non-ASCII text (a Japanese comment) escapes to 6 characters per character
-    /// (<c>\uXXXX</c>). Anything bigger than that is not a Jasna tag worth storing.</summary>
-    public const int MaxLength = 16_000 * 6 + 4_000;
+    /// escapes it: non-ASCII text escapes to <c>\uXXXX</c>, and a character outside the BMP (an emoji)
+    /// to two of those, 12 characters. Anything bigger than that is not a Jasna tag worth storing.</summary>
+    public const int MaxLength = 16_000 * 12 + 4_000;
 
     // Top-level keys that aren't a restoration model's block.
     private static readonly HashSet<string> NonModelKeys = ["jasna", "schema", "detection", "auto_split_percent", "segments", "output", "source_comment"];
@@ -42,8 +42,9 @@ public static class JasnaSettingsTag
         var trimmed = comment.Trim();
         if (!trimmed.StartsWith('{')) return null;
 
-        // JsonNode builds an object's key lookup lazily: a duplicate key throws ArgumentException on
-        // the first access, not in Parse, so every access stays inside the try.
+        // JsonNode reads lazily: a duplicate key (ArgumentException) or an unpaired surrogate escape
+        // (InvalidOperationException) throws on first access, not in Parse, so every access stays
+        // inside the try.
         try
         {
             if (JsonNode.Parse(trimmed) is not JsonObject root
@@ -58,7 +59,7 @@ public static class JasnaSettingsTag
             var models = ModelKeys(root).Order(StringComparer.Ordinal).ToList();
             return new JasnaSettings(trimmed, version.Trim(), schema, models.Count > 0 ? string.Join('+', models) : null);
         }
-        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
         {
             return null;
         }
@@ -79,13 +80,13 @@ public static class JasnaSettingsTag
             return [];
         }
 
-        // Parse only reads the top level; a duplicate key inside a nested block throws on first
-        // access, so a malformed tag shows no Jasna sections rather than breaking the modal.
+        // Parse only reads part of the tag; a malformed value elsewhere throws on first access, so
+        // such a tag shows no Jasna sections rather than breaking the modal.
         try
         {
             return JsonNode.Parse(settings.Json) is JsonObject root ? BuildSections(settings, root) : [];
         }
-        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException)
         {
             return [];
         }
@@ -191,6 +192,9 @@ public static class JasnaSettingsTag
             JsonValueKind.String => value.GetValue<string>() is { Length: > 0 } s ? s : null,
             JsonValueKind.True => "Yes",
             JsonValueKind.False => "No",
+            // Through long/ulong first: a double would round a big seed.
+            JsonValueKind.Number when value.TryGetValue<long>(out var l) => l.ToString(CultureInfo.InvariantCulture),
+            JsonValueKind.Number when value.TryGetValue<ulong>(out var u) => u.ToString(CultureInfo.InvariantCulture),
             JsonValueKind.Number => value.TryGetValue<double>(out var d) ? d.ToString(CultureInfo.InvariantCulture) : value.ToJsonString(),
             _ => null,
         };

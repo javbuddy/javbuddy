@@ -392,7 +392,7 @@ public class GeneratedMetadataTests
     [Fact]
     public void ApplyMediaProbe_AlreadyJasna_KeepsContentTypeSetByHand()
     {
-        var file = new MovieFile { FileName = "a.mp4", JasnaVersion = "0.12.3", ContentType = MovieContentType.Uncensored };
+        var file = new MovieFile { FileName = "a.mp4", JasnaVersion = "0.12.3", JasnaContentTypeApplied = true, ContentType = MovieContentType.Uncensored };
 
         LocalLibraryMetadataMapper.ApplyMediaProbe(file, new MediaProbeResult { Success = true, Comment = Tests.Services.MediaInfo.JasnaSettingsTagTests.LtxTag });
 
@@ -410,6 +410,21 @@ public class GeneratedMetadataTests
         Assert.Null(file.JasnaVersion);
         Assert.Null(file.JasnaRestoration);
         Assert.Equal(MovieContentType.Decensored, file.ContentType);
+    }
+
+    [Fact]
+    public void ApplyMediaProbe_TagReturnsAfterATaglessProbe_KeepsContentTypeSetByHand()
+    {
+        var tagged = new MediaProbeResult { Success = true, Comment = Tests.Services.MediaInfo.JasnaSettingsTagTests.LtxTag };
+        var file = new MovieFile { FileName = "a.mp4" };
+        LocalLibraryMetadataMapper.ApplyMediaProbe(file, tagged);
+        file.ContentType = MovieContentType.Uncensored;
+
+        LocalLibraryMetadataMapper.ApplyMediaProbe(file, new MediaProbeResult { Success = true });
+        LocalLibraryMetadataMapper.ApplyMediaProbe(file, tagged);
+
+        Assert.Equal("0.12.3", file.JasnaVersion);
+        Assert.Equal(MovieContentType.Uncensored, file.ContentType);
     }
 
     [Fact]

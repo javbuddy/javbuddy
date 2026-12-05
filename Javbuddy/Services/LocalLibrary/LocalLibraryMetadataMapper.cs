@@ -304,14 +304,15 @@ public static class LocalLibraryMetadataMapper
         }
     }
 
-    /// <summary>Stores a file's Jasna settings tag (or clears it). A file that wasn't Jasna output
-    /// before becomes Decensored; after that its content type is left to the user, so changing it by
-    /// hand sticks across rescans.</summary>
+    /// <summary>Stores a file's Jasna settings tag (or clears it). The first tag ever found on a
+    /// version makes it Decensored; after that its content type is left to the user
+    /// (<see cref="MovieFile.JasnaContentTypeApplied"/>), so changing it by hand sticks across rescans.</summary>
     public static void ApplyJasnaSettings(MovieFile file, JasnaSettings? jasna)
     {
-        if (jasna is not null && file.JasnaVersion is null)
+        if (jasna is not null && !file.JasnaContentTypeApplied)
         {
             file.ContentType = MovieContentType.Decensored;
+            file.JasnaContentTypeApplied = true;
         }
 
         file.JasnaSettingsJson = jasna?.Json;

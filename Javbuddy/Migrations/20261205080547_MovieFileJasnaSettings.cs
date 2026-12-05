@@ -5,11 +5,18 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Javbuddy.Migrations;
 
 /// <inheritdoc />
-public partial class _20261204154530_MovieFileJasnaSettings : Migration
+public partial class _20261205080547_MovieFileJasnaSettings : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.AddColumn<bool>(
+            name: "JasnaContentTypeApplied",
+            table: "MovieFiles",
+            type: "INTEGER",
+            nullable: false,
+            defaultValue: false);
+
         migrationBuilder.AddColumn<string>(
             name: "JasnaRestoration",
             table: "MovieFiles",
@@ -41,6 +48,10 @@ public partial class _20261204154530_MovieFileJasnaSettings : Migration
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.DropColumn(
+            name: "JasnaContentTypeApplied",
+            table: "MovieFiles");
+
         migrationBuilder.DropColumn(
             name: "JasnaRestoration",
             table: "MovieFiles");

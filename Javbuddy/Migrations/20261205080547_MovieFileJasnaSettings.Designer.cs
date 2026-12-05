@@ -11,8 +11,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Javbuddy.Migrations;
 
 [DbContext(typeof(AppDbContext))]
-[Migration("20261204154530_MovieFileJasnaSettings")]
-partial class _20261204154530_MovieFileJasnaSettings
+[Migration("20261205080547_MovieFileJasnaSettings")]
+partial class _20261205080547_MovieFileJasnaSettings
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1606,6 +1606,9 @@ partial class _20261204154530_MovieFileJasnaSettings
                     .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsPrimaryPinned")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("JasnaContentTypeApplied")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("JasnaRestoration")

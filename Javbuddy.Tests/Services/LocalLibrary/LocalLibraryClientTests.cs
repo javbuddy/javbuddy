@@ -200,12 +200,13 @@ public class LocalLibraryClientTests
         }
     }
 
-    private static LocalLibraryClient CreateClientFor(TestDbContextFactory factory, TempRoot root, IMediaInfoProber? mediaInfoProber = null)
+    private static LocalLibraryClient CreateClientFor(TestDbContextFactory factory, TempRoot root, IMediaInfoProber? mediaInfoProber = null,
+        Javbuddy.Services.Trickplay.ITrickplayTrigger? trickplayTrigger = null)
     {
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = root.Path })
             .Build();
-        return new LocalLibraryClient(factory, config, new MemoryCache(new MemoryCacheOptions()), mediaInfoProber ?? Substitute.For<IMediaInfoProber>(), NullLogger<LocalLibraryClient>.Instance);
+        return new LocalLibraryClient(factory, config, new MemoryCache(new MemoryCacheOptions()), mediaInfoProber ?? Substitute.For<IMediaInfoProber>(), NullLogger<LocalLibraryClient>.Instance, trickplayTrigger);
     }
 
     [Fact]
@@ -789,6 +790,143 @@ public class LocalLibraryClientTests
         Assert.Equal(MediaInfoProber.ProbeRevision, file.MediaProbeRevision);
         Assert.Equal(MovieContentType.Decensored, file.ContentType);
         Assert.Equal(MovieContentType.Decensored, updated.ContentType);
+    }
+
+    /// <summary>A scanned movie with one primary version matching the file written for it.</summary>
+    private static async Task<(int MovieId, string Path)> SeedScannedMovieAsync(TestDbContextFactory factory, TempRoot root, string fileName, Action<Movie, MovieFile>? configure = null)
+    {
+        var path = Path.Combine(root.AddMovieFolder("ABC-123"), fileName);
+        await File.WriteAllTextAsync(path, "x");
+        var info = new FileInfo(path);
+
+        using var db = factory.CreateDbContext();
+        var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, FileAddedAt = info.CreationTimeUtc, MediaScannedAt = DateTime.UtcNow };
+        var file = new MovieFile
+        {
+            FileName = fileName,
+            FileSizeBytes = info.Length,
+            LastWriteUtc = info.LastWriteTimeUtc,
+            IsPrimary = true,
+            MediaScannedAt = DateTime.UtcNow,
+            MediaProbeRevision = MediaInfoProber.ProbeRevision,
+        };
+        configure?.Invoke(movie, file);
+        movie.MovieFiles.Add(file);
+        db.Movies.Add(movie);
+        db.SaveChanges();
+        return (movie.Id, path);
+    }
+
+    private static IMediaInfoProber ProberReturning(MediaProbeResult result)
+    {
+        var prober = Substitute.For<IMediaInfoProber>();
+        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(result);
+        return prober;
+    }
+
+    private static void MarkJasna(Movie movie, MovieFile file)
+    {
+        movie.ContentType = file.ContentType = MovieContentType.Decensored;
+        file.JasnaVersion = "0.12.3";
+        file.JasnaContentTypeApplied = true;
+    }
+
+    [Fact]
+    public async Task RefreshMediaInfoOnlyAsync_RevisionOnlyProbeFails_KeepsSpecsAndRetriesLater()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        var (movieId, _) = await SeedScannedMovieAsync(factory, root, "ABC-123.mp4", (movie, file) =>
+        {
+            movie.MediaWidth = file.Width = 1920;
+            file.MediaProbeRevision = 0;
+        });
+
+        var result = await CreateClientFor(factory, root, ProberReturning(MediaProbeResult.Failed("timed out"))).RefreshMediaInfoOnlyAsync(movieId);
+
+        Assert.True(result.Success);
+        using var db = factory.CreateDbContext();
+        var updated = db.Movies.Include(m => m.MovieFiles).Single(m => m.Id == movieId);
+        var kept = Assert.Single(updated.MovieFiles);
+        Assert.Equal(1920, kept.Width);
+        Assert.Equal(1920, updated.MediaWidth);
+        Assert.Null(kept.MediaScanError);
+        Assert.Equal(0, kept.MediaProbeRevision);
+    }
+
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task RefreshMediaInfoOnlyAsync_QueuesTrickplayOnlyWhenAFileChanged(bool rewritten, int expectedCalls)
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        var (movieId, path) = await SeedScannedMovieAsync(factory, root, "ABC-123.mp4", (_, file) => file.MediaProbeRevision = 0);
+        if (rewritten) await File.WriteAllTextAsync(path, "rewritten");
+        var trigger = Substitute.For<Javbuddy.Services.Trickplay.ITrickplayTrigger>();
+
+        await CreateClientFor(factory, root, ProberReturning(new MediaProbeResult { Success = true }), trigger).RefreshMediaInfoOnlyAsync(movieId);
+
+        await trigger.Received(expectedCalls).OnVideoFilesChangedAsync(movieId, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(true, MovieContentType.Censored)]
+    [InlineData(false, MovieContentType.Decensored)]
+    public async Task RefreshMediaInfoOnlyAsync_AddedVersion_InheritsContentTypeUnlessJasnaSetIt(bool jasna, MovieContentType expected)
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        var (movieId, path) = await SeedScannedMovieAsync(factory, root, "ABC-123-LTX.mp4", (movie, file) =>
+        {
+            if (jasna) MarkJasna(movie, file);
+            else movie.ContentType = file.ContentType = MovieContentType.Decensored;
+        });
+        await File.WriteAllTextAsync(Path.Combine(Path.GetDirectoryName(path)!, "ABC-123.mp4"), "original");
+
+        await CreateClientFor(factory, root, ProberReturning(new MediaProbeResult { Success = true })).RefreshMediaInfoOnlyAsync(movieId);
+
+        using var db = factory.CreateDbContext();
+        Assert.Equal(expected, db.MovieFiles.Single(f => f.FileName == "ABC-123.mp4").ContentType);
+    }
+
+    [Fact]
+    public async Task RefreshMediaInfoOnlyAsync_JasnaFileRemovedThenCensoredFileAdded_IsNotDecensored()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        var (movieId, path) = await SeedScannedMovieAsync(factory, root, "ABC-123-LTX.mp4", MarkJasna);
+        var client = CreateClientFor(factory, root, ProberReturning(new MediaProbeResult { Success = true }));
+
+        File.Delete(path);
+        await client.RefreshMediaInfoOnlyAsync(movieId);
+        await File.WriteAllTextAsync(Path.Combine(Path.GetDirectoryName(path)!, "ABC-123.mp4"), "original");
+        await client.RefreshMediaInfoOnlyAsync(movieId);
+
+        using var db = factory.CreateDbContext();
+        Assert.Equal(MovieContentType.Censored, db.Movies.Single(m => m.Id == movieId).ContentType);
+    }
+
+    [Fact]
+    public async Task RefreshMediaInfoOnlyAsync_RenamedJasnaFile_KeepsContentTypeSetByHand()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        var (movieId, path) = await SeedScannedMovieAsync(factory, root, "ABC-123-LTX.mp4", (movie, file) =>
+        {
+            MarkJasna(movie, file);
+            movie.ContentType = file.ContentType = MovieContentType.Uncensored;
+        });
+        File.Move(path, Path.Combine(Path.GetDirectoryName(path)!, "ABC-123.mp4"));
+        var prober = ProberReturning(new MediaProbeResult { Success = true, Comment = Tests.Services.MediaInfo.JasnaSettingsTagTests.LtxTag });
+
+        await CreateClientFor(factory, root, prober).RefreshMediaInfoOnlyAsync(movieId);
+
+        using var db = factory.CreateDbContext();
+        var renamed = db.MovieFiles.Single(f => f.MovieId == movieId);
+        Assert.Equal("ABC-123.mp4", renamed.FileName);
+        Assert.Equal(MovieContentType.Uncensored, renamed.ContentType);
+        Assert.True(renamed.JasnaContentTypeApplied);
     }
 
     [Fact]

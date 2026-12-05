@@ -106,6 +106,34 @@ public class JasnaSettingsTagTests
         Assert.Equal("model=rtx-super-res / height=2160 / strength=1", sections["Jasna: Output"]["Upscale"]);
     }
 
+    [Theory]
+    [InlineData("{\"jasna\":\"\\ud800\"}")]
+    [InlineData("{\"jasna\":\"1\",\"source_comment\":\"\\ud800\"}")]
+    public void ReportSections_UnpairedSurrogate_IsEmptyInsteadOfThrowing(string comment)
+    {
+        _ = JasnaSettingsTag.Parse(comment);
+
+        Assert.Empty(JasnaSettingsTag.ReportSections(comment));
+    }
+
+    [Theory]
+    [InlineData("1234567890123456789")]
+    [InlineData("18446744073709551615")]
+    public void ReportSections_BigSeed_IsShownInFull(string seed)
+    {
+        var sections = JasnaSettingsTag.ReportSections("{\"jasna\":\"1\",\"ltx\":{\"seed\":" + seed + "}}");
+
+        Assert.Contains(("Seed", seed), sections.Single(s => s.Title == "Jasna: LTX").Lines);
+    }
+
+    [Fact]
+    public void Parse_EmojiSourceCommentAtPythonsCut_IsStillJasna()
+    {
+        var escaped = string.Concat(Enumerable.Repeat("\\ud83d\\ude00", 16_000));
+
+        Assert.NotNull(JasnaSettingsTag.Parse("{\"jasna\":\"0.12.3\",\"source_comment\":\"" + escaped + "\"}"));
+    }
+
     [Fact]
     public void ReportSections_NotJasna_IsEmpty() => Assert.Empty(JasnaSettingsTag.ReportSections("{\"a\":1}"));
 }
