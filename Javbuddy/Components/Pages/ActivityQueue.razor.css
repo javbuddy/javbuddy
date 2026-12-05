@@ -143,3 +143,11 @@
         display: inline;
     }
 }
+
+/* Touch screens: a checkbox big enough for a finger. */
+@media (hover: none) {
+    input[type="checkbox"] {
+        width: 1.5rem;
+        height: 1.5rem;
+    }
+}

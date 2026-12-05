@@ -203,3 +203,13 @@
         max-width: none;
     }
 }
+
+/* Touch screens: a selection checkbox big enough for a finger. */
+@media (hover: none) {
+    .backups-count input[type="checkbox"],
+    .backups-row > input[type="checkbox"] {
+        flex: none;
+        width: 1.5rem;
+        height: 1.5rem;
+    }
+}

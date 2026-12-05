@@ -229,6 +229,40 @@ public class MobileFlowTests(E2EFixture fixture)
         Assert.True(close.X + close.Width <= width, $"Close ends at {close.X + close.Width}px on a {width}px screen.");
     }
 
+    /// <summary>Whether a tap <paramref name="above"/> pixels above the element's top edge still lands on it.</summary>
+    private static Task<bool> TakesTapsAboveAsync(ILocator element, int above) => element.EvaluateAsync<bool>(
+        "(e, above) => { e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(b.left + b.width / 2, b.top - above)); }", above);
+
+    [Fact]
+    public async Task SmallControls_OnATouchScreen_TakeTapsInALargerArea()
+    {
+        fixture.ResetFakes();
+        const string hash = "e2e-mobile-tap";
+        fixture.FakeQBittorrent.Torrents.Add(new QBittorrentTorrentDto { Hash = hash, Name = "E2E-MOBILE-TAP", State = "downloading", Tags = "E2E-MOBILE-TAP" });
+        var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2EMOBILE-TAP1");
+        await DbSeeding.SeedTorrentDownloadAsync(fixture.DbFactory, movie, hash: hash);
+        await using (var db = await fixture.DbFactory.CreateDbContextAsync())
+        {
+            (await db.Movies.FindAsync(movie.Id))!.MediaDurationSeconds = 3;
+            await db.SaveChangesAsync();
+        }
+        await DbSeeding.SeedPlayableVideoAsync(fixture.App.Services, fixture.DbFactory, movie);
+        using (var scope = fixture.App.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IMovieHighlightService>().AddHighlightAsync(movie.Id, 0.5, 2.5, "Tap target");
+        }
+
+        var page = await fixture.NewPhonePageAsync();
+        await page.GotoInteractiveAsync("/activity/queue");
+        var checkbox = (await page.Locator(".activity-row-queue:not(.activity-header) input[type=checkbox]").First.BoundingBoxAsync())!;
+        Assert.True(checkbox.Width >= 24 && checkbox.Height >= 24, $"The checkbox is {checkbox.Width}x{checkbox.Height}px.");
+
+        await page.GotoInteractiveAsync($"/movies/{movie.Code}");
+        Assert.True(await TakesTapsAboveAsync(page.Locator(".movie-detail-code-prefix"), 2));
+        Assert.True(await TakesTapsAboveAsync(page.Locator(".movie-scenes-fav-btn").First, 3));
+        Assert.True(await TakesTapsAboveAsync(page.Locator(".movie-scenes-timeline-pin").First, 2));
+    }
+
     private async Task<IPage> OpenLoopingClipOnAPhoneAsync(string code)
     {
         var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, code, MovieStatus.Got);

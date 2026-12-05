@@ -294,3 +294,16 @@ button.movie-detail-badge-versions {
         background-color: rgba(13, 110, 253, 0.38);
         color: #b3d1ff;
     }
+
+/* Touch screens: the tappable area reaches past the text, to 24px tall, without moving anything. */
+@media (hover: none) {
+    .movie-detail-code-prefix {
+        position: relative;
+    }
+
+    .movie-detail-code-prefix::after {
+        content: "";
+        position: absolute;
+        inset: -3px 0;
+    }
+}
