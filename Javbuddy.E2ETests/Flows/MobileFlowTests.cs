@@ -211,6 +211,24 @@ public class MobileFlowTests(E2EFixture fixture)
         Assert.Equal(width, await page.EvaluateAsync<int>("() => document.documentElement.scrollWidth"));
     }
 
+    [Theory]
+    [InlineData(320)]
+    [InlineData(360)]
+    public async Task PhotoViewer_OnAPhone_KeepsItsCounterOnOneLine_AndCloseOnScreen(int width)
+    {
+        var actor = await DbSeeding.SeedActorAsync(fixture.DbFactory, $"Mobileviewer{width}");
+        await DbSeeding.SeedActorPhotosAsync(fixture.DbFactory, actor.Id, 120, [(Guid.NewGuid(), 0.7)]);
+        var page = await fixture.NewPhonePageAsync(width, 740);
+        await page.GotoInteractiveAsync($"/actors/{Uri.EscapeDataString(actor.FirstName!)}");
+        await page.Locator(".actor-photo-tile").First.ClickAsync();
+
+        var index = page.Locator(".gallery-index");
+        await Expect(index).ToHaveTextAsync("1 / 120");
+        Assert.True((await index.BoundingBoxAsync())!.Height < 30, "The counter should be one line.");
+        var close = (await page.GetByRole(AriaRole.Button, new() { Name = "Close", Exact = true }).BoundingBoxAsync())!;
+        Assert.True(close.X + close.Width <= width, $"Close ends at {close.X + close.Width}px on a {width}px screen.");
+    }
+
     private async Task<IPage> OpenLoopingClipOnAPhoneAsync(string code)
     {
         var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, code, MovieStatus.Got);

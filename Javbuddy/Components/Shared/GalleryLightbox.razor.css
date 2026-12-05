@@ -75,6 +75,9 @@
 .gallery-index {
     color: #a0a6b5;
     font-size: 0.85rem;
+    /* A phone's top bar is tight: the actions beside it give way, not the counter. */
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
 .gallery-topbar-actions {
@@ -215,5 +218,15 @@
     .gallery-nav-icon {
         width: 36px;
         height: 36px;
+    }
+
+    /* The caller's album picker narrows, so Close stays on screen. */
+    .gallery-topbar-actions {
+        min-width: 0;
+    }
+
+    .gallery-topbar-actions ::deep select {
+        min-width: 0;
+        flex-shrink: 1;
     }
 }
