@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Javbuddy.Services.Ffmpeg;
 using NSubstitute;
 
@@ -198,12 +199,12 @@ public class FfmpegGateTests
             using var cts = new CancellationTokenSource();
 
             var probe = new FfmpegClient(resolver).ProbeAsync("in.mp4", cts.Token);
-            await WaitForAsync(() => File.Exists(pidFile) && new FileInfo(pidFile).Length > 0);
+            await WaitForAsync(() => File.Exists(pidFile) && new FileInfo(pidFile).Length > 0, "ffprobe to write its pid");
             var pid = int.Parse((await File.ReadAllTextAsync(pidFile)).Trim());
             await cts.CancelAsync();
 
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => probe);
-            await WaitForAsync(() => !Directory.Exists($"/proc/{pid}") || IsZombie(pid));
+            await WaitForAsync(() => !Directory.Exists($"/proc/{pid}") || HasExited(pid), $"ffprobe (pid {pid}) to exit");
         }
         finally
         {
@@ -211,11 +212,13 @@ public class FfmpegGateTests
         }
     }
 
-    private static bool IsZombie(int pid)
+    /// <summary>A killed process shows as Z (zombie), then briefly as X (dead) while it is reaped.</summary>
+    private static bool HasExited(int pid)
     {
         try
         {
-            return File.ReadAllText($"/proc/{pid}/stat").Contains(") Z ", StringComparison.Ordinal);
+            var stat = File.ReadAllText($"/proc/{pid}/stat");
+            return stat.Contains(") Z ", StringComparison.Ordinal) || stat.Contains(") X ", StringComparison.Ordinal);
         }
         catch (IOException)
         {
@@ -223,9 +226,15 @@ public class FfmpegGateTests
         }
     }
 
-    private static async Task WaitForAsync(Func<bool> condition)
+    /// <summary>Returns on the first true result: the condition is not evaluated again.</summary>
+    private static async Task WaitForAsync(Func<bool> condition, string description)
     {
-        for (var i = 0; i < 100 && !condition(); i++) await Task.Delay(50);
-        Assert.True(condition());
+        var timeout = TimeSpan.FromSeconds(5);
+        var elapsed = Stopwatch.StartNew();
+        while (!condition())
+        {
+            if (elapsed.Elapsed >= timeout) Assert.Fail($"Timed out after {timeout.TotalSeconds} s waiting for {description}.");
+            await Task.Delay(50);
+        }
     }
 }
