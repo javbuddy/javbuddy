@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ### Fixed
 
+- **System > Status no longer scrolls sideways on a landscape phone or a narrow window.** Disk Space now stacks each location above its sizes whenever the table is too narrow for its columns, and a long path there or in About wraps instead of widening the page.
 - **A long file-name title no longer pushes a dialog's close button off screen.** A dialog title with a long run without spaces, such as a movie titled after its file name, now wraps inside the dialog.
 - **Activity > Queue has select all on a phone.** At 900px and below the header holding the checkbox was hidden. It now stays, labelled **Select all**.
 - **Missing and Activity > Torrents can be sorted on a phone.** At 900px and below their headers were hidden along with the only sort controls. The sort buttons now stay, in a row above the list.

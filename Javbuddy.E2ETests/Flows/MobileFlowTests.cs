@@ -161,6 +161,19 @@ public class MobileFlowTests(E2EFixture fixture)
         Assert.True(close.X + close.Width <= panel.X + panel.Width, $"Close ends at {close.X + close.Width}px, outside the dialog ending at {panel.X + panel.Width}px.");
     }
 
+    [Theory]
+    [InlineData(390)]
+    [InlineData(667)]
+    [InlineData(932)]
+    public async Task SystemStatus_OnAPhone_DoesNotScrollSideways(int width)
+    {
+        var page = await fixture.NewPhonePageAsync(width, 390);
+        await page.GotoInteractiveAsync("/system/status");
+        await Expect(page.Locator(".disk-space-row:not(.disk-space-header)").First).ToBeVisibleAsync();
+
+        Assert.Equal(width, await page.EvaluateAsync<int>("() => document.documentElement.scrollWidth"));
+    }
+
     private async Task<IPage> OpenLoopingClipOnAPhoneAsync(string code)
     {
         var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, code, MovieStatus.Got);
