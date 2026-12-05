@@ -93,7 +93,7 @@
                         <option value="@TagSortOrder.UsageAsc">Usage (least)</option>
                         <option value="@TagSortOrder.DateAddedDesc">Date added</option>
                     </select>
-                    <div class="ms-auto d-flex gap-2">
+                    <div class="ms-auto d-flex flex-wrap justify-content-end gap-2">
                         <button type="button" class="btn btn-primary" @onclick="OpenCreateTagModal">Create Tag</button>
                         <button type="button" class="btn btn-outline-secondary" @onclick="RunDiscoveryAsync" disabled="@busy">
                             @(busy ? "Scanning…" : "Run Library Discovery")
@@ -239,7 +239,7 @@
                     <option value="@TagSortOrder.UsageAsc">Usage (least)</option>
                     <option value="@TagSortOrder.DateAddedDesc">Date added</option>
                 </select>
-                <div class="ms-auto d-flex gap-2">
+                <div class="ms-auto d-flex flex-wrap justify-content-end gap-2">
                     <button type="button" class="btn btn-primary" @onclick="() => showActorCreateModal = true">Create Tag</button>
                 </div>
             </div>

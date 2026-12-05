@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ### Fixed
 
+- **The Tags toolbar no longer runs off a narrow window.** Just above the phone layout, **Create Tag** and **Run Library Discovery** now wrap onto two lines instead of widening the page.
 - **The Actors table no longer widens the whole page on a phone.** On narrow and touch screens the table scrolls sideways in its own area, header and rows together.
 - **System > Status no longer scrolls sideways on a landscape phone or a narrow window.** Disk Space now stacks each location above its sizes whenever the table is too narrow for its columns, and a long path there or in About wraps instead of widening the page.
 - **A long file-name title no longer pushes a dialog's close button off screen.** A dialog title with a long run without spaces, such as a movie titled after its file name, now wraps inside the dialog.

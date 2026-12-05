@@ -199,6 +199,18 @@ public class MobileFlowTests(E2EFixture fixture)
         await Expect(page.Locator(".actor-grid .actor-row .actor-name-text").First).Not.ToHaveTextAsync(first);
     }
 
+    [Theory]
+    [InlineData(641)]
+    [InlineData(667)]
+    public async Task Tags_OnANarrowWindow_DoesNotScrollSideways(int width)
+    {
+        var page = await fixture.NewPhonePageAsync(width, 375);
+        await page.GotoInteractiveAsync("/movies/tags");
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Run Library Discovery" })).ToBeVisibleAsync();
+
+        Assert.Equal(width, await page.EvaluateAsync<int>("() => document.documentElement.scrollWidth"));
+    }
+
     private async Task<IPage> OpenLoopingClipOnAPhoneAsync(string code)
     {
         var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, code, MovieStatus.Got);
