@@ -3,6 +3,7 @@
 @using Javbuddy.Models
 @inject IMovieService MovieService
 @inject IActorService ActorService
+@inject IActorDiscoveryService ActorDiscoveryService
 @inject IActorTagService ActorTagService
 @inject IJSRuntime JS
 @implements IAsyncDisposable
@@ -84,6 +85,14 @@
                             }
                         </div>
                         <span class="movie-detail-cast-name">@cast.Name</span>
+                        @if (editingCast)
+                        {
+                            <button type="button" class="movie-detail-cast-track-btn" disabled="@(trackingName is not null)"
+                                    @onclick="() => TrackCastMemberAsync(cast.Name)" title="Add them to your tracked actors"
+                                    aria-label="Track @cast.Name as an actor">
+                                @(trackingName == cast.Name ? "Adding…" : "+ Track")
+                            </button>
+                        }
                     }
                 </div>
             }
@@ -294,6 +303,24 @@
         finally
         {
             addingPlaceholder = false;
+        }
+    }
+
+    // The untracked cast member being added as an actor, if any: one at a time, so a double click adds them once.
+    private string? trackingName;
+
+    private async Task TrackCastMemberAsync(string name)
+    {
+        if (trackingName is not null) return;
+        trackingName = name;
+        try
+        {
+            var result = await ActorDiscoveryService.ImportCastMemberAsync(Movie.Id, name);
+            await ApplyAsync(result.Success ? OperationResult.Ok() : OperationResult.Fail(result.ErrorMessage ?? "Could not add the actor."));
+        }
+        finally
+        {
+            trackingName = null;
         }
     }
 
