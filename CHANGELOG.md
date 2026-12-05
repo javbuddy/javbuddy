@@ -4,10 +4,11 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+## [0.12.3] - 2026-12-05
+
 ### Added
 
 - **Jasna restoration settings in Media Info.** A version restored by [Jasna](https://github.com/Kruk2/jasna) carries its settings in the file's comment tag; Media Info now shows them after the General/Video/Audio report, in a **Jasna** section (version, restoration model, detection settings, segments), one per restoration model (**Jasna: LTX**, **Jasna: BasicVSR++**) and **Jasna: Output** (codec, encoder settings, and any LUT, sharpening or upscale). A version is marked **Decensored** the first time its Jasna tag is found; changing its content type by hand afterwards sticks, also when the file is renamed. A content type you had set by hand on a Jasna file before this version is replaced once, by the first rescan. The Jasna version and restoration model are stored per version for filtering later. The next Library Rescan probes every file once more, even unchanged ones, to read the tag from your existing library.
-
 - **Track a cast member as an actor straight from a movie's page.** On Movie Detail, **Edit Cast** now shows a **+ Track** button on each cast member who isn't a tracked actor yet. It adds them under the name the cast list uses, takes their Japanese name and photo from the movie's .nfo or local `.actors` folder when there is one, and links them to every movie they appear in. If an existing actor already matches the name, it says so instead.
 
 ### Fixed
