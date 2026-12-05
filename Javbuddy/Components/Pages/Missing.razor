@@ -53,8 +53,8 @@ else if (total == 0)
                 <div class="data-table-row data-table-stack missing-row missing-row-item" @key="movie.Id">
                     <span class="missing-code missing-cell" title="@movie.Code">@movie.Code</span>
                     <a class="data-table-link missing-title-link missing-cell" href="@($"/movies/{Uri.EscapeDataString(movie.Code ?? string.Empty)}")" title="@movie.DisplayName">@movie.DisplayName</a>
-                    <span class="missing-cell" title="@movie.MetaStudio">@(movie.MetaStudio ?? "—")</span>
-                    <span class="missing-cell">@(movie.MetaReleaseDate is { } d ? d.ToString("MMM d yyyy") : "—")</span>
+                    <span class="missing-cell" data-label="Studio" title="@movie.MetaStudio">@(movie.MetaStudio ?? "—")</span>
+                    <span class="missing-cell" data-label="Release Date">@(movie.MetaReleaseDate is { } d ? d.ToString("MMM d yyyy") : "—")</span>
                     <span class="missing-status">
                         @if (movie.MetaFetchedAt is null)
                         {

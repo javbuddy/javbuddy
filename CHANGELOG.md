@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ### Fixed
 
+- **Stacked tables name their values on narrow windows.** At 900px and below, where Missing, Activity > Queue, Torrents and History and System > Tasks hide their column headers, values such as sizes, dates, speeds and intervals are now prefixed with their column name.
 - **Crop Cover and Change Portrait show the image on a phone.** In windows 768px wide or narrower the cropper collapsed to a thin line, leaving no image or crop box to drag. It now fills the dialog's width.
 
 ## [0.12.3] - 2026-12-05

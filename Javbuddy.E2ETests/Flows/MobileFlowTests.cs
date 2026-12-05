@@ -102,6 +102,18 @@ public class MobileFlowTests(E2EFixture fixture)
         await Expect(page.Locator(".nav-label", new() { HasText = "Movies" }).First).ToBeVisibleAsync();
     }
 
+    [Fact]
+    public async Task StackedTables_OnAPhone_NameTheValuesTheirHiddenHeaderExplained()
+    {
+        await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-MOBILE-LABEL-1", MovieStatus.Missing);
+        var page = await fixture.NewPhonePageAsync();
+        await page.GotoInteractiveAsync("/missing");
+
+        var date = page.Locator(".missing-row-item [data-label='Release Date']").First;
+        await Expect(date).ToBeVisibleAsync();
+        Assert.NotEqual("none", await date.EvaluateAsync<string>("e => getComputedStyle(e, '::before').content"));
+    }
+
     private async Task<IPage> OpenLoopingClipOnAPhoneAsync(string code)
     {
         var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, code, MovieStatus.Got);
