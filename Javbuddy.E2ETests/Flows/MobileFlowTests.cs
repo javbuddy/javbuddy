@@ -147,6 +147,20 @@ public class MobileFlowTests(E2EFixture fixture)
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Remove Selected" })).ToBeEnabledAsync();
     }
 
+    [Fact]
+    public async Task Dialog_OnAPhone_KeepsItsCloseButtonOnScreen_WithAnUnbrokenTitle()
+    {
+        var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-MOBILE-TITLE-1", MovieStatus.Missing, "E2E-MOBILE-TITLE-1_1080p_h265_remastered_edition");
+        var page = await fixture.NewPhonePageAsync(360, 740);
+        await page.GotoInteractiveAsync($"/movies/{movie.Code}");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Tools" }).ClickAsync();
+        await page.GetByRole(AriaRole.Menuitem, new() { Name = "Crop Cover" }).ClickAsync();
+
+        var panel = (await page.Locator(".modal-shell-panel").BoundingBoxAsync())!;
+        var close = (await page.Locator(".modal-shell-close-btn").BoundingBoxAsync())!;
+        Assert.True(close.X + close.Width <= panel.X + panel.Width, $"Close ends at {close.X + close.Width}px, outside the dialog ending at {panel.X + panel.Width}px.");
+    }
+
     private async Task<IPage> OpenLoopingClipOnAPhoneAsync(string code)
     {
         var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, code, MovieStatus.Got);

@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ### Fixed
 
+- **A long file-name title no longer pushes a dialog's close button off screen.** A dialog title with a long run without spaces, such as a movie titled after its file name, now wraps inside the dialog.
 - **Activity > Queue has select all on a phone.** At 900px and below the header holding the checkbox was hidden. It now stays, labelled **Select all**.
 - **Missing and Activity > Torrents can be sorted on a phone.** At 900px and below their headers were hidden along with the only sort controls. The sort buttons now stay, in a row above the list.
 - **Stacked tables name their values on narrow windows.** At 900px and below, where Missing, Activity > Queue, Torrents and History and System > Tasks hide their column headers, values such as sizes, dates, speeds and intervals are now prefixed with their column name.
