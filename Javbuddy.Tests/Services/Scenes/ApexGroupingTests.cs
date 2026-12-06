@@ -12,8 +12,8 @@ public class ApexGroupingTests
     {
         await using var db = await factory.CreateDbContextAsync();
         var movie = new Movie { Code = "GRP-001", Title = "Group Test", MediaDurationSeconds = 600, LocalFileSizeBytes = 1024 };
-        var tagA = new Tag { Name = "Creampie" };
-        var tagB = new Tag { Name = "Squirt" };
+        var tagA = new Tag { Name = "Indoor" };
+        var tagB = new Tag { Name = "Outdoor" };
         var actorA = new Actor { FirstName = "Aika" };
         var actorB = new Actor { FirstName = "Bea" };
         db.Movies.Add(movie);
@@ -153,9 +153,9 @@ public class ApexGroupingTests
         Assert.Equal(a1, card.ApexId);
         Assert.Equal(2, card.ApexCount);
         Assert.Equal((95d, 111d), (card.StartSeconds, card.EndSeconds));
-        Assert.Equal("2 apexes · Aika, Bea — Creampie, Squirt", card.DisplayTitle);
+        Assert.Equal("2 apexes · Aika, Bea — Indoor, Outdoor", card.DisplayTitle);
         Assert.Equal(["Aika", "Bea"], card.Actors);
-        Assert.Equal(["Creampie", "Squirt"], card.Tags.Select(t => t.Name));
+        Assert.Equal(["Indoor", "Outdoor"], card.Tags.Select(t => t.Name));
         Assert.True(card.IsFavorite);
 
         // Whole-group filtering: matching tagA returns the whole group; MatchAll across tagA + tagB matches the group.
@@ -177,7 +177,7 @@ public class ApexGroupingTests
         var clip = Assert.Single(playlist);
         Assert.Equal(a1, clip.Id);
         Assert.Equal((95d, 111d), (clip.StartSeconds, clip.EndSeconds));
-        Assert.Equal("2 apexes · Aika, Bea — Creampie, Squirt", clip.DisplayTitle);
+        Assert.Equal("2 apexes · Aika, Bea — Indoor, Outdoor", clip.DisplayTitle);
     }
 
     [Fact]

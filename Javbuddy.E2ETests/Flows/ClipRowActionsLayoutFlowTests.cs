@@ -31,18 +31,18 @@ public class ClipRowActionsLayoutFlowTests
         {
             var m = (await db.Movies.FindAsync(movie.Id))!;
             m.MediaDurationSeconds = 3;
-            var cum = new Tag { Name = $"{code} Cum" };
-            Tag Child(string name) => new() { Name = $"{code} {name}", ParentTag = cum };
+            var color = new Tag { Name = $"{code} Color" };
+            Tag Child(string name) => new() { Name = $"{code} {name}", ParentTag = color };
 
             var scene = new Scene { MovieId = m.Id, StartSeconds = 0, Title = "Row buttons" };
-            foreach (var name in new[] { "Facial", "Bukkake", "Fetish" })
+            foreach (var name in new[] { "Red", "Green", "Blue" })
             {
                 scene.SceneTags.Add(new SceneTag { Tag = Child("S " + name) });
             }
             db.Scenes.Add(scene);
 
             var highlight = new MovieHighlight { MovieId = m.Id, StartSeconds = 0.5, EndSeconds = 2.5 };
-            foreach (var name in new[] { "Facial", "Bukkake", "Fetish" })
+            foreach (var name in new[] { "Red", "Green", "Blue" })
             {
                 highlight.HighlightTags.Add(new HighlightTag { Tag = Child("H " + name) });
             }
@@ -50,11 +50,11 @@ public class ClipRowActionsLayoutFlowTests
 
             // Two overlapping apexes inside the highlight, the second grouped, so its row shows the link button.
             var leader = new MovieApex { MovieId = m.Id, Seconds = 1, CreatedAt = DateTime.UtcNow };
-            leader.ApexTags.Add(new ApexTag { Tag = Child("A Facial") });
+            leader.ApexTags.Add(new ApexTag { Tag = Child("A Red") });
             db.MovieApexes.Add(leader);
             await db.SaveChangesAsync();
             var second = new MovieApex { MovieId = m.Id, Seconds = 1.5, GroupWithPrevious = true, GroupLeaderId = leader.Id, CreatedAt = DateTime.UtcNow };
-            foreach (var name in new[] { "Bukkake", "Fetish" })
+            foreach (var name in new[] { "Green", "Blue" })
             {
                 second.ApexTags.Add(new ApexTag { Tag = Child("A " + name) });
             }

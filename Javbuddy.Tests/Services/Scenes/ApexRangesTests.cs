@@ -179,8 +179,8 @@ public class ApexRangesTests
         var window = new ApexWindow(5, 5);
         ApexItem[] apexes =
         [
-            new(1, 1, 100, [new SceneTagItem(1, "Kiss", null)]) { Window = window, EffectiveActors = new([new(1, "Aika")], ActorSource.Explicit, null), CastCount = 2 },
-            new(2, 2, 108, [new SceneTagItem(2, "Squirt", null)]) { Window = window, GroupWithPrevious = true, GroupLeaderId = 1, EffectiveActors = new([new(2, "Bea")], ActorSource.Explicit, null), CastCount = 2 },
+            new(1, 1, 100, [new SceneTagItem(1, "Indoor", null)]) { Window = window, EffectiveActors = new([new(1, "Aika")], ActorSource.Explicit, null), CastCount = 2 },
+            new(2, 2, 108, [new SceneTagItem(2, "Outdoor", null)]) { Window = window, GroupWithPrevious = true, GroupLeaderId = 1, EffectiveActors = new([new(2, "Bea")], ActorSource.Explicit, null), CastCount = 2 },
             new(3, 3, 118, []) { Window = window, GroupWithPrevious = true, GroupLeaderId = 1, IsFavorite = true, CastCount = 2 },
             new(4, 4, 122, []) { Window = window }, // overlaps 3, not grouped
             new(5, 5, 200, []) { Window = window, GroupWithPrevious = true }, // opted in, but stored as on its own
@@ -197,7 +197,7 @@ public class ApexRangesTests
                 Assert.True(g.IsGroup);
                 Assert.True(g.IsFavorite);
                 Assert.Equal(["Aika", "Bea"], g.CombinedActorNames);
-                Assert.Equal("3 apexes · Aika, Bea — Kiss, Squirt", g.DisplayLabel(nameAllActors: true));
+                Assert.Equal("3 apexes · Aika, Bea — Indoor, Outdoor", g.DisplayLabel(nameAllActors: true));
             },
             g =>
             {
@@ -223,14 +223,14 @@ public class ApexRangesTests
         var window = new ApexWindow(5, 5);
         ApexItem[] apexes =
         [
-            new(1, 1, 100, [new SceneTagItem(1, "Kiss", null)]) { Window = window, EffectiveActors = new([new(1, "Aika")], ActorSource.Cast, "the cast"), CastCount = 1 },
+            new(1, 1, 100, [new SceneTagItem(1, "Indoor", null)]) { Window = window, EffectiveActors = new([new(1, "Aika")], ActorSource.Cast, "the cast"), CastCount = 1 },
             new(2, 2, 106, []) { Window = window, GroupLeaderId = 1, EffectiveActors = new([new(1, "Aika")], ActorSource.Cast, "the cast"), CastCount = 1 },
         ];
 
         var group = Assert.Single(ApexRanges.Group(apexes, null));
 
-        Assert.Equal("2 apexes · Kiss", group.DisplayLabel());
-        Assert.Equal("2 apexes · Aika — Kiss", group.DisplayLabel(nameAllActors: true));
+        Assert.Equal("2 apexes · Indoor", group.DisplayLabel());
+        Assert.Equal("2 apexes · Aika — Indoor", group.DisplayLabel(nameAllActors: true));
     }
 
     [Theory]

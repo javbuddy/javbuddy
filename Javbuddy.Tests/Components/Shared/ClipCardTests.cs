@@ -22,7 +22,7 @@ public class ClipCardTests : BunitContext
         new(2, 10, "ABC-123", "Title", "Highlight 1", 90, 120, [], [], false, null, null) { HasLocalVideo = true };
 
     private static readonly ApexWallCard Apex =
-        new(3, 10, "ABC-123", "Title", "Aika — Squirt", 300, ["Aika"], [], false, 333) { DurationSeconds = 3600, HasLocalVideo = true, ThumbVersion = 222 };
+        new(3, 10, "ABC-123", "Title", "Aika — Outdoor", 300, ["Aika"], [], false, 333) { DurationSeconds = 3600, HasLocalVideo = true, ThumbVersion = 222 };
 
     public ClipCardTests()
     {
@@ -196,7 +196,7 @@ public class ClipCardTests : BunitContext
     [Fact]
     public void GroupedApexCard_ShowsApexCountBadge_AndPlaysExplicitRange()
     {
-        var grouped = Apex with { ApexCount = 3, StartSeconds = 295, EndSeconds = 320, DisplayTitle = "3 apexes · Aika — Squirt" };
+        var grouped = Apex with { ApexCount = 3, StartSeconds = 295, EndSeconds = 320, DisplayTitle = "3 apexes · Aika — Outdoor" };
         PlayerClip? played = null;
         var cut = Render<ClipCard>(p => p
             .Add(c => c.Apex, grouped)
@@ -208,6 +208,6 @@ public class ClipCardTests : BunitContext
 
         Assert.NotNull(played);
         Assert.Equal((295d, 320d), (played.StartSeconds, played.EndSeconds));
-        Assert.Equal("3 apexes · Aika — Squirt", played.DisplayTitle);
+        Assert.Equal("3 apexes · Aika — Outdoor", played.DisplayTitle);
     }
 }
