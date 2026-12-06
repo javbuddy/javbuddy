@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- **The scene editor starts a movie's first scene at 0:00.** **+ Scene** and the `m` shortcut used the player's current position even with no scenes yet; the first scene now starts at the beginning, and later ones still use the playhead.
+
+### Changed
+
+- **The first scene of a movie starts at 0:00.** In the scene editor, **+ Scene** and the `m` shortcut now start a movie's first scene at the beginning instead of at the player's current position; later scenes still start at the playhead.
+
 ### Fixed
 
 - On a phone, a long actor name in the photo viewer on Actors > Photos no longer pushes the picture counter and the close button off screen; the name is cut short instead.
