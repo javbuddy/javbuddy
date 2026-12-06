@@ -47,6 +47,7 @@ public sealed class ApexFormModel : IClipActorForm
     /// <summary>Its own lead-in and tail in seconds; blank uses the default.</summary>
     public string LeadIn { get; set; } = string.Empty;
     public string Tail { get; set; } = string.Empty;
+    public bool GroupWithPrevious { get; set; }
     public List<SceneTagItem> Tags { get; set; } = [];
     public HashSet<int>? ActorIds { get; set; }
 }

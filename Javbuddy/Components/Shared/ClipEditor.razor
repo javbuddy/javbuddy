@@ -544,6 +544,9 @@
                 <div class="clip-editor-line">
                 <ClipApexRow Node="node" Busy="busy"
                              ActorTags="@(actorTags.Apexes.GetValueOrDefault(node.Apex.Id) ?? [])" ActorTagLibrary="actorTagLibrary"
+                             GroupIndex="@ApexGroupIndex(node.Apex.Id)"
+                             CanGroupWithPrevious="@ApexRanges.CanGroupWithPrevious(apexes, node.Apex.Seconds, node.Apex.Window, DurationSeconds, node.Apex.Id)"
+                             OnToggleGroup="() => ToggleApexGroupAsync(node.Apex)"
                              OnSeek="() => SeekToAsync(ApexRanges.StartFor(node.Apex))"
                              OnToggleFavorite="() => ToggleApexFavoriteAsync(node.Apex)"
                              OnEdit="() => StartEditApexAsync(node.Apex)"
@@ -609,7 +612,7 @@
 
     private RenderFragment ApexFormFragment(ApexFormModel model) => __builder =>
     {
-        <ClipApexForm Model="model" Cast="cast" Scenes="scenes" Highlights="highlights" Apexes="apexes" DefaultWindow="defaultApexWindow" Busy="busy"
+        <ClipApexForm Model="model" Cast="cast" Scenes="scenes" Highlights="highlights" Apexes="apexes" DefaultWindow="defaultApexWindow" DurationSeconds="DurationSeconds" Busy="busy"
                       InheritedTags="@(ApexNodeOf(model.ApexId)?.InheritedTags ?? [])"
                       OnToggleExcluded="@(model.ApexId is { } editedApexId ? EventCallback.Factory.Create<InheritedTag>(this, tag => ToggleExcludedAsync(ClipKind.Apex, editedApexId, tag)) : default)"
                       OnSave="SaveApexAsync" OnCancel="() => { apexForm = null; error = null; }"
@@ -621,6 +624,18 @@
             @ActorTagsFragment(ActorTagLevel.Apex, apexId, apex.EffectiveActors, actorTags.Apexes.GetValueOrDefault(apexId) ?? [])
         }
     };
+
+    private int ApexGroupIndex(int apexId)
+    {
+        var index = 0;
+        foreach (var group in ApexRanges.Group(apexes, DurationSeconds))
+        {
+            if (!group.IsGroup) continue;
+            index++;
+            if (group.Members.Any(m => m.Id == apexId)) return index;
+        }
+        return 0;
+    }
 
     // Without a screenshot or a trickplay tile, it shimmers while one is generated, like the scene
     // cards.
@@ -986,6 +1001,7 @@
             Time = SceneTimeFormat.FormatPrecise(apex.Seconds),
             LeadIn = ApexWindowText.Format(apex.OwnLeadInSeconds),
             Tail = ApexWindowText.Format(apex.OwnTailSeconds),
+            GroupWithPrevious = apex.GroupWithPrevious,
             Tags = [.. apex.Tags],
             ActorIds = apex.Actors.Count > 0 ? [.. apex.Actors.Select(a => a.ActorId)] : null
         };
@@ -1043,11 +1059,18 @@
         await RunAsync(async () =>
         {
             var result = form.ApexId is { } apexId
-                ? await ApexService.UpdateApexAsync(apexId, seconds, tagIds, actorIds, window)
-                : await ApexService.AddApexAsync(MovieId, seconds, tagIds, actorIds, window);
+                ? await ApexService.UpdateApexAsync(apexId, seconds, tagIds, actorIds, window, form.GroupWithPrevious)
+                : await ApexService.AddApexAsync(MovieId, seconds, tagIds, actorIds, window, form.GroupWithPrevious);
             return (result.Success, result.ErrorMessage, result.MovieTagsChanged);
         }, closeForm: () => apexForm = null);
     }
+
+    private Task ToggleApexGroupAsync(ApexItem apex) =>
+        RunAsync(async () =>
+        {
+            var result = await ApexService.SetGroupWithPreviousAsync(apex.Id, !apex.GroupWithPrevious);
+            return (result.Success, result.ErrorMessage, false);
+        });
 
     private Task ToggleApexFavoriteAsync(ApexItem apex) =>
         RunAsync(async () =>

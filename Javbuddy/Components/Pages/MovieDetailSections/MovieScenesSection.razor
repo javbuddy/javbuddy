@@ -46,6 +46,9 @@
             </div>
             @if (Apexes.Count > 0)
             {
+                var groupSizes = ApexRanges.Group(Apexes, DurationSeconds)
+                    .SelectMany(g => g.Members.Select(m => (m.Id, Count: g.Members.Count)))
+                    .ToDictionary(x => x.Id, x => x.Count);
                 <div class="movie-scenes-timeline-apexes">
                     @foreach (var apex in Apexes)
                     {
@@ -64,7 +67,7 @@
                                  style="@FormattableString.Invariant($"--x:{Percent(apex.Seconds, duration) / 100:0.#####}")">
                                 <div class="movie-scenes-timeline-apex-popover-at">
                                     <ApexPreviewPopover ThumbUrl="@thumb" HoverPreviewUrl="@preview" Generating="Movie.HasLocalVideo && ApexMedia.ServesPreview"
-                                                        Actors="apex.Actors" Tags="apex.Tags" Seconds="apex.Seconds" />
+                                                        Actors="apex.Actors" Tags="apex.Tags" Seconds="apex.Seconds" GroupCount="groupSizes.GetValueOrDefault(apex.Id, 1)" />
                                 </div>
                             </div>
                         </span>
@@ -534,16 +537,13 @@
         new(PlayerClipKind.Highlight, highlight.Id, Movie.Id, Movie.Code ?? "", highlight.DisplayTitle, highlight.StartSeconds, highlight.EndSeconds,
             Movie.JellyfinItemId, Movie.JellyfinServerId, DurationSeconds);
 
-    // The few seconds around an apex by its effective window.
-    private PlayerClip ApexClip(ApexItem apex)
-    {
-        var (start, end) = ApexRanges.ClipFor(apex.Seconds, apex.Window, DurationSeconds);
-        return new(PlayerClipKind.Apex, apex.Id, Movie.Id, Movie.Code ?? "", apex.DisplayLabel, start, end,
+    // The few seconds around an apex, or the merged range of an opted-in overlap group.
+    private PlayerClip ApexGroupClip(ApexGroup group) =>
+        new(PlayerClipKind.Apex, group.LeaderId, Movie.Id, Movie.Code ?? "", group.DisplayLabel(), group.StartSeconds, group.EndSeconds,
             Movie.JellyfinItemId, Movie.JellyfinServerId, DurationSeconds);
-    }
 
     // A scene plays among the movie's scenes, a highlight among its highlights, an apex among its
-    // apexes.
+    // apex groups.
     private void PlayScene(SceneItem scene)
     {
         if (!CanPlay) return;
@@ -559,16 +559,19 @@
     private void PlayApex(ApexItem apex)
     {
         if (!CanPlay) return;
-        StartPlaylist(Apexes.Select(ApexClip).ToArray(), Apexes.ToList().FindIndex(a => a.Id == apex.Id));
+        var groups = ApexRanges.Group(Apexes, DurationSeconds);
+        var index = groups.ToList().FindIndex(g => g.Members.Any(m => m.Id == apex.Id));
+        if (index < 0) return;
+        StartPlaylist(groups.Select(ApexGroupClip).ToArray(), index);
     }
 
     /// <summary>Plays every highlight of the movie one after another in the clip player, in timeline order or
     /// shuffled. Called from the page's Play menu.</summary>
     public void PlayHighlights(bool shuffle) => PlayAll(Highlights.Select(HighlightClip).ToArray(), shuffle);
 
-    /// <summary>Plays every apex of the movie one after another in the clip player, in timeline order or
-    /// shuffled. Called from the page's Play menu.</summary>
-    public void PlayApexes(bool shuffle) => PlayAll(Apexes.Select(ApexClip).ToArray(), shuffle);
+    /// <summary>Plays every apex (or apex group) of the movie one after another in the clip player, in timeline
+    /// order or shuffled. Called from the page's Play menu.</summary>
+    public void PlayApexes(bool shuffle) => PlayAll(ApexRanges.Group(Apexes, DurationSeconds).Select(ApexGroupClip).ToArray(), shuffle);
 
     private void PlayAll(PlayerClip[] clips, bool shuffle)
     {

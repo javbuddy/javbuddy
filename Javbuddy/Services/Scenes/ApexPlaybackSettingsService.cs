@@ -63,6 +63,8 @@ public sealed class ApexPlaybackSettingsService(IDbContextFactory<AppDbContext> 
     {
         if (ApexRanges.ValidateWindow(settings.LeadInSeconds, settings.TailSeconds) is { } error) return error;
         await repository.SaveAsync(settings, ct);
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        await ApexGroupMaintenance.RecomputeAllGroupedMoviesAsync(db, await GetEffectiveAsync(ct), ct);
         return null;
     }
 

@@ -172,4 +172,86 @@ public class ApexRangesTests
         };
         Assert.Equal(expected, apex.DisplayLabel);
     }
+
+    [Fact]
+    public void Group_MergesOnlyOptedInOverlappingApexes_IncludingChains()
+    {
+        var window = new ApexWindow(5, 5);
+        ApexItem[] apexes =
+        [
+            new(1, 1, 100, [new SceneTagItem(1, "Kiss", null)]) { Window = window, Actors = [new(1, "Aika")] },
+            new(2, 2, 108, [new SceneTagItem(2, "Squirt", null)]) { Window = window, GroupWithPrevious = true, Actors = [new(2, "Bea")] },
+            new(3, 3, 118, []) { Window = window, GroupWithPrevious = true, IsFavorite = true }, // touching edge: 113 == 113
+            new(4, 4, 122, []) { Window = window, GroupWithPrevious = false }, // overlaps 3, not opted in
+            new(5, 5, 200, []) { Window = window, GroupWithPrevious = true },  // opted in, doesn't overlap 4
+        ];
+
+        var groups = ApexRanges.Group(apexes, 500);
+
+        Assert.Collection(groups,
+            g =>
+            {
+                Assert.Equal(1, g.LeaderId);
+                Assert.Equal([1, 2, 3], g.Members.Select(m => m.Id));
+                Assert.Equal((95d, 123d), (g.StartSeconds, g.EndSeconds));
+                Assert.True(g.IsGroup);
+                Assert.True(g.IsFavorite);
+                Assert.Equal("3 apexes · Aika, Bea — Kiss, Squirt", g.DisplayLabel(includeActorsWhenSolo: true));
+            },
+            g =>
+            {
+                Assert.Equal(4, g.LeaderId);
+                Assert.Equal([4], g.Members.Select(m => m.Id));
+                Assert.Equal((117d, 127d), (g.StartSeconds, g.EndSeconds));
+                Assert.False(g.IsGroup);
+            },
+            g =>
+            {
+                Assert.Equal(5, g.LeaderId);
+                Assert.Equal([5], g.Members.Select(m => m.Id));
+                Assert.Equal((195d, 205d), (g.StartSeconds, g.EndSeconds));
+            });
+
+        // TotalClipSeconds deduplicates grouped overlaps (28 s), while ungrouped overlaps count separately (10 + 10 s).
+        Assert.Equal(28d + 10d + 10d, ApexRanges.TotalClipSeconds(apexes, 500));
+    }
+
+    [Fact]
+    public void CanGroupWithPrevious_ChecksOverlapWithPrecedingApexOrGroup()
+    {
+        var window = new ApexWindow(5, 5);
+        ApexItem[] apexes =
+        [
+            new(1, 1, 100, []) { Window = new ApexWindow(5, 20) }, // [95, 120]
+            new(2, 2, 106, []) { Window = window, GroupWithPrevious = true }, // [101, 111], group ends at 120
+        ];
+
+        Assert.False(ApexRanges.CanGroupWithPrevious(apexes, 100, window, 500, excludeApexId: 1));
+        Assert.True(ApexRanges.CanGroupWithPrevious(apexes, 125, window, 500)); // starts at 120 <= 120
+        Assert.False(ApexRanges.CanGroupWithPrevious(apexes, 126, window, 500)); // starts at 121 > 120
+    }
+
+    [Fact]
+    public void ComputeGroupAssignments_AssignsLeaderIds_AndClearsBrokenOptIns()
+    {
+        var window = new ApexWindow(5, 5);
+        ApexGroupInput[] inputs =
+        [
+            new(10, 100, window, true),  // first apex can't group
+            new(20, 106, window, true),  // overlaps 10 -> leader 10
+            new(30, 112, window, true),  // overlaps 20 -> leader 10
+            new(40, 200, window, true),  // doesn't overlap 30 -> cleared
+        ];
+
+        var assignments = ApexRanges.ComputeGroupAssignments(inputs, 500);
+
+        Assert.Equal(
+            [
+                new ApexGroupAssignment(10, false, null),
+                new ApexGroupAssignment(20, true, 10),
+                new ApexGroupAssignment(30, true, 10),
+                new ApexGroupAssignment(40, false, null),
+            ],
+            assignments);
+    }
 }

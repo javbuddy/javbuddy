@@ -5,6 +5,19 @@
     gap: 0.25rem;
 }
 
+.apex-editor-group-check {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+
+.apex-editor-group-input {
+    margin: 0;
+}
+
 /* The previous apex's tags offered when adding one, dashed "+ Tag" chips like Sort
    review's genre palette. */
 

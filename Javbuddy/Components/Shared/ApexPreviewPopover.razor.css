@@ -78,3 +78,9 @@
     font-variant-numeric: tabular-nums;
     color: #fff;
 }
+
+.apex-preview-group {
+    padding: 0 0.15rem 0.15rem;
+    font-size: 0.7rem;
+    color: #ffc9a3;
+}

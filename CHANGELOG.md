@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **Group overlapping apexes to play as one.** In the clip editor, an apex whose playback window overlaps the previous apex can now opt into **Group with previous apex** (via the link button on its row or the checkbox in its form). Grouped apexes merge into one continuous clip spanning earliest lead-in to latest tail and are treated as a single apex unit everywhere — one card on the Scenes wall and Actor Detail (with combined actors, tags, title count, and whole-group filtering), one playlist entry in **Play all** / **Shuffle**, deduplicated count and runtime in Movie Detail's **All apexes** menu, and one merged clip in **Download clip**. Moving an apex, deleting one, or shrinking the default lead-in/tail automatically splits any group that no longer overlaps. Individual apex markers and jumps in the full movie player are unchanged.
+
 ### Fixed
 
 - On a phone, a long actor name in the photo viewer on Actors > Photos no longer pushes the picture counter and the close button off screen; the name is cut short instead.

@@ -164,11 +164,12 @@
                         }
                         @if (Apexes.Count > 0)
                         {
+                            var apexGroups = ApexRanges.Group(Apexes, Movie.MediaDurationSeconds);
                             <div class="movie-detail-play-menu-rule" role="separator"></div>
                             <div class="movie-detail-play-menu-row">
                                 <button type="button" class="movie-detail-version-choice" role="menuitem" @onclick="() => PlayFromMenu(PlayerClipKind.Apex, false)">
                                     <span class="movie-detail-play-menu-apex"><ApexIcon Size="12" /></span>
-                                    <span class="movie-detail-play-menu-label">All apexes<br /><span class="movie-detail-play-menu-meta">@ClipSummary(Apexes.Count, ApexRanges.TotalClipSeconds(Apexes, Movie.MediaDurationSeconds))</span></span>
+                                    <span class="movie-detail-play-menu-label">All apexes<br /><span class="movie-detail-play-menu-meta">@ClipSummary(apexGroups.Count, apexGroups.Sum(g => g.EndSeconds - g.StartSeconds))</span></span>
                                 </button>
                                 <button type="button" class="movie-detail-play-menu-shuffle" role="menuitem" title="Shuffle apexes" aria-label="Shuffle apexes" @onclick="() => PlayFromMenu(PlayerClipKind.Apex, true)"><ShuffleIcon Size="10" /> Shuffle</button>
                             </div>

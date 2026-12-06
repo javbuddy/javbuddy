@@ -587,4 +587,31 @@ public class ClipEditorApexTests : ClipEditorTestBase
         await cut.Find(".apex-editor-form").SubmitAsync();
         Assert.Equal(1, propagated);
     }
+
+    [Fact]
+    public async Task OverlappingApex_ShowsGroupToggleOnRow_AndCheckboxInForm()
+    {
+        await apexService.AddApexAsync(movieId, 100, []);
+        await apexService.AddApexAsync(movieId, 106, []); // overlaps 100 with default 5s/5s
+        await apexService.AddApexAsync(movieId, 200, []); // does not overlap
+
+        var cut = RenderEditor();
+
+        // Only the overlapping second apex gets the link toggle button.
+        var groupBtn = Assert.Single(cut.FindAll(".apex-editor-group-btn"));
+        Assert.Equal("false", groupBtn.GetAttribute("aria-pressed"));
+        Assert.Empty(cut.FindAll(".apex-editor-group-badge"));
+
+        // Toggling it groups the first two apexes and shows G1 badges on both.
+        await groupBtn.ClickAsync();
+        var badges = cut.FindAll(".apex-editor-group-badge");
+        Assert.Equal(2, badges.Count);
+        Assert.All(badges, b => Assert.Equal("G1", b.TextContent));
+        Assert.Equal("true", cut.Find(".apex-editor-group-btn").GetAttribute("aria-pressed"));
+
+        // Editing the grouped apex shows the "Group with previous apex" checkbox checked.
+        await cut.FindAll(".apex-editor-edit-btn")[1].ClickAsync();
+        var checkbox = cut.Find(".apex-editor-group-input");
+        Assert.True(checkbox.HasAttribute("checked"));
+    }
 }

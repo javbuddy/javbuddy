@@ -123,11 +123,14 @@ public sealed class ClipExportService(
         }
     }
 
-    /// <summary>A clip as loaded: its movie, and either its own range (highlight), its apex time and window overrides (apex),
-    /// or every scene of the movie (scene: position, title and effective end depend on the others).</summary>
+    private readonly record struct ApexExportRow(int Id, double Seconds, double? LeadIn, double? Tail, bool GroupWithPrevious);
+
+    /// <summary>A clip as loaded: its movie, and either its own range (highlight), every apex of the movie (apex:
+    /// position and overlap grouping depend on siblings), or every scene of the movie (scene: position, title and
+    /// effective end depend on the others).</summary>
     private sealed record ClipRow(
         ClipKind Kind, int MovieId, double? MovieDurationSeconds, string Label, double Start, double End,
-        double ApexSeconds, double? LeadIn, double? Tail, IReadOnlyList<Models.Scene> Scenes);
+        IReadOnlyList<Models.Scene> Scenes, IReadOnlyList<ApexExportRow> Apexes);
 
     private async Task<ClipRow?> LoadClipAsync(ClipKind kind, int id, CancellationToken ct)
     {
@@ -140,7 +143,7 @@ public sealed class ClipExportService(
                         .Select(s => new { s.MovieId, s.Movie.MediaDurationSeconds }).FirstOrDefaultAsync(ct);
                     if (scene is null) return null;
                     var scenes = await db.Scenes.AsNoTracking().Where(s => s.MovieId == scene.MovieId).ToListAsync(ct);
-                    return new ClipRow(kind, scene.MovieId, scene.MediaDurationSeconds, "", 0, 0, 0, null, null, scenes);
+                    return new ClipRow(kind, scene.MovieId, scene.MediaDurationSeconds, "", 0, 0, scenes, []);
                 }
             case ClipKind.Highlight:
                 {
@@ -151,17 +154,18 @@ public sealed class ClipExportService(
                         .Select(h => new { h.Id, h.StartSeconds }).ToListAsync(ct);
                     var position = starts.OrderBy(h => h.StartSeconds).ThenBy(h => h.Id).Select(h => h.Id).ToList().IndexOf(id) + 1;
                     var label = string.IsNullOrWhiteSpace(highlight.Title) ? $"Highlight {position}" : highlight.Title;
-                    return new ClipRow(kind, highlight.MovieId, highlight.MediaDurationSeconds, label, highlight.StartSeconds, highlight.EndSeconds, 0, null, null, []);
+                    return new ClipRow(kind, highlight.MovieId, highlight.MediaDurationSeconds, label, highlight.StartSeconds, highlight.EndSeconds, [], []);
                 }
             case ClipKind.Apex:
                 {
                     var apex = await db.MovieApexes.AsNoTracking().Where(a => a.Id == id)
-                        .Select(a => new { a.MovieId, a.Movie.MediaDurationSeconds, a.Seconds, a.LeadInSeconds, a.TailSeconds }).FirstOrDefaultAsync(ct);
+                        .Select(a => new { a.MovieId, a.Movie.MediaDurationSeconds }).FirstOrDefaultAsync(ct);
                     if (apex is null) return null;
-                    var times = await db.MovieApexes.AsNoTracking().Where(a => a.MovieId == apex.MovieId)
-                        .Select(a => new { a.Id, a.Seconds }).ToListAsync(ct);
-                    var position = times.OrderBy(a => a.Seconds).ThenBy(a => a.Id).Select(a => a.Id).ToList().IndexOf(id) + 1;
-                    return new ClipRow(kind, apex.MovieId, apex.MediaDurationSeconds, $"Apex {position}", 0, 0, apex.Seconds, apex.LeadInSeconds, apex.TailSeconds, []);
+                    var siblings = await db.MovieApexes.AsNoTracking().Where(a => a.MovieId == apex.MovieId)
+                        .OrderBy(a => a.Seconds).ThenBy(a => a.Id)
+                        .Select(a => new ApexExportRow(a.Id, a.Seconds, a.LeadInSeconds, a.TailSeconds, a.GroupWithPrevious))
+                        .ToListAsync(ct);
+                    return new ClipRow(kind, apex.MovieId, apex.MediaDurationSeconds, string.Empty, 0, 0, [], siblings);
                 }
             default:
                 return null;
@@ -183,9 +187,22 @@ public sealed class ClipExportService(
                 }
             case ClipKind.Apex:
                 {
-                    var window = ApexRanges.Resolve(clip.LeadIn, clip.Tail, await apexPlayback.GetEffectiveAsync(ct));
-                    var (start, end) = ApexRanges.ClipFor(clip.ApexSeconds, window, durationSeconds);
-                    return (clip.Label, start, end);
+                    var defaultWindow = await apexPlayback.GetEffectiveAsync(ct);
+                    var items = clip.Apexes
+                        .Select((a, i) => new ApexItem(a.Id, i + 1, a.Seconds, [])
+                        {
+                            OwnLeadInSeconds = a.LeadIn,
+                            OwnTailSeconds = a.Tail,
+                            Window = ApexRanges.Resolve(a.LeadIn, a.Tail, defaultWindow),
+                            GroupWithPrevious = a.GroupWithPrevious,
+                        })
+                        .ToList();
+                    var group = ApexRanges.Group(items, durationSeconds).FirstOrDefault(g => g.Members.Any(m => m.Id == id));
+                    if (group is null) return null;
+                    var label = group.IsGroup
+                        ? $"Apexes {group.Members[0].Position}-{group.Members[^1].Position}"
+                        : $"Apex {group.Members[0].Position}";
+                    return (label, group.StartSeconds, group.EndSeconds);
                 }
             default:
                 return (clip.Label, clip.Start, CutAtEnd(clip.End, durationSeconds));

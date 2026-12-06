@@ -82,25 +82,50 @@ public sealed partial class SceneWallQueryService
     public async Task<IReadOnlyList<WallPlaylistClip>> GetApexPlaylistAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var rows = await OrderApexes(FilterApexes(db, filter).Where(a => a.Movie.LocalFileSizeBytes != null), sort, randomSeed)
-            .Select(a => new { a.Id, a.MovieId, a.Movie.Code, a.Seconds, a.LeadInSeconds, a.TailSeconds, a.Movie.JellyfinItemId, a.Movie.JellyfinServerId, a.Movie.MediaDurationSeconds })
+        var leaders = await OrderApexes(FilterApexes(db, filter).Where(a => a.Movie.LocalFileSizeBytes != null), sort, randomSeed)
+            .Select(a => new { a.Id, a.MovieId, a.Movie.Code, a.Movie.JellyfinItemId, a.Movie.JellyfinServerId, a.Movie.MediaDurationSeconds })
             .ToListAsync(ct);
-        var ids = rows.Select(r => r.Id).ToList();
-        var actors = await ActorNamesAsync(db, ClipRollupQueries.ApexActors(db).Where(r => ids.Contains(r.OwnerId)), ct);
+        if (leaders.Count == 0) return [];
+
+        var leaderIds = leaders.Select(r => r.Id).ToList();
+        var members = await db.MovieApexes.AsNoTracking()
+            .Where(a => leaderIds.Contains(a.Id) || (a.GroupLeaderId != null && leaderIds.Contains(a.GroupLeaderId.Value)))
+            .OrderBy(a => a.Seconds).ThenBy(a => a.Id)
+            .Select(a => new { a.Id, LeaderId = a.GroupLeaderId ?? a.Id, a.Seconds, a.LeadInSeconds, a.TailSeconds })
+            .ToListAsync(ct);
+        var memberIds = members.Select(m => m.Id).ToList();
+        var actors = await ActorNamesAsync(db, ClipRollupQueries.ApexActors(db).Where(r => memberIds.Contains(r.OwnerId)), ct);
         // Own tags only, like ApexItem.DisplayLabel (the card's and Movie Detail's title): a label names what was put
         // on the apex; inherited tags show as chips and count in the filters.
         var tags = (await db.ApexTags.AsNoTracking()
-                .Where(at => ids.Contains(at.ApexId))
+                .Where(at => memberIds.Contains(at.ApexId))
                 .Select(at => new { Owner = at.ApexId, at.Tag.Name })
                 .ToListAsync(ct))
             .ToLookup(t => t.Owner, t => t.Name);
         var defaultWindow = await apexes.GetDefaultWindowAsync(ct);
+        var membersByLeader = members.ToLookup(m => m.LeaderId);
 
-        return [.. rows.Select(r =>
+        return [.. leaders.Select(r =>
         {
-            var (start, end) = ApexRanges.ClipFor(r.Seconds, ApexRanges.Resolve(r.LeadInSeconds, r.TailSeconds, defaultWindow), r.MediaDurationSeconds);
+            var groupMembers = membersByLeader[r.Id].ToList();
+            var ranges = groupMembers
+                .Select(m => ApexRanges.ClipFor(m.Seconds, ApexRanges.Resolve(m.LeadInSeconds, m.TailSeconds, defaultWindow), r.MediaDurationSeconds))
+                .ToList();
+            var start = ranges.Min(x => x.Start);
+            var end = ranges.Max(x => x.End);
+            var combinedActors = groupMembers
+                .SelectMany(m => actors[m.Id])
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase);
+            var combinedTags = groupMembers
+                .SelectMany(m => tags[m.Id])
+                .Distinct(StringComparer.CurrentCultureIgnoreCase)
+                .OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase);
             // The wall names the actors even in a solo movie, like its cards.
-            var title = ActorTagLabel.Format(actors[r.Id], tags[r.Id].OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase)) ?? "Apex";
+            var details = ActorTagLabel.Format(combinedActors, combinedTags);
+            var title = groupMembers.Count > 1
+                ? details is not null ? $"{groupMembers.Count} apexes · {details}" : $"{groupMembers.Count} apexes"
+                : details ?? "Apex";
             return new WallPlaylistClip(r.Id, r.MovieId, r.Code ?? string.Empty, title, start, end, r.JellyfinItemId, r.JellyfinServerId, r.MediaDurationSeconds);
         })];
     }

@@ -192,4 +192,22 @@ public class ClipCardTests : BunitContext
 
         Assert.Null(played);
     }
+
+    [Fact]
+    public void GroupedApexCard_ShowsApexCountBadge_AndPlaysExplicitRange()
+    {
+        var grouped = Apex with { ApexCount = 3, StartSeconds = 295, EndSeconds = 320, DisplayTitle = "3 apexes · Aika — Squirt" };
+        PlayerClip? played = null;
+        var cut = Render<ClipCard>(p => p
+            .Add(c => c.Apex, grouped)
+            .Add(c => c.OnPlay, EventCallback.Factory.Create<PlayerClip>(this, clip => played = clip)));
+
+        Assert.Contains("3", cut.Find(".scene-wall-apex-count").TextContent);
+
+        cut.Find("a").Click();
+
+        Assert.NotNull(played);
+        Assert.Equal((295d, 320d), (played.StartSeconds, played.EndSeconds));
+        Assert.Equal("3 apexes · Aika — Squirt", played.DisplayTitle);
+    }
 }
