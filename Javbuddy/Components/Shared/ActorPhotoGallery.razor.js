@@ -1,4 +1,6 @@
-// Owns viewport-proximity image loading for the actor detail page's photo gallery preview grid.
+// Owns viewport-proximity image loading for the actor detail page's photo gallery preview grid,
+// and (once the gallery is expanded) asks Blazor for the next batch of tiles when the sentinel after
+// the grid comes into view. The first visible rows load as soon as init()/observe() runs, without a scroll.
 //
 // Native `loading="lazy"` on these <img> tags only defers correctly on the page's initial static
 // parse. Once Blazor Server's interactive circuit connects, the whole grid is re-inserted as
@@ -7,14 +9,21 @@
 // IntersectionObserver instead sidesteps that.
 
 let observer = null;
+let moreObserver = null;
+let dotNetRef = null;
+let pending = false;
+// The grid element can be replaced (e.g. an empty selection and back), so the load-more observer follows the latest one.
+let currentContainer = null;
 
-export function init(container) {
+export function init(container, ref) {
     dispose();
-    if (!container || typeof container.querySelectorAll !== 'function') return;
+    dotNetRef = ref ?? null;
+    if (!container || typeof container.querySelectorAll !== 'function') return false;
 
     if (!('IntersectionObserver' in window)) {
         loadAll(container);
-        return;
+        // Nothing can watch the sentinel, so the gallery shows a button for the next batch instead.
+        return true;
     }
 
     observer = new IntersectionObserver((entries) => {
@@ -28,13 +37,56 @@ export function init(container) {
         rootMargin: '800px 0px 800px 0px'
     });
 
+    if (dotNetRef) {
+        // The sentinel after the expanded grid asks Blazor for the next batch of tiles, like /actors/photos.
+        moreObserver = new IntersectionObserver((entries) => {
+            if (pending || !entries.some(entry => entry.isIntersecting && entry.target.isConnected)) return;
+            requestMore(currentContainer);
+        }, { rootMargin: '1600px 0px 1600px 0px' });
+    }
+
     observe(container);
+    return false;
+}
+
+async function requestMore(container) {
+    const current = moreObserver;
+    const sentinel = container?.querySelector('.actor-photo-gallery-sentinel');
+    if (!current || !sentinel) return;
+    pending = true;
+    current.disconnect();
+    let failed = false;
+    try {
+        await dotNetRef.invokeMethodAsync('LoadMorePhotos', Number(sentinel.dataset.generation));
+    } catch {
+        // A disconnected circuit can reconnect without a render, so watch the sentinel again later:
+        // right away it would only fail again on every frame while the circuit is down.
+        failed = true;
+    } finally {
+        pending = false;
+        const watchAgain = () => {
+            if (moreObserver === current) observeSentinel(currentContainer);
+        };
+        if (failed) setTimeout(watchAgain, 2000);
+        else watchAgain();
+    }
+}
+
+function observeSentinel(container) {
+    if (!moreObserver || pending) return;
+    const sentinel = container?.querySelector('.actor-photo-gallery-sentinel');
+    if (sentinel?.isConnected) {
+        // Re-observing delivers a fresh intersection entry, so a sentinel still in range loads the next batch.
+        moreObserver.unobserve(sentinel);
+        moreObserver.observe(sentinel);
+    }
 }
 
 export function observe(container) {
+    currentContainer = container;
     if (!container || typeof container.querySelectorAll !== 'function') return;
     if (!observer) {
-        init(container);
+        init(container, dotNetRef);
         return;
     }
 
@@ -59,6 +111,8 @@ export function observe(container) {
         observer.unobserve(tile);
         observer.observe(tile);
     }
+
+    observeSentinel(container);
 }
 
 function loadImage(tile) {
@@ -86,4 +140,11 @@ export function dispose() {
         observer.disconnect();
         observer = null;
     }
+    if (moreObserver) {
+        moreObserver.disconnect();
+        moreObserver = null;
+    }
+    dotNetRef = null;
+    currentContainer = null;
+    pending = false;
 }
