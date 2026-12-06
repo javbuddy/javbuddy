@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-06
+
 ### Added
 
 - **Assign movie-level actor tags in the scene editor.** The **Movie actors** section of the clip editor now has an **Actor tags** field for the movie's tracked cast, so actor tags can be set at movie level without leaving the player for Movie Detail. They flow down to the movie's scenes, highlights and apexes, and the editor refreshes what its clips inherit at once.
