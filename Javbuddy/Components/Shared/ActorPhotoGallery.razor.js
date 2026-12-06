@@ -18,11 +18,12 @@ let currentContainer = null;
 export function init(container, ref) {
     dispose();
     dotNetRef = ref ?? null;
-    if (!container || typeof container.querySelectorAll !== 'function') return;
+    if (!container || typeof container.querySelectorAll !== 'function') return false;
 
     if (!('IntersectionObserver' in window)) {
         loadAll(container);
-        return;
+        // Nothing can watch the sentinel, so the gallery shows a button for the next batch instead.
+        return true;
     }
 
     observer = new IntersectionObserver((entries) => {
@@ -45,6 +46,7 @@ export function init(container, ref) {
     }
 
     observe(container);
+    return false;
 }
 
 async function requestMore(container) {
@@ -53,13 +55,20 @@ async function requestMore(container) {
     if (!current || !sentinel) return;
     pending = true;
     current.disconnect();
+    let failed = false;
     try {
         await dotNetRef.invokeMethodAsync('LoadMorePhotos', Number(sentinel.dataset.generation));
     } catch {
-        // A disconnected circuit can reconnect; the next render observes the sentinel again.
+        // A disconnected circuit can reconnect without a render, so watch the sentinel again later:
+        // right away it would only fail again on every frame while the circuit is down.
+        failed = true;
     } finally {
         pending = false;
-        if (moreObserver === current) observeSentinel(currentContainer);
+        const watchAgain = () => {
+            if (moreObserver === current) observeSentinel(currentContainer);
+        };
+        if (failed) setTimeout(watchAgain, 2000);
+        else watchAgain();
     }
 }
 

@@ -456,7 +456,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
     }
 
     [Fact]
-    public void ExpandedAlbum_RendersWhole_WhileAllAndCollapsingStartTheBatchesOver()
+    public void ExpandedAlbum_RendersWhole_WhileFilteringStartsTheBatchesOver()
     {
         var cut = RenderLargeGallery(800, albumPhotoCount: 500);
         cut.Find(".actor-photo-gallery-expand").Click();
@@ -474,10 +474,44 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
         Assert.Equal(300, cut.FindAll(".actor-photo-tile").Count);
         Assert.NotEmpty(cut.FindAll(".actor-photo-gallery-sentinel"));
 
+        // Collapsing an album shows its first batch.
         cut.FindAll(".actor-photo-album-pill").Single(button => button.TextContent.Contains("Events")).Click();
         cut.Find(".actor-photo-gallery-expand").Click();
-        Assert.Equal(300, cut.FindAll(".actor-photo-tile").Count);
         Assert.Equal("Show all 500 photos", cut.Find(".actor-photo-gallery-expand").TextContent.Trim());
+    }
+
+    [Fact]
+    public void CollapsingAndExpandingAgain_KeepsTheRenderedTiles()
+    {
+        var cut = RenderLargeGallery(800);
+        cut.Find(".actor-photo-gallery-expand").Click();
+        cut.InvokeAsync(() => cut.Instance.LoadMorePhotos(SentinelGeneration(cut)));
+        Assert.Equal(600, cut.FindAll(".actor-photo-tile").Count);
+
+        // Collapsed, the CSS clips the tiles; re-expanding must not rebuild them (their thumbnails would fade in again).
+        cut.Find(".actor-photo-gallery-expand").Click();
+        Assert.Equal(600, cut.FindAll(".actor-photo-tile").Count);
+        Assert.Empty(cut.FindAll(".actor-photo-gallery-sentinel"));
+        cut.Find(".actor-photo-gallery-expand").Click();
+        Assert.Equal(600, cut.FindAll(".actor-photo-tile").Count);
+    }
+
+    [Fact]
+    public void WhenTheSentinelCannotBeWatched_ExpandedGalleryOffersALoadMoreButton()
+    {
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        var module = JSInterop.SetupModule("./Components/Shared/ActorPhotoGallery.razor.js");
+        module.Setup<bool>("init", _ => true).SetResult(true);
+        var cut = RenderLargeGallery(800);
+        Assert.Empty(cut.FindAll(".actor-photo-gallery-load-more"));
+
+        cut.Find(".actor-photo-gallery-expand").Click();
+        cut.Find(".actor-photo-gallery-load-more").Click();
+
+        Assert.Equal(600, cut.FindAll(".actor-photo-tile").Count);
+        cut.Find(".actor-photo-gallery-load-more").Click();
+        Assert.Equal(800, cut.FindAll(".actor-photo-tile").Count);
+        Assert.Empty(cut.FindAll(".actor-photo-gallery-load-more"));
     }
 
     [Fact]
