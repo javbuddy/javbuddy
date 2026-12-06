@@ -3,6 +3,7 @@ using Javbuddy.Components.Shared;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Tags;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,6 +24,8 @@ public class MovieActorsEditorTests : BunitContext
         Services.AddSingleton<IMovieService>(new MovieService(factory));
         Services.AddSingleton<IMovieDetailQueryService>(new MovieDetailQueryService(factory));
         Services.AddSingleton(actorService);
+        Services.AddSingleton<IActorTagService>(new ActorTagService(factory));
+        Services.AddSingleton(Substitute.For<ITagService>());
 
         using var db = factory.CreateDbContext();
         var yua = new Actor { FirstName = "Yua", LastName = "Mikami" };
@@ -179,5 +182,26 @@ public class MovieActorsEditorTests : BunitContext
         Assert.Equal("Actor is not on this movie.", cut.Find(".movie-actors-error").TextContent);
         Assert.Equal(0, changedCount);
         Assert.Equal(["Mikami Yua"], cut.FindAll(".movie-actors-item").Select(ItemName));
+    }
+
+    [Fact]
+    public async Task ActorTags_ListOnlyTrackedCast_WithTheirMovieLevelTags()
+    {
+        int tagId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var tag = new Tag { Name = "blonde", IsActorTag = true };
+            db.Tags.Add(tag);
+            await db.SaveChangesAsync();
+            tagId = tag.Id;
+        }
+
+        await new ActorTagService(factory).SetAsync(ActorTagLevel.Movie, movieId, yuaId, [tagId]);
+        var cut = RenderEditor();
+        await cut.Find(".movie-actors-toggle").ClickAsync();
+
+        var rows = cut.FindAll(".actor-tags-row");
+        Assert.Equal(yuaId.ToString(), Assert.Single(rows).GetAttribute("data-actor-id"));
+        Assert.Contains("blonde", cut.Find(".actor-tags-row").TextContent);
     }
 }
