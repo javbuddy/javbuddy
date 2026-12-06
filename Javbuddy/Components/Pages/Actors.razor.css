@@ -535,3 +535,17 @@ button.actor-table-sort:hover,
         --actor-avatar-size: 140px;
     }
 }
+
+/* Touch screens: a table wider than the page scrolls in its own box instead of widening the page. Header and
+   rows share the narrowest width their columns fit in, so they scroll as one. Not with a mouse: the box is as
+   tall as the whole list, so its scrollbar would sit at the list's end. */
+@media (hover: none) {
+    .actor-table-scroll {
+        overflow-x: auto;
+    }
+
+    .actor-table-scroll > .actor-table-header,
+    .actor-table-scroll > .actor-grid-wrapper {
+        min-width: var(--actor-table-min-width);
+    }
+}

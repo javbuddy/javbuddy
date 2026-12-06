@@ -118,18 +118,18 @@ else
                         <span class="text-break">@torrent.Name</span>
                         <span class="text-break activity-path" title="@torrent.SavePath">@(torrent.ContentPath ?? torrent.SavePath)</span>
                     </span>
-                    <span>@ByteSizeFormatter.Format(torrent.Size)</span>
+                    <span data-label="Size">@ByteSizeFormatter.Format(torrent.Size)</span>
                     <span class="activity-status">
-                        <span>@($"{torrent.Progress:P0}")</span>
+                        <span data-label="Progress">@($"{torrent.Progress:P0}")</span>
                         <div class="activity-progress" title="@torrent.State">
                             <div class="activity-progress-bar" style="width: @((torrent.Progress * 100).ToString("0"))%"></div>
                         </div>
                     </span>
-                    <span>@FormatDate(torrent.AddedOn)</span>
+                    <span data-label="Added">@FormatDate(torrent.AddedOn)</span>
                     @* qBittorrent keeps the old completion time after a recheck finds data missing. *@
-                    <span>@(item.IsComplete ? FormatDate(torrent.CompletionOn) : "—")</span>
-                    <span>@(string.IsNullOrEmpty(torrent.Category) ? "—" : torrent.Category)</span>
-                    <span class="text-break">@(string.IsNullOrEmpty(torrent.Tags) ? "—" : torrent.Tags)</span>
+                    <span data-label="Completed">@(item.IsComplete ? FormatDate(torrent.CompletionOn) : "—")</span>
+                    <span data-label="Category">@(string.IsNullOrEmpty(torrent.Category) ? "—" : torrent.Category)</span>
+                    <span class="text-break" data-label="Tags">@(string.IsNullOrEmpty(torrent.Tags) ? "—" : torrent.Tags)</span>
                     <span class="activity-torrent-action">
                         @if (item.TrackedDownloadId is int downloadId)
                         {

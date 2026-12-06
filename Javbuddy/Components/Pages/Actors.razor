@@ -160,6 +160,9 @@ else
     // Resolved once per render, not once per row.
     var visibleTableColumns = ActorCardText.TableColumns.Where(IsColumnVisible).ToList();
     var tableTemplate = TableTemplateFor(visibleTableColumns);
+    @* One box around the table's header and rows, so on a touch screen they scroll sideways together.
+       Rendered in the grid view too: adding it only for the table would rebuild the VirtualizedGrid. *@
+    <div class="@(viewMode == ActorViewMode.Table ? "actor-table-scroll" : null)" style="@(viewMode == ActorViewMode.Table ? $"--actor-table-min-width: {ActorCardText.TableMinWidth(visibleTableColumns)}" : null)">
     @if (viewMode == ActorViewMode.Table)
     {
         <div class="actor-row actor-table-header" role="row" style="grid-template-columns: @tableTemplate">
@@ -298,6 +301,7 @@ else
                 }
             </div>
         </VirtualizedGrid>
+    </div>
     </div>
 }
 

@@ -41,10 +41,10 @@ else
                     @row.Name
                     <span class="tasks-info-icon" title="@row.Description" aria-label="@row.Description"></span>
                 </span>
-                <span>@FormatInterval(row.Interval)</span>
-                <span>@(row.LastExecution is null ? "Never" : FormatRelative(row.LastExecution.Value, future: false))</span>
-                <span>@(row.LastDuration is null ? "—" : DurationFormatter.Format(row.LastDuration.Value))</span>
-                <span>@FormatRelative(row.NextExecution, future: true)</span>
+                <span data-label="Interval">@FormatInterval(row.Interval)</span>
+                <span data-label="Last Execution">@(row.LastExecution is null ? "Never" : FormatRelative(row.LastExecution.Value, future: false))</span>
+                <span data-label="Last Duration">@(row.LastDuration is null ? "—" : DurationFormatter.Format(row.LastDuration.Value))</span>
+                <span data-label="Next Execution">@FormatRelative(row.NextExecution, future: true)</span>
                 <span>
                     <button class="tasks-run-btn" title="Run now" disabled="@runningTasks.Contains(row.Name)" @onclick="() => RunNow(row.Name)">
                         <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true" class="@(runningTasks.Contains(row.Name) ? "tasks-run-icon-spin" : "")">
@@ -92,9 +92,9 @@ else
                     <span class="status-icon @(run.EndedAt is null ? "tasks-icon-running" : run.Success ? "status-icon-ok" : "status-icon-warning")" aria-hidden="true"></span>
                     @run.TaskName
                 </span>
-                <span>@FormatRelative(run.QueuedAt, future: false)</span>
-                <span>@(run.StartedAt is null ? "—" : FormatRelative(run.StartedAt.Value, future: false))</span>
-                <span>@(run.EndedAt is null ? "—" : FormatRelative(run.EndedAt.Value, future: false))</span>
+                <span data-label="Queued">@FormatRelative(run.QueuedAt, future: false)</span>
+                <span data-label="Started">@(run.StartedAt is null ? "—" : FormatRelative(run.StartedAt.Value, future: false))</span>
+                <span data-label="Ended">@(run.EndedAt is null ? "—" : FormatRelative(run.EndedAt.Value, future: false))</span>
                 <span class="tasks-progress-cell">
                     @if (run.EndedAt is null && CancellationRegistry.IsCancellationRequested(run.Id))
                     {
@@ -104,9 +104,9 @@ else
                     {
                         <span class="tasks-progress-stage">@run.ProgressStage</span>
                     }
-                    <span>@FormatProgress(run)</span>
+                    <span data-label="Progress">@FormatProgress(run)</span>
                 </span>
-                <span>@(run.StartedAt is not null && run.EndedAt is not null ? DurationFormatter.Format(run.EndedAt.Value - run.StartedAt.Value) : "—")</span>
+                <span data-label="Duration">@(run.StartedAt is not null && run.EndedAt is not null ? DurationFormatter.Format(run.EndedAt.Value - run.StartedAt.Value) : "—")</span>
                 <span>
                     @if (run.EndedAt is null)
                     {

@@ -43,7 +43,12 @@ else
 {
     <div class="activity-table">
         <div class="data-table-row data-table-stack data-table-header activity-row activity-header activity-row-queue">
-            <span><input type="checkbox" checked="@AllSelected" @onchange="ToggleSelectAll" /></span>
+            <span>
+                <label class="activity-select-all">
+                    <input type="checkbox" aria-label="Select all" checked="@AllSelected" @onchange="ToggleSelectAll" />
+                    <span class="activity-select-all-text">Select all</span>
+                </label>
+            </span>
             <span>Movie</span>
             <span>Release</span>
             <span>Indexer</span>
@@ -59,8 +64,8 @@ else
                 <span><input type="checkbox" checked="@selected.Contains(row.Id)" @onchange="e => selected.Set(row.Id, (bool)e.Value!)" /></span>
                 <a class="data-table-link activity-movie-link" href="@($"/movies/{Uri.EscapeDataString(row.MovieCode)}")">@row.MovieCode</a>
                 <span class="text-break">@row.ReleaseTitle</span>
-                <span>@row.Indexer</span>
-                <span>@(row.Size is long size ? ByteSizeFormatter.Format(size) : "—")</span>
+                <span data-label="Indexer">@row.Indexer</span>
+                <span data-label="Size">@(row.Size is long size ? ByteSizeFormatter.Format(size) : "—")</span>
                 <span class="activity-status">
                     <span class="activity-badge activity-badge-@(row.Status.ToString().ToLowerInvariant())">@row.Status</span>
                     @if (row.Progress is double p)
@@ -70,8 +75,8 @@ else
                         </div>
                     }
                 </span>
-                <span>@(row.DownloadSpeedBytesPerSec is long s and > 0 ? ByteSizeFormatter.Format(s) + "/s" : "—")</span>
-                <span>@FormatEta(row.EtaSeconds)</span>
+                <span data-label="Speed">@(row.DownloadSpeedBytesPerSec is long s and > 0 ? ByteSizeFormatter.Format(s) + "/s" : "—")</span>
+                <span data-label="ETA">@FormatEta(row.EtaSeconds)</span>
                 <span>
                     @if (row.Status is TorrentDownloadStatus.Completed or TorrentDownloadStatus.Seeding)
                     {

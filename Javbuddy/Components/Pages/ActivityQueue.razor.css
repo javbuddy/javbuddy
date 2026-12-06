@@ -116,3 +116,38 @@
         grid-template-columns: 1fr;
     }
 }
+
+.activity-select-all-text {
+    display: none;
+}
+
+/* Narrow windows: the header comes back as just the select-all checkbox. The three classes outrank the
+   shared rule in app.css that hides stacked headers. */
+@media (max-width: 900px) {
+    .activity-row-queue.activity-header.data-table-header {
+        display: flex;
+        padding: 0 0.25rem 0.5rem;
+    }
+
+    .activity-header > :not(:first-child) {
+        display: none;
+    }
+
+    .activity-select-all {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+
+    .activity-select-all-text {
+        display: inline;
+    }
+}
+
+/* Touch screens: a checkbox big enough for a finger. */
+@media (hover: none) {
+    input[type="checkbox"] {
+        width: 1.5rem;
+        height: 1.5rem;
+    }
+}

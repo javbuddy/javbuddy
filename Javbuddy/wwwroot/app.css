@@ -413,6 +413,16 @@ h1:focus {
     .data-table-stack.data-table-header {
         display: none;
     }
+
+    /* With the header gone, a cell whose value doesn't explain itself names its column. */
+    .data-table-row:not(.data-table-header) [data-label]::before {
+        content: attr(data-label) ": ";
+        color: var(--jb-muted);
+    }
+
+    :root[data-theme="dark"] .data-table-row:not(.data-table-header) [data-label]::before {
+        color: var(--jb-dark-muted);
+    }
 }
 
 .data-table-link {

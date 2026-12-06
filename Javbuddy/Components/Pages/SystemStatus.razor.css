@@ -40,8 +40,9 @@
 
 .about-row {
     display: grid;
-    grid-template-columns: 12rem 1fr;
+    grid-template-columns: 12rem minmax(0, 1fr);
     padding: 0.4rem 0;
+    overflow-wrap: anywhere;
 }
 
 .about-label {
@@ -51,10 +52,12 @@
 
 .disk-space-table {
     max-width: 1040px;
+    /* Its rows lay out by the room the table gets, which the sidebar takes a good part of. */
+    container-type: inline-size;
 }
 
 .disk-space-row {
-    grid-template-columns: 1fr 8rem 8rem 8rem 8rem;
+    grid-template-columns: minmax(0, 1fr) 8rem 8rem 8rem 8rem;
     gap: 1rem;
     padding: 0.6rem 0;
 }
@@ -62,6 +65,10 @@
 .disk-space-location {
     display: flex;
     flex-direction: column;
+}
+
+.disk-space-row > :first-child {
+    overflow-wrap: anywhere;
 }
 
 .disk-space-location-label {
@@ -116,24 +123,26 @@
     background-color: var(--jb-dark-border);
 }
 
-/* Phones: About rows stack their label above the value and wrap long paths. Disk Space keeps its
-   header, as three value columns: the location takes a row above them and the bar one below. */
+/* Phones: About rows stack their label above the value. */
 @media (max-width: 640.98px) {
     .about-row {
         grid-template-columns: 1fr;
         gap: 0.1rem;
-        overflow-wrap: anywhere;
     }
+}
 
+/* Too narrow for four 8rem columns beside a readable location: phones, and wider windows beside the
+   sidebar. 44rem leaves a 1024px window with a scrollbar (about 713px of table) on the five columns. Disk Space keeps its header, as three value columns: the location takes a row above them and
+   the bar one below. */
+@container (max-width: 44rem) {
     .disk-space-row {
         grid-template-columns: repeat(3, 1fr);
         gap: 0.35rem 0.75rem;
     }
 
-    .disk-space-location,
+    .disk-space-row > :first-child,
     .disk-space-bar {
         grid-column: 1 / -1;
-        overflow-wrap: anywhere;
     }
 
     .disk-space-header > :first-child,

@@ -592,3 +592,22 @@
         inset: -8px;
     }
 }
+
+/* Touch screens: small buttons get a tappable area of at least 24px without moving anything. A pin is
+   already positioned, and 3px more each way keeps it within its 24px lane (PinLanePx). */
+@media (hover: none) {
+    .movie-scenes-fav-btn {
+        position: relative;
+    }
+
+    .movie-scenes-fav-btn::after,
+    .movie-scenes-timeline-pin::after {
+        content: "";
+        position: absolute;
+        inset: -4px;
+    }
+
+    .movie-scenes-timeline-pin::after {
+        inset: -3px 0;
+    }
+}

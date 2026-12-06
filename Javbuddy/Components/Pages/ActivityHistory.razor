@@ -48,8 +48,8 @@
                 <div class="data-table-row data-table-stack activity-row activity-row-deleted" @key="movie.Id">
                     <a class="data-table-link activity-movie-link" href="@($"/movies/{Uri.EscapeDataString(movie.Code)}")">@movie.Code</a>
                     <span class="text-break">@(movie.MetaTitle ?? movie.Title ?? "—")</span>
-                    <span>@movie.PreviousStatus</span>
-                    <span>@movie.DeletedAt.ToLocalTime().ToString("MMM d yyyy, HH:mm")</span>
+                    <span data-label="Previous status">@movie.PreviousStatus</span>
+                    <span data-label="Deleted">@movie.DeletedAt.ToLocalTime().ToString("MMM d yyyy, HH:mm")</span>
                     <span>
                         <button type="button" class="btn btn-outline-danger btn-sm" aria-label="Purge history for @movie.Code" disabled="@busy" @onclick="() => RequestPurge(movie)">Purge</button>
                     </span>
@@ -92,11 +92,11 @@ else
             <div class="data-table-row data-table-stack activity-row activity-row-history" @key="row.Id">
                 <a class="data-table-link activity-movie-link" href="@($"/movies/{Uri.EscapeDataString(row.MovieCode)}")">@row.MovieCode</a>
                 <span class="text-break">@row.ReleaseTitle</span>
-                <span>@row.Indexer</span>
-                <span>@(row.Size is long size ? ByteSizeFormatter.Format(size) : "—")</span>
+                <span data-label="Indexer">@row.Indexer</span>
+                <span data-label="Size">@(row.Size is long size ? ByteSizeFormatter.Format(size) : "—")</span>
                 <span><span class="activity-badge activity-badge-@(row.Status.ToString().ToLowerInvariant())">@row.Status</span></span>
-                <span>@row.GrabbedAt.ToLocalTime().ToString("MMM d yyyy, HH:mm")</span>
-                <span>@(EndedAt(row) is { } ended ? ended.ToLocalTime().ToString("MMM d yyyy, HH:mm") : "—")</span>
+                <span data-label="Grabbed">@row.GrabbedAt.ToLocalTime().ToString("MMM d yyyy, HH:mm")</span>
+                <span data-label="Ended">@(EndedAt(row) is { } ended ? ended.ToLocalTime().ToString("MMM d yyyy, HH:mm") : "—")</span>
                 <span>
                     @if (row.Status is TorrentDownloadStatus.Completed or TorrentDownloadStatus.Seeding)
                     {

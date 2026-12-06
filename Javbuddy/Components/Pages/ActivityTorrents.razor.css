@@ -244,3 +244,28 @@
         grid-template-columns: 1fr;
     }
 }
+
+/* Narrow windows: the header comes back as a wrapping row of its sort buttons. The three classes outrank
+   the shared rule in app.css that hides stacked headers. */
+@media (max-width: 900px) {
+    .activity-row-torrents.activity-header.data-table-header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        padding: 0 0.25rem 0.5rem;
+    }
+
+    .activity-header > :not(.activity-sortable) {
+        display: none;
+    }
+
+    .activity-header .activity-sort-btn {
+        padding: 0.35rem 0.6rem;
+        border: 1px solid var(--jb-border);
+        border-radius: 4px;
+    }
+
+    :root[data-theme="dark"] .activity-header .activity-sort-btn {
+        border-color: var(--jb-dark-border-strong);
+    }
+}

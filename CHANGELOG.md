@@ -6,6 +6,16 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ### Fixed
 
+- On a phone, a long actor name in the photo viewer on Actors > Photos no longer pushes the picture counter and the close button off screen; the name is cut short instead.
+- **Small controls are easier to tap on a touch screen.** The Activity Queue and Backups checkboxes are larger, and the favorite hearts and highlight pins in Movie Detail's scenes and the code prefix badge respond to taps in a larger area.
+- **The photo viewer's counter stays on one line on a phone** instead of breaking "1 / 9" over three.
+- **The Tags toolbar no longer runs off a narrow window.** Just above the phone layout, **Create Tag** and **Run Library Discovery** now wrap onto two lines instead of widening the page.
+- **The Actors table no longer widens the whole page on a phone.** On touch screens the table scrolls sideways in its own area, header and rows together.
+- **System > Status no longer scrolls sideways on a landscape phone or a narrow window.** Disk Space now stacks each location above its sizes whenever the table is too narrow for its columns, and a long path there or in About wraps instead of widening the page.
+- **A long file-name title no longer pushes a dialog's close button off screen.** A dialog title with a long run without spaces, such as a movie titled after its file name, now wraps inside the dialog.
+- **Activity > Queue has select all on a phone.** At 900px and below the header holding the checkbox was hidden. It now stays, labelled **Select all**.
+- **Missing and Activity > Torrents can be sorted on a phone.** At 900px and below their headers were hidden along with the only sort controls. Their sort buttons now stay above the list. Missing's is also reachable by keyboard.
+- **Stacked tables name their values on narrow windows.** At 900px and below, where Missing, Activity > Queue, Torrents and History and System > Tasks stack their rows and drop their column titles, values such as sizes, dates, speeds and intervals are now prefixed with their column name.
 - **Crop Cover and Change Portrait show the image on a phone.** In windows 768px wide or narrower the cropper collapsed to a thin line, leaving no image or crop box to drag. It now fills the dialog's width.
 
 ## [0.12.3] - 2026-12-05

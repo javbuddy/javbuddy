@@ -36,6 +36,10 @@
 }
 
 .modal-shell-title {
+    /* A title often carries a movie or file name: an unbroken run longer than the dialog wraps, rather
+       than pushing the close button out of the panel. */
+    min-width: 0;
+    overflow-wrap: anywhere;
     margin: 0;
     font-size: 1.15rem;
     font-weight: 600;
@@ -172,6 +176,7 @@
 }
 
 .modal-shell-header-actions {
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     gap: 0.5rem;

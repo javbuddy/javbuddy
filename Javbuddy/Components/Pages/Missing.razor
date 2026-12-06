@@ -32,10 +32,11 @@ else if (total == 0)
         <span>Code</span>
         <span>Title</span>
         <span>Studio</span>
-        <span class="missing-sortable" @onclick="ToggleSort">
+        <button type="button" class="missing-sortable" @onclick="ToggleSort"
+                aria-label="Release Date, @(sortDescending ? "newest" : "oldest") first">
             Release Date
-            <span class="missing-sort-arrow">@(sortDescending ? "▼" : "▲")</span>
-        </span>
+            <span class="missing-sort-arrow" aria-hidden="true">@(sortDescending ? "▼" : "▲")</span>
+        </button>
         <span>Status</span>
     </div>
     <VirtualizedGrid @ref="grid"
@@ -53,8 +54,8 @@ else if (total == 0)
                 <div class="data-table-row data-table-stack missing-row missing-row-item" @key="movie.Id">
                     <span class="missing-code missing-cell" title="@movie.Code">@movie.Code</span>
                     <a class="data-table-link missing-title-link missing-cell" href="@($"/movies/{Uri.EscapeDataString(movie.Code ?? string.Empty)}")" title="@movie.DisplayName">@movie.DisplayName</a>
-                    <span class="missing-cell" title="@movie.MetaStudio">@(movie.MetaStudio ?? "—")</span>
-                    <span class="missing-cell">@(movie.MetaReleaseDate is { } d ? d.ToString("MMM d yyyy") : "—")</span>
+                    <span class="missing-cell" data-label="Studio" title="@movie.MetaStudio">@(movie.MetaStudio ?? "—")</span>
+                    <span class="missing-cell" data-label="Release Date">@(movie.MetaReleaseDate is { } d ? d.ToString("MMM d yyyy") : "—")</span>
                     <span class="missing-status">
                         @if (movie.MetaFetchedAt is null)
                         {

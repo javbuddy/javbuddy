@@ -1,9 +1,18 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using Javbuddy.Services.Actors;
 
 namespace Javbuddy.Components.Pages.ActorsSections;
 
 /// <summary>One optional or fixed column of the Actors table view.</summary>
-public sealed record ActorTableColumn(string Key, string Label, string Width, string? SortField, Func<ActorCardModel, string> Value, bool Optional = true);
+public sealed record ActorTableColumn(string Key, string Label, string Width, string? SortField, Func<ActorCardModel, string> Value, bool Optional = true)
+{
+    /// <summary>The narrowest the column gets: the pixel value in <see cref="Width"/>, which is the width itself
+    /// or the minimum of its minmax. Zero when it states none.</summary>
+    public int MinWidthPx => Regex.Match(Width, @"(\d+)px") is { Success: true } match
+        ? int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture)
+        : 0;
+}
 
 /// <summary>What the Actors grid cards and table rows show for an actor.</summary>
 public static class ActorCardText
@@ -24,6 +33,12 @@ public static class ActorCardText
         new("added", "Added", "110px", "recent", a => a.CreatedAt.ToString("yyyy-MM-dd")),
         new("state", "State", "minmax(160px, 1.5fr)", null, _ => ""),
     ];
+
+    /// <summary>The CSS width the table's rows need for these columns beside the 32px favorite and 180px name
+    /// columns: their minimums, the 0.75rem gaps between them and the row's 0.5rem padding on each side (see
+    /// Actors.razor.css's .actor-row).</summary>
+    public static string TableMinWidth(IReadOnlyCollection<ActorTableColumn> columns) =>
+        FormattableString.Invariant($"calc({32 + 180 + columns.Sum(c => c.MinWidthPx)}px + {columns.Count + 1} * 0.75rem + 1rem)");
 
     public static string SortFieldLabel(string field) => field switch
     {
