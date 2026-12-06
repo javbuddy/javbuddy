@@ -82,6 +82,7 @@ public class ClipEditorSceneTests : ClipEditorTestBase
     [Fact]
     public async Task AddScene_PrefillsStartFromPlayer_AndSaves()
     {
+        await sceneService.AddSceneAsync(movieId, 0, 60, "First");
         PlayerAt(125.5);
         IReadOnlyList<SceneItem>? reported = null;
         var cut = RenderEditor(onChanged: s => reported = s);
@@ -91,13 +92,22 @@ public class ClipEditorSceneTests : ClipEditorTestBase
         cut.Find(".scene-editor-title-input").Input("Bath");
         cut.Find(".scene-editor-form").Submit();
 
-        var stored = Assert.Single(await StoredScenesAsync());
+        var stored = (await StoredScenesAsync()).Single(s => s.Title == "Bath");
         Assert.Equal(125.5, stored.StartSeconds);
         Assert.Null(stored.EndSeconds);
-        Assert.Equal("Bath", stored.Title);
         Assert.Empty(cut.FindAll(".scene-editor-form"));
-        Assert.Contains("Bath", cut.Find(".scene-editor-row").TextContent);
-        Assert.Single(reported!);
+        Assert.Equal(2, reported!.Count);
+    }
+
+    [Fact]
+    public void AddScene_FirstScene_StartsAtZeroInsteadOfThePlayer()
+    {
+        PlayerAt(125.5);
+        var cut = RenderEditor();
+
+        cut.Find(".scene-editor-add-btn").Click();
+
+        Assert.Equal("0:00", cut.Find(".scene-editor-start-input").GetAttribute("value"));
     }
 
     [Fact]
@@ -116,8 +126,9 @@ public class ClipEditorSceneTests : ClipEditorTestBase
     }
 
     [Fact]
-    public void SetFromPlayer_WithoutPlayback_ShowsError()
+    public async Task SetFromPlayer_WithoutPlayback_ShowsError()
     {
+        await sceneService.AddSceneAsync(movieId, 0, 60, null);
         PlayerAt(null);
         var cut = RenderEditor();
 
@@ -239,14 +250,24 @@ public class ClipEditorSceneTests : ClipEditorTestBase
     [Fact]
     public async Task ShortcutM_AddsAnUntitledSceneAtTheCurrentTime()
     {
+        await sceneService.AddSceneAsync(movieId, 0, null, "First");
         var cut = RenderEditor(shortcuts: true);
 
         await cut.InvokeAsync(() => cut.Instance.AddSceneAtAsync(300));
 
-        var stored = Assert.Single(await StoredScenesAsync());
-        Assert.Equal(300d, stored.StartSeconds);
+        var stored = Assert.Single(await StoredScenesAsync(), s => s.StartSeconds == 300d);
         Assert.Null(stored.Title);
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".scene-editor-row")));
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".scene-editor-row").Count));
+    }
+
+    [Fact]
+    public async Task ShortcutM_StartsTheFirstSceneAtZero()
+    {
+        var cut = RenderEditor(shortcuts: true);
+
+        await cut.InvokeAsync(() => cut.Instance.AddSceneAtAsync(300));
+
+        Assert.Equal(0d, Assert.Single(await StoredScenesAsync()).StartSeconds);
     }
 
     [Fact]

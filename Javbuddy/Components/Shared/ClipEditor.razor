@@ -52,7 +52,7 @@
         <div class="clip-editor-add-row">
             @if (sceneForm is null)
             {
-                <button type="button" class="scene-editor-btn clip-btn scene-editor-add-btn" @onclick="StartAddSceneAsync" disabled="@busy" title="Add a scene starting at the player's current time">+ Scene</button>
+                <button type="button" class="scene-editor-btn clip-btn scene-editor-add-btn" @onclick="StartAddSceneAsync" disabled="@busy" title="Add a scene starting at the player's current time (the first scene starts at 0:00)">+ Scene</button>
             }
             @if (highlightForm is null)
             {
@@ -798,7 +798,8 @@
     private async Task StartAddSceneAsync()
     {
         error = null;
-        var time = await CurrentTimeAsync();
+        // The first scene starts at the beginning of the movie, not wherever the playhead happens to be.
+        var time = scenes.Count == 0 ? 0 : await CurrentTimeAsync();
         sceneForm = new SceneFormModel { Start = time is { } t ? SceneTimeFormat.FormatPrecise(t) : string.Empty };
     }
 
@@ -854,10 +855,10 @@
             closeForm: () => sceneForm = null);
     }
 
-    /// <summary>m: a new, untitled scene starting at the player's current time.</summary>
+    /// <summary>m: a new, untitled scene starting at the player's current time (0:00 for the movie's first scene).</summary>
     [JSInvokable]
     public Task AddSceneAtAsync(double seconds) =>
-        RunShortcutAsync(() => RunSceneAsync(() => SceneService.AddSceneAsync(MovieId, Clamp(seconds), null, null)));
+        RunShortcutAsync(() => RunSceneAsync(() => SceneService.AddSceneAsync(MovieId, scenes.Count == 0 ? 0 : Clamp(seconds), null, null)));
 
     /// <summary>Shift+M: ends the scene the playhead is in (the last one starting before it) here.</summary>
     [JSInvokable]

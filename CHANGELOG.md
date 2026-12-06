@@ -11,6 +11,7 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 ### Changed
 
 - In the clip editor's narrow layouts (the player's side panel, Movie Cleanup's card), a scene's, highlight's or apex's buttons (favorite, edit, delete, and play or the new group link) now stack in a column down the right of the row, so its actors and tags keep the row's width; scene and highlight buttons no longer sit on the title line. A wider editor keeps them in a row.
+- **The scene editor starts a movie's first scene at 0:00.** **+ Scene** and the `m` shortcut used the player's current position even with no scenes yet; the first scene now starts at the beginning, and later ones still use the playhead.
 
 ### Fixed
 
