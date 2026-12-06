@@ -53,6 +53,8 @@ public enum MovieFeatureFilterOption
     MetadataIncomplete,
     //; appended for the same cookie reason. A movie with an unidentified performer (Actor.PlaceholderMovieId).
     HasUnidentifiedActor,
+    //; appended for the same cookie reason. A movie with generated trickplay (scrub-bar thumbnails).
+    HasTrickplay,
 }
 
 /// <summary>What <see cref="MovieFilterToolbar"/> offers to pick from: the library's names, codecs, studios, genres, the
@@ -250,6 +252,7 @@ public static class MovieFilterOptions
         MovieFeatureFilterOption.HasRetiredActor => "Has retired actor",
         MovieFeatureFilterOption.MetadataIncomplete => "Metadata incomplete",
         MovieFeatureFilterOption.HasUnidentifiedActor => "Has unidentified actor",
+        MovieFeatureFilterOption.HasTrickplay => "Has trickplay",
         _ => option.ToString(),
     };
 

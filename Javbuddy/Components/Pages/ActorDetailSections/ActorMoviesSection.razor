@@ -24,6 +24,7 @@
                                 Choices="FilterChoices"
                                 StatusCounts="@(new MovieStatusCounts(StatusCounts.Total, StatusCounts.Missing, StatusCounts.Got))"
                                 Excludable="true"
+                                ShowTrickplayFilter="false"
                                 OnResetFilters="ResetFilters" />
 
             @if (!DisplayedMovies.Any())

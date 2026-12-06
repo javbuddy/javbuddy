@@ -151,6 +151,8 @@
     /// <summary>Off hides the All/Missing/Got buttons, for a host that only ever lists one status
     /// (the DeoVR group editor lists Got movies only).</summary>
     [Parameter] public bool ShowStatusFilter { get; set; } = true;
+    /// <summary>Off hides Features' "Has trickplay", for a host that filters its movies in memory, which can't see the stored trickplay.</summary>
+    [Parameter] public bool ShowTrickplayFilter { get; set; } = true;
 
     [Parameter] public string SearchPlaceholder { get; set; } = "Filter by code or title…";
 
@@ -419,6 +421,7 @@
         .ToList();
 
     private IReadOnlyList<MultiSelectOption> FeatureFilterOptions => MovieFilterOptions.Features
+        .Where(feature => ShowTrickplayFilter || feature != MovieFeatureFilterOption.HasTrickplay)
         .Select(feature => new MultiSelectOption(
             MovieFilterOptions.FeatureLabel(feature),
             State.Features.Contains(feature),

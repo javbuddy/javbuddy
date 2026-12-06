@@ -180,9 +180,19 @@ public static class MovieFilterPredicates
     }
 
     /// <summary>Every selected Features option must hold (AND across the group).</summary>
-    public static IQueryable<Movie> WhereFeatures(IQueryable<Movie> query, IReadOnlyCollection<MovieFeatureFilterOption>? features)
+    /// <param name="trickplaySets">The stored trickplay sets, for <see cref="MovieFeatureFilterOption.HasTrickplay"/>.</param>
+    public static IQueryable<Movie> WhereFeatures(IQueryable<Movie> query, IReadOnlyCollection<MovieFeatureFilterOption>? features, IQueryable<TrickplaySet>? trickplaySets = null)
     {
         if (features is not { Count: > 0 }) return query;
+
+        if (features.Contains(MovieFeatureFilterOption.HasTrickplay) && trickplaySets is not null)
+        {
+            // A whole-file set stored under the movie's code folder (TrickplayStore.CodeFolder, mirrored
+            // here so it translates to SQL, so it matches ASCII codes exactly); a set of a replaced file stays
+            // until the Trickplay Backfill task deletes it, and one of a non-primary version counts; a highlight's own set (SourceIdentity) doesn't count.
+            query = query.Where(m => m.Code != null && trickplaySets.Any(s => s.SourceIdentity == null
+                && s.CodeFolder == m.Code.Trim().ToUpper().Replace("/", "_").Replace("\\", "_")));
+        }
 
         if (features.Contains(MovieFeatureFilterOption.HasSubtitles))
         {

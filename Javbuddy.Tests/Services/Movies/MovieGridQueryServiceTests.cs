@@ -846,6 +846,22 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task HasTrickplayFeature_FindsMoviesWithAWholeFileSet_InTheDatabase()
+    {
+        using (var db = factory.CreateDbContext())
+        {
+            db.Movies.AddRange(new Movie { Code = "tp-001" }, new Movie { Code = "TP-002" }, new Movie { Code = "TP-003" }, new Movie { Code = "TP/004" });
+            db.TrickplaySets.AddRange(
+                new TrickplaySet { CodeFolder = "TP-001", Identity = "a" },
+                new TrickplaySet { CodeFolder = "TP_004", Identity = "c" },
+                new TrickplaySet { CodeFolder = "TP-003", Identity = "b", SourceIdentity = "a" });
+            db.SaveChanges();
+        }
+
+        Assert.Equal(["tp-001", "TP/004"], (await FilteredCodes(new(Features: [MovieFeatureFilterOption.HasTrickplay]))).Order().ToList());
+    }
+
+    [Fact]
     public async Task Summary_RangeOptions_SpanTheLibrary_AndSkipRangesWithNothingToSlide()
     {
         using (var db = factory.CreateDbContext())

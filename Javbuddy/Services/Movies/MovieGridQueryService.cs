@@ -456,7 +456,7 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         query = MovieFilterPredicates.WhereNotStudios(query, filter.ExcludedStudios);
         query = MovieFilterPredicates.WhereGenres(query, filter.Genres, filter.MatchAllGenres);
         query = MovieFilterPredicates.WhereNotGenres(query, filter.ExcludedGenres);
-        query = MovieFilterPredicates.WhereFeatures(query, filter.Features);
+        query = MovieFilterPredicates.WhereFeatures(query, filter.Features, db.TrickplaySets);
         query = MovieFilterPredicates.WhereCounts(query, filter.Counts);
         query = MovieFilterPredicates.WhereRanges(query, filter.Ranges);
         query = MovieFilterPredicates.WhereNfoDriftKinds(query, filter.NfoDriftKinds);
