@@ -58,8 +58,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 24px;
-    height: 24px;
+    /* The size of ClipRowActions' .clip-icon-btn, so the stacked column lines up. */
+    width: 1.6rem;
+    height: 1.6rem;
     padding: 0;
     background: transparent;
     border: 1px solid transparent;
@@ -103,4 +104,26 @@
     color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
     border: 1px solid var(--scene-editor-border, rgba(255, 255, 255, 0.14));
     border-radius: 999px;
+}
+
+/* The group toggle and ClipRowActions' buttons (display: contents, so they are this box's items):
+   a row beside the apex row, or a column down its right side when the editor is narrow, as in the
+   player's side panel and Movie Cleanup's card, where four buttons in a row squeezed the tags under them. */
+.apex-editor-actions {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 0.15rem;
+}
+
+@container apex-line (max-width: 28rem) {
+    .apex-editor-actions {
+        flex-direction: column;
+        align-self: flex-start;
+    }
+
+    /* As tall as the button column, so the row's hover and grouped backgrounds cover it. */
+    .apex-editor-row {
+        align-self: stretch;
+    }
 }

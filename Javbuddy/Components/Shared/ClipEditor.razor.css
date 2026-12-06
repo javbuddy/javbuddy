@@ -321,6 +321,11 @@
     min-width: 0;
 }
 
+/* ClipApexRow stacks its buttons in a column when its line is narrow (@container apex-line). */
+.apex-editor-item > .clip-editor-line {
+    container: apex-line / inline-size;
+}
+
 /* Collapsing a scene's highlights and apexes. */
 .clip-editor-collapse-btn {
     width: 1.1rem;
