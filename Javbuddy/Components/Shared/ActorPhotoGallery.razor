@@ -435,8 +435,13 @@
                 {
                     // The module failed to load (or, in tests, doesn't resolve): without it nothing would
                     // ever load the next batch, so offer the button.
-                    needsLoadMoreButton = true;
-                    StateHasChanged();
+                    // Only once: a failing import is retried by every render, so an unconditional
+                    // StateHasChanged here would render forever.
+                    if (!needsLoadMoreButton)
+                    {
+                        needsLoadMoreButton = true;
+                        StateHasChanged();
+                    }
                 }
             }
             else
