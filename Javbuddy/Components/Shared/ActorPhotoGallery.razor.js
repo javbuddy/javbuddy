@@ -12,6 +12,8 @@ let observer = null;
 let moreObserver = null;
 let dotNetRef = null;
 let pending = false;
+// The grid element can be replaced (e.g. an empty selection and back), so the load-more observer follows the latest one.
+let currentContainer = null;
 
 export function init(container, ref) {
     dispose();
@@ -38,7 +40,7 @@ export function init(container, ref) {
         // The sentinel after the expanded grid asks Blazor for the next batch of tiles, like /actors/photos.
         moreObserver = new IntersectionObserver((entries) => {
             if (pending || !entries.some(entry => entry.isIntersecting && entry.target.isConnected)) return;
-            requestMore(container);
+            requestMore(currentContainer);
         }, { rootMargin: '1600px 0px 1600px 0px' });
     }
 
@@ -47,7 +49,7 @@ export function init(container, ref) {
 
 async function requestMore(container) {
     const current = moreObserver;
-    const sentinel = container.querySelector('.actor-photo-gallery-sentinel');
+    const sentinel = container?.querySelector('.actor-photo-gallery-sentinel');
     if (!current || !sentinel) return;
     pending = true;
     current.disconnect();
@@ -57,13 +59,13 @@ async function requestMore(container) {
         // A disconnected circuit can reconnect; the next render observes the sentinel again.
     } finally {
         pending = false;
-        if (moreObserver === current) observeSentinel(container);
+        if (moreObserver === current) observeSentinel(currentContainer);
     }
 }
 
 function observeSentinel(container) {
     if (!moreObserver || pending) return;
-    const sentinel = container.querySelector('.actor-photo-gallery-sentinel');
+    const sentinel = container?.querySelector('.actor-photo-gallery-sentinel');
     if (sentinel?.isConnected) {
         // Re-observing delivers a fresh intersection entry, so a sentinel still in range loads the next batch.
         moreObserver.unobserve(sentinel);
@@ -72,6 +74,7 @@ function observeSentinel(container) {
 }
 
 export function observe(container) {
+    currentContainer = container;
     if (!container || typeof container.querySelectorAll !== 'function') return;
     if (!observer) {
         init(container, dotNetRef);
@@ -133,5 +136,6 @@ export function dispose() {
         moreObserver = null;
     }
     dotNetRef = null;
+    currentContainer = null;
     pending = false;
 }
