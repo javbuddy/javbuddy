@@ -417,82 +417,82 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
     [Fact]
     public void LargeGallery_RendersOnlyTheFirstBatchOfTiles_WithTheFullCountOnTheButton()
     {
-        var cut = RenderLargeGallery(400);
+        var cut = RenderLargeGallery(800);
 
-        Assert.Equal(150, cut.FindAll(".actor-photo-tile").Count);
-        Assert.Equal("Show all 400 photos", cut.Find(".actor-photo-gallery-expand").TextContent.Trim());
+        Assert.Equal(300, cut.FindAll(".actor-photo-tile").Count);
+        Assert.Equal("Show all 800 photos", cut.Find(".actor-photo-gallery-expand").TextContent.Trim());
         Assert.Empty(cut.FindAll(".actor-photo-gallery-sentinel"));
     }
 
     [Fact]
     public void Expanded_LoadMorePhotos_GrowsByABatchUntilEverythingIsRendered()
     {
-        var cut = RenderLargeGallery(400);
+        var cut = RenderLargeGallery(800);
         cut.Find(".actor-photo-gallery-expand").Click();
-        Assert.Equal(150, cut.FindAll(".actor-photo-tile").Count);
-
-        cut.InvokeAsync(() => cut.Instance.LoadMorePhotos(SentinelGeneration(cut)));
         Assert.Equal(300, cut.FindAll(".actor-photo-tile").Count);
 
         cut.InvokeAsync(() => cut.Instance.LoadMorePhotos(SentinelGeneration(cut)));
-        Assert.Equal(400, cut.FindAll(".actor-photo-tile").Count);
+        Assert.Equal(600, cut.FindAll(".actor-photo-tile").Count);
+
+        cut.InvokeAsync(() => cut.Instance.LoadMorePhotos(SentinelGeneration(cut)));
+        Assert.Equal(800, cut.FindAll(".actor-photo-tile").Count);
         Assert.Empty(cut.FindAll(".actor-photo-gallery-sentinel"));
     }
 
     [Fact]
     public void LoadMorePhotos_IgnoresAStaleGeneration_AndACollapsedGallery()
     {
-        var cut = RenderLargeGallery(400);
+        var cut = RenderLargeGallery(800);
         cut.InvokeAsync(() => cut.Instance.LoadMorePhotos(0));
-        Assert.Equal(150, cut.FindAll(".actor-photo-tile").Count);
+        Assert.Equal(300, cut.FindAll(".actor-photo-tile").Count);
 
         cut.Find(".actor-photo-gallery-expand").Click();
         var generation = SentinelGeneration(cut);
         cut.InvokeAsync(() => cut.Instance.LoadMorePhotos(generation - 1));
-        Assert.Equal(150, cut.FindAll(".actor-photo-tile").Count);
+        Assert.Equal(300, cut.FindAll(".actor-photo-tile").Count);
 
         cut.InvokeAsync(() => cut.Instance.LoadMorePhotos(generation));
-        Assert.Equal(300, cut.FindAll(".actor-photo-tile").Count);
+        Assert.Equal(600, cut.FindAll(".actor-photo-tile").Count);
     }
 
     [Fact]
     public void ExpandedAlbum_RendersWhole_WhileAllAndCollapsingStartTheBatchesOver()
     {
-        var cut = RenderLargeGallery(400, albumPhotoCount: 200);
+        var cut = RenderLargeGallery(800, albumPhotoCount: 500);
         cut.Find(".actor-photo-gallery-expand").Click();
         cut.InvokeAsync(() => cut.Instance.LoadMorePhotos(SentinelGeneration(cut)));
-        Assert.Equal(300, cut.FindAll(".actor-photo-tile").Count);
+        Assert.Equal(600, cut.FindAll(".actor-photo-tile").Count);
 
         // An album opened in the expanded view renders all its photos at once, with nothing left to load.
         cut.FindAll(".actor-photo-album-pill").Single(button => button.TextContent.Contains("Events")).Click();
-        Assert.Equal(200, cut.FindAll(".actor-photo-tile").Count);
+        Assert.Equal(500, cut.FindAll(".actor-photo-tile").Count);
         Assert.Empty(cut.FindAll(".actor-photo-gallery-sentinel"));
         Assert.Equal("Show fewer photos", cut.Find(".actor-photo-gallery-expand").TextContent.Trim());
 
         // Back to All: the batches start over.
         cut.FindAll(".actor-photo-album-pill").Single(button => button.TextContent.StartsWith("All")).Click();
-        Assert.Equal(150, cut.FindAll(".actor-photo-tile").Count);
+        Assert.Equal(300, cut.FindAll(".actor-photo-tile").Count);
         Assert.NotEmpty(cut.FindAll(".actor-photo-gallery-sentinel"));
 
         cut.FindAll(".actor-photo-album-pill").Single(button => button.TextContent.Contains("Events")).Click();
         cut.Find(".actor-photo-gallery-expand").Click();
-        Assert.Equal(150, cut.FindAll(".actor-photo-tile").Count);
-        Assert.Equal("Show all 200 photos", cut.Find(".actor-photo-gallery-expand").TextContent.Trim());
+        Assert.Equal(300, cut.FindAll(".actor-photo-tile").Count);
+        Assert.Equal("Show all 500 photos", cut.Find(".actor-photo-gallery-expand").TextContent.Trim());
     }
 
     [Fact]
     public void Lightbox_NavigatesPastTheRenderedTiles_ToAnyPhotoOfTheFilteredList()
     {
-        var cut = RenderLargeGallery(400);
+        var cut = RenderLargeGallery(800);
 
-        cut.FindAll(".actor-photo-tile")[149].Click();
-        Assert.Equal("150 / 400", cut.Find(".gallery-index").TextContent.Trim());
+        cut.FindAll(".actor-photo-tile")[299].Click();
+        Assert.Equal("300 / 800", cut.Find(".gallery-index").TextContent.Trim());
 
         cut.Find(".gallery-nav-next").Click();
 
-        Assert.Equal("151 / 400", cut.Find(".gallery-index").TextContent.Trim());
-        Assert.Contains("/actor-photo/151/full", cut.Find(".gallery-image").GetAttribute("src"));
-        Assert.Equal(150, cut.FindAll(".actor-photo-tile").Count);
+        Assert.Equal("301 / 800", cut.Find(".gallery-index").TextContent.Trim());
+        Assert.Contains("/actor-photo/301/full", cut.Find(".gallery-image").GetAttribute("src"));
+        Assert.Equal(300, cut.FindAll(".actor-photo-tile").Count);
     }
 
     private static List<ActorPhotoSummary> Photos(int count, int albumPhotoCount = 0) =>
@@ -501,7 +501,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
     [Fact]
     public void Tiles_NeverCarryAnEagerSrc_SoTheLazyLoaderAloneDecidesWhatLoads()
     {
-        var cut = RenderLargeGallery(400);
+        var cut = RenderLargeGallery(800);
 
         // The viewport-gated loader sets src; a tile that renders its own would load regardless of the
         // viewport and lose it again when a re-render moves the tile to a different index.
@@ -520,21 +520,21 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
         var cut = Render<ActorPhotoGallery>(parameters => parameters.Add(component => component.ActorId, 7));
         Assert.Empty(cut.FindAll("[aria-busy]"));
 
-        cut.InvokeAsync(() => full.SetResult(new ActorPhotoGalleryData([], Photos(400))));
+        cut.InvokeAsync(() => full.SetResult(new ActorPhotoGalleryData([], Photos(800))));
 
-        cut.WaitForAssertion(() => Assert.Equal(150, cut.FindAll(".actor-photo-tile").Count));
-        Assert.Equal("(400)", cut.Find(".actor-photo-count").TextContent.Trim());
-        Assert.Equal("Show all 400 photos", cut.Find(".actor-photo-gallery-expand").TextContent.Trim());
+        cut.WaitForAssertion(() => Assert.Equal(300, cut.FindAll(".actor-photo-tile").Count));
+        Assert.Equal("(800)", cut.Find(".actor-photo-count").TextContent.Trim());
+        Assert.Equal("Show all 800 photos", cut.Find(".actor-photo-gallery-expand").TextContent.Trim());
     }
 
     [Fact]
     public void AfterFiltering_TilesStillCarryNoSrcToLose()
     {
-        var cut = RenderLargeGallery(400, albumPhotoCount: 200);
+        var cut = RenderLargeGallery(800, albumPhotoCount: 500);
 
         cut.FindAll(".actor-photo-album-pill").Single(button => button.TextContent.Contains("Events")).Click();
 
-        Assert.Equal(150, cut.FindAll(".actor-photo-tile").Count);
+        Assert.Equal(300, cut.FindAll(".actor-photo-tile").Count);
         Assert.All(cut.FindAll(".actor-photo-tile-img"), img => Assert.Null(img.GetAttribute("src")));
     }
 }
@@ -546,7 +546,7 @@ public class ActorPhotoGalleryPrerenderTests : PrerenderBunitContext
     public void WhenNotInteractive_PrerendersTheFirstBatch_WithFullCounts_AndTheInlineThumbnailScript()
     {
         var service = Substitute.For<IActorPhotoService>();
-        var photos = Enumerable.Range(1, 400).Select(id => new ActorPhotoSummary(id, null, new DateTime(2026, 1, 1))).ToList();
+        var photos = Enumerable.Range(1, 800).Select(id => new ActorPhotoSummary(id, null, new DateTime(2026, 1, 1))).ToList();
         service.GetGalleryAsync(7, Arg.Any<CancellationToken>()).Returns(new ActorPhotoGalleryData([], photos));
         Services.AddSingleton(service);
 
@@ -556,9 +556,9 @@ public class ActorPhotoGalleryPrerenderTests : PrerenderBunitContext
 
         // The real card, not a placeholder: the circuit's render of the same markup then swaps in invisibly.
         Assert.Empty(cut.FindAll("[aria-busy]"));
-        Assert.Equal(150, cut.FindAll(".actor-photo-tile").Count);
-        Assert.Equal("(400)", cut.Find(".actor-photo-count").TextContent.Trim());
-        Assert.Equal("Show all 400 photos", cut.Find(".actor-photo-gallery-expand").TextContent.Trim());
+        Assert.Equal(300, cut.FindAll(".actor-photo-tile").Count);
+        Assert.Equal("(800)", cut.Find(".actor-photo-count").TextContent.Trim());
+        Assert.Equal("Show all 800 photos", cut.Find(".actor-photo-gallery-expand").TextContent.Trim());
         Assert.Single(cut.FindAll("script"));
     }
 }

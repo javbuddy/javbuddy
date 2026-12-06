@@ -17,7 +17,7 @@ public class ActorPhotoGalleryLoadMoreFlowTests(E2EFixture fixture)
     {
         fixture.ResetFakes();
         var actor = await DbSeeding.SeedActorAsync(fixture.DbFactory, "GalleryRebuild");
-        await DbSeeding.SeedActorPhotosAsync(fixture.DbFactory, actor.Id, 400,
+        await DbSeeding.SeedActorPhotosAsync(fixture.DbFactory, actor.Id, 800,
             [(Guid.NewGuid(), 0.75), (Guid.NewGuid(), 1.5), (Guid.NewGuid(), 1)]);
         try
         {
@@ -27,10 +27,10 @@ public class ActorPhotoGalleryLoadMoreFlowTests(E2EFixture fixture)
             await page.GotoInteractiveAsync($"/actors/{Uri.EscapeDataString($"{actor.LastName} {actor.FirstName}".Trim())}");
 
             var tiles = page.Locator(".actor-photo-gallery .actor-photo-tile");
-            await Expect(tiles).ToHaveCountAsync(150);
-            await page.GetByRole(AriaRole.Button, new() { Name = "Show all 400 photos" }).ClickAsync();
-            await page.Locator(".actor-photo-gallery-sentinel").ScrollIntoViewIfNeededAsync();
             await Expect(tiles).ToHaveCountAsync(300);
+            await page.GetByRole(AriaRole.Button, new() { Name = "Show all 800 photos" }).ClickAsync();
+            await page.Locator(".actor-photo-gallery-sentinel").ScrollIntoViewIfNeededAsync();
+            await Expect(tiles).ToHaveCountAsync(600);
 
             var gallery = page.Locator(".actor-photo-gallery");
             await gallery.GetByRole(AriaRole.Button, new() { Name = "Albums", Exact = true }).ClickAsync();
@@ -38,10 +38,10 @@ public class ActorPhotoGalleryLoadMoreFlowTests(E2EFixture fixture)
             await gallery.GetByRole(AriaRole.Button, new() { Name = "Create", Exact = true }).ClickAsync();
             await Expect(gallery.GetByText("No photos in this selection yet.")).ToBeVisibleAsync();
 
-            await gallery.GetByRole(AriaRole.Button, new() { Name = "All (400)" }).ClickAsync();
-            await Expect(tiles).ToHaveCountAsync(150);
-            await page.Locator(".actor-photo-gallery-sentinel").ScrollIntoViewIfNeededAsync();
+            await gallery.GetByRole(AriaRole.Button, new() { Name = "All (800)" }).ClickAsync();
             await Expect(tiles).ToHaveCountAsync(300);
+            await page.Locator(".actor-photo-gallery-sentinel").ScrollIntoViewIfNeededAsync();
+            await Expect(tiles).ToHaveCountAsync(600);
 
             await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
             Assert.Empty(errors);
