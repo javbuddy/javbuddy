@@ -441,18 +441,18 @@ public sealed partial class SceneWallQueryService(
                 var group = groupsByLeader[p.Id];
                 var leader = group.Leader;
                 var ownTags = group.CombinedTags;
-                var inheritedTags = group.Members
-                    .SelectMany(m => inherited[m.Id])
-                    .DistinctBy(t => t.TagId)
-                    .OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)
-                    .ToList();
+                IReadOnlyList<SceneTagItem> inheritedTags = group.IsGroup
+                    // In InheritedTagsAsync's order: by parent (else its own name), then name.
+                    ? [.. group.Members.SelectMany(m => inherited[m.Id]).DistinctBy(t => t.TagId)
+                        .OrderBy(t => t.ParentName ?? t.Name, StringComparer.OrdinalIgnoreCase).ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase)]
+                    : [.. inherited[leader.Id]];
                 return new ApexWallCard(
                     leader.Id,
                     p.MovieId,
                     p.Code ?? string.Empty,
                     MovieTitleWithoutCode(p.Title, p.Code),
                     // The wall names the actors even in a solo movie, unlike Movie Detail.
-                    group.DisplayLabel(includeActorsWhenSolo: true),
+                    group.DisplayLabel(nameAllActors: true),
                     leader.Seconds,
                     group.CombinedActorNames,
                     ownTags,
@@ -841,7 +841,8 @@ public sealed partial class SceneWallQueryService(
         }
         if (filter.FavoritesOnly)
         {
-            query = query.Where(leader => db.MovieApexes.Any(m => (m.GroupLeaderId ?? m.Id) == leader.Id && m.IsFavorite));
+            // The leader itself, else a follower by the indexed GroupLeaderId (a COALESCE key can't use the index).
+            query = query.Where(leader => leader.IsFavorite || db.MovieApexes.Any(m => m.GroupLeaderId == leader.Id && m.IsFavorite));
         }
         return query;
     }

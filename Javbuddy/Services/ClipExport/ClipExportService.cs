@@ -123,7 +123,7 @@ public sealed class ClipExportService(
         }
     }
 
-    private readonly record struct ApexExportRow(int Id, double Seconds, double? LeadIn, double? Tail, bool GroupWithPrevious);
+    private readonly record struct ApexExportRow(int Id, double Seconds, double? LeadIn, double? Tail, int? GroupLeaderId);
 
     /// <summary>A clip as loaded: its movie, and either its own range (highlight), every apex of the movie (apex:
     /// position and overlap grouping depend on siblings), or every scene of the movie (scene: position, title and
@@ -163,7 +163,7 @@ public sealed class ClipExportService(
                     if (apex is null) return null;
                     var siblings = await db.MovieApexes.AsNoTracking().Where(a => a.MovieId == apex.MovieId)
                         .OrderBy(a => a.Seconds).ThenBy(a => a.Id)
-                        .Select(a => new ApexExportRow(a.Id, a.Seconds, a.LeadInSeconds, a.TailSeconds, a.GroupWithPrevious))
+                        .Select(a => new ApexExportRow(a.Id, a.Seconds, a.LeadInSeconds, a.TailSeconds, a.GroupLeaderId))
                         .ToListAsync(ct);
                     return new ClipRow(kind, apex.MovieId, apex.MediaDurationSeconds, string.Empty, 0, 0, [], siblings);
                 }
@@ -194,7 +194,7 @@ public sealed class ClipExportService(
                             OwnLeadInSeconds = a.LeadIn,
                             OwnTailSeconds = a.Tail,
                             Window = ApexRanges.Resolve(a.LeadIn, a.Tail, defaultWindow),
-                            GroupWithPrevious = a.GroupWithPrevious,
+                            GroupLeaderId = a.GroupLeaderId,
                         })
                         .ToList();
                     var group = ApexRanges.Group(items, durationSeconds).FirstOrDefault(g => g.Members.Any(m => m.Id == id));

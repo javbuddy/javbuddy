@@ -614,4 +614,26 @@ public class ClipEditorApexTests : ClipEditorTestBase
         var checkbox = cut.Find(".apex-editor-group-input");
         Assert.True(checkbox.HasAttribute("checked"));
     }
+
+    [Fact]
+    public async Task OptedInApexThatNoLongerOverlaps_KeepsAPressedToggleWithoutABadge_AndCanBeCleared()
+    {
+        await apexService.AddApexAsync(movieId, 100, []);
+        var moved = (await apexService.AddApexAsync(movieId, 106, [], groupWithPrevious: true)).ApexId!.Value;
+        await apexService.UpdateApexAsync(moved, 200, []); // out of overlap; the opt-in stays
+
+        var cut = RenderEditor();
+
+        var groupBtn = Assert.Single(cut.FindAll(".apex-editor-group-btn"));
+        Assert.Equal("true", groupBtn.GetAttribute("aria-pressed"));
+        Assert.Contains("doesn't overlap now", groupBtn.GetAttribute("title"));
+        Assert.Empty(cut.FindAll(".apex-editor-group-badge"));
+
+        // The form keeps the checkbox enabled so the kept opt-in can be cleared.
+        await cut.FindAll(".apex-editor-edit-btn")[1].ClickAsync();
+        var checkbox = cut.Find(".apex-editor-group-input");
+        Assert.True(checkbox.HasAttribute("checked"));
+        Assert.False(checkbox.HasAttribute("disabled"));
+        Assert.Contains("doesn't overlap now", cut.Find(".apex-editor-group-check").TextContent);
+    }
 }

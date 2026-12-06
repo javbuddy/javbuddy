@@ -1,6 +1,7 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 
 namespace Javbuddy.Tests.Services.Scenes;
@@ -28,7 +29,7 @@ public class ApexGroupingTests
     }
 
     [Fact]
-    public async Task SetGroupWithPrevious_GroupsOverlappingApexes_AndAutoSplitsOnMoveOrDelete()
+    public async Task SetGroupWithPrevious_GroupsOverlappingApexes_AndSplitsOnMoveOrDelete_KeepingTheOptIn()
     {
         using var factory = new TestDbContextFactory();
         var (movieId, _, _, _, _) = await SeedMovieWithCastAndTagsAsync(factory);
@@ -42,21 +43,46 @@ public class ApexGroupingTests
         Assert.Equal([(a1, false, (int?)null), (a2, true, a1), (a3, true, a1)],
             grouped.Select(a => (a.Id, a.GroupWithPrevious, a.GroupLeaderId)));
 
-        // Deleting the leader promotes a2 to leader while keeping a3 grouped with it.
+        // Deleting the leader promotes a2 to leader while keeping a3 grouped with it; a2's own opt-in stays
+        // (with nothing before it, it just has no group to join).
         await service.DeleteApexAsync(a1);
         var afterDelete = await service.GetApexesAsync(movieId);
-        Assert.Equal([(a2, false, (int?)null), (a3, true, a2)],
+        Assert.Equal([(a2, true, (int?)null), (a3, true, a2)],
             afterDelete.Select(a => (a.Id, a.GroupWithPrevious, a.GroupLeaderId)));
 
-        // Moving a3 past overlap clears its grouping automatically.
+        // Moving a3 past overlap takes it out of the group but keeps its opt-in...
         await service.UpdateApexAsync(a3, 200, []);
         var afterMove = await service.GetApexesAsync(movieId);
-        Assert.Equal([(a2, false, (int?)null), (a3, false, (int?)null)],
+        Assert.Equal([(a2, true, (int?)null), (a3, true, (int?)null)],
             afterMove.Select(a => (a.Id, a.GroupWithPrevious, a.GroupLeaderId)));
+
+        // ...so moving it back regroups it.
+        await service.UpdateApexAsync(a3, 112, []);
+        var afterMoveBack = await service.GetApexesAsync(movieId);
+        Assert.Equal([(a2, true, (int?)null), (a3, true, a2)],
+            afterMoveBack.Select(a => (a.Id, a.GroupWithPrevious, a.GroupLeaderId)));
     }
 
     [Fact]
-    public async Task ShrinkingDefaultPlaybackWindow_SplitsGroupsThatNoLongerOverlap()
+    public async Task SetGroupWithPrevious_FailsWithoutChangingAnything_WhenTheApexDoesNotOverlap()
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, _, _, _, _) = await SeedMovieWithCastAndTagsAsync(factory);
+        var service = new MovieApexService(factory);
+        await service.AddApexAsync(movieId, 100, []);
+        var far = (await service.AddApexAsync(movieId, 200, [])).ApexId!.Value;
+
+        var result = await service.SetGroupWithPreviousAsync(far, true);
+
+        Assert.False(result.Success);
+        Assert.NotNull(result.ErrorMessage);
+        var apex = (await service.GetApexesAsync(movieId)).Single(a => a.Id == far);
+        Assert.False(apex.GroupWithPrevious);
+        Assert.Null(apex.GroupLeaderId);
+    }
+
+    [Fact]
+    public async Task ShrinkingDefaultPlaybackWindow_SplitsGroupsThatNoLongerOverlap_AndRestoringItRegroupsThem()
     {
         using var factory = new TestDbContextFactory();
         var (movieId, _, _, _, _) = await SeedMovieWithCastAndTagsAsync(factory);
@@ -74,15 +100,35 @@ public class ApexGroupingTests
         Assert.Null(error);
 
         var apexes = await service.GetApexesAsync(movieId);
-        Assert.All(apexes, a =>
-        {
-            Assert.False(a.GroupWithPrevious);
-            Assert.Null(a.GroupLeaderId);
-        });
+        Assert.All(apexes, a => Assert.Null(a.GroupLeaderId));
+        Assert.True(apexes.Single(a => a.Id == a2).GroupWithPrevious); // the opt-in survives
+
+        // Back to 5s/5s: the kept opt-in groups them again.
+        Assert.Null(await settings.SaveAsync(new ApexPlaybackSettings { LeadInSeconds = 5, TailSeconds = 5 }));
+        Assert.Equal(a1, (await service.GetApexesAsync(movieId)).Single(a => a.Id == a2).GroupLeaderId);
     }
 
     [Fact]
-    public async Task SceneWallAndPlaylist_TreatGroupedApexesAsOneUnit_IncludingOptionAFiltering()
+    public async Task RecomputeApexGroups_FollowsAnEnvironmentOverrideChangedBetweenRuns()
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, _, _, _, _) = await SeedMovieWithCastAndTagsAsync(factory);
+        var service = new MovieApexService(factory);
+        var a1 = (await service.AddApexAsync(movieId, 100, [])).ApexId!.Value;
+        var a2 = (await service.AddApexAsync(movieId, 109, [], groupWithPrevious: true)).ApexId!.Value;
+        Assert.Equal(a1, (await service.GetApexesAsync(movieId)).Single(a => a.Id == a2).GroupLeaderId);
+
+        // As at startup with ApexPlayback__LeadInSeconds / __TailSeconds now set to 2 s.
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["ApexPlayback:LeadInSeconds"] = "2", ["ApexPlayback:TailSeconds"] = "2" })
+            .Build();
+        await new ApexPlaybackSettingsService(factory, config).RecomputeApexGroupsAsync();
+
+        Assert.All(await service.GetApexesAsync(movieId), a => Assert.Null(a.GroupLeaderId));
+    }
+
+    [Fact]
+    public async Task SceneWallAndPlaylist_TreatGroupedApexesAsOneUnit_IncludingWholeGroupFiltering()
     {
         using var factory = new TestDbContextFactory();
         var (movieId, tagA, tagB, actorA, actorB) = await SeedMovieWithCastAndTagsAsync(factory);
@@ -112,7 +158,7 @@ public class ApexGroupingTests
         Assert.Equal(["Creampie", "Squirt"], card.Tags.Select(t => t.Name));
         Assert.True(card.IsFavorite);
 
-        // Option A filtering: matching tagA returns the whole group; MatchAll across tagA + tagB matches the group.
+        // Whole-group filtering: matching tagA returns the whole group; MatchAll across tagA + tagB matches the group.
         var byTagA = await wall.GetApexPageAsync(new SceneWallFilter(ApexTagIds: [tagA]), SceneWallSort.ReleaseDate, 0, 0, 10);
         Assert.Equal(1, byTagA.TotalCount);
         Assert.Equal(2, Assert.Single(byTagA.Cards).ApexCount);
@@ -132,5 +178,41 @@ public class ApexGroupingTests
         Assert.Equal(a1, clip.Id);
         Assert.Equal((95d, 111d), (clip.StartSeconds, clip.EndSeconds));
         Assert.Equal("2 apexes · Aika, Bea — Creampie, Squirt", clip.DisplayTitle);
+    }
+
+    [Fact]
+    public async Task SceneWall_CardsCountAndPlaylistAgree_OnTheStoredGrouping()
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, _, _, _, _) = await SeedMovieWithCastAndTagsAsync(factory);
+        var sceneService = new MovieSceneService(factory);
+        var apexService = new MovieApexService(factory);
+        var a1 = (await apexService.AddApexAsync(movieId, 100, [])).ApexId!.Value;
+        var a2 = (await apexService.AddApexAsync(movieId, 300, [])).ApexId!.Value;
+
+        // A stored grouping whose windows no longer overlap (as a changed window leaves it until the next
+        // regrouping): every view still goes by it rather than re-checking the overlap itself.
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var follower = await db.MovieApexes.SingleAsync(a => a.Id == a2);
+            follower.GroupWithPrevious = true;
+            follower.GroupLeaderId = a1;
+            await db.SaveChangesAsync();
+            await ClipActorSync.RefreshAsync(db, movieId, CancellationToken.None);
+        }
+
+        var wall = new SceneWallQueryService(factory, sceneService, apexService: apexService);
+        var page = await wall.GetApexPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 0, 0, 10);
+        Assert.Equal(1, page.TotalCount);
+        var card = Assert.Single(page.Cards);
+        Assert.Equal((a1, 2), (card.ApexId, card.ApexCount));
+        Assert.Equal((95d, 305d), (card.StartSeconds, card.EndSeconds));
+
+        var clip = Assert.Single(await wall.GetApexPlaylistAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 0));
+        Assert.Equal((a1, 95d, 305d), (clip.Id, clip.StartSeconds, clip.EndSeconds));
+
+        var movieApexes = await apexService.GetApexesAsync(movieId);
+        var group = Assert.Single(ApexRanges.Group(movieApexes, 600));
+        Assert.Equal((95d, 305d), (group.StartSeconds, group.EndSeconds));
     }
 }

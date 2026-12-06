@@ -24,13 +24,14 @@
                            OnNow="() => OnWindowNow.InvokeAsync(true)" NowTitle="End the clip at the player's current time (after the apex)" />
         </span>
     </div>
-    @if (CanGroupWithPrevious() || Model.GroupWithPrevious)
+    @{ var canGroup = CanGroupWithPrevious(); }
+    @if (canGroup || Model.GroupWithPrevious)
     {
-        var canGroup = CanGroupWithPrevious();
+        @* Kept enabled while checked, so an opt-in that doesn't overlap now can still be cleared. *@
         <label class="apex-editor-group-check">
-            <input type="checkbox" class="apex-editor-group-input" @bind="Model.GroupWithPrevious" disabled="@(Busy || !canGroup)" />
+            <input type="checkbox" class="apex-editor-group-input" @bind="Model.GroupWithPrevious" disabled="@Busy" />
             <span>Group with previous apex</span>
-            <span class="apex-editor-hint clip-form-hint">@(canGroup ? "(overlapping windows play as one)" : "(no longer overlaps; will ungroup on save)")</span>
+            <span class="apex-editor-hint clip-form-hint">@(canGroup ? "(overlapping windows play as one)" : "(doesn't overlap now; groups again once it does)")</span>
         </label>
     }
     <div class="apex-editor-field clip-form-field">

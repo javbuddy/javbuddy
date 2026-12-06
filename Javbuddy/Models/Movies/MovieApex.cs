@@ -24,7 +24,8 @@ public class MovieApex
 
     public DateTime? FavoritedAt { get; set; }
 
-    /// <summary>Manual opt-in to group this apex with the preceding overlapping apex in the same movie.</summary>
+    /// <summary>Manual opt-in to group this apex with the preceding apex in the same movie. Kept while their
+    /// windows don't overlap, so the group forms again when they do.</summary>
     public bool GroupWithPrevious { get; set; }
 
     /// <summary>The earliest apex's Id in this apex's active overlap group; null for singletons and for the

@@ -99,33 +99,30 @@ public sealed partial class SceneWallQueryService
         // on the apex; inherited tags show as chips and count in the filters.
         var tags = (await db.ApexTags.AsNoTracking()
                 .Where(at => memberIds.Contains(at.ApexId))
-                .Select(at => new { Owner = at.ApexId, at.Tag.Name })
+                .Select(at => new { Owner = at.ApexId, at.TagId, at.Tag.Name })
                 .ToListAsync(ct))
-            .ToLookup(t => t.Owner, t => t.Name);
+            .ToLookup(t => t.Owner);
         var defaultWindow = await apexes.GetDefaultWindowAsync(ct);
         var membersByLeader = members.ToLookup(m => m.LeaderId);
 
         return [.. leaders.Select(r =>
         {
+            // Merged and titled like ApexRanges.Group and ApexGroup.DisplayLabel, from the names loaded here.
             var groupMembers = membersByLeader[r.Id].ToList();
-            var ranges = groupMembers
-                .Select(m => ApexRanges.ClipFor(m.Seconds, ApexRanges.Resolve(m.LeadInSeconds, m.TailSeconds, defaultWindow), r.MediaDurationSeconds))
-                .ToList();
-            var start = ranges.Min(x => x.Start);
-            var end = ranges.Max(x => x.End);
-            var combinedActors = groupMembers
+            var (start, end) = ApexRanges.MergedClip(
+                groupMembers.Select(m => (m.Seconds, ApexRanges.Resolve(m.LeadInSeconds, m.TailSeconds, defaultWindow))),
+                r.MediaDurationSeconds);
+            var groupActors = groupMembers
                 .SelectMany(m => actors[m.Id])
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(n => n, StringComparer.OrdinalIgnoreCase);
-            var combinedTags = groupMembers
+            var groupTags = groupMembers
                 .SelectMany(m => tags[m.Id])
-                .Distinct(StringComparer.CurrentCultureIgnoreCase)
+                .DistinctBy(t => t.TagId)
+                .Select(t => t.Name)
                 .OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase);
             // The wall names the actors even in a solo movie, like its cards.
-            var details = ActorTagLabel.Format(combinedActors, combinedTags);
-            var title = groupMembers.Count > 1
-                ? details is not null ? $"{groupMembers.Count} apexes · {details}" : $"{groupMembers.Count} apexes"
-                : details ?? "Apex";
+            var title = ApexGroup.FormatTitle(groupMembers.Count, groupActors, groupTags);
             return new WallPlaylistClip(r.Id, r.MovieId, r.Code ?? string.Empty, title, start, end, r.JellyfinItemId, r.JellyfinServerId, r.MediaDurationSeconds);
         })];
     }

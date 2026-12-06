@@ -3,8 +3,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Scenes;
 
-/// <summary>Keeps <c>MovieApex.GroupWithPrevious</c> and <c>MovieApex.GroupLeaderId</c> in step with effective
-/// playback-window overlaps whenever a movie's apexes or the default apex window change.</summary>
+/// <summary>Keeps <c>MovieApex.GroupLeaderId</c> in step with effective playback-window overlaps whenever a
+/// movie's apexes or the default apex window change (and at startup, for an environment override changed
+/// between runs). <c>MovieApex.GroupWithPrevious</c> is the user's opt-in and is never cleared here: an opted-in
+/// apex that no longer overlaps just leaves its group, and rejoins once the windows overlap again.</summary>
 internal static class ApexGroupMaintenance
 {
     public static async Task RecomputeMovieAsync(AppDbContext db, int movieId, ApexWindow defaultWindow, CancellationToken ct)
@@ -13,13 +15,18 @@ internal static class ApexGroupMaintenance
             .Where(m => m.Id == movieId)
             .Select(m => m.MediaDurationSeconds)
             .FirstOrDefaultAsync(ct);
+        await RecomputeMovieAsync(db, movieId, duration, defaultWindow, ct);
+    }
 
+    /// <summary>As <see cref="RecomputeMovieAsync(AppDbContext, int, ApexWindow, CancellationToken)"/>, with the
+    /// movie's duration the caller already loaded.</summary>
+    public static async Task RecomputeMovieAsync(AppDbContext db, int movieId, double? durationSeconds, ApexWindow defaultWindow, CancellationToken ct)
+    {
         var apexes = await db.MovieApexes
             .Where(a => a.MovieId == movieId)
-            .OrderBy(a => a.Seconds).ThenBy(a => a.Id)
             .ToListAsync(ct);
 
-        if (ApplyAssignments(apexes, defaultWindow, duration))
+        if (ApplyAssignments(apexes, defaultWindow, durationSeconds))
         {
             await db.SaveChangesAsync(ct);
         }
@@ -27,6 +34,7 @@ internal static class ApexGroupMaintenance
 
     public static async Task RecomputeAllGroupedMoviesAsync(AppDbContext db, ApexWindow defaultWindow, CancellationToken ct)
     {
+        // Without an opt-in nothing can be grouped, so only those movies can change.
         var movieIds = await db.MovieApexes
             .Where(a => a.GroupWithPrevious || a.GroupLeaderId != null)
             .Select(a => a.MovieId)
@@ -41,16 +49,12 @@ internal static class ApexGroupMaintenance
 
         var apexes = await db.MovieApexes
             .Where(a => movieIds.Contains(a.MovieId))
-            .OrderBy(a => a.MovieId).ThenBy(a => a.Seconds).ThenBy(a => a.Id)
             .ToListAsync(ct);
 
         var changed = false;
-        foreach (var group in apexes.GroupBy(a => a.MovieId))
+        foreach (var movie in apexes.GroupBy(a => a.MovieId))
         {
-            if (ApplyAssignments(group.ToList(), defaultWindow, durations.GetValueOrDefault(group.Key)))
-            {
-                changed = true;
-            }
+            changed |= ApplyAssignments([.. movie], defaultWindow, durations.GetValueOrDefault(movie.Key));
         }
 
         if (changed)
@@ -63,28 +67,21 @@ internal static class ApexGroupMaintenance
     {
         if (apexes.Count == 0) return false;
 
-        var inputs = apexes
-            .Select(a => new ApexGroupInput(a.Id, a.Seconds, ApexRanges.Resolve(a.LeadInSeconds, a.TailSeconds, defaultWindow), a.GroupWithPrevious))
-            .ToList();
-        var assignments = ApexRanges.ComputeGroupAssignments(inputs, durationSeconds)
-            .ToDictionary(x => x.Id);
+        var leaders = ApexRanges.ComputeGroupAssignments(
+                apexes.Select(a => new ApexGroupInput(a.Id, a.Seconds, ApexRanges.Resolve(a.LeadInSeconds, a.TailSeconds, defaultWindow), a.GroupWithPrevious)),
+                durationSeconds)
+            .ToDictionary(x => x.Id, x => x.GroupLeaderId);
 
         var changed = false;
         foreach (var apex in apexes)
         {
-            var next = assignments[apex.Id];
-            if (apex.GroupWithPrevious != next.GroupWithPrevious)
+            var leaderId = leaders[apex.Id];
+            if (apex.GroupLeaderId != leaderId)
             {
-                apex.GroupWithPrevious = next.GroupWithPrevious;
-                changed = true;
-            }
-            if (apex.GroupLeaderId != next.GroupLeaderId)
-            {
-                apex.GroupLeaderId = next.GroupLeaderId;
+                apex.GroupLeaderId = leaderId;
                 changed = true;
             }
         }
-
         return changed;
     }
 }

@@ -32,7 +32,7 @@
             disabled="@Busy"
             aria-pressed="@Apex.GroupWithPrevious.ToString().ToLowerInvariant()"
             aria-label="@(Apex.GroupWithPrevious ? $"Ungroup apex at {SceneTimeFormat.Format(Apex.Seconds)} from previous" : $"Group apex at {SceneTimeFormat.Format(Apex.Seconds)} with previous")"
-            title="@(Apex.GroupWithPrevious ? "Ungroup from previous apex" : "Group with previous overlapping apex")"
+            title="@ToggleGroupTitle"
             @onclick="OnToggleGroup">
         <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
             <path d="M6.5 9.5 9.5 6.5" />
@@ -76,4 +76,12 @@
     [Parameter] public EventCallback OnToggleGroup { get; set; }
 
     private ApexItem Apex => Node.Apex;
+
+    // An opt-in that doesn't overlap now is kept (it groups again once it does), so say why there's no badge.
+    private string ToggleGroupTitle => (Apex.GroupWithPrevious, GroupIndex > 0) switch
+    {
+        (true, true) => "Ungroup from previous apex",
+        (true, false) => "Set to group with previous apex, but it doesn't overlap now (click to clear)",
+        _ => "Group with previous overlapping apex",
+    };
 }
