@@ -78,6 +78,12 @@
                 @if (isGalleryExpanded && VisibleTileCount < filteredPhotos.Count)
                 {
                     <div class="actor-photo-gallery-sentinel" data-generation="@gridGeneration" aria-hidden="true"></div>
+                    @if (needsLoadMoreButton)
+                    {
+                        <button type="button" class="btn btn-outline-secondary mt-3 actor-photo-gallery-load-more" @onclick="() => LoadMorePhotos(gridGeneration)">
+                            Load more photos
+                        </button>
+                    }
                 }
             </div>
             @* Plain inline <script>, not JS-interop: runs synchronously as the browser parses this
@@ -167,6 +173,8 @@
 
     private const int PhotoBatchSize = 300;
     private int visibleCount = PhotoBatchSize;
+    // Set when the sentinel can't be watched (no IntersectionObserver, or the JS module failed to load).
+    private bool needsLoadMoreButton;
     // Bumped whenever the rendered batch restarts (filter change, collapse), so a load-more call the sentinel
     // fired for the previous batch is dropped when it arrives.
     private int gridGeneration;
@@ -268,8 +276,9 @@
 
     private void ToggleGalleryExpansion()
     {
+        // The rendered tiles stay: the collapsed CSS clips them, and re-expanding then neither rebuilds
+        // them (their thumbnails would fade in again) nor starts the batches over.
         isGalleryExpanded = !isGalleryExpanded;
-        ResetVisibleTiles();
     }
 
     private void ResetVisibleTiles()
@@ -415,14 +424,19 @@
                 {
                     jsModule = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/ActorPhotoGallery.razor.js");
                     dotNetRef ??= DotNetObjectReference.Create(this);
-                    await jsModule.InvokeVoidAsync("init", galleryGridRef, dotNetRef);
+                    // init reports a browser that cannot watch the sentinel, which then needs the button.
+                    needsLoadMoreButton = await jsModule.InvokeAsync<bool>("init", galleryGridRef, dotNetRef);
+                    if (needsLoadMoreButton) StateHasChanged();
                 }
                 catch (JSDisconnectedException)
                 {
                 }
                 catch (Exception)
                 {
-                    // In test or non-browser environments, JS module import may not resolve
+                    // The module failed to load (or, in tests, doesn't resolve): without it nothing would
+                    // ever load the next batch, so offer the button.
+                    needsLoadMoreButton = true;
+                    StateHasChanged();
                 }
             }
             else
