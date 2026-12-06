@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- **Actor Detail loads much faster for actors with many photos (#166).** The Photos card now renders 150 photos at a time instead of every tile at once (the next 150 load as you scroll once "Show all" is open; an album opened there still shows all its photos), and the photo count, albums and viewer still cover every photo. The page still arrives fully drawn, with no placeholders, and the Scenes, Highlights and Apexes sections' missing-image checks now run once per visit instead of twice.
+
 ### Fixed
 
 - On a phone, a long actor name in the photo viewer on Actors > Photos no longer pushes the picture counter and the close button off screen; the name is cut short instead.
@@ -231,10 +235,6 @@ All notable changes to this project are documented in this file, in [Keep a Chan
   - ffmpeg diagnostics: `javbuddy_ffmpeg_failures_total{operation,reason}` (reason bucketed from stderr: invalid_data, no_such_file, moov_atom_missing, permission, other; a failure before the process exists, such as a temp-file write error, counts as `other`), `javbuddy_ffmpeg_kills_total{operation}`, `javbuddy_ffmpeg_priority_downgrade_failures_total`, `javbuddy_ffmpeg_binary_available` (both ffmpeg and ffprobe found) and `javbuddy_ffmpeg_binary_info{version}` (read from ffmpeg itself, so present even when ffprobe is missing). Probe runs are already counted by `javbuddy_ffmpeg_runs_total{operation="probe"}`.
   - Library composition from the stored media info: `javbuddy_library_video_codec_total{codec}`, `javbuddy_library_video_resolution_total{resolution_bucket}` and `javbuddy_library_video_container_total{container}`.
   - Freshness: `javbuddy_last_backup_age_seconds` (absent while no backup exists) and `javbuddy_scheduled_task_last_success_timestamp_seconds{task}` (unix time for each currently registered task, restored from run history after a restart; run-history pruning now always keeps each task's newest successful run), for "backup or task hasn't run in N days" alerts.
-
-### Changed
-
-- **Actor Detail loads much faster for actors with many photos (#166).** The Photos card now renders 150 photos at a time instead of every tile at once (the next 150 load as you scroll once "Show all" is open; an album opened there still shows all its photos), and the photo count, albums and viewer still cover every photo. The page still arrives fully drawn, with no placeholders, and the Scenes, Highlights and Apexes sections' missing-image checks now run once per visit instead of twice.
 
 ## [0.7.1] - 2026-11-19
 
