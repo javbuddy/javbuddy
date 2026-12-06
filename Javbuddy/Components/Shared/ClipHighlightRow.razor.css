@@ -29,8 +29,6 @@
 }
 
 .highlight-editor-name {
-    /* Room for the row's floating action buttons (4 x 1.6rem + gaps). */
-    margin-right: 7rem;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -73,4 +71,11 @@
     margin-left: 0.2rem;
     font-weight: 700;
     cursor: help;
+}
+
+/* As tall as ClipRowActions' stacked button column, so the row's hover background covers it. */
+@container clip-line (max-width: 28rem) {
+    .highlight-editor-row {
+        align-self: stretch;
+    }
 }

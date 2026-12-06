@@ -25,14 +25,20 @@ public class ClipRowActionsTests : BunitContext
         });
 
     [Fact]
-    public void AlignToTitle_AddsTheFloatingClass_OnlyWhenSet()
+    public void Leading_RendersFirst_InTheSameBoxAsTheButtons()
     {
-        Assert.Empty(RenderActions().FindAll(".clip-row-actions-top"));
-
         var cut = Render<ClipRowActions>(p => p
-            .Add(x => x.ClassPrefix, "scene-editor").Add(x => x.Label, "Scene").Add(x => x.FavoriteNoun, "scenes").Add(x => x.AlignToTitle, true));
+            .Add(x => x.ClassPrefix, "apex-editor").Add(x => x.Label, "Apex").Add(x => x.FavoriteNoun, "apexes")
+            .Add(x => x.Leading, (RenderFragment)(b =>
+            {
+                b.OpenElement(0, "button");
+                b.AddAttribute(1, "class", "leading-btn");
+                b.CloseElement();
+            })));
 
-        Assert.Equal(3, cut.Find(".clip-row-actions-top").QuerySelectorAll("button").Length);
+        var buttons = cut.Find(".clip-row-actions").QuerySelectorAll("button");
+        Assert.Equal(4, buttons.Length);
+        Assert.Contains("leading-btn", buttons[0].ClassName);
     }
 
     [Fact]

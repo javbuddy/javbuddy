@@ -1,9 +1,11 @@
-@* The buttons at the end of a scene, highlight or apex row in ClipEditor's tree: play (highlights only),
-   favorite, edit and delete. Renders its buttons in a wrapper that adds no box of its own (display: contents), so they are the row's own flex items. ClassPrefix keeps
-   each row's class names ("scene-editor-edit-btn", …) on them, which tests and the E2E suite select on.
-   AlignToTitle floats the buttons over the row's top-right corner, level with its number and title, so the
-   tag and actor lines below can use the full row width; the host reserves room beside its title. *@
-<div class="clip-row-actions @(AlignToTitle ? "clip-row-actions-top" : null)">
+@* The buttons at the end of a scene, highlight or apex row in ClipEditor's tree: the row's own Leading
+   button (the apex group toggle), play (highlights only), favorite, edit and delete. A row beside the clip's
+   row, or a column down its right side when the line is narrower than 28rem (ClipEditor's clip-line
+   container: the player's side panel, Movie Cleanup's card), so the row keeps its width for actors and tags.
+   ClassPrefix keeps each row's class names ("scene-editor-edit-btn", …) on them, which tests and the E2E
+   suite select on. *@
+<div class="clip-row-actions">
+@Leading
 @if (OnPlay.HasDelegate)
 {
     <button type="button" class="clip-icon-btn @ClassPrefix-icon-btn @ClassPrefix-play-btn" @onclick="OnPlay" aria-label="Play @Label" title="@PlayTitle">
@@ -38,8 +40,8 @@
     /// <summary>Shows the play button, first, when set (highlights).</summary>
     [Parameter] public EventCallback OnPlay { get; set; }
 
-    /// <summary>Puts the buttons on the row's first line (number and title) instead of in a column beside it.</summary>
-    [Parameter] public bool AlignToTitle { get; set; }
+    /// <summary>A button of the row's own, before the shared ones (the apex row's group toggle).</summary>
+    [Parameter] public RenderFragment? Leading { get; set; }
 
     [Parameter] public string? PlayTitle { get; set; }
 
