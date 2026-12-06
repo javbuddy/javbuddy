@@ -86,8 +86,9 @@
     private IReadOnlyList<Javbuddy.Services.Scenes.ApexItem> apexes = [];
 
     private MovieTagsEditor? movieTagsEditor;
+    private ClipEditor? clipEditor;
 
-    private RenderFragment<TrickplayLayout?> EditorPanel(int movieId) => trickplay => @<ClipEditor @key="movieId"
+    private RenderFragment<TrickplayLayout?> EditorPanel(int movieId) => trickplay => @<ClipEditor @ref="clipEditor" @key="movieId"
                                                                       MovieId="movieId"
                                                                       VideoSelector="video.video-player-video"
                                                                       DurationSeconds="DurationSeconds"
@@ -100,7 +101,7 @@
                                                                       OnMovieTagsMayHaveChanged="OnMovieTagsMayHaveChangedAsync">
         <BeforeTools>
             <MovieTagsEditor @ref="movieTagsEditor" MovieId="movieId" />
-            <MovieActorsEditor MovieId="movieId" />
+            <MovieActorsEditor MovieId="movieId" OnChanged="OnMovieActorsChangedAsync" />
         </BeforeTools>
     </ClipEditor>;
 
@@ -139,6 +140,14 @@
     // A clip's tags roll up to the movie.
     private async Task OnMovieTagsMayHaveChangedAsync()
     {
+        if (movieTagsEditor is not null) await movieTagsEditor.RefreshAsync();
+    }
+
+    // Movie-level actor tags flow down to the clips, so the editor re-reads what they inherit.
+    private async Task OnMovieActorsChangedAsync()
+    {
+        if (clipEditor is not null) await clipEditor.MovieTagsChangedAsync();
+        // Saving an actor tag can drop a leftover plain movie tag.
         if (movieTagsEditor is not null) await movieTagsEditor.RefreshAsync();
     }
 

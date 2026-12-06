@@ -142,3 +142,15 @@
     margin-top: 0;
     max-width: none;
 }
+
+.movie-actors-tags {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.movie-actors-tags-label {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--scene-editor-muted, var(--jb-dark-muted-cool));
+}

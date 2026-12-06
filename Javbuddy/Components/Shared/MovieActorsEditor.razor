@@ -1,5 +1,6 @@
 @inject IMovieService MovieService
 @inject IMovieDetailQueryService MovieDetailQuery
+@inject IActorTagService ActorTagService
 
 @* The movie's cast, a collapsed section of the ClipEditor panel so an actor can be
    added or removed while watching, without leaving the player for Movie Detail's Edit Cast. A scene's
@@ -58,6 +59,14 @@
         {
             <p class="movie-actors-hint">No cast yet.</p>
         }
+        @if (taggable.Count > 0)
+        {
+            @* Movie-level actor tags: they flow down to the movie's scenes, highlights and apexes. *@
+            <div class="movie-actors-tags">
+                <span class="movie-actors-tags-label">Actor tags</span>
+                <ActorTagsEditor Level="ActorTagLevel.Movie" OwnerId="MovieId" Actors="taggable" Tags="actorTags" OnChanged="ActorTagsChangedAsync" />
+            </div>
+        }
         <div class="movie-actors-search">
             <CastSearchAdd ExcludedActorIds="@cast.Where(c => c.ActorId is not null).Select(c => c.ActorId!.Value).ToHashSet()" OnAdd="AddAsync" />
         </div>
@@ -67,11 +76,13 @@
 @code {
     [Parameter, EditorRequired] public int MovieId { get; set; }
 
-    /// <summary>Raised after an actor was added to or removed from the movie, so a host showing the
+    /// <summary>Raised after an actor was added to or removed from the movie, or an actor tag changed, so a host showing the
     /// movie's cast elsewhere can re-read it.</summary>
     [Parameter] public EventCallback OnChanged { get; set; }
 
     private IReadOnlyList<MovieCastEntry> cast = [];
+    private IReadOnlyList<EffectiveActorTag> actorTags = [];
+    private IReadOnlyList<SceneActorItem> taggable = [];
     private bool expanded;
     private bool loaded;
     private int? loadedMovieId;
@@ -85,6 +96,8 @@
             loadedMovieId = null;
             loaded = false;
             cast = [];
+            actorTags = [];
+            taggable = [];
             error = null;
         }
     }
@@ -99,9 +112,14 @@
     {
         var movieId = MovieId;
         var entries = await MovieDetailQuery.GetCastAsync(movieId);
+        var tags = await ActorTagService.GetMovieTagsAsync(movieId);
         if (movieId != MovieId) return;
 
         cast = entries;
+        actorTags = tags;
+        // Only a tracked actor can be tagged; one with tags of their own stays listed.
+        taggable = [.. entries.Where(e => e.ActorId is not null && !e.IsPlaceholder)
+            .Select(e => new SceneActorItem(e.ActorId!.Value, e.Name))];
         loadedMovieId = movieId;
         loaded = true;
     }
@@ -112,6 +130,14 @@
     private Task RemoveAsync(MovieCastEntry entry) => ApplyAsync(entry.ActorId is { } actorId
         ? MovieService.RemoveActorFromMovieAsync(MovieId, actorId)
         : MovieService.RemoveActorFromMovieAsync(MovieId, entry.Name));
+
+    private async Task ActorTagsChangedAsync(ActorTagResult result)
+    {
+        // ActorTagsEditor shows its own failure; this only re-reads and tells the host.
+        error = null;
+        await LoadAsync();
+        if (result.Success) await OnChanged.InvokeAsync();
+    }
 
     private async Task ApplyAsync(Task<OperationResult> edit)
     {

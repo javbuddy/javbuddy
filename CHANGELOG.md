@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ### Added
 
+- **Assign movie-level actor tags in the scene editor.** The **Movie actors** section of the clip editor now has an **Actor tags** field for the movie's tracked cast, so actor tags can be set at movie level without leaving the player for Movie Detail. They flow down to the movie's scenes, highlights and apexes, and the editor refreshes what its clips inherit at once.
 - **Group overlapping apexes to play as one.** In the clip editor, an apex whose playback window overlaps the previous apex can now opt into **Group with previous apex** (via the link button on its row or the checkbox in its form). Grouped apexes merge into one continuous clip spanning earliest lead-in to latest tail and are treated as a single apex unit everywhere — one card on the Scenes wall and Actor Detail (with combined actors, tags, title count, and whole-group filtering), one playlist entry in **Play all** / **Shuffle**, deduplicated count and runtime in Movie Detail's **All apexes** menu, and one merged clip in **Download clip**. Moving an apex, deleting one, or shrinking the default lead-in/tail (in Settings or through `ApexPlayback__*`) takes an apex out of its group while it no longer overlaps; its opt-in is kept, so it groups again once the windows overlap. Individual apex markers and jumps in the full movie player are unchanged.
 
 ### Changed
