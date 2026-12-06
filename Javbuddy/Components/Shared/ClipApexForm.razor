@@ -24,6 +24,16 @@
                            OnNow="() => OnWindowNow.InvokeAsync(true)" NowTitle="End the clip at the player's current time (after the apex)" />
         </span>
     </div>
+    @{ var canGroup = CanGroupWithPrevious(); }
+    @if (canGroup || Model.GroupWithPrevious)
+    {
+        @* Kept enabled while checked, so an opt-in that doesn't overlap now can still be cleared. *@
+        <label class="apex-editor-group-check">
+            <input type="checkbox" class="apex-editor-group-input" @bind="Model.GroupWithPrevious" disabled="@Busy" />
+            <span>Group with previous apex</span>
+            <span class="apex-editor-hint clip-form-hint">@(canGroup ? "(overlapping windows play as one)" : "(doesn't overlap now; groups again once it does)")</span>
+        </label>
+    }
     <div class="apex-editor-field clip-form-field">
         <span class="apex-editor-label clip-form-label">Actors</span>
         <ClipActorChips Form="Model" Cast="Cast" Inherited="Inherited()" ClassPrefix="apex-editor" Busy="Busy" />
@@ -64,6 +74,9 @@
 
     /// <summary>The default lead-in and tail, shown where the apex has none of its own.</summary>
     [Parameter] public ApexWindow DefaultWindow { get; set; } = ApexWindow.Default;
+
+    /// <summary>The movie's duration, used to cap playback windows when checking overlap.</summary>
+    [Parameter] public double? DurationSeconds { get; set; }
 
     /// <summary>The tags passed down to the apex being edited (ClipTagInheritance); none for a new one.</summary>
     [Parameter] public IReadOnlyList<InheritedTag> InheritedTags { get; set; } = [];
@@ -110,5 +123,14 @@
         return ApexRanges.PreviousFor(Apexes, seconds) is { } previous
             ? previous.Tags.Where(t => Model.Tags.All(f => f.TagId != t.TagId)).ToList()
             : [];
+    }
+
+    private bool CanGroupWithPrevious()
+    {
+        if (!SceneTimeFormat.TryParse(Model.Time, out var seconds)) return false;
+        if (!ApexWindowText.TryParse(Model.LeadIn, out var leadIn) || !ApexWindowText.TryParse(Model.Tail, out var tail)) return false;
+        if (ApexRanges.ValidateWindow(leadIn, tail) is not null) return false;
+        var window = ApexRanges.Resolve(leadIn, tail, DefaultWindow);
+        return ApexRanges.CanGroupWithPrevious(Apexes, seconds, window, DurationSeconds, Model.ApexId);
     }
 }

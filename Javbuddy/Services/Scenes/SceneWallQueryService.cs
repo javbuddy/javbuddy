@@ -150,6 +150,15 @@ public sealed record ApexWallCard(
     /// <summary>How long the clip player plays before and after it.</summary>
     public ApexWindow Window { get; init; } = ApexWindow.Default;
 
+    /// <summary>Explicit playback range for a grouped (or resolved) apex clip; when null, <see cref="PlayerClip.FromApex"/>
+    /// computes the range from <see cref="Seconds"/> and <see cref="Window"/>.</summary>
+    public double? StartSeconds { get; init; }
+
+    public double? EndSeconds { get; init; }
+
+    /// <summary>How many apexes are combined into this card (1 for an ungrouped apex).</summary>
+    public int ApexCount { get; init; } = 1;
+
     /// <summary>Tags it inherits from a parent that passes them down (ClipTagInheritance) and doesn't hold itself.</summary>
     public IReadOnlyList<SceneTagItem> InheritedTags { get; init; } = [];
 }
@@ -412,37 +421,54 @@ public sealed partial class SceneWallQueryService(
             .Select(a => new { a.Id, a.MovieId, a.Movie.Code, Title = a.Movie.MetaTitle ?? a.Movie.Title, a.Movie.JellyfinItemId, a.Movie.JellyfinServerId, a.Movie.MediaDurationSeconds, a.Movie.LocalFileSizeBytes })
             .ToListAsync(ct);
 
-        // Resolved per movie, the way Movie Detail lists them.
-        var itemsById = (await apexes.GetApexesForMoviesAsync(page.Select(p => p.MovieId).Distinct().ToList(), ct))
-            .Values.SelectMany(items => items)
-            .ToDictionary(item => item.Id);
-        var inherited = await InheritedTagsAsync(db, ClipRollupQueries.ApexInheritedTags(db), page.Select(p => p.Id).ToList(), ct);
+        // Resolved per movie, the way Movie Detail lists them; group by leader so each unit becomes one card.
+        var movieIds = page.Select(p => p.MovieId).Distinct().ToList();
+        var durations = page.GroupBy(p => p.MovieId).ToDictionary(g => g.Key, g => g.First().MediaDurationSeconds);
+        var itemsByMovie = await apexes.GetApexesForMoviesAsync(movieIds, ct);
+        var groupsByLeader = itemsByMovie
+            .SelectMany(kv => ApexRanges.Group(kv.Value, durations.GetValueOrDefault(kv.Key)))
+            .ToDictionary(g => g.LeaderId);
+        var memberIds = page
+            .Where(p => groupsByLeader.ContainsKey(p.Id))
+            .SelectMany(p => groupsByLeader[p.Id].Members.Select(m => m.Id))
+            .ToList();
+        var inherited = await InheritedTagsAsync(db, ClipRollupQueries.ApexInheritedTags(db), memberIds, ct);
 
         var cards = page
-            .Where(p => itemsById.ContainsKey(p.Id))
+            .Where(p => groupsByLeader.ContainsKey(p.Id))
             .Select(p =>
             {
-                var item = itemsById[p.Id];
+                var group = groupsByLeader[p.Id];
+                var leader = group.Leader;
+                var ownTags = group.CombinedTags;
+                IReadOnlyList<SceneTagItem> inheritedTags = group.IsGroup
+                    // In InheritedTagsAsync's order: by parent (else its own name), then name.
+                    ? [.. group.Members.SelectMany(m => inherited[m.Id]).DistinctBy(t => t.TagId)
+                        .OrderBy(t => t.ParentName ?? t.Name, StringComparer.OrdinalIgnoreCase).ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase)]
+                    : [.. inherited[leader.Id]];
                 return new ApexWallCard(
-                    p.Id,
+                    leader.Id,
                     p.MovieId,
                     p.Code ?? string.Empty,
                     MovieTitleWithoutCode(p.Title, p.Code),
                     // The wall names the actors even in a solo movie, unlike Movie Detail.
-                    (item with { CastCount = int.MaxValue }).DisplayLabel,
-                    item.Seconds,
-                    item.EffectiveActors.Actors.Select(a => a.Name).ToList(),
-                    item.Tags,
-                    item.IsFavorite,
-                    item.PreviewVersion)
+                    group.DisplayLabel(nameAllActors: true),
+                    leader.Seconds,
+                    group.CombinedActorNames,
+                    ownTags,
+                    group.IsFavorite,
+                    leader.PreviewVersion)
                 {
                     HasLocalVideo = p.LocalFileSizeBytes != null,
                     JellyfinItemId = p.JellyfinItemId,
                     JellyfinServerId = p.JellyfinServerId,
                     DurationSeconds = p.MediaDurationSeconds,
-                    ThumbVersion = item.ThumbVersion,
-                    Window = item.Window,
-                    InheritedTags = NotOwn(inherited[p.Id], item.Tags),
+                    ThumbVersion = leader.ThumbVersion,
+                    Window = leader.Window,
+                    StartSeconds = group.StartSeconds,
+                    EndSeconds = group.EndSeconds,
+                    ApexCount = group.Members.Count,
+                    InheritedTags = NotOwn(inheritedTags, ownTags),
                 };
             })
             .ToList();
@@ -785,11 +811,17 @@ public sealed partial class SceneWallQueryService(
 
     private static IQueryable<MovieApex> FilterApexes(AppDbContext db, SceneWallFilter filter)
     {
-        var query = MatchingApexes(db, filter).AsNoTracking();
+        // One row per apex unit (singletons and each overlap group's leader); group filters run over the union of members.
+        IQueryable<MovieApex> query = db.MovieApexes.AsNoTracking().Where(a => a.GroupLeaderId == null);
+        if (filter.ApexTagIds is { Count: > 0 } tagIds)
+        {
+            var rows = ClipRollupQueries.ApexGroupTags(db).Select(r => new TaggedRow { OwnerId = r.OwnerId, HolderId = 0, TagId = r.TagId });
+            query = WhereIdIn(query, TagFilterQueries.OwnersWith(db, rows, tagIds, filter.MatchAllApexTags));
+        }
         // Actors inherited when it has none.
         query = WhereActors(db, query, filter,
-            ClipRollupQueries.ApexActors(db),
-            db.ApexEffectiveActorTags.Select(r => new TaggedRow { OwnerId = r.ApexId, HolderId = r.ActorId, TagId = r.TagId }),
+            ClipRollupQueries.ApexGroupActors(db),
+            ClipRollupQueries.ApexGroupActorTags(db),
             db.MovieApexes.Select(x => new OwnerRelease { OwnerId = x.Id, Release = x.Movie.MetaReleaseDate }));
         if (filter.Studios is { Count: > 0 } studios)
         {
@@ -809,7 +841,8 @@ public sealed partial class SceneWallQueryService(
         }
         if (filter.FavoritesOnly)
         {
-            query = query.Where(a => a.IsFavorite);
+            // The leader itself, else a follower by the indexed GroupLeaderId (a COALESCE key can't use the index).
+            query = query.Where(leader => leader.IsFavorite || db.MovieApexes.Any(m => m.GroupLeaderId == leader.Id && m.IsFavorite));
         }
         return query;
     }

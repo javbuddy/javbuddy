@@ -141,6 +141,9 @@ using (var scope = app.Services.CreateScope())
 
     // Seeds the backup settings the scheduler reads from memory, so it never has to query the database itself.
     await scope.ServiceProvider.GetRequiredService<IBackupSettingsService>().GetEffectiveAsync();
+
+    // An ApexPlayback__* override changed since the last run moves every apex's window; regroup by it.
+    await scope.ServiceProvider.GetRequiredService<IApexPlaybackSettingsService>().RecomputeApexGroupsAsync();
 }
 
 // Configure the HTTP request pipeline.

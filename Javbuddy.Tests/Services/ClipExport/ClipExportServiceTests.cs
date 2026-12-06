@@ -284,4 +284,20 @@ public sealed class ClipExportServiceTests : IDisposable
         Assert.False(result.Success);
         Assert.Null(copied);
     }
+
+    [Fact]
+    public async Task GroupedApex_ExportsMergedRangeAndGroupLabel()
+    {
+        var first = Add(new MovieApex { MovieId = movieId, Seconds = 100 });
+        var second = Add(new MovieApex { MovieId = movieId, Seconds = 106, GroupWithPrevious = true, GroupLeaderId = first.Id });
+
+        var result = await service.PrepareAsync(ClipKind.Apex, second.Id);
+
+        Assert.True(result.Success);
+        // Default 5s/5s window: [95, 105] merged with [101, 111] = [95, 111] (16s).
+        Assert.Equal((95d, 16d), copied);
+        var entry = downloads.Take(result.Token!);
+        Assert.NotNull(entry);
+        Assert.Contains("Apexes 1-2", entry.FileName);
+    }
 }

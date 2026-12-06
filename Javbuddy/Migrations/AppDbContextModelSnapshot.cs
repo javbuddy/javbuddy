@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261205080547_MovieFileJasnaSettings";
+    public override string LastMigrationId => "20261206182712_AddApexGrouping";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1460,6 +1460,12 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime?>("FavoritedAt")
                     .HasColumnType("TEXT");
 
+                b.Property<int?>("GroupLeaderId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("GroupWithPrevious")
+                    .HasColumnType("INTEGER");
+
                 b.Property<bool>("IsFavorite")
                     .HasColumnType("INTEGER");
 
@@ -1476,6 +1482,8 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("REAL");
 
                 b.HasKey("Id");
+
+                b.HasIndex("GroupLeaderId");
 
                 b.HasIndex("MovieId", "Seconds");
 

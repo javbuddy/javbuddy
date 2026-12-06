@@ -26,6 +26,10 @@
         </div>
         <span class="apex-preview-time">@SceneTimeFormat.Format(Seconds)</span>
     </div>
+    @if (GroupCount > 1)
+    {
+        <div class="apex-preview-group">Part of @GroupCount-apex group</div>
+    }
 </div>
 
 @code {
@@ -46,4 +50,7 @@
     [Parameter] public IReadOnlyList<SceneTagItem> Tags { get; set; } = [];
 
     [Parameter] public double Seconds { get; set; }
+
+    /// <summary>When &gt; 1, notes that this marker plays as part of a grouped apex clip.</summary>
+    [Parameter] public int GroupCount { get; set; } = 1;
 }

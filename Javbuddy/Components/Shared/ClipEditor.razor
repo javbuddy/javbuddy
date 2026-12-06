@@ -486,7 +486,7 @@
                 <ImplicitChips Items="@ImplicitChip.ForTags(node.ImplicitTags)" />
             </span>
         </button>
-        <ClipRowActions ClassPrefix="scene-editor" AlignToTitle="true" Label="@scene.DisplayTitle" FavoriteNoun="scenes" IsFavorite="scene.IsFavorite" Busy="busy"
+        <ClipRowActions ClassPrefix="scene-editor" Label="@scene.DisplayTitle" FavoriteNoun="scenes" IsFavorite="scene.IsFavorite" Busy="busy"
                         OnToggleFavorite="() => ToggleSceneFavoriteAsync(scene)" OnEdit="() => StartEditSceneAsync(scene)" OnDelete="() => pendingDelete = scene" />
     };
 
@@ -544,6 +544,9 @@
                 <div class="clip-editor-line">
                 <ClipApexRow Node="node" Busy="busy"
                              ActorTags="@(actorTags.Apexes.GetValueOrDefault(node.Apex.Id) ?? [])" ActorTagLibrary="actorTagLibrary"
+                             GroupIndex="@ApexGroupingOf(node.Apex.Id).GroupIndex"
+                             CanGroupWithPrevious="@ApexGroupingOf(node.Apex.Id).CanGroupWithPrevious"
+                             OnToggleGroup="() => ToggleApexGroupAsync(node.Apex)"
                              OnSeek="() => SeekToAsync(ApexRanges.StartFor(node.Apex))"
                              OnToggleFavorite="() => ToggleApexFavoriteAsync(node.Apex)"
                              OnEdit="() => StartEditApexAsync(node.Apex)"
@@ -609,7 +612,7 @@
 
     private RenderFragment ApexFormFragment(ApexFormModel model) => __builder =>
     {
-        <ClipApexForm Model="model" Cast="cast" Scenes="scenes" Highlights="highlights" Apexes="apexes" DefaultWindow="defaultApexWindow" Busy="busy"
+        <ClipApexForm Model="model" Cast="cast" Scenes="scenes" Highlights="highlights" Apexes="apexes" DefaultWindow="defaultApexWindow" DurationSeconds="DurationSeconds" Busy="busy"
                       InheritedTags="@(ApexNodeOf(model.ApexId)?.InheritedTags ?? [])"
                       OnToggleExcluded="@(model.ApexId is { } editedApexId ? EventCallback.Factory.Create<InheritedTag>(this, tag => ToggleExcludedAsync(ClipKind.Apex, editedApexId, tag)) : default)"
                       OnSave="SaveApexAsync" OnCancel="() => { apexForm = null; error = null; }"
@@ -621,6 +624,28 @@
             @ActorTagsFragment(ActorTagLevel.Apex, apexId, apex.EffectiveActors, actorTags.Apexes.GetValueOrDefault(apexId) ?? [])
         }
     };
+
+    // Each apex row's group number (1-based among the multi-apex groups, else 0) and whether it overlaps the
+    // apex or group before it. Worked out once per apex list and duration rather than per row and render.
+    private readonly record struct ApexRowGrouping(int GroupIndex, bool CanGroupWithPrevious);
+
+    private (IReadOnlyList<ApexItem> Apexes, double? Duration, IReadOnlyDictionary<int, ApexRowGrouping> Rows)? apexGrouping;
+
+    private ApexRowGrouping ApexGroupingOf(int apexId)
+    {
+        if (apexGrouping is not { } cached || !ReferenceEquals(cached.Apexes, apexes) || cached.Duration != DurationSeconds)
+        {
+            var groupIndex = ApexRanges.Group(apexes, DurationSeconds)
+                .Where(g => g.IsGroup)
+                .SelectMany((g, i) => g.Members.Select(m => (m.Id, Index: i + 1)))
+                .ToDictionary(x => x.Id, x => x.Index);
+            var rows = ApexRanges.ComputeGroupAssignments(apexes, DurationSeconds)
+                .ToDictionary(a => a.Id, a => new ApexRowGrouping(groupIndex.GetValueOrDefault(a.Id), a.OverlapsPrevious));
+            cached = (apexes, DurationSeconds, rows);
+            apexGrouping = cached;
+        }
+        return cached.Rows.GetValueOrDefault(apexId);
+    }
 
     // Without a screenshot or a trickplay tile, it shimmers while one is generated, like the scene
     // cards.
@@ -986,6 +1011,7 @@
             Time = SceneTimeFormat.FormatPrecise(apex.Seconds),
             LeadIn = ApexWindowText.Format(apex.OwnLeadInSeconds),
             Tail = ApexWindowText.Format(apex.OwnTailSeconds),
+            GroupWithPrevious = apex.GroupWithPrevious,
             Tags = [.. apex.Tags],
             ActorIds = apex.Actors.Count > 0 ? [.. apex.Actors.Select(a => a.ActorId)] : null
         };
@@ -1043,11 +1069,18 @@
         await RunAsync(async () =>
         {
             var result = form.ApexId is { } apexId
-                ? await ApexService.UpdateApexAsync(apexId, seconds, tagIds, actorIds, window)
-                : await ApexService.AddApexAsync(MovieId, seconds, tagIds, actorIds, window);
+                ? await ApexService.UpdateApexAsync(apexId, seconds, tagIds, actorIds, window, form.GroupWithPrevious)
+                : await ApexService.AddApexAsync(MovieId, seconds, tagIds, actorIds, window, form.GroupWithPrevious);
             return (result.Success, result.ErrorMessage, result.MovieTagsChanged);
         }, closeForm: () => apexForm = null);
     }
+
+    private Task ToggleApexGroupAsync(ApexItem apex) =>
+        RunAsync(async () =>
+        {
+            var result = await ApexService.SetGroupWithPreviousAsync(apex.Id, !apex.GroupWithPrevious);
+            return (result.Success, result.ErrorMessage, false);
+        });
 
     private Task ToggleApexFavoriteAsync(ApexItem apex) =>
         RunAsync(async () =>

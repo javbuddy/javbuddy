@@ -36,10 +36,12 @@ public sealed record PlayerClip(
         new(kind, clip.Id, clip.MovieId, clip.Code, clip.DisplayTitle, clip.StartSeconds, clip.EndSeconds,
             clip.JellyfinItemId, clip.JellyfinServerId, clip.DurationSeconds);
 
-    /// <summary>The few seconds around an apex, see ApexRanges.ClipFor.</summary>
+    /// <summary>The few seconds around an apex (or the merged range of a grouped apex), see ApexRanges.ClipFor.</summary>
     public static PlayerClip FromApex(ApexWallCard card)
     {
-        var (start, end) = ApexRanges.ClipFor(card.Seconds, card.Window, card.DurationSeconds);
+        var (start, end) = card is { StartSeconds: { } s, EndSeconds: { } e }
+            ? (s, e)
+            : ApexRanges.ClipFor(card.Seconds, card.Window, card.DurationSeconds);
         return new(PlayerClipKind.Apex, card.ApexId, card.MovieId, card.Code, card.DisplayTitle, start, end,
             card.JellyfinItemId, card.JellyfinServerId, card.DurationSeconds);
     }
