@@ -808,4 +808,31 @@ public class MovieScenesSectionTests : BunitContext
         // Bea has none and isn't inherited, so there's nothing to open.
         Assert.DoesNotContain(cut.FindAll(".movie-scenes-grid .actor-hover"), a => a.TextContent.Contains("Bea"));
     }
+
+    [Fact]
+    public async Task AGroupedApexMarker_PlaysTheWholeGroup_AsOneClipAmongTheGroups()
+    {
+        // 900 and 906 (default 5 s / 5 s) are one group, [895, 911]; 1500 plays on its own.
+        IReadOnlyList<ApexItem> apexes =
+        [
+            new(1, 1, 900, []),
+            new(2, 2, 906, []) { GroupWithPrevious = true, GroupLeaderId = 1 },
+            new(3, 3, 1500, []),
+        ];
+        var cut = Render<MovieScenesSection>(p => p
+            .Add(x => x.Movie, PlayableMovie)
+            .Add(x => x.Apexes, apexes)
+            .Add(x => x.CanPlay, true));
+
+        var groupNotes = cut.FindAll(".movie-scenes-timeline-apex-host").Select(h => h.QuerySelector(".apex-preview-group")?.TextContent).ToList();
+        Assert.Equal(["Part of 2-apex group", "Part of 2-apex group", null], groupNotes);
+        cut.FindAll(".movie-scenes-timeline-apex")[1].Click();
+
+        var player = cut.FindComponent<ClipPlayerModal>().Instance;
+        Assert.Equal((1, "2 apexes", 895d, (double?)911d), (player.Clip!.Id, player.Clip.DisplayTitle, player.Clip.StartSeconds, player.Clip.EndSeconds));
+        Assert.Equal((1, 2), (player.Position, player.Count));
+
+        await cut.InvokeAsync(() => cut.Instance.PlayApexes(false));
+        Assert.Equal((1, 2), (cut.FindComponent<ClipPlayerModal>().Instance.Position, cut.FindComponent<ClipPlayerModal>().Instance.Count));
+    }
 }

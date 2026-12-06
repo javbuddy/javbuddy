@@ -84,7 +84,8 @@ public static class ApexRanges
     /// <summary>Whether an apex at <paramref name="apexSeconds"/> with <paramref name="window"/> overlaps the
     /// immediately preceding apex or group (as the others' opt-ins would form it) in movie time order, and so can
     /// opt into grouping with it. <paramref name="apexId"/> is the apex being edited (left out of the others and
-    /// placed after any apex at the same time with a lower Id), or null for a new one.</summary>
+    /// placed after any apex at the same time with a lower Id), or null for a new one, which goes after every
+    /// apex at the same time.</summary>
     public static bool CanGroupWithPrevious(
         IEnumerable<ApexItem> apexes,
         double apexSeconds,
@@ -92,8 +93,8 @@ public static class ApexRanges
         double? durationSeconds,
         int? apexId = null)
     {
-        // A new apex sorts before any at the same time, like the others' Ids would place it.
-        var candidateId = apexId ?? int.MinValue;
+        // A new apex gets an Id above every existing one once saved, so it sorts after any at the same time.
+        var candidateId = apexId ?? int.MaxValue;
         var inputs = apexes
             .Where(a => a.Id != apexId)
             .Select(a => new ApexGroupInput(a.Id, a.Seconds, a.Window, a.GroupWithPrevious))

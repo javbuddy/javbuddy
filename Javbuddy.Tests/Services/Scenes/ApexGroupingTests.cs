@@ -215,4 +215,64 @@ public class ApexGroupingTests
         var group = Assert.Single(ApexRanges.Group(movieApexes, 600));
         Assert.Equal((95d, 305d), (group.StartSeconds, group.EndSeconds));
     }
+
+    [Fact]
+    public async Task SetGroupWithPrevious_OnTheFirstApex_Fails()
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, _, _, _, _) = await SeedMovieWithCastAndTagsAsync(factory);
+        var service = new MovieApexService(factory);
+        var first = (await service.AddApexAsync(movieId, 100, [])).ApexId!.Value;
+        await service.AddApexAsync(movieId, 106, []);
+
+        var result = await service.SetGroupWithPreviousAsync(first, true);
+
+        Assert.False(result.Success);
+        Assert.False((await service.GetApexesAsync(movieId)).Single(a => a.Id == first).GroupWithPrevious);
+    }
+
+    [Fact]
+    public async Task AddingAnApexAtTheSameTime_CanGroupWithTheExistingOne()
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, _, _, _, _) = await SeedMovieWithCastAndTagsAsync(factory);
+        var service = new MovieApexService(factory);
+        var first = (await service.AddApexAsync(movieId, 100, [])).ApexId!.Value;
+
+        var second = (await service.AddApexAsync(movieId, 100, [], groupWithPrevious: true)).ApexId!.Value;
+
+        Assert.Equal(first, (await service.GetApexesAsync(movieId)).Single(a => a.Id == second).GroupLeaderId);
+    }
+
+    [Fact]
+    public async Task SceneWall_ActorAndActorTagFilters_MatchAGroupByAnyMember()
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, _, _, actorA, actorB) = await SeedMovieWithCastAndTagsAsync(factory);
+        var sceneService = new MovieSceneService(factory);
+        var apexService = new MovieApexService(factory);
+        var a1 = (await apexService.AddApexAsync(movieId, 100, [], [actorA])).ApexId!.Value;
+        var a2 = (await apexService.AddApexAsync(movieId, 106, [], [actorB], groupWithPrevious: true)).ApexId!.Value;
+        int tall;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var tag = new Tag { Name = "Tall", IsActorTag = true };
+            db.Tags.Add(tag);
+            await db.SaveChangesAsync();
+            tall = tag.Id;
+            // Only the follower holds Bea, and only it tags her.
+            db.ApexActorTags.Add(new ApexActorTag { ApexId = a2, MovieId = movieId, ActorId = actorB, TagId = tall });
+            await db.SaveChangesAsync();
+            await ClipActorSync.RefreshAsync(db, movieId, CancellationToken.None);
+        }
+        var wall = new SceneWallQueryService(factory, sceneService, apexService: apexService);
+
+        foreach (var filter in new[] { new SceneWallFilter(ActorIds: [actorB]), new SceneWallFilter(ActorTagIds: [tall]) })
+        {
+            var page = await wall.GetApexPageAsync(filter, SceneWallSort.ReleaseDate, 0, 0, 10);
+            Assert.Equal(1, page.TotalCount);
+            var card = Assert.Single(page.Cards);
+            Assert.Equal((a1, 2), (card.ApexId, card.ApexCount));
+        }
+    }
 }

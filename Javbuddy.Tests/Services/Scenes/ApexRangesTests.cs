@@ -281,4 +281,32 @@ public class ApexRangesTests
             ],
             assignments);
     }
+
+    [Fact]
+    public void CanGroupWithPrevious_PlacesANewApexAfterOnesAtTheSameTime_AsItsSavedIdWill()
+    {
+        var window = new ApexWindow(5, 5);
+        ApexItem[] apexes = [new(1, 1, 100, []) { Window = window }];
+
+        // A new apex at 100 is saved with a higher Id, so it follows apex 1 and overlaps it.
+        Assert.True(ApexRanges.CanGroupWithPrevious(apexes, 100, window, 500));
+        var saved = apexes.Append(new ApexItem(2, 2, 100, []) { Window = window });
+        Assert.True(ApexRanges.ComputeGroupAssignments(saved, 500).Single(a => a.Id == 2).OverlapsPrevious);
+    }
+
+    [Fact]
+    public void ComputeGroupAssignments_AMiddleApexOptingOut_SplitsTheChain_AndTheNextJoinsIt()
+    {
+        var window = new ApexWindow(5, 5);
+        ApexGroupInput[] inputs =
+        [
+            new(10, 100, window, false),
+            new(20, 106, window, false), // overlaps 10 but opted out: starts a new group
+            new(30, 112, window, true),  // overlaps 20 -> leader 20
+        ];
+
+        Assert.Equal(
+            [new ApexGroupAssignment(10, null, false), new ApexGroupAssignment(20, null, true), new ApexGroupAssignment(30, 20, true)],
+            ApexRanges.ComputeGroupAssignments(inputs, 500));
+    }
 }

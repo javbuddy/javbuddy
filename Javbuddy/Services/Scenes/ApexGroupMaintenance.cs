@@ -34,13 +34,20 @@ internal static class ApexGroupMaintenance
 
     public static async Task RecomputeAllGroupedMoviesAsync(AppDbContext db, ApexWindow defaultWindow, CancellationToken ct)
     {
+        // Read and write under one write lock (EF's SQLite transactions BEGIN IMMEDIATE), so an apex edit committed
+        // between the read and the save can't be overwritten with a grouping worked out from its old time.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Without an opt-in nothing can be grouped, so only those movies can change.
         var movieIds = await db.MovieApexes
             .Where(a => a.GroupWithPrevious || a.GroupLeaderId != null)
             .Select(a => a.MovieId)
             .Distinct()
             .ToListAsync(ct);
-        if (movieIds.Count == 0) return;
+        if (movieIds.Count == 0)
+        {
+            await transaction.CommitAsync(ct);
+            return;
+        }
 
         var durations = await db.Movies
             .Where(m => movieIds.Contains(m.Id))
@@ -61,6 +68,7 @@ internal static class ApexGroupMaintenance
         {
             await db.SaveChangesAsync(ct);
         }
+        await transaction.CommitAsync(ct);
     }
 
     private static bool ApplyAssignments(List<Models.MovieApex> apexes, ApexWindow defaultWindow, double? durationSeconds)
