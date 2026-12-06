@@ -587,4 +587,53 @@ public class ClipEditorApexTests : ClipEditorTestBase
         await cut.Find(".apex-editor-form").SubmitAsync();
         Assert.Equal(1, propagated);
     }
+
+    [Fact]
+    public async Task OverlappingApex_ShowsGroupToggleOnRow_AndCheckboxInForm()
+    {
+        await apexService.AddApexAsync(movieId, 100, []);
+        await apexService.AddApexAsync(movieId, 106, []); // overlaps 100 with default 5s/5s
+        await apexService.AddApexAsync(movieId, 200, []); // does not overlap
+
+        var cut = RenderEditor();
+
+        // Only the overlapping second apex gets the link toggle button.
+        var groupBtn = Assert.Single(cut.FindAll(".apex-editor-group-btn"));
+        Assert.Equal("false", groupBtn.GetAttribute("aria-pressed"));
+        Assert.Empty(cut.FindAll(".apex-editor-group-badge"));
+
+        // Toggling it groups the first two apexes and shows G1 badges on both.
+        await groupBtn.ClickAsync();
+        var badges = cut.FindAll(".apex-editor-group-badge");
+        Assert.Equal(2, badges.Count);
+        Assert.All(badges, b => Assert.Equal("G1", b.TextContent));
+        Assert.Equal("true", cut.Find(".apex-editor-group-btn").GetAttribute("aria-pressed"));
+
+        // Editing the grouped apex shows the "Group with previous apex" checkbox checked.
+        await cut.FindAll(".apex-editor-edit-btn")[1].ClickAsync();
+        var checkbox = cut.Find(".apex-editor-group-input");
+        Assert.True(checkbox.HasAttribute("checked"));
+    }
+
+    [Fact]
+    public async Task OptedInApexThatNoLongerOverlaps_KeepsAPressedToggleWithoutABadge_AndCanBeCleared()
+    {
+        await apexService.AddApexAsync(movieId, 100, []);
+        var moved = (await apexService.AddApexAsync(movieId, 106, [], groupWithPrevious: true)).ApexId!.Value;
+        await apexService.UpdateApexAsync(moved, 200, []); // out of overlap; the opt-in stays
+
+        var cut = RenderEditor();
+
+        var groupBtn = Assert.Single(cut.FindAll(".apex-editor-group-btn"));
+        Assert.Equal("true", groupBtn.GetAttribute("aria-pressed"));
+        Assert.Contains("doesn't overlap now", groupBtn.GetAttribute("title"));
+        Assert.Empty(cut.FindAll(".apex-editor-group-badge"));
+
+        // The form keeps the checkbox enabled so the kept opt-in can be cleared.
+        await cut.FindAll(".apex-editor-edit-btn")[1].ClickAsync();
+        var checkbox = cut.Find(".apex-editor-group-input");
+        Assert.True(checkbox.HasAttribute("checked"));
+        Assert.False(checkbox.HasAttribute("disabled"));
+        Assert.Contains("doesn't overlap now", cut.Find(".apex-editor-group-check").TextContent);
+    }
 }

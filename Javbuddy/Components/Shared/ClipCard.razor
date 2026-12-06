@@ -30,6 +30,10 @@
             {
                 <span class="scene-wall-fav" title="Favorite apex"><FavoriteHeartIcon Filled="true" Size="14" /></span>
             }
+            @if (apex.ApexCount > 1)
+            {
+                @ApexCount(apex.ApexCount)
+            }
         </div>
         @CardBody(null, apex.Code, apex.MovieTitle, apex.Actors, apex.Tags, [], apex.InheritedTags)
     </a>

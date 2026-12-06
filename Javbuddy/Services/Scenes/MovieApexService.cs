@@ -45,6 +45,14 @@ public sealed record ApexItem(int Id, int Position, double Seconds, IReadOnlyLis
 
     /// <summary>How long it plays before and after it: its own lead-in/tail, else the default.</summary>
     public ApexWindow Window { get; init; } = ApexWindow.Default;
+
+    /// <summary>Opt-in to group this apex with the preceding apex in the same movie; it takes effect while
+    /// their windows overlap (<see cref="GroupLeaderId"/>).</summary>
+    public bool GroupWithPrevious { get; init; }
+
+    /// <summary>The earliest apex's Id in this apex's active overlap group; null for singletons and leaders.
+    /// <see cref="ApexRanges.Group"/> goes by it.</summary>
+    public int? GroupLeaderId { get; init; }
 }
 
 /// <summary>An apex's own lead-in and tail in seconds; a null side uses the default.</summary>
@@ -87,13 +95,19 @@ public interface IMovieApexService
 
     /// <summary>Adds an apex with actorIds as its own actors; none (null or empty) means it inherits them
     ///. Actors must be in the movie's cast. Its tags roll up to the movie through ClipTagSync.
-    /// window sets its own lead-in/tail; null uses the defaults.</summary>
-    Task<ApexOperationResult> AddApexAsync(int movieId, double seconds, IReadOnlyCollection<int> tagIds, IReadOnlyCollection<int>? actorIds = null, ApexWindowOverride? window = null, CancellationToken ct = default);
+    /// window sets its own lead-in/tail; null uses the defaults. groupWithPrevious opts into grouping
+    /// with the preceding apex; it takes effect while their windows overlap.</summary>
+    Task<ApexOperationResult> AddApexAsync(int movieId, double seconds, IReadOnlyCollection<int> tagIds, IReadOnlyCollection<int>? actorIds = null, ApexWindowOverride? window = null, bool groupWithPrevious = false, CancellationToken ct = default);
 
     /// <summary>Moves the apex and replaces its tags with tagIds and, unless null, its own actors with
-    /// actorIds (empty: it goes back to inheriting) and, unless null, its own lead-in/tail
-    /// with window.</summary>
-    Task<ApexOperationResult> UpdateApexAsync(int apexId, double seconds, IReadOnlyCollection<int> tagIds, IReadOnlyCollection<int>? actorIds = null, ApexWindowOverride? window = null, CancellationToken ct = default);
+    /// actorIds (empty: it goes back to inheriting), its own lead-in/tail with window, and its grouping
+    /// opt-in with groupWithPrevious.</summary>
+    Task<ApexOperationResult> UpdateApexAsync(int apexId, double seconds, IReadOnlyCollection<int> tagIds, IReadOnlyCollection<int>? actorIds = null, ApexWindowOverride? window = null, bool? groupWithPrevious = null, CancellationToken ct = default);
+
+    /// <summary>Sets whether this apex is grouped with the preceding overlapping apex and recomputes
+    /// the movie's active overlap groups. Turning it on fails, changing nothing, when the apex's window
+    /// doesn't overlap the apex or group before it.</summary>
+    Task<ApexOperationResult> SetGroupWithPreviousAsync(int apexId, bool groupWithPrevious, CancellationToken ct = default);
 
     Task<ApexOperationResult> DeleteApexAsync(int apexId, CancellationToken ct = default);
 
@@ -176,6 +190,8 @@ public class MovieApexService(
                     OwnLeadInSeconds = a.LeadInSeconds,
                     OwnTailSeconds = a.TailSeconds,
                     Window = ApexRanges.Resolve(a.LeadInSeconds, a.TailSeconds, defaultWindow),
+                    GroupWithPrevious = a.GroupWithPrevious,
+                    GroupLeaderId = a.GroupLeaderId,
                 })
                 .ToList();
         });
@@ -190,7 +206,7 @@ public class MovieApexService(
         return await ClipAssignments.LoadActorOptionsAsync(db, movieId, ct);
     }
 
-    public async Task<ApexOperationResult> AddApexAsync(int movieId, double seconds, IReadOnlyCollection<int> tagIds, IReadOnlyCollection<int>? actorIds = null, ApexWindowOverride? window = null, CancellationToken ct = default)
+    public async Task<ApexOperationResult> AddApexAsync(int movieId, double seconds, IReadOnlyCollection<int> tagIds, IReadOnlyCollection<int>? actorIds = null, ApexWindowOverride? window = null, bool groupWithPrevious = false, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies.Where(m => m.Id == movieId).Select(m => new { m.MediaDurationSeconds }).FirstOrDefaultAsync(ct);
@@ -225,6 +241,7 @@ public class MovieApexService(
             Seconds = seconds,
             LeadInSeconds = window.LeadInSeconds,
             TailSeconds = window.TailSeconds,
+            GroupWithPrevious = groupWithPrevious,
             CreatedAt = DateTime.UtcNow
         };
         foreach (var tagId in distinctTagIds)
@@ -235,15 +252,22 @@ public class MovieApexService(
         {
             apex.ApexActors.Add(new ApexActor { MovieId = movieId, ActorId = actorId });
         }
-        db.MovieApexes.Add(apex);
-        await db.SaveChangesAsync(ct);
+        var defaultWindow = await GetDefaultWindowAsync(ct);
+        // The apex and its movie's regrouping (which needs its Id) land together.
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            db.MovieApexes.Add(apex);
+            await db.SaveChangesAsync(ct);
+            await ApexGroupMaintenance.RecomputeMovieAsync(db, movieId, movie.MediaDurationSeconds, defaultWindow, ct);
+            await transaction.CommitAsync(ct);
+        }
         var tagsChanged = clipTags is not null && await clipTags.RefreshAsync(movieId, ct);
         // Made now rather than on the next visit, so hovering it soon shows its clip.
         if (apexMedia is not null) await apexMedia.EnsureQueuedAsync(movieId, ct);
         return ApexOperationResult.Ok(apex.Id) with { MovieTagsChanged = tagsChanged };
     }
 
-    public async Task<ApexOperationResult> UpdateApexAsync(int apexId, double seconds, IReadOnlyCollection<int> tagIds, IReadOnlyCollection<int>? actorIds = null, ApexWindowOverride? window = null, CancellationToken ct = default)
+    public async Task<ApexOperationResult> UpdateApexAsync(int apexId, double seconds, IReadOnlyCollection<int> tagIds, IReadOnlyCollection<int>? actorIds = null, ApexWindowOverride? window = null, bool? groupWithPrevious = null, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var apex = await db.MovieApexes.Include(a => a.Movie).Include(a => a.ApexTags).Include(a => a.ApexActors).FirstOrDefaultAsync(a => a.Id == apexId, ct);
@@ -277,6 +301,10 @@ public class MovieApexService(
             apex.LeadInSeconds = window.LeadInSeconds;
             apex.TailSeconds = window.TailSeconds;
         }
+        if (groupWithPrevious is { } grouped)
+        {
+            apex.GroupWithPrevious = grouped;
+        }
         foreach (var removed in apex.ApexTags.Where(at => !distinctTagIds.Contains(at.TagId)).ToList())
         {
             apex.ApexTags.Remove(removed);
@@ -299,10 +327,41 @@ public class MovieApexService(
                 apex.ApexActors.Add(new ApexActor { MovieId = apex.MovieId, ActorId = actorId });
             }
         }
-        await db.SaveChangesAsync(ct);
+        var defaultWindow = await GetDefaultWindowAsync(ct);
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            await db.SaveChangesAsync(ct);
+            await ApexGroupMaintenance.RecomputeMovieAsync(db, apex.MovieId, apex.Movie.MediaDurationSeconds, defaultWindow, ct);
+            await transaction.CommitAsync(ct);
+        }
         var tagsChanged = clipTags is not null && await clipTags.RefreshAsync(apex.MovieId, ct);
         if (moved && apexMedia is not null) await apexMedia.EnsureQueuedAsync(apex.MovieId, ct);
         return ApexOperationResult.Ok(apex.Id) with { MovieTagsChanged = tagsChanged };
+    }
+
+    public async Task<ApexOperationResult> SetGroupWithPreviousAsync(int apexId, bool groupWithPrevious, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var apex = await db.MovieApexes.FirstOrDefaultAsync(a => a.Id == apexId, ct);
+        if (apex is null)
+        {
+            return ApexOperationResult.Fail("Apex not found.");
+        }
+
+        var defaultWindow = await GetDefaultWindowAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        apex.GroupWithPrevious = groupWithPrevious;
+        await db.SaveChangesAsync(ct);
+        await ApexGroupMaintenance.RecomputeMovieAsync(db, apex.MovieId, defaultWindow, ct);
+        // Regrouping leaves an apex that doesn't overlap the one before it on its own; say so rather than
+        // keep an opt-in that the user asked for but that does nothing.
+        if (groupWithPrevious && apex.GroupLeaderId is null)
+        {
+            await transaction.RollbackAsync(ct);
+            return ApexOperationResult.Fail("This apex's clip doesn't overlap the previous apex's, so it can't be grouped with it.");
+        }
+        await transaction.CommitAsync(ct);
+        return ApexOperationResult.Ok(apex.Id);
     }
 
     public async Task<bool> ToggleFavoriteAsync(int apexId, CancellationToken ct = default)
@@ -321,10 +380,21 @@ public class MovieApexService(
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movieId = await db.MovieApexes.Where(a => a.Id == apexId).Select(a => (int?)a.MovieId).FirstOrDefaultAsync(ct);
-        var deleted = await db.MovieApexes.Where(a => a.Id == apexId).ExecuteDeleteAsync(ct);
-        if (deleted == 0 || movieId is null)
+        if (movieId is null)
         {
             return ApexOperationResult.Fail("Apex not found.");
+        }
+        var defaultWindow = await GetDefaultWindowAsync(ct);
+        // The delete and the regrouping it causes (a follower of the deleted leader takes over) land together.
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            var deleted = await db.MovieApexes.Where(a => a.Id == apexId).ExecuteDeleteAsync(ct);
+            if (deleted == 0)
+            {
+                return ApexOperationResult.Fail("Apex not found.");
+            }
+            await ApexGroupMaintenance.RecomputeMovieAsync(db, movieId.Value, defaultWindow, ct);
+            await transaction.CommitAsync(ct);
         }
         // ExecuteDelete bypasses ClipActorStaleInterceptor; its own rows cascade away with it.
         await ClipActorStale.MarkAsync(db, movieId.Value, ct);

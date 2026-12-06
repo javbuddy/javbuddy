@@ -298,4 +298,17 @@ public class MovieDetailBadgesTests : BunitContext
 
         Assert.Equal("https://jellyfin.local/web/#!/details?id=item-1", cut.Find("a.movie-detail-badge-jellyfin").GetAttribute("href"));
     }
+
+    [Fact]
+    public void AllApexes_CountsAGroupAsOneClip_AndItsOverlapOnce()
+    {
+        // 100 and 106 (default 5 s / 5 s) are one group, [95, 111] = 16 s; 300 adds 10 s.
+        var cut = RenderBadges(configure: p => p
+            .Add(x => x.CanPlay, true)
+            .Add(x => x.Apexes, [new ApexItem(1, 1, 100, []), new ApexItem(2, 2, 106, []) { GroupLeaderId = 1 }, new ApexItem(3, 3, 300, [])]));
+
+        cut.Find("button.movie-detail-play-caret").Click();
+
+        Assert.Contains("2 clips · 0:26", cut.Markup);
+    }
 }

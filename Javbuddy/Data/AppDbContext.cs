@@ -299,6 +299,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         modelBuilder.Entity<MovieApex>(entity =>
         {
             entity.HasIndex(apex => new { apex.MovieId, apex.Seconds });
+            entity.HasIndex(apex => apex.GroupLeaderId);
             entity.HasOne(apex => apex.Movie)
                 .WithMany(movie => movie.Apexes)
                 .HasForeignKey(apex => apex.MovieId)

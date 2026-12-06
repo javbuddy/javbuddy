@@ -4,13 +4,14 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **Group overlapping apexes to play as one.** In the clip editor, an apex whose playback window overlaps the previous apex can now opt into **Group with previous apex** (via the link button on its row or the checkbox in its form). Grouped apexes merge into one continuous clip spanning earliest lead-in to latest tail and are treated as a single apex unit everywhere — one card on the Scenes wall and Actor Detail (with combined actors, tags, title count, and whole-group filtering), one playlist entry in **Play all** / **Shuffle**, deduplicated count and runtime in Movie Detail's **All apexes** menu, and one merged clip in **Download clip**. Moving an apex, deleting one, or shrinking the default lead-in/tail (in Settings or through `ApexPlayback__*`) takes an apex out of its group while it no longer overlaps; its opt-in is kept, so it groups again once the windows overlap. Individual apex markers and jumps in the full movie player are unchanged.
+
 ### Changed
 
+- In the clip editor's narrow layouts (the player's side panel, Movie Cleanup's card), a scene's, highlight's or apex's buttons (favorite, edit, delete, and play or the new group link) now stack in a column down the right of the row, so its actors and tags keep the row's width; scene and highlight buttons no longer sit on the title line. A wider editor keeps them in a row.
 - **The scene editor starts a movie's first scene at 0:00.** **+ Scene** and the `m` shortcut used the player's current position even with no scenes yet; the first scene now starts at the beginning, and later ones still use the playhead.
-
-### Changed
-
-- **The first scene of a movie starts at 0:00.** In the scene editor, **+ Scene** and the `m` shortcut now start a movie's first scene at the beginning instead of at the player's current position; later scenes still start at the playhead.
 
 ### Fixed
 

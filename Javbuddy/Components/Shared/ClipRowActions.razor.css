@@ -6,16 +6,19 @@
     color: #e03131;
 }
 
-/* The wrapper adds no box of its own unless the buttons float on the row's title line. */
+/* A row of buttons beside the clip's row; a column down its right side when the line is narrow
+   (ClipEditor sets the clip-line container on each row's line), where a row of three or four
+   buttons squeezed the actor and tag chips until they ran under them. */
 .clip-row-actions {
-    display: contents;
-}
-
-.clip-row-actions-top {
-    position: absolute;
-    top: 0.05rem;
-    right: 0;
+    flex: none;
     display: flex;
     align-items: center;
     gap: 0.15rem;
+}
+
+@container clip-line (max-width: 28rem) {
+    .clip-row-actions {
+        flex-direction: column;
+        align-self: flex-start;
+    }
 }

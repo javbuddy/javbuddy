@@ -107,8 +107,6 @@
 }
 
 .scene-editor-name {
-    /* Room for the row's floating action buttons (3 x 1.6rem + gaps). */
-    margin-right: 5.3rem;
     flex: 1 1 auto;
     min-width: 0;
     overflow: hidden;
@@ -313,12 +311,22 @@
     display: block;
 }
 
+/* A scene's, highlight's or apex's row and its buttons. ClipRowActions stacks the buttons in a column
+   when the line is narrow (@container clip-line). */
 .clip-editor-line {
     position: relative;
     display: flex;
     align-items: center;
     gap: 0.15rem;
     min-width: 0;
+    container: clip-line / inline-size;
+}
+
+@container clip-line (max-width: 28rem) {
+    /* As tall as the stacked button column, so the row's hover background covers it. */
+    .scene-editor-row {
+        align-self: stretch;
+    }
 }
 
 /* Collapsing a scene's highlights and apexes. */

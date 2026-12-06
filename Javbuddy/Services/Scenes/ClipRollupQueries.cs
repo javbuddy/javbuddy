@@ -1,4 +1,5 @@
 using Javbuddy.Data;
+using Javbuddy.Services.Tags;
 
 namespace Javbuddy.Services.Scenes;
 
@@ -144,4 +145,24 @@ public static class ClipRollupQueries
     /// <summary>Each apex's effective actors — its own, else its parent highlight's, else its scene's, else the cast.</summary>
     public static IQueryable<OwnerActor> ApexActors(AppDbContext db) =>
         db.ApexEffectiveActors.Select(r => new OwnerActor { OwnerId = r.ApexId, ActorId = r.ActorId });
+
+    // --- Grouped apex units (keyed by leader Id: GroupLeaderId ?? Id) ---
+
+    /// <summary>Every tag (own or inherited) carried by any member of an apex unit, keyed by the unit's leader Id.</summary>
+    public static IQueryable<OwnerTag> ApexGroupTags(AppDbContext db) =>
+        from t in ApexTags(db)
+        join a in db.MovieApexes on t.OwnerId equals a.Id
+        select new OwnerTag { OwnerId = a.GroupLeaderId ?? a.Id, TagId = t.TagId };
+
+    /// <summary>Every effective actor carried by any member of an apex unit, keyed by the unit's leader Id.</summary>
+    public static IQueryable<OwnerActor> ApexGroupActors(AppDbContext db) =>
+        from r in db.ApexEffectiveActors
+        join a in db.MovieApexes on r.ApexId equals a.Id
+        select new OwnerActor { OwnerId = a.GroupLeaderId ?? a.Id, ActorId = r.ActorId };
+
+    /// <summary>Every effective actor tag carried by any member of an apex unit, keyed by the unit's leader Id.</summary>
+    public static IQueryable<TaggedRow> ApexGroupActorTags(AppDbContext db) =>
+        from r in db.ApexEffectiveActorTags
+        join a in db.MovieApexes on r.ApexId equals a.Id
+        select new TaggedRow { OwnerId = a.GroupLeaderId ?? a.Id, HolderId = r.ActorId, TagId = r.TagId };
 }
