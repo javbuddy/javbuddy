@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Services.QBittorrent;
@@ -20,7 +21,16 @@ public class ActivityTorrentsTests : BunitContext
         Services.AddSingleton(takeover);
         Services.AddSingleton(Substitute.For<IQBittorrentClient>());
         Services.AddSingleton(new TorrentChangeNotifier());
+        // Loose: a bare URL reads the saved view from the browser; unconfigured, that's "nothing saved".
+        JSInterop.Mode = JSRuntimeMode.Loose;
+        Nav.NavigateTo("/activity/torrents");
     }
+
+    private void Saved(string? json) => JSInterop.Setup<string?>("lsJsonCookie.get", "javbuddy-torrents-view").SetResult(json);
+
+    private ClientTorrentQuery[] Saves() =>
+        [.. JSInterop.Invocations.Where(i => i.Identifier == "lsJsonCookie.set")
+            .Select(i => JsonSerializer.Deserialize<ClientTorrentQuery>((string)i.Arguments[1]!)!)];
 
     private static ClientTorrent Item(string hash, string name, double progress = 1, int? trackedId = null, string? trackedCode = null,
         string? suggested = null, string category = "", long size = 0) =>
@@ -191,5 +201,126 @@ public class ActivityTorrentsTests : BunitContext
         var cut = Render<ActivityTorrents>();
 
         Assert.Equal(["A"], RowNames(cut));
+    }
+
+    [Fact]
+    public void BareUrl_RestoresTheSavedFiltersAndSort_AndShowsThemInTheUrl()
+    {
+        List(Item("a", "Movies small", category: "movies", size: 1), Item("b", "Movies big", category: "movies", size: 9), Item("c", "Linux", category: "linux"));
+        Saved(JsonSerializer.Serialize(new ClientTorrentQuery("movies", Category: "movies", Sort: ClientTorrentSort.Size, Descending: false)));
+        Nav.NavigateTo("/activity/torrents");
+
+        var cut = Render<ActivityTorrents>();
+
+        cut.WaitForAssertion(() => Assert.Equal(["Movies small", "Movies big"], RowNames(cut)));
+        Assert.EndsWith("/activity/torrents?q=movies&category=movies&sort=size&dir=asc", Nav.Uri);
+        Assert.Equal("movies", cut.Find("input[type=search]").GetAttribute("value"));
+    }
+
+    [Fact]
+    public void UrlWithParameters_WinsOverTheSavedView_AndDoesNotOverwriteIt()
+    {
+        List(Item("a", "A", size: 1), Item("b", "B", size: 9));
+        Saved(JsonSerializer.Serialize(new ClientTorrentQuery(Status: ClientTorrentStatus.Error)));
+        Nav.NavigateTo("/activity/torrents?sort=size");
+
+        var cut = Render<ActivityTorrents>();
+
+        Assert.Equal(["B", "A"], RowNames(cut));
+        Assert.EndsWith("/activity/torrents?sort=size", Nav.Uri);
+        Assert.Empty(Saves());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not json")]
+    [InlineData("{}")]
+    [InlineData("""{"Status":99,"Category":""}""")]
+    public void NothingUsableSaved_ShowsTheDefaults(string? saved)
+    {
+        List(Item("a", "A"));
+        Saved(saved);
+        Nav.NavigateTo("/activity/torrents");
+
+        var cut = Render<ActivityTorrents>();
+
+        cut.WaitForAssertion(() => Assert.Equal(["A"], RowNames(cut)));
+        Assert.EndsWith("/activity/torrents", Nav.Uri);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"Search":"  "}""")]
+    public void NothingToRestore_WithAnUnrelatedUrlParameter_StillShowsTheList(string saved)
+    {
+        List(Item("a", "A"));
+        Saved(saved);
+        Nav.NavigateTo("/activity/torrents?from=a%20link");
+
+        var cut = Render<ActivityTorrents>();
+
+        cut.WaitForAssertion(() => Assert.Equal(["A"], RowNames(cut)));
+    }
+
+    [Fact]
+    public void ALongSearch_IsSavedCutShort()
+    {
+        List(Item("a", "A"));
+        var cut = Render<ActivityTorrents>();
+
+        Nav.NavigateTo($"/activity/torrents?q={new string('x', 500)}");
+
+        cut.WaitForAssertion(() => Assert.Equal(new string('x', 200), Saves().Last().Search));
+    }
+
+    [Fact]
+    public void MenuLinkWhileOnThePage_ShowsAndSavesTheDefaults()
+    {
+        List(Item("a", "A"));
+        Nav.NavigateTo("/activity/torrents?status=error&sort=name");
+        var cut = Render<ActivityTorrents>();
+
+        Nav.NavigateTo("/activity/torrents");
+
+        cut.WaitForAssertion(() => Assert.Equal(new ClientTorrentQuery(), Saves().Last()));
+        Assert.Equal(["A"], RowNames(cut));
+    }
+
+    [Fact]
+    public void ChangingTheView_SavesIt()
+    {
+        List(Item("a", "A", category: "movies"));
+        Nav.NavigateTo("/activity/torrents");
+
+        var cut = Render<ActivityTorrents>();
+        cut.Find("select[aria-label=Category]").Change("movies");
+
+        cut.WaitForAssertion(() => Assert.Equal(new ClientTorrentQuery(Category: "movies"), Saves().Last()));
+    }
+
+    [Fact]
+    public void ClearFilters_SavesOnlyTheSort_AndDoesNotBringTheFiltersBack()
+    {
+        List(Item("a", "A"));
+        Saved(JsonSerializer.Serialize(new ClientTorrentQuery(Status: ClientTorrentStatus.Error, Sort: ClientTorrentSort.Name, Descending: false)));
+        Nav.NavigateTo("/activity/torrents");
+        var cut = Render<ActivityTorrents>();
+
+        cut.WaitForElement(".activity-filters .btn-link").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal(new ClientTorrentQuery(Sort: ClientTorrentSort.Name, Descending: false), Saves().Last()));
+        Assert.EndsWith("/activity/torrents?sort=name", Nav.Uri);
+    }
+
+    [Fact]
+    public void LeavingThePage_DoesNotSaveTheDefaultsOverTheView()
+    {
+        List(Item("a", "A"));
+        Nav.NavigateTo("/activity/torrents?sort=name");
+        var cut = Render<ActivityTorrents>();
+
+        Nav.NavigateTo("/activity/queue");
+
+        cut.WaitForAssertion(() => Assert.Empty(Saves()));
     }
 }

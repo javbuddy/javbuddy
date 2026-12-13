@@ -107,6 +107,9 @@
         window.lsJsonCookie = {
             set: function (name, json, maxAgeSeconds) {
                 writeCookie(name, encodeURIComponent(json), maxAgeSeconds);
+            },
+            get: function (name) {
+                return readCookie(name);
             }
         };
         // The Movies page's poster options (MoviePosterOptions), also used by Actor Detail's grid.

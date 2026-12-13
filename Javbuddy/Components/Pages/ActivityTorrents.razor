@@ -1,4 +1,5 @@
 @page "/activity/torrents"
+@using Javbuddy.Services.Infrastructure
 @using Javbuddy.Services.QBittorrent
 @using Javbuddy.Services.Torrents
 @implements IDisposable
@@ -6,6 +7,7 @@
 @inject IQBittorrentClient QBittorrentClient
 @inject TorrentChangeNotifier ChangeNotifier
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 @rendermode InteractiveServer
 
 <PageTitle>Torrents · Javbuddy</PageTitle>
@@ -31,7 +33,7 @@
     </div>
 </div>
 
-@if (list is null)
+@if (list is null || restoring)
 {
     <LoadingIndicator />
 }
@@ -190,15 +192,33 @@ else
     private bool takingOver;
     private string? takeoverError;
 
+    private const string ViewStateCookieName = "javbuddy-torrents-view";
+
+    // True while a bare URL waits for the saved filters and sort, so the unfiltered list doesn't flash up first.
+    private bool restoring;
+    private bool parametersSeen;
+    private bool disposed;
+
+    private bool HasViewParameters =>
+        Search is not null || Status is not null || Tracked is not null || Category is not null || Tag is not null
+        || SortBy is not null || Direction is not null;
+
+    // A location change also reaches this component while the user is on their way to another page.
+    private bool IsCurrentPage =>
+        !disposed && Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].TrimEnd('/').Equals("activity/torrents", StringComparison.OrdinalIgnoreCase);
+
     protected override async Task OnInitializedAsync()
     {
+        // Only on the way in: a bare URL reached while already here (Clear filters) means the defaults.
+        restoring = !HasViewParameters;
         qbittorrentUrl = await QBittorrentClient.GetExternalUrlAsync();
         ChangeNotifier.Changed += OnChangedElsewhere;
         await LoadAsync();
     }
 
-    protected override void OnParametersSet()
+    protected override async Task OnParametersSetAsync()
     {
+        var previous = query;
         var sort = ParseEnum(SortBy, ClientTorrentSort.Added);
         query = new ClientTorrentQuery(
             Search,
@@ -219,6 +239,67 @@ else
         if (!searchDebouncePending && !string.Equals(Search ?? "", searchText.Trim(), StringComparison.Ordinal))
         {
             searchText = Search ?? "";
+        }
+
+        if (restoring && HasViewParameters)
+        {
+            restoring = false;
+        }
+
+        // Saved when it changes while the page is open, so just opening a link leaves the saved view alone. Following
+        // the menu link while already here is such a change: it shows the defaults, so those are saved.
+        if (parametersSeen && query != previous && IsCurrentPage)
+        {
+            await JsonCookieState.SaveAsync(JS, ViewStateCookieName, Saveable(query));
+        }
+        parametersSeen = true;
+    }
+
+    // A browser silently drops a cookie over 4 KB, which would leave an older view saved. A cut-off search still
+    // matches everything the whole one did.
+    private const int MaxSavedSearchLength = 200;
+
+    private static ClientTorrentQuery Saveable(ClientTorrentQuery view) =>
+        view.Search is { Length: > MaxSavedSearchLength } search ? view with { Search = search[..MaxSavedSearchLength] } : view;
+
+    /// <summary>Restores the saved view. Read from the browser after rendering, not from the request: a live circuit's
+    /// HttpContext can hold a stale cookie.</summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || !restoring) return;
+
+        ClientTorrentQuery? saved = null;
+        try
+        {
+            saved = JsonCookieState.TryParse<ClientTorrentQuery>(await JS.InvokeAsync<string?>("lsJsonCookie.get", ViewStateCookieName));
+        }
+        catch (JSDisconnectedException)
+        {
+            return;
+        }
+        catch (JSException)
+        {
+        }
+
+        if (!IsCurrentPage) return;
+
+        // A value this version doesn't know would put junk in the URL.
+        if (saved is not null && !(Enum.IsDefined(saved.Status) && Enum.IsDefined(saved.Tracking) && Enum.IsDefined(saved.Sort)))
+        {
+            saved = null;
+        }
+
+        // Only a restored parameter ends the wait in OnParametersSetAsync. A saved view that adds none gives the same
+        // URL as the defaults do, which may still hold parameters that aren't this page's.
+        var url = saved is null ? null : UrlFor(saved);
+        if (url is not null && url != UrlFor(new ClientTorrentQuery()))
+        {
+            Nav.NavigateTo(url, replace: true);
+        }
+        else
+        {
+            restoring = false;
+            StateHasChanged();
         }
     }
 
@@ -277,21 +358,24 @@ else
     }
 
     /// <summary>Puts the filters and sort in the URL (replacing the history entry), so a reload or a shared link keeps
-    /// them. Defaults are left out to keep the URL short.</summary>
-    private void Navigate(ClientTorrentQuery next)
+    /// them.</summary>
+    private void Navigate(ClientTorrentQuery next) => Nav.NavigateTo(UrlFor(next), replace: true);
+
+    /// <summary>Defaults are left out to keep the URL short.</summary>
+    private string UrlFor(ClientTorrentQuery next)
     {
         var defaults = new ClientTorrentQuery();
-        Nav.NavigateTo(Nav.GetUriWithQueryParameters(new Dictionary<string, object?>
+        return Nav.GetUriWithQueryParameters(new Dictionary<string, object?>
         {
             // Untrimmed (Apply trims): a trimmed value coming back through the URL would delete a space being typed.
             ["q"] = string.IsNullOrWhiteSpace(next.Search) ? null : next.Search,
             ["status"] = next.Status == defaults.Status ? null : next.Status.ToString().ToLowerInvariant(),
             ["tracked"] = next.Tracking == defaults.Tracking ? null : next.Tracking.ToString().ToLowerInvariant(),
-            ["category"] = next.Category,
-            ["tag"] = next.Tag,
+            ["category"] = string.IsNullOrEmpty(next.Category) ? null : next.Category,
+            ["tag"] = string.IsNullOrEmpty(next.Tag) ? null : next.Tag,
             ["sort"] = next.Sort == defaults.Sort ? null : next.Sort.ToString().ToLowerInvariant(),
             ["dir"] = next.Descending == ClientTorrentQuery.DefaultDescending(next.Sort) ? null : next.Descending ? "desc" : "asc",
-        }), replace: true);
+        });
     }
 
     private static string FormatDate(long unixSeconds) =>
@@ -368,6 +452,7 @@ else
 
     public void Dispose()
     {
+        disposed = true;
         ChangeNotifier.Changed -= OnChangedElsewhere;
         searchDebouncer.Dispose();
     }
