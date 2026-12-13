@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 ### Changed
 
 - **Activity > Torrents remembers its filters and sort.** Coming back to the page, through the menu or after restarting the browser, restores the search text, filters and sort you last used there. A link with its own filters or sort still shows what the link says, and **Clear filters** also clears the remembered search and filters, keeping the sort.
+- **The sort wizard leads back to Activity > Torrents when you opened it there.** Its **Back to Queue** buttons then read **Back to Torrents**, for tracked and taken-over torrents alike. Opened from Queue, History or a link, it still leads to Queue.
 
 ## [0.13.0] - 2026-12-06
 

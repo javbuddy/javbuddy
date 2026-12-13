@@ -7,6 +7,7 @@ using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Services.VrMerge;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -77,6 +78,27 @@ public class TorrentSortDoneStepTests : BunitContext
         var cut = await RenderAtDoneStepAsync(torrentDownloadId);
 
         Assert.Contains("Delete via qBittorrent", cut.Markup);
+    }
+
+    [Theory]
+    [InlineData("?from=torrents", "Back to Torrents", "/activity/torrents")]
+    [InlineData("", "Back to Queue", "/activity/queue")]
+    [InlineData("?from=elsewhere", "Back to Queue", "/activity/queue")]
+    public async Task BothBackControls_LeadWhereTheWizardWasOpenedFrom(string query, string label, string href)
+    {
+        var (factory, torrentDownloadId, _) = SetUpServices(hash: "abc123", contentPath: "/media/x");
+        using var f = factory;
+        Services.GetRequiredService<NavigationManager>().NavigateTo($"/activity/sort/{torrentDownloadId}{query}");
+
+        var cut = await RenderAtDoneStepAsync(torrentDownloadId);
+
+        var back = cut.FindAll("a").Where(a => a.TextContent.Trim().StartsWith("Back to", StringComparison.Ordinal)).ToList();
+        Assert.Equal(2, back.Count);
+        Assert.All(back, a =>
+        {
+            Assert.Equal(label, a.TextContent.Trim());
+            Assert.Equal(href, a.GetAttribute("href"));
+        });
     }
 
     [Fact]

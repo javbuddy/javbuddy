@@ -138,7 +138,7 @@ else
                             <a class="data-table-link activity-movie-link" href="@($"/movies/{Uri.EscapeDataString(item.TrackedMovieCode!)}")">@item.TrackedMovieCode</a>
                             @if (item.IsComplete)
                             {
-                                <a class="activity-sort-link" href="@($"/activity/sort/{downloadId}")">Sort</a>
+                                <a class="activity-sort-link" href="@TorrentSort.UrlFromTorrents(downloadId)">Sort</a>
                             }
                         }
                         else if (!item.IsComplete)
@@ -435,7 +435,7 @@ else
             var result = await TakeoverService.TakeOverAsync(pickingHash, code);
             if (result.Success && result.TorrentDownloadId is int id)
             {
-                Nav.NavigateTo($"/activity/sort/{id}");
+                Nav.NavigateTo(TorrentSort.UrlFromTorrents(id));
                 return;
             }
             takeoverError = result.ErrorMessage ?? "Couldn't take this torrent over.";

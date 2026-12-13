@@ -56,7 +56,7 @@ public class ActivityTorrentsTests : BunitContext
         var cut = Render<ActivityTorrents>();
 
         var rows = cut.FindAll(".activity-row-torrents:not(.activity-header)");
-        Assert.Equal("/activity/sort/7", rows[0].QuerySelector("a.activity-sort-link")!.GetAttribute("href"));
+        Assert.Equal("/activity/sort/7?from=torrents", rows[0].QuerySelector("a.activity-sort-link")!.GetAttribute("href"));
         Assert.Equal("/movies/ABP-123", rows[0].QuerySelector("a.activity-movie-link")!.GetAttribute("href"));
         Assert.NotNull(rows[1].QuerySelector("button.activity-sort-link"));
         Assert.Null(rows[2].QuerySelector(".activity-sort-link"));
@@ -74,7 +74,7 @@ public class ActivityTorrentsTests : BunitContext
         Assert.Equal("SIVR-505", cut.Find(".activity-takeover-form input").GetAttribute("value"));
         cut.Find(".activity-takeover-form").Submit();
 
-        Assert.EndsWith("/activity/sort/42", Services.GetRequiredService<NavigationManager>().Uri);
+        Assert.EndsWith("/activity/sort/42?from=torrents", Services.GetRequiredService<NavigationManager>().Uri);
     }
 
     [Fact]

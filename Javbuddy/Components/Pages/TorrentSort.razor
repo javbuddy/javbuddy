@@ -15,7 +15,7 @@
 else
 {
     <div class="page-toolbar sort-toolbar">
-        <BackButton Href="/activity/queue" CssClass="page-toolbar-btn">Back to Queue</BackButton>
+        <BackButton Href="@BackHref" CssClass="page-toolbar-btn">@BackLabel</BackButton>
     </div>
 
     <h1 class="sort-title">Sort <a href="@($"/movies/{Uri.EscapeDataString(State.Torrent.MovieCode)}")">@State.Torrent.MovieCode</a></h1>
@@ -653,7 +653,7 @@ else
 
             <div class="d-flex gap-2 mt-3">
                 <a class="btn btn-primary" href="@($"/movies/{Uri.EscapeDataString(State.Torrent.MovieCode)}")">Go to Movie</a>
-                <a class="btn btn-outline-secondary" href="/activity/queue">Back to Queue</a>
+                <a class="btn btn-outline-secondary" href="@BackHref">@BackLabel</a>
             </div>
         </div>
     }
@@ -672,6 +672,17 @@ else
 
 @code {
     [Parameter] public int TorrentDownloadId { get; set; }
+
+    // Where the wizard was opened from, kept in the URL so a reload still knows it.
+    [SupplyParameterFromQuery(Name = "from")] public string? From { get; set; }
+
+    private const string FromTorrents = "torrents";
+
+    /// <summary>The wizard's URL when opened from Activity &gt; Torrents, so it leads back there.</summary>
+    public static string UrlFromTorrents(int torrentDownloadId) => $"/activity/sort/{torrentDownloadId}?from={FromTorrents}";
+
+    private string BackHref => From == FromTorrents ? "/activity/torrents" : "/activity/queue";
+    private string BackLabel => From == FromTorrents ? "Back to Torrents" : "Back to Queue";
 
     protected override async Task OnInitializedAsync()
     {
