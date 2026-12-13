@@ -41,7 +41,8 @@ public sealed record ActorWithPhotoCountSummary(
     int PhotoCount);
 
 
-public sealed record ActorPhotoUploadItem(Func<Stream> OpenStream, long Length)
+/// <summary>One file of an upload batch. <see cref="FileName"/> only orders the batch and isn't stored.</summary>
+public sealed record ActorPhotoUploadItem(Func<Stream> OpenStream, long Length, string FileName = "")
 {
     public static implicit operator ActorPhotoUploadItem(byte[] bytes) =>
         new(() => new MemoryStream(bytes), bytes.LongLength);
@@ -277,7 +278,10 @@ public sealed class ActorPhotoService(
         try
         {
             int processed = 0;
-            foreach (var item in items)
+            // Albums order by UploadedAt, so it comes from the position in the batch: reading the clock per file would
+            // let a clock step during a long upload reorder the pages.
+            var batchStart = DateTime.UtcNow;
+            foreach (var item in PhotoFileNameOrder.Sort(items, item => item.FileName))
             {
                 ct.ThrowIfCancellationRequested();
                 // Spooled to a temp file rather than memory: a video clip has no size limit.
@@ -288,7 +292,7 @@ public sealed class ActorPhotoService(
                     await stream.CopyToAsync(file, ct);
                 }
 
-                photos.Add(await IngestAsync(actorId, albumId, upload.Path, ct));
+                photos.Add(await IngestAsync(actorId, albumId, upload.Path, batchStart.AddTicks(processed), ct));
                 processed++;
                 progress?.Report(processed);
             }
@@ -332,7 +336,7 @@ public sealed class ActorPhotoService(
     /// <summary>Builds one upload's row: stages its original (when there's a durable store) and, for a video or
     /// when there's no store, writes the WebP variants now. A still or an animated image counts against the image
     /// size limit; a video clip doesn't. Throws <see cref="UploadRejectedException"/> with the message to show.</summary>
-    private async Task<ActorPhoto> IngestAsync(int actorId, int? albumId, string uploadPath, CancellationToken ct)
+    private async Task<ActorPhoto> IngestAsync(int actorId, int? albumId, string uploadPath, DateTime uploadedAt, CancellationToken ct)
     {
         var length = new FileInfo(uploadPath).Length;
         var header = new byte[ActorPhotoMedia.HeaderLength];
@@ -370,7 +374,7 @@ public sealed class ActorPhotoService(
             FullStorageId = Guid.NewGuid(),
             SourceStorageId = dataStore is null ? null : Guid.NewGuid(),
             MediaKind = format.Kind,
-            UploadedAt = DateTime.UtcNow,
+            UploadedAt = uploadedAt,
         };
 
         try

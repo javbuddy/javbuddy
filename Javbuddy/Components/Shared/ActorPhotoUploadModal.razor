@@ -103,7 +103,8 @@
             var items = files.Select(file => new ActorPhotoUploadItem(
                 // A clip has no size limit; the picker has already held each image to the image limit.
                 () => file.OpenReadStream(ImageUploadPicker.IsVideo(file.Name) ? file.Size : UploadSettings.MaxSizeBytes),
-                file.Size)).ToList();
+                file.Size,
+                file.Name)).ToList();
 
             var progress = new Progress<int>(count =>
             {

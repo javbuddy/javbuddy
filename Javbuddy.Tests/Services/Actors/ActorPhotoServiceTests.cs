@@ -265,6 +265,39 @@ public class ActorPhotoServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task UploadAsync_StoresTheBatchInFileNameOrder_AfterTheAlbumsExistingPhotos()
+    {
+        using var factory = new TestDbContextFactory();
+        int actorId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+            db.Actors.Add(actor);
+            await db.SaveChangesAsync();
+            actorId = actor.Id;
+        }
+
+        // Each image is as wide as its page number, so the stored aspect ratio says which file a row came from.
+        static ActorPhotoUploadItem Page(int number)
+        {
+            using var bitmap = new SKBitmap(number, 1);
+            using var skImage = SKImage.FromBitmap(bitmap);
+            var bytes = skImage.Encode(SKEncodedImageFormat.Png, 100).ToArray();
+            return new ActorPhotoUploadItem(() => new MemoryStream(bytes), bytes.LongLength, $"{number}.png");
+        }
+
+        var service = CreateService(factory);
+        Assert.True((await service.UploadAsync(actorId, [Page(20)], albumId: null)).Success);
+        Assert.True((await service.UploadAsync(actorId, [Page(10), Page(2), Page(1)], albumId: null)).Success);
+
+        await using var verify = await factory.CreateDbContextAsync();
+        var pages = await verify.ActorPhotos.OrderBy(p => p.UploadedAt).ThenBy(p => p.Id).Select(p => p.AspectRatio).ToListAsync();
+        Assert.Equal([20d, 1d, 2d, 10d], pages);
+        var batch = await verify.ActorPhotos.Where(p => p.AspectRatio != 20d).OrderBy(p => p.UploadedAt).Select(p => p.UploadedAt).ToListAsync();
+        Assert.Equal([batch[0], batch[0].AddTicks(1), batch[0].AddTicks(2)], batch);
+    }
+
+    [Fact]
     public async Task UploadAsync_RejectsBatchExceedingConfiguredBatchLimit()
     {
         using var factory = new TestDbContextFactory();

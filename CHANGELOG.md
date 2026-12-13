@@ -8,6 +8,7 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 - **Activity > Torrents remembers its filters and sort.** Coming back to the page, through the menu or after restarting the browser, restores the search text, filters and sort you last used there. A link with its own filters or sort still shows what the link says, and **Clear filters** also clears the remembered search and filters, keeping the sort.
 - **The sort wizard leads back to Activity > Torrents when you opened it there.** Its **Back to Queue** buttons then read **Back to Torrents**, for tracked and taken-over torrents alike. Opened from Queue, History or a link, it still leads to Queue.
+- **Photos added together to an actor's gallery are ordered by file name.** A numbered set now reads in order in its album (1, 2, 10), however the files were picked or dropped. Numbers compare as numbers, and case and extension are ignored. A later batch still goes after the photos already there, and the newest-first views show a batch's last file first.
 
 ## [0.13.0] - 2026-12-06
 

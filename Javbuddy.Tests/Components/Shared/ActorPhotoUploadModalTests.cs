@@ -1,6 +1,7 @@
 using Bunit;
 using Javbuddy.Components.Shared;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
@@ -103,5 +104,27 @@ public class ActorPhotoUploadModalTests : BunitContext
         inputFile.UploadFiles(file1, file2);
 
         Assert.Contains("You can select at most 1 photos at a time.", cut.Markup);
+    }
+
+    [Fact]
+    public void ActorPhotoUploadModal_PassesEachFilesName_SoTheBatchCanBeOrdered()
+    {
+        var photoService = Substitute.For<IActorPhotoService>();
+        photoService.UploadAsync(1, Arg.Any<IReadOnlyList<ActorPhotoUploadItem>>(), null, Arg.Any<IProgress<int>>())
+            .Returns(OperationResult.Ok());
+        Services.AddSingleton(photoService);
+
+        var cut = Render<ActorPhotoUploadModal>(p => p
+            .Add(m => m.Show, true)
+            .Add(m => m.ActorId, 1)
+            .Add(m => m.ActorName, "Yua Mikami"));
+
+        cut.FindComponent<Microsoft.AspNetCore.Components.Forms.InputFile>().UploadFiles(
+            InputFileContent.CreateFromText("abc", "10.jpg"), InputFileContent.CreateFromText("xyz", "2.jpg"));
+        cut.Find(".modal-shell-backdrop button.btn-primary").Click();
+
+        photoService.Received(1).UploadAsync(1,
+            Arg.Is<IReadOnlyList<ActorPhotoUploadItem>>(items => items.Select(i => i.FileName).SequenceEqual(new[] { "10.jpg", "2.jpg" })),
+            null, Arg.Any<IProgress<int>>());
     }
 }
