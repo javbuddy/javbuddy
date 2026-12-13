@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-13
+
 ### Changed
 
 - **Activity > Torrents remembers its filters and sort.** Coming back to the page, through the menu or after restarting the browser, restores the search text, filters and sort you last used there. A link with its own filters or sort still shows what the link says, and **Clear filters** also clears the remembered search and filters, keeping the sort.
