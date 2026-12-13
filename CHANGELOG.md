@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- **Library Rescan marks a Missing movie as Got when its files arrive.** Files added to a library root outside Torrent sort used to leave the movie Missing until you rescanned it by hand from Movie Detail. Now the scheduled rescan, **Run now** under **System → Tasks** and **Run Library Rescan** do it too: the movie becomes Got when its folder holds a video file, the folder's `.nfo` replaces the metadata it had while Missing, and media details are read in the same run. A folder with only an `.nfo` or artwork leaves it Missing. The movie's folder is found ignoring case and zero-padding, like everywhere else in the app. A folder whose name differs from the code only in zero-padding (`SAVR-01195` for `SAVR-1195`) no longer creates a second movie, and a Got movie in such a folder is no longer reverted to Missing.
+
 ## [0.13.1] - 2026-12-13
 
 ### Changed

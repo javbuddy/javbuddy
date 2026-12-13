@@ -14,36 +14,41 @@ namespace Javbuddy.Services.Tasks;
 /// button, plus the MediaInfo technical rescan that used to be its own task. One run does these
 /// things against the same folder-name listing:
 ///
-/// 1. Discovers new movies: any top-level folder with no matching tracked Movie is imported as Got,
-///    exactly like LibraryImport.razor's Discover flow (create the row, then apply local .nfo/image
-///    metadata onto it).
-/// 2. Reverts deleted movies: any Got movie whose folder no longer exists goes back to Missing, with
+/// 1. Finds Missing movies whose files have arrived: a Missing movie whose folder (matched the way
+///    the rest of the app finds a movie's folder: exact, case-insensitive, zero-padding tolerant)
+///    holds a video file becomes Got, and its local .nfo is imported over the metadata stored while it
+///    was Missing — the same promotion the per-movie Rescan does (MovieRescanService). A folder with
+///    only an .nfo or artwork leaves the movie Missing.
+/// 2. Discovers new movies: any top-level folder with no matching tracked Movie (zero-padding tolerant,
+///    so "SAVR-01195" belongs to a tracked "SAVR-1195") is imported as Got, exactly like
+///    LibraryImport.razor's Discover flow (create the row, then apply local .nfo/image metadata onto it).
+/// 3. Reverts deleted movies: any Got movie whose folder no longer exists goes back to Missing, with
 ///    its local-file-derived fields cleared via LocalLibraryMetadataMapper.ClearLocalFileData —
 ///    descriptive Meta* fields are left alone since they're not tied to the file's presence. Logs a
 ///    debug message per reverted movie.
-/// 3. Probes MediaInfo, including detecting a video file upgrade/replacement: every Got movie gets a
+/// 4. Probes MediaInfo, including detecting a video file upgrade/replacement: every Got movie gets a
 ///    cheap file-size/last-write-time check first (RefreshMediaInfoOnlyAsync), and only pays for the
 ///    expensive native probe when that changed since the last successful probe, or there wasn't one
 ///    yet. Logs a debug message when the resulting resolution actually differs from what was
 ///    previously known.
-/// 4. Checks each Got movie's folder in one pass, resolving it once (RefreshFolderStateAsync): the
+/// 5. Checks each Got movie's folder in one pass, resolving it once (RefreshFolderStateAsync): the
 ///    sidecar-subtitle and trailer flags (every run — a file can be dropped into an already-probed
 ///    movie's folder at any time, so this can't share MediaInfo probing's retry gate), descriptive
 ///    metadata when the .nfo was edited (populated if the movie has none yet; otherwise preserved,
 ///    since Javbuddy has absolute authority, and the observation time recorded), and a
 ///    poster/fanart/extrafanart signature — detection only; an actual change is left for
 ///    ImageCacheTask's own daily recache to pick up.
-/// 5. Detects metadata conflicts between local .nfo files and Javbuddy (DetectConflictsAsync).
+/// 6. Detects metadata conflicts between local .nfo files and Javbuddy (DetectConflictsAsync).
 ///
-/// A movie step 1 imports is marked Movie.NewArtworkPending; once the probe has recorded its duration the
+/// A movie step 2 imports is marked Movie.NewArtworkPending; once the probe has recorded its duration the
 /// NewMovieArtworkWorker (a background queue, so this run never waits on ffmpeg) generates its missing
 /// extrafanart, poster and fanart, per the "New movie artwork" settings.
 ///
-/// Steps 3 and 4 use a null-stored-value-means-"never observed, establish the baseline, don't log or
+/// Steps 4 and 5 use a null-stored-value-means-"never observed, establish the baseline, don't log or
 /// re-apply" rule (see each LocalLibraryClient method) specifically so rolling this feature out to
 /// an already-fully-scanned library doesn't fire a false "changed" event. Info in Javbuddy is authoritative.
 ///
-/// Steps 1 and 2 both hinge on knowing which folders currently exist — if every configured root is
+/// Steps 1 to 3 all hinge on knowing which folders currently exist — if every configured root is
 /// unreachable (e.g. a network share briefly unmounted), that would read as "the whole library was
 /// deleted" and revert every Got movie at once. AnyRootReachableAsync guards against that: when no
 /// root can be reached the whole run is skipped, leaving the tracked library untouched until the
@@ -65,8 +70,8 @@ public class LibraryRescanTask(
     public string Name => "Library Rescan";
 
     public string Description =>
-        "Syncs the tracked Movies against your local library folders: discovers new movies, reverts " +
-        "deleted ones to Missing, and detects video/subtitle/trailer/.nfo/image changes on existing ones.";
+        "Syncs the tracked Movies against your local library folders: marks Missing movies whose files " +
+        "have arrived as Got, discovers new movies, reverts deleted ones to Missing, and detects video/subtitle/trailer/.nfo/image changes on existing ones.";
 
     public TimeSpan GetInterval() => DefaultInterval;
 
@@ -92,15 +97,21 @@ public class LibraryRescanTask(
 
         progress.Report(new TaskProgress(0, null, "Scanning local library folders"));
         var folderCodes = await localLibraryClient.ListMovieCodesAsync(ct);
-        var folderCodeSet = new HashSet<string>(folderCodes, StringComparer.OrdinalIgnoreCase);
+        var folders = new FolderCodeMatcher(folderCodes);
+
+        // Before import, so a folder that belongs to a Missing movie is never imported as a second one,
+        // and before the per-movie passes below, so they already cover a promoted movie this run.
+        progress.Report(new TaskProgress(0, null, "Finding Missing movies whose files arrived"));
+        var promoted = await PromoteFoundMissingMoviesAsync(folders, progress, ct);
 
         progress.Report(new TaskProgress(0, null, "Importing new movies"));
         var imported = await ImportNewMoviesAsync(folderCodes, progress, ct);
 
         progress.Report(new TaskProgress(0, null, "Reverting deleted movies"));
-        var reverted = await RevertDeletedMoviesAsync(folderCodeSet, unreachableRoots, ct);
+        var reverted = await RevertDeletedMoviesAsync(folders, unreachableRoots, ct);
 
         var probed = await ProbeMediaInfoAsync(progress, ct);
+        await FillPromotedRuntimesAsync(promoted, ct);
         // MediaInfo has now recorded the durations the artwork frames are taken by (NewMovieArtworkWorker).
         newMovieArtworkSignal?.Signal();
         var folderStateSynced = await SyncFolderStateAsync(progress, ct);
@@ -108,23 +119,113 @@ public class LibraryRescanTask(
 
         movieChangeNotifier?.NotifyChanged();
 
-        return $"{folderCodes.Count} folders scanned, {imported} new movie(s) imported, "
+        return $"{folderCodes.Count} folders scanned, {promoted.Count} Missing movie(s) found and marked Got, {imported} new movie(s) imported, "
             + $"{reverted} movie(s) reverted to Missing (file no longer found), {probed}, {folderStateSynced}"
             + (conflictsDetected is not null ? $", {conflictsDetected}" : "");
     }
 
-    /// <summary>Mirrors LibraryImport.razor's DiscoverFromLocalLibrary: any folder code with no
-    /// existing tracked Movie (regardless of that movie's status) is imported as Got.</summary>
-    private async Task<int> ImportNewMoviesAsync(List<string> folderCodes, IProgress<TaskProgress> progress, CancellationToken ct)
+    /// <summary>Promotes every Missing movie whose folder now holds a video file to Got, the way the
+    /// per-movie Rescan does (MovieRescanService): the folder's .nfo is imported over the metadata stored
+    /// while the movie was Missing, since that could only ever have been a guess. The folder listing
+    /// pre-filters the candidates, so only a Missing movie that plausibly has a folder costs a lookup —
+    /// a miss is the expensive case (see LocalLibraryClient's root folder index). Media info, the folder
+    /// state and LocalRootPath are left to the per-movie passes that follow in the same run. Returns each
+    /// promoted movie with whether its folder had an .nfo, for FillPromotedRuntimesAsync.</summary>
+    private async Task<List<(int Id, bool NfoIsGenerated)>> PromoteFoundMissingMoviesAsync(FolderCodeMatcher folders, IProgress<TaskProgress> progress, CancellationToken ct)
     {
-        HashSet<string> existingCodes;
+        List<(int Id, string Code)> candidates;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            var existing = await db.Movies.Where(m => m.Code != null).Select(m => m.Code!).ToListAsync(ct);
-            existingCodes = existing.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var missing = await db.Movies
+                .Where(m => m.Status == MovieStatus.Missing && m.Code != null)
+                .Select(m => new { m.Id, m.Code })
+                .ToListAsync(ct);
+            candidates = missing.Where(m => folders.Matches(m.Code!)).Select(m => (m.Id, m.Code!)).ToList();
         }
 
-        var newCodes = folderCodes.Where(c => !existingCodes.Contains(c)).ToList();
+        var promoted = new List<(int Id, bool NfoIsGenerated)>();
+        var processed = 0;
+        foreach (var (id, code) in candidates)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                if (await PromoteOneAsync(id, code, ct) is { } nfoIsGenerated)
+                {
+                    promoted.Add((id, nfoIsGenerated));
+                }
+            }
+            // As in import: one folder's I/O trouble leaves that movie Missing until the next run.
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+            progress.Report(new TaskProgress(++processed, candidates.Count, "Finding Missing movies whose files arrived"));
+        }
+
+        if (promoted.Count > 0)
+        {
+            movieChangeNotifier?.NotifyChanged();
+        }
+        return promoted;
+    }
+
+    /// <summary>Promotes one movie; returns whether its folder's metadata was generated (no .nfo), or null
+    /// when it stays Missing.</summary>
+    private async Task<bool?> PromoteOneAsync(int movieId, string code, CancellationToken ct)
+    {
+        // Media info is probed by ProbeMediaInfoAsync later in this run, so not here as well.
+        var local = await localLibraryClient.TryGetMetadataAsync(code, ct, includeMediaInfo: false);
+        // Only a video file makes the movie Got: an .nfo or artwork on its own isn't the movie.
+        if (!local.Found || local.Metadata is not { VideoFiles.Count: > 0 } metadata) return null;
+
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var movie = await db.Movies.FindAsync([movieId], ct);
+        if (movie is null || movie.Status != MovieStatus.Missing) return null;
+
+        movie.Status = MovieStatus.Got;
+        LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, metadata);
+        await MovieActorAssociation.SynchronizeAsync(db, movie, ct);
+        if (!metadata.IsGenerated)
+        {
+            await TagNormalization.ApplyToMovieAsync(db, movie, metadata.Genres, ct);
+        }
+        await db.SaveChangesAsync(ct);
+        logger.LogDebug("Local video file found for Missing movie {Code} — marked Got", code);
+        return metadata.IsGenerated;
+    }
+
+    /// <summary>Applying a promoted movie's .nfo blanks a runtime it lacks, so once ProbeMediaInfoAsync has
+    /// recorded the video's duration the runtime is taken from that — as the per-movie Rescan does.</summary>
+    private async Task FillPromotedRuntimesAsync(List<(int Id, bool NfoIsGenerated)> promoted, CancellationToken ct)
+    {
+        if (promoted.Count == 0) return;
+
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        foreach (var (id, nfoIsGenerated) in promoted)
+        {
+            var movie = await db.Movies.FindAsync([id], ct);
+            if (movie is null) continue;
+            LocalLibraryMetadataMapper.FillMissingRuntimeFromMedia(movie, new LocalMovieMetadata { IsGenerated = nfoIsGenerated });
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Mirrors LibraryImport.razor's DiscoverFromLocalLibrary: any folder code with no
+    /// existing tracked Movie (regardless of that movie's status) is imported as Got. A folder whose
+    /// code differs from a tracked one only in zero-padding ("SAVR-01195" for "SAVR-1195") is that
+    /// movie's folder, not a new movie.</summary>
+    private async Task<int> ImportNewMoviesAsync(List<string> folderCodes, IProgress<TaskProgress> progress, CancellationToken ct)
+    {
+        FolderCodeMatcher tracked;
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        {
+            tracked = new FolderCodeMatcher(await db.Movies.Where(m => m.Code != null).Select(m => m.Code!).ToListAsync(ct));
+        }
+
+        var newCodes = folderCodes.Where(c => !tracked.Matches(c)).ToList();
         if (newCodes.Count == 0) return 0;
 
         var imported = 0;
@@ -217,7 +318,7 @@ public class LibraryRescanTask(
     /// clearing the local-file-derived fields that no longer describe anything real, and logs a
     /// debug message per reverted movie so the revert isn't silent. Movies on an unreachable root
     /// are skipped, since the scan never looked inside it.</summary>
-    private async Task<int> RevertDeletedMoviesAsync(HashSet<string> folderCodeSet, UnreachableRoots unreachableRoots, CancellationToken ct)
+    private async Task<int> RevertDeletedMoviesAsync(FolderCodeMatcher folders, UnreachableRoots unreachableRoots, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var gotMovies = await db.Movies.Where(m => m.Status == MovieStatus.Got && m.Code != null).ToListAsync(ct);
@@ -225,7 +326,7 @@ public class LibraryRescanTask(
         var reverted = 0;
         foreach (var movie in gotMovies)
         {
-            if (folderCodeSet.Contains(movie.Code!)) continue;
+            if (folders.Matches(movie.Code!)) continue;
 
             // The scan never looked inside an offline root, so absence there proves nothing. A movie
             // with no recorded root could be on any root, so it's only judged when all are reachable.
@@ -327,5 +428,28 @@ public class LibraryRescanTask(
 
         var subjectPart = subject is null ? "" : $" {subject}";
         return $"{verb}{subjectPart} {succeeded}/{processed} Got movies";
+    }
+
+    /// <summary>Whether a movie code has a folder in a set of codes, compared the way
+    /// LocalLibraryClient finds a movie's folder: case-insensitively, then zero-padding tolerant
+    /// (CodeNormalization.GetZeroPaddingToleranceKey), so "SAVR-1195" and a "SAVR-01195" folder are the
+    /// same movie in every step of this task.</summary>
+    private sealed class FolderCodeMatcher
+    {
+        private readonly HashSet<string> codes;
+        private readonly HashSet<string> paddingKeys;
+
+        public FolderCodeMatcher(IEnumerable<string> codes)
+        {
+            this.codes = new HashSet<string>(codes, StringComparer.OrdinalIgnoreCase);
+            paddingKeys = this.codes
+                .Select(CodeNormalization.GetZeroPaddingToleranceKey)
+                .OfType<string>()
+                .ToHashSet(StringComparer.Ordinal);
+        }
+
+        public bool Matches(string code) =>
+            codes.Contains(code)
+            || CodeNormalization.GetZeroPaddingToleranceKey(code) is { } key && paddingKeys.Contains(key);
     }
 }

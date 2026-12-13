@@ -1,11 +1,14 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.LocalLibrary;
+using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -22,7 +25,7 @@ public class LibraryRescanTaskTests
         client.AnyRootReachableAsync(Arg.Any<CancellationToken>()).Returns(anyRootReachable);
         client.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns([]);
         client.ListMovieCodesAsync(Arg.Any<CancellationToken>()).Returns(folderCodes ?? []);
-        client.TryGetMetadataAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+        client.TryGetMetadataAsync(Arg.Any<string>(), Arg.Any<CancellationToken>(), Arg.Any<bool>())
             .Returns(ci => metadataLookup?.Invoke(ci.ArgAt<string>(0)) ?? new LocalLookupResult(false, null, null, null));
         client.RefreshMediaInfoOnlyAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new OperationResult(true, null));
@@ -32,6 +35,121 @@ public class LibraryRescanTaskTests
     }
 
     private static IProgress<TaskProgress> NoopProgress => new Progress<TaskProgress>();
+
+    private sealed class TempLibrary : IDisposable
+    {
+        public string Root { get; } = Path.Combine(Path.GetTempPath(), "javbuddy-rescan-" + Guid.NewGuid().ToString("N"));
+
+        public TempLibrary() => Directory.CreateDirectory(Root);
+
+        public string AddFolder(string name, params string[] files)
+        {
+            var folder = Path.Combine(Root, name);
+            Directory.CreateDirectory(folder);
+            foreach (var (file, content) in files.Select(f => (f, f.EndsWith(".nfo", StringComparison.Ordinal) ? NfoWithTitle("From the folder") : "video")))
+            {
+                File.WriteAllText(Path.Combine(folder, file), content);
+            }
+            return folder;
+        }
+
+        private static string NfoWithTitle(string title) =>
+            $"<?xml version=\"1.0\" encoding=\"utf-8\"?><movie><title>{title}</title></movie>";
+
+        public void Dispose()
+        {
+            try { Directory.Delete(Root, recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    /// <summary>The real client on a temp directory: the folder listing and the folder lookup are where a
+    /// code/folder-name mismatch would show, which a substitute would hide. Only the native probe is stubbed.</summary>
+    private static LocalLibraryClient CreateRealClient(TestDbContextFactory factory, TempLibrary library)
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = library.Root })
+            .Build();
+        var prober = Substitute.For<IMediaInfoProber>();
+        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new MediaProbeResult { Success = true, DurationSeconds = 5400, Width = 1920, Height = 1080 });
+        return new LocalLibraryClient(
+            factory, config, new MemoryCache(new MemoryCacheOptions()), prober, NullLogger<LocalLibraryClient>.Instance);
+    }
+
+    private static async Task<int> AddMovieAsync(TestDbContextFactory factory, Movie movie)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        db.Movies.Add(movie);
+        await db.SaveChangesAsync();
+        return movie.Id;
+    }
+
+    [Theory]
+    [InlineData("ABC-123", "ABC-123")]
+    [InlineData("ABC-123", "abc-123")]
+    [InlineData("SAVR-1195", "SAVR-01195")]
+    public async Task RunAsync_MissingMovieWhoseFolderHasAVideo_IsMarkedGotWithMediaInfo_AndNotImportedTwice(string code, string folderName)
+    {
+        using var factory = new TestDbContextFactory();
+        using var library = new TempLibrary();
+        library.AddFolder(folderName, folderName + ".mp4", folderName + ".nfo");
+        var id = await AddMovieAsync(factory, new Movie { Code = code, Status = MovieStatus.Missing, MetaTitle = $"{code} Scraped guess", MetaRuntimeMinutes = 120 });
+        var task = new LibraryRescanTask(factory, CreateRealClient(factory, library), NullLogger<LibraryRescanTask>.Instance);
+
+        var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
+        // A second run must neither revert it nor import its folder as another movie.
+        await task.RunAsync(CancellationToken.None, NoopProgress);
+
+        await using var db = await factory.CreateDbContextAsync();
+        var movie = await db.Movies.SingleAsync();
+        Assert.Equal(id, movie.Id);
+        Assert.Equal(MovieStatus.Got, movie.Status);
+        Assert.Equal(library.Root, movie.LocalRootPath);
+        Assert.Equal(1920, movie.MediaWidth);
+        Assert.Equal(1080, movie.MediaHeight);
+        // The .nfo that came with the file replaces what was stored while the movie was Missing.
+        Assert.Equal("From the folder", movie.MetaTitle);
+        // Its .nfo has no runtime, so the one stored while Missing is replaced by the probed duration.
+        Assert.Equal(90, movie.MetaRuntimeMinutes);
+        Assert.Contains("1 Missing movie(s) found and marked Got", summary);
+        Assert.Contains("0 new movie(s) imported", summary);
+        Assert.Contains("0 movie(s) reverted to Missing", summary);
+    }
+
+    [Theory]
+    [InlineData("ABC-123.nfo", "poster.jpg")]
+    [InlineData("ABC-123-trailer.mp4")]
+    [InlineData]
+    public async Task RunAsync_MissingMovieWhoseFolderHasNoVideo_StaysMissing(params string[] files)
+    {
+        using var factory = new TestDbContextFactory();
+        using var library = new TempLibrary();
+        library.AddFolder("ABC-123", files);
+        await AddMovieAsync(factory, new Movie { Code = "ABC-123", Status = MovieStatus.Missing, MetaTitle = "Kept" });
+
+        var summary = await new LibraryRescanTask(factory, CreateRealClient(factory, library), NullLogger<LibraryRescanTask>.Instance)
+            .RunAsync(CancellationToken.None, NoopProgress);
+
+        await using var db = await factory.CreateDbContextAsync();
+        var movie = await db.Movies.SingleAsync();
+        Assert.Equal(MovieStatus.Missing, movie.Status);
+        Assert.Equal("Kept", movie.MetaTitle);
+        Assert.Contains("0 Missing movie(s) found and marked Got", summary);
+    }
+
+    [Fact]
+    public async Task RunAsync_MissingMovieWithoutAFolder_IsNotLookedUp()
+    {
+        using var factory = new TestDbContextFactory();
+        await AddMovieAsync(factory, new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
+        var client = CreateLocalLibraryClient(folderCodes: ["XYZ-999"]);
+
+        await new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
+
+        await client.DidNotReceive().TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), Arg.Any<bool>());
+    }
 
     [Theory]
     [InlineData("carib-010120-001", MovieContentType.Uncensored)]
