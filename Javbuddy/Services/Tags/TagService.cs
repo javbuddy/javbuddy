@@ -830,6 +830,9 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         // Then let the roll-up delete the now-unreferenced row. After the commit, not inside it: ClipTagSync waits for
         // other refreshes of its own, and one of them may be waiting for this transaction's write lock.
         await ClipTagSync.RefreshAsync(db, movieId, ct);
+        // The roll-up only touches a link whose clip flag changes, so a tag the movie had only as its own (no clip
+        // carried it) would be left as a link with neither flag.
+        await db.MovieTags.Where(mt => mt.MovieId == movieId && mt.TagId == tagId && !mt.IsExplicit && !mt.FromClips).ExecuteDeleteAsync(ct);
 
         await TagNormalization.SyncMetaGenresAsync(db, [movieId], ct);
         await db.SaveChangesAsync(ct);

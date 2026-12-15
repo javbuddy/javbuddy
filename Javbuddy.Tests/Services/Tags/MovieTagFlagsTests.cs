@@ -145,6 +145,18 @@ public class MovieTagFlagsTests
     }
 
     [Fact]
+    public async Task RemoveTagFromMovieAndClips_ATagNoClipCarries_DeletesRow()
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, tagIds) = await SeedAsync(factory, "Drama", ("Drama", true, false));
+
+        var result = await CreateService(factory).RemoveTagFromMovieAndClipsAsync(movieId, tagIds["Drama"]);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Empty(await LinksAsync(factory, movieId));
+    }
+
+    [Fact]
     public async Task RemoveTagFromMovie_ALeftoverActorTagLink_DeletesRow()
     {
         using var factory = new TestDbContextFactory();

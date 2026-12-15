@@ -6,6 +6,7 @@ using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.MediaServer;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.R18Dev;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -19,7 +20,9 @@ public class MovieAddServiceTests
         TestDbContextFactory factory,
         IJellyfinClient? jellyfinClient = null,
         ILocalLibraryClient? localLibraryClient = null,
-        IJavinizerClient? javinizerClient = null)
+        IJavinizerClient? javinizerClient = null,
+        MovieChangeNotifier? notifier = null,
+        ILibraryCodeMatcher? matcher = null)
     {
         if (jellyfinClient is null)
         {
@@ -42,7 +45,9 @@ public class MovieAddServiceTests
                 .Returns(new JavinizerScrapeResult(false, null, "not configured"));
         }
 
-        return new MovieAddService(factory, jellyfinClient, localLibraryClient, javinizerClient, new MovieChangeNotifier(), NullLogger<MovieAddService>.Instance);
+        notifier ??= new MovieChangeNotifier();
+        matcher ??= new LibraryCodeMatcher(new R18DevLibrarySnapshotCache(factory, TimeProvider.System, notifier));
+        return new MovieAddService(factory, jellyfinClient, localLibraryClient, javinizerClient, notifier, matcher, NullLogger<MovieAddService>.Instance);
     }
 
     [Fact]
@@ -232,5 +237,74 @@ public class MovieAddServiceTests
 
         Assert.False(result.MetadataFound);
         Assert.Equal("javinizer-go is not configured.", result.MetadataError);
+    }
+
+    [Theory]
+    [InlineData("ABC-123")]
+    [InlineData("abc123")]
+    [InlineData("ABC-00123")]
+    public async Task AddIfNotTrackedAsync_CodeMatchingATrackedMovie_AddsNothingAndReturnsIt(string code)
+    {
+        using var factory = new TestDbContextFactory();
+        int existingId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got };
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+            existingId = movie.Id;
+        }
+
+        var outcome = await CreateService(factory).AddIfNotTrackedAsync(code);
+
+        Assert.Null(outcome.Added);
+        Assert.Equal(existingId, outcome.Existing?.Id);
+        Assert.Equal("ABC-123", outcome.Existing?.Code);
+        await using var readDb = await factory.CreateDbContextAsync();
+        Assert.Single(await readDb.Movies.ToListAsync());
+    }
+
+    [Fact]
+    public async Task AddIfNotTrackedAsync_UntrackedOrOnlyDeletedCode_AddsIt()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await DeletedMovieHistory.RecordAsync(db, new Movie { Code = "XYZ-999" });
+            await db.SaveChangesAsync();
+        }
+        var service = CreateService(factory);
+
+        var added = await service.AddIfNotTrackedAsync("ABC-123");
+        var readded = await service.AddIfNotTrackedAsync("XYZ-999");
+
+        Assert.Null(added.Existing);
+        Assert.Equal("ABC-123", added.Added?.Movie.Code);
+        Assert.Null(readded.Existing);
+        Assert.Equal("XYZ-999", readded.Added?.Movie.Code);
+        // The first add's notification dropped the matcher's snapshot, so adding again is caught.
+        Assert.Equal(added.Added!.Movie.Id, (await service.AddIfNotTrackedAsync("ABC-123")).Existing?.Id);
+    }
+
+    [Fact]
+    public async Task AddIfNotTrackedAsync_AddedSinceTheSnapshot_ReturnsTheExistingMovieInsteadOfThrowing()
+    {
+        using var factory = new TestDbContextFactory();
+        var notifier = new MovieChangeNotifier();
+        var matcher = new LibraryCodeMatcher(new R18DevLibrarySnapshotCache(factory, TimeProvider.System, notifier));
+        Assert.Null((await matcher.MatchAsync("ABC-123")).Tracked);
+        int existingId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "ABC-123" };
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+            existingId = movie.Id;
+        }
+
+        var outcome = await CreateService(factory, notifier: notifier, matcher: matcher).AddIfNotTrackedAsync("abc-123");
+
+        Assert.Null(outcome.Added);
+        Assert.Equal(existingId, outcome.Existing?.Id);
     }
 }

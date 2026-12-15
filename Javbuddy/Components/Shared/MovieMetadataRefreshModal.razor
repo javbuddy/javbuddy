@@ -311,14 +311,12 @@
 
     private void KeepAllCurrent() => importOptions = new MovieMetadataImportOptions();
 
-    private static bool Differs(string? current, string? incoming) =>
-        !string.IsNullOrWhiteSpace(incoming) && !string.Equals(current?.Trim(), incoming.Trim(), StringComparison.Ordinal);
+    // The same comparison the API's Javinizer fetch diff uses.
+    private static bool Differs(string? current, string? incoming) => MovieMetadataFetchDiff.Differs(current, incoming);
 
-    private static bool DiffersDate(DateTime? current, DateTime? incoming) =>
-        incoming.HasValue && (!current.HasValue || current.Value.Date != incoming.Value.Date);
+    private static bool DiffersDate(DateTime? current, DateTime? incoming) => MovieMetadataFetchDiff.DiffersDate(current, incoming);
 
-    private static bool DiffersInt(int? current, int? incoming) =>
-        incoming.HasValue && current != incoming;
+    private static bool DiffersInt(int? current, int? incoming) => MovieMetadataFetchDiff.DiffersInt(current, incoming);
 
     private async Task ApplySelected()
     {

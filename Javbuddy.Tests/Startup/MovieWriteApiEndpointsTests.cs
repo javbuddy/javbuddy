@@ -1,0 +1,481 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Javbuddy.Data;
+using Javbuddy.Models;
+using Javbuddy.Services.Nfo;
+using Javbuddy.Services.R18Dev;
+using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Javbuddy.Tests.Startup;
+
+/// <summary>The /api/v1 movie write routes against the real app (in-memory TestServer, no library roots, every
+/// integration blank): each route's success shape and its 400s, 404s, 409s and 422s. Each test seeds its own codes,
+/// since the class shares one app and database.</summary>
+public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassFixture<ApiAppFactory>
+{
+    private HttpClient Client()
+    {
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
+        return client;
+    }
+
+    private static async Task<JsonElement> JsonAsync(HttpResponseMessage response, HttpStatusCode status = HttpStatusCode.OK)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == status, $"{(int)response.StatusCode}: {body}");
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        using var document = JsonDocument.Parse(body);
+        return document.RootElement.Clone();
+    }
+
+    private static async Task<JsonElement> ProblemAsync(HttpResponseMessage response, HttpStatusCode status)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == status, $"{(int)response.StatusCode}: {body}");
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        using var problem = JsonDocument.Parse(body);
+        Assert.Equal((int)status, problem.RootElement.GetProperty("status").GetInt32());
+        return problem.RootElement.Clone();
+    }
+
+    private async Task<T> SeedAsync<T>(T entity) where T : class
+    {
+        var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            db.Add(entity);
+            await db.SaveChangesAsync();
+        }
+        factory.Services.GetRequiredService<R18DevLibrarySnapshotCache>().Invalidate();
+        return entity;
+    }
+
+    private async Task<T> ReadAsync<T>(Func<AppDbContext, Task<T>> read)
+    {
+        var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using var db = await dbFactory.CreateDbContextAsync();
+        return await read(db);
+    }
+
+    private Task<Movie> ReadMovieAsync(int id) =>
+        ReadAsync(db => db.Movies.Include(m => m.MovieTags).Include(m => m.MovieFiles).AsNoTracking().SingleAsync(m => m.Id == id));
+
+    private static HttpContent Body(string json) => new StringContent(json, Encoding.UTF8, "application/json");
+
+    private static Task<HttpResponseMessage> PatchAsync(HttpClient client, string url, string json) =>
+        client.PatchAsync(url, Body(json));
+
+    // ---- POST /movies ----
+
+    [Fact]
+    public async Task Add_NewCode_Is201_WithLocationAndTheMovie()
+    {
+        var response = await Client().PostAsync("/api/v1/movies", Body("""{"code":" APIADD-100 "}"""));
+
+        var movie = await JsonAsync(response, HttpStatusCode.Created);
+        var id = movie.GetProperty("id").GetInt32();
+        Assert.Equal($"/api/v1/movies/{id}", response.Headers.Location?.OriginalString);
+        Assert.Equal("APIADD-100", movie.GetProperty("code").GetString());
+        Assert.Equal("Missing", movie.GetProperty("status").GetString());
+        Assert.Equal(MovieStatus.Missing, (await ReadMovieAsync(id)).Status);
+    }
+
+    [Fact]
+    public async Task Add_CodeTheLibraryTracks_Is409_NamingTheMovie()
+    {
+        var existing = await SeedAsync(new Movie { Code = "APIDUP-7", Status = MovieStatus.Got });
+
+        foreach (var code in new[] { "APIDUP-7", "apidup007", "118APIDUP-00007" })
+        {
+            var problem = await ProblemAsync(
+                await Client().PostAsync("/api/v1/movies", Body(JsonSerializer.Serialize(new { code }))),
+                HttpStatusCode.Conflict);
+
+            Assert.Equal(existing.Id, problem.GetProperty("movieId").GetInt32());
+            Assert.Equal("APIDUP-7", problem.GetProperty("matchedCode").GetString());
+        }
+        Assert.Equal(1, await ReadAsync(db => db.Movies.CountAsync(m => m.Code!.StartsWith("APIDUP"))));
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"code":"  "}""")]
+    [InlineData("""{"code":"!!!"}""")]
+    [InlineData("""{"code":"ABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJ-1"}""")]
+    public async Task Add_BadCode_Is400(string json)
+    {
+        await ProblemAsync(await Client().PostAsync("/api/v1/movies", Body(json)), HttpStatusCode.BadRequest);
+    }
+
+    // ---- PUT status / favorite / broken-bframes ----
+
+    [Fact]
+    public async Task SetStatus_SetsIt_AndSettingItAgainIsTheSame()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APISET-1" });
+        var client = Client();
+
+        var first = await JsonAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/status", Body("""{"status":"Got"}""")));
+        var again = await JsonAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/status", Body("""{"status":"Got"}""")));
+
+        Assert.Equal("Got", first.GetProperty("status").GetString());
+        Assert.Equal("Got", again.GetProperty("status").GetString());
+        Assert.Equal(MovieStatus.Got, (await ReadMovieAsync(movie.Id)).Status);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"status":"Owned"}""")]
+    [InlineData("""{"status":7}""")]
+    [InlineData("""{"status":null}""")]
+    public async Task SetStatus_BadBody_Is400(string json)
+    {
+        var movie = await SeedAsync(new Movie { Code = $"APISET-{Guid.NewGuid():N}"[..20] });
+
+        await ProblemAsync(await Client().PutAsync($"/api/v1/movies/{movie.Id}/status", Body(json)), HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task SetFavorite_SetsIt_KeepingTheFirstFavoritedAt()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIFAV-1" });
+        var client = Client();
+
+        var favorite = await JsonAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/favorite", Body("""{"isFavorite":true}""")));
+        var stamped = (await ReadMovieAsync(movie.Id)).FavoritedAt;
+        await JsonAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/favorite", Body("""{"isFavorite":true}""")));
+
+        Assert.True(favorite.GetProperty("isFavorite").GetBoolean());
+        Assert.NotNull(stamped);
+        Assert.Equal(stamped, (await ReadMovieAsync(movie.Id)).FavoritedAt);
+        Assert.False((await JsonAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/favorite", Body("""{"isFavorite":false}""")))).GetProperty("isFavorite").GetBoolean());
+        await ProblemAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/favorite", Body("{}")), HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task SetBrokenBFrames_FlagsAndUnflags()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIBF-1" });
+        var client = Client();
+
+        Assert.True((await JsonAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/broken-bframes", Body("""{"value":true}""")))).GetProperty("hasBrokenBFrames").GetBoolean());
+        Assert.False((await JsonAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/broken-bframes", Body("""{"value":false}""")))).GetProperty("hasBrokenBFrames").GetBoolean());
+        await ProblemAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/broken-bframes", Body("{}")), HttpStatusCode.BadRequest);
+    }
+
+    [Theory]
+    [InlineData("PUT", "/status", """{"status":"Got"}""")]
+    [InlineData("PUT", "/favorite", """{"isFavorite":true}""")]
+    [InlineData("PUT", "/broken-bframes", """{"value":true}""")]
+    [InlineData("PATCH", "/metadata", """{"title":"x"}""")]
+    [InlineData("PATCH", "/files/1", """{"isPrimary":true}""")]
+    [InlineData("POST", "/review/snooze", "")]
+    [InlineData("POST", "/review/blacklist", "")]
+    [InlineData("POST", "/review/unblacklist", "")]
+    [InlineData("POST", "/review/reviewed", "")]
+    [InlineData("POST", "/actors", """{"actorId":1}""")]
+    [InlineData("DELETE", "/actors/1", "")]
+    [InlineData("DELETE", "/cast?name=Someone", "")]
+    [InlineData("POST", "/tags", """{"tagId":1}""")]
+    [InlineData("DELETE", "/tags/1", "")]
+    [InlineData("POST", "/rescan", "")]
+    [InlineData("POST", "/metadata/javinizer/fetch", "")]
+    [InlineData("POST", "/metadata/javinizer/apply", """{"fetchId":"abc","fields":["title"]}""")]
+    [InlineData("POST", "/nfo/sync", "")]
+    public async Task UnknownMovie_Is404(string method, string path, string json)
+    {
+        var request = new HttpRequestMessage(new HttpMethod(method), $"/api/v1/movies/999999{path}");
+        if (json.Length > 0) request.Content = Body(json);
+
+        await ProblemAsync(await Client().SendAsync(request), HttpStatusCode.NotFound);
+    }
+
+    // ---- POST /movies/bulk ----
+
+    [Fact]
+    public async Task Bulk_AppliesTheEditToEachMovie_WithAResultPerMovie()
+    {
+        var first = await SeedAsync(new Movie { Code = "APIBLK-1" });
+        var second = await SeedAsync(new Movie { Code = "APIBLK-2" });
+        var tag = await SeedAsync(new Tag { Name = "ApiBulkTag" });
+
+        var response = await JsonAsync(await Client().PostAsync("/api/v1/movies/bulk", Body(JsonSerializer.Serialize(new
+        {
+            movieIds = new[] { first.Id, second.Id, 999999 },
+            status = "Got",
+            isFavorite = true,
+            addTagIds = new[] { tag.Id },
+        }))));
+
+        var items = response.GetProperty("items").EnumerateArray().ToList();
+        Assert.Equal([first.Id, second.Id, 999999], items.Select(i => i.GetProperty("movieId").GetInt32()));
+        Assert.Equal([true, true, false], items.Select(i => i.GetProperty("success").GetBoolean()));
+        Assert.Equal("Movie not found.", items[2].GetProperty("error").GetString());
+        foreach (var id in new[] { first.Id, second.Id })
+        {
+            var stored = await ReadMovieAsync(id);
+            Assert.Equal(MovieStatus.Got, stored.Status);
+            Assert.True(stored.IsFavorite);
+            Assert.Contains(stored.MovieTags, t => t.TagId == tag.Id);
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"status":"Got"}""")]
+    [InlineData("""{"movieIds":[],"status":"Got"}""")]
+    [InlineData("""{"movieIds":[1]}""")]
+    [InlineData("""{"movieIds":[1],"status":"Owned"}""")]
+    [InlineData("""{"movieIds":[1],"status":3}""")]
+    [InlineData("""{"movieIds":[1],"addTagIds":[5],"removeTagIds":[5]}""")]
+    public async Task Bulk_BadBody_Is400(string json)
+    {
+        await ProblemAsync(await Client().PostAsync("/api/v1/movies/bulk", Body(json)), HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Bulk_TooManyMovies_Is400()
+    {
+        var json = JsonSerializer.Serialize(new { movieIds = Enumerable.Range(1, 501), status = "Got" });
+
+        await ProblemAsync(await Client().PostAsync("/api/v1/movies/bulk", Body(json)), HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Bulk_UnknownTag_Is422_AndChangesNothing()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIBLK-3" });
+
+        var json = JsonSerializer.Serialize(new { movieIds = new[] { movie.Id }, status = "Got", addTagIds = new[] { 987654 } });
+        var problem = await ProblemAsync(await Client().PostAsync("/api/v1/movies/bulk", Body(json)), HttpStatusCode.UnprocessableEntity);
+
+        Assert.Contains("987654", problem.GetProperty("detail").GetString());
+        Assert.Equal(MovieStatus.Missing, (await ReadMovieAsync(movie.Id)).Status);
+    }
+
+    // ---- PATCH /movies/{id}/metadata ----
+
+    [Fact]
+    public async Task PatchMetadata_ChangesOnlyTheFieldsSent_AndNullClears()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIMETA-1", MetaTitle = "Old Title", MetaStudio = "Old Studio", MetaLabel = "Kept Label" });
+
+        var result = await JsonAsync(await PatchAsync(Client(), $"/api/v1/movies/{movie.Id}/metadata",
+            """{"title":"New Title","studio":null,"releaseDate":"2024-05-01","contentType":"Uncensored"}"""));
+
+        var detail = result.GetProperty("movie");
+        Assert.Equal("New Title", detail.GetProperty("title").GetString());
+        Assert.Equal(JsonValueKind.Null, detail.GetProperty("studio").ValueKind);
+        Assert.Equal("Kept Label", detail.GetProperty("label").GetString());
+        Assert.Equal("2024-05-01", detail.GetProperty("releaseDate").GetString());
+        Assert.Equal("Uncensored", detail.GetProperty("contentType").GetString());
+        Assert.Equal(JsonValueKind.Null, result.GetProperty("warning").ValueKind);
+        var stored = await ReadMovieAsync(movie.Id);
+        Assert.Null(stored.MetaStudio);
+        Assert.Equal("Kept Label", stored.MetaLabel);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("[]")]
+    [InlineData("""{"studioName":"x"}""")]
+    [InlineData("""{"contentType":null}""")]
+    [InlineData("""{"releaseDate":"yesterday"}""")]
+    [InlineData("""{"title":""")]
+    public async Task PatchMetadata_BadBody_Is400(string json)
+    {
+        var movie = await SeedAsync(new Movie { Code = $"APIMETA-{Guid.NewGuid():N}"[..20] });
+
+        await ProblemAsync(await PatchAsync(Client(), $"/api/v1/movies/{movie.Id}/metadata", json), HttpStatusCode.BadRequest);
+    }
+
+    // ---- PATCH /movies/{id}/files/{fileId} ----
+
+    [Fact]
+    public async Task PatchFile_SetsPrimaryVrFormatAndContentType_AndReturnsTheVersions()
+    {
+        var movie = new Movie { Code = "APIFILE-1", Status = MovieStatus.Got };
+        movie.MovieFiles.Add(new MovieFile { FileName = "/library/APIFILE-1/APIFILE-1.mp4", IsPrimary = true, FileSizeBytes = 10 });
+        movie.MovieFiles.Add(new MovieFile { FileName = "/library/APIFILE-1/APIFILE-1-VR.mp4", FileSizeBytes = 20 });
+        await SeedAsync(movie);
+        var other = movie.MovieFiles.Single(f => !f.IsPrimary);
+
+        var versions = await JsonAsync(await PatchAsync(Client(), $"/api/v1/movies/{movie.Id}/files/{other.Id}",
+            """{"isPrimary":true,"vrType":"VR180 SBS","contentType":"Decensored"}"""));
+
+        var first = versions[0];
+        Assert.Equal(other.Id, first.GetProperty("fileId").GetInt32());
+        Assert.True(first.GetProperty("isPrimary").GetBoolean());
+        Assert.Equal("VR180 SBS", first.GetProperty("vrType").GetString());
+        Assert.Equal("Decensored", first.GetProperty("contentType").GetString());
+        Assert.Equal("APIFILE-1-VR.mp4", first.GetProperty("fileName").GetString());
+        Assert.False(versions[1].GetProperty("isPrimary").GetBoolean());
+
+        var flat = await JsonAsync(await PatchAsync(Client(), $"/api/v1/movies/{movie.Id}/files/{other.Id}", """{"vrType":null}"""));
+        Assert.Equal(JsonValueKind.Null, flat[0].GetProperty("vrType").ValueKind);
+    }
+
+    [Fact]
+    public async Task PatchFile_UnknownVersion_Is404_AndBadBody_Is400()
+    {
+        var movie = new Movie { Code = "APIFILE-2" };
+        movie.MovieFiles.Add(new MovieFile { FileName = "APIFILE-2.mp4", IsPrimary = true });
+        await SeedAsync(movie);
+        var fileId = movie.MovieFiles.Single().Id;
+        var client = Client();
+
+        await ProblemAsync(await PatchAsync(client, $"/api/v1/movies/{movie.Id}/files/{fileId + 1000}", """{"isPrimary":true}"""), HttpStatusCode.NotFound);
+        await ProblemAsync(await PatchAsync(client, $"/api/v1/movies/{movie.Id}/files/{fileId}", """{"isPrimary":false}"""), HttpStatusCode.BadRequest);
+        await ProblemAsync(await PatchAsync(client, $"/api/v1/movies/{movie.Id}/files/{fileId}", """{"vrType":"VR999"}"""), HttpStatusCode.BadRequest);
+        await ProblemAsync(await PatchAsync(client, $"/api/v1/movies/{movie.Id}/files/{fileId}", """{"detectVr":true,"vrType":"VR180"}"""), HttpStatusCode.BadRequest);
+        await ProblemAsync(await PatchAsync(client, $"/api/v1/movies/{movie.Id}/files/{fileId}", "{}"), HttpStatusCode.BadRequest);
+    }
+
+    // ---- POST /movies/{id}/review/* ----
+
+    [Fact]
+    public async Task Review_SetsTheCleanupFlags_With204()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIREV-1", Status = MovieStatus.Got });
+        var client = Client();
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/movies/{movie.Id}/review/snooze", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/movies/{movie.Id}/review/blacklist", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/movies/{movie.Id}/review/reviewed", null)).StatusCode);
+        var flagged = await ReadMovieAsync(movie.Id);
+        Assert.True(flagged.CleanupSnoozedUntil > DateTime.UtcNow.AddDays(89));
+        Assert.True(flagged.CleanupBlacklisted);
+        Assert.NotNull(flagged.LastReviewedAt);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/movies/{movie.Id}/review/unblacklist", null)).StatusCode);
+        Assert.False((await ReadMovieAsync(movie.Id)).CleanupBlacklisted);
+    }
+
+    // ---- cast ----
+
+    [Fact]
+    public async Task Actors_AddThenRemove_AndRemoveAnUnmatchedName()
+    {
+        var actor = await SeedAsync(new Actor { FirstName = "Apicast", LastName = "Actor" });
+        var movie = await SeedAsync(new Movie { Code = "APICAST-1", MetaActresses = "Unmatched Person" });
+        var client = Client();
+
+        var added = await JsonAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/actors", Body(JsonSerializer.Serialize(new { actorId = actor.Id }))));
+        Assert.Contains(added.GetProperty("cast").EnumerateArray(), c => c.GetProperty("actorId").ValueKind == JsonValueKind.Number && c.GetProperty("actorId").GetInt32() == actor.Id);
+
+        var again = await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/actors", Body(JsonSerializer.Serialize(new { actorId = actor.Id }))), HttpStatusCode.UnprocessableEntity);
+        Assert.Contains("already", again.GetProperty("detail").GetString());
+
+        var removed = await JsonAsync(await client.DeleteAsync($"/api/v1/movies/{movie.Id}/actors/{actor.Id}"));
+        Assert.DoesNotContain(removed.GetProperty("cast").EnumerateArray(), c => c.GetProperty("actorId").ValueKind == JsonValueKind.Number && c.GetProperty("actorId").GetInt32() == actor.Id);
+        await ProblemAsync(await client.DeleteAsync($"/api/v1/movies/{movie.Id}/actors/{actor.Id}"), HttpStatusCode.UnprocessableEntity);
+
+        var cleared = await JsonAsync(await client.DeleteAsync($"/api/v1/movies/{movie.Id}/cast?name=Unmatched%20Person"));
+        Assert.Empty(cleared.GetProperty("cast").EnumerateArray());
+        await ProblemAsync(await client.DeleteAsync($"/api/v1/movies/{movie.Id}/cast"), HttpStatusCode.BadRequest);
+        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/actors", Body("{}")), HttpStatusCode.BadRequest);
+        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/actors", Body("""{"actorId":999999}""")), HttpStatusCode.UnprocessableEntity);
+    }
+
+    // ---- tags ----
+
+    [Fact]
+    public async Task Tags_AddThenRemove()
+    {
+        var tag = await SeedAsync(new Tag { Name = "ApiWriteTag" });
+        var movie = await SeedAsync(new Movie { Code = "APITAG-1" });
+        var client = Client();
+
+        var added = await JsonAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/tags", Body(JsonSerializer.Serialize(new { tagId = tag.Id }))));
+        Assert.Contains(added.GetProperty("tags").EnumerateArray(), t => t.GetProperty("id").GetInt32() == tag.Id);
+        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/tags", Body(JsonSerializer.Serialize(new { tagId = tag.Id }))), HttpStatusCode.UnprocessableEntity);
+
+        var removed = await JsonAsync(await client.DeleteAsync($"/api/v1/movies/{movie.Id}/tags/{tag.Id}"));
+        Assert.DoesNotContain(removed.GetProperty("tags").EnumerateArray(), t => t.GetProperty("id").GetInt32() == tag.Id);
+        await ProblemAsync(await client.DeleteAsync($"/api/v1/movies/{movie.Id}/tags/{tag.Id}"), HttpStatusCode.UnprocessableEntity);
+
+        await JsonAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/tags", Body(JsonSerializer.Serialize(new { tagId = tag.Id }))));
+        var removedWithClips = await JsonAsync(await client.DeleteAsync($"/api/v1/movies/{movie.Id}/tags/{tag.Id}?includeClips=true"));
+        Assert.DoesNotContain(removedWithClips.GetProperty("tags").EnumerateArray(), t => t.GetProperty("id").GetInt32() == tag.Id);
+        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/tags", Body("{}")), HttpStatusCode.BadRequest);
+        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/tags", Body("""{"tagId":999999}""")), HttpStatusCode.UnprocessableEntity);
+    }
+
+    // ---- rescan, Javinizer, .nfo ----
+
+    [Fact]
+    public async Task Rescan_ReportsWhatItDid()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIRESCAN-1" });
+
+        var rescan = await JsonAsync(await Client().PostAsync($"/api/v1/movies/{movie.Id}/rescan", null));
+
+        Assert.Equal(movie.Id, rescan.GetProperty("movieId").GetInt32());
+        Assert.False(rescan.GetProperty("localFound").GetBoolean());
+        Assert.False(rescan.GetProperty("externalMetadataApplied").GetBoolean());
+    }
+
+    [Fact]
+    public async Task JavinizerFetch_NotConfigured_Is503()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIJAV-1" });
+
+        await ProblemAsync(await Client().PostAsync($"/api/v1/movies/{movie.Id}/metadata/javinizer/fetch", null), HttpStatusCode.ServiceUnavailable);
+    }
+
+    [Fact]
+    public async Task JavinizerApply_UnknownFetch_Is410_AndBadBody_Is400()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIJAV-2" });
+        var client = Client();
+        var url = $"/api/v1/movies/{movie.Id}/metadata/javinizer/apply";
+
+        await ProblemAsync(await client.PostAsync(url, Body("""{"fetchId":"0123456789abcdef0123456789abcdef","fields":["title"]}""")), HttpStatusCode.Gone);
+        await ProblemAsync(await client.PostAsync(url, Body("""{"fields":["title"]}""")), HttpStatusCode.BadRequest);
+        await ProblemAsync(await client.PostAsync(url, Body("""{"fetchId":"abc","fields":[]}""")), HttpStatusCode.BadRequest);
+        await ProblemAsync(await client.PostAsync(url, Body("""{"fetchId":"abc","fields":["poster"]}""")), HttpStatusCode.BadRequest);
+        await ProblemAsync(await client.PostAsync(url, Body("""{"fetchId":"abc","fields":[42]}""")), HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task NfoSync_MovieWithoutAnNfo_WritesNothing()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APINFO-1" });
+
+        var result = await JsonAsync(await Client().PostAsync($"/api/v1/movies/{movie.Id}/nfo/sync", null));
+
+        Assert.Equal(movie.Id, result.GetProperty("movieId").GetInt32());
+        Assert.False(result.GetProperty("written").GetBoolean());
+        Assert.Equal("None", result.GetProperty("drift").GetString());
+    }
+
+    [Fact]
+    public async Task NfoPush_ByIds_Is202WithTheCount()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIPUSH-1" });
+        var launcher = factory.Services.GetRequiredService<NfoDriftPushLauncher>();
+
+        var accepted = await JsonAsync(
+            await Client().PostAsync("/api/v1/nfo/push", Body(JsonSerializer.Serialize(new { movieIds = new[] { movie.Id, movie.Id } }))),
+            HttpStatusCode.Accepted);
+
+        Assert.Equal(1, accepted.GetProperty("movieCount").GetInt32());
+        Assert.False(accepted.GetProperty("includeExternal").GetBoolean());
+        // Let the push end, so another test's push isn't refused as already running.
+        for (var i = 0; i < 100 && launcher.IsRunning; i++) await Task.Delay(50);
+        Assert.False(launcher.IsRunning);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{"movieIds":[1],"filter":{}}""")]
+    [InlineData("""{"movieIds":[]}""")]
+    [InlineData("""{"filter":{"features":["Nope"]}}""")]
+    public async Task NfoPush_BadBody_Is400(string json)
+    {
+        await ProblemAsync(await Client().PostAsync("/api/v1/nfo/push", Body(json)), HttpStatusCode.BadRequest);
+    }
+}

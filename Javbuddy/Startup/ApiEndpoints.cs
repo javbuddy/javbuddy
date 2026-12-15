@@ -29,6 +29,7 @@ public static class ApiEndpoints
         api.MapSystemApiEndpoints();
         api.MapSearchApiEndpoints();
         api.MapMovieApiEndpoints();
+        api.MapMovieWriteApiEndpoints();
         api.MapClipApiEndpoints();
         api.MapActorApiEndpoints();
         api.MapTagApiEndpoints();

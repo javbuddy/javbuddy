@@ -33,6 +33,13 @@ public static class SystemApiEndpoints
             .Produces<TaskDetail>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        system.MapPost("/tasks/{slug}/run", RunTaskAsync)
+            .WithSummary("Run a task now, as System > Tasks' Run now does")
+            .WithDescription("Answers 202 once the run is queued, with Location pointing at the task to poll; a task already running is a 409.")
+            .Produces<TaskDetail>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
         system.MapGet("/diskspace", GetDiskSpaceAsync)
             .WithSummary("Free and total space for the data directory, library roots, image cache and object store")
             .Produces<IReadOnlyList<DiskSpaceItem>>();
@@ -55,6 +62,20 @@ public static class SystemApiEndpoints
             return TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, detail: $"No task has the slug \"{slug}\".");
         }
         return TypedResults.Ok(ApiMappers.ToTaskDetail(name, await overview.GetRunStateAsync(name, ct)));
+    }
+
+    public static async Task<IResult> RunTaskAsync(HttpContext http, string slug, ApiTaskSlugs slugs, ScheduledTaskLauncher launcher, IScheduledTaskOverviewService overview, CancellationToken ct)
+    {
+        if (slugs.FindName(slug) is not { } name)
+        {
+            return TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, detail: $"No task has the slug \"{slug}\".");
+        }
+        if (!await launcher.QueueAndWaitUntilRecordedAsync(name))
+        {
+            return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, detail: $"{name} is already running.");
+        }
+        var location = $"{http.Request.PathBase.Value}{ApiEndpoints.Root}/system/tasks/{slug}";
+        return TypedResults.Accepted(location, ApiMappers.ToTaskDetail(name, await overview.GetRunStateAsync(name, ct)));
     }
 
     public static async Task<IResult> GetDiskSpaceAsync(IDiskSpaceService diskSpace, CancellationToken ct) =>

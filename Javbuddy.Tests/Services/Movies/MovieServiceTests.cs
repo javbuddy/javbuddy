@@ -214,6 +214,90 @@ public class MovieServiceTests
         Assert.Equal(2, notifications);
     }
 
+    private static async Task<int> SeedMovieAsync(TestDbContextFactory factory, Movie movie)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        db.Movies.Add(movie);
+        await db.SaveChangesAsync();
+        return movie.Id;
+    }
+
+    [Fact]
+    public async Task SetStatusAsync_SetsTheStatus_AndRepeatingItChangesAndNotifiesNothing()
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = await SeedMovieAsync(factory, new Movie { Code = "ABC-123" });
+        var notifier = new MovieChangeNotifier();
+        var notifications = 0;
+        notifier.Changed += () => notifications++;
+        var service = new MovieService(factory, notifier);
+
+        Assert.True(await service.SetStatusAsync(movieId, MovieStatus.Got));
+        Assert.True(await service.SetStatusAsync(movieId, MovieStatus.Got));
+
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            Assert.Equal(MovieStatus.Got, (await db.Movies.SingleAsync(m => m.Id == movieId)).Status);
+        }
+        Assert.Equal(1, notifications);
+
+        Assert.True(await service.SetStatusAsync(movieId, MovieStatus.Missing));
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            Assert.Equal(MovieStatus.Missing, (await db.Movies.SingleAsync(m => m.Id == movieId)).Status);
+        }
+        Assert.Equal(2, notifications);
+    }
+
+    [Fact]
+    public async Task SetFavoriteAsync_FavoritingAFavorite_KeepsItsFavoritedAt_AndDoesNotNotify()
+    {
+        using var factory = new TestDbContextFactory();
+        var favoritedAt = new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        var movieId = await SeedMovieAsync(factory, new Movie { Code = "ABC-123", IsFavorite = true, FavoritedAt = favoritedAt });
+        var notifier = new MovieChangeNotifier();
+        var notifications = 0;
+        notifier.Changed += () => notifications++;
+        var service = new MovieService(factory, notifier);
+
+        Assert.True(await service.SetFavoriteAsync(movieId, true));
+
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = await db.Movies.SingleAsync(m => m.Id == movieId);
+            Assert.True(movie.IsFavorite);
+            Assert.Equal(favoritedAt, movie.FavoritedAt);
+        }
+        Assert.Equal(0, notifications);
+
+        Assert.True(await service.SetFavoriteAsync(movieId, false));
+        Assert.True(await service.SetFavoriteAsync(movieId, false));
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = await db.Movies.SingleAsync(m => m.Id == movieId);
+            Assert.False(movie.IsFavorite);
+            Assert.Null(movie.FavoritedAt);
+        }
+        Assert.Equal(1, notifications);
+
+        Assert.True(await service.SetFavoriteAsync(movieId, true));
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            Assert.NotNull((await db.Movies.SingleAsync(m => m.Id == movieId)).FavoritedAt);
+        }
+        Assert.Equal(2, notifications);
+    }
+
+    [Fact]
+    public async Task Setters_UnknownId_ReturnFalse()
+    {
+        using var factory = new TestDbContextFactory();
+        var service = new MovieService(factory);
+
+        Assert.False(await service.SetStatusAsync(999, MovieStatus.Got));
+        Assert.False(await service.SetFavoriteAsync(999, true));
+    }
+
     [Fact]
     public async Task ToggleFavoriteAsync_UnknownId_ReturnsFalse()
     {
@@ -1190,7 +1274,23 @@ public class MovieServiceTests
         var result = await service.FetchJavinizerMetadataAsync(movieId);
 
         Assert.False(result.Success);
+        Assert.True(result.NotConfigured);
         Assert.Null(result.Scraped);
+    }
+
+    [Fact]
+    public async Task FetchJavinizerMetadataAsync_ClientWithoutSettings_IsNotConfigured_AndScrapesNothing()
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = await SeedMovieAsync(factory, new Movie { Code = "ABC-100" });
+        var javinizerClient = Substitute.For<IJavinizerClient>();
+        javinizerClient.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
+
+        var result = await new MovieService(factory, javinizerClient: javinizerClient).FetchJavinizerMetadataAsync(movieId);
+
+        Assert.False(result.Success);
+        Assert.True(result.NotConfigured);
+        await javinizerClient.DidNotReceive().ScrapeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
