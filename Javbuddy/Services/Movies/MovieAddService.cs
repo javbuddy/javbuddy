@@ -10,12 +10,22 @@ namespace Javbuddy.Services.Movies;
 
 public sealed record MovieAddResult(Movie Movie, bool MetadataFound, string? MetadataError);
 
+/// <summary><see cref="IMovieAddService.AddIfNotTrackedAsync"/>'s outcome: <see cref="Added"/> when the movie was
+/// added, else <see cref="Existing"/>, the tracked movie the code already matches (it carries only <c>Id</c>,
+/// <c>Code</c> and <c>Status</c>).</summary>
+public sealed record MovieAddOutcome(MovieAddResult? Added, Movie? Existing);
+
 public interface IMovieAddService
 {
     /// <summary>Adds a new Missing movie by code and runs the same lookup chain as the manual
     /// "Add a movie" page: media server link lookup (never marks it Got), then metadata from
     /// the local library first, falling back to javinizer-go.</summary>
     Task<MovieAddResult> AddAsync(string code, CancellationToken ct = default);
+
+    /// <summary><see cref="AddAsync"/>, unless the library already tracks a movie the code matches the way codes match
+    /// everywhere else (<see cref="ILibraryCodeMatcher"/>: exact, then ignoring zero-padding and distributor prefixes),
+    /// in which case nothing is added and that movie is returned. A code only in the delete history is added.</summary>
+    Task<MovieAddOutcome> AddIfNotTrackedAsync(string code, CancellationToken ct = default);
 }
 
 /// <summary>Shared by MovieAdd.razor (manual add) and MovieDetail.razor's r18.dev preview branch
@@ -27,6 +37,7 @@ public class MovieAddService(
     ILocalLibraryClient localLibraryClient,
     IJavinizerClient javinizerClient,
     MovieChangeNotifier movieChangeNotifier,
+    ILibraryCodeMatcher codeMatcher,
     ILogger<MovieAddService> logger) : IMovieAddService
 {
     private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
@@ -40,7 +51,42 @@ public class MovieAddService(
     public static MovieContentType ContentTypeFor(string code) =>
         CodeNormalization.IsUncensoredStudioCode(code) ? MovieContentType.Uncensored : MovieContentType.Censored;
 
-    public async Task<MovieAddResult> AddAsync(string code, CancellationToken ct = default)
+    public async Task<MovieAddOutcome> AddIfNotTrackedAsync(string code, CancellationToken ct = default)
+    {
+        if ((await codeMatcher.MatchAsync(code, ct)).Tracked is { } tracked)
+        {
+            return new MovieAddOutcome(null, tracked);
+        }
+
+        Movie movie;
+        try
+        {
+            movie = await InsertAsync(code, ct);
+        }
+        catch (DbUpdateException)
+        {
+            // Added since the matcher's snapshot was taken, so the unique code index refused this one.
+            if (await FindByCodeAsync(code, ct) is { } added) return new MovieAddOutcome(null, added);
+            throw;
+        }
+        return new MovieAddOutcome(await LookUpAsync(movie, code, ct), null);
+    }
+
+    private async Task<Movie?> FindByCodeAsync(string code, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await db.Movies.AsNoTracking()
+            .Where(m => m.Code == code)
+            .Select(m => new Movie { Id = m.Id, Code = m.Code, Status = m.Status })
+            .FirstOrDefaultAsync(ct);
+    }
+
+    public async Task<MovieAddResult> AddAsync(string code, CancellationToken ct = default) =>
+        await LookUpAsync(await InsertAsync(code, ct), code, ct);
+
+    /// <summary>Saves the new Missing movie (the unique code index refuses a code already tracked) and clears its
+    /// delete history.</summary>
+    private async Task<Movie> InsertAsync(string code, CancellationToken ct)
     {
         var movie = new Movie { Code = code, ContentType = ContentTypeFor(code) };
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
@@ -50,7 +96,13 @@ public class MovieAddService(
             await db.SaveChangesAsync(ct);
         }
         movieChangeNotifier.NotifyChanged();
+        return movie;
+    }
 
+    /// <summary>The add's lookup chain for the movie just saved: media-server link, then local library metadata, else
+    /// javinizer-go.</summary>
+    private async Task<MovieAddResult> LookUpAsync(Movie movie, string code, CancellationToken ct)
+    {
         // Link only: a Jellyfin match stores the "Open in Jellyfin" link and never marks the movie Got.
         // Metadata comes from the local/javinizer-go lookup below.
         var serverResult = await mediaServerClient.LookupMovieAsync(code, ct);

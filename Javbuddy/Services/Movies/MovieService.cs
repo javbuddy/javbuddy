@@ -37,8 +37,32 @@ public sealed record MovieMetadataUpdate(
 /// fetch step, which makes no DB changes; <see cref="Scraped"/> is held in memory by the
 /// caller for review until the user confirms which fields to apply via
 /// ApplyJavinizerMetadataAsync. <see cref="Actresses"/> is the scraped cast as applying it would
-/// store it (tracked actors' aliases resolved to their main name), so the preview compares like with like.</summary>
-public sealed record MovieMetadataFetchResult(bool Success, string? ErrorMessage = null, MovieViewDto? Scraped = null, string? Actresses = null);
+/// store it (tracked actors' aliases resolved to their main name), so the preview compares like with like.
+/// <see cref="NotConfigured"/> marks a failure because javinizer-go has no base URL and token, as opposed to a
+/// scrape that failed or found nothing.</summary>
+public sealed record MovieMetadataFetchResult(bool Success, string? ErrorMessage = null, MovieViewDto? Scraped = null, string? Actresses = null, bool NotConfigured = false);
+
+/// <summary>The rules a movie's status and favorite flag follow however they're set (a toggle, a setter, a bulk
+/// edit). Each returns whether anything changed.</summary>
+public static class MovieFlags
+{
+    public static bool SetStatus(Movie movie, MovieStatus status)
+    {
+        if (movie.Status == status) return false;
+        movie.Status = status;
+        return true;
+    }
+
+    /// <summary>Stamps <c>FavoritedAt</c> when the movie becomes a favorite and clears it when it stops being one; an
+    /// unchanged flag keeps its stamp.</summary>
+    public static bool SetFavorite(Movie movie, bool isFavorite, DateTime utcNow)
+    {
+        if (movie.IsFavorite == isFavorite) return false;
+        movie.IsFavorite = isFavorite;
+        movie.FavoritedAt = isFavorite ? utcNow : null;
+        return true;
+    }
+}
 
 /// <summary>One file in a movie's folder, as listed by the Delete dialog's "Delete files from disk"
 /// preview. <see cref="RelativePath"/> is relative to the movie folder.</summary>
@@ -62,6 +86,14 @@ public interface IMovieService
     /// <summary>Flips a movie's favorite flag (stamping or clearing FavoritedAt) and returns the
     /// new value; false when the movie doesn't exist.</summary>
     Task<bool> ToggleFavoriteAsync(int movieId, CancellationToken ct = default);
+
+    /// <summary>Sets a movie's status (idempotent: setting the status it already has changes nothing). Notifies
+    /// <see cref="MovieChangeNotifier"/> when it changed. False when the movie doesn't exist.</summary>
+    Task<bool> SetStatusAsync(int movieId, MovieStatus status, CancellationToken ct = default);
+
+    /// <summary>Sets a movie's favorite flag (idempotent: favoriting a favorite keeps its <c>FavoritedAt</c>).
+    /// Notifies <see cref="MovieChangeNotifier"/> when it changed. False when the movie doesn't exist.</summary>
+    Task<bool> SetFavoriteAsync(int movieId, bool isFavorite, CancellationToken ct = default);
 
     /// <summary>Removes the movie's DB record (recording a <see cref="DeletedMovieHistory"/>
     /// tombstone). With <paramref name="deleteFiles"/> its whole local folder is
@@ -245,11 +277,30 @@ public class MovieService(
         var tracked = await db.Movies.FindAsync([movieId], ct);
         if (tracked is null) return false;
 
-        tracked.IsFavorite = !tracked.IsFavorite;
-        tracked.FavoritedAt = tracked.IsFavorite ? DateTime.UtcNow : null;
+        MovieFlags.SetFavorite(tracked, !tracked.IsFavorite, DateTime.UtcNow);
         await db.SaveChangesAsync(ct);
         movieChangeNotifier?.NotifyChanged();
         return tracked.IsFavorite;
+    }
+
+    public Task<bool> SetStatusAsync(int movieId, MovieStatus status, CancellationToken ct = default) =>
+        SetAsync(movieId, movie => MovieFlags.SetStatus(movie, status), ct);
+
+    public Task<bool> SetFavoriteAsync(int movieId, bool isFavorite, CancellationToken ct = default) =>
+        SetAsync(movieId, movie => MovieFlags.SetFavorite(movie, isFavorite, DateTime.UtcNow), ct);
+
+    private async Task<bool> SetAsync(int movieId, Func<Movie, bool> apply, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var tracked = await db.Movies.FindAsync([movieId], ct);
+        if (tracked is null) return false;
+
+        if (apply(tracked))
+        {
+            await db.SaveChangesAsync(ct);
+            movieChangeNotifier?.NotifyChanged();
+        }
+        return true;
     }
 
     public async Task<OperationResult> DeleteAsync(int movieId, bool deleteFiles = false, CancellationToken ct = default)
@@ -520,9 +571,9 @@ public class MovieService(
 
     public async Task<MovieMetadataFetchResult> FetchJavinizerMetadataAsync(int movieId, CancellationToken ct = default)
     {
-        if (javinizerClient is null)
+        if (javinizerClient is null || await javinizerClient.GetBaseUrlAsync(ct) is null)
         {
-            return new MovieMetadataFetchResult(false, "javinizer-go is not configured.");
+            return new MovieMetadataFetchResult(false, "javinizer-go is not configured. Set a base URL and API token in Settings.", NotConfigured: true);
         }
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);

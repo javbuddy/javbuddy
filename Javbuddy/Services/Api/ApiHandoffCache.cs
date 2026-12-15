@@ -1,0 +1,47 @@
+using System.Security.Cryptography;
+using Microsoft.Extensions.Caching.Memory;
+
+namespace Javbuddy.Services.Api;
+
+public sealed record ApiHandoff(string Id, DateTimeOffset ExpiresAt);
+
+/// <summary>Holds a large result one API call produced (a javinizer-go scrape, say) for a later call to act on, so the
+/// client passes back an opaque id instead of the object itself. Each entry belongs to one owner (the movie it was made
+/// for) and lasts <see cref="Lifetime"/>; an unknown, expired or other owner's id finds nothing, and the API answers
+/// 410 Gone. Entries of one type can't be read as another, and they live in the app's shared memory cache under their
+/// own key prefix. In memory only, so a restart forgets them.</summary>
+public sealed class ApiHandoffCache(IMemoryCache cache, TimeProvider timeProvider)
+{
+    public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(30);
+
+    private sealed record Entry(int OwnerId, object Value, DateTimeOffset ExpiresAt);
+
+    /// <summary>Stores <paramref name="value"/> for <paramref name="ownerId"/> and returns its new id (32 random hex
+    /// characters) and when it expires.</summary>
+    public ApiHandoff Add<T>(int ownerId, T value) where T : class
+    {
+        var id = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
+        var expiresAt = timeProvider.GetUtcNow() + Lifetime;
+        // The cache's own expiry frees the memory; the stored expiry is what a read checks, on the injected clock.
+        cache.Set(Key<T>(id), new Entry(ownerId, value, expiresAt), Lifetime);
+        return new ApiHandoff(id, expiresAt);
+    }
+
+    /// <summary>The value stored under <paramref name="id"/> for <paramref name="ownerId"/>, or null when there's
+    /// none: never stored, expired, or stored for another owner.</summary>
+    public T? Find<T>(string? id, int ownerId) where T : class
+    {
+        if (string.IsNullOrWhiteSpace(id) || !cache.TryGetValue(Key<T>(id.Trim()), out Entry? entry) || entry is null)
+        {
+            return null;
+        }
+        if (timeProvider.GetUtcNow() >= entry.ExpiresAt)
+        {
+            cache.Remove(Key<T>(id.Trim()));
+            return null;
+        }
+        return entry.OwnerId == ownerId ? entry.Value as T : null;
+    }
+
+    private static string Key<T>(string id) => $"api-handoff:{typeof(T).FullName}:{id.ToLowerInvariant()}";
+}

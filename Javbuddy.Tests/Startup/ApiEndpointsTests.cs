@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Routing;
@@ -215,6 +216,38 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     }
 
     [Fact]
+    public async Task SystemTaskRun_Is202_WithTheQueuedRun_AndLocationToPoll()
+    {
+        var tracker = factory.Services.GetRequiredService<ScheduledTaskRunTracker>();
+
+        var response = await Client().PostAsync("/api/v1/system/tasks/jellyfin-link-sync/run", content: null);
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal("/api/v1/system/tasks/jellyfin-link-sync", response.Headers.Location?.OriginalString);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("jellyfin-link-sync", document.RootElement.GetProperty("slug").GetString());
+        Assert.Equal("Jellyfin Link Sync", document.RootElement.GetProperty("latest").GetProperty("taskName").GetString());
+        await tracker.WaitUntilIdleAsync("Jellyfin Link Sync").WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    [Fact]
+    public async Task SystemTaskRun_AlreadyRunning_Is409_AndUnknownSlug_Is404()
+    {
+        var tracker = factory.Services.GetRequiredService<ScheduledTaskRunTracker>();
+        Assert.True(tracker.TryBegin("Library Maintenance"));
+        try
+        {
+            await AssertProblemAsync(await Client().PostAsync("/api/v1/system/tasks/library-maintenance/run", content: null), HttpStatusCode.Conflict);
+        }
+        finally
+        {
+            tracker.Release("Library Maintenance");
+        }
+
+        await AssertProblemAsync(await Client().PostAsync("/api/v1/system/tasks/no-such-task/run", content: null), HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task SystemDiskSpace_ListsLocationsWithTheirSpace()
     {
         var locations = await JsonAsync(await Client().GetAsync("/api/v1/system/diskspace"));
@@ -335,6 +368,51 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
 
         Assert.False(string.IsNullOrEmpty(operation.GetProperty("summary").GetString()));
         Assert.True(operation.GetProperty("responses").TryGetProperty("200", out _));
+    }
+
+    [Theory]
+    [InlineData("/api/v1/system/tasks/{slug}/run", "post", "202")]
+    [InlineData("/api/v1/movies", "post", "201")]
+    [InlineData("/api/v1/movies/bulk", "post", "200")]
+    [InlineData("/api/v1/movies/{id}/status", "put", "200")]
+    [InlineData("/api/v1/movies/{id}/favorite", "put", "200")]
+    [InlineData("/api/v1/movies/{id}/broken-bframes", "put", "200")]
+    [InlineData("/api/v1/movies/{id}/metadata", "patch", "200")]
+    [InlineData("/api/v1/movies/{id}/files/{fileId}", "patch", "200")]
+    [InlineData("/api/v1/movies/{id}/review/snooze", "post", "204")]
+    [InlineData("/api/v1/movies/{id}/review/blacklist", "post", "204")]
+    [InlineData("/api/v1/movies/{id}/review/unblacklist", "post", "204")]
+    [InlineData("/api/v1/movies/{id}/review/reviewed", "post", "204")]
+    [InlineData("/api/v1/movies/{id}/actors", "post", "200")]
+    [InlineData("/api/v1/movies/{id}/actors/{actorId}", "delete", "200")]
+    [InlineData("/api/v1/movies/{id}/cast", "delete", "200")]
+    [InlineData("/api/v1/movies/{id}/tags", "post", "200")]
+    [InlineData("/api/v1/movies/{id}/tags/{tagId}", "delete", "200")]
+    [InlineData("/api/v1/movies/{id}/rescan", "post", "200")]
+    [InlineData("/api/v1/movies/{id}/metadata/javinizer/fetch", "post", "200")]
+    [InlineData("/api/v1/movies/{id}/metadata/javinizer/apply", "post", "200")]
+    [InlineData("/api/v1/movies/{id}/nfo/sync", "post", "200")]
+    [InlineData("/api/v1/nfo/push", "post", "202")]
+    public async Task OpenApiDocument_ListsTheWriteRoutes_WithTheirSuccessCode(string path, string method, string success)
+    {
+        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+
+        var operation = document.GetProperty("paths").GetProperty(path).GetProperty(method);
+
+        Assert.False(string.IsNullOrEmpty(operation.GetProperty("summary").GetString()));
+        Assert.True(operation.GetProperty("responses").TryGetProperty(success, out _));
+    }
+
+    [Theory]
+    [InlineData("/api/v1/movies/{id}/metadata", "MovieMetadataPatch")]
+    [InlineData("/api/v1/movies/{id}/files/{fileId}", "MovieFilePatch")]
+    public async Task OpenApiDocument_DocumentsThePatchBodies(string path, string schema)
+    {
+        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+
+        var body = document.GetProperty("paths").GetProperty(path).GetProperty("patch").GetProperty("requestBody").GetProperty("content");
+
+        Assert.Equal($"#/components/schemas/{schema}", body.GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
     }
 
     [Fact]

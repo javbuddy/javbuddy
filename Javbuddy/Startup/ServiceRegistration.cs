@@ -113,6 +113,7 @@ public static class ServiceRegistration
         services.AddSingleton<IVideoRepairJobTracker, VideoRepairJobTracker>();
         services.AddScoped<IMovieAddService, MovieAddService>();
         services.AddScoped<IMovieService, MovieService>();
+        services.AddScoped<IMovieBulkEditService, MovieBulkEditService>();
         services.AddScoped<IDeletedMovieService, DeletedMovieService>();
         services.AddScoped<IMovieSceneService, MovieSceneService>();
         services.AddScoped<IMovieHighlightService, MovieHighlightService>();
@@ -310,6 +311,7 @@ public static class ServiceRegistration
                 .AddAuthenticationSchemes(ApiEndpoints.AuthenticationScheme)
                 .RequireAuthenticatedUser());
         services.AddScoped<ApiTaskSlugs>();
+        services.AddSingleton<ApiHandoffCache>();
         // Lets the API branch's status-code pages and exception handler (Program.cs) write ProblemDetails.
         services.AddProblemDetails();
         services.AddApiDocs();

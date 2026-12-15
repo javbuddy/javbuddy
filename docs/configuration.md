@@ -128,6 +128,7 @@ A JSON API under `/api/v1` for scripts and other tools, with its OpenAPI documen
 |---|---|---|---|
 | `Api:Key` | `Api__Key` | *(none)* | The API key; setting it turns the API on. A caller sends it as the `X-Api-Key` header, as `Authorization: Bearer <key>`, or as the `?apikey=` query parameter. A missing or wrong key gets a 401. Prefer a header: a query parameter can end up in proxy and browser logs. |
 
+- The key allows everything the API does: besides reading, that's adding and editing movies, running tasks and writing `.nfo` files (it deletes nothing). Treat it like a password.
 - Only `/api` needs the key. The web UI and the media and download routes (`/stream`, `/subtitles`, `/downloads`, `/image-cache`, `/deovr`) are as open as before.
 - The two docs pages load without the key, since they describe the API rather than your library. Every call made from them still needs it: enter it under the reference's authentication settings.
 - The key is read only from the environment (or `appsettings.json`). It isn't saved in the database or in backups, and there's no Settings page for it.

@@ -89,9 +89,9 @@ public static class MovieApiEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
-    private static string PathBase(HttpContext http) => http.Request.PathBase.Value ?? "";
+    internal static string PathBase(HttpContext http) => http.Request.PathBase.Value ?? "";
 
-    private static IResult MovieNotFound(int id) =>
+    internal static IResult MovieNotFound(int id) =>
         TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, detail: $"No movie has the id {id}.");
 
     public static async Task<IResult> GetStatusesAsync(HttpContext http, CodeStatusRequest? request, ILibraryCodeStatusService statuses, CancellationToken ct)
@@ -220,7 +220,7 @@ public static class MovieApiEndpoints
     }
 
     // The body's enums also accept numbers, so an undefined one is caught here rather than reaching the query.
-    private static void ValidateFilter(MovieQueryFilter? filter, Dictionary<string, string[]> errors)
+    internal static void ValidateFilter(MovieQueryFilter? filter, Dictionary<string, string[]> errors)
     {
         if (filter is null) return;
         CheckDefined<StatusFilter>(errors, "filter.status", filter.Status is { } s ? [s] : null);
@@ -291,7 +291,7 @@ public static class MovieApiEndpoints
             ? TypedResults.Ok(await ToDetailAsync(http, movie, null, details, ct))
             : MovieNotFound(id);
 
-    private static async Task<MovieDetail> ToDetailAsync(HttpContext http, Movie movie, string? matchedCode, IMovieDetailQueryService details, CancellationToken ct)
+    internal static async Task<MovieDetail> ToDetailAsync(HttpContext http, Movie movie, string? matchedCode, IMovieDetailQueryService details, CancellationToken ct)
     {
         var cast = await details.GetCastAsync(movie, ct);
         var jellyfinUrl = await details.GetJellyfinUrlAsync(movie, ct);

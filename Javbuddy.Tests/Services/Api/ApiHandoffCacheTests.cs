@@ -1,0 +1,85 @@
+using Javbuddy.Services.Api;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Time.Testing;
+
+namespace Javbuddy.Tests.Services.Api;
+
+public sealed class ApiHandoffCacheTests : IDisposable
+{
+    private sealed record Payload(string Value);
+
+    private sealed record OtherPayload(string Value);
+
+    private readonly MemoryCache memory = new(new MemoryCacheOptions());
+    private readonly FakeTimeProvider time = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+
+    private ApiHandoffCache Cache() => new(memory, time);
+
+    public void Dispose() => memory.Dispose();
+
+    [Fact]
+    public void Add_ThenFind_ForTheSameOwner_ReturnsTheValue_AndAnOpaqueIdWithItsExpiry()
+    {
+        var cache = Cache();
+        var payload = new Payload("scrape");
+
+        var handoff = cache.Add(42, payload);
+
+        Assert.Matches("^[0-9a-f]{32}$", handoff.Id);
+        Assert.Equal(time.GetUtcNow() + ApiHandoffCache.Lifetime, handoff.ExpiresAt);
+        Assert.Same(payload, cache.Find<Payload>(handoff.Id, 42));
+        Assert.Same(payload, cache.Find<Payload>($" {handoff.Id.ToUpperInvariant()} ", 42));
+    }
+
+    [Fact]
+    public void Add_GivesEachValueItsOwnId()
+    {
+        var cache = Cache();
+
+        Assert.NotEqual(cache.Add(1, new Payload("a")).Id, cache.Add(1, new Payload("a")).Id);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("0123456789abcdef0123456789abcdef")]
+    public void Find_UnknownId_IsNull(string? id)
+    {
+        var cache = Cache();
+        cache.Add(1, new Payload("a"));
+
+        Assert.Null(cache.Find<Payload>(id, 1));
+    }
+
+    [Fact]
+    public void Find_AnotherOwnersId_IsNull_AndLeavesItForItsOwner()
+    {
+        var cache = Cache();
+        var handoff = cache.Add(1, new Payload("a"));
+
+        Assert.Null(cache.Find<Payload>(handoff.Id, 2));
+        Assert.NotNull(cache.Find<Payload>(handoff.Id, 1));
+    }
+
+    [Fact]
+    public void Find_AsAnotherType_IsNull()
+    {
+        var cache = Cache();
+        var handoff = cache.Add(1, new Payload("a"));
+
+        Assert.Null(cache.Find<OtherPayload>(handoff.Id, 1));
+    }
+
+    [Fact]
+    public void Find_AfterTheLifetime_IsNull()
+    {
+        var cache = Cache();
+        var handoff = cache.Add(1, new Payload("a"));
+
+        time.Advance(ApiHandoffCache.Lifetime - TimeSpan.FromSeconds(1));
+        Assert.NotNull(cache.Find<Payload>(handoff.Id, 1));
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Null(cache.Find<Payload>(handoff.Id, 1));
+    }
+}
