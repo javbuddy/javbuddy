@@ -162,7 +162,7 @@ public static class MovieWriteApiEndpoints
     internal static IResult Failed(string? error) =>
         TypedResults.Problem(statusCode: StatusCodes.Status422UnprocessableEntity, detail: ApiMappers.RedactPaths(error) ?? "The change couldn't be made.");
 
-    private static IResult Invalid(string field, string message) =>
+    internal static IResult Invalid(string field, string message) =>
         TypedResults.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
 
     private static async Task<IResult> DetailAsync(HttpContext http, int id, IMovieDetailQueryService details, CancellationToken ct) =>
@@ -273,7 +273,7 @@ public static class MovieWriteApiEndpoints
 
     /// <summary>The request's JSON body, or null when it isn't JSON. A PATCH body is read here rather than bound, so
     /// a field left out and a field sent as null differ, and the route's <c>Accepts</c> stays its documented schema.</summary>
-    private static async Task<JsonElement?> ReadJsonBodyAsync(HttpContext http, CancellationToken ct)
+    internal static async Task<JsonElement?> ReadJsonBodyAsync(HttpContext http, CancellationToken ct)
     {
         try
         {
@@ -286,7 +286,7 @@ public static class MovieWriteApiEndpoints
         }
     }
 
-    private static IResult NotJson() => Invalid("", "The body must be a JSON object.");
+    internal static IResult NotJson() => Invalid("", "The body must be a JSON object.");
 
     public static async Task<IResult> PatchMetadataAsync(HttpContext http, int id, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct)
     {

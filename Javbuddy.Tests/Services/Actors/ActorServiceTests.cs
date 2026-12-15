@@ -1823,4 +1823,127 @@ public class ActorServiceTests
         await using var verifyDb = await factory.CreateDbContextAsync();
         Assert.Null((await verifyDb.Actors.SingleAsync(a => a.Id == actorId)).BirthDate);
     }
+
+    [Fact]
+    public async Task SetFavoriteAsync_SetsAndClears_AndFavoritingAFavoriteKeepsWhenItWasFavorited()
+    {
+        using var factory = new TestDbContextFactory();
+        var favoritedAt = new DateTime(2024, 5, 1, 0, 0, 0, DateTimeKind.Utc);
+        int favoriteId, plainId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var favorite = new Actor { FirstName = "Fav", IsFavorite = true, FavoritedAt = favoritedAt };
+            var plain = new Actor { FirstName = "Plain" };
+            db.Actors.AddRange(favorite, plain);
+            await db.SaveChangesAsync();
+            (favoriteId, plainId) = (favorite.Id, plain.Id);
+        }
+        var service = new ActorService(factory);
+
+        Assert.True((await service.SetFavoriteAsync(favoriteId, true)).Success);
+        Assert.True((await service.SetFavoriteAsync(plainId, true)).Success);
+        Assert.True((await service.SetFavoriteAsync(plainId, true)).Success);
+
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var favorite = await db.Actors.SingleAsync(a => a.Id == favoriteId);
+            Assert.True(favorite.IsFavorite);
+            Assert.Equal(favoritedAt, favorite.FavoritedAt);
+            var plain = await db.Actors.SingleAsync(a => a.Id == plainId);
+            Assert.True(plain.IsFavorite);
+            Assert.NotNull(plain.FavoritedAt);
+        }
+
+        Assert.True((await service.SetFavoriteAsync(favoriteId, false)).Success);
+        Assert.True((await service.SetFavoriteAsync(favoriteId, false)).Success);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var unfavorited = await db.Actors.SingleAsync(a => a.Id == favoriteId);
+            Assert.False(unfavorited.IsFavorite);
+            Assert.Null(unfavorited.FavoritedAt);
+        }
+    }
+
+    [Fact]
+    public async Task SetFavoriteAsync_FailsForAnUnknownActor_AndRefusesToFavoriteAPlaceholder()
+    {
+        using var factory = new TestDbContextFactory();
+        int placeholderId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "PLH-001" };
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+            var placeholder = new Actor { FirstName = "Unidentified 1", LastName = "PLH-001", PlaceholderMovieId = movie.Id };
+            db.Actors.Add(placeholder);
+            await db.SaveChangesAsync();
+            placeholderId = placeholder.Id;
+        }
+        var service = new ActorService(factory);
+
+        Assert.False((await service.SetFavoriteAsync(placeholderId + 1000, true)).Success);
+        var refused = await service.SetFavoriteAsync(placeholderId, true);
+        Assert.False(refused.Success);
+        Assert.Contains("unidentified", refused.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.True((await service.SetFavoriteAsync(placeholderId, false)).Success);
+
+        await using var verify = await factory.CreateDbContextAsync();
+        Assert.False((await verify.Actors.SingleAsync(a => a.Id == placeholderId)).IsFavorite);
+    }
+
+    [Fact]
+    public async Task CreateAsync_AndUpdateAsync_NameTheActorThatAlreadyHasTheName()
+    {
+        using var factory = new TestDbContextFactory();
+        int existingId, otherId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var existing = new Actor { FirstName = "Yua", LastName = "Mikami" };
+            var other = new Actor { FirstName = "Remu" };
+            db.Actors.AddRange(existing, other);
+            await db.SaveChangesAsync();
+            (existingId, otherId) = (existing.Id, other.Id);
+        }
+        var service = new ActorService(factory);
+
+        var created = await service.CreateAsync("Yua", "Mikami");
+        Assert.False(created.Success);
+        Assert.Equal(existingId, created.DuplicateOfId);
+
+        var renamed = await service.UpdateAsync(new ActorUpdateModel { Id = otherId, FirstName = "Yua", LastName = "Mikami" });
+        Assert.False(renamed.Success);
+        Assert.Equal(existingId, renamed.DuplicateOfId);
+
+        var refused = await service.CreateAsync("  ", null);
+        Assert.False(refused.Success);
+        Assert.Null(refused.DuplicateOfId);
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_ReadsTheDatedCupSizes_SoSavingItsEditModelKeepsThem()
+    {
+        using var factory = new TestDbContextFactory();
+        int actorId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var actor = new Actor { FirstName = "Periods" };
+            actor.CupSizePeriods.Add(new ActorCupSizePeriod { EffectiveFrom = new DateTime(2020, 1, 1), CupSize = "C" });
+            actor.CupSizePeriods.Add(new ActorCupSizePeriod { EffectiveFrom = new DateTime(2022, 1, 1), CupSize = "E" });
+            db.Actors.Add(actor);
+            await db.SaveChangesAsync();
+            actorId = actor.Id;
+        }
+        var service = new ActorService(factory);
+
+        var read = await service.GetByIdAsync(actorId);
+        Assert.NotNull(read);
+        var model = ActorUpdateModel.From(read);
+        model.HeightCm = 160;
+        Assert.True((await service.UpdateAsync(model)).Success);
+
+        await using var verify = await factory.CreateDbContextAsync();
+        var saved = await verify.Actors.Include(a => a.CupSizePeriods).SingleAsync(a => a.Id == actorId);
+        Assert.Equal(160, saved.HeightCm);
+        Assert.Equal(["C", "E"], saved.CupSizePeriods.OrderBy(p => p.EffectiveFrom).Select(p => p.CupSize));
+    }
 }

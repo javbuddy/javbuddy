@@ -283,14 +283,14 @@ public class MovieDiscoveryServiceTests
         }
 
         var movieAddService = Substitute.For<IMovieAddService>();
-        movieAddService.AddAsync("SIVR-501", Arg.Any<CancellationToken>())
-            .Returns(new MovieAddResult(new Movie { Code = "SIVR-501" }, true, null));
+        movieAddService.AddIfNotTrackedAsync("SIVR-501", Arg.Any<CancellationToken>())
+            .Returns(Added(new Movie { Code = "SIVR-501" }, true, null));
 
         var service = new MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
 
         await service.AddCandidateAsync(candidateId);
 
-        await movieAddService.Received(1).AddAsync("SIVR-501", Arg.Any<CancellationToken>());
+        await movieAddService.Received(1).AddIfNotTrackedAsync("SIVR-501", Arg.Any<CancellationToken>());
 
         await using var db2 = await factory.CreateDbContextAsync();
         var updated = await db2.DiscoveredMovieCandidates.SingleAsync(c => c.Id == candidateId);
@@ -318,7 +318,7 @@ public class MovieDiscoveryServiceTests
             };
             db.DiscoveredMovieCandidates.Add(candidate);
 
-            // Simulates what the real IMovieAddService.AddAsync already persisted before
+            // Simulates what the real IMovieAddService.AddIfNotTrackedAsync already persisted before
             // returning MetadataFound: false — a bare Movie row with no metadata yet.
             var movie = new Movie { Code = "SIVR-501" };
             db.Movies.Add(movie);
@@ -329,8 +329,8 @@ public class MovieDiscoveryServiceTests
         }
 
         var movieAddService = Substitute.For<IMovieAddService>();
-        movieAddService.AddAsync("SIVR-501", Arg.Any<CancellationToken>())
-            .Returns(new MovieAddResult(new Movie { Id = movieId, Code = "SIVR-501" }, false, "no metadata found"));
+        movieAddService.AddIfNotTrackedAsync("SIVR-501", Arg.Any<CancellationToken>())
+            .Returns(Added(new Movie { Id = movieId, Code = "SIVR-501" }, false, "no metadata found"));
 
         var service = new MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
 
@@ -386,8 +386,8 @@ public class MovieDiscoveryServiceTests
         }
 
         var movieAddService = Substitute.For<IMovieAddService>();
-        movieAddService.AddAsync("SIVR-501", Arg.Any<CancellationToken>())
-            .Returns(new MovieAddResult(new Movie { Id = movieId, Code = "SIVR-501" }, false, "no metadata found"));
+        movieAddService.AddIfNotTrackedAsync("SIVR-501", Arg.Any<CancellationToken>())
+            .Returns(Added(new Movie { Id = movieId, Code = "SIVR-501" }, false, "no metadata found"));
 
         var service = new MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
 
@@ -432,8 +432,8 @@ public class MovieDiscoveryServiceTests
         }
 
         var movieAddService = Substitute.For<IMovieAddService>();
-        movieAddService.AddAsync("SIVR-501", Arg.Any<CancellationToken>())
-            .Returns(new MovieAddResult(new Movie { Id = movieId, Code = "SIVR-501" }, true, null));
+        movieAddService.AddIfNotTrackedAsync("SIVR-501", Arg.Any<CancellationToken>())
+            .Returns(Added(new Movie { Id = movieId, Code = "SIVR-501" }, true, null));
 
         var service = new MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
 
@@ -465,5 +465,57 @@ public class MovieDiscoveryServiceTests
         await using var db2 = await factory.CreateDbContextAsync();
         var updated = await db2.DiscoveredMovieCandidates.SingleAsync(c => c.Id == candidateId);
         Assert.Equal(DiscoveredMovieStatus.Dismissed, updated.Status);
+    }
+
+    private static MovieAddOutcome Added(Movie movie, bool metadataFound, string? metadataError) =>
+        new(new MovieAddResult(movie, metadataFound, metadataError), null);
+
+    [Fact]
+    public async Task AddCandidateAsync_CodeAlreadyTracked_AddsNothing_MarksItAdded_AndNamesTheMovie()
+    {
+        using var factory = new TestDbContextFactory();
+        int candidateId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var candidate = new DiscoveredMovieCandidate { Code = "SIVR-777", Title = "Studio title", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.New };
+            db.DiscoveredMovieCandidates.Add(candidate);
+            await db.SaveChangesAsync();
+            candidateId = candidate.Id;
+        }
+
+        var existing = new Movie { Id = 42, Code = "SIVR-777", Status = MovieStatus.Got };
+        var movieAddService = Substitute.For<IMovieAddService>();
+        movieAddService.AddIfNotTrackedAsync("SIVR-777", Arg.Any<CancellationToken>()).Returns(new MovieAddOutcome(null, existing));
+        var service = new MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
+
+        var outcome = await service.AddCandidateAsync(candidateId);
+
+        Assert.Null(outcome.Added);
+        Assert.Same(existing, outcome.Existing);
+        await movieAddService.DidNotReceive().AddAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await using var db2 = await factory.CreateDbContextAsync();
+        Assert.Equal(DiscoveredMovieStatus.Added, (await db2.DiscoveredMovieCandidates.SingleAsync(c => c.Id == candidateId)).Status);
+    }
+
+    [Fact]
+    public async Task GetCandidateAsync_ReturnsTheCandidateWhateverItsStatus_OrNull()
+    {
+        using var factory = new TestDbContextFactory();
+        int dismissedId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var dismissed = new DiscoveredMovieCandidate { Code = "SIVR-888", Title = "T", Studio = "S1", SourceName = "S1", Status = DiscoveredMovieStatus.Dismissed };
+            db.DiscoveredMovieCandidates.Add(dismissed);
+            await db.SaveChangesAsync();
+            dismissedId = dismissed.Id;
+        }
+        var service = new MovieDiscoveryService([], factory, Substitute.For<IMovieAddService>(), TimeProvider.System);
+
+        var found = await service.GetCandidateAsync(dismissedId);
+
+        Assert.NotNull(found);
+        Assert.Equal("SIVR-888", found.Code);
+        Assert.Equal(DiscoveredMovieStatus.Dismissed, found.Status);
+        Assert.Null(await service.GetCandidateAsync(dismissedId + 1000));
     }
 }

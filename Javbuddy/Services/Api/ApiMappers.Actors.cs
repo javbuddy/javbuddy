@@ -28,7 +28,7 @@ public static partial class ApiMappers
         actor.LastName,
         actor.JapaneseNameKanji,
         actor.JapaneseNameKana,
-        [.. actor.Aliases.Select(a => a.Name).Order(StringComparer.OrdinalIgnoreCase)],
+        [.. actor.Aliases.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).Select(a => new ActorAliasItem(a.Id, a.Name))],
         actor.IsFavorite,
         actor.IsRetired,
         actor.IsTransgender,

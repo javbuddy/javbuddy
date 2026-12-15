@@ -41,8 +41,14 @@ public static class ActorApiEndpoints
 
     private static string PathBase(HttpContext http) => http.Request.PathBase.Value ?? "";
 
-    private static IResult ActorNotFound(int id) =>
+    internal static IResult ActorNotFound(int id) =>
         TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, detail: $"No actor has the id {id}.");
+
+    /// <summary>The actor as /actors/{id} answers it, or null when there's no such actor.</summary>
+    internal static async Task<ActorDetail?> ToDetailAsync(HttpContext http, int id, IActorService actors, CancellationToken ct) =>
+        await actors.GetByIdAsync(id, ct) is { } actor && await actors.GetActorCardAsync(id, ct) is { } card
+            ? ApiMappers.ToActorDetail(actor, card, PathBase(http))
+            : null;
 
     /// <param name="q">Text in the name, Japanese name or an alias.</param>
     /// <param name="favorite">true for favorites only. Leave it out for every actor.</param>
@@ -64,14 +70,8 @@ public static class ActorApiEndpoints
         return TypedResults.Ok(new Page<ActorSummary>([.. page.Cards.Select(c => ApiMappers.ToActorSummary(c, PathBase(http)))], page.TotalCount, resolvedSkip, resolvedTake));
     }
 
-    public static async Task<IResult> GetByIdAsync(HttpContext http, int id, IActorService actors, CancellationToken ct)
-    {
-        if (await actors.GetByIdAsync(id, ct) is not { } actor || await actors.GetActorCardAsync(id, ct) is not { } card)
-        {
-            return ActorNotFound(id);
-        }
-        return TypedResults.Ok(ApiMappers.ToActorDetail(actor, card, PathBase(http)));
-    }
+    public static async Task<IResult> GetByIdAsync(HttpContext http, int id, IActorService actors, CancellationToken ct) =>
+        await ToDetailAsync(http, id, actors, ct) is { } detail ? TypedResults.Ok(detail) : ActorNotFound(id);
 
     /// <param name="sort">added, title, code, size, bitrate, status, release, runtime, favorites, scenes, highlights, apexes or cast (default added).</param>
     /// <param name="desc">Descending; defaults to true when sort is left out (newest first), else false.</param>

@@ -345,29 +345,7 @@ else
 
         if (actor is not null)
         {
-            model = new ActorUpdateModel
-            {
-                Id = actor.Id,
-                FirstName = actor.FirstName ?? "",
-                LastName = actor.LastName,
-                JapaneseNameKanji = actor.JapaneseNameKanji,
-                JapaneseNameKana = actor.JapaneseNameKana,
-                R18DevName = actor.R18DevName,
-                JellyfinPersonId = actor.JellyfinPersonId,
-                R18DevId = actor.R18DevId,
-                HeightCm = actor.HeightCm,
-                CupSize = actor.CupSize,
-                Bust = actor.Bust,
-                Waist = actor.Waist,
-                Hips = actor.Hips,
-                BirthDate = actor.BirthDate,
-                IsRetired = actor.IsRetired,
-                IsTransgender = actor.IsTransgender,
-                CupSizePeriods = actor.CupSizePeriods
-                    .OrderBy(p => p.EffectiveFrom)
-                    .Select(p => new ActorCupSizePeriodModel { EffectiveFrom = p.EffectiveFrom, CupSize = p.CupSize })
-                    .ToList()
-            };
+            model = ActorUpdateModel.From(actor);
 
             hasCustomImage = await ActorImageCacheService.HasCustomImageAsync(actor.Id);
             hasImage = await ActorService.HasImageAsync(actor.Id);

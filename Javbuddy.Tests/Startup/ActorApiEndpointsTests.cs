@@ -105,7 +105,8 @@ public sealed class ActorApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         Assert.Equal(yuaId, json.GetProperty("id").GetInt32());
         Assert.Equal("Actdetail Yua", json.GetProperty("name").GetString());
         Assert.Equal("Yua", json.GetProperty("firstName").GetString());
-        Assert.Equal(["Actdetail Alias"], json.GetProperty("aliases").EnumerateArray().Select(a => a.GetString()));
+        Assert.Equal(["Actdetail Alias"], json.GetProperty("aliases").EnumerateArray().Select(a => a.GetProperty("name").GetString()));
+        Assert.All(json.GetProperty("aliases").EnumerateArray(), a => Assert.True(a.GetProperty("id").GetInt32() > 0));
         Assert.Equal("1993-08-16", json.GetProperty("birthDate").GetString());
         Assert.True(json.GetProperty("age").GetInt32() >= 33);
         Assert.Equal(159, json.GetProperty("heightCm").GetInt32());
