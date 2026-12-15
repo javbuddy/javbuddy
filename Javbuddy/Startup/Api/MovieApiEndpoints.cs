@@ -1,5 +1,3 @@
-using Javbuddy.Components.Shared;
-using Javbuddy.Models;
 using Javbuddy.Services.Api;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
@@ -12,15 +10,6 @@ namespace Javbuddy.Startup.Api;
 /// <see cref="ILibraryCodeMatcher"/>.</summary>
 public static class MovieApiEndpoints
 {
-    public const int MaxStatusCodes = 500;
-    public const string DefaultSort = "added";
-
-    /// <summary>The Movies grid's sorts the API offers. Random isn't one: its order depends on a per-session seed.</summary>
-    public static readonly IReadOnlySet<string> SortFields = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "added", "title", "code", "size", "bitrate", "status", "release", "runtime", "favorites", "scenes", "highlights", "apexes", "cast",
-    };
-
     public static void MapMovieApiEndpoints(this RouteGroupBuilder api)
     {
         var movies = api.MapGroup("/movies").WithTags("Movies");
@@ -91,23 +80,8 @@ public static class MovieApiEndpoints
 
     internal static string PathBase(HttpContext http) => http.Request.PathBase.Value ?? "";
 
-    internal static IResult MovieNotFound(int id) =>
-        TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, detail: $"No movie has the id {id}.");
-
-    public static async Task<IResult> GetStatusesAsync(HttpContext http, CodeStatusRequest? request, ILibraryCodeStatusService statuses, CancellationToken ct)
-    {
-        var codes = request?.Codes;
-        if (codes is not { Count: > 0 } || codes.Count > MaxStatusCodes || codes.Any(c => c is null))
-        {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["codes"] = [$"codes must hold between 1 and {MaxStatusCodes} codes, none of them null."],
-            });
-        }
-
-        var results = await statuses.GetStatusesAsync(codes, ct);
-        return TypedResults.Ok(new CodeStatusResponse([.. results.Select(s => ApiMappers.ToCodeStatus(s, PathBase(http)))]));
-    }
+    public static Task<IResult> GetStatusesAsync(HttpContext http, CodeStatusRequest? request, ILibraryCodeStatusService statuses, CancellationToken ct) =>
+        ApiMovieOperations.GetStatusesAsync(request?.Codes, statuses, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="status">got or missing.</param>
     /// <param name="q">Text in the code or title.</param>
@@ -120,7 +94,7 @@ public static class MovieApiEndpoints
     /// <param name="desc">Descending; defaults to true when sort is left out (newest first), else false.</param>
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
-    public static async Task<IResult> ListAsync(
+    public static Task<IResult> ListAsync(
         HttpContext http,
         string? status,
         string? q,
@@ -135,110 +109,25 @@ public static class MovieApiEndpoints
         int? take,
         IMovieGridQueryService grid,
         ITagService tags,
-        CancellationToken ct)
-    {
-        ApiPaging.TryResolve(skip, take, out var resolvedSkip, out var resolvedTake, out var errors);
-        MovieStatus? resolvedStatus = null;
-        if (!string.IsNullOrWhiteSpace(status))
-        {
-            if (Enum.TryParse<MovieStatus>(status.Trim(), ignoreCase: true, out var parsed) && Enum.IsDefined(parsed))
-            {
-                resolvedStatus = parsed;
-            }
-            else
-            {
-                errors["status"] = ["status must be got or missing."];
-            }
-        }
-        if (favorite == false)
-        {
-            errors["favorite"] = ["Only favorite=true is supported; leave it out to include every movie."];
-        }
-        ResolveSort(sort, desc, errors, out var gridSort);
-
-        var filter = new MovieGridFilter(
-            Status: resolvedStatus,
-            Text: string.IsNullOrWhiteSpace(q) ? null : q.Trim(),
-            Studios: string.IsNullOrWhiteSpace(studio) ? null : [studio.Trim()],
-            Genres: string.IsNullOrWhiteSpace(genre) ? null : [genre.Trim()],
-            ActorIds: actorId is { } actor ? [actor] : null,
-            Features: favorite == true ? [MovieFeatureFilterOption.Favorites] : null);
-
-        if (tagId is { } id)
-        {
-            // An actor tag filters like the grid's actor-tag filter, any other tag like its genre filter.
-            if (await tags.GetByIdAsync(id, ct) is not { } tag)
-            {
-                errors["tagId"] = [$"No tag has the id {id}."];
-            }
-            else if (tag.IsActorTag)
-            {
-                filter = filter with { ActorTagIds = [tag.Id] };
-            }
-            else
-            {
-                var genreName = tag.ParentTag is { } parent ? $"{parent.Name}{Tag.HierarchyDelimiter}{tag.Name}" : tag.Name;
-                filter = filter with { Genres = [.. filter.Genres ?? [], genreName], MatchAllGenres = filter.Genres is not null };
-            }
-        }
-
-        if (errors.Count > 0)
-        {
-            return TypedResults.ValidationProblem(errors);
-        }
-        return TypedResults.Ok(await PageAsync(http, grid, filter, gridSort, resolvedSkip, resolvedTake, ct));
-    }
+        CancellationToken ct) =>
+        ApiMovieOperations.ListAsync(
+            new MovieListQuery(status, q, studio, genre, actorId, tagId, favorite, sort, desc, skip, take),
+            grid,
+            tags,
+            PathBase(http),
+            ct).ToResultAsync(TypedResults.Ok);
 
     public static async Task<IResult> QueryAsync(HttpContext http, MovieQueryRequest? request, IMovieGridQueryService grid, CancellationToken ct)
     {
         request ??= new MovieQueryRequest();
         ApiPaging.TryResolve(request.Skip, request.Take, out var skip, out var take, out var errors);
-        ResolveSort(request.Sort, request.Desc, errors, out var sort);
-        ValidateFilter(request.Filter, errors);
+        ApiMovieOperations.ResolveSort(request.Sort, request.Desc, errors, out var sort);
+        ApiMovieOperations.ValidateFilter(request.Filter, errors);
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
         }
-        return TypedResults.Ok(await PageAsync(http, grid, ApiMappers.ToGridFilter(request.Filter), sort, skip, take, ct));
-    }
-
-    internal static async Task<Page<MovieSummary>> PageAsync(HttpContext http, IMovieGridQueryService grid, MovieGridFilter filter, MovieGridSort sort, int skip, int take, CancellationToken ct)
-    {
-        var total = await grid.CountAsync(filter, ct);
-        var movies = skip < total ? await grid.GetRangeAsync(filter, sort, skip, take, ct) : [];
-        return new Page<MovieSummary>([.. movies.Select(m => ApiMappers.ToMovieSummary(m, PathBase(http)))], total, skip, take);
-    }
-
-    internal static void ResolveSort(string? sort, bool? desc, Dictionary<string, string[]> errors, out MovieGridSort resolved)
-    {
-        var field = string.IsNullOrWhiteSpace(sort) ? DefaultSort : sort.Trim().ToLowerInvariant();
-        if (!SortFields.Contains(field))
-        {
-            errors["sort"] = [$"sort must be one of {string.Join(", ", SortFields)}."];
-        }
-        resolved = new MovieGridSort(field, desc ?? string.IsNullOrWhiteSpace(sort), RandomSeed: 1);
-    }
-
-    // The body's enums also accept numbers, so an undefined one is caught here rather than reaching the query.
-    internal static void ValidateFilter(MovieQueryFilter? filter, Dictionary<string, string[]> errors)
-    {
-        if (filter is null) return;
-        CheckDefined<StatusFilter>(errors, "filter.status", filter.Status is { } s ? [s] : null);
-        CheckDefined(errors, "filter.resolutions", filter.Resolutions);
-        CheckDefined(errors, "filter.scanTypes", filter.ScanTypes);
-        CheckDefined(errors, "filter.features", filter.Features);
-        CheckDefined(errors, "filter.contentTypes", filter.ContentTypes);
-        CheckDefined(errors, "filter.excludedContentTypes", filter.ExcludedContentTypes);
-        CheckDefined(errors, "filter.nfoDrift", filter.NfoDrift);
-        CheckDefined<TransgenderChoice>(errors, "filter.actorAttributes.transgender", filter.ActorAttributes is { } a ? [a.Transgender] : null);
-    }
-
-    private static void CheckDefined<T>(Dictionary<string, string[]> errors, string key, IEnumerable<T>? values) where T : struct, Enum
-    {
-        if (values is not null && values.Any(v => !Enum.IsDefined(v)))
-        {
-            errors[key] = [$"Each value must be one of {string.Join(", ", Enum.GetNames<T>())}."];
-        }
+        return TypedResults.Ok(await ApiMovieOperations.PageAsync(grid, ApiMappers.ToGridFilter(request.Filter), sort, skip, take, PathBase(http), ct));
     }
 
     public static async Task<IResult> GetOptionsAsync(IMovieGridQueryService grid, CancellationToken ct) =>
@@ -247,90 +136,39 @@ public static class MovieApiEndpoints
     /// <param name="desc">Newest release first (default false: oldest first; undated counts as oldest).</param>
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
-    public static async Task<IResult> GetMissingAsync(HttpContext http, bool? desc, int? skip, int? take, IMovieGridQueryService grid, CancellationToken ct)
-    {
-        if (!ApiPaging.TryResolve(skip, take, out var resolvedSkip, out var resolvedTake, out var errors))
-        {
-            return TypedResults.ValidationProblem(errors);
-        }
-        var page = await grid.GetMissingPageAsync(desc ?? false, resolvedSkip, resolvedTake, ct);
-        return TypedResults.Ok(new Page<MissingMovie>([.. page.Movies.Select(m => ApiMappers.ToMissingMovie(m, PathBase(http)))], page.TotalCount, resolvedSkip, resolvedTake));
-    }
+    public static Task<IResult> GetMissingAsync(HttpContext http, bool? desc, int? skip, int? take, IMovieGridQueryService grid, CancellationToken ct) =>
+        ApiMovieOperations.GetMissingAsync(desc, skip, take, grid, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="code">The release code to look up.</param>
-    public static async Task<IResult> LookupAsync(HttpContext http, string? code, IMovieLookupService lookup, CancellationToken ct)
-    {
-        if (string.IsNullOrWhiteSpace(code))
-        {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["code"] = ["code is required."] });
-        }
+    public static Task<IResult> LookupAsync(HttpContext http, string? code, IMovieLookupService lookup, CancellationToken ct) =>
+        ApiMovieOperations.LookupAsync(code, lookup, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
 
-        var outcome = await lookup.LookupAsync(code.Trim(), ct);
-        if (outcome.Result is { } result)
-        {
-            return TypedResults.Ok(ApiMappers.ToMovieLookup(result, PathBase(http)));
-        }
-        var detail = outcome.JavinizerError is { } error
-            ? $"r18.dev doesn't know {code.Trim()}, and javinizer-go found nothing: {error}"
-            : $"r18.dev doesn't know {code.Trim()}, and javinizer-go isn't configured.";
-        return TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, detail: detail);
-    }
+    public static Task<IResult> GetByCodeAsync(HttpContext http, string code, ILibraryCodeMatcher matcher, IMovieDetailQueryService details, CancellationToken ct) =>
+        ApiMovieOperations.GetByCodeAsync(code, matcher, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
 
-    public static async Task<IResult> GetByCodeAsync(HttpContext http, string code, ILibraryCodeMatcher matcher, IMovieDetailQueryService details, CancellationToken ct)
-    {
-        var match = await matcher.MatchAsync(code, ct);
-        if (match.Tracked?.Code is not { } matchedCode || await details.GetByCodeAsync(matchedCode, ct) is not { } movie)
-        {
-            return TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, detail: $"The library has no movie matching {code}.");
-        }
-        return TypedResults.Ok(await ToDetailAsync(http, movie, matchedCode, details, ct));
-    }
-
-    public static async Task<IResult> GetByIdAsync(HttpContext http, int id, IMovieDetailQueryService details, CancellationToken ct) =>
-        await details.GetByIdAsync(id, ct) is { } movie
-            ? TypedResults.Ok(await ToDetailAsync(http, movie, null, details, ct))
-            : MovieNotFound(id);
-
-    internal static async Task<MovieDetail> ToDetailAsync(HttpContext http, Movie movie, string? matchedCode, IMovieDetailQueryService details, CancellationToken ct)
-    {
-        var cast = await details.GetCastAsync(movie, ct);
-        var jellyfinUrl = await details.GetJellyfinUrlAsync(movie, ct);
-        return ApiMappers.ToMovieDetail(movie, cast, jellyfinUrl, matchedCode, PathBase(http));
-    }
+    public static Task<IResult> GetByIdAsync(HttpContext http, int id, IMovieDetailQueryService details, CancellationToken ct) =>
+        ApiMovieOperations.GetDetailAsync(id, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
 
     public static async Task<IResult> GetFilesAsync(int id, IMovieDetailQueryService details, CancellationToken ct) =>
         await details.GetByIdAsync(id, ct) is { } movie
             ? TypedResults.Ok(ApiMappers.ToMovieVersions(movie.MovieFiles))
-            : MovieNotFound(id);
+            : ApiError.MovieNotFound(id).ToProblem();
 
     public static async Task<IResult> GetCastAsync(HttpContext http, int id, IMovieDetailQueryService details, CancellationToken ct)
     {
         if (await details.GetByIdAsync(id, ct) is not { } movie)
         {
-            return MovieNotFound(id);
+            return ApiError.MovieNotFound(id).ToProblem();
         }
         var cast = await details.GetCastAsync(movie, ct);
         return TypedResults.Ok(cast.Select(c => ApiMappers.ToCastMember(c, PathBase(http))).ToList());
     }
 
-    public static async Task<IResult> GetNfoAsync(int id, IMovieDetailQueryService details, INfoSyncService nfo, CancellationToken ct)
-    {
-        if (await details.GetByIdAsync(id, ct) is null)
-        {
-            return MovieNotFound(id);
-        }
-        var check = await nfo.CheckMovieMetadataConflictAsync(id, ct);
-        // Read again after the check, which records the drift direction it found.
-        if (await details.GetByIdAsync(id, ct) is not { } movie)
-        {
-            return MovieNotFound(id);
-        }
-        var proposed = await nfo.GenerateProposedNfoAsync(id, ct);
-        return TypedResults.Ok(ApiMappers.ToNfoStatus(movie, check, proposed));
-    }
+    public static Task<IResult> GetNfoAsync(int id, IMovieDetailQueryService details, INfoSyncService nfo, CancellationToken ct) =>
+        ApiMovieOperations.GetNfoStatusAsync(id, details, nfo, ct).ToResultAsync(TypedResults.Ok);
 
     public static async Task<IResult> GetDeletePreviewAsync(int id, IMovieDetailQueryService details, IMovieService movies, CancellationToken ct) =>
         await details.GetByIdAsync(id, ct) is null
-            ? MovieNotFound(id)
+            ? ApiError.MovieNotFound(id).ToProblem()
             : TypedResults.Ok(ApiMappers.ToDeletePreview(await movies.GetFolderDeletePreviewAsync(id, ct)));
 }

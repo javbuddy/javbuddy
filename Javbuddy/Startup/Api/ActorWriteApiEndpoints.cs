@@ -129,19 +129,8 @@ public static class ActorWriteApiEndpoints
         return result.Success ? await DetailAsync(http, id, actors, ct) : Refused(result);
     }
 
-    public static async Task<IResult> SetFavoriteAsync(HttpContext http, int id, ActorFavoriteRequest? request, IActorService actors, CancellationToken ct)
-    {
-        if (request?.IsFavorite is not { } isFavorite)
-        {
-            return Invalid("isFavorite", "isFavorite must be true or false.");
-        }
-        if (await actors.GetByIdAsync(id, ct) is null)
-        {
-            return ActorApiEndpoints.ActorNotFound(id);
-        }
-        var result = await actors.SetFavoriteAsync(id, isFavorite, ct);
-        return result.Success ? await DetailAsync(http, id, actors, ct) : MovieWriteApiEndpoints.Failed(result.ErrorMessage);
-    }
+    public static Task<IResult> SetFavoriteAsync(HttpContext http, int id, ActorFavoriteRequest? request, IActorService actors, CancellationToken ct) =>
+        ApiActorOperations.SetFavoriteAsync(id, request?.IsFavorite, actors, MovieApiEndpoints.PathBase(http), ct).ToResultAsync(TypedResults.Ok);
 
     public static async Task<IResult> RefreshAsync(HttpContext http, int id, IActorService actors, CancellationToken ct)
     {

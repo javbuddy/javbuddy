@@ -43,5 +43,16 @@ public sealed class ApiHandoffCache(IMemoryCache cache, TimeProvider timeProvide
         return entry.OwnerId == ownerId ? entry.Value as T : null;
     }
 
+    /// <summary>The owner <paramref name="id"/> was stored for, or null when there's no live entry: for a caller that
+    /// has only the id (an MCP tool), which then reads it with <see cref="Find{T}"/> for that owner.</summary>
+    public int? FindOwner<T>(string? id) where T : class
+    {
+        if (string.IsNullOrWhiteSpace(id) || !cache.TryGetValue(Key<T>(id.Trim()), out Entry? entry) || entry is null)
+        {
+            return null;
+        }
+        return timeProvider.GetUtcNow() < entry.ExpiresAt ? entry.OwnerId : null;
+    }
+
     private static string Key<T>(string id) => $"api-handoff:{typeof(T).FullName}:{id.ToLowerInvariant()}";
 }

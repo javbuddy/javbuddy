@@ -1,0 +1,90 @@
+namespace Javbuddy.Services.Api;
+
+/// <summary>Why an API operation failed. Each adapter turns it into its own error: the REST routes into a
+/// ProblemDetails status (see <c>ApiOutcomeResults</c>), the MCP tools into a tool error.</summary>
+public enum ApiErrorKind
+{
+    /// <summary>A bad argument (REST 400 ValidationProblem); <see cref="ApiError.FieldErrors"/> says which.</summary>
+    Invalid,
+
+    /// <summary>An unknown id or code (REST 404).</summary>
+    NotFound,
+
+    /// <summary>Already running, already tracked, a name another item has (REST 409).</summary>
+    Conflict,
+
+    /// <summary>A handoff id that's unknown or expired (REST 410).</summary>
+    Gone,
+
+    /// <summary>The service refused, with its reason (REST 422).</summary>
+    Unprocessable,
+
+    /// <summary>An integration failed (REST 502).</summary>
+    BadGateway,
+
+    /// <summary>An integration isn't configured, or the r18.dev catalog isn't imported (REST 503).</summary>
+    Unavailable,
+}
+
+/// <summary>One failed API operation: its kind, a message for the caller (never carrying a server path), the per-field
+/// messages of an <see cref="ApiErrorKind.Invalid"/> one, and any extra members a REST problem carries (the id a 409
+/// names).</summary>
+public sealed record ApiError(
+    ApiErrorKind Kind,
+    string Message,
+    IReadOnlyDictionary<string, string[]>? FieldErrors = null,
+    IReadOnlyDictionary<string, object?>? Extensions = null)
+{
+    public static ApiError Invalid(Dictionary<string, string[]> errors) =>
+        new(ApiErrorKind.Invalid, string.Join(" ", errors.SelectMany(e => e.Value)), errors);
+
+    public static ApiError Invalid(string field, string message) =>
+        Invalid(new Dictionary<string, string[]> { [field] = [message] });
+
+    public static ApiError NotFound(string message) => new(ApiErrorKind.NotFound, message);
+
+    public static ApiError Conflict(string message, IReadOnlyDictionary<string, object?>? extensions = null) =>
+        new(ApiErrorKind.Conflict, message, Extensions: extensions);
+
+    public static ApiError Gone(string message) => new(ApiErrorKind.Gone, message);
+
+    /// <summary>The service refused: its reason, with any server path replaced.</summary>
+    public static ApiError Unprocessable(string? message) =>
+        new(ApiErrorKind.Unprocessable, ApiMappers.RedactPaths(message) ?? "The change couldn't be made.");
+
+    public static ApiError BadGateway(string message) => new(ApiErrorKind.BadGateway, message);
+
+    public static ApiError Unavailable(string message) => new(ApiErrorKind.Unavailable, message);
+
+    public static ApiError MovieNotFound(int id) => NotFound($"No movie has the id {id}.");
+
+    public static ApiError ActorNotFound(int id) => NotFound($"No actor has the id {id}.");
+
+    public static ApiError TagNotFound(int id) => NotFound($"No tag has the id {id}.");
+}
+
+/// <summary>An API operation's result: a value, or the <see cref="ApiError"/> it failed with. Shared by the REST routes
+/// and the MCP tools, so both answer the same thing for the same input.</summary>
+public sealed class ApiOutcome<T>
+{
+    private ApiOutcome(T? value, ApiError? error)
+    {
+        Value = value;
+        Error = error;
+    }
+
+    public T? Value { get; }
+
+    public ApiError? Error { get; }
+
+    public static ApiOutcome<T> Ok(T value) => new(value, null);
+
+    public static ApiOutcome<T> Fail(ApiError error) => new(default, error);
+
+    public static implicit operator ApiOutcome<T>(ApiError error) => Fail(error);
+}
+
+public static class ApiOutcome
+{
+    public static ApiOutcome<T> Ok<T>(T value) => ApiOutcome<T>.Ok(value);
+}

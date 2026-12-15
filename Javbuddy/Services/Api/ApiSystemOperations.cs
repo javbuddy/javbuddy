@@ -1,0 +1,91 @@
+using System.Diagnostics;
+using System.Reflection;
+using Javbuddy.Services.Monitoring;
+using Javbuddy.Services.Movies;
+using Javbuddy.Services.Tasks;
+
+namespace Javbuddy.Services.Api;
+
+/// <summary>System status, scheduled tasks, the header search and release-name parsing: the operations behind the REST
+/// system and search routes and the matching MCP tools.</summary>
+public static class ApiSystemOperations
+{
+    public const int DefaultSearchLimit = 10;
+    public const int MaxSearchLimit = 50;
+
+    public static readonly string Version = ApiMappers.ToVersion(
+        typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
+        typeof(Program).Assembly.GetName().Version);
+
+    public static readonly DateTime StartedAt = Process.GetCurrentProcess().StartTime.ToUniversalTime();
+
+    /// <summary>Version, start time, migrations and a live connection test of each integration.</summary>
+    public static async Task<SystemStatus> GetStatusAsync(ISystemStatusService systemStatus, CancellationToken ct)
+    {
+        var report = await systemStatus.GetHealthReportAsync(ct);
+        var integrations = await systemStatus.GetSubServiceHealthAsync(report.Configured, ct);
+        return ApiMappers.ToSystemStatus(Version, StartedAt, report, integrations);
+    }
+
+    public static ApiError TaskNotFound(string slug) => ApiError.NotFound($"No task has the slug \"{slug}\".");
+
+    public static async Task<ApiOutcome<TaskDetail>> GetTaskAsync(string slug, ApiTaskSlugs slugs, IScheduledTaskOverviewService overview, CancellationToken ct)
+    {
+        if (slugs.FindName(slug) is not { } name)
+        {
+            return TaskNotFound(slug);
+        }
+        return ApiOutcome.Ok(ApiMappers.ToTaskDetail(name, await overview.GetRunStateAsync(name, ct)));
+    }
+
+    /// <summary>Queues a run of the task and answers it once recorded. An unknown slug is not found; a task already
+    /// running is a conflict.</summary>
+    public static async Task<ApiOutcome<TaskDetail>> RunTaskAsync(string slug, ApiTaskSlugs slugs, ScheduledTaskLauncher launcher, IScheduledTaskOverviewService overview, CancellationToken ct)
+    {
+        if (slugs.FindName(slug?.Trim() ?? "") is not { } name)
+        {
+            return TaskNotFound(slug ?? "");
+        }
+        if (!await launcher.QueueAndWaitUntilRecordedAsync(name))
+        {
+            return ApiError.Conflict($"{name} is already running.");
+        }
+        return ApiOutcome.Ok(ApiMappers.ToTaskDetail(name, await overview.GetRunStateAsync(name, ct)));
+    }
+
+    /// <summary>The header search's movie and actor matches for <paramref name="q"/>, at most
+    /// <paramref name="limit"/> of each (1–50, default 10).</summary>
+    public static async Task<ApiOutcome<SearchResponse>> SearchAsync(string? q, int? limit, ISearchService search, string pathBase, CancellationToken ct)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (string.IsNullOrWhiteSpace(q))
+        {
+            errors["q"] = ["q is required."];
+        }
+        var resolvedLimit = limit ?? DefaultSearchLimit;
+        if (resolvedLimit is < 1 or > MaxSearchLimit)
+        {
+            errors["limit"] = [$"limit must be between 1 and {MaxSearchLimit}."];
+        }
+        if (errors.Count > 0)
+        {
+            return ApiError.Invalid(errors);
+        }
+
+        var results = await search.SearchAsync(q!.Trim(), resolvedLimit, ct);
+        return ApiOutcome.Ok(ApiMappers.ToSearchResponse(results, pathBase));
+    }
+
+    /// <summary>The release code in a release or file name and its library status, as /movies/status gives it.</summary>
+    public static async Task<ApiOutcome<ParseResult>> ParseAsync(string? title, ILibraryCodeStatusService statuses, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return ApiError.Invalid("title", "title is required.");
+        }
+
+        var code = CodeNormalization.ExtractMovieCode(title);
+        var status = code is null ? null : (await statuses.GetStatusesAsync([code], ct))[0];
+        return ApiOutcome.Ok(ApiMappers.ToParseResult(code, status));
+    }
+}

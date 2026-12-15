@@ -82,7 +82,7 @@ public class MetadataEditorModalTests : BunitContext
         Assert.Equal(1, closeRequests);
         cut.Render(p => p.Add(x => x.Show, false));
         Assert.Empty(cut.FindAll(".modal-shell-backdrop"));
-        await movieService.DidNotReceive().UpdateMetadataAsync(Arg.Any<int>(), Arg.Any<MovieMetadataUpdate>(), Arg.Any<CancellationToken>());
+        await movieService.DidNotReceive().UpdateMetadataAsync(Arg.Any<int>(), Arg.Any<MovieMetadataUpdate>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public class MetadataEditorModalTests : BunitContext
     public async Task Submit_CallsUpdateMetadataAsync_ThenClosesAndRaisesOnSaved()
     {
         var movieService = SetUpMovieService();
-        movieService.UpdateMetadataAsync(Arg.Any<int>(), Arg.Any<MovieMetadataUpdate>(), Arg.Any<CancellationToken>())
+        movieService.UpdateMetadataAsync(Arg.Any<int>(), Arg.Any<MovieMetadataUpdate>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(OperationResult.Ok());
         var movie = new Movie { Id = 42, Code = "ABC-123" };
         var saved = false;
@@ -124,7 +124,7 @@ public class MetadataEditorModalTests : BunitContext
         await movieService.Received(1).UpdateMetadataAsync(
             42,
             Arg.Is<MovieMetadataUpdate>(u => u.MetaTitle == "Updated Title"),
-            Arg.Any<CancellationToken>());
+            Arg.Any<bool>(), Arg.Any<CancellationToken>());
         Assert.True(saved);
         Assert.Equal(1, closeRequests);
         cut.Render(p => p.Add(x => x.Show, false));
@@ -135,7 +135,7 @@ public class MetadataEditorModalTests : BunitContext
     public async Task Show_PrefillsTheContentType_AndSaveSendsTheChoice()
     {
         var movieService = SetUpMovieService();
-        movieService.UpdateMetadataAsync(Arg.Any<int>(), Arg.Any<MovieMetadataUpdate>(), Arg.Any<CancellationToken>())
+        movieService.UpdateMetadataAsync(Arg.Any<int>(), Arg.Any<MovieMetadataUpdate>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(OperationResult.Ok());
         var movie = new Movie { Id = 5, Code = "ABC-123", ContentType = MovieContentType.Uncensored };
 
@@ -151,14 +151,14 @@ public class MetadataEditorModalTests : BunitContext
         await movieService.Received(1).UpdateMetadataAsync(
             5,
             Arg.Is<MovieMetadataUpdate>(u => u.ContentType == MovieContentType.Decensored),
-            Arg.Any<CancellationToken>());
+            Arg.Any<bool>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task Submit_SavedButNfoNotCreated_ShowsWarningStaysOpenAndRefreshesThePage()
     {
         var movieService = SetUpMovieService();
-        movieService.UpdateMetadataAsync(Arg.Any<int>(), Arg.Any<MovieMetadataUpdate>(), Arg.Any<CancellationToken>())
+        movieService.UpdateMetadataAsync(Arg.Any<int>(), Arg.Any<MovieMetadataUpdate>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(new OperationResult(true, "the folder isn't writable"));
         var saved = 0;
         var closeRequests = 0;
@@ -180,7 +180,7 @@ public class MetadataEditorModalTests : BunitContext
     public async Task Submit_Failure_ShowsErrorAndStaysOpen()
     {
         var movieService = SetUpMovieService();
-        movieService.UpdateMetadataAsync(Arg.Any<int>(), Arg.Any<MovieMetadataUpdate>(), Arg.Any<CancellationToken>())
+        movieService.UpdateMetadataAsync(Arg.Any<int>(), Arg.Any<MovieMetadataUpdate>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(OperationResult.Fail("Save failed."));
         var movie = new Movie { Id = 1, Code = "ABC-123" };
 
@@ -220,7 +220,7 @@ public class MetadataEditorModalTests : BunitContext
     public async Task ContentType_OffersOnePickerPerVersion_AndSavesOnlyAChangedOne()
     {
         var service = SetUpMovieService();
-        service.UpdateMetadataAsync(Arg.Any<int>(), Arg.Any<MovieMetadataUpdate>(), Arg.Any<CancellationToken>()).Returns(new OperationResult(true));
+        service.UpdateMetadataAsync(Arg.Any<int>(), Arg.Any<MovieMetadataUpdate>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new OperationResult(true));
         service.SetFileContentTypeAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<MovieContentType>(), Arg.Any<CancellationToken>()).Returns(new OperationResult(true));
         var cut = Render<MetadataEditorModal>(p => p.Add(x => x.Movie, VrMovie()));
         cut.Render(p => p.Add(x => x.Show, true));
@@ -229,7 +229,7 @@ public class MetadataEditorModalTests : BunitContext
         cut.Find("#metadata-content-type-71").Change(nameof(MovieContentType.Decensored));
         await cut.InvokeAsync(() => cut.Find("form").Submit());
 
-        await service.Received(1).UpdateMetadataAsync(Arg.Any<int>(), Arg.Is<MovieMetadataUpdate>(u => u.ContentType == null), Arg.Any<CancellationToken>());
+        await service.Received(1).UpdateMetadataAsync(Arg.Any<int>(), Arg.Is<MovieMetadataUpdate>(u => u.ContentType == null), Arg.Any<bool>(), Arg.Any<CancellationToken>());
         await service.Received(1).SetFileContentTypeAsync(Arg.Any<int>(), 71, MovieContentType.Decensored, Arg.Any<CancellationToken>());
         await service.DidNotReceive().SetFileContentTypeAsync(Arg.Any<int>(), 70, Arg.Any<MovieContentType>(), Arg.Any<CancellationToken>());
     }
@@ -238,7 +238,7 @@ public class MetadataEditorModalTests : BunitContext
     public async Task VrFormat_OnlyAChangedVersionIsSaved_AlongWithTheMetadata()
     {
         var movieService = SetUpMovieService();
-        movieService.UpdateMetadataAsync(default, default!, default).ReturnsForAnyArgs(new OperationResult(true));
+        movieService.UpdateMetadataAsync(default, default!, default, default).ReturnsForAnyArgs(new OperationResult(true));
         movieService.SetVrTypeAsync(default, default, default, default, default).ReturnsForAnyArgs(new OperationResult(true));
         var saved = 0;
         var cut = Render<MetadataEditorModal>(p => p
@@ -250,7 +250,7 @@ public class MetadataEditorModalTests : BunitContext
         cut.Find("#metadata-vr-71").Change("auto");
         await cut.InvokeAsync(() => cut.Find("form").Submit());
 
-        await movieService.Received(1).UpdateMetadataAsync(7, Arg.Any<MovieMetadataUpdate>(), Arg.Any<CancellationToken>());
+        await movieService.Received(1).UpdateMetadataAsync(7, Arg.Any<MovieMetadataUpdate>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
         await movieService.Received(1).SetVrTypeAsync(7, 70, "VR180 TB", false, Arg.Any<CancellationToken>());
         await movieService.Received(1).SetVrTypeAsync(7, 71, null, true, Arg.Any<CancellationToken>());
         Assert.Equal(1, saved);
@@ -260,7 +260,7 @@ public class MetadataEditorModalTests : BunitContext
     public async Task VrFormat_UnchangedChoices_AreNotSaved()
     {
         var movieService = SetUpMovieService();
-        movieService.UpdateMetadataAsync(default, default!, default).ReturnsForAnyArgs(new OperationResult(true));
+        movieService.UpdateMetadataAsync(default, default!, default, default).ReturnsForAnyArgs(new OperationResult(true));
         var cut = Render<MetadataEditorModal>(p => p.Add(x => x.Movie, VrMovie()));
         cut.Render(p => p.Add(x => x.Show, true));
 
@@ -273,7 +273,7 @@ public class MetadataEditorModalTests : BunitContext
     public async Task VrFormat_AFailedChange_KeepsTheEditorOpenWithTheError()
     {
         var movieService = SetUpMovieService();
-        movieService.UpdateMetadataAsync(default, default!, default).ReturnsForAnyArgs(new OperationResult(true));
+        movieService.UpdateMetadataAsync(default, default!, default, default).ReturnsForAnyArgs(new OperationResult(true));
         movieService.SetVrTypeAsync(default, default, default, default, default).ReturnsForAnyArgs(new OperationResult(false, "That version no longer exists."));
         var cut = Render<MetadataEditorModal>(p => p.Add(x => x.Movie, VrMovie()));
         cut.Render(p => p.Add(x => x.Show, true));
@@ -314,7 +314,7 @@ public class MetadataEditorModalTests : BunitContext
     {
         var movieService = SetUpMovieService();
         var pending = new TaskCompletionSource<OperationResult>();
-        movieService.UpdateMetadataAsync(Arg.Any<int>(), Arg.Any<MovieMetadataUpdate>(), Arg.Any<CancellationToken>())
+        movieService.UpdateMetadataAsync(Arg.Any<int>(), Arg.Any<MovieMetadataUpdate>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(pending.Task);
 
         IRenderedComponent<MetadataEditorModal>? cut = null;
@@ -336,7 +336,7 @@ public class MetadataEditorModalTests : BunitContext
     public async Task Submit_WhenTheSaveThrows_ReleasesTheSavingFlag_SoTheDialogCanClose()
     {
         var movieService = SetUpMovieService();
-        movieService.UpdateMetadataAsync(Arg.Any<int>(), Arg.Any<MovieMetadataUpdate>(), Arg.Any<CancellationToken>())
+        movieService.UpdateMetadataAsync(Arg.Any<int>(), Arg.Any<MovieMetadataUpdate>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<OperationResult>(new InvalidOperationException("db locked")));
         IRenderedComponent<MetadataEditorModal>? cut = null;
         // The page closes the dialog when it is asked to.

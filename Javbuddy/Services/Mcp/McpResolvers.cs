@@ -1,0 +1,145 @@
+using Javbuddy.Models;
+using Javbuddy.Services.Actors;
+using Javbuddy.Services.Api;
+using Javbuddy.Services.Movies;
+using Javbuddy.Services.Tags;
+
+namespace Javbuddy.Services.Mcp;
+
+/// <summary>A movie a tool argument named, and the code a fuzzy code match resolved to (null for an id).</summary>
+public sealed record ResolvedMovie(Movie Movie, string? MatchedCode);
+
+/// <summary>Turns the tools' "id or name/code" arguments into library items, the way the REST routes match them: a
+/// code through <see cref="ILibraryCodeMatcher"/> (any case, hyphens, zero-padding, distributor prefixes), an actor
+/// by the name their page is addressed by (display name or alias), else by a search with exactly one hit, and a tag by
+/// its exact name. Never creates anything.</summary>
+public static class McpResolvers
+{
+    private const int MaxListedCandidates = 10;
+
+    /// <summary>Exactly one of <paramref name="id"/> and <paramref name="code"/>.</summary>
+    public static async Task<ApiOutcome<ResolvedMovie>> ResolveMovieAsync(int? id, string? code, ILibraryCodeMatcher matcher, IMovieDetailQueryService details, CancellationToken ct)
+    {
+        var hasCode = !string.IsNullOrWhiteSpace(code);
+        if (id is null == !hasCode)
+        {
+            return ApiError.Invalid("", "Send either id or code, not both.");
+        }
+        if (id is { } movieId)
+        {
+            return await details.GetByIdAsync(movieId, ct) is { } byId
+                ? ApiOutcome.Ok(new ResolvedMovie(byId, null))
+                : ApiError.MovieNotFound(movieId);
+        }
+
+        var match = await matcher.MatchAsync(code!.Trim(), ct);
+        if (match.Tracked?.Code is not { } matchedCode || await details.GetByCodeAsync(matchedCode, ct) is not { } byCode)
+        {
+            return ApiError.NotFound($"The library has no movie matching {code.Trim()}.");
+        }
+        return ApiOutcome.Ok(new ResolvedMovie(byCode, matchedCode));
+    }
+
+    /// <summary>Exactly one of <paramref name="id"/> and <paramref name="name"/>. A name is the actor's display name
+    /// or an alias (any ASCII case); failing that, a name search with exactly one hit. Several hits are an error
+    /// listing them, so the caller can pick an id.</summary>
+    public static async Task<ApiOutcome<Actor>> ResolveActorAsync(int? id, string? name, IActorService actors, CancellationToken ct)
+    {
+        var hasName = !string.IsNullOrWhiteSpace(name);
+        if (id is null == !hasName)
+        {
+            return ApiError.Invalid("", "Send either an actor id or an actor name, not both.");
+        }
+        if (id is { } actorId)
+        {
+            return await actors.GetByIdAsync(actorId, ct) is { } byId ? ApiOutcome.Ok(byId) : ApiError.ActorNotFound(actorId);
+        }
+
+        var trimmed = name!.Trim();
+        if (await actors.GetByRouteNameAsync(trimmed, ct) is { } exact)
+        {
+            return ApiOutcome.Ok(exact);
+        }
+        var hits = await actors.SearchActorsAsync(trimmed, ct);
+        switch (hits.Count)
+        {
+            case 0:
+                return ApiError.NotFound($"No actor matches \"{trimmed}\".");
+            case 1:
+                return await actors.GetByIdAsync(hits[0].Id, ct) is { } single ? ApiOutcome.Ok(single) : ApiError.ActorNotFound(hits[0].Id);
+            default:
+                var listed = string.Join(", ", hits.Take(MaxListedCandidates).Select(h => $"{h.DisplayName} (id {h.Id})"));
+                var more = hits.Count > MaxListedCandidates ? $", and {hits.Count - MaxListedCandidates} more" : "";
+                return ApiError.Invalid("name", $"\"{trimmed}\" matches several actors: {listed}{more}. Pass the actor's id instead.");
+        }
+    }
+
+    /// <summary>Exactly one of <paramref name="id"/> and <paramref name="name"/>, as a tag (not an actor tag). A name
+    /// matches a tag's name, or a subtag's "Parent › Name" or "Parent##Name", ignoring case. With
+    /// <paramref name="approvedOnly"/>, a tag still awaiting review is refused. No tag is ever created.</summary>
+    public static async Task<ApiOutcome<TagListItem>> ResolveTagAsync(int? id, string? name, bool approvedOnly, ITagService tags, CancellationToken ct)
+    {
+        var hasName = !string.IsNullOrWhiteSpace(name);
+        if (id is null == !hasName)
+        {
+            return ApiError.Invalid("", "Send either a tag id or a tag name, not both.");
+        }
+
+        TagListItem? tag;
+        if (id is { } tagId)
+        {
+            tag = await tags.GetTagItemAsync(tagId, ct);
+            if (tag is null)
+            {
+                return ApiError.TagNotFound(tagId);
+            }
+        }
+        else
+        {
+            var trimmed = name!.Trim();
+            tag = FindByName(await tags.GetTagsAsync(LastSegment(trimmed), TagSortOrder.NameAsc, ct), trimmed);
+            if (tag is null)
+            {
+                return ApiError.NotFound($"No tag is named \"{trimmed}\". list_tags shows the tags; a tag is never created from here.");
+            }
+        }
+
+        if (approvedOnly && tag.NeedsReview)
+        {
+            return ApiError.Unprocessable($"The tag \"{TagLabel.Format(tag.ParentTagName, tag.Name)}\" is awaiting review. Approve it first (bulk_triage_tags), or use an approved tag.");
+        }
+        return ApiOutcome.Ok(tag);
+    }
+
+    /// <summary>The tag <paramref name="name"/> names among <paramref name="candidates"/>: by its name, else as a
+    /// subtag's label ("Parent › Name" or "Parent##Name"), ignoring case.</summary>
+    public static TagListItem? FindByName(IEnumerable<TagListItem> candidates, string name)
+    {
+        var list = candidates.ToList();
+        return list.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase))
+            ?? list.FirstOrDefault(t => t.ParentTagName is { } parent
+                && (string.Equals(TagLabel.Format(parent, t.Name), name, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals($"{parent}{Tag.HierarchyDelimiter}{t.Name}", name, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    // The tag search matches a tag's own name or its parent's, so a "Parent › Name" label is searched by its name.
+    private static string LastSegment(string name)
+    {
+        foreach (var separator in new[] { TagLabel.Separator, Tag.HierarchyDelimiter })
+        {
+            var index = name.LastIndexOf(separator, StringComparison.Ordinal);
+            if (index >= 0 && index + separator.Length < name.Length)
+            {
+                return name[(index + separator.Length)..].Trim();
+            }
+        }
+        return name;
+    }
+
+    /// <summary>Got or Missing, any case.</summary>
+    public static MovieStatus? ParseMovieStatus(string? status) =>
+        !string.IsNullOrWhiteSpace(status) && !int.TryParse(status, out _)
+            && Enum.TryParse<MovieStatus>(status.Trim(), ignoreCase: true, out var parsed) && Enum.IsDefined(parsed)
+            ? parsed
+            : null;
+}

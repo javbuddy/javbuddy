@@ -13,9 +13,11 @@ public static class ApiEndpoints
     public const string AuthenticationScheme = "ApiKey";
     public const string AuthorizationPolicy = "Api";
 
-    /// <summary>Whether the request is for the API's part of the URL space (<c>/api</c>, docs included), which answers
-    /// errors as ProblemDetails rather than with the app's HTML not-found page.</summary>
-    public static bool IsApiRequest(HttpRequest request) => request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Whether the request is for the API's part of the URL space (<c>/api</c>, docs included, and the MCP
+    /// server at <c>/mcp</c>), which answers errors as ProblemDetails rather than with the app's HTML not-found
+    /// page.</summary>
+    public static bool IsApiRequest(HttpRequest request) =>
+        request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase) || McpEndpoints.IsMcpRequest(request);
 
     public static void MapApiEndpoints(this WebApplication app)
     {

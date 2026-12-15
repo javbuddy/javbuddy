@@ -1,0 +1,149 @@
+using Javbuddy.Services.Actors;
+using Javbuddy.Services.Movies;
+using Javbuddy.Services.R18Dev;
+
+namespace Javbuddy.Services.Api;
+
+/// <summary>The filters <see cref="ApiCatalogOperations.BrowseAsync"/> takes, each as the caller sent it.</summary>
+public sealed record CatalogBrowseQuery(
+    string? Text = null,
+    string? CodePrefix = null,
+    string? Studio = null,
+    string? Genre = null,
+    int? YearFrom = null,
+    int? YearTo = null,
+    string? Status = null,
+    string? Vr = null,
+    string? Compilation = null,
+    bool? IncludeDeleted = null,
+    int? Skip = null,
+    int? Take = null);
+
+/// <summary>The imported r18.dev dump, each release marked against the library: the operations behind the REST catalog
+/// routes, an actor's missing releases, and the matching MCP tools. While the dump can't be queried each answers
+/// <see cref="ApiErrorKind.Unavailable"/>.</summary>
+public static class ApiCatalogOperations
+{
+    public static readonly IReadOnlyDictionary<string, R18DevCatalogStatus> Statuses = new Dictionary<string, R18DevCatalogStatus>(StringComparer.Ordinal)
+    {
+        ["all"] = R18DevCatalogStatus.All,
+        ["untracked"] = R18DevCatalogStatus.Untracked,
+        ["wanted"] = R18DevCatalogStatus.Wanted,
+        ["got"] = R18DevCatalogStatus.Got,
+    };
+
+    public static readonly IReadOnlyDictionary<string, R18DevCatalogFlag> Flags = new Dictionary<string, R18DevCatalogFlag>(StringComparer.Ordinal)
+    {
+        ["any"] = R18DevCatalogFlag.Any,
+        ["only"] = R18DevCatalogFlag.Only,
+        ["exclude"] = R18DevCatalogFlag.Exclude,
+    };
+
+    /// <summary>The error every catalog read answers while the r18.dev dump can't be queried.</summary>
+    public static ApiError Unavailable() => ApiError.Unavailable(
+        "The r18.dev catalog isn't available: turn on the r18.dev source and import its dump (Settings > Metadata), or re-import it if Javbuddy asks to.");
+
+    public static ApiError ReleaseNotFound(string code) => ApiError.NotFound($"The r18.dev catalog has no release {code}.");
+
+    public static async Task<bool> IsReadyAsync(IR18DevReleaseBrowseService browse, CancellationToken ct) =>
+        (await browse.GetStateAsync(ct)).IsReady;
+
+    /// <summary>One page of the releases matching <paramref name="query"/>, newest first.</summary>
+    public static async Task<ApiOutcome<Page<CatalogRelease>>> BrowseAsync(CatalogBrowseQuery query, IR18DevReleaseBrowseService browse, string pathBase, CancellationToken ct)
+    {
+        ApiPaging.TryResolve(query.Skip, query.Take, out var skip, out var take, out var errors);
+        var status = Resolve(query.Status, "status", Statuses, R18DevCatalogStatus.All, errors);
+        var vr = Resolve(query.Vr, "vr", Flags, R18DevCatalogFlag.Any, errors);
+        var compilation = Resolve(query.Compilation, "compilation", Flags, R18DevCatalogFlag.Any, errors);
+        if (query.YearFrom is { } from && query.YearTo is { } to && from > to)
+        {
+            errors["yearTo"] = ["yearTo must not be before yearFrom."];
+        }
+        if (errors.Count > 0)
+        {
+            return ApiError.Invalid(errors);
+        }
+        if (!await IsReadyAsync(browse, ct))
+        {
+            return Unavailable();
+        }
+
+        var filter = new R18DevCatalogFilter
+        {
+            SearchText = Trimmed(query.Text),
+            CodePrefix = Trimmed(query.CodePrefix),
+            Studios = Trimmed(query.Studio) is { } s ? [s] : [],
+            Genres = Trimmed(query.Genre) is { } g ? [g] : [],
+            YearFrom = query.YearFrom,
+            YearTo = query.YearTo,
+            Status = status,
+            Vr = vr,
+            Compilation = compilation,
+            HidePreviouslyDeleted = query.IncludeDeleted != true,
+        };
+        var counts = await browse.CountAsync(filter, ct);
+        var page = await browse.BrowseRangeAsync(filter, skip, take, ct);
+        return ApiOutcome.Ok(new Page<CatalogRelease>(
+            [.. page.Rows.Select(r => ApiMappers.ToCatalogRelease(r, pathBase))],
+            counts.For(status),
+            skip,
+            take));
+    }
+
+    /// <summary>Everything the dump has on one release, and whether the library has it.</summary>
+    public static async Task<ApiOutcome<CatalogReleaseDetail>> GetReleaseAsync(string code, IR18DevReleaseBrowseService browse, ILibraryCodeMatcher matcher, string pathBase, CancellationToken ct)
+    {
+        if (!await IsReadyAsync(browse, ct))
+        {
+            return Unavailable();
+        }
+        if (await browse.GetPreviewAsync(code, ct) is not { } detail)
+        {
+            return ReleaseNotFound(code);
+        }
+        var match = await matcher.MatchAsync(detail.DvdId, ct);
+        return ApiOutcome.Ok(ApiMappers.ToCatalogReleaseDetail(detail, match, pathBase));
+    }
+
+    /// <summary>One page of the actor's r18.dev releases the library neither tracks nor deleted, newest first.</summary>
+    public static async Task<ApiOutcome<Page<CatalogRelease>>> GetActorMissingReleasesAsync(
+        int actorId,
+        int? skip,
+        int? take,
+        IActorService actors,
+        IActorFilmographyService filmography,
+        string pathBase,
+        CancellationToken ct)
+    {
+        if (!ApiPaging.TryResolve(skip, take, out var resolvedSkip, out var resolvedTake, out var errors))
+        {
+            return ApiError.Invalid(errors);
+        }
+        if (await actors.GetByIdAsync(actorId, ct) is not { } actor)
+        {
+            return ApiError.ActorNotFound(actorId);
+        }
+
+        var result = await filmography.GetFilmographyAsync(actor.Id, actor.DisplayName, actor.R18DevName, ct);
+        if (!result.DumpAvailable)
+        {
+            return Unavailable();
+        }
+        var missing = R18DevReleaseMatcher.MissingReleases(result.Rows);
+        return ApiOutcome.Ok(new Page<CatalogRelease>(
+            [.. missing.Skip(resolvedSkip).Take(resolvedTake).Select(r => ApiMappers.ToCatalogRelease(r, pathBase))],
+            missing.Count,
+            resolvedSkip,
+            resolvedTake));
+    }
+
+    private static string? Trimmed(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static T Resolve<T>(string? value, string name, IReadOnlyDictionary<string, T> allowed, T fallback, Dictionary<string, string[]> errors)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return fallback;
+        if (allowed.TryGetValue(value.Trim().ToLowerInvariant(), out var resolved)) return resolved;
+        errors[name] = [$"{name} must be one of {string.Join(", ", allowed.Keys)}."];
+        return fallback;
+    }
+}
