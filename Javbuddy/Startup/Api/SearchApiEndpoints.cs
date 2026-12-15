@@ -3,7 +3,7 @@ using Javbuddy.Services.Movies;
 
 namespace Javbuddy.Startup.Api;
 
-/// <summary><c>/api/v1/search</c>: the header search.</summary>
+/// <summary><c>/api/v1/search</c>: the header search; <c>/api/v1/parse</c>: the code in a release or file name.</summary>
 public static class SearchApiEndpoints
 {
     public const int DefaultLimit = 10;
@@ -16,6 +16,26 @@ public static class SearchApiEndpoints
             .WithSummary("Movies (by code or title) and actors (by name) matching the text, prefix matches first")
             .Produces<SearchResponse>()
             .ProducesValidationProblem();
+
+        api.MapGet("/parse", ParseAsync)
+            .WithTags("Search")
+            .WithSummary("The release code in a release or file name, and whether the library has it")
+            .WithDescription("The status is the same as /movies/status gives. A title with no code in it gives a null code and untracked.")
+            .Produces<ParseResult>()
+            .ProducesValidationProblem();
+    }
+
+    /// <param name="title">A release or file name, e.g. "[Group] ABP-123 1080p.mp4".</param>
+    public static async Task<IResult> ParseAsync(string? title, ILibraryCodeStatusService statuses, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["title"] = ["title is required."] });
+        }
+
+        var code = CodeNormalization.ExtractMovieCode(title);
+        var status = code is null ? null : (await statuses.GetStatusesAsync([code], ct))[0];
+        return TypedResults.Ok(ApiMappers.ToParseResult(code, status));
     }
 
     /// <param name="q">The text to look for.</param>

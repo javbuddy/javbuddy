@@ -263,6 +263,11 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         await AssertProblemAsync(await Client().GetAsync(url), HttpStatusCode.BadRequest);
     }
 
+    /// <summary>A route pattern as the OpenAPI document writes it: without route constraints ("{id:int}" → "{id}") or a
+    /// trailing slash.</summary>
+    private static string DocumentedPath(string pattern) =>
+        System.Text.RegularExpressions.Regex.Replace(pattern, @"\{(\w+):[^}]+\}", "{$1}").TrimEnd('/');
+
     [Fact]
     public async Task OpenApiDocument_ListsEveryApiRouteWithTheKeyRequirement()
     {
@@ -272,7 +277,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             .OfType<RouteEndpoint>()
             .Where(e => e.RoutePattern.RawText?.StartsWith("/api/v1/", StringComparison.Ordinal) == true
                 && !e.RoutePattern.RawText.EndsWith("openapi.json", StringComparison.Ordinal))
-            .SelectMany(e => e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Select(m => (Path: e.RoutePattern.RawText!, Method: m.ToLowerInvariant())))
+            .SelectMany(e => e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Select(m => (Path: DocumentedPath(e.RoutePattern.RawText!), Method: m.ToLowerInvariant())))
             .ToHashSet();
         var documented = document.GetProperty("paths").EnumerateObject()
             .SelectMany(path => path.Value.EnumerateObject().Select(op => (Path: path.Name, Method: op.Name, Operation: op.Value)))
@@ -292,6 +297,41 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.Equal("X-Api-Key", apiKey.GetProperty("name").GetString());
         Assert.Equal("header", apiKey.GetProperty("in").GetString());
         Assert.Equal("bearer", document.GetProperty("components").GetProperty("securitySchemes").GetProperty("Bearer").GetProperty("scheme").GetString());
+    }
+
+    [Theory]
+    [InlineData("/api/v1/movies/status", "post")]
+    [InlineData("/api/v1/movies", "get")]
+    [InlineData("/api/v1/movies/query", "post")]
+    [InlineData("/api/v1/movies/options", "get")]
+    [InlineData("/api/v1/movies/missing", "get")]
+    [InlineData("/api/v1/movies/lookup", "get")]
+    [InlineData("/api/v1/movies/by-code/{code}", "get")]
+    [InlineData("/api/v1/movies/{id}", "get")]
+    [InlineData("/api/v1/movies/{id}/files", "get")]
+    [InlineData("/api/v1/movies/{id}/cast", "get")]
+    [InlineData("/api/v1/movies/{id}/nfo", "get")]
+    [InlineData("/api/v1/movies/{id}/delete-preview", "get")]
+    [InlineData("/api/v1/parse", "get")]
+    public async Task OpenApiDocument_ListsTheMovieAndParseRoutes(string path, string method)
+    {
+        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+
+        var operation = document.GetProperty("paths").GetProperty(path).GetProperty(method);
+
+        Assert.False(string.IsNullOrEmpty(operation.GetProperty("summary").GetString()));
+        Assert.True(operation.GetProperty("responses").TryGetProperty("200", out _));
+    }
+
+    [Fact]
+    public async Task OpenApiDocument_ShowsCodeStatusesLowercase()
+    {
+        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+
+        var values = document.GetProperty("components").GetProperty("schemas").GetProperty("CodeLibraryStatus")
+            .GetProperty("enum").EnumerateArray().Select(v => v.GetString());
+
+        Assert.Equal(["untracked", "wanted", "downloading", "got", "deleted"], values);
     }
 }
 

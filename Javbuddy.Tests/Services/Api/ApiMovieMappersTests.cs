@@ -1,0 +1,274 @@
+using System.Text.Json;
+using Javbuddy.Components.Shared;
+using Javbuddy.Models;
+using Javbuddy.Services.Api;
+using Javbuddy.Services.Movies;
+using Javbuddy.Services.Nfo;
+
+namespace Javbuddy.Tests.Services.Api;
+
+public class ApiMovieMappersTests
+{
+    private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
+
+    [Fact]
+    public void ToCodeStatus_TrackedCode_LinksTheMatchedMovie_WithItsPrimaryVersionByName()
+    {
+        var status = new LibraryCodeStatus(
+            "118ABP-001", "ABP-1", LibraryCodeState.Got, 42, "Title", "http://jf/item",
+            new MovieFile { FileName = "ABP-1.mp4", Width = 1920, Height = 1080, VideoCodec = "HEVC", OverallBitRateKbps = 5200, FileSizeBytes = 99, VrType = null },
+            2);
+
+        var mapped = ApiMappers.ToCodeStatus(status, "/jb");
+
+        Assert.Equal(CodeLibraryStatus.Got, mapped.Status);
+        Assert.Equal("/jb/movies/ABP-1", mapped.WebUrl);
+        Assert.Equal(new CodeStatusVersion("ABP-1.mp4", "1920x1080", "HEVC", 5200, 99, null), mapped.Primary);
+        Assert.Equal(2, mapped.VersionCount);
+    }
+
+    [Fact]
+    public void ToCodeStatus_UntrackedCode_LinksItsPreviewPage_AndABlankCodeLinksNothing()
+    {
+        var untracked = ApiMappers.ToCodeStatus(new LibraryCodeStatus(" FC2-PPV-1234567 ", null, LibraryCodeState.Untracked), "");
+        var deleted = ApiMappers.ToCodeStatus(new LibraryCodeStatus("IPX-1", "IPX-001", LibraryCodeState.Deleted), "");
+        var blank = ApiMappers.ToCodeStatus(new LibraryCodeStatus("  ", null, LibraryCodeState.Untracked), "");
+
+        Assert.Equal("/movies/FC2-PPV-1234567", untracked.WebUrl);
+        Assert.Null(untracked.Primary);
+        Assert.Equal("/movies/IPX-1", deleted.WebUrl);
+        Assert.Equal("IPX-001", deleted.MatchedCode);
+        Assert.Null(blank.WebUrl);
+    }
+
+    [Fact]
+    public void CodeLibraryStatus_SerializesLowercase()
+    {
+        var json = JsonSerializer.Serialize(new ParseResult("ABP-1", "ABP1", "ABP-1", CodeLibraryStatus.Downloading, 1), WebJson);
+
+        Assert.Contains("\"status\":\"downloading\"", json);
+    }
+
+    [Fact]
+    public void ToParseResult_NoCode_IsUntrackedWithNulls()
+    {
+        Assert.Equal(new ParseResult(null, null, null, CodeLibraryStatus.Untracked, null), ApiMappers.ToParseResult(null, null));
+
+        var found = ApiMappers.ToParseResult("abp-123", new LibraryCodeStatus("abp-123", "ABP-123", LibraryCodeState.Wanted, 5));
+
+        Assert.Equal(new ParseResult("abp-123", "ABP123", "ABP-123", CodeLibraryStatus.Wanted, 5), found);
+    }
+
+    [Fact]
+    public void ToMovieSummary_MapsTheGridColumns()
+    {
+        var movie = new Movie
+        {
+            Id = 3,
+            Code = "UNC-001",
+            MetaTitle = "Meta",
+            MetaStudio = "Studio",
+            MetaReleaseDate = new DateTime(2024, 5, 1),
+            Status = MovieStatus.Got,
+            IsFavorite = true,
+            VrType = "SBS",
+            ContentType = MovieContentType.Uncensored,
+            FileCount = 2,
+            MetaSourceName = "nfo",
+            PosterVersion = "123",
+        };
+
+        var summary = ApiMappers.ToMovieSummary(movie, "/jb");
+        var json = JsonSerializer.Serialize(summary, WebJson);
+
+        Assert.Equal(new DateOnly(2024, 5, 1), summary.ReleaseDate);
+        Assert.True(summary.IsVr);
+        Assert.Equal("/jb/image-cache/UNC-001/poster/thumb?v=123", summary.PosterUrl);
+        Assert.Equal("/jb/movies/UNC-001", summary.WebUrl);
+        Assert.Contains("\"releaseDate\":\"2024-05-01\"", json);
+        Assert.Contains("\"contentType\":\"Uncensored\"", json);
+        Assert.Contains("\"status\":\"Got\"", json);
+    }
+
+    [Fact]
+    public void ToMovieVersion_GivesTheFileNameOnly()
+    {
+        var version = ApiMappers.ToMovieVersion(new MovieFile { Id = 9, FileName = "/media/jav/ABP-1/ABP-1.mp4", VersionTag = "Original", IsPrimary = true, DurationSeconds = 3600 });
+
+        Assert.Equal("ABP-1.mp4", version.FileName);
+        Assert.Null(version.Resolution);
+        Assert.Equal(3600, version.DurationSeconds);
+    }
+
+    [Fact]
+    public void ToMovieVersions_PrimaryFirst()
+    {
+        var versions = ApiMappers.ToMovieVersions([
+            new MovieFile { Id = 1, FileName = "a.mkv" },
+            new MovieFile { Id = 2, FileName = "b.mp4", IsPrimary = true },
+        ]);
+
+        Assert.Equal([2, 1], versions.Select(v => v.FileId));
+    }
+
+    [Fact]
+    public void ToMovieDetail_LinksPagesAndStream_UnderThePathBase()
+    {
+        var movie = new Movie { Id = 4, Code = "ABP-1", Status = MovieStatus.Got, LocalFileSizeBytes = 10, CreatedAt = new DateTime(2026, 1, 2) };
+        movie.MovieTags.Add(new MovieTag { TagId = 8, Tag = new Tag { Id = 8, Name = "Short", ParentTagId = 7, ParentTag = new Tag { Id = 7, Name = "Hair" } }, IsExplicit = false, FromClips = true });
+        movie.MovieTags.Add(new MovieTag { TagId = 9, Tag = new Tag { Id = 9, Name = "Blonde", IsActorTag = true }, IsExplicit = false, FromClips = true });
+
+        var detail = ApiMappers.ToMovieDetail(movie, [new MovieCastEntry("Actress", 5, HasImage: true, Age: 25)], "http://jf", "ABP-1", "/jb");
+
+        Assert.Equal("/jb/movies/ABP-1", detail.WebUrl);
+        Assert.Equal("/jb/stream/movies/4", detail.StreamUrl);
+        Assert.Equal("http://jf", detail.JellyfinUrl);
+        Assert.Equal(DateTimeKind.Utc, detail.AddedAt.Kind);
+        Assert.Equal(new MovieTagItem(8, "Short", "Hair › Short", 7, false, false, true), detail.Tags.Single(t => t.Id == 8));
+        Assert.True(detail.Tags.Single(t => t.Id == 9).IsActorTag);
+        Assert.Equal(["Hair##Short"], detail.Genres);
+        Assert.Equal(new CastMember("Actress", 5, "/jb/actor-image/5/thumb", 25, false), Assert.Single(detail.Cast));
+        Assert.Null(detail.PosterUrl);
+    }
+
+    [Fact]
+    public void ToMovieDetail_NoLocalVideo_NoStreamUrl()
+    {
+        var detail = ApiMappers.ToMovieDetail(new Movie { Id = 4, Code = "ABP-1" }, [], null, null, "");
+
+        Assert.Null(detail.StreamUrl);
+        Assert.Null(detail.MatchedCode);
+    }
+
+    [Fact]
+    public void ToDeletePreview_HasNoAbsolutePaths()
+    {
+        var preview = new MovieFolderDeletePreview(
+            "/media/jav/ABP-1",
+            [new MovieFolderFile("ABP-1.mp4", 100), new MovieFolderFile("extrafanart/fanart1.jpg", 5)],
+            105);
+
+        var mapped = ApiMappers.ToDeletePreview(preview);
+
+        Assert.Equal("ABP-1", mapped.FolderName);
+        Assert.Equal(["ABP-1.mp4", "extrafanart/fanart1.jpg"], mapped.Files.Select(f => f.Path));
+        Assert.Equal(105, mapped.TotalBytes);
+        Assert.DoesNotContain("/media", JsonSerializer.Serialize(mapped, WebJson));
+    }
+
+    [Theory]
+    [InlineData(null, "Refusing to delete \"/media/jav/ABP-1\": it isn't a folder directly inside a configured local library root.", "Refusing to delete \"…\": it isn't a folder directly inside a configured local library root.")]
+    [InlineData("/media/jav/ABP-1", "Could not list the movie's folder: Access to the path '/media/jav/ABP-1/sub' is denied.", "Could not list the movie's folder: Access to the path 'ABP-1/sub' is denied.")]
+    [InlineData(null, "The local library isn't available.", "The local library isn't available.")]
+    public void ToDeletePreview_ErrorKeepsItsMeaningWithoutThePath(string? folder, string error, string expected)
+    {
+        var mapped = ApiMappers.ToDeletePreview(new MovieFolderDeletePreview(folder, [], 0, error));
+
+        Assert.Equal(expected, mapped.Error);
+    }
+
+    [Theory]
+    [InlineData("Error reading .nfo: Could not find file '/srv/lib/ABP-1/ABP-1.nfo'.", "Error reading .nfo: Could not find file '…'.")]
+    [InlineData(@"Denied: D:\Library\ABP-1 and \\nas\share\x", "Denied: … and …")]
+    [InlineData("Title: N/A and/or 1/2, 10 MB/s", "Title: N/A and/or 1/2, 10 MB/s")]
+    [InlineData("cover: https://pics.example/a/b.jpg", "cover: https://pics.example/a/b.jpg")]
+    [InlineData("Could not find file '/mnt/Media Library/ABP-1/ABP-1.nfo'.", "Could not find file '…'.")]
+    [InlineData("Access to \"C:\\My Videos\\x.nfo\" denied", "Access to \"…\" denied")]
+    [InlineData("title: Wife / Affair (2024)", "title: Wife / Affair (2024)")]
+    [InlineData("Movie's file /srv/x", "Movie's file …")]
+    [InlineData(null, null)]
+    public void RedactPaths_ReplacesAbsolutePathsOnly(string? message, string? expected)
+    {
+        Assert.Equal(expected, ApiMappers.RedactPaths(message));
+    }
+
+    [Fact]
+    public void ToNfoStatus_TakesTheRecordedDirection_AndRedactsTheDetails()
+    {
+        var movie = new Movie { Id = 2, Code = "ABP-1", NfoDriftKind = NfoDriftKind.Unreadable };
+        var check = new ActorNfoConflictCheckResult(2, "ABP-1", true, "Error reading .nfo: '/srv/ABP-1.nfo' is locked");
+
+        var status = ApiMappers.ToNfoStatus(movie, check, null);
+
+        Assert.Equal(NfoDriftKind.Unreadable, status.Direction);
+        Assert.Equal("Error reading .nfo: '…' is locked", status.ConflictDetails);
+        Assert.Contains("\"direction\":\"Unreadable\"", JsonSerializer.Serialize(status, WebJson));
+    }
+
+    [Fact]
+    public void ToMovieOptions_LeavesOutTheLibraryRootPaths()
+    {
+        var options = new MovieLibraryOptions(3, 300, ["/media/jav"], ["HEVC"], ["S1"], ["Hair", "Hair##Short"], ActorAttributeOptions.None)
+        {
+            Actors = [new MovieActorOption(1, "Actress")],
+            Ranges = MovieRangeOptions.FromExtremes((2020, 2024), null, null, null, 3),
+        };
+
+        var mapped = ApiMappers.ToMovieOptions(options);
+
+        Assert.DoesNotContain("/media", JsonSerializer.Serialize(mapped, WebJson));
+        Assert.Equal(["Hair", "Hair##Short"], mapped.Genres);
+        Assert.Equal(new Bounds(2020, 2024), mapped.Ranges.ReleaseYear);
+        Assert.Equal(new Bounds(0, 3), mapped.Ranges.CastSize);
+        Assert.Null(mapped.Ranges.RuntimeMinutes);
+    }
+
+    [Fact]
+    public void ToGridFilter_MapsEveryApiFilterOntoTheGrids()
+    {
+        var filter = ApiMappers.ToGridFilter(new MovieQueryFilter(
+            Status: StatusFilter.Got,
+            Text: "abc",
+            Studios: ["S1"],
+            ExcludedGenres: ["Drama"],
+            ActorIds: [1],
+            Resolutions: [ResolutionFilter.FourK],
+            ScanTypes: [ScanTypeFilter.Interlaced],
+            Features: [FeatureFilter.Favorites, FeatureFilter.Vr],
+            ContentTypes: [ContentTypeFilter.Decensored],
+            NfoDrift: [NfoDriftFilter.ExternalEdit],
+            Counts: new CountsFilter(Scenes: new NumberRange(1, null)),
+            Ranges: new RangesFilter(ReleaseYear: new NumberRange(2020, 2021)),
+            ActorAttributes: new ActorAttributesFilter(CupSizes: ["E"], Transgender: TransgenderChoice.Exclude)));
+
+        Assert.Equal(MovieStatus.Got, filter.Status);
+        Assert.Equal("abc", filter.Text);
+        Assert.Equal(["S1"], filter.Studios!);
+        Assert.Equal(["Drama"], filter.ExcludedGenres!);
+        Assert.Equal([MovieResolutionFilterOption.FourK], filter.Resolutions!);
+        Assert.Equal([MovieScanTypeFilterOption.Interlaced], filter.ScanTypes!);
+        Assert.Equal([MovieFeatureFilterOption.Favorites, MovieFeatureFilterOption.Vr], filter.Features!);
+        Assert.Equal([MovieContentType.Decensored], filter.ContentTypes!);
+        Assert.Equal([NfoDriftKind.ExternalEdit], filter.NfoDriftKinds!);
+        Assert.Equal(new IntRange(1, null), filter.Counts!.Scenes);
+        Assert.False(filter.Counts.Highlights.IsSet);
+        Assert.Equal(new IntRange(2020, 2021), filter.Ranges!.ReleaseYear);
+        Assert.Equal(["E"], filter.ActorAttributes!.CupSizes);
+        Assert.Equal(TransgenderFilter.Exclude, filter.ActorAttributes.Transgender);
+        Assert.Null(filter.Library);
+        Assert.Equal(new MovieGridFilter(), ApiMappers.ToGridFilter(null));
+    }
+
+    [Fact]
+    public void QueryRequest_ReadsEnumNamesFromJson()
+    {
+        var request = JsonSerializer.Deserialize<MovieQueryRequest>(
+            """{"filter":{"status":"got","features":["Favorites","hasTrickplay"],"resolutions":["FourK"]},"sort":"release","desc":true,"take":10}""",
+            WebJson);
+
+        Assert.NotNull(request?.Filter);
+        Assert.Equal(StatusFilter.Got, request.Filter.Status);
+        Assert.Equal([FeatureFilter.Favorites, FeatureFilter.HasTrickplay], request.Filter.Features!);
+        Assert.Equal("release", request.Sort);
+        Assert.Equal(10, request.Take);
+    }
+
+    [Theory]
+    [InlineData(1920, 1080, "1920x1080")]
+    [InlineData(1920, null, null)]
+    [InlineData(null, null, null)]
+    public void Resolution_NeedsBothDimensions(int? width, int? height, string? expected)
+    {
+        Assert.Equal(expected, ApiMappers.Resolution(width, height));
+    }
+}

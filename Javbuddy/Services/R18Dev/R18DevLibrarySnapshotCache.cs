@@ -55,12 +55,12 @@ public sealed class R18DevLibrarySnapshotCache : IDisposable
     private async Task<R18DevLibrarySnapshot> LoadAsync()
     {
         await using var db = await dbFactory.CreateDbContextAsync();
-        // Only what matching reads (Code, Status), untracked — the full Movie rows carry
-        // description/genre text that's dead weight here.
+        // Only what matching reads (Code, Status) and the id a match reports, untracked — the full Movie
+        // rows carry description/genre text that's dead weight here.
         var movies = await db.Movies
             .Where(m => m.Code != null)
             .AsNoTracking()
-            .Select(m => new Movie { Code = m.Code, Status = m.Status })
+            .Select(m => new Movie { Id = m.Id, Code = m.Code, Status = m.Status })
             .ToListAsync();
         // The whole history: it only grows by one row per deleted movie, and the status filters need
         // every key, not just the page's.

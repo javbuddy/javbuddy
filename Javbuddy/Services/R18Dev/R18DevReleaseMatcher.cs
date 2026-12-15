@@ -22,53 +22,43 @@ public sealed record R18DevReleaseRow(
 public static class R18DevReleaseMatcher
 {
     /// <summary>Matches each entry to a local movie by exact normalized code first, then by
-    /// canonical key (tolerating zero-padding and distributor/retailer prefixes and suffixes).
-    /// Unmatched entries are "missing".</summary>
-    public static List<R18DevReleaseRow> Classify(IEnumerable<R18DevFilmographyEntry> entries, IEnumerable<Movie> localMovies, IEnumerable<DeletedMovie>? deletedMovies = null)
-    {
-        var withCode = localMovies.Where(m => m.Code is not null).ToList();
-        var localByCode = withCode
-            .GroupBy(m => CodeNormalization.Normalize(m.Code))
-            .ToDictionary(g => g.Key, g => g.First());
-        var localByCanonical = withCode
-            .GroupBy(m => CodeNormalization.GetCanonicalKey(m.Code))
-            .ToDictionary(g => g.Key, g => g.First());
-        var deleted = (deletedMovies ?? []).ToList();
-        var deletedCodes = deleted.Select(m => m.NormalizedCode).ToHashSet(StringComparer.Ordinal);
-        var deletedCanonical = deleted.Select(m => m.CanonicalKey).ToHashSet(StringComparer.Ordinal);
+    /// canonical key (tolerating zero-padding and distributor/retailer prefixes and suffixes), the
+    /// rule <see cref="LibraryCodeIndex"/> holds. Unmatched entries are "missing".</summary>
+    public static List<R18DevReleaseRow> Classify(IEnumerable<R18DevFilmographyEntry> entries, IEnumerable<Movie> localMovies, IEnumerable<DeletedMovie>? deletedMovies = null) =>
+        Classify(entries, new LibraryCodeIndex(localMovies, deletedMovies));
 
-        return entries.Select(entry =>
+    /// <summary><see cref="Classify(IEnumerable{R18DevFilmographyEntry}, IEnumerable{Movie}, IEnumerable{DeletedMovie}?)"/>
+    /// against an index the caller already built (a library snapshot's).</summary>
+    public static List<R18DevReleaseRow> Classify(IEnumerable<R18DevFilmographyEntry> entries, LibraryCodeIndex library) =>
+        entries.Select(entry =>
         {
-            var canon = CodeNormalization.GetCanonicalKey(entry.DvdId);
+            var match = library.Match(entry.DvdId);
 
-            if (localByCode.TryGetValue(CodeNormalization.Normalize(entry.DvdId), out var localMovie) ||
-                localByCanonical.TryGetValue(canon, out localMovie))
+            if (match.Tracked is { } localMovie)
             {
-                return new R18DevReleaseRow(entry, localMovie.Status.ToPosterStatusSuffix(), localMovie.Status.ToString(), MovieLink(localMovie.Code!), canon);
+                return new R18DevReleaseRow(entry, localMovie.Status.ToPosterStatusSuffix(), localMovie.Status.ToString(), MovieLink(localMovie.Code!), match.CanonicalKey);
             }
 
-            if (deletedCodes.Contains(CodeNormalization.Normalize(entry.DvdId)) || deletedCanonical.Contains(canon))
+            if (match.Deleted is not null)
             {
-                return new R18DevReleaseRow(entry, "deleted", "Previously Deleted", MovieLink(entry.DvdId), canon);
+                return new R18DevReleaseRow(entry, "deleted", "Previously Deleted", MovieLink(entry.DvdId), match.CanonicalKey);
             }
 
             var label = entry.ReleaseDate?.ToString("yyyy-MM-dd") ?? "Missing";
-            return new R18DevReleaseRow(entry, "missing", label, MovieLink(entry.DvdId), canon);
+            return new R18DevReleaseRow(entry, "missing", label, MovieLink(entry.DvdId), match.CanonicalKey);
         }).ToList();
-    }
 
     /// <summary>Updates the row(s) matching a just-added movie in place — the same exact-code-
-    /// then-canonical matching <see cref="Classify"/> uses, so duplicate releases under one
-    /// canonical key all flip over too, not just the one that was acted on.</summary>
+    /// then-canonical matching <see cref="Classify(IEnumerable{R18DevFilmographyEntry}, LibraryCodeIndex)"/> uses, so
+    /// duplicate releases under one canonical key all flip over too, not just the one that was acted on.</summary>
     public static List<R18DevReleaseRow> ApplyAddedMovie(IEnumerable<R18DevReleaseRow> rows, Movie movie)
     {
         if (movie.Code is null) return rows.ToList();
 
-        var norm = CodeNormalization.Normalize(movie.Code);
-        var canon = CodeNormalization.GetCanonicalKey(movie.Code);
+        var added = new LibraryCodeIndex([movie]);
 
         return rows.Select(r =>
-            CodeNormalization.Normalize(r.Movie.DvdId) == norm || r.CanonicalKey == canon
+            added.Match(CodeNormalization.Normalize(r.Movie.DvdId), r.CanonicalKey).Tracked is not null
                 ? r with { StatusClass = movie.Status.ToPosterStatusSuffix(), StatusLabel = movie.Status.ToString(), LinkUrl = MovieLink(movie.Code) }
                 : r).ToList();
     }

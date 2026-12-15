@@ -1,0 +1,353 @@
+using System.Text.RegularExpressions;
+using Javbuddy.Components.Shared;
+using Javbuddy.Models;
+using Javbuddy.Services.Movies;
+using Javbuddy.Services.Nfo;
+using Javbuddy.Services.Tags;
+
+namespace Javbuddy.Services.Api;
+
+// Movie, code-status, parse and lookup mapping (ApiMovieContracts.cs). None of these hands out a server path: file
+// names only, and error text has any absolute path in it replaced (RedactPaths).
+public static partial class ApiMappers
+{
+    public static CodeLibraryStatus ToCodeLibraryStatus(LibraryCodeState state) => state switch
+    {
+        LibraryCodeState.Wanted => CodeLibraryStatus.Wanted,
+        LibraryCodeState.Downloading => CodeLibraryStatus.Downloading,
+        LibraryCodeState.Got => CodeLibraryStatus.Got,
+        LibraryCodeState.Deleted => CodeLibraryStatus.Deleted,
+        _ => CodeLibraryStatus.Untracked,
+    };
+
+    /// <summary>A tracked code links to its movie's page, any other code to the page that previews it.</summary>
+    public static CodeStatus ToCodeStatus(LibraryCodeStatus status, string pathBase)
+    {
+        var tracked = status.MovieId is not null && status.MatchedCode is not null;
+        var pageCode = tracked ? status.MatchedCode : status.Code.Trim();
+        return new CodeStatus(
+            status.Code,
+            status.MatchedCode,
+            ToCodeLibraryStatus(status.State),
+            status.MovieId,
+            status.Title,
+            string.IsNullOrEmpty(pageCode) ? null : MovieWebUrl(pathBase, pageCode),
+            status.JellyfinUrl,
+            status.PrimaryFile is { } file
+                ? new CodeStatusVersion(file.FileName, Resolution(file.Width, file.Height), file.VideoCodec, file.OverallBitRateKbps, file.FileSizeBytes, file.VrType)
+                : null,
+            status.VersionCount);
+    }
+
+    /// <summary><paramref name="status"/> is null when the title held no code.</summary>
+    public static ParseResult ToParseResult(string? code, LibraryCodeStatus? status) => code is null || status is null
+        ? new ParseResult(null, null, null, CodeLibraryStatus.Untracked, null)
+        : new ParseResult(code, CodeNormalization.Normalize(code), status.MatchedCode, ToCodeLibraryStatus(status.State), status.MovieId);
+
+    /// <summary>From the Movies grid's projection (<see cref="IMovieGridQueryService.GetRangeAsync"/>).</summary>
+    public static MovieSummary ToMovieSummary(Movie movie, string pathBase) => new(
+        movie.Id,
+        movie.Code ?? "",
+        TitleOf(movie),
+        movie.MetaStudio,
+        DateOf(movie.MetaReleaseDate),
+        movie.Status,
+        movie.IsFavorite,
+        movie.IsVr,
+        movie.ContentType,
+        movie.FileCount,
+        PosterUrlOf(movie, pathBase),
+        MovieWebUrl(pathBase, movie.Code ?? ""));
+
+    /// <summary>From <see cref="IMovieGridQueryService.GetMissingPageAsync"/>'s projection.</summary>
+    public static MissingMovie ToMissingMovie(Movie movie, string pathBase) => new(
+        movie.Id,
+        movie.Code ?? "",
+        TitleOf(movie),
+        movie.MetaStudio,
+        DateOf(movie.MetaReleaseDate),
+        MovieWebUrl(pathBase, movie.Code ?? ""));
+
+    /// <summary>A movie read with its files and tags (<see cref="IMovieDetailQueryService.GetByIdAsync"/>).</summary>
+    public static MovieDetail ToMovieDetail(Movie movie, IEnumerable<MovieCastEntry> cast, string? jellyfinUrl, string? matchedCode, string pathBase) => new(
+        movie.Id,
+        movie.Code ?? "",
+        TitleOf(movie),
+        movie.MetaOriginalTitle,
+        movie.MetaDescription,
+        movie.MetaDirector,
+        movie.MetaStudio,
+        movie.MetaLabel,
+        movie.MetaSeries,
+        DateOf(movie.MetaReleaseDate),
+        movie.MetaRuntimeMinutes,
+        movie.MetaRatingScore,
+        movie.MetaRatingVotes,
+        movie.Status,
+        movie.IsFavorite,
+        movie.IsVr,
+        movie.ContentType,
+        movie.HasBrokenBFrames,
+        Utc(movie.FileAddedAt ?? movie.CreatedAt),
+        [.. movie.MovieTags
+            .OrderBy(t => TagLabel.Format(t.Tag.ParentTag?.Name, t.Tag.Name), StringComparer.OrdinalIgnoreCase)
+            .Select(ToMovieTagItem)],
+        GenresOf(movie.MovieTags),
+        [.. cast.Select(c => ToCastMember(c, pathBase))],
+        ToMovieVersions(movie.MovieFiles),
+        movie.NfoDriftKind,
+        PosterUrlOf(movie, pathBase),
+        MovieWebUrl(pathBase, movie.Code ?? ""),
+        jellyfinUrl,
+        movie.HasLocalVideo ? $"{pathBase}{MovieStreamService.StreamUrl(movie.Id)}" : null,
+        matchedCode);
+
+    /// <summary>The movie's plain (not actor) tags as genre filter values: the name, or "Parent##Name" for a subtag, the
+    /// form <c>/movies?genre=</c> and <c>/movies/options</c> use.</summary>
+    public static IReadOnlyList<string> GenresOf(IEnumerable<MovieTag> links) =>
+        [.. links
+            .Where(l => !l.Tag.IsActorTag)
+            .Select(l => l.Tag.ParentTag is { } parent ? $"{parent.Name}{Tag.HierarchyDelimiter}{l.Tag.Name}" : l.Tag.Name)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)];
+
+    public static MovieTagItem ToMovieTagItem(MovieTag link) => new(
+        link.TagId,
+        link.Tag.Name,
+        TagLabel.Format(link.Tag.ParentTag?.Name, link.Tag.Name),
+        link.Tag.ParentTagId,
+        link.Tag.IsActorTag,
+        link.IsExplicit,
+        link.FromClips);
+
+    public static CastMember ToCastMember(MovieCastEntry entry, string pathBase) => new(
+        entry.Name,
+        entry.ActorId,
+        entry is { HasImage: true, ActorId: { } actorId } ? ActorThumbUrl(pathBase, actorId) : null,
+        entry.Age,
+        entry.IsPlaceholder);
+
+    /// <summary>The primary version first, then by file name.</summary>
+    public static IReadOnlyList<MovieVersion> ToMovieVersions(IEnumerable<MovieFile> files) =>
+        [.. files.OrderByDescending(f => f.IsPrimary).ThenBy(f => f.FileName, StringComparer.OrdinalIgnoreCase).Select(ToMovieVersion)];
+
+    public static MovieVersion ToMovieVersion(MovieFile file) => new(
+        file.Id,
+        Path.GetFileName(file.FileName),
+        file.VersionTag,
+        file.IsPrimary,
+        file.FileSizeBytes,
+        Resolution(file.Width, file.Height),
+        file.VideoCodec,
+        file.OverallBitRateKbps,
+        file.DurationSeconds,
+        file.VrType,
+        file.ContentType);
+
+    /// <summary><paramref name="movie"/> is read after the check, so its drift direction is the one just recorded.</summary>
+    public static NfoStatus ToNfoStatus(Movie movie, ActorNfoConflictCheckResult check, string? proposedNfo) => new(
+        movie.Id,
+        movie.Code ?? "",
+        check.HasConflict,
+        movie.NfoDriftKind,
+        RedactPaths(check.ConflictDetails),
+        proposedNfo);
+
+    public static DeletePreview ToDeletePreview(MovieFolderDeletePreview preview)
+    {
+        var folderName = preview.FolderPath is { } folder ? Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)) : null;
+        var error = preview.ErrorMessage;
+        if (error is not null && preview.FolderPath is not null)
+        {
+            error = error.Replace(preview.FolderPath, folderName, StringComparison.Ordinal);
+        }
+        return new DeletePreview(
+            folderName,
+            [.. preview.Files.Select(f => new DeletePreviewFile(f.RelativePath, f.SizeBytes))],
+            preview.TotalBytes,
+            RedactPaths(error));
+    }
+
+    public static MovieLookup ToMovieLookup(MovieLookupResult result, string pathBase) => new(
+        result.Code,
+        result.Source == MovieLookupSource.Javinizer ? LookupSource.Javinizer : LookupSource.R18Dev,
+        result.Title,
+        result.OriginalTitle,
+        result.Description,
+        result.ReleaseDate,
+        result.RuntimeMinutes,
+        result.Studio,
+        result.Label,
+        result.Series,
+        result.Director,
+        result.Actresses,
+        result.Genres,
+        result.CoverUrl,
+        result.TrailerUrl,
+        result.Tracked,
+        result.MovieId,
+        result.MatchedCode,
+        MovieWebUrl(pathBase, result.MatchedCode ?? result.Code));
+
+    /// <summary>Everything but the library-root names, which are server paths.</summary>
+    public static MovieOptions ToMovieOptions(MovieLibraryOptions options) => new(
+        options.FilesCount,
+        options.TotalFileSizeBytes,
+        options.Codecs,
+        options.Studios,
+        options.Genres,
+        [.. options.Actors.Select(a => new NamedOption(a.Id, a.Name))],
+        [.. options.ActorTags.Select(a => new NamedOption(a.Id, a.Name))],
+        new ActorAttributeBounds(
+            options.ActorAttributes.CupSizes,
+            ToBounds(options.ActorAttributes.Height),
+            ToBounds(options.ActorAttributes.Bust),
+            ToBounds(options.ActorAttributes.Waist),
+            ToBounds(options.ActorAttributes.Hips),
+            ToBounds(options.ActorAttributes.Age),
+            options.ActorAttributes.Transgender),
+        new MovieCountBounds(ToBounds(options.Counts.Scenes), ToBounds(options.Counts.Highlights), ToBounds(options.Counts.Apexes)),
+        new MovieRangeBounds(
+            ToBounds(options.Ranges.ReleaseYear),
+            ToBounds(options.Ranges.RuntimeMinutes),
+            ToBounds(options.Ranges.BitrateMbps),
+            ToBounds(options.Ranges.FileSizeGb),
+            ToBounds(options.Ranges.CastSize)));
+
+    private static Bounds? ToBounds(RangeBounds? bounds) => bounds is null ? null : new Bounds(bounds.Min, bounds.Max);
+
+    /// <summary>The API query filter as the Movies grid's own. Left-out lists stay null (no filter).</summary>
+    public static MovieGridFilter ToGridFilter(MovieQueryFilter? filter)
+    {
+        if (filter is null) return new MovieGridFilter();
+        return new MovieGridFilter(
+            Status: filter.Status switch
+            {
+                StatusFilter.Got => MovieStatus.Got,
+                StatusFilter.Missing => MovieStatus.Missing,
+                _ => null,
+            },
+            Resolutions: filter.Resolutions?.Select(ToResolutionOption).ToList(),
+            ScanTypes: filter.ScanTypes?.Select(s => s == ScanTypeFilter.Interlaced ? MovieScanTypeFilterOption.Interlaced : MovieScanTypeFilterOption.Progressive).ToList(),
+            Codecs: filter.Codecs,
+            Studios: filter.Studios,
+            Genres: filter.Genres,
+            Features: filter.Features?.Select(ToFeatureOption).ToList(),
+            Text: filter.Text,
+            CodePrefix: filter.CodePrefix,
+            NfoDriftKinds: filter.NfoDrift?.Select(ToNfoDriftKind).ToList(),
+            ActorAttributes: filter.ActorAttributes is { } attributes ? ToActorAttributeSelection(attributes) : null,
+            ActorIds: filter.ActorIds,
+            ActorTagIds: filter.ActorTagIds,
+            MatchAllGenres: filter.MatchAllGenres,
+            MatchAllActorTags: filter.MatchAllActorTags,
+            Counts: filter.Counts is { } counts
+                ? new MovieCountSelection { Scenes = ToIntRange(counts.Scenes), Highlights = ToIntRange(counts.Highlights), Apexes = ToIntRange(counts.Apexes) }
+                : null,
+            Ranges: filter.Ranges is { } ranges
+                ? new MovieRangeSelection
+                {
+                    ReleaseYear = ToIntRange(ranges.ReleaseYear),
+                    RuntimeMinutes = ToIntRange(ranges.RuntimeMinutes),
+                    BitrateMbps = ToIntRange(ranges.BitrateMbps),
+                    FileSizeGb = ToIntRange(ranges.FileSizeGb),
+                    CastSize = ToIntRange(ranges.CastSize),
+                }
+                : null,
+            ExcludedStudios: filter.ExcludedStudios,
+            ExcludedGenres: filter.ExcludedGenres,
+            ExcludedActorIds: filter.ExcludedActorIds,
+            ExcludedActorTagIds: filter.ExcludedActorTagIds,
+            ContentTypes: filter.ContentTypes?.Select(ToContentType).ToList(),
+            ExcludedContentTypes: filter.ExcludedContentTypes?.Select(ToContentType).ToList());
+    }
+
+    private static MovieResolutionFilterOption ToResolutionOption(ResolutionFilter resolution) => resolution switch
+    {
+        ResolutionFilter.Hd => MovieResolutionFilterOption.Hd,
+        ResolutionFilter.FourK => MovieResolutionFilterOption.FourK,
+        ResolutionFilter.EightK => MovieResolutionFilterOption.EightK,
+        _ => MovieResolutionFilterOption.Sd,
+    };
+
+    private static MovieFeatureFilterOption ToFeatureOption(FeatureFilter feature) => feature switch
+    {
+        FeatureFilter.HasSubtitles => MovieFeatureFilterOption.HasSubtitles,
+        FeatureFilter.HasTrailers => MovieFeatureFilterOption.HasTrailers,
+        FeatureFilter.MultipleVersions => MovieFeatureFilterOption.MultipleVersions,
+        FeatureFilter.UnmatchedActors => MovieFeatureFilterOption.UnmatchedActors,
+        FeatureFilter.MissingCast => MovieFeatureFilterOption.MissingCast,
+        FeatureFilter.BrokenBFrames => MovieFeatureFilterOption.BrokenBFrames,
+        FeatureFilter.Favorites => MovieFeatureFilterOption.Favorites,
+        FeatureFilter.HasFavoriteScene => MovieFeatureFilterOption.HasFavoriteScene,
+        FeatureFilter.Vr => MovieFeatureFilterOption.Vr,
+        FeatureFilter.HasFavoriteActor => MovieFeatureFilterOption.HasFavoriteActor,
+        FeatureFilter.HasRetiredActor => MovieFeatureFilterOption.HasRetiredActor,
+        FeatureFilter.MetadataIncomplete => MovieFeatureFilterOption.MetadataIncomplete,
+        FeatureFilter.HasUnidentifiedActor => MovieFeatureFilterOption.HasUnidentifiedActor,
+        FeatureFilter.HasTrickplay => MovieFeatureFilterOption.HasTrickplay,
+        _ => throw new ArgumentOutOfRangeException(nameof(feature), feature, null),
+    };
+
+    private static MovieContentType ToContentType(ContentTypeFilter contentType) => contentType switch
+    {
+        ContentTypeFilter.Uncensored => MovieContentType.Uncensored,
+        ContentTypeFilter.Decensored => MovieContentType.Decensored,
+        _ => MovieContentType.Censored,
+    };
+
+    private static NfoDriftKind ToNfoDriftKind(NfoDriftFilter drift) => drift switch
+    {
+        NfoDriftFilter.JavbuddyChanged => NfoDriftKind.JavbuddyChanged,
+        NfoDriftFilter.ExternalEdit => NfoDriftKind.ExternalEdit,
+        NfoDriftFilter.BothChanged => NfoDriftKind.BothChanged,
+        _ => NfoDriftKind.Unreadable,
+    };
+
+    private static ActorAttributeSelection ToActorAttributeSelection(ActorAttributesFilter filter) => new()
+    {
+        CupSizes = filter.CupSizes ?? [],
+        Height = ToIntRange(filter.Height),
+        Bust = ToIntRange(filter.Bust),
+        Waist = ToIntRange(filter.Waist),
+        Hips = ToIntRange(filter.Hips),
+        Age = ToIntRange(filter.Age),
+        Transgender = filter.Transgender switch
+        {
+            TransgenderChoice.Only => TransgenderFilter.Only,
+            TransgenderChoice.Exclude => TransgenderFilter.Exclude,
+            _ => TransgenderFilter.Any,
+        },
+    };
+
+    private static IntRange ToIntRange(NumberRange? range) => range is null ? IntRange.None : new IntRange(range.Min, range.Max);
+
+    /// <summary>"1920x1080", or null unless both are known.</summary>
+    public static string? Resolution(int? width, int? height) => width is { } w && height is { } h ? $"{w}x{h}" : null;
+
+    /// <summary>Replaces every absolute path in a message (an IO error's text, say) with "…", so error text never shows
+    /// where the server keeps its files. A quoted path is replaced up to its closing quote, spaces and all.</summary>
+    public static string? RedactPaths(string? message) => message is null
+        ? null
+        : UnquotedAbsolutePathRegex().Replace(QuotedAbsolutePathRegex().Replace(message, "$1…$1"), "…");
+
+    // A Unix path ("/media/x") or a Windows one ("D:\x", "\\server\share") inside quotes.
+    [GeneratedRegex(@"(['""“”])(?:[A-Za-z]:[\\/]|\\\\|/)[^'""“”\r\n]*\1")]
+    private static partial Regex QuotedAbsolutePathRegex();
+
+    // The same, unquoted: up to the next quote or whitespace. The lookbehind keeps "N/A", "and/or" and URLs
+    // ("https://…") whole, and a path needs something after its first separator, so a lone " / " stays too.
+    [GeneratedRegex(@"(?<![\w.~:/\\…])(?:[A-Za-z]:[\\/]|\\\\|/)[^\s""'“”]+")]
+    private static partial Regex UnquotedAbsolutePathRegex();
+
+    private static string? TitleOf(Movie movie) =>
+        !string.IsNullOrWhiteSpace(movie.MetaTitle) ? movie.MetaTitle : !string.IsNullOrWhiteSpace(movie.Title) ? movie.Title : null;
+
+    private static DateOnly? DateOf(DateTime? value) => value is { } date ? DateOnly.FromDateTime(date) : null;
+
+    // Same rule as the header search and the Movies grid: a movie has a poster once metadata named its source.
+    private static string? PosterUrlOf(Movie movie, string pathBase) =>
+        string.IsNullOrWhiteSpace(movie.MetaSourceName) || string.IsNullOrWhiteSpace(movie.Code)
+            ? null
+            : PosterThumbUrl(pathBase, movie.Code, movie.PosterVersion);
+}
