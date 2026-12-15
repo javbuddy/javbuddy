@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.ClipExport;
 
-/// <summary>What preparing an export did. On success <see cref="Token"/> downloads the clip (<c>/api/clip-exports/{token}</c>) as
+/// <summary>What preparing an export did. On success <see cref="Token"/> downloads the clip (<c>/downloads/clips/{token}</c>) as
 /// <see cref="FileName"/>, and <see cref="ActualStartSeconds"/> is where it really starts: stream copy begins on the keyframe at or
 /// before <see cref="RequestedStartSeconds"/>.</summary>
 public sealed record ClipExportResult(bool Success, string? Token, string? FileName, double RequestedStartSeconds, double ActualStartSeconds, double EndSeconds, string? Error)
@@ -42,7 +42,7 @@ public sealed class ClipExportService(
     ClipExportDownloads downloads,
     ILogger<ClipExportService> logger) : IClipExportService
 {
-    public static string DownloadUrl(string token) => $"/api/clip-exports/{token}";
+    public static string DownloadUrl(string token) => $"/downloads/clips/{token}";
 
     public bool IsAvailable => binaryResolver.IsAvailable;
 

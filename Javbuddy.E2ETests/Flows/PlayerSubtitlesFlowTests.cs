@@ -35,11 +35,11 @@ public class PlayerSubtitlesFlowTests
             await page.Locator("button.movie-detail-badge-play").ClickAsync();
             await Expect(page.Locator("video.video-player-video track")).ToHaveCountAsync(2);
 
-            var vtt = await page.APIRequest.GetAsync(new Uri(new Uri(page.Url), $"/api/movies/{movie.Id}/subtitles/0").ToString());
+            var vtt = await page.APIRequest.GetAsync(new Uri(new Uri(page.Url), $"/subtitles/movies/{movie.Id}/0").ToString());
             Assert.Equal(200, vtt.Status);
             Assert.StartsWith("text/vtt", vtt.Headers["content-type"]);
             Assert.Equal("WEBVTT\n\n1\n00:00:00.500 --> 00:00:02.000\nHello &amp; &lt;welcome>\n", await vtt.TextAsync());
-            Assert.Equal(404, (await page.APIRequest.GetAsync(new Uri(new Uri(page.Url), $"/api/movies/{movie.Id}/subtitles/9").ToString())).Status);
+            Assert.Equal(404, (await page.APIRequest.GetAsync(new Uri(new Uri(page.Url), $"/subtitles/movies/{movie.Id}/9").ToString())).Status);
 
             await page.WaitForFunctionAsync("() => document.querySelector('video.video-player-video').textTracks.length === 2");
             await page.WaitForFunctionAsync("() => Array.from(document.querySelector('video.video-player-video').textTracks).map(t => t.mode).join(',') === 'showing,disabled'");

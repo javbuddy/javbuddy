@@ -66,7 +66,7 @@ public class ClipPlayerModalTests : BunitContext
 
         // Starts at the clip; the clip controls, not a media-fragment end, stop it (so Loop can restart it).
         var video = cut.Find("video.video-player-video");
-        Assert.Equal("/api/movies/7/stream#t=90", video.GetAttribute("src"));
+        Assert.Equal("/stream/movies/7#t=90", video.GetAttribute("src"));
         Assert.Equal("ABC-123", cut.Find(".video-player-modal-code").TextContent);
         Assert.Equal("Climax", cut.Find(".video-player-modal-name").TextContent);
         Assert.Empty(cut.FindAll(".video-player-side-panel"));
@@ -140,7 +140,7 @@ public class ClipPlayerModalTests : BunitContext
 
         var cut = Render<ClipPlayerModal>(p => p.Add(x => x.Clip, scene));
 
-        Assert.Equal("/api/movies/7/stream#t=90", cut.Find("video.video-player-video").GetAttribute("src"));
+        Assert.Equal("/stream/movies/7#t=90", cut.Find("video.video-player-video").GetAttribute("src"));
         Assert.Null(cut.FindComponent<ClipControls>().Instance.EndSeconds);
         Assert.Equal("/movies/ABC-123?scene=3", cut.Find("a.clip-player-edit-btn").GetAttribute("href"));
     }
@@ -256,7 +256,7 @@ public class ClipPlayerModalTests : BunitContext
     {
         var cut = Render<ClipPlayerModal>(p => p.Add(x => x.Clip, Highlight with { JellyfinItemId = null, JellyfinServerId = null }));
 
-        Assert.Equal("/api/movies/7/stream#t=90", cut.Find("video.video-player-video").GetAttribute("src"));
+        Assert.Equal("/stream/movies/7#t=90", cut.Find("video.video-player-video").GetAttribute("src"));
         Assert.Empty(cut.FindAll("a.video-player-external-btn"));
     }
 

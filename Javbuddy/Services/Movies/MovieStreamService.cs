@@ -33,7 +33,7 @@ public sealed class MovieStreamService(IDbContextFactory<AppDbContext> dbFactory
 {
     /// <summary>The player's stream URL for a movie: its main file, or the version fileId.</summary>
     public static string StreamUrl(int movieId, int? fileId = null) =>
-        fileId is null ? $"/api/movies/{movieId}/stream" : $"/api/movies/{movieId}/stream?fileId={fileId}";
+        fileId is null ? $"/stream/movies/{movieId}" : $"/stream/movies/{movieId}?fileId={fileId}";
 
     public async Task<string?> GetMainFilePathAsync(int movieId, CancellationToken ct = default) =>
         await InsideRootsAsync(await MovieVideoFiles.FindMainAsync(dbFactory, localLibraryClient, movieId, ct), ct);

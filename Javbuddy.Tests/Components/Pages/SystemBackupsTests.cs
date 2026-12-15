@@ -148,7 +148,7 @@ public class SystemBackupsTests : BunitContext
 
         cut.FindAll(".backups-row input[type=checkbox]")[0].Change(true);
         Assert.False(cut.Find("#backup-restore").HasAttribute("disabled"));
-        Assert.Equal("api/backups/javbuddy-auto-20261102-040000.zip/download", cut.Find("#backup-export").GetAttribute("href"));
+        Assert.Equal("downloads/backups/javbuddy-auto-20261102-040000.zip", cut.Find("#backup-export").GetAttribute("href"));
 
         cut.FindAll(".backups-row input[type=checkbox]")[1].Change(true);
         Assert.True(cut.Find("#backup-restore").HasAttribute("disabled"));

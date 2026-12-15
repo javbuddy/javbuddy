@@ -56,7 +56,7 @@ public class ClipEditorExportTests : ClipEditorTestBase
         await highlightService.AddHighlightAsync(movieId, 600, 640, "Climax");
         clipExport.PrepareAsync(ClipKind.Highlight, Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new ClipExportResult(true, "tok", "ABC-123 - Climax [00-09-56 - 00-10-40].mp4", 600, 596, 640, null));
-        var download = module.SetupVoid("download", "/api/clip-exports/tok");
+        var download = module.SetupVoid("download", "/downloads/clips/tok");
         download.SetVoidResult();
 
         var cut = RenderClipEditor();

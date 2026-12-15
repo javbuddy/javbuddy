@@ -535,7 +535,7 @@ public class MovieCleanupTests : BunitContext
         var cut = Render<MovieCleanup>();
 
         var video = cut.Find("video.cleanup-video");
-        Assert.Equal("/api/movies/1/stream", video.GetAttribute("src"));
+        Assert.Equal("/stream/movies/1", video.GetAttribute("src"));
         Assert.True(video.HasAttribute("autoplay"));
         Assert.True(video.HasAttribute("controls"));
         Assert.Empty(cut.FindAll(".cleanup-play-btn"));
@@ -606,7 +606,7 @@ public class MovieCleanupTests : BunitContext
         cut.Find(".cleanup-skip-btn").Click();
 
         // A flat movie must not inherit the previous VR movie's unwarping.
-        Assert.Equal("/api/movies/2/stream", cut.Find("video.cleanup-video").GetAttribute("src"));
+        Assert.Equal("/stream/movies/2", cut.Find("video.cleanup-video").GetAttribute("src"));
         Assert.Empty(cut.FindAll(".vr-viewer"));
         Assert.Equal("false", cut.Find(".cleanup-vr-toggle").GetAttribute("aria-pressed"));
     }
@@ -742,7 +742,7 @@ public class MovieCleanupTests : BunitContext
 
         var cut = Render<MovieCleanup>();
         cut.Find(".cleanup-skip-btn").Click();
-        Assert.Equal("/api/movies/2/stream", cut.Find("video.cleanup-video").GetAttribute("src"));
+        Assert.Equal("/stream/movies/2", cut.Find("video.cleanup-video").GetAttribute("src"));
 
         firstCardTrickplay.SetResult(SampleTrickplay);
         // The late result's re-render is marshalled onto the renderer's dispatcher; flush it so the
@@ -801,11 +801,11 @@ public class MovieCleanupTests : BunitContext
         using var factory = SetUpServices(cleanupService);
 
         var cut = Render<MovieCleanup>();
-        Assert.Equal("/api/movies/1/stream", cut.Find("video.cleanup-video").GetAttribute("src"));
+        Assert.Equal("/stream/movies/1", cut.Find("video.cleanup-video").GetAttribute("src"));
 
         cut.Find(".cleanup-skip-btn").Click();
 
-        Assert.Equal("/api/movies/2/stream", cut.Find("video.cleanup-video").GetAttribute("src"));
+        Assert.Equal("/stream/movies/2", cut.Find("video.cleanup-video").GetAttribute("src"));
         Assert.Empty(cut.FindAll(".cleanup-play-btn"));
     }
 
@@ -841,7 +841,7 @@ public class MovieCleanupTests : BunitContext
         cut.WaitForAssertion(() =>
         {
             var video = cut.Find("video.cleanup-video");
-            Assert.Equal("/api/movies/2/stream", video.GetAttribute("src"));
+            Assert.Equal("/stream/movies/2", video.GetAttribute("src"));
         });
     }
 
@@ -856,11 +856,11 @@ public class MovieCleanupTests : BunitContext
         using var factory = SetUpServices(cleanupService);
 
         var cut = Render<MovieCleanup>();
-        Assert.Equal("/api/movies/1/stream", cut.Find("video.cleanup-video").GetAttribute("src"));
+        Assert.Equal("/stream/movies/1", cut.Find("video.cleanup-video").GetAttribute("src"));
 
         cut.Find("#cleanup-order").Change("LargestFirst");
 
-        Assert.Equal("/api/movies/2/stream", cut.Find("video.cleanup-video").GetAttribute("src"));
+        Assert.Equal("/stream/movies/2", cut.Find("video.cleanup-video").GetAttribute("src"));
     }
 
     [Fact]
@@ -1452,7 +1452,7 @@ public class MovieCleanupTests : BunitContext
         Assert.Contains("RESUME-2", cut.Find(".cleanup-code").TextContent);
         Assert.Contains("Session: 4 reviewed", cut.Find(".cleanup-session-count").TextContent);
         Assert.Contains("1 eligible", cut.Find(".cleanup-eligible-pill").TextContent);
-        Assert.Equal("/api/movies/2/stream", cut.Find("video.cleanup-video").GetAttribute("src"));
+        Assert.Equal("/stream/movies/2", cut.Find("video.cleanup-video").GetAttribute("src"));
         _ = cleanupService.DidNotReceive().BuildQueueAsync(Arg.Any<CleanupOrder>(), Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>());
     }
 

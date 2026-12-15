@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** the video stream, subtitle and download addresses moved out of `/api`, to make room for a public API there. Movies now stream from `/stream/movies/{id}`, subtitles come from `/subtitles/movies/{id}/{index}`, backup exports from `/downloads/backups/{file}` and clip downloads from `/downloads/clips/{token}`. The old `/api/...` addresses no longer work. Javbuddy's own pages pick up the new ones after the upgrade. Only a stream or download address saved elsewhere, such as in an external player or a script, needs updating. A reverse-proxy rule written for the old paths needs the new ones too.
+
 ## [0.13.2] - 2026-12-13
 
 ### Fixed

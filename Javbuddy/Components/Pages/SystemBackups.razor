@@ -113,7 +113,7 @@ else
             </label>
             @if (SelectedEntry is { } single)
             {
-                <a class="backups-btn" id="backup-export" href="api/backups/@Uri.EscapeDataString(single.FileName)/download" download="@single.FileName">Export</a>
+                <a class="backups-btn" id="backup-export" href="downloads/backups/@Uri.EscapeDataString(single.FileName)" download="@single.FileName">Export</a>
             }
             else
             {

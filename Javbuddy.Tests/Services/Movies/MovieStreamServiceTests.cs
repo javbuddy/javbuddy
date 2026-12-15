@@ -156,8 +156,8 @@ public class MovieStreamServiceTests : IDisposable
     [Fact]
     public void StreamUrl_NamesTheVersion_WhenOneIsGiven()
     {
-        Assert.Equal("/api/movies/7/stream", MovieStreamService.StreamUrl(7));
-        Assert.Equal("/api/movies/7/stream?fileId=3", MovieStreamService.StreamUrl(7, 3));
+        Assert.Equal("/stream/movies/7", MovieStreamService.StreamUrl(7));
+        Assert.Equal("/stream/movies/7?fileId=3", MovieStreamService.StreamUrl(7, 3));
     }
 
     [Theory]

@@ -113,7 +113,7 @@ public class VideoPlayerModalTests : BunitContext
             .Add(x => x.StartAtSeconds, 90d)
             .Add(x => x.OnScenesChanged, (IReadOnlyList<SceneItem> s) => reported = s));
 
-        Assert.Equal($"/api/movies/{movieId}/stream#t=90", cut.Find("video.video-player-video").GetAttribute("src"));
+        Assert.Equal($"/stream/movies/{movieId}#t=90", cut.Find("video.video-player-video").GetAttribute("src"));
         Assert.Contains("Bath", cut.Find(".video-player-side-panel .scene-editor-row").TextContent);
         // No trickplay here, so the scenes are drawn on the scrub bar without thumbnails.
         Assert.Single(cut.FindAll(".video-player-column .scrub-bar-track .scene-segment"));
@@ -209,7 +209,7 @@ public class VideoPlayerModalTests : BunitContext
             .Add(x => x.StartAtSeconds, start)
             .Add(x => x.EndAtSeconds, end));
 
-        Assert.Equal("/api/movies/1/stream" + fragment, cut.Find("video.video-player-video").GetAttribute("src"));
+        Assert.Equal("/stream/movies/1" + fragment, cut.Find("video.video-player-video").GetAttribute("src"));
     }
 
     [Fact]
@@ -239,7 +239,7 @@ public class VideoPlayerModalTests : BunitContext
         Assert.Contains("Sample Movie", cut.Find(".video-player-modal-name").TextContent);
 
         var video = cut.Find("video.video-player-video");
-        Assert.Equal("/api/movies/1/stream", video.GetAttribute("src"));
+        Assert.Equal("/stream/movies/1", video.GetAttribute("src"));
 
         var externalLink = cut.Find("a.video-player-external-btn");
         Assert.Equal("http://jellyfin:8096/web/index.html#!/details?id=item-123", externalLink.GetAttribute("href"));

@@ -41,7 +41,7 @@ public static class MediaEndpoints
         // The URL stays the same when the file is rewritten in place (B-frame repair, chapter writing).
         // "no-cache" makes the browser revalidate instead of replaying cached byte ranges of the old
         // file (choppy or unplayable video); the file's ETag (also Last-Modified) lets it tell old from new.
-        app.MapGet("/api/movies/{movieId:int}/stream", async (HttpContext http, int movieId, int? fileId, IMovieStreamService streamService, CancellationToken ct) =>
+        app.MapGet("/stream/movies/{movieId:int}", async (HttpContext http, int movieId, int? fileId, IMovieStreamService streamService, CancellationToken ct) =>
         {
             var path = fileId is { } id
                 ? await streamService.GetFilePathAsync(movieId, id, ct)
@@ -60,7 +60,7 @@ public static class MediaEndpoints
 
         // A sidecar subtitle beside the movie's video file (or its ?fileId= version), as WebVTT for a
         // <track>. It is named by its index among the file's siblings, never by a path from the request.
-        app.MapGet("/api/movies/{movieId:int}/subtitles/{index:int}", async (int movieId, int index, int? fileId, IMovieSubtitleService subtitles, CancellationToken ct) =>
+        app.MapGet("/subtitles/movies/{movieId:int}/{index:int}", async (int movieId, int index, int? fileId, IMovieSubtitleService subtitles, CancellationToken ct) =>
         {
             var vtt = await subtitles.GetWebVttAsync(movieId, fileId, index, ct);
             return vtt is null ? Results.NotFound() : Results.Text(vtt, "text/vtt", System.Text.Encoding.UTF8);
