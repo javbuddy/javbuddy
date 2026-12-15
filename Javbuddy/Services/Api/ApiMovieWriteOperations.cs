@@ -1,0 +1,318 @@
+using System.Text.Json;
+using Javbuddy.Models;
+using Javbuddy.Services.Common;
+using Javbuddy.Services.Javinizer;
+using Javbuddy.Services.Movies;
+using Javbuddy.Services.Tags;
+
+namespace Javbuddy.Services.Api;
+
+/// <summary>The movie writes that delete nothing, shared by the REST write routes and the MCP write tools: each checks
+/// the movie exists (an unknown one is <see cref="ApiErrorKind.NotFound"/>), acts through the same service the pages
+/// use, and turns a refusal into <see cref="ApiErrorKind.Unprocessable"/> with its reason (server paths
+/// replaced).</summary>
+public static class ApiMovieWriteOperations
+{
+    public const int MaxCodeLength = 50;
+
+    /// <summary>The per-movie review actions, by the name the REST route and the MCP tool take.</summary>
+    public static readonly IReadOnlyDictionary<string, Func<IMovieCleanupService, int, CancellationToken, Task<OperationResult>>> ReviewActions =
+        new Dictionary<string, Func<IMovieCleanupService, int, CancellationToken, Task<OperationResult>>>(StringComparer.Ordinal)
+        {
+            ["snooze"] = (cleanup, id, ct) => cleanup.SnoozeAsync(id, ct),
+            ["blacklist"] = (cleanup, id, ct) => cleanup.BlacklistAsync(id, ct),
+            ["unblacklist"] = (cleanup, id, ct) => cleanup.UnblacklistAsync(id, ct),
+            ["reviewed"] = (cleanup, id, ct) => cleanup.StampReviewedAsync(id, ct),
+        };
+
+    /// <summary>The release code to add, trimmed, or the reason it isn't one.</summary>
+    public static ApiOutcome<string> ValidateCode(string? code)
+    {
+        var trimmed = code?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return ApiError.Invalid("code", "code is required.");
+        }
+        if (trimmed.Length > MaxCodeLength)
+        {
+            return ApiError.Invalid("code", $"code can be at most {MaxCodeLength} characters.");
+        }
+        if (!trimmed.Any(char.IsLetterOrDigit))
+        {
+            return ApiError.Invalid("code", $"\"{trimmed}\" isn't a release code.");
+        }
+        return ApiOutcome.Ok(trimmed);
+    }
+
+    /// <summary>Adds <paramref name="code"/> as wanted, unless the library already tracks it (matched as
+    /// /movies/status matches): the service's outcome says which.</summary>
+    public static async Task<ApiOutcome<MovieAddOutcome>> AddAsync(string? code, IMovieAddService adds, CancellationToken ct)
+    {
+        var valid = ValidateCode(code);
+        if (valid.Error is { } error)
+        {
+            return error;
+        }
+        return ApiOutcome.Ok(await adds.AddIfNotTrackedAsync(valid.Value!, ct));
+    }
+
+    /// <summary>The conflict for adding a movie the library already has, naming it (<c>movieId</c>,
+    /// <c>matchedCode</c>).</summary>
+    public static ApiError AlreadyTracked(Movie existing) => ApiError.Conflict(
+        $"The library already has {existing.Code}.",
+        new Dictionary<string, object?> { ["movieId"] = existing.Id, ["matchedCode"] = existing.Code });
+
+    /// <summary>Applies one status, favorite and tag edit to up to <paramref name="maxMovies"/> movies, with a result
+    /// per movie.</summary>
+    public static async Task<ApiOutcome<MovieBulkEditResponse>> BulkEditAsync(MovieBulkEditRequest? request, int maxMovies, IMovieBulkEditService bulk, CancellationToken ct)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (request?.MovieIds is not { Count: > 0 } ids || ids.Count > maxMovies)
+        {
+            errors["movieIds"] = [$"movieIds must hold between 1 and {maxMovies} ids."];
+        }
+        if (request?.Status is { } status && !Enum.IsDefined(status))
+        {
+            errors["status"] = ["status must be Got or Missing."];
+        }
+        if (request is not null && request.Status is null && request.IsFavorite is null && request.AddTagIds is not { Count: > 0 } && request.RemoveTagIds is not { Count: > 0 })
+        {
+            errors[""] = ["Send at least one of status, isFavorite, addTagIds or removeTagIds."];
+        }
+        if (request?.AddTagIds is { } add && request.RemoveTagIds is { } remove && add.Intersect(remove).Any())
+        {
+            errors["removeTagIds"] = ["A tag can't be both added and removed."];
+        }
+        if (errors.Count > 0)
+        {
+            return ApiError.Invalid(errors);
+        }
+
+        var outcome = await bulk.ApplyAsync(
+            request!.MovieIds!,
+            new MovieBulkEdit(request.Status, request.IsFavorite, request.AddTagIds, request.RemoveTagIds),
+            ct);
+        return outcome.ErrorMessage is { } error ? ApiError.Unprocessable(error) : ApiOutcome.Ok(ApiMappers.ToMovieBulkEditResponse(outcome));
+    }
+
+    public static async Task<ApiOutcome<MovieDetail>> SetStatusAsync(int id, MovieStatus? status, IMovieService movies, IMovieDetailQueryService details, string pathBase, CancellationToken ct)
+    {
+        if (status is not { } value || !Enum.IsDefined(value))
+        {
+            return ApiError.Invalid("status", "status must be Got or Missing.");
+        }
+        return await movies.SetStatusAsync(id, value, ct)
+            ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct)
+            : ApiError.MovieNotFound(id);
+    }
+
+    public static async Task<ApiOutcome<MovieDetail>> SetFavoriteAsync(int id, bool? isFavorite, IMovieService movies, IMovieDetailQueryService details, string pathBase, CancellationToken ct)
+    {
+        if (isFavorite is not { } value)
+        {
+            return ApiError.Invalid("isFavorite", "isFavorite must be true or false.");
+        }
+        return await movies.SetFavoriteAsync(id, value, ct)
+            ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct)
+            : ApiError.MovieNotFound(id);
+    }
+
+    public static async Task<ApiOutcome<MovieDetail>> SetBrokenBFramesAsync(int id, bool? value, IMovieCleanupService cleanup, IMovieDetailQueryService details, string pathBase, CancellationToken ct)
+    {
+        if (value is not { } flag)
+        {
+            return ApiError.Invalid("value", "value must be true or false.");
+        }
+        if (await details.GetByIdAsync(id, ct) is null)
+        {
+            return ApiError.MovieNotFound(id);
+        }
+        var result = flag ? await cleanup.MarkBrokenBFrameAsync(id, ct) : await cleanup.UnmarkBrokenBFrameAsync(id, ct);
+        return result.Success ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct) : ApiError.Unprocessable(result.ErrorMessage);
+    }
+
+    /// <summary>Runs one of <see cref="ReviewActions"/> on the movie. An unknown action is invalid.</summary>
+    public static async Task<ApiOutcome<bool>> ReviewAsync(int id, string? action, IMovieCleanupService cleanup, IMovieDetailQueryService details, CancellationToken ct)
+    {
+        if (action is null || !ReviewActions.TryGetValue(action.Trim().ToLowerInvariant(), out var apply))
+        {
+            return ApiError.Invalid("action", $"action must be one of {string.Join(", ", ReviewActions.Keys)}.");
+        }
+        if (await details.GetByIdAsync(id, ct) is null)
+        {
+            return ApiError.MovieNotFound(id);
+        }
+        var result = await apply(cleanup, id, ct);
+        return result.Success ? ApiOutcome.Ok(true) : ApiError.Unprocessable(result.ErrorMessage);
+    }
+
+    /// <summary>Overlays a metadata PATCH body onto <paramref name="current"/> and saves it (see
+    /// <see cref="ApiMappers.TryReadMetadataPatch"/>). <paramref name="createMissingNfo"/>: whether a movie folder with
+    /// no .nfo gets one, as when saving in the app.</summary>
+    public static async Task<ApiOutcome<MovieMetadataPatchResult>> PatchMetadataAsync(
+        Movie current,
+        JsonElement body,
+        bool createMissingNfo,
+        IMovieService movies,
+        IMovieDetailQueryService details,
+        string pathBase,
+        CancellationToken ct)
+    {
+        if (!ApiMappers.TryReadMetadataPatch(body, current, out var update, out var errors))
+        {
+            return ApiError.Invalid(errors);
+        }
+
+        var result = await movies.UpdateMetadataAsync(current.Id, update, createMissingNfo, ct);
+        if (!result.Success)
+        {
+            return ApiError.Unprocessable(result.ErrorMessage);
+        }
+        if (await details.GetByIdAsync(current.Id, ct) is not { } movie)
+        {
+            return ApiError.MovieNotFound(current.Id);
+        }
+        // A success's message is a warning: the edits are saved.
+        return ApiOutcome.Ok(new MovieMetadataPatchResult(
+            await ApiMovieOperations.ToDetailAsync(movie, null, details, pathBase, ct),
+            ApiMappers.RedactPaths(result.ErrorMessage)));
+    }
+
+    /// <summary>The not-found error for a version the movie doesn't have, else null.</summary>
+    public static ApiError? VersionNotFound(Movie movie, int fileId) =>
+        movie.MovieFiles.Any(f => f.Id == fileId) ? null : ApiError.NotFound($"Movie {movie.Id} has no version with the id {fileId}.");
+
+    /// <summary>Applies a version edit read from a files PATCH body (see <see cref="ApiMappers.TryReadFilePatch"/>) and
+    /// answers the movie's versions afterwards.</summary>
+    public static async Task<ApiOutcome<IReadOnlyList<MovieVersion>>> PatchFileAsync(int id, int fileId, JsonElement body, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct)
+    {
+        if (!ApiMappers.TryReadFilePatch(body, out var edit, out var errors))
+        {
+            return ApiError.Invalid(errors);
+        }
+
+        // In the metadata editor's order: content type, then VR format; then primary, which syncs the movie from it.
+        if (edit.ContentType is { } contentType && await movies.SetFileContentTypeAsync(id, fileId, contentType, ct) is { Success: false } typeFailed)
+        {
+            return ApiError.Unprocessable(typeFailed.ErrorMessage);
+        }
+        if ((edit.SetVrType || edit.DetectVr) && await movies.SetVrTypeAsync(id, fileId, edit.VrType, edit.DetectVr, ct) is { Success: false } vrFailed)
+        {
+            return ApiError.Unprocessable(vrFailed.ErrorMessage);
+        }
+        if (edit.SetPrimary && await movies.SetPrimaryFileAsync(id, fileId, ct) is { Success: false } primaryFailed)
+        {
+            return ApiError.Unprocessable(primaryFailed.ErrorMessage);
+        }
+
+        return await details.GetByIdAsync(id, ct) is { } updated
+            ? ApiOutcome.Ok(ApiMappers.ToMovieVersions(updated.MovieFiles))
+            : ApiError.MovieNotFound(id);
+    }
+
+    /// <summary>Runs <paramref name="write"/> on an existing movie and answers the movie afterwards.</summary>
+    private static async Task<ApiOutcome<MovieDetail>> WriteAsync(int id, IMovieDetailQueryService details, string pathBase, Func<Task<OperationResult>> write, CancellationToken ct)
+    {
+        if (await details.GetByIdAsync(id, ct) is null)
+        {
+            return ApiError.MovieNotFound(id);
+        }
+        var result = await write();
+        return result.Success ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct) : ApiError.Unprocessable(result.ErrorMessage);
+    }
+
+    public static Task<ApiOutcome<MovieDetail>> AddActorAsync(int id, int actorId, IMovieService movies, IMovieDetailQueryService details, string pathBase, CancellationToken ct) =>
+        WriteAsync(id, details, pathBase, () => movies.AddActorToMovieAsync(id, actorId, ct), ct);
+
+    public static Task<ApiOutcome<MovieDetail>> RemoveActorAsync(int id, int actorId, IMovieService movies, IMovieDetailQueryService details, string pathBase, CancellationToken ct) =>
+        WriteAsync(id, details, pathBase, () => movies.RemoveActorFromMovieAsync(id, actorId, ct), ct);
+
+    public static Task<ApiOutcome<MovieDetail>> RemoveCastNameAsync(int id, string name, IMovieService movies, IMovieDetailQueryService details, string pathBase, CancellationToken ct) =>
+        WriteAsync(id, details, pathBase, () => movies.RemoveActorFromMovieAsync(id, name, ct), ct);
+
+    public static Task<ApiOutcome<MovieDetail>> AddTagAsync(int id, int tagId, ITagService tags, IMovieDetailQueryService details, string pathBase, CancellationToken ct) =>
+        WriteAsync(id, details, pathBase, async () => await tags.AddTagToMovieAsync(id, tagId, ct) is { Success: false } refused
+            ? new OperationResult(false, refused.ErrorMessage)
+            : new OperationResult(true), ct);
+
+    /// <summary>Takes the tag off the movie; with <paramref name="includeClips"/>, off its scenes, highlights and
+    /// apexes too.</summary>
+    public static Task<ApiOutcome<MovieDetail>> RemoveTagAsync(int id, int tagId, bool includeClips, ITagService tags, IMovieDetailQueryService details, string pathBase, CancellationToken ct) =>
+        WriteAsync(id, details, pathBase, () => includeClips ? tags.RemoveTagFromMovieAndClipsAsync(id, tagId, ct) : tags.RemoveTagFromMovieAsync(id, tagId, ct), ct);
+
+    public static async Task<ApiOutcome<MovieRescan>> RescanAsync(int id, IMovieRescanService rescan, IMovieDetailQueryService details, CancellationToken ct)
+    {
+        if (await details.GetByIdAsync(id, ct) is null)
+        {
+            return ApiError.MovieNotFound(id);
+        }
+        var result = await rescan.RescanAsync(id, ct);
+        return result.Success ? ApiOutcome.Ok(ApiMappers.ToMovieRescan(id, result)) : ApiError.Unprocessable(result.Message);
+    }
+
+    /// <summary>Scrapes the movie with javinizer-go and compares it field by field, holding the scrape in
+    /// <paramref name="handoffs"/> under the returned <c>fetchId</c>. Changes nothing.</summary>
+    public static async Task<ApiOutcome<JavinizerFetch>> FetchJavinizerAsync(int id, IMovieService movies, IMovieDetailQueryService details, ApiHandoffCache handoffs, CancellationToken ct)
+    {
+        if (await details.GetByIdAsync(id, ct) is not { } movie)
+        {
+            return ApiError.MovieNotFound(id);
+        }
+
+        var fetched = await movies.FetchJavinizerMetadataAsync(id, ct);
+        if (fetched.NotConfigured)
+        {
+            return ApiError.Unavailable("javinizer-go isn't configured.");
+        }
+        if (!fetched.Success || fetched.Scraped is not { } scraped)
+        {
+            return ApiError.BadGateway(ApiMappers.RedactPaths(fetched.ErrorMessage) ?? "javinizer-go returned no metadata.");
+        }
+
+        var handoff = handoffs.Add(id, fetched);
+        return ApiOutcome.Ok(ApiMappers.ToJavinizerFetch(handoff, MovieMetadataFetchDiff.Build(movie, scraped, fetched.Actresses)));
+    }
+
+    /// <summary>The error for a fetch id that's unknown, expired or another movie's.</summary>
+    public static ApiError FetchGone() =>
+        ApiError.Gone("That fetchId is unknown, expired (a fetch is kept for 30 minutes) or another movie's. Fetch again.");
+
+    /// <summary>Applies <paramref name="fields"/> from the javinizer-go fetch held under <paramref name="fetchId"/> for
+    /// movie <paramref name="id"/>, and answers the movie afterwards. At least one field is required.</summary>
+    public static async Task<ApiOutcome<MovieDetail>> ApplyJavinizerAsync(
+        int id,
+        string? fetchId,
+        IReadOnlyList<JavinizerField>? fields,
+        IMovieService movies,
+        IMovieDetailQueryService details,
+        ApiHandoffCache handoffs,
+        string pathBase,
+        CancellationToken ct)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (string.IsNullOrWhiteSpace(fetchId))
+        {
+            errors["fetchId"] = ["fetchId is required: the one /metadata/javinizer/fetch returned."];
+        }
+        if (fields is not { Count: > 0 } || fields.Any(f => !Enum.IsDefined(f)))
+        {
+            errors["fields"] = [$"fields must name at least one of {string.Join(", ", ApiMappers.JavinizerFieldNames)}."];
+        }
+        if (errors.Count > 0)
+        {
+            return ApiError.Invalid(errors);
+        }
+        if (await details.GetByIdAsync(id, ct) is null)
+        {
+            return ApiError.MovieNotFound(id);
+        }
+        if (handoffs.Find<MovieMetadataFetchResult>(fetchId, id) is not { Scraped: { } scraped })
+        {
+            return FetchGone();
+        }
+
+        var options = MovieMetadataFetchDiff.ToImportOptions(fields!.Select(ApiMappers.ToMovieMetadataField));
+        var result = await movies.ApplyJavinizerMetadataAsync(id, scraped, options, ct);
+        return result.Success ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct) : ApiError.Unprocessable(result.ErrorMessage);
+    }
+}

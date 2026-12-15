@@ -129,10 +129,25 @@ A JSON API under `/api/v1` for scripts and other tools, with its OpenAPI documen
 | `Api:Key` | `Api__Key` | *(none)* | The API key; setting it turns the API on. A caller sends it as the `X-Api-Key` header, as `Authorization: Bearer <key>`, or as the `?apikey=` query parameter. A missing or wrong key gets a 401. Prefer a header: a query parameter can end up in proxy and browser logs. |
 
 - The key allows everything the API does: besides reading, that's adding and editing movies, running tasks and writing `.nfo` files (it deletes nothing). Treat it like a password.
-- Only `/api` needs the key. The web UI and the media and download routes (`/stream`, `/subtitles`, `/downloads`, `/image-cache`, `/deovr`) are as open as before.
+- Only `/api` and `/mcp` need the key. The web UI and the media and download routes (`/stream`, `/subtitles`, `/downloads`, `/image-cache`, `/deovr`) are as open as before.
 - The two docs pages load without the key, since they describe the API rather than your library. Every call made from them still needs it: enter it under the reference's authentication settings.
 - The key is read only from the environment (or `appsettings.json`). It isn't saved in the database or in backups, and there's no Settings page for it.
 - **Rotating the key:** change `Api__Key` and restart Javbuddy. The old key stops working at once. Use a long random value, for example the output of `openssl rand -hex 32`.
+
+### MCP server
+
+An [MCP](https://modelcontextprotocol.io) server at `/mcp`, so an AI assistant such as Claude Code can search the library and make everyday changes in it. It uses the API key above, sent the same ways, and is on whenever that key is set, unless you turn it off. While `Api__Key` is unset, or `Mcp__Enabled` is `false`, `/mcp` answers 404.
+
+| Key | Environment Variable | Default | Description |
+|---|---|---|---|
+| `Mcp:Enabled` | `Mcp__Enabled` | `true` | Serves the MCP server at `/mcp` (needs `Api__Key`). `false` turns it off and leaves the JSON API on. |
+| `Mcp:AllowDestructive` | `Mcp__AllowDestructive` | `false` | Reserved for tools that delete or overwrite things. There are none yet, so it changes nothing today. |
+
+- It's a stateless streamable-HTTP MCP server: one endpoint, no session to keep.
+- Adding it to Claude Code: `claude mcp add --transport http javbuddy https://<host>/mcp --header "X-Api-Key: <key>"`. Other MCP clients take the same address and header.
+- Its tools read the library and make the same everyday changes as the JSON API, through the same services: add a movie (adding one you have gives you that one), set status and favorites, tag and untag with tags that already exist and are approved, link actors, edit metadata, fetch metadata from javinizer-go and then apply the fields you pick, rescan, edit up to 200 movies at once, approve tags, run a task, and add or dismiss a Discover release.
+- It deletes nothing and writes no `.nfo` file: there's no tool to delete a movie, actor, tag or file, to sync or push `.nfo` files, or to grab a release. A metadata edit made through it doesn't create an `.nfo` in a folder that has none, unlike the editor and the JSON API. Running a task runs it as **Run now** does, and some tasks tidy up after themselves (Database Backup removes automatic backups past their retention; Library Maintenance removes actor images nothing uses), but none touches the media library.
+- Errors come back to the assistant as tool errors with a plain message, with server paths removed.
 
 ### Path Mapping
 

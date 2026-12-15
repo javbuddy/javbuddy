@@ -1,0 +1,63 @@
+using System.ComponentModel;
+using Javbuddy.Services.Api;
+using Javbuddy.Services.Monitoring;
+using Javbuddy.Services.Tasks;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+
+namespace Javbuddy.Services.Mcp;
+
+/// <summary>MCP tools for Javbuddy itself: health, scheduled tasks and disk space. Thin over the services and
+/// <see cref="ApiSystemOperations"/> the REST system routes use.</summary>
+[McpServerToolType]
+public sealed class McpSystemTools(
+    ISystemStatusService systemStatus,
+    IScheduledTaskOverviewService overview,
+    ApiTaskSlugs slugs,
+    ScheduledTaskLauncher launcher,
+    IDiskSpaceService diskSpace)
+{
+    [McpServerTool(Name = "get_system_status", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true,
+        UseStructuredContent = true, OutputSchemaType = typeof(SystemStatus))]
+    [Description("Javbuddy's version, start time, database migration state and each integration's health (javinizer-go, Prowlarr, qBittorrent, Jellyfin, ...). Tests every configured connection, so it takes as long as the slowest.")]
+    public async Task<CallToolResult> GetSystemStatus(CancellationToken ct = default)
+    {
+        var status = await ApiSystemOperations.GetStatusAsync(systemStatus, ct);
+        var unhealthy = status.Integrations.Count(i => i.Configured && !i.Healthy);
+        return McpToolResults.Ok(status, $"Javbuddy {status.Version}: {status.Integrations.Count(i => i.Configured)} integrations configured, {unhealthy} unhealthy, {status.Migrations.Pending.Count} migrations pending.");
+    }
+
+    [McpServerTool(Name = "list_tasks", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(TaskList))]
+    [Description("The scheduled tasks (slug, name, interval, last and next run) and their most recent runs with status and progress. Poll this after run_task.")]
+    public async Task<CallToolResult> ListTasks(CancellationToken ct = default)
+    {
+        var tasks = ApiMappers.ToTaskList(await overview.GetOverviewAsync(ct));
+        var running = tasks.History.Count(r => r.Status is TaskRunStatus.Queued or TaskRunStatus.Running);
+        return McpToolResults.Ok(tasks, $"{tasks.Tasks.Count} tasks, {running} queued or running.");
+    }
+
+    [McpServerTool(Name = "run_task", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = true,
+        UseStructuredContent = true, OutputSchemaType = typeof(TaskDetail))]
+    [Description("Run a scheduled task now, as System > Tasks' Run now does (e.g. library-rescan, image-cache, movie-discovery-scan, r18dev-dump-import). Returns once queued; poll list_tasks for progress. A task already running is an error.")]
+    public async Task<CallToolResult> RunTask(
+        [Description("The task's slug, as list_tasks shows it.")] string slug,
+        CancellationToken ct = default) =>
+        McpToolResults.From(
+            await ApiSystemOperations.RunTaskAsync(slug, slugs, launcher, overview, ct),
+            task => $"{task.Name} queued.");
+
+    [McpServerTool(Name = "get_disk_space", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(McpList<DiskSpaceItem>))]
+    [Description("Free and total space for the data directory, library roots, image cache and object store.")]
+    public async Task<CallToolResult> GetDiskSpace(CancellationToken ct = default)
+    {
+        var items = (await diskSpace.GetDiskSpaceAsync(ct)).Select(ApiMappers.ToDiskSpaceItem).ToList();
+        var lowest = items.Where(i => i.TotalBytes > 0).OrderBy(i => (double)i.FreeBytes / i.TotalBytes).FirstOrDefault();
+        return McpToolResults.Ok(new McpList<DiskSpaceItem>(items), lowest is null
+            ? $"{items.Count} locations."
+            : $"{items.Count} locations; the fullest is {lowest.Label ?? lowest.Path} with {FormatBytes(lowest.FreeBytes)} free of {FormatBytes(lowest.TotalBytes)}.");
+    }
+
+    private static string FormatBytes(long bytes) => $"{bytes / (1024.0 * 1024 * 1024):0.#} GB";
+}

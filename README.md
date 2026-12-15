@@ -115,6 +115,8 @@ dotnet run --project Javbuddy
 
 Javbuddy has a JSON API for scripts and other tools, under `/api/v1`. It's off by default. To turn it on, set an API key in the `Api__Key` environment variable and restart. Callers then send the key in the `X-Api-Key` header (or as `Authorization: Bearer <key>`). The interactive reference, with every route and a "Try it" panel, is at `/api/docs`. See the [configuration reference](docs/configuration.md#public-api) for the details and for rotating the key.
 
+The same key also turns on an MCP server at `/mcp`, so an AI assistant such as Claude Code can search the library and make everyday changes. It deletes nothing and writes no `.nfo` files, though a task it runs still does its usual tidying, such as removing old automatic backups. See [MCP server](docs/configuration.md#mcp-server) for connecting a client.
+
 ## Tech stack
 
 - .NET 11 Blazor Server (interactive server rendering over SignalR)

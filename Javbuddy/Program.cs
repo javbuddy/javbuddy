@@ -169,7 +169,7 @@ app.UseWhen(context => ApiEndpoints.IsApiRequest(context.Request), api =>
     api.UseStatusCodePages();
 });
 
-// Only the public API's routes ask for authentication (the "Api" policy on /api/v1); there's no default scheme or
+// Only the public API's routes ask for authentication (the "Api" policy on /api/v1 and /mcp); there's no default scheme or
 // fallback policy, so every other route stays anonymous as before.
 app.UseAuthentication();
 app.UseAuthorization();
@@ -195,5 +195,6 @@ app.MapDeoVrEndpoints();
 app.MapBackupEndpoints();
 app.MapClipExportEndpoints();
 app.MapApiEndpoints();
+app.MapMcpEndpoints();
 
 app.Run();

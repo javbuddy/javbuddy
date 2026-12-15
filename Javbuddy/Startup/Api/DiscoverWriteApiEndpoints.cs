@@ -1,4 +1,3 @@
-using Javbuddy.Models;
 using Javbuddy.Services.Api;
 using Javbuddy.Services.MovieDiscovery;
 using Javbuddy.Services.Movies;
@@ -28,48 +27,14 @@ public static class DiscoverWriteApiEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict);
     }
 
-    private static IResult CandidateNotFound(int id) =>
-        TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, detail: $"No discovered release has the id {id}.");
-
     public static async Task<IResult> AddAsync(HttpContext http, int candidateId, IMovieDiscoveryService discovery, IMovieDetailQueryService details, CancellationToken ct)
     {
-        if (await discovery.GetCandidateAsync(candidateId, ct) is null)
-        {
-            return CandidateNotFound(candidateId);
-        }
-
-        var outcome = await discovery.AddCandidateAsync(candidateId, ct);
-        if (outcome.Existing is { } existing)
-        {
-            return TypedResults.Problem(
-                statusCode: StatusCodes.Status409Conflict,
-                detail: $"The library already has {existing.Code}.",
-                extensions: new Dictionary<string, object?> { ["movieId"] = existing.Id, ["matchedCode"] = existing.Code });
-        }
-
-        var id = outcome.Added!.Movie.Id;
-        if (await details.GetByIdAsync(id, ct) is not { } movie)
-        {
-            return MovieApiEndpoints.MovieNotFound(id);
-        }
-        var location = $"{MovieApiEndpoints.PathBase(http)}{ApiEndpoints.Root}/movies/{id}";
-        return TypedResults.Created(location, await MovieApiEndpoints.ToDetailAsync(http, movie, null, details, ct));
+        var outcome = await ApiDiscoveryOperations.AddAsync(candidateId, discovery, ct);
+        return outcome.Error is { } error
+            ? error.ToProblem()
+            : await MovieWriteApiEndpoints.CreatedAsync(http, outcome.Value!, details, ct);
     }
 
-    public static async Task<IResult> DismissAsync(int candidateId, IMovieDiscoveryService discovery, CancellationToken ct)
-    {
-        if (await discovery.GetCandidateAsync(candidateId, ct) is not { } candidate)
-        {
-            return CandidateNotFound(candidateId);
-        }
-        if (candidate.Status == DiscoveredMovieStatus.Added)
-        {
-            return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, detail: $"{candidate.Code} was already added to the library.");
-        }
-        if (candidate.Status != DiscoveredMovieStatus.Dismissed)
-        {
-            await discovery.DismissCandidateAsync(candidateId, ct);
-        }
-        return TypedResults.NoContent();
-    }
+    public static Task<IResult> DismissAsync(int candidateId, IMovieDiscoveryService discovery, CancellationToken ct) =>
+        ApiDiscoveryOperations.DismissAsync(candidateId, discovery, ct).ToResultAsync(_ => TypedResults.NoContent());
 }

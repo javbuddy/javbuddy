@@ -1,0 +1,59 @@
+using System.Text.Json;
+using Javbuddy.Models;
+using Javbuddy.Services.Api;
+using Javbuddy.Services.Mcp;
+using ModelContextProtocol.Protocol;
+
+namespace Javbuddy.Tests.Services.Mcp;
+
+public sealed class McpToolResultsTests
+{
+    [Fact]
+    public void Ok_IsTheContractAsCamelCaseStructuredContent_WithEnumNames_AndTheSummaryAsText()
+    {
+        var result = McpToolResults.Ok(new SearchMovie(5, "ABP-5", "Title", MovieStatus.Got, true, null, "/movies/ABP-5"), "one line");
+
+        Assert.NotEqual(true, result.IsError);
+        Assert.Equal("one line", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+        var content = Assert.IsType<JsonElement>(result.StructuredContent);
+        Assert.Equal("ABP-5", content.GetProperty("code").GetString());
+        Assert.Equal("Got", content.GetProperty("status").GetString());
+        Assert.True(content.GetProperty("isFavorite").GetBoolean());
+    }
+
+    [Fact]
+    public void Error_IsAToolError_LabelledByKind_WithPathsRedacted()
+    {
+        var result = McpToolResults.Error(ApiError.Unprocessable("Couldn't write /library/ABP-5/ABP-5.mp4"));
+
+        Assert.True(result.IsError);
+        Assert.Null(result.StructuredContent);
+        var text = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+        Assert.StartsWith("Refused: ", text);
+        Assert.DoesNotContain("/library/ABP-5", text);
+    }
+
+    [Fact]
+    public void From_ErrorOutcome_IsAToolError()
+    {
+        var result = McpToolResults.From(ApiOutcome<int>.Fail(ApiError.MovieNotFound(3)), _ => "unused");
+
+        Assert.True(result.IsError);
+        Assert.Equal("Not found: No movie has the id 3.", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+    }
+
+    [Fact]
+    public void FromPage_SummarizesThePage()
+    {
+        var result = McpToolResults.FromPage(ApiOutcome.Ok(new Page<int>([1, 2], 10, 4, 2)), "movies");
+
+        Assert.Equal("2 of 10 movies (from 4).", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+    }
+
+    [Theory]
+    [MemberData(nameof(Kinds))]
+    public void EveryErrorKindHasALabel(ApiErrorKind kind) =>
+        Assert.NotEqual("Error", McpToolResults.Label(kind));
+
+    public static TheoryData<ApiErrorKind> Kinds() => [.. Enum.GetValues<ApiErrorKind>()];
+}

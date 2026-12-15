@@ -130,8 +130,9 @@ public interface IMovieService
     /// writes to the .nfo itself), mirroring AddActorToMovieAsync/RemoveActorFromMovieAsync's
     /// immediate-recheck pattern. For a movie whose folder has no .nfo it also creates one; when that fails
     /// the edits are still saved and the result is a success whose <see cref="OperationResult.ErrorMessage"/> is the
-    /// warning to show.</summary>
-    Task<OperationResult> UpdateMetadataAsync(int movieId, MovieMetadataUpdate update, CancellationToken ct = default);
+    /// warning to show. With <paramref name="createMissingNfo"/> false it writes no file at all (the MCP server, which
+    /// never writes into the library).</summary>
+    Task<OperationResult> UpdateMetadataAsync(int movieId, MovieMetadataUpdate update, bool createMissingNfo = true, CancellationToken ct = default);
 
     /// <summary>Writes a new .nfo from the movie's stored metadata when its folder has none, then marks the metadata
     /// as coming from a real file (so "Metadata incomplete" no longer lists it). Never touches an existing .nfo.
@@ -485,7 +486,7 @@ public class MovieService(
         return OperationResult.Ok();
     }
 
-    public async Task<OperationResult> UpdateMetadataAsync(int movieId, MovieMetadataUpdate update, CancellationToken ct = default)
+    public async Task<OperationResult> UpdateMetadataAsync(int movieId, MovieMetadataUpdate update, bool createMissingNfo = true, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies.Include(m => m.MovieFiles).FirstOrDefaultAsync(m => m.Id == movieId, ct);
@@ -520,7 +521,7 @@ public class MovieService(
         // already only ever touch the DB. The one exception is a folder with no .nfo at all: there is
         // nothing to conflict with, so the first save creates it.
         string? nfoWarning = null;
-        if (localLibraryClient is not null && movie.Code is not null
+        if (createMissingNfo && localLibraryClient is not null && movie.Code is not null
             && await localLibraryClient.ResolveNfoFilePathAsync(movie.Code, ct) is null
             && await localLibraryClient.ResolveMovieFolderPathAsync(movie.Code, ct) is not null)
         {

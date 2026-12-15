@@ -82,4 +82,22 @@ public sealed class ApiHandoffCacheTests : IDisposable
         time.Advance(TimeSpan.FromSeconds(1));
         Assert.Null(cache.Find<Payload>(handoff.Id, 1));
     }
+
+    [Fact]
+    public void FindOwner_GivesTheOwnerOfALiveEntryOfThatType_ElseNull()
+    {
+        var cache = Cache();
+        var handoff = cache.Add(42, new Payload("scrape"));
+
+        Assert.Equal(42, cache.FindOwner<Payload>(handoff.Id));
+        Assert.Equal(42, cache.FindOwner<Payload>($" {handoff.Id.ToUpperInvariant()} "));
+        Assert.Null(cache.FindOwner<OtherPayload>(handoff.Id));
+        Assert.Null(cache.FindOwner<Payload>("0123456789abcdef0123456789abcdef"));
+        Assert.Null(cache.FindOwner<Payload>(null));
+        Assert.Null(cache.FindOwner<Payload>(" "));
+
+        time.Advance(ApiHandoffCache.Lifetime);
+
+        Assert.Null(cache.FindOwner<Payload>(handoff.Id));
+    }
 }

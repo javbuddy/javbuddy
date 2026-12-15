@@ -52,6 +52,17 @@ The JSON API under `/api/v1` is a thin adapter over the same services the pages 
 - Endpoints never return EF entities. They return the records in `Services/Api/Api*Contracts.cs`, the public contract, built by the pure static `ApiMappers`. The JSON conventions belong to the contract types, not to the app's global JSON options, so Blazor and DeoVR output is unaffected: camelCase, enum names via a per-property converter, UTC dates. Errors are RFC 7807 ProblemDetails: 404 for an unknown id or code (checked before the write, never read from a service's message), 400 for a bad body, 409 for a task or .nfo push already running, a code already tracked or a name another actor or tag already has (read from the service's typed result), 422 for a service that refused (its message, with server paths redacted), 502/503 for an integration that failed or isn't configured, and 503 from the r18.dev catalog routes while its dump isn't imported. Writes go through the same services the pages use, and setters are idempotent (`Set*`, not the UI's toggles). A breaking contract change goes to `/api/v2`.
 - A call that acts on a large earlier result (applying a javinizer-go fetch) doesn't take it back from the client: `ApiHandoffCache` holds it in memory under an opaque id for 30 minutes, bound to the movie it was made for, and a miss is 410 Gone.
 - `Startup/ApiDocsEndpoints.cs` serves the OpenAPI document (`/api/v1/openapi.json`, built-in `Microsoft.AspNetCore.OpenApi`, limited to `/api/v1`) and the Scalar UI (`/api/docs`). Both are anonymous, and every route declares its tags, summary and responses so the document matches what it returns.
+- Logic both adapters need that is more than a service call (validation, caps, resolving a code, paging, choosing the error) lives in `Services/Api/Api*Operations.cs`, static methods that return an `ApiOutcome<T>`: a contract value or an `ApiError` with a kind (invalid, not found, conflict, gone, unprocessable, bad gateway, unavailable). `Startup/Api/ApiOutcomeResults.cs` turns an `ApiError` into the ProblemDetails status above.
+
+### MCP server (second adapter)
+
+`/mcp` is a second adapter over the same layer, built on the `ModelContextProtocol.AspNetCore` SDK:
+
+> tool (`Services/Mcp/*Tools.cs`) → `Services/Api/Api*Operations` / `Services/<Group>/*Service` → clients / `IDbContextFactory<AppDbContext>`
+
+- `Startup/McpEndpoints.cs` registers the server (stateless streamable HTTP) and maps `/mcp` behind the same `Api` policy, only when `Api__Key` is set and `Mcp__Enabled` isn't false (`McpEnvConfig`); otherwise `/mcp` isn't mapped and answers 404. `/mcp` counts as an API request, so its 401 and 404 are ProblemDetails, not the HTML not-found page.
+- Tool classes are `[McpServerToolType]` classes, built per call by DI. They hold no domain logic: they resolve the friendlier arguments an assistant sends (`McpResolvers`: an id or a fuzzy code, an actor by name, a tag by name that never creates one), call the shared operations, and return the same contract records as structured content with a one-line summary (`McpToolResults`). An `ApiError` becomes a tool error whose text is the kind and message, with server paths redacted.
+- Every tool states its hints (`ReadOnly`, `Destructive`, `Idempotent`, `OpenWorld`). No tool deletes anything or writes an `.nfo` file. Tools that would are kept out of `McpEndpoints.ToolTypes`; `DestructiveToolTypes`, registered only with `Mcp__AllowDestructive=true`, is the place for them and is empty.
 
 ## Data layer
 

@@ -315,6 +315,7 @@ public static class ServiceRegistration
         // Lets the API branch's status-code pages and exception handler (Program.cs) write ProblemDetails.
         services.AddProblemDetails();
         services.AddApiDocs();
+        services.AddJavbuddyMcp(configuration);
 
         return services;
     }

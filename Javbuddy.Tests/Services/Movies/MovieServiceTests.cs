@@ -916,6 +916,25 @@ public class MovieServiceTests
     }
 
     [Fact]
+    public async Task UpdateMetadataAsync_FolderWithoutNfo_WithoutCreateMissingNfo_SavesButWritesNoFile()
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = await AddMovieAsync(factory, "ABC-100");
+        var library = Substitute.For<ILocalLibraryClient>();
+        library.ResolveNfoFilePathAsync("ABC-100", Arg.Any<CancellationToken>()).Returns((string?)null);
+        library.ResolveMovieFolderPathAsync("ABC-100", Arg.Any<CancellationToken>()).Returns("/library/ABC-100");
+
+        var result = await new MovieService(factory, localLibraryClient: library)
+            .UpdateMetadataAsync(movieId, TitleOnlyUpdate("Edited"), createMissingNfo: false);
+
+        Assert.True(result.Success);
+        Assert.Null(result.ErrorMessage);
+        await library.DidNotReceiveWithAnyArgs().CreateNfoAsync(default!, default!, default);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal("Edited", (await db.Movies.SingleAsync(m => m.Id == movieId)).MetaTitle);
+    }
+
+    [Fact]
     public async Task UpdateMetadataAsync_NfoCannotBeCreated_StillSavesTheEditsAndReturnsAWarning()
     {
         using var factory = new TestDbContextFactory();

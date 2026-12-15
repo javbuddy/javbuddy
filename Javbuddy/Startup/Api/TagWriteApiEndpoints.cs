@@ -46,8 +46,7 @@ public static class TagWriteApiEndpoints
             .ProducesValidationProblem();
     }
 
-    private static IResult TagNotFound(int id) =>
-        TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, detail: $"No tag has the id {id}.");
+    private static IResult TagNotFound(int id) => ApiError.TagNotFound(id).ToProblem();
 
     /// <summary>409 for a name another tag has (with that tag's id), else 422 with the service's reason.</summary>
     private static IResult Refused(TagOperationResult result) =>
@@ -121,10 +120,7 @@ public static class TagWriteApiEndpoints
     public static async Task<IResult> BulkAsync(TagBulkRequest? request, ITagService tags, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
-        if (request?.TagIds is not { Count: > 0 } ids || ids.Count > MaxBulkTags)
-        {
-            errors["tagIds"] = [$"tagIds must hold between 1 and {MaxBulkTags} ids."];
-        }
+        ApiTagOperations.ValidateTagIds(request?.TagIds, MaxBulkTags, errors);
         if (request?.Action is not { } action || !Enum.IsDefined(action))
         {
             errors["action"] = ["action must be approve."];
@@ -133,8 +129,6 @@ public static class TagWriteApiEndpoints
         {
             return TypedResults.ValidationProblem(errors);
         }
-
-        var updated = await tags.ApproveManyAsync([.. request!.TagIds!.Distinct()], ct);
-        return TypedResults.Ok(new TagBulkResult(TagBulkAction.Approve, updated));
+        return await ApiTagOperations.ApproveManyAsync(request!.TagIds, MaxBulkTags, tags, ct).ToResultAsync(TypedResults.Ok);
     }
 }
