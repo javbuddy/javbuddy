@@ -1293,4 +1293,65 @@ public class TagServiceTests
         Assert.Equal(2, searched.TotalMovieCount);
         Assert.Equal("Rem", Assert.Single(searched.Subtags).Name);
     }
+
+    [Fact]
+    public async Task GetTagItemAsync_GivesOneTagWithItsCounts_AndNullForAnActorTagOrNoTag()
+    {
+        using var factory = new TestDbContextFactory();
+        int parentId, childId, actorTagId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var parent = new Tag { Name = "Parent" };
+            var child = new Tag { Name = "Child", ParentTag = parent, NeedsReview = true };
+            var actorTag = new Tag { Name = "Blonde", IsActorTag = true };
+            var movie = new Movie { Code = "TAGITEM-1" };
+            db.AddRange(parent, child, actorTag, movie);
+            await db.SaveChangesAsync();
+            db.MovieTags.Add(new MovieTag { MovieId = movie.Id, TagId = child.Id });
+            var scene = new Scene { MovieId = movie.Id, StartSeconds = 0 };
+            db.Scenes.Add(scene);
+            await db.SaveChangesAsync();
+            db.SceneTags.Add(new SceneTag { SceneId = scene.Id, TagId = child.Id });
+            await db.SaveChangesAsync();
+            (parentId, childId, actorTagId) = (parent.Id, child.Id, actorTag.Id);
+        }
+        var service = CreateService(factory);
+
+        var childItem = await service.GetTagItemAsync(childId);
+        Assert.NotNull(childItem);
+        Assert.Equal(("Child", 1, 1, true, (int?)parentId, "Parent"), (childItem.Name, childItem.MovieCount, childItem.SceneCount, childItem.NeedsReview, childItem.ParentTagId, childItem.ParentTagName));
+        var parentItem = await service.GetTagItemAsync(parentId);
+        Assert.NotNull(parentItem);
+        Assert.Equal((0, 0, 1), (parentItem.MovieCount, parentItem.SceneCount, parentItem.SubtagCount));
+        Assert.Null(await service.GetTagItemAsync(actorTagId));
+        Assert.Null(await service.GetTagItemAsync(childId + 1000));
+    }
+
+    [Fact]
+    public async Task CreateTagAsync_AndRenameAsync_NameTheTagThatAlreadyHasTheName()
+    {
+        using var factory = new TestDbContextFactory();
+        int existingId, otherId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var existing = new Tag { Name = "Taken" };
+            var other = new Tag { Name = "Other" };
+            db.Tags.AddRange(existing, other);
+            await db.SaveChangesAsync();
+            (existingId, otherId) = (existing.Id, other.Id);
+        }
+        var service = CreateService(factory);
+
+        var created = await service.CreateTagAsync(" Taken ", null);
+        Assert.False(created.Success);
+        Assert.Equal(existingId, created.DuplicateOfId);
+
+        var renamed = await service.RenameAsync(otherId, "Taken");
+        Assert.False(renamed.Success);
+        Assert.Equal(existingId, renamed.DuplicateOfId);
+
+        var renamedToItself = await service.RenameAsync(existingId, "Taken");
+        Assert.True(renamedToItself.Success);
+        Assert.Null((await service.CreateTagAsync("Under missing parent", 999_999)).DuplicateOfId);
+    }
 }

@@ -386,8 +386,12 @@ else
 
         try
         {
-            await DiscoveryService.AddCandidateAsync(candidate.Id);
-            recentlyAdded.Add((candidate.Code, candidate.Title));
+            var outcome = await DiscoveryService.AddCandidateAsync(candidate.Id);
+            // A code the library already has (added another way since the scan) adds nothing: the release just leaves the list.
+            if (outcome.Existing is null)
+            {
+                recentlyAdded.Add((candidate.Code, candidate.Title));
+            }
             RemoveCandidate(candidate.Id);
         }
         catch (Exception ex)

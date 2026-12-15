@@ -27,7 +27,7 @@ public sealed record ActorDetail(
     string? LastName,
     string? JapaneseNameKanji,
     string? JapaneseNameKana,
-    IReadOnlyList<string> Aliases,
+    IReadOnlyList<ActorAliasItem> Aliases,
     bool IsFavorite,
     bool IsRetired,
     bool IsTransgender,
@@ -46,6 +46,10 @@ public sealed record ActorDetail(
     string? ImageUrl,
     string WebUrl,
     string MissingReleasesUrl);
+
+/// <summary>Another name an actor is credited under. <c>id</c> is what DELETE /actors/{id}/aliases/{aliasId}
+/// takes.</summary>
+public sealed record ActorAliasItem(int Id, string Name);
 
 /// <summary>A tag (actor tags aren't listed). <c>label</c> is "Parent › Name" for a subtag. <c>movieCount</c> counts
 /// the movies carrying it directly, <c>sceneCount</c> the scenes; <c>needsReview</c> marks one metadata added that

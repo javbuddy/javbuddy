@@ -33,6 +33,32 @@ public class ActorUpdateModel
     public bool IsRetired { get; set; }
     public bool IsTransgender { get; set; }
     public List<ActorCupSizePeriodModel> CupSizePeriods { get; set; } = new();
+
+    /// <summary>The actor's current values, as Actor Edit starts from them. <paramref name="actor"/> must be read
+    /// with its <see cref="Actor.CupSizePeriods"/>, or saving the model would remove them.</summary>
+    public static ActorUpdateModel From(Actor actor) => new()
+    {
+        Id = actor.Id,
+        FirstName = actor.FirstName ?? "",
+        LastName = actor.LastName,
+        JapaneseNameKanji = actor.JapaneseNameKanji,
+        JapaneseNameKana = actor.JapaneseNameKana,
+        R18DevName = actor.R18DevName,
+        JellyfinPersonId = actor.JellyfinPersonId,
+        R18DevId = actor.R18DevId,
+        HeightCm = actor.HeightCm,
+        CupSize = actor.CupSize,
+        Bust = actor.Bust,
+        Waist = actor.Waist,
+        Hips = actor.Hips,
+        BirthDate = actor.BirthDate,
+        IsRetired = actor.IsRetired,
+        IsTransgender = actor.IsTransgender,
+        CupSizePeriods = actor.CupSizePeriods
+            .OrderBy(p => p.EffectiveFrom)
+            .Select(p => new ActorCupSizePeriodModel { EffectiveFrom = p.EffectiveFrom, CupSize = p.CupSize })
+            .ToList()
+    };
 }
 
 /// <summary>One row of Actor Edit's dated cup size list.</summary>
@@ -44,9 +70,13 @@ public class ActorCupSizePeriodModel
 
 public record ActorOperationResult(bool Success, string? ErrorMessage = null, Actor? Actor = null, string? Warning = null)
 {
+    /// <summary>Set when the change was refused because another actor already has the name: that actor's id.</summary>
+    public int? DuplicateOfId { get; init; }
+
     public static ActorOperationResult Ok(Actor actor) => new(true, null, actor);
     public static ActorOperationResult OkWithWarning(Actor actor, string warning) => new(true, null, actor, warning);
     public static ActorOperationResult Fail(string error) => new(false, error, null);
+    public static ActorOperationResult Duplicate(int existingActorId, string error) => new(false, error, null) { DuplicateOfId = existingActorId };
 }
 
 public record ActorMergeCandidate(
@@ -134,6 +164,11 @@ public interface IActorService
     /// <paramref name="favoritesOnly"/>. Unidentified performers are left out, as the list leaves them out by default.</summary>
     Task<ActorCardPage> GetActorCardPageAsync(string? search, bool favoritesOnly, int skip, int take, CancellationToken ct = default);
     Task<bool> ToggleFavoriteAsync(int actorId, CancellationToken ct = default);
+
+    /// <summary>Sets an actor's favorite flag (idempotent: favoriting a favorite keeps its <c>FavoritedAt</c>). Fails
+    /// when the actor doesn't exist, or for an unidentified performer, who can't be a favorite (unfavoriting one is
+    /// allowed and changes nothing).</summary>
+    Task<OperationResult> SetFavoriteAsync(int actorId, bool isFavorite, CancellationToken ct = default);
     Task<bool> IsJellyfinEnabledAsync(CancellationToken ct = default);
     Task<ActorEnrichmentResult> RefreshMetadataAsync(int actorId, CancellationToken ct = default);
     Task<ActorOperationResult> CreateAsync(string firstName, string? lastName, CancellationToken ct = default);
@@ -188,6 +223,7 @@ public class ActorService(
         return await db.Actors
             .AsNoTracking()
             .Include(a => a.Aliases)
+            .Include(a => a.CupSizePeriods)
             .FirstOrDefaultAsync(a => a.Id == id, ct);
     }
 
@@ -227,14 +263,14 @@ public class ActorService(
             ? ActorDisplayName.Placeholder(firstName, lastName)
             : ActorDisplayName.Format(firstName, lastName);
 
-        var duplicate = await db.Actors.AnyAsync(a =>
-            a.Id != model.Id
-            && a.FirstName == firstName
-            && a.LastName == lastName, ct);
+        var duplicateId = await db.Actors
+            .Where(a => a.Id != model.Id && a.FirstName == firstName && a.LastName == lastName)
+            .Select(a => (int?)a.Id)
+            .FirstOrDefaultAsync(ct);
 
-        if (duplicate)
+        if (duplicateId is { } existingId)
         {
-            return ActorOperationResult.Fail($"An actor named \"{proposedDisplayName}\" already exists.");
+            return ActorOperationResult.Duplicate(existingId, $"An actor named \"{proposedDisplayName}\" already exists.");
         }
 
         // Only standard sizes can be picked, but a non-standard value already stored is kept as-is.
@@ -424,10 +460,13 @@ public class ActorService(
         var actor = new Actor { FirstName = first, LastName = last };
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var exists = await db.Actors.AnyAsync(a => a.FirstName == first && a.LastName == last, ct);
-        if (exists)
+        var existingId = await db.Actors
+            .Where(a => a.FirstName == first && a.LastName == last)
+            .Select(a => (int?)a.Id)
+            .FirstOrDefaultAsync(ct);
+        if (existingId is { } duplicateId)
         {
-            return ActorOperationResult.Fail($"An actor named \"{actor.DisplayName}\" already exists.");
+            return ActorOperationResult.Duplicate(duplicateId, $"An actor named \"{actor.DisplayName}\" already exists.");
         }
 
         db.Actors.Add(actor);
@@ -1123,10 +1162,33 @@ public class ActorService(
         // An unidentified performer isn't someone to follow: favorites drive the "favorite actor" filters and Cleanup.
         if (actor is null || actor.IsPlaceholder) return false;
 
-        actor.IsFavorite = !actor.IsFavorite;
-        actor.FavoritedAt = actor.IsFavorite ? DateTime.UtcNow : null;
+        ApplyFavorite(actor, !actor.IsFavorite, DateTime.UtcNow);
         await db.SaveChangesAsync(ct);
         return actor.IsFavorite;
+    }
+
+    public async Task<OperationResult> SetFavoriteAsync(int actorId, bool isFavorite, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var actor = await db.Actors.FindAsync([actorId], ct);
+        if (actor is null) return OperationResult.Fail("Actor not found.");
+        if (isFavorite && actor.IsPlaceholder) return OperationResult.Fail("An unidentified performer can't be a favorite.");
+
+        if (ApplyFavorite(actor, isFavorite, DateTime.UtcNow))
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        return OperationResult.Ok();
+    }
+
+    /// <summary>Sets the flag, stamping <c>FavoritedAt</c> only when it becomes a favorite. False when it already was
+    /// what's asked.</summary>
+    private static bool ApplyFavorite(Actor actor, bool isFavorite, DateTime now)
+    {
+        if (actor.IsFavorite == isFavorite) return false;
+        actor.IsFavorite = isFavorite;
+        actor.FavoritedAt = isFavorite ? now : null;
+        return true;
     }
 
     public async Task<ActorEnrichmentResult> RefreshMetadataAsync(int actorId, CancellationToken ct = default)

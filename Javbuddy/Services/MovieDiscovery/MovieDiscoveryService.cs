@@ -19,8 +19,13 @@ public interface IMovieDiscoveryService
     /// shared by the manual "Scan Now" button and the weekly <c>MovieDiscoveryScanTask</c>.</summary>
     Task<MovieDiscoveryScanResult> RunScanAsync(IProgress<TaskProgress>? progress = null, CancellationToken ct = default);
 
-    /// <summary>Adds the candidate to the library via <see cref="IMovieAddService"/> and marks it Added.</summary>
-    Task<MovieAddResult> AddCandidateAsync(int candidateId, CancellationToken ct = default);
+    /// <summary>One candidate, whatever its status, or null when there's no such candidate.</summary>
+    Task<DiscoveredMovieCandidate?> GetCandidateAsync(int candidateId, CancellationToken ct = default);
+
+    /// <summary>Adds the candidate to the library via <see cref="IMovieAddService.AddIfNotTrackedAsync"/> and marks it
+    /// Added. When the library already tracks a movie the code matches (added since the scan), nothing is added, the
+    /// candidate is marked Added as a scan would mark it, and the outcome's <c>Existing</c> names that movie.</summary>
+    Task<MovieAddOutcome> AddCandidateAsync(int candidateId, CancellationToken ct = default);
 
     Task DismissCandidateAsync(int candidateId, CancellationToken ct = default);
 }
@@ -187,19 +192,26 @@ public class MovieDiscoveryService(
         return new MovieDiscoveryScanResult(found.Count, newCount, alreadyTrackedCount);
     }
 
-    public async Task<MovieAddResult> AddCandidateAsync(int candidateId, CancellationToken ct = default)
+    public async Task<DiscoveredMovieCandidate?> GetCandidateAsync(int candidateId, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await db.DiscoveredMovieCandidates.AsNoTracking().FirstOrDefaultAsync(c => c.Id == candidateId, ct);
+    }
+
+    public async Task<MovieAddOutcome> AddCandidateAsync(int candidateId, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var candidate = await db.DiscoveredMovieCandidates.FirstOrDefaultAsync(c => c.Id == candidateId, ct)
             ?? throw new InvalidOperationException($"Discovered movie candidate {candidateId} not found.");
 
-        var result = await movieAddService.AddAsync(candidate.Code, ct);
+        var outcome = await movieAddService.AddIfNotTrackedAsync(candidate.Code, ct);
 
         // javinizer-go/r18.dev only index a release once it's actually out, so an upcoming/
         // pre-order title normally comes back with no metadata at all — fall back to what the
         // studio's own site (and so this candidate) already told us, rather than leaving the
-        // newly-added Movie blank until a real provider catches up.
-        if (!result.MetadataFound)
+        // newly-added Movie blank until a real provider catches up. A movie the library already
+        // had keeps its own metadata.
+        if (outcome.Added is { MetadataFound: false } result)
         {
             var tracked = await db.Movies.FindAsync([result.Movie.Id], ct);
             if (tracked is not null)
@@ -213,7 +225,7 @@ public class MovieDiscoveryService(
         candidate.LastSeenAt = timeProvider.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync(ct);
 
-        return result;
+        return outcome;
     }
 
     public async Task DismissCandidateAsync(int candidateId, CancellationToken ct = default)

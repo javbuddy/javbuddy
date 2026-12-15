@@ -393,6 +393,18 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/movies/{id}/metadata/javinizer/apply", "post", "200")]
     [InlineData("/api/v1/movies/{id}/nfo/sync", "post", "200")]
     [InlineData("/api/v1/nfo/push", "post", "202")]
+    [InlineData("/api/v1/actors", "post", "201")]
+    [InlineData("/api/v1/actors/{id}", "patch", "200")]
+    [InlineData("/api/v1/actors/{id}/favorite", "put", "200")]
+    [InlineData("/api/v1/actors/{id}/refresh", "post", "200")]
+    [InlineData("/api/v1/actors/{id}/aliases", "post", "200")]
+    [InlineData("/api/v1/actors/{id}/aliases/{aliasId}", "delete", "200")]
+    [InlineData("/api/v1/tags", "post", "201")]
+    [InlineData("/api/v1/tags/{id}", "patch", "200")]
+    [InlineData("/api/v1/tags/{id}/approve", "post", "200")]
+    [InlineData("/api/v1/tags/bulk", "post", "200")]
+    [InlineData("/api/v1/discover/{candidateId}/add", "post", "201")]
+    [InlineData("/api/v1/discover/{candidateId}/dismiss", "post", "204")]
     public async Task OpenApiDocument_ListsTheWriteRoutes_WithTheirSuccessCode(string path, string method, string success)
     {
         var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
@@ -406,6 +418,8 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [Theory]
     [InlineData("/api/v1/movies/{id}/metadata", "MovieMetadataPatch")]
     [InlineData("/api/v1/movies/{id}/files/{fileId}", "MovieFilePatch")]
+    [InlineData("/api/v1/actors/{id}", "ActorPatch")]
+    [InlineData("/api/v1/tags/{id}", "TagPatch")]
     public async Task OpenApiDocument_DocumentsThePatchBodies(string path, string schema)
     {
         var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
@@ -430,6 +444,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("ClipType", new[] { "scene", "highlight", "apex" })]
     [InlineData("ClipTagSource", new[] { "own", "inherited", "rolledUp" })]
     [InlineData("ClipActorSource", new[] { "own", "scene", "highlight", "cast" })]
+    [InlineData("TagBulkAction", new[] { "approve" })]
     public async Task OpenApiDocument_ShowsClipEnumsAsTheirJsonNames(string schema, string[] expected)
     {
         var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));

@@ -33,14 +33,14 @@ public class ApiActorMappersTests
             Bust = 83,
             CreatedAt = new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Unspecified),
         };
-        actor.Aliases.Add(new ActorAlias { Name = "Yua M" });
-        actor.Aliases.Add(new ActorAlias { Name = "Mikami" });
+        actor.Aliases.Add(new ActorAlias { Id = 7, Name = "Yua M" });
+        actor.Aliases.Add(new ActorAlias { Id = 8, Name = "Mikami" });
         var card = new ActorCardModel(3, "Mikami Yua", 5, HasImage: false, OwnedCount: 2, BirthDate: actor.BirthDate);
 
         var detail = ApiMappers.ToActorDetail(actor, card, "/jb");
 
         Assert.Equal("Mikami Yua", detail.Name);
-        Assert.Equal(["Mikami", "Yua M"], detail.Aliases);
+        Assert.Equal([new ActorAliasItem(8, "Mikami"), new ActorAliasItem(7, "Yua M")], detail.Aliases);
         Assert.Equal(new DateOnly(1993, 8, 16), detail.BirthDate);
         Assert.Equal((5, 2, 3), (detail.MovieCount, detail.OwnedCount, detail.WantedCount));
         Assert.Equal(DateTimeKind.Utc, detail.AddedAt.Kind);

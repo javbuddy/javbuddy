@@ -259,6 +259,8 @@ public class MovieDiscoverTests : BunitContext
     {
         var discoveryService = Substitute.For<IMovieDiscoveryService>();
         discoveryService.GetCandidateSectionsAsync(Arg.Any<CancellationToken>()).Returns([S1Section(View(Candidate(1, "SIVR-501", title: "Sample Title")))]);
+        discoveryService.AddCandidateAsync(1, Arg.Any<CancellationToken>())
+            .Returns(new MovieAddOutcome(new MovieAddResult(new Movie { Code = "SIVR-501", Title = "Sample Title" }, true, null), null));
         Services.AddSingleton(discoveryService);
 
         var cut = Render<MovieDiscover>();
@@ -270,6 +272,25 @@ public class MovieDiscoverTests : BunitContext
         Assert.Empty(cut.FindAll("article.discover-candidate-card"));
         Assert.Contains("Added this session", cut.Markup);
         Assert.Contains("SIVR-501", cut.Find("ul.discover-result-list").TextContent);
+    }
+
+    [Fact]
+    public async Task MovieDiscover_ClickingAdd_ForACodeTheLibraryAlreadyHas_RemovesTheRowWithoutListingItAsAdded()
+    {
+        var discoveryService = Substitute.For<IMovieDiscoveryService>();
+        discoveryService.GetCandidateSectionsAsync(Arg.Any<CancellationToken>()).Returns([S1Section(View(Candidate(1, "SIVR-501", title: "Sample Title")))]);
+        discoveryService.AddCandidateAsync(1, Arg.Any<CancellationToken>())
+            .Returns(new MovieAddOutcome(null, new Movie { Id = 9, Code = "SIVR-501", Status = MovieStatus.Got }));
+        Services.AddSingleton(discoveryService);
+
+        var cut = Render<MovieDiscover>();
+        var addButton = cut.FindAll("button").First(b => b.TextContent.Trim() == "Add");
+
+        await cut.InvokeAsync(() => addButton.Click());
+
+        Assert.Empty(cut.FindAll("article.discover-candidate-card"));
+        Assert.DoesNotContain("Added this session", cut.Markup);
+        Assert.DoesNotContain("Failed to add", cut.Markup);
     }
 
     [Fact]
@@ -293,7 +314,7 @@ public class MovieDiscoverTests : BunitContext
     public async Task MovieDiscover_ClickingAdd_ShowsLoadingSpinnerAndAddingLabelWhileInFlight()
     {
         var discoveryService = Substitute.For<IMovieDiscoveryService>();
-        var tcs = new TaskCompletionSource<MovieAddResult>();
+        var tcs = new TaskCompletionSource<MovieAddOutcome>();
         discoveryService.GetCandidateSectionsAsync(Arg.Any<CancellationToken>()).Returns([S1Section(View(Candidate(1, "SIVR-501", title: "Sample Title")))]);
         discoveryService.AddCandidateAsync(1, Arg.Any<CancellationToken>()).Returns(tcs.Task);
         Services.AddSingleton(discoveryService);
@@ -316,7 +337,7 @@ public class MovieDiscoverTests : BunitContext
             Assert.Null(actions.QuerySelectorAll("button").FirstOrDefault(b => b.TextContent.Trim() == "Dismiss"));
         });
 
-        await cut.InvokeAsync(() => tcs.SetResult(new MovieAddResult(new Movie { Code = "SIVR-501", Title = "Sample Title" }, true, null)));
+        await cut.InvokeAsync(() => tcs.SetResult(new MovieAddOutcome(new MovieAddResult(new Movie { Code = "SIVR-501", Title = "Sample Title" }, true, null), null)));
 
         cut.WaitForAssertion(() =>
         {
@@ -331,7 +352,7 @@ public class MovieDiscoverTests : BunitContext
         var discoveryService = Substitute.For<IMovieDiscoveryService>();
         discoveryService.GetCandidateSectionsAsync(Arg.Any<CancellationToken>()).Returns([S1Section(View(Candidate(1, "SIVR-501", title: "Sample Title")))]);
         discoveryService.AddCandidateAsync(1, Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<MovieAddResult>(new InvalidOperationException("Metadata service unreachable")));
+            .Returns(Task.FromException<MovieAddOutcome>(new InvalidOperationException("Metadata service unreachable")));
         Services.AddSingleton(discoveryService);
 
         var cut = Render<MovieDiscover>();
@@ -387,7 +408,7 @@ public class MovieDiscoverTests : BunitContext
     public async Task MovieDiscover_CandidateAddingInFlight_DisablesOtherCandidates()
     {
         var discoveryService = Substitute.For<IMovieDiscoveryService>();
-        var tcs = new TaskCompletionSource<MovieAddResult>();
+        var tcs = new TaskCompletionSource<MovieAddOutcome>();
         discoveryService.GetCandidateSectionsAsync(Arg.Any<CancellationToken>())
             .Returns([S1Section(View(Candidate(1, "SIVR-501")), View(Candidate(2, "SIVR-502")))]);
         discoveryService.AddCandidateAsync(1, Arg.Any<CancellationToken>()).Returns(tcs.Task);
@@ -411,7 +432,7 @@ public class MovieDiscoverTests : BunitContext
             Assert.All(secondButtons, b => Assert.True(b.HasAttribute("disabled")));
         });
 
-        await cut.InvokeAsync(() => tcs.SetResult(new MovieAddResult(new Movie { Code = "SIVR-501", Title = "Sample Title" }, true, null)));
+        await cut.InvokeAsync(() => tcs.SetResult(new MovieAddOutcome(new MovieAddResult(new Movie { Code = "SIVR-501", Title = "Sample Title" }, true, null), null)));
     }
 
     private static DiscoveredMovieCandidateView[] Views(int count, int firstId = 1) =>

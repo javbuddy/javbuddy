@@ -18,8 +18,12 @@ public enum TagSortOrder
 
 public record TagOperationResult(bool Success, string? ErrorMessage = null, Tag? Tag = null)
 {
+    /// <summary>Set when the change was refused because another tag already has the name: that tag's id.</summary>
+    public int? DuplicateOfId { get; init; }
+
     public static TagOperationResult Ok(Tag tag) => new(true, null, tag);
     public static TagOperationResult Fail(string error) => new(false, error, null);
+    public static TagOperationResult Duplicate(int existingTagId, string error) => new(false, error, null) { DuplicateOfId = existingTagId };
 }
 
 public record TagListItem(
@@ -58,6 +62,10 @@ public interface ITagService
     Task<IReadOnlyList<TagTreeNode>> GetTagTreeAsync(string? search = null, CancellationToken ct = default);
     Task<IReadOnlyList<int>> GetTagSubtreeIdsAsync(int tagId, CancellationToken ct = default);
     Task<Tag?> GetByIdAsync(int id, CancellationToken ct = default);
+
+    /// <summary>One tag as <see cref="GetTagsAsync"/> lists it, with its counts; null when there's no such tag or it's
+    /// an actor tag (which the list leaves out).</summary>
+    Task<TagListItem?> GetTagItemAsync(int id, CancellationToken ct = default);
     Task<TagOperationResult> CreateTagAsync(string name, CancellationToken ct = default);
     Task<TagOperationResult> CreateTagAsync(string name, int? parentTagId, CancellationToken ct = default);
     Task<TagOperationResult> SetParentAsync(int tagId, int? parentTagId, CancellationToken ct = default);
@@ -97,26 +105,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
             query = query.Where(t => EF.Functions.Like(t.Name, pattern, SqlLike.EscapeChar) || (t.ParentTag != null && EF.Functions.Like(t.ParentTag.Name, pattern, SqlLike.EscapeChar)));
         }
 
-        var projected = await query
-            .Select(t => new TagListItem(
-                t.Id,
-                t.Name,
-                t.MovieTags.Count,
-                t.NeedsReview,
-                t.CreatedAt,
-                t.ParentTagId,
-                t.ParentTag != null ? t.ParentTag.Name : null,
-                t.Subtags.Count))
-            .ToListAsync(ct);
-
-        var sceneCounts = await db.SceneTags
-            .GroupBy(st => st.TagId)
-            .Select(g => new { TagId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.TagId, x => x.Count, ct);
-        if (sceneCounts.Count > 0)
-        {
-            projected = projected.Select(t => t with { SceneCount = sceneCounts.GetValueOrDefault(t.Id) }).ToList();
-        }
+        var projected = await ToListItemsAsync(db, query, ct);
 
         return sort switch
         {
@@ -202,6 +191,43 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         return await db.Tags.AsNoTracking().Include(t => t.ParentTag).FirstOrDefaultAsync(t => t.Id == id, ct);
     }
 
+    public async Task<TagListItem?> GetTagItemAsync(int id, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var items = await ToListItemsAsync(db, db.Tags.AsNoTracking().Where(t => t.Id == id && !t.IsActorTag), ct);
+        return items.SingleOrDefault();
+    }
+
+    /// <summary>The tags <paramref name="query"/> selects as list items: movie and subtag counts from the database,
+    /// scene counts from one grouped read.</summary>
+    private static async Task<List<TagListItem>> ToListItemsAsync(AppDbContext db, IQueryable<Tag> query, CancellationToken ct)
+    {
+        var projected = await query
+            .Select(t => new TagListItem(
+                t.Id,
+                t.Name,
+                t.MovieTags.Count,
+                t.NeedsReview,
+                t.CreatedAt,
+                t.ParentTagId,
+                t.ParentTag != null ? t.ParentTag.Name : null,
+                t.Subtags.Count))
+            .ToListAsync(ct);
+
+        if (projected.Count == 0) return projected;
+
+        // One tag (GetTagItemAsync) counts its own scenes only.
+        var onlyId = projected.Count == 1 ? projected[0].Id : (int?)null;
+        var sceneTags = onlyId is { } id ? db.SceneTags.Where(st => st.TagId == id) : db.SceneTags;
+        var sceneCounts = await sceneTags
+            .GroupBy(st => st.TagId)
+            .Select(g => new { TagId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.TagId, x => x.Count, ct);
+        return sceneCounts.Count > 0
+            ? projected.Select(t => t with { SceneCount = sceneCounts.GetValueOrDefault(t.Id) }).ToList()
+            : projected;
+    }
+
     public Task<TagOperationResult> CreateTagAsync(string name, CancellationToken ct = default) =>
         CreateTagAsync(name, parentTagId: null, ct);
 
@@ -220,10 +246,9 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
-        var duplicate = await db.Tags.AnyAsync(t => t.Name == trimmed, ct);
-        if (duplicate)
+        if (await FindNamedAsync(db, trimmed, exceptTagId: null, ct) is { } duplicateId)
         {
-            return TagOperationResult.Fail($"A tag named \"{trimmed}\" already exists.");
+            return TagOperationResult.Duplicate(duplicateId, $"A tag named \"{trimmed}\" already exists.");
         }
 
         if (parentTagId.HasValue)
@@ -344,10 +369,9 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
-        var duplicate = await db.Tags.AnyAsync(t => t.Id != tagId && t.Name == trimmed, ct);
-        if (duplicate)
+        if (await FindNamedAsync(db, trimmed, exceptTagId: tagId, ct) is { } duplicateId)
         {
-            return TagOperationResult.Fail($"A tag named \"{trimmed}\" already exists.");
+            return TagOperationResult.Duplicate(duplicateId, $"A tag named \"{trimmed}\" already exists.");
         }
 
         var tag = await db.Tags.Include(t => t.Subtags).FirstOrDefaultAsync(t => t.Id == tagId, ct);
@@ -371,6 +395,14 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
         return TagOperationResult.Ok(tag);
     }
+
+    /// <summary>The id of the tag already named <paramref name="name"/> (other than <paramref name="exceptTagId"/>), or
+    /// null.</summary>
+    private static Task<int?> FindNamedAsync(AppDbContext db, string name, int? exceptTagId, CancellationToken ct) =>
+        db.Tags
+            .Where(t => t.Name == name && (exceptTagId == null || t.Id != exceptTagId))
+            .Select(t => (int?)t.Id)
+            .FirstOrDefaultAsync(ct);
 
     public async Task<IReadOnlyList<TagMergeCandidate>> GetMergeCandidatesAsync(int sourceTagId, string? search = null, CancellationToken ct = default)
     {
