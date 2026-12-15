@@ -189,6 +189,21 @@ public class MovieMetadataMapperTests
     // Javinizer-go aggregates cast from several scrapers, which can list the same
     // actress in both name orderings, as a single combined field, or twice.
     [Fact]
+    public void ActressNames_ListsTheNamesFormatActressesJoins()
+    {
+        List<ActressViewDto> actresses =
+        [
+            new() { LastName = "Yura", FirstName = "Kana" },
+            new() { LastName = "Kana", FirstName = "Yura" },
+            new() { JapaneseName = "三上悠亜" },
+        ];
+
+        Assert.Equal(["Yura Kana", "三上悠亜"], MovieMetadataMapper.ActressNames(actresses));
+        Assert.Equal("Yura Kana, 三上悠亜", MovieMetadataMapper.FormatActresses(actresses));
+        Assert.Empty(MovieMetadataMapper.ActressNames(null));
+    }
+
+    [Fact]
     public void FormatActresses_CollapsesOrderPermutationsAndExactDuplicates()
     {
         List<ActressViewDto> actresses =

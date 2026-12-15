@@ -14,6 +14,9 @@ public interface IMediaServerClient
     /// <summary>Searches the whole server for a movie by code. An empty result (not an error) when the integration is disabled.</summary>
     Task<MediaServerLookupResult> LookupMovieAsync(string query, CancellationToken ct = default);
     Task<string?> GetWebUrlAsync(string itemId, string? serverId = null, CancellationToken ct = default);
+    /// <summary>The web address item links start with (the external URL, else the base URL), or null when the
+    /// integration is off or not configured. For building many links at once without re-reading settings per link.</summary>
+    Task<string?> GetWebBaseUrlAsync(CancellationToken ct = default);
     Task<MediaServerTestResult> TestConnectionAsync(CancellationToken ct = default);
     Task<string?> GetExternalUrlAsync(CancellationToken ct = default);
 }
@@ -173,12 +176,15 @@ public class JellyfinClient : ApiClientBase<JellyfinSettings>, IJellyfinClient
     public async Task<string?> GetWebUrlAsync(string itemId, string? serverId = null, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(serverId)) return null;
-        if (!await IsEnabledAsync(ct)) return null;
-        var settings = await GetSettingsAsync(ct);
-        if (settings is null) return null;
-        var webBase = !string.IsNullOrWhiteSpace(settings.ExternalUrl) ? settings.ExternalUrl : settings.BaseUrl;
-        return $"{webBase!.TrimEnd('/')}/web/index.html#!/details?id={Uri.EscapeDataString(itemId)}&serverId={Uri.EscapeDataString(serverId)}";
+        return await GetWebBaseUrlAsync(ct) is { } webBase ? BuildWebUrl(webBase, itemId, serverId) : null;
     }
+
+    public async Task<string?> GetWebBaseUrlAsync(CancellationToken ct = default) =>
+        await IsEnabledAsync(ct) ? await GetExternalUrlAsync(ct) : null;
+
+    /// <summary>The "Open in Jellyfin" URL for an item, from a web base <see cref="GetWebBaseUrlAsync"/> returned.</summary>
+    public static string BuildWebUrl(string webBase, string itemId, string serverId) =>
+        $"{webBase.TrimEnd('/')}/web/index.html#!/details?id={Uri.EscapeDataString(itemId)}&serverId={Uri.EscapeDataString(serverId)}";
 
     public async Task<JellyfinPersonDto?> LookupPersonAsync(string name, CancellationToken ct = default)
     {

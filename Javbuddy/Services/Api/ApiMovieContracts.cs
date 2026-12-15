@@ -1,0 +1,330 @@
+using System.Text.Json.Serialization;
+using Javbuddy.Models;
+
+namespace Javbuddy.Services.Api;
+
+// The /api/v1 movie, code-status, parse and lookup contracts (see ApiContracts.cs for the conventions). Enums that only
+// the API uses carry their string converter on the type, so lists of them serialize as names too; the app's own enums
+// (MovieStatus, MovieContentType, NfoDriftKind) carry it per property, as in ApiContracts.cs. Release dates are calendar
+// dates ("2024-05-01"), not instants.
+
+/// <summary>Where a code stands in the library. <c>downloading</c> is a wanted movie with an active torrent; <c>got</c>
+/// beats both; <c>deleted</c> is a code that isn't tracked now but is in the delete history.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<CodeLibraryStatus>))]
+public enum CodeLibraryStatus
+{
+    [JsonStringEnumMemberName("untracked")] Untracked,
+    [JsonStringEnumMemberName("wanted")] Wanted,
+    [JsonStringEnumMemberName("downloading")] Downloading,
+    [JsonStringEnumMemberName("got")] Got,
+    [JsonStringEnumMemberName("deleted")] Deleted,
+}
+
+/// <summary>POST /movies/status: up to 500 codes, as found on a page (any case, with or without a hyphen, zero-padded or
+/// with a distributor prefix).</summary>
+public sealed record CodeStatusRequest(IReadOnlyList<string>? Codes);
+
+/// <summary>One entry per requested code, in request order.</summary>
+public sealed record CodeStatusResponse(IReadOnlyList<CodeStatus> Items);
+
+/// <summary>One code's library status. <c>matchedCode</c> is the library code it resolved to (for <c>deleted</c>, the
+/// deleted movie's code), null when nothing matched. <c>webUrl</c> is the movie's Javbuddy page, or for a code the
+/// library doesn't track, the page that previews it; null only for a blank code. <c>primary</c> is the main version,
+/// null when the movie has no files.</summary>
+public sealed record CodeStatus(
+    string Code,
+    string? MatchedCode,
+    CodeLibraryStatus Status,
+    int? MovieId,
+    string? Title,
+    string? WebUrl,
+    string? JellyfinUrl,
+    CodeStatusVersion? Primary,
+    int VersionCount);
+
+/// <summary>The main version's file name (never a path) and media details. <c>resolution</c> is "1920x1080".</summary>
+public sealed record CodeStatusVersion(string FileName, string? Resolution, string? VideoCodec, int? BitrateKbps, long SizeBytes, string? VrType);
+
+/// <summary>GET /parse: the code found in a release or file name (null when there is none), its normalized form (upper
+/// case, no hyphen), and its library status as in /movies/status.</summary>
+public sealed record ParseResult(string? Code, string? NormalizedCode, string? MatchedCode, CodeLibraryStatus Status, int? MovieId);
+
+/// <summary>A movie in a list. <c>posterUrl</c> is its poster thumbnail, or null when it has no artwork.</summary>
+public sealed record MovieSummary(
+    int Id,
+    string Code,
+    string? Title,
+    string? Studio,
+    DateOnly? ReleaseDate,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<MovieStatus>))] MovieStatus Status,
+    bool IsFavorite,
+    bool IsVr,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<MovieContentType>))] MovieContentType ContentType,
+    int FileCount,
+    string? PosterUrl,
+    string WebUrl);
+
+/// <summary>GET /movies/missing: a wanted movie, by release date.</summary>
+public sealed record MissingMovie(int Id, string Code, string? Title, string? Studio, DateOnly? ReleaseDate, string WebUrl);
+
+/// <summary>GET /movies/{id} and /movies/by-code/{code}. <c>genres</c> are its plain tags as genre filter values (the name,
+/// or "Parent##Name" for a subtag). <c>matchedCode</c> is the library code a by-code lookup resolved to (null from
+/// /movies/{id}). <c>streamUrl</c> plays the main version, null when the movie has no local video;
+/// <c>jellyfinUrl</c> is null when it has no linked Jellyfin item. <c>nfoDrift</c> is the .nfo drift last recorded (see
+/// /movies/{id}/nfo for a fresh check).</summary>
+public sealed record MovieDetail(
+    int Id,
+    string Code,
+    string? Title,
+    string? OriginalTitle,
+    string? Description,
+    string? Director,
+    string? Studio,
+    string? Label,
+    string? Series,
+    DateOnly? ReleaseDate,
+    int? RuntimeMinutes,
+    double? RatingScore,
+    int? RatingVotes,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<MovieStatus>))] MovieStatus Status,
+    bool IsFavorite,
+    bool IsVr,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<MovieContentType>))] MovieContentType ContentType,
+    bool HasBrokenBFrames,
+    DateTime AddedAt,
+    IReadOnlyList<MovieTagItem> Tags,
+    IReadOnlyList<string> Genres,
+    IReadOnlyList<CastMember> Cast,
+    IReadOnlyList<MovieVersion> Versions,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<NfoDriftKind>))] NfoDriftKind NfoDrift,
+    string? PosterUrl,
+    string WebUrl,
+    string? JellyfinUrl,
+    string? StreamUrl,
+    string? MatchedCode);
+
+/// <summary>One of the movie's tags. <c>label</c> is "Parent › Name" for a subtag. <c>isExplicit</c>: set on the movie
+/// itself (metadata or by hand); <c>fromClips</c>: carried by one of its scenes, highlights or apexes. Either or both.</summary>
+public sealed record MovieTagItem(int Id, string Name, string Label, int? ParentId, bool IsActorTag, bool IsExplicit, bool FromClips);
+
+/// <summary>One name from the movie's cast, with the tracked actor it matched (null when none). <c>ageAtRelease</c> is
+/// that actor's age on the release date, when both are known. An unidentified performer has <c>isPlaceholder</c>.</summary>
+public sealed record CastMember(string Name, int? ActorId, string? ImageUrl, int? AgeAtRelease, bool IsPlaceholder);
+
+/// <summary>One version (video file) of a movie. <c>fileName</c> is the name only, never a path; <c>resolution</c> is
+/// "1920x1080"; <c>bitrateKbps</c> is the whole file's.</summary>
+public sealed record MovieVersion(
+    int FileId,
+    string FileName,
+    string VersionTag,
+    bool IsPrimary,
+    long SizeBytes,
+    string? Resolution,
+    string? VideoCodec,
+    int? BitrateKbps,
+    double? DurationSeconds,
+    string? VrType,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<MovieContentType>))] MovieContentType ContentType);
+
+/// <summary>GET /movies/{id}/nfo: the movie's .nfo checked against Javbuddy's metadata just now. <c>direction</c> says
+/// which side changed; <c>proposedNfo</c> is the .nfo as Javbuddy would write it, null when the movie has no readable
+/// .nfo. Nothing is written to the .nfo.</summary>
+public sealed record NfoStatus(
+    int MovieId,
+    string Code,
+    bool HasConflict,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<NfoDriftKind>))] NfoDriftKind Direction,
+    string? ConflictDetails,
+    string? ProposedNfo);
+
+/// <summary>GET /movies/{id}/delete-preview: what deleting the movie's files would remove. <c>folderName</c> is the
+/// movie folder's name (null when it has none on disk); each file's <c>path</c> is relative to it. <c>error</c> says
+/// why the files can't be deleted, when they can't.</summary>
+public sealed record DeletePreview(string? FolderName, IReadOnlyList<DeletePreviewFile> Files, long TotalBytes, string? Error);
+
+public sealed record DeletePreviewFile(string Path, long SizeBytes);
+
+[JsonConverter(typeof(JsonStringEnumConverter<LookupSource>))]
+public enum LookupSource
+{
+    [JsonStringEnumMemberName("r18dev")] R18Dev,
+    [JsonStringEnumMemberName("javinizer")] Javinizer,
+}
+
+/// <summary>GET /movies/lookup: a release's metadata from r18.dev or javinizer-go, whether or not it's in the library.
+/// <c>tracked</c>, <c>movieId</c> and <c>matchedCode</c> say whether the library has it. <c>coverUrl</c> is the
+/// source's own image address.</summary>
+public sealed record MovieLookup(
+    string Code,
+    LookupSource Source,
+    string? Title,
+    string? OriginalTitle,
+    string? Description,
+    DateOnly? ReleaseDate,
+    int? RuntimeMinutes,
+    string? Studio,
+    string? Label,
+    string? Series,
+    string? Director,
+    IReadOnlyList<string> Actresses,
+    IReadOnlyList<string> Genres,
+    string? CoverUrl,
+    string? TrailerUrl,
+    bool Tracked,
+    int? MovieId,
+    string? MatchedCode,
+    string WebUrl);
+
+/// <summary>GET /movies/options: library totals and the values each filter offers, whatever is filtered. A
+/// <c>genres</c> entry for a subtag is "Parent##Name"; a bounds value is null when nothing has that value.</summary>
+public sealed record MovieOptions(
+    int FileCount,
+    long TotalFileSizeBytes,
+    IReadOnlyList<string> Codecs,
+    IReadOnlyList<string> Studios,
+    IReadOnlyList<string> Genres,
+    IReadOnlyList<NamedOption> Actors,
+    IReadOnlyList<NamedOption> ActorTags,
+    ActorAttributeBounds ActorAttributes,
+    MovieCountBounds Counts,
+    MovieRangeBounds Ranges);
+
+public sealed record NamedOption(int Id, string Name);
+
+public sealed record Bounds(int Min, int Max);
+
+public sealed record ActorAttributeBounds(IReadOnlyList<string> CupSizes, Bounds? Height, Bounds? Bust, Bounds? Waist, Bounds? Hips, Bounds? Age, bool Transgender);
+
+public sealed record MovieCountBounds(Bounds? Scenes, Bounds? Highlights, Bounds? Apexes);
+
+public sealed record MovieRangeBounds(Bounds? ReleaseYear, Bounds? RuntimeMinutes, Bounds? BitrateMbps, Bounds? FileSizeGb, Bounds? CastSize);
+
+// ---- POST /movies/query ----
+
+[JsonConverter(typeof(JsonStringEnumConverter<ResolutionFilter>))]
+public enum ResolutionFilter
+{
+    Sd,
+    Hd,
+    FourK,
+    EightK,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ScanTypeFilter>))]
+public enum ScanTypeFilter
+{
+    Progressive,
+    Interlaced,
+}
+
+/// <summary>The Movies grid's Features filter; every one picked must hold.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<FeatureFilter>))]
+public enum FeatureFilter
+{
+    HasSubtitles,
+    HasTrailers,
+    MultipleVersions,
+    UnmatchedActors,
+    MissingCast,
+    BrokenBFrames,
+    Favorites,
+    HasFavoriteScene,
+    Vr,
+    HasFavoriteActor,
+    HasRetiredActor,
+    MetadataIncomplete,
+    HasUnidentifiedActor,
+    HasTrickplay,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ContentTypeFilter>))]
+public enum ContentTypeFilter
+{
+    Censored,
+    Uncensored,
+    Decensored,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<NfoDriftFilter>))]
+public enum NfoDriftFilter
+{
+    JavbuddyChanged,
+    ExternalEdit,
+    BothChanged,
+    Unreadable,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<StatusFilter>))]
+public enum StatusFilter
+{
+    Missing,
+    Got,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<TransgenderChoice>))]
+public enum TransgenderChoice
+{
+    Any,
+    Only,
+    Exclude,
+}
+
+/// <summary>POST /movies/query. <c>sort</c> is one of added, title, code, size, bitrate, status, release, runtime,
+/// favorites, scenes, highlights, apexes, cast (default added); <c>desc</c> defaults to true when <c>sort</c> is left out
+/// (newest first) and to false otherwise.</summary>
+public sealed record MovieQueryRequest(MovieQueryFilter? Filter = null, string? Sort = null, bool? Desc = null, int? Skip = null, int? Take = null);
+
+/// <summary>Every filter the Movies grid has; all of them apply together, and a left-out one doesn't filter. Studios,
+/// genres and actors include any one picked unless the matching <c>matchAll</c> is set; <c>excluded…</c> lists remove
+/// movies having any of them. A genre is a tag name, or "Parent##Name" for a subtag (see /movies/options); a parent
+/// genre also matches its subtags. <c>text</c> matches code or title, <c>codePrefix</c> the start of the code.</summary>
+public sealed record MovieQueryFilter(
+    StatusFilter? Status = null,
+    string? Text = null,
+    string? CodePrefix = null,
+    IReadOnlyList<string>? Studios = null,
+    IReadOnlyList<string>? ExcludedStudios = null,
+    IReadOnlyList<string>? Genres = null,
+    IReadOnlyList<string>? ExcludedGenres = null,
+    bool MatchAllGenres = false,
+    IReadOnlyList<int>? ActorIds = null,
+    IReadOnlyList<int>? ExcludedActorIds = null,
+    IReadOnlyList<int>? ActorTagIds = null,
+    IReadOnlyList<int>? ExcludedActorTagIds = null,
+    bool MatchAllActorTags = false,
+    IReadOnlyList<string>? Codecs = null,
+    IReadOnlyList<ResolutionFilter>? Resolutions = null,
+    IReadOnlyList<ScanTypeFilter>? ScanTypes = null,
+    IReadOnlyList<FeatureFilter>? Features = null,
+    IReadOnlyList<ContentTypeFilter>? ContentTypes = null,
+    IReadOnlyList<ContentTypeFilter>? ExcludedContentTypes = null,
+    IReadOnlyList<NfoDriftFilter>? NfoDrift = null,
+    CountsFilter? Counts = null,
+    RangesFilter? Ranges = null,
+    ActorAttributesFilter? ActorAttributes = null);
+
+/// <summary>An inclusive range; either end may be left out.</summary>
+public sealed record NumberRange(int? Min = null, int? Max = null);
+
+/// <summary>How many scenes, highlights and apexes a movie has.</summary>
+public sealed record CountsFilter(NumberRange? Scenes = null, NumberRange? Highlights = null, NumberRange? Apexes = null);
+
+/// <summary>Bitrate is in whole Mbps and file size in whole GiB, each value covering its whole unit; cast size counts
+/// linked actors.</summary>
+public sealed record RangesFilter(
+    NumberRange? ReleaseYear = null,
+    NumberRange? RuntimeMinutes = null,
+    NumberRange? BitrateMbps = null,
+    NumberRange? FileSizeGb = null,
+    NumberRange? CastSize = null);
+
+/// <summary>One linked actress must meet every criterion set; age is hers on the release date. <c>transgender</c>:
+/// <c>Only</c> needs one transgender actress, <c>Exclude</c> none in the cast.</summary>
+public sealed record ActorAttributesFilter(
+    IReadOnlyList<string>? CupSizes = null,
+    NumberRange? Height = null,
+    NumberRange? Bust = null,
+    NumberRange? Waist = null,
+    NumberRange? Hips = null,
+    NumberRange? Age = null,
+    TransgenderChoice Transgender = TransgenderChoice.Any);

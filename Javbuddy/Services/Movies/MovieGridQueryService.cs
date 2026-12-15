@@ -85,8 +85,8 @@ public interface IMovieGridQueryService
     /// once and again only when the library changes.</summary>
     Task<MovieLibraryOptions> GetLibraryOptionsAsync(CancellationToken ct = default);
 
-    /// <summary>Only the columns the grid renders, untracked — the window is re-queried on every
-    /// scroll, so a Movie row's unread text columns would be dead weight.</summary>
+    /// <summary>Only the columns the grid renders (and the API's movie summary: studio, release date, content type),
+    /// untracked — the window is re-queried on every scroll, so a Movie row's unread text columns would be dead weight.</summary>
     Task<List<Movie>> GetRangeAsync(MovieGridFilter filter, MovieGridSort sort, int skip, int take, CancellationToken ct = default);
 
     /// <summary>Every Got movie matching <paramref name="filter"/> that has a local video file, in
@@ -314,6 +314,9 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
                     MetaSourceName = m.MetaSourceName,
                     MetaTitle = m.MetaTitle,
                     Title = m.Title,
+                    MetaStudio = m.MetaStudio,
+                    MetaReleaseDate = m.MetaReleaseDate,
+                    ContentType = m.ContentType,
                     LocalFileSizeBytes = m.LocalFileSizeBytes,
                     MediaWidth = m.MediaWidth,
                     MediaHeight = m.MediaHeight,

@@ -3,7 +3,7 @@ using Javbuddy.Services.Movies;
 
 namespace Javbuddy.Services.R18Dev;
 
-/// <summary>The local library as the catalog matching sees it: tracked movies' codes and statuses plus the delete history,
+/// <summary>The local library as the catalog matching sees it: tracked movies' ids, codes and statuses plus the delete history,
 /// with the canonical-key sets the status filters need. Immutable once built, so it can be shared across requests.</summary>
 public sealed class R18DevLibrarySnapshot
 {
@@ -11,12 +11,15 @@ public sealed class R18DevLibrarySnapshot
     {
         Movies = movies;
         Deleted = deleted;
+        index = new Lazy<LibraryCodeIndex>(() => new LibraryCodeIndex(movies, deleted));
         WantedKeys = KeysWith(MovieStatus.Missing);
         GotKeys = KeysWith(MovieStatus.Got);
         // A movie that's tracked again counts as tracked, as in R18DevReleaseMatcher.Classify.
         var tracked = WantedKeys.Concat(GotKeys).ToHashSet(StringComparer.Ordinal);
         DeletedOnlyKeys = deleted.Select(d => d.CanonicalKey).Where(k => k.Length > 0 && !tracked.Contains(k)).Distinct().ToList();
     }
+
+    private readonly Lazy<LibraryCodeIndex> index;
 
     public List<Movie> Movies { get; }
 
@@ -28,8 +31,12 @@ public sealed class R18DevLibrarySnapshot
 
     public IReadOnlyCollection<string> DeletedOnlyKeys { get; }
 
+    /// <summary>The library's code index (see <see cref="LibraryCodeIndex"/>), built on first use and then shared by
+    /// every caller of this snapshot.</summary>
+    public LibraryCodeIndex Index => index.Value;
+
     public List<R18DevReleaseRow> Classify(IEnumerable<R18DevFilmographyEntry> entries) =>
-        R18DevReleaseMatcher.Classify(entries, Movies, Deleted);
+        R18DevReleaseMatcher.Classify(entries, Index);
 
     public R18DevCanonicalKeyFilter? KeyFilterFor(R18DevCatalogStatus status, bool hidePreviouslyDeleted)
     {

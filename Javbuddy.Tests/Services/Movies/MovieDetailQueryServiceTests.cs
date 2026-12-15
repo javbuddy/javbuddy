@@ -1,6 +1,8 @@
 using Javbuddy.Models;
+using Javbuddy.Services.Jellyfin;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
+using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Movies;
 
@@ -161,5 +163,50 @@ public class MovieDetailQueryServiceTests
         var cast = await new MovieDetailQueryService(factory).GetCastAsync(new Movie { Code = "AAA-1", MetaActresses = null });
 
         Assert.Empty(cast);
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_WithFilesAndTagsAndParentTags()
+    {
+        using var factory = new TestDbContextFactory();
+        int movieId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got };
+            movie.MovieFiles.Add(new MovieFile { FileName = "abc-123.mp4", VersionTag = "Original" });
+            movie.MovieTags.Add(new MovieTag { Tag = new Tag { Name = "Drama", ParentTag = new Tag { Name = "Genre" } } });
+            db.Movies.Add(movie);
+            db.Movies.Add(new Movie { Code = "OTHER-1" });
+            await db.SaveChangesAsync();
+            movieId = movie.Id;
+        }
+
+        var found = await new MovieDetailQueryService(factory).GetByIdAsync(movieId);
+
+        Assert.NotNull(found);
+        Assert.Equal("ABC-123", found.Code);
+        Assert.Single(found.MovieFiles);
+        Assert.Equal("Genre", Assert.Single(found.MovieTags).Tag.ParentTag?.Name);
+    }
+
+    [Fact]
+    public async Task GetByIdAsync_UnknownId_ReturnsNull()
+    {
+        using var factory = new TestDbContextFactory();
+
+        Assert.Null(await new MovieDetailQueryService(factory).GetByIdAsync(999));
+    }
+
+    [Fact]
+    public async Task GetJellyfinUrlAsync_LinkedItem_AsksTheMediaServer_ElseNull()
+    {
+        using var factory = new TestDbContextFactory();
+        var mediaServer = Substitute.For<IMediaServerClient>();
+        mediaServer.GetWebUrlAsync("item", "srv", Arg.Any<CancellationToken>()).Returns("http://jf/web/item");
+        var service = new MovieDetailQueryService(factory, mediaServer);
+
+        Assert.Equal("http://jf/web/item", await service.GetJellyfinUrlAsync(new Movie { JellyfinItemId = "item", JellyfinServerId = "srv" }));
+        Assert.Null(await service.GetJellyfinUrlAsync(new Movie()));
+        Assert.Null(await new MovieDetailQueryService(factory).GetJellyfinUrlAsync(new Movie { JellyfinItemId = "item", JellyfinServerId = "srv" }));
     }
 }

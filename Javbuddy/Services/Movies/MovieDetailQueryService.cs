@@ -2,6 +2,7 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
+using Javbuddy.Services.Jellyfin;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Movies;
@@ -28,23 +29,42 @@ public interface IMovieDetailQueryService
     /// <summary>The movie with this code (case-insensitive) with its files and tags (and their parent tags), or null.</summary>
     Task<Movie?> GetByCodeAsync(string code, CancellationToken ct = default);
 
+    /// <summary><see cref="GetByCodeAsync"/> by the movie's id.</summary>
+    Task<Movie?> GetByIdAsync(int movieId, CancellationToken ct = default);
+
+    /// <summary>The movie's "Open in Jellyfin" link, or null when it has no linked item or the media server is off.
+    /// Built from stored ids; never contacts the server.</summary>
+    Task<string?> GetJellyfinUrlAsync(Movie movie, CancellationToken ct = default);
+
     /// <summary>A movie's tag links with each tag and its parent, for re-reading the tag chips after a change made elsewhere.</summary>
     Task<List<MovieTag>> GetMovieTagsAsync(int movieId, CancellationToken ct = default);
 }
 
 /// <summary>Movie Detail's reads, kept out of the page so it doesn't open a DbContext itself.</summary>
-public class MovieDetailQueryService(IDbContextFactory<AppDbContext> dbFactory) : IMovieDetailQueryService
+public class MovieDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, IMediaServerClient? mediaServer = null) : IMovieDetailQueryService
 {
     public async Task<Movie?> GetByCodeAsync(string code, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await db.Movies
-            .AsNoTrackingWithIdentityResolution()
-            .Include(m => m.MovieFiles)
-            .Include(m => m.MovieTags).ThenInclude(mt => mt.Tag).ThenInclude(t => t.ParentTag)
-            // Code is a NOCASE column, so plain equality is case-insensitive and seeks IX_Movies_Code.
-            .FirstOrDefaultAsync(m => m.Code == code, ct);
+        // Code is a NOCASE column, so plain equality is case-insensitive and seeks IX_Movies_Code.
+        return await WithFilesAndTags(db).FirstOrDefaultAsync(m => m.Code == code, ct);
     }
+
+    public async Task<Movie?> GetByIdAsync(int movieId, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await WithFilesAndTags(db).FirstOrDefaultAsync(m => m.Id == movieId, ct);
+    }
+
+    private static IQueryable<Movie> WithFilesAndTags(AppDbContext db) => db.Movies
+        .AsNoTrackingWithIdentityResolution()
+        .Include(m => m.MovieFiles)
+        .Include(m => m.MovieTags).ThenInclude(mt => mt.Tag).ThenInclude(t => t.ParentTag);
+
+    public async Task<string?> GetJellyfinUrlAsync(Movie movie, CancellationToken ct = default) =>
+        mediaServer is not null && !string.IsNullOrWhiteSpace(movie.JellyfinItemId)
+            ? await mediaServer.GetWebUrlAsync(movie.JellyfinItemId, movie.JellyfinServerId, ct)
+            : null;
 
     public async Task<List<MovieTag>> GetMovieTagsAsync(int movieId, CancellationToken ct = default)
     {

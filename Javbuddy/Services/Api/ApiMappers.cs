@@ -7,7 +7,7 @@ namespace Javbuddy.Services.Api;
 
 /// <summary>Entity and view-model → API contract mapping (see ApiContracts.cs). Pure: URLs are built from the
 /// request's path base, passed in, so they keep working behind a reverse-proxy sub-path.</summary>
-public static class ApiMappers
+public static partial class ApiMappers
 {
     /// <summary>The app version without the source revision the SDK appends to the informational version
     /// ("0.13.2+abc123" → "0.13.2"), else the assembly version.</summary>

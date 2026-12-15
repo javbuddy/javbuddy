@@ -176,6 +176,9 @@ public static class ServiceRegistration
         services.AddSingleton<LibraryStatisticsCache>();
         services.AddScoped<ILibraryStatisticsService, LibraryStatisticsService>();
         services.AddScoped<IMovieDetailQueryService, MovieDetailQueryService>();
+        services.AddScoped<ILibraryCodeMatcher, LibraryCodeMatcher>();
+        services.AddScoped<ILibraryCodeStatusService, LibraryCodeStatusService>();
+        services.AddScoped<IMovieLookupService, MovieLookupService>();
         services.AddScoped<IActorDetailQueryService, ActorDetailQueryService>();
         services.AddScoped<ISearchService, SearchService>();
 

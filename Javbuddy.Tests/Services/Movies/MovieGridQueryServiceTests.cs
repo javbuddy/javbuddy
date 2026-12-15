@@ -63,6 +63,30 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetRangeAsync_LoadsStudioReleaseDateAndContentType()
+    {
+        using (var db = factory.CreateDbContext())
+        {
+            db.Movies.Add(new Movie
+            {
+                Code = "UNC-001",
+                MetaStudio = "Studio X",
+                MetaReleaseDate = new DateTime(2024, 5, 1),
+                ContentType = MovieContentType.Uncensored,
+                IsFavorite = true,
+            });
+            db.SaveChanges();
+        }
+
+        var movie = Assert.Single(await service.GetRangeAsync(new MovieGridFilter(), CodeAscending, 0, 10));
+
+        Assert.Equal("Studio X", movie.MetaStudio);
+        Assert.Equal(new DateTime(2024, 5, 1), movie.MetaReleaseDate);
+        Assert.Equal(MovieContentType.Uncensored, movie.ContentType);
+        Assert.True(movie.IsFavorite);
+    }
+
+    [Fact]
     public async Task GetRangeAsync_FlagsMoviesWithAnUnidentifiedPerformer()
     {
         using (var db = factory.CreateDbContext())

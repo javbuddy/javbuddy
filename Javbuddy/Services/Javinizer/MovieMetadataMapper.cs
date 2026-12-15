@@ -91,7 +91,14 @@ public static class MovieMetadataMapper
     /// either name ordering, Japanese name) with an earlier one is dropped, keeping the first.</summary>
     public static string? FormatActresses(IReadOnlyList<ActressViewDto>? actresses)
     {
-        if (actresses is not { Count: > 0 }) return null;
+        var names = ActressNames(actresses);
+        return names.Count > 0 ? string.Join(", ", names) : null;
+    }
+
+    /// <summary>The cast <see cref="FormatActresses"/> joins: each actress's display name, duplicates dropped, in order.</summary>
+    public static List<string> ActressNames(IReadOnlyList<ActressViewDto>? actresses)
+    {
+        if (actresses is not { Count: > 0 }) return [];
 
         var seenKeys = new HashSet<string>(StringComparer.Ordinal);
         var names = new List<string>();
@@ -106,7 +113,7 @@ public static class MovieMetadataMapper
             seenKeys.UnionWith(keys);
             if (!isDuplicate) names.Add(name);
         }
-        return names.Count > 0 ? string.Join(", ", names) : null;
+        return names;
     }
 
     /// <summary>Shared with the selective "Refresh with Javinizer" field picker.</summary>
