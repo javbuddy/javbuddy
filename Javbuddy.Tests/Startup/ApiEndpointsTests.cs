@@ -1,0 +1,317 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
+using Javbuddy.Data;
+using Javbuddy.Models;
+using Javbuddy.Tests.TestSupport;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Javbuddy.Tests.Startup;
+
+/// <summary>The public API against the real app (in-memory TestServer): its key check, that it leaves the rest of the
+/// app anonymous, each route's JSON shape, and the OpenAPI document.</summary>
+public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<ApiAppFactory>
+{
+    private HttpClient Client(string? key = ApiAppFactory.Key)
+    {
+        var client = factory.CreateClient();
+        if (key is not null) client.DefaultRequestHeaders.Add("X-Api-Key", key);
+        return client;
+    }
+
+    private static async Task<JsonElement> JsonAsync(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return document.RootElement.Clone();
+    }
+
+    private static async Task AssertProblemAsync(HttpResponseMessage response, HttpStatusCode status)
+    {
+        Assert.Equal(status, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal((int)status, problem.RootElement.GetProperty("status").GetInt32());
+    }
+
+    private static void AssertUtc(JsonElement value) => Assert.EndsWith("Z", value.GetString());
+
+    private async Task SeedAsync(Action<AppDbContext> seed)
+    {
+        var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using var db = await dbFactory.CreateDbContextAsync();
+        seed(db);
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task NoKey_Is401ProblemDetails()
+    {
+        var response = await Client(key: null).GetAsync("/api/v1/system/status");
+
+        await AssertProblemAsync(response, HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task WrongKey_Is401_HoweverItIsSent()
+    {
+        var client = Client(key: null);
+
+        await AssertProblemAsync(await client.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/v1/system/tasks") { Headers = { { "X-Api-Key", "wrong" } } }), HttpStatusCode.Unauthorized);
+        await AssertProblemAsync(await client.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/v1/system/tasks") { Headers = { Authorization = new AuthenticationHeaderValue("Bearer", "wrong") } }), HttpStatusCode.Unauthorized);
+        await AssertProblemAsync(await client.GetAsync("/api/v1/system/tasks?apikey=wrong"), HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task CorrectKey_IsAcceptedAsHeaderBearerOrQuery()
+    {
+        var client = Client(key: null);
+
+        var header = await client.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/v1/system/tasks") { Headers = { { "X-Api-Key", ApiAppFactory.Key } } });
+        var bearer = await client.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/v1/system/tasks") { Headers = { Authorization = new AuthenticationHeaderValue("Bearer", ApiAppFactory.Key) } });
+        var query = await client.GetAsync($"/api/v1/system/tasks?apikey={ApiAppFactory.Key}");
+
+        Assert.Equal(HttpStatusCode.OK, header.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, bearer.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, query.StatusCode);
+    }
+
+    [Fact]
+    public async Task Docs_LoadWithoutAKey()
+    {
+        var client = Client(key: null);
+
+        var document = await client.GetAsync("/api/v1/openapi.json");
+        var scalar = await client.GetAsync("/api/docs");
+        var scalarScript = await client.GetAsync("/api/docs/scalar.aspnetcore.js");
+
+        Assert.Equal(HttpStatusCode.OK, document.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, scalar.StatusCode);
+        Assert.Equal("text/html", scalar.Content.Headers.ContentType?.MediaType);
+        var html = await scalar.Content.ReadAsStringAsync();
+        Assert.Contains("api/v1/openapi.json", html);
+        Assert.DoesNotContain(ApiAppFactory.Key, html);
+        Assert.Equal(HttpStatusCode.OK, scalarScript.StatusCode);
+    }
+
+    [Fact]
+    public async Task ApiKeyScheme_IsNotTheDefaultScheme_SoOnlyTheApiPolicyRunsIt()
+    {
+        var schemes = factory.Services.GetRequiredService<IAuthenticationSchemeProvider>();
+
+        Assert.NotNull(await schemes.GetSchemeAsync("ApiKey"));
+        Assert.Null(await schemes.GetDefaultAuthenticateSchemeAsync());
+        Assert.Null(await schemes.GetDefaultChallengeSchemeAsync());
+    }
+
+    [Fact]
+    public async Task MediaRoutesAndPages_StayAnonymous()
+    {
+        var client = Client(key: null);
+
+        var stream = await client.GetAsync("/stream/movies/1");
+        var page = await client.GetAsync("/system/tasks");
+
+        Assert.Equal(HttpStatusCode.NotFound, stream.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        Assert.Equal("text/html", page.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task UnknownApiRoute_Is404ProblemDetails()
+    {
+        await AssertProblemAsync(await Client().GetAsync("/api/v1/no-such-route"), HttpStatusCode.NotFound);
+        await AssertProblemAsync(await Client().GetAsync("/api/no-such-version/system/status"), HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task WrongMethod_Is405ProblemDetails()
+    {
+        var response = await Client().PostAsync("/api/v1/system/status", content: null);
+
+        await AssertProblemAsync(response, HttpStatusCode.MethodNotAllowed);
+    }
+
+    [Fact]
+    public async Task UnknownPage_StillGetsTheHtmlNotFoundPage()
+    {
+        var response = await Client(key: null).GetAsync("/no-such-page");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("text/html", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task SystemStatus_ReportsVersionMigrationsAndIntegrations()
+    {
+        var status = await JsonAsync(await Client().GetAsync("/api/v1/system/status"));
+
+        Assert.Matches(@"^\d+\.\d+\.\d+", status.GetProperty("version").GetString());
+        AssertUtc(status.GetProperty("startedAt"));
+        Assert.True(status.GetProperty("migrations").GetProperty("applied").GetInt32() > 0);
+        Assert.Equal(0, status.GetProperty("migrations").GetProperty("pending").GetArrayLength());
+        Assert.Contains(status.GetProperty("healthMessages").EnumerateArray(), m => m.GetString()!.StartsWith("Prowlarr is not configured", StringComparison.Ordinal));
+        var prowlarr = status.GetProperty("integrations").EnumerateArray().Single(i => i.GetProperty("name").GetString() == "Prowlarr");
+        Assert.False(prowlarr.GetProperty("configured").GetBoolean());
+        Assert.False(prowlarr.GetProperty("healthy").GetBoolean());
+    }
+
+    [Fact]
+    public async Task SystemTasks_ListsTasksBySlug_AndTheirRunsWithStatusNames()
+    {
+        var queued = new DateTime(2026, 1, 2, 3, 0, 0, DateTimeKind.Utc);
+        await SeedAsync(db => db.ScheduledTaskRuns.Add(new ScheduledTaskRun
+        {
+            TaskName = "Movie Discovery Scan",
+            QueuedAt = queued,
+            StartedAt = queued.AddSeconds(1),
+            EndedAt = queued.AddSeconds(31),
+            Success = true,
+            ResultSummary = "found 3",
+        }));
+
+        var tasks = await JsonAsync(await Client().GetAsync("/api/v1/system/tasks"));
+
+        var discovery = tasks.GetProperty("tasks").EnumerateArray().Single(t => t.GetProperty("slug").GetString() == "movie-discovery-scan");
+        Assert.Equal("Movie Discovery Scan", discovery.GetProperty("name").GetString());
+        Assert.True(discovery.GetProperty("intervalSeconds").GetInt64() > 0);
+        Assert.Equal(30, discovery.GetProperty("lastDurationSeconds").GetDouble());
+        AssertUtc(discovery.GetProperty("lastRunAt"));
+        AssertUtc(discovery.GetProperty("nextRunAt"));
+        var run = tasks.GetProperty("history").EnumerateArray().Single(r => r.GetProperty("summary").GetString() == "found 3");
+        Assert.Equal("movie-discovery-scan", run.GetProperty("slug").GetString());
+        Assert.Equal("Succeeded", run.GetProperty("status").GetString());
+        Assert.Equal("2026-01-02T03:00:00Z", run.GetProperty("queuedAt").GetString());
+    }
+
+    [Fact]
+    public async Task SystemTask_GivesTheLatestAndLastCompletedRun()
+    {
+        var queued = new DateTime(2026, 1, 2, 3, 0, 0, DateTimeKind.Utc);
+        await SeedAsync(db =>
+        {
+            db.ScheduledTaskRuns.Add(new ScheduledTaskRun { TaskName = "Trickplay Backfill", QueuedAt = queued, StartedAt = queued, EndedAt = queued.AddMinutes(1), ErrorMessage = "boom" });
+            db.ScheduledTaskRuns.Add(new ScheduledTaskRun { TaskName = "Trickplay Backfill", QueuedAt = queued.AddHours(1), StartedAt = queued.AddHours(1), ProgressCurrent = 2, ProgressTotal = 5 });
+        });
+
+        var task = await JsonAsync(await Client().GetAsync("/api/v1/system/tasks/trickplay-backfill"));
+
+        Assert.Equal("trickplay-backfill", task.GetProperty("slug").GetString());
+        Assert.Equal("Trickplay Backfill", task.GetProperty("name").GetString());
+        Assert.Equal("Running", task.GetProperty("latest").GetProperty("status").GetString());
+        Assert.Equal(2, task.GetProperty("latest").GetProperty("progressCurrent").GetInt32());
+        Assert.Equal("Failed", task.GetProperty("lastCompleted").GetProperty("status").GetString());
+        Assert.Equal("boom", task.GetProperty("lastCompleted").GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task SystemTask_UnknownSlug_Is404ProblemDetails()
+    {
+        await AssertProblemAsync(await Client().GetAsync("/api/v1/system/tasks/no-such-task"), HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task SystemDiskSpace_ListsLocationsWithTheirSpace()
+    {
+        var locations = await JsonAsync(await Client().GetAsync("/api/v1/system/diskspace"));
+
+        Assert.True(locations.GetArrayLength() > 0);
+        var data = locations[0];
+        Assert.False(string.IsNullOrEmpty(data.GetProperty("path").GetString()));
+        Assert.True(data.GetProperty("totalBytes").GetInt64() > 0);
+        Assert.Equal(
+            data.GetProperty("totalBytes").GetInt64() - data.GetProperty("freeBytes").GetInt64(),
+            data.GetProperty("usedBytes").GetInt64());
+    }
+
+    [Fact]
+    public async Task Search_ReturnsMoviesAndActorsWithLinks()
+    {
+        await SeedAsync(db =>
+        {
+            db.Movies.Add(new Movie { Code = "APISRCH-001", MetaTitle = "Api Search Movie", MetaSourceName = "r18dev", Status = MovieStatus.Got, IsFavorite = true });
+            db.Actors.Add(new Actor { FirstName = "Apisearch", LastName = "Actor" });
+        });
+
+        var results = await JsonAsync(await Client().GetAsync("/api/v1/search?q=apisrch"));
+        var actors = await JsonAsync(await Client().GetAsync("/api/v1/search?q=Apisearch&limit=1"));
+
+        var movie = Assert.Single(results.GetProperty("movies").EnumerateArray());
+        Assert.Equal("APISRCH-001", movie.GetProperty("code").GetString());
+        Assert.Equal("Api Search Movie", movie.GetProperty("title").GetString());
+        Assert.Equal("Got", movie.GetProperty("status").GetString());
+        Assert.True(movie.GetProperty("isFavorite").GetBoolean());
+        Assert.Equal("/movies/APISRCH-001", movie.GetProperty("webUrl").GetString());
+        Assert.StartsWith("/image-cache/APISRCH-001/poster/thumb", movie.GetProperty("posterUrl").GetString());
+        var actor = Assert.Single(actors.GetProperty("actors").EnumerateArray());
+        Assert.Equal("Actor Apisearch", actor.GetProperty("name").GetString());
+        Assert.Equal("/actors/Actor%20Apisearch", actor.GetProperty("webUrl").GetString());
+        Assert.Equal(JsonValueKind.Null, actor.GetProperty("imageUrl").ValueKind);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/search")]
+    [InlineData("/api/v1/search?q=%20")]
+    [InlineData("/api/v1/search?q=abc&limit=0")]
+    [InlineData("/api/v1/search?q=abc&limit=51")]
+    public async Task Search_BadParameters_Is400ValidationProblem(string url)
+    {
+        await AssertProblemAsync(await Client().GetAsync(url), HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task OpenApiDocument_ListsEveryApiRouteWithTheKeyRequirement()
+    {
+        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+
+        var mapped = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.RawText?.StartsWith("/api/v1/", StringComparison.Ordinal) == true
+                && !e.RoutePattern.RawText.EndsWith("openapi.json", StringComparison.Ordinal))
+            .SelectMany(e => e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Select(m => (Path: e.RoutePattern.RawText!, Method: m.ToLowerInvariant())))
+            .ToHashSet();
+        var documented = document.GetProperty("paths").EnumerateObject()
+            .SelectMany(path => path.Value.EnumerateObject().Select(op => (Path: path.Name, Method: op.Name, Operation: op.Value)))
+            .ToList();
+
+        Assert.NotEmpty(mapped);
+        Assert.Equal(mapped.OrderBy(r => r.Path).ThenBy(r => r.Method), documented.Select(r => (r.Path, r.Method)).OrderBy(r => r.Path).ThenBy(r => r.Method));
+        Assert.All(documented, route =>
+        {
+            var schemes = route.Operation.GetProperty("security").EnumerateArray().SelectMany(r => r.EnumerateObject().Select(s => s.Name)).ToList();
+            Assert.Equal(["ApiKey", "Bearer"], schemes);
+            Assert.NotEmpty(route.Operation.GetProperty("tags").EnumerateArray());
+            Assert.False(string.IsNullOrEmpty(route.Operation.GetProperty("summary").GetString()));
+            Assert.True(route.Operation.GetProperty("responses").TryGetProperty("401", out _));
+        });
+        var apiKey = document.GetProperty("components").GetProperty("securitySchemes").GetProperty("ApiKey");
+        Assert.Equal("X-Api-Key", apiKey.GetProperty("name").GetString());
+        Assert.Equal("header", apiKey.GetProperty("in").GetString());
+        Assert.Equal("bearer", document.GetProperty("components").GetProperty("securitySchemes").GetProperty("Bearer").GetProperty("scheme").GetString());
+    }
+}
+
+/// <summary>With no API key configured the whole API answers 404, docs included, whatever key a caller sends.</summary>
+public sealed class ApiDisabledTests(NoApiKeyAppFactory factory) : IClassFixture<NoApiKeyAppFactory>
+{
+    [Theory]
+    [InlineData("/api/v1/system/status")]
+    [InlineData("/api/v1/search?q=abc")]
+    [InlineData("/api/v1/openapi.json")]
+    [InlineData("/api/docs")]
+    [InlineData("/api/docs/")]
+    public async Task EveryApiRoute_Is404(string url)
+    {
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
+
+        var response = await client.GetAsync(url);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+}

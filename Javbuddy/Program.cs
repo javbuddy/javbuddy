@@ -115,6 +115,7 @@ builder.Services
     .AddImageServices(builder.Configuration)
     .AddMetadataServices(builder.Configuration)
     .AddBackgroundServices(builder.Configuration)
+    .AddJavbuddyApi(builder.Configuration)
     .AddJavbuddyObservability(builder.Configuration);
 
 var app = builder.Build();
@@ -156,6 +157,23 @@ if (!app.Environment.IsDevelopment())
 app.UseResponseCompression();
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 
+// The public API answers its errors (an unknown route, a wrong method, an exception) as ProblemDetails JSON rather
+// than with the HTML not-found or error page. Inside the re-execute above, so its body is written first and the outer
+// middleware leaves the response alone.
+app.UseWhen(context => ApiEndpoints.IsApiRequest(context.Request), api =>
+{
+    if (!app.Environment.IsDevelopment())
+    {
+        api.UseExceptionHandler();
+    }
+    api.UseStatusCodePages();
+});
+
+// Only the public API's routes ask for authentication (the "Api" policy on /api/v1); there's no default scheme or
+// fallback policy, so every other route stays anonymous as before.
+app.UseAuthentication();
+app.UseAuthorization();
+
 app.UseAntiforgery();
 
 // Unauthenticated like the image-cache endpoints below — single-user, self-hosted app with no
@@ -176,5 +194,6 @@ app.MapMediaEndpoints();
 app.MapDeoVrEndpoints();
 app.MapBackupEndpoints();
 app.MapClipExportEndpoints();
+app.MapApiEndpoints();
 
 app.Run();

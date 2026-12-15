@@ -120,6 +120,19 @@ It overrides the **Enable DeoVR** setting of **Settings > DeoVR**, which then sh
 |---|---|---|---|
 | `DeoVr:Enabled` | `DeoVr__Enabled` | `false` | Serves the `/deovr` JSON API for the DeoVR player. Off, every `/deovr` route answers 404. |
 
+### Public API
+
+A JSON API under `/api/v1` for scripts and other tools, with its OpenAPI document at `/api/v1/openapi.json` and an interactive reference at `/api/docs`. It is off until a key is set: while `Api:Key` is unset or blank, everything under `/api` answers 404, the docs included.
+
+| Key | Environment Variable | Default | Description |
+|---|---|---|---|
+| `Api:Key` | `Api__Key` | *(none)* | The API key; setting it turns the API on. A caller sends it as the `X-Api-Key` header, as `Authorization: Bearer <key>`, or as the `?apikey=` query parameter. A missing or wrong key gets a 401. Prefer a header: a query parameter can end up in proxy and browser logs. |
+
+- Only `/api` needs the key. The web UI and the media and download routes (`/stream`, `/subtitles`, `/downloads`, `/image-cache`, `/deovr`) are as open as before.
+- The two docs pages load without the key, since they describe the API rather than your library. Every call made from them still needs it: enter it under the reference's authentication settings.
+- The key is read only from the environment (or `appsettings.json`). It isn't saved in the database or in backups, and there's no Settings page for it.
+- **Rotating the key:** change `Api__Key` and restart Javbuddy. The old key stops working at once. Use a long random value, for example the output of `openssl rand -hex 32`.
+
 ### Path Mapping
 
 Used when services run in different Docker containers or across different network mounts with differing directory paths:

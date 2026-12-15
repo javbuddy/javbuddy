@@ -43,7 +43,7 @@ public class SystemStatusTests : BunitContext
             .Returns(new ImageCacheStats(0, 0, 0, 0, 0, 0));
 
         var diskSpace = Substitute.For<IDiskSpaceService>();
-        diskSpace.GetDiskSpaceAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        diskSpace.GetDiskSpaceAsync(Arg.Any<CancellationToken>())
             .Returns([]);
 
         var pathMappings = Substitute.For<IPathMappingService>();
@@ -305,7 +305,7 @@ public class SystemStatusTests : BunitContext
     {
         SetUpServices();
         var diskSpace = Services.GetRequiredService<IDiskSpaceService>();
-        diskSpace.GetDiskSpaceAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        diskSpace.GetDiskSpaceAsync(Arg.Any<CancellationToken>())
             .Returns([new DiskSpaceInfo("/data", 50L * 1024 * 1024 * 1024, 200L * 1024 * 1024 * 1024)]);
 
         var cut = Render<SystemStatus>();
@@ -321,7 +321,7 @@ public class SystemStatusTests : BunitContext
     {
         SetUpServices();
         var diskSpace = Services.GetRequiredService<IDiskSpaceService>();
-        diskSpace.GetDiskSpaceAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        diskSpace.GetDiskSpaceAsync(Arg.Any<CancellationToken>())
             .Returns([new DiskSpaceInfo("/data", 50L * 1024 * 1024 * 1024, 200L * 1024 * 1024 * 1024)]);
 
         var cut = Render<SystemStatus>();
@@ -337,7 +337,7 @@ public class SystemStatusTests : BunitContext
     {
         SetUpServices();
         var diskSpace = Services.GetRequiredService<IDiskSpaceService>();
-        diskSpace.GetDiskSpaceAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+        diskSpace.GetDiskSpaceAsync(Arg.Any<CancellationToken>())
             .Returns([
                 new DiskSpaceInfo("/cache", 1L * 1024 * 1024 * 1024, 10L * 1024 * 1024 * 1024, "Image Cache"),
                 new DiskSpaceInfo("/images", 2L * 1024 * 1024 * 1024, 20L * 1024 * 1024 * 1024, "Actor Images"),
@@ -352,16 +352,14 @@ public class SystemStatusTests : BunitContext
     }
 
     [Fact]
-    public void DiskSpace_PassesTheImageCachePathToTheService()
+    public void DiskSpace_AsksTheServiceForTheLocationsInEffect()
     {
         SetUpServices();
-        var imageCache = Services.GetRequiredService<ILocalImageCache>();
-        imageCache.RootPath.Returns("/cache");
         var diskSpace = Services.GetRequiredService<IDiskSpaceService>();
 
         Render<SystemStatus>();
 
-        diskSpace.Received().GetDiskSpaceAsync(Arg.Any<string>(), "/cache", Arg.Any<CancellationToken>());
+        diskSpace.Received().GetDiskSpaceAsync(Arg.Any<CancellationToken>());
     }
 
     [Fact]

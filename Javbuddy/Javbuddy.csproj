@@ -31,6 +31,8 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <!-- The public API's OpenAPI document (/api/v1/openapi.json) and its Scalar reference UI (/api/docs). -->
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
     <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
     <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
@@ -47,6 +49,7 @@
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
     <!-- EF Core query spans for traces. Still beta upstream, like the Prometheus exporter above. -->
     <PackageReference Include="OpenTelemetry.Instrumentation.EntityFrameworkCore" />
+    <PackageReference Include="Scalar.AspNetCore" />
     <PackageReference Include="SkiaSharp" />
     <!-- The base SkiaSharp package only bundles Windows/macOS native binaries — Linux (used by
          the Docker image) needs this explicit companion package or libSkiaSharp.so is silently

@@ -1,5 +1,7 @@
+using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
+using Microsoft.Data.Sqlite;
 
 namespace Javbuddy.Services.Monitoring;
 
@@ -8,10 +10,12 @@ namespace Javbuddy.Services.Monitoring;
 /// reads from or writes to.</summary>
 public interface IDiskSpaceService
 {
-    /// <summary>dataDirectory is the already-resolved directory holding the SQLite DB
-    /// (SystemStatus.razor's ResolveDataDirectory) and imageCachePath the already-resolved
-    /// ILocalImageCache.RootPath — passed in rather than re-resolved here so there's one source of
-    /// truth for each path. The durable object store reports its own local folder, and is left out
+    /// <summary>The locations in effect: the data directory (<see cref="DiskSpaceService.ResolveDataDirectory"/>), the
+    /// library roots, the image cache (ILocalImageCache.RootPath) and the object store's local folder.</summary>
+    Task<List<DiskSpaceInfo>> GetDiskSpaceAsync(CancellationToken ct = default);
+
+    /// <summary>dataDirectory is the directory holding the SQLite DB and imageCachePath the image
+    /// cache's root. The durable object store reports its own local folder, and is left out
     /// when it has none. Locations whose drive can't be resolved (a path that doesn't
     /// exist, an unmounted network share) are silently omitted, same precedent as
     /// DiskSpaceGuard.CheckFreeSpace.</summary>
@@ -23,8 +27,37 @@ public record DiskSpaceInfo(string Location, long FreeBytes, long TotalBytes, st
     public long UsedBytes => Math.Max(0, TotalBytes - FreeBytes);
 }
 
-public class DiskSpaceService(ILocalLibraryClient localLibraryClient, IObjectStoreProvider objectStores) : IDiskSpaceService
+public class DiskSpaceService(
+    ILocalLibraryClient localLibraryClient,
+    IObjectStoreProvider objectStores,
+    ILocalImageCache imageCache,
+    IConfiguration configuration,
+    IWebHostEnvironment environment) : IDiskSpaceService
 {
+    public Task<List<DiskSpaceInfo>> GetDiskSpaceAsync(CancellationToken ct = default) =>
+        GetDiskSpaceAsync(ResolveDataDirectory(configuration, environment.ContentRootPath), imageCache.RootPath, ct);
+
+    /// <summary>The directory holding the SQLite DB, with Program.cs's own connection-string fallback, so it reports
+    /// the directory actually in effect rather than just what's configured; a relative path is taken from the content
+    /// root. The DB, image cache and DataProtection key ring are meant to live together under it (see Dockerfile), so
+    /// System &gt; Status shows it for checking a volume mount.</summary>
+    public static string ResolveDataDirectory(IConfiguration configuration, string contentRootPath)
+    {
+        var connectionString = configuration.GetConnectionString("Default") ?? "Data Source=Javbuddy.db";
+        var dataSource = new SqliteConnectionStringBuilder(connectionString).DataSource;
+        var directory = Path.GetDirectoryName(dataSource);
+        if (string.IsNullOrEmpty(directory))
+        {
+            directory = contentRootPath;
+        }
+        else if (!Path.IsPathRooted(directory))
+        {
+            directory = Path.GetFullPath(directory, contentRootPath);
+        }
+
+        return directory;
+    }
+
     public async Task<List<DiskSpaceInfo>> GetDiskSpaceAsync(string dataDirectory, string imageCachePath, CancellationToken ct = default)
     {
         var locations = new List<(string Path, string? Label)> { (dataDirectory, null) };

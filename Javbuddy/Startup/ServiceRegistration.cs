@@ -1,6 +1,7 @@
 using Javbuddy.Services.ActorEnrichment;
 using Javbuddy.Services.ActorEnrichment.Sources;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Api;
 using Javbuddy.Services.Backups;
 using Javbuddy.Services.ClipExport;
 using Javbuddy.Services.DeoVr;
@@ -286,6 +287,29 @@ public static class ServiceRegistration
         services.AddScoped<ScheduledTaskRunner>();
         services.AddScoped<IScheduledTaskOverviewService, ScheduledTaskOverviewService>();
         services.AddHostedService<ScheduledTaskHostedService>();
+
+        return services;
+    }
+
+    /// <summary>The public API (/api/v1): its API-key scheme and the policy its route group requires, the task slugs
+    /// and the OpenAPI document. The scheme is not the default one, so it authenticates only the API's own routes;
+    /// Blazor pages and the media routes stay anonymous. Without Api:Key set nothing is mapped (see ApiEndpoints).</summary>
+    public static IServiceCollection AddJavbuddyApi(this IServiceCollection services, IConfiguration configuration)
+    {
+        // ASP.NET Core makes a lone registered scheme the default one, which would run the API-key handler on every
+        // request (pages, media, DeoVR). This documented switch turns that off, so only the "Api" policy, which names
+        // the scheme, ever runs it.
+        AppContext.SetSwitch("Microsoft.AspNetCore.Authentication.SuppressAutoDefaultScheme", true);
+        services.AddAuthentication()
+            .AddApiKey(ApiEndpoints.AuthenticationScheme, ApiEnvConfig.GetKey(configuration));
+        services.AddAuthorizationBuilder()
+            .AddPolicy(ApiEndpoints.AuthorizationPolicy, policy => policy
+                .AddAuthenticationSchemes(ApiEndpoints.AuthenticationScheme)
+                .RequireAuthenticatedUser());
+        services.AddScoped<ApiTaskSlugs>();
+        // Lets the API branch's status-code pages and exception handler (Program.cs) write ProblemDetails.
+        services.AddProblemDetails();
+        services.AddApiDocs();
 
         return services;
     }

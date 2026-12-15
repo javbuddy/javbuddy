@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **A JSON API for scripts and other tools, under `/api/v1`.** It's off until you set an API key in `Api__Key`. Callers then send the key as the `X-Api-Key` header, as `Authorization: Bearer <key>` or as `?apikey=`. This first version reads status and searches the library: `/system/status` (version, migrations, integration health), `/system/tasks` and `/system/tasks/{slug}` (scheduled tasks and their runs), `/system/diskspace`, and `/search` (movies and actors, with links to their Javbuddy pages and images). An interactive reference with every route is at `/api/docs`, and the OpenAPI document is at `/api/v1/openapi.json`. Only `/api` needs the key: the web UI and the stream and download addresses work as before. See the configuration reference for rotating the key.
+
 ### Changed
 
 - **Breaking:** the video stream, subtitle and download addresses moved out of `/api`, to make room for a public API there. Movies now stream from `/stream/movies/{id}`, subtitles come from `/subtitles/movies/{id}/{index}`, backup exports from `/downloads/backups/{file}` and clip downloads from `/downloads/clips/{token}`. The old `/api/...` addresses no longer work. Javbuddy's own pages pick up the new ones after the upgrade. Only a stream or download address saved elsewhere, such as in an external player or a script, needs updating. A reverse-proxy rule written for the old paths needs the new ones too.
