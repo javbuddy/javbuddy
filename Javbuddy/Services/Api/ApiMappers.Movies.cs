@@ -99,7 +99,7 @@ public static partial class ApiMappers
         PosterUrlOf(movie, pathBase),
         MovieWebUrl(pathBase, movie.Code ?? ""),
         jellyfinUrl,
-        movie.HasLocalVideo ? $"{pathBase}{MovieStreamService.StreamUrl(movie.Id)}" : null,
+        movie.HasLocalVideo ? MovieStreamUrl(pathBase, movie.Id) : null,
         matchedCode);
 
     /// <summary>The movie's plain (not actor) tags as genre filter values: the name, or "Parent##Name" for a subtag, the

@@ -59,4 +59,49 @@ public class MovieClipServiceTests
         Assert.Empty(clips.Highlights);
         Assert.Empty(clips.Apexes);
     }
+
+    [Fact]
+    public async Task GetClipsWithTagsAsync_ResolvesTheMovieTagsTheClipsInherit()
+    {
+        using var factory = new TestDbContextFactory();
+        var scenes = new MovieSceneService(factory);
+        var highlights = new MovieHighlightService(factory);
+        var apexes = new MovieApexService(factory);
+        int movieId;
+        int tagId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var passed = new Tag { Name = "Outdoor" };
+            var kept = new Tag { Name = "Solo" };
+            var movie = new Movie { Code = "CLP-002", MediaDurationSeconds = 600 };
+            db.AddRange(passed, kept, movie);
+            await db.SaveChangesAsync();
+            db.MovieTags.Add(new MovieTag { MovieId = movie.Id, TagId = passed.Id, PropagatesDown = true });
+            db.MovieTags.Add(new MovieTag { MovieId = movie.Id, TagId = kept.Id });
+            await db.SaveChangesAsync();
+            (movieId, tagId) = (movie.Id, passed.Id);
+        }
+        await scenes.AddSceneAsync(movieId, 0, 100, null);
+        await apexes.AddApexAsync(movieId, 15, []);
+        var service = new MovieClipService(factory, scenes, highlights, apexes);
+
+        var clips = await service.GetClipsWithTagsAsync(movieId);
+
+        var scene = Assert.Single(clips.Clips.Scenes);
+        Assert.Equal([tagId], clips.SceneTags[scene.Id].Inherited.Select(t => t.TagId));
+        Assert.Equal([tagId], clips.ApexTags[Assert.Single(clips.Clips.Apexes).Id].Inherited.Select(t => t.TagId));
+        Assert.Empty(clips.SceneTags[scene.Id].Own);
+    }
+
+    [Fact]
+    public async Task GetClipsWithTagsAsync_AMovieThatDoesNotExist_IsEmpty()
+    {
+        using var factory = new TestDbContextFactory();
+        var service = new MovieClipService(factory, new MovieSceneService(factory), new MovieHighlightService(factory), new MovieApexService(factory));
+
+        var clips = await service.GetClipsWithTagsAsync(12345);
+
+        Assert.Empty(clips.Clips.Scenes);
+        Assert.Empty(clips.SceneTags);
+    }
 }

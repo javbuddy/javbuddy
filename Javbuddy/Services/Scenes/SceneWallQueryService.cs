@@ -18,7 +18,8 @@ namespace Javbuddy.Services.Scenes;
 ///. ActorTagIds keeps clips where an actor has one of the actor tags (Tag.IsActorTag), own, inherited or rolled
 /// up; with ActorIds, it must be one of those actors who has it ("Mei, brunette"). MatchAllTags, MatchAllActorTags and
 /// MatchAllApexTags make a clip need every selected tag of that kind (each with its subtags) instead of any; for apex
-/// tags, one apex must carry them all, and for actor tags one actor (one of ActorIds, if set).</summary>
+/// tags, one apex must carry them all, and for actor tags one actor (one of ActorIds, if set). MovieIds keeps the clips
+/// of those movies.</summary>
 public sealed record SceneWallFilter(
     IReadOnlyCollection<int>? TagIds = null,
     IReadOnlyCollection<int>? ActorIds = null,
@@ -33,7 +34,8 @@ public sealed record SceneWallFilter(
     bool MatchAllTags = false,
     bool MatchAllActorTags = false,
     bool MatchAllApexTags = false,
-    IReadOnlyCollection<MovieContentType>? ContentTypes = null);
+    IReadOnlyCollection<MovieContentType>? ContentTypes = null,
+    IReadOnlyCollection<int>? MovieIds = null);
 
 public enum SceneWallSort
 {
@@ -76,6 +78,12 @@ public sealed record SceneWallCard(
 
     /// <summary>Tags it inherits from a parent that passes them down (ClipTagInheritance) and doesn't hold itself.</summary>
     public IReadOnlyList<SceneTagItem> InheritedTags { get; init; } = [];
+
+    /// <summary>Its effective actors with their ids, ordered by name (<see cref="ClipActors"/>).</summary>
+    public IReadOnlyList<SceneActorItem> ActorItems { get; init; } = [];
+
+    /// <summary>Where <see cref="ActorItems"/> come from: its own, else the parent it inherits them from.</summary>
+    public ActorSource? ActorsFrom { get; init; }
 }
 
 public sealed record SceneWallPage(IReadOnlyList<SceneWallCard> Cards, int TotalCount);
@@ -114,6 +122,12 @@ public sealed record HighlightWallCard(
 
     /// <summary>Tags it inherits from a parent that passes them down (ClipTagInheritance) and doesn't hold itself.</summary>
     public IReadOnlyList<SceneTagItem> InheritedTags { get; init; } = [];
+
+    /// <summary>Its effective actors with their ids, ordered by name (<see cref="ClipActors"/>).</summary>
+    public IReadOnlyList<SceneActorItem> ActorItems { get; init; } = [];
+
+    /// <summary>Where <see cref="ActorItems"/> come from: its own, else the parent it inherits them from.</summary>
+    public ActorSource? ActorsFrom { get; init; }
 }
 
 public sealed record HighlightWallPage(IReadOnlyList<HighlightWallCard> Cards, int TotalCount);
@@ -161,6 +175,12 @@ public sealed record ApexWallCard(
 
     /// <summary>Tags it inherits from a parent that passes them down (ClipTagInheritance) and doesn't hold itself.</summary>
     public IReadOnlyList<SceneTagItem> InheritedTags { get; init; } = [];
+
+    /// <summary>Its effective actors with their ids (a group's, all its members'), ordered by name (<see cref="ClipActors"/>).</summary>
+    public IReadOnlyList<SceneActorItem> ActorItems { get; init; } = [];
+
+    /// <summary>Where <see cref="ActorItems"/> come from: its own, else the parent it inherits them from. A group's are its members' together; null when they come from different places.</summary>
+    public ActorSource? ActorsFrom { get; init; }
 }
 
 public sealed record ApexWallPage(IReadOnlyList<ApexWallCard> Cards, int TotalCount);
@@ -279,6 +299,8 @@ public sealed partial class SceneWallQueryService(
                 ApexCount = apexSeconds[x.Row.MovieId].Count(a => ApexRanges.IsWithin(x.Item.StartSeconds, x.Item.EffectiveEndSeconds, a)),
                 ImplicitTags = NotInherited(rollups[x.Row.MovieId].Scenes.GetValueOrDefault(x.Item.Id, []), inherited[x.Item.Id]),
                 InheritedTags = NotOwn(inherited[x.Item.Id], x.Item.Tags),
+                ActorItems = x.Item.EffectiveActors.Actors,
+                ActorsFrom = x.Item.EffectiveActors.Source,
             })
             .ToList();
         return new SceneWallPage(cards, total);
@@ -369,7 +391,8 @@ public sealed partial class SceneWallQueryService(
 
         var apexSeconds = await ApexSecondsByMovieAsync(db, movieIds, ct);
         // Only the apexes matter to a highlight's roll-up, so no scenes are loaded.
-        var rollups = await RollupsAsync(movieIds.ToDictionary(id => id, _ => (IReadOnlyList<SceneItem>)[]), await ClipAssignments.LoadEffectiveActorsAsync(db, movieIds, ct), ct);
+        var effective = await ClipAssignments.LoadEffectiveActorsAsync(db, movieIds, ct);
+        var rollups = await RollupsAsync(movieIds.ToDictionary(id => id, _ => (IReadOnlyList<SceneItem>)[]), effective, ct);
         // Only media /highlight-image would serve counts (as for scene cards).
         var media = await ClipAssignments.LoadClipMediaVersionsAsync(db, HighlightMediaService.Role, ids,
             highlightMedia is null ? null : highlightMedia.ServesVariant, highlightMedia is null ? null : highlightMedia.IsCurrent, ct);
@@ -383,6 +406,7 @@ public sealed partial class SceneWallQueryService(
             // Ordered by name, as Movie Detail lists them.
             var actors = actorsById[p.Id].OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
             var tags = tagsById[p.Id].OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            var highlightActors = effective[p.MovieId].Highlights.GetValueOrDefault(p.Id) ?? EffectiveActors.None;
             return new HighlightWallCard(
                 p.Id,
                 p.MovieId,
@@ -404,6 +428,8 @@ public sealed partial class SceneWallQueryService(
                 ApexCount = apexSeconds[p.MovieId].Count(a => a >= p.StartSeconds && a < p.EndSeconds),
                 ImplicitTags = NotInherited(rollups[p.MovieId].Highlights.GetValueOrDefault(p.Id, []), inherited[p.Id]),
                 InheritedTags = NotOwn(inherited[p.Id], tags),
+                ActorItems = highlightActors.Actors,
+                ActorsFrom = highlightActors.Source,
             };
         }).ToList();
         return new HighlightWallPage(cards, total);
@@ -469,6 +495,8 @@ public sealed partial class SceneWallQueryService(
                     EndSeconds = group.EndSeconds,
                     ApexCount = group.Members.Count,
                     InheritedTags = NotOwn(inheritedTags, ownTags),
+                    ActorItems = group.CombinedActors,
+                    ActorsFrom = group.CombinedActorsFrom,
                 };
             })
             .ToList();
@@ -721,6 +749,10 @@ public sealed partial class SceneWallQueryService(
         {
             query = query.Where(s => contentTypes.Contains(s.Movie.ContentType));
         }
+        if (filter.MovieIds is { Count: > 0 } movieIds)
+        {
+            query = query.Where(s => movieIds.Contains(s.MovieId));
+        }
         if (!string.IsNullOrWhiteSpace(filter.Text))
         {
             var pattern = TextPattern(filter);
@@ -762,6 +794,10 @@ public sealed partial class SceneWallQueryService(
         if (filter.ContentTypes is { Count: > 0 } contentTypes)
         {
             query = query.Where(h => contentTypes.Contains(h.Movie.ContentType));
+        }
+        if (filter.MovieIds is { Count: > 0 } movieIds)
+        {
+            query = query.Where(h => movieIds.Contains(h.MovieId));
         }
         if (!string.IsNullOrWhiteSpace(filter.Text))
         {
@@ -830,6 +866,10 @@ public sealed partial class SceneWallQueryService(
         if (filter.ContentTypes is { Count: > 0 } contentTypes)
         {
             query = query.Where(a => contentTypes.Contains(a.Movie.ContentType));
+        }
+        if (filter.MovieIds is { Count: > 0 } movieIds)
+        {
+            query = query.Where(a => movieIds.Contains(a.MovieId));
         }
         if (!string.IsNullOrWhiteSpace(filter.Text))
         {

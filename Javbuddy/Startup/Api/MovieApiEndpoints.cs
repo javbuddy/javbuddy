@@ -202,14 +202,14 @@ public static class MovieApiEndpoints
         return TypedResults.Ok(await PageAsync(http, grid, ApiMappers.ToGridFilter(request.Filter), sort, skip, take, ct));
     }
 
-    private static async Task<Page<MovieSummary>> PageAsync(HttpContext http, IMovieGridQueryService grid, MovieGridFilter filter, MovieGridSort sort, int skip, int take, CancellationToken ct)
+    internal static async Task<Page<MovieSummary>> PageAsync(HttpContext http, IMovieGridQueryService grid, MovieGridFilter filter, MovieGridSort sort, int skip, int take, CancellationToken ct)
     {
         var total = await grid.CountAsync(filter, ct);
         var movies = skip < total ? await grid.GetRangeAsync(filter, sort, skip, take, ct) : [];
         return new Page<MovieSummary>([.. movies.Select(m => ApiMappers.ToMovieSummary(m, PathBase(http)))], total, skip, take);
     }
 
-    private static void ResolveSort(string? sort, bool? desc, Dictionary<string, string[]> errors, out MovieGridSort resolved)
+    internal static void ResolveSort(string? sort, bool? desc, Dictionary<string, string[]> errors, out MovieGridSort resolved)
     {
         var field = string.IsNullOrWhiteSpace(sort) ? DefaultSort : sort.Trim().ToLowerInvariant();
         if (!SortFields.Contains(field))
