@@ -2,7 +2,6 @@
 @using System.Diagnostics
 @using System.Reflection
 @using System.Runtime.InteropServices
-@using Microsoft.Data.Sqlite
 @using Javbuddy.Services.LocalLibrary
 @inject ISystemStatusService SystemStatusService
 @inject IImageCacheMaintenanceService ImageCacheMaintenanceService
@@ -283,7 +282,7 @@ else
     {
         processStartTime = Process.GetCurrentProcess().StartTime;
         databaseProvider = Configuration.GetValue("Database:Provider", "Sqlite") ?? "Sqlite";
-        dataDirectory = ResolveDataDirectory();
+        dataDirectory = Javbuddy.Services.Monitoring.DiskSpaceService.ResolveDataDirectory(Configuration, Env.ContentRootPath);
 
         var report = await SystemStatusService.GetHealthReportAsync();
         migrationVersion = report.MigrationVersion;
@@ -322,7 +321,7 @@ else
             if (ct.IsCancellationRequested) return;
             await InvokeAsync(StateHasChanged);
 
-            diskSpace = await DiskSpaceService.GetDiskSpaceAsync(dataDirectory, LocalImageCache.RootPath, ct);
+            diskSpace = await DiskSpaceService.GetDiskSpaceAsync(ct);
             if (ct.IsCancellationRequested) return;
             await InvokeAsync(StateHasChanged);
         }
@@ -380,27 +379,6 @@ else
             purging = false;
             confirmingPurge = false;
         }
-    }
-
-    // Mirrors Program.cs's own fallback so this reports the directory that's actually in effect,
-    // not just what's configured. The SQLite DB, image cache, and DataProtection key ring are all
-    // meant to live together under this directory (see Dockerfile) so a viewer can confirm their
-    // volume mount is pointed at the right place.
-    private string ResolveDataDirectory()
-    {
-        var connectionString = Configuration.GetConnectionString("Default") ?? "Data Source=Javbuddy.db";
-        var dataSource = new SqliteConnectionStringBuilder(connectionString).DataSource;
-        var directory = Path.GetDirectoryName(dataSource);
-        if (string.IsNullOrEmpty(directory))
-        {
-            directory = Env.ContentRootPath;
-        }
-        else if (!Path.IsPathRooted(directory))
-        {
-            directory = Path.GetFullPath(directory, Env.ContentRootPath);
-        }
-
-        return directory;
     }
 
     // The source has no timer or linked tokens, so it is only cancelled, never disposed: disposing

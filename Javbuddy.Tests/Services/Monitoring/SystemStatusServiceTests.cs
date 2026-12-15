@@ -8,6 +8,7 @@ using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Settings;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
 
@@ -66,6 +67,24 @@ public class SystemStatusServiceTests
         Assert.Contains(report.Messages, m => m.StartsWith("Prowlarr is not configured"));
         Assert.Contains(report.Messages, m => m.StartsWith("qBittorrent is not configured"));
         Assert.NotEmpty(report.MigrationVersion);
+    }
+
+    [Fact]
+    public async Task GetHealthReportAsync_ReportsAppliedAndPendingMigrationsAsData()
+    {
+        // The test database is created from the model, not migrated, so no migration is recorded as applied.
+        List<string> allMigrations;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            allMigrations = [.. db.Database.GetMigrations()];
+        }
+
+        var report = await CreateService().GetHealthReportAsync();
+
+        Assert.Equal(0, report.AppliedMigrations);
+        Assert.Equal("none applied", report.MigrationVersion);
+        Assert.Equal(allMigrations, report.PendingMigrations);
+        Assert.Contains(report.Messages, m => m.Contains("pending EF Core migration"));
     }
 
     [Fact]

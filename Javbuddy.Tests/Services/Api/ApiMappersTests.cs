@@ -1,0 +1,137 @@
+using System.Text.Json;
+using Javbuddy.Models;
+using Javbuddy.Services.Api;
+using Javbuddy.Services.Monitoring;
+using Javbuddy.Services.Movies;
+using Javbuddy.Services.Tasks;
+
+namespace Javbuddy.Tests.Services.Api;
+
+public class ApiMappersTests
+{
+    private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
+
+    [Theory]
+    [InlineData("0.13.2+abc123def", "0.13.2")]
+    [InlineData("0.13.2", "0.13.2")]
+    [InlineData(null, "1.2.3")]
+    public void ToVersion_DropsTheSourceRevision(string? informationalVersion, string expected)
+    {
+        Assert.Equal(expected, ApiMappers.ToVersion(informationalVersion, new Version(1, 2, 3, 0)));
+    }
+
+    [Fact]
+    public void Utc_MarksAStoredTimeAsUtcWithoutShiftingIt()
+    {
+        var stored = new DateTime(2026, 12, 15, 10, 0, 0, DateTimeKind.Unspecified);
+
+        var utc = ApiMappers.Utc(stored);
+
+        Assert.Equal(DateTimeKind.Utc, utc.Kind);
+        Assert.Equal(stored.Ticks, utc.Ticks);
+        Assert.EndsWith("Z\"", JsonSerializer.Serialize(utc, WebJson));
+    }
+
+    [Fact]
+    public void ToTaskRunStatus_FollowsTheRunsTimestamps()
+    {
+        var now = DateTime.UtcNow;
+
+        Assert.Equal(TaskRunStatus.Queued, ApiMappers.ToTaskRunStatus(new ScheduledTaskRun { QueuedAt = now }));
+        Assert.Equal(TaskRunStatus.Running, ApiMappers.ToTaskRunStatus(new ScheduledTaskRun { QueuedAt = now, StartedAt = now }));
+        Assert.Equal(TaskRunStatus.Succeeded, ApiMappers.ToTaskRunStatus(new ScheduledTaskRun { QueuedAt = now, StartedAt = now, EndedAt = now, Success = true }));
+        Assert.Equal(TaskRunStatus.Failed, ApiMappers.ToTaskRunStatus(new ScheduledTaskRun { QueuedAt = now, StartedAt = now, EndedAt = now }));
+    }
+
+    [Fact]
+    public void ToTaskItem_GivesTheSlugAndSpansInSeconds()
+    {
+        var lastRun = new DateTime(2026, 12, 15, 10, 0, 0);
+        var row = new ScheduledTaskRow("Library Rescan", "Syncs.", TimeSpan.FromHours(24), lastRun, TimeSpan.FromSeconds(90), lastRun.AddHours(24));
+
+        var item = ApiMappers.ToTaskItem(row);
+
+        Assert.Equal("library-rescan", item.Slug);
+        Assert.Equal(86400, item.IntervalSeconds);
+        Assert.Equal(90, item.LastDurationSeconds);
+        Assert.Equal(DateTimeKind.Utc, item.LastRunAt!.Value.Kind);
+        Assert.Equal(DateTimeKind.Utc, item.NextRunAt.Kind);
+    }
+
+    [Fact]
+    public void ToTaskRun_SerializesItsStatusAsAName()
+    {
+        var run = ApiMappers.ToTaskRun(new ScheduledTaskRun
+        {
+            Id = 7,
+            TaskName = "r18.dev Dump Import",
+            QueuedAt = DateTime.UtcNow,
+            ErrorMessage = "boom",
+            EndedAt = DateTime.UtcNow,
+        });
+
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(run, WebJson));
+
+        Assert.Equal("r18dev-dump-import", json.RootElement.GetProperty("slug").GetString());
+        Assert.Equal("Failed", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal("boom", json.RootElement.GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public void ToSystemStatus_AnUnconfiguredIntegrationIsNotHealthy()
+    {
+        var report = new SystemHealthReport("23", ["warning"], ConfiguredIntegrations.None, 23, ["Pending1"]);
+        SubServiceHealth[] integrations =
+        [
+            new("Prowlarr", Configured: false, Success: false, "Not configured.", null),
+            new("Jellyfin", Configured: true, Success: true, "OK", "http://jf", "10.9"),
+        ];
+
+        var status = ApiMappers.ToSystemStatus("0.13.2", DateTime.UtcNow, report, integrations);
+
+        Assert.Equal(23, status.Migrations.Applied);
+        Assert.Equal(["Pending1"], status.Migrations.Pending);
+        Assert.False(status.Integrations[0].Healthy);
+        Assert.True(status.Integrations[1].Healthy);
+        Assert.Equal("10.9", status.Integrations[1].Version);
+    }
+
+    [Fact]
+    public void ToSearchResponse_BuildsPathBaseRelativeUrlsAndOnlyLinksArtworkThatExists()
+    {
+        var withArtwork = new Movie { Id = 1, Code = "ABP-001", MetaTitle = "Meta", Title = "Manual", MetaSourceName = "r18dev", PosterVersion = "v9", Status = MovieStatus.Got, IsFavorite = true };
+        var withoutArtwork = new Movie { Id = 2, Code = "FC2-PPV 123", Title = "Manual" };
+        var results = new SearchResults(
+            [withArtwork, withoutArtwork],
+            [new ActorSearchResult(5, "Yua", "Mikami", HasImage: true), new ActorSearchResult(6, "Solo", null, HasImage: false)]);
+
+        var response = ApiMappers.ToSearchResponse(results, "/jb");
+
+        var first = response.Movies[0];
+        Assert.Equal("Meta", first.Title);
+        Assert.Equal("/jb/movies/ABP-001", first.WebUrl);
+        Assert.Equal("/jb/image-cache/ABP-001/poster/thumb?v=v9", first.PosterUrl);
+        var second = response.Movies[1];
+        Assert.Equal("Manual", second.Title);
+        Assert.Equal("/jb/movies/FC2-PPV%20123", second.WebUrl);
+        Assert.Null(second.PosterUrl);
+
+        Assert.Equal("Mikami Yua", response.Actors[0].Name);
+        Assert.Equal("/jb/actors/Mikami%20Yua", response.Actors[0].WebUrl);
+        Assert.Equal("/jb/actor-image/5/thumb", response.Actors[0].ImageUrl);
+        Assert.Null(response.Actors[1].ImageUrl);
+        Assert.Equal("/jb/actors/Solo", response.Actors[1].WebUrl);
+    }
+
+    [Fact]
+    public void ToSearchResponse_SerializesTheMovieStatusAsAName_AndNoEntityFields()
+    {
+        var results = new SearchResults([new Movie { Id = 1, Code = "ABP-001", Status = MovieStatus.Got, NfoBaselineJson = "{}" }], []);
+
+        var json = JsonSerializer.Serialize(ApiMappers.ToSearchResponse(results, ""), WebJson);
+
+        Assert.Contains("\"status\":\"Got\"", json);
+        Assert.DoesNotContain("nfoBaselineJson", json, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("movieActors", json, StringComparison.OrdinalIgnoreCase);
+    }
+}

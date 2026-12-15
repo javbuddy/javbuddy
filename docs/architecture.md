@@ -31,6 +31,7 @@ The same long-lived-circuit reasoning is why Blazor CSS isolation (`.razor.css`)
 - `BestEffortFile`, `DiskSpaceGuard`, `ScraperDefaults` — small shared helpers: cleanup-only deletes that never throw for routine IO failures, a free-space preflight, and the browser user agent the scrapers send.
 - `LinkRepointer` — moves a merged-away entity's join rows onto the survivor without duplicating links the target already has (tag and actor merges).
 - `EnvConfig` — the typed reads (`GetBool`, `GetList`, `AllSet`) behind every integration's `*EnvConfig` class.
+- `ApiKeyAuthentication` — a shared-key authentication handler (`X-Api-Key` header, `Authorization: Bearer`, or `?apikey=`; compared in constant time; a 401 ProblemDetails challenge). It's registered as a named scheme that only the public API's authorization policy uses, never as the default scheme, so it guards nothing else.
 - `IObjectStore` / `IObjectStoreProvider` (`ObjectStore.cs`) — durable storage addressed by string keys and streams, never paths. There's one store, under `ObjectStore:Path`; each `ObjectStoreArea` (actor images, trickplay) is a key prefix in it (`PrefixedObjectStore`), the way one S3 bucket would hold them, so a non-filesystem backend is one more `IObjectStore`. `FileSystemObjectStore` is the only implementation today: keys are relative paths, writes are atomic (temp file + rename). The domain wrappers (`ActorImageDataStore`, `TrickplayStore`) keep their layout and indexes (DB rows) on top; tools that need a real file (ffmpeg, upload staging) use local temp and write the result to the store. The disposable image cache is not an object store.
 - `BackgroundJobRunner` — application-owned execution for user-triggered work that must outlive the page that queued it (own DI scope per job, exceptions logged, cancelled and awaited on shutdown). Components queue work through a domain launcher (`ScheduledTaskLauncher`, `ActorBatchEnrichmentLauncher`) instead of a detached `Task.Run`, and pass immutable inputs so a job never retains the component.
 
@@ -39,6 +40,17 @@ The same long-lived-circuit reasoning is why Blazor CSS isolation (`.razor.css`)
 `Services/Tasks/` holds the background task scheduler and individual task implementations (System > Tasks).
 
 Dependency direction: Razor pages/components → concrete services (`Services/<Group>/*Service.cs`) → integration clients / `Infrastructure/` / `IDbContextFactory<AppDbContext>`. Components should not inject `IDbContextFactory<AppDbContext>` or an integration client directly for anything beyond a single read-only display query — mutation and non-trivial or cross-cutting queries belong in a service.
+
+## Public API (adapter layer)
+
+The JSON API under `/api/v1` is a thin adapter over the same services the pages use, with no domain logic of its own:
+
+> endpoint (`Startup/Api/*ApiEndpoints.cs`) → `Services/<Group>/*Service` → clients / `IDbContextFactory<AppDbContext>`
+
+- `Startup/ApiEndpoints.cs` maps one `/api/v1` route group that requires the `Api` policy (the API-key scheme above) and skips antiforgery. Each area's routes are in their own `Startup/Api/*ApiEndpoints.cs` file. Without `Api__Key` configured, nothing under `/api` is mapped, so it all answers 404.
+- Endpoints never touch `IDbContextFactory` or an integration client. When the API needs a read that doesn't exist yet, it's added as a service method with a test.
+- Endpoints never return EF entities. They return the records in `Services/Api/ApiContracts.cs`, the public contract, built by the pure static `ApiMappers`. The JSON conventions belong to the contract types, not to the app's global JSON options, so Blazor and DeoVR output is unaffected: camelCase, enum names via a per-property converter, UTC dates. Errors are RFC 7807 ProblemDetails. A breaking contract change goes to `/api/v2`.
+- `Startup/ApiDocsEndpoints.cs` serves the OpenAPI document (`/api/v1/openapi.json`, built-in `Microsoft.AspNetCore.OpenApi`, limited to `/api/v1`) and the Scalar UI (`/api/docs`). Both are anonymous, and every route declares its tags, summary and responses so the document matches what it returns.
 
 ## Data layer
 
