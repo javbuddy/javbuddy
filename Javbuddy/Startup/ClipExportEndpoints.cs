@@ -7,7 +7,7 @@ namespace Javbuddy.Startup;
 public static class ClipExportEndpoints
 {
     public static void MapClipExportEndpoints(this WebApplication app) =>
-        app.MapGet("/api/clip-exports/{token}", (string token, ClipExportDownloads downloads) => Download(token, downloads));
+        app.MapGet("/downloads/clips/{token}", (string token, ClipExportDownloads downloads) => Download(token, downloads));
 
     /// <summary>The clip for <paramref name="token"/> as an attachment, or 404 when the token is unknown, used or expired. The token
     /// is only a key into ClipExportDownloads (never joined into a path), so it can't reach any other file. The stream deletes the

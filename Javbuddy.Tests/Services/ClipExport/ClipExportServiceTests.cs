@@ -175,7 +175,7 @@ public sealed class ClipExportServiceTests : IDisposable
 
         var result = await service.PrepareAsync(ClipKind.Highlight, highlight.Id);
 
-        Assert.Equal($"/api/clip-exports/{result.Token}", result.DownloadUrl);
+        Assert.Equal($"/downloads/clips/{result.Token}", result.DownloadUrl);
         var download = downloads.Take(result.Token!);
         Assert.NotNull(download);
         Assert.Equal(result.FileName, download.FileName);

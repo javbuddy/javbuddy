@@ -18,7 +18,7 @@ public interface IMovieSubtitleService
 public sealed class MovieSubtitleService(IMovieStreamService streamService) : IMovieSubtitleService
 {
     public static string SubtitleUrl(int movieId, int? fileId, int index) =>
-        fileId is null ? $"/api/movies/{movieId}/subtitles/{index}" : $"/api/movies/{movieId}/subtitles/{index}?fileId={fileId}";
+        fileId is null ? $"/subtitles/movies/{movieId}/{index}" : $"/subtitles/movies/{movieId}/{index}?fileId={fileId}";
 
     public async Task<IReadOnlyList<SubtitleTrack>> GetTracksAsync(int movieId, int? fileId = null, CancellationToken ct = default) =>
         (await FindAsync(movieId, fileId, ct))

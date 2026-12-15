@@ -118,9 +118,9 @@ public static class JavbuddyTracing
     // seconds as a player buffers), not work on the server, so they'd crowd out real slow requests when
     // traces are sorted by duration. The cost is that a stream that's slow to start isn't traced either.
     private static bool IsFileTransfer(string path) =>
-        (path.StartsWith("/api/movies/", StringComparison.OrdinalIgnoreCase) && path.EndsWith("/stream", StringComparison.OrdinalIgnoreCase))
+        path.StartsWith("/stream/movies/", StringComparison.OrdinalIgnoreCase)
         || path.StartsWith("/deovr/stream/", StringComparison.OrdinalIgnoreCase)
-        || (path.StartsWith("/api/backups/", StringComparison.OrdinalIgnoreCase) && path.EndsWith("/download", StringComparison.OrdinalIgnoreCase));
+        || path.StartsWith("/downloads/backups/", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Starts <paramref name="name"/> as the root of its own trace, linked to whatever span was current
     /// (e.g. the click that queued a task). Background work outlives what started it, so as a child it would

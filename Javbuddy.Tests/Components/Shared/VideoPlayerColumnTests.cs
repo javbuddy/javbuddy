@@ -18,18 +18,18 @@ public class VideoPlayerColumnTests : BunitContext
     }
 
     private static readonly IReadOnlyList<SubtitleTrack> TwoTracks =
-        [new("/api/movies/1/subtitles/0", "English", "en"), new("/api/movies/1/subtitles/1", "Japanese", "ja")];
+        [new("/subtitles/movies/1/0", "English", "en"), new("/subtitles/movies/1/1", "Japanese", "ja")];
 
     [Fact]
     public void Subtitles_RenderAsTracks_WithOnlyTheFirstDefault_AndACcButton()
     {
         var cut = Render<VideoPlayerColumn>(p => p
             .Add(x => x.VideoClass, "test-video")
-            .Add(x => x.Src, "/api/movies/1/stream")
+            .Add(x => x.Src, "/stream/movies/1")
             .Add(x => x.Subtitles, TwoTracks));
 
         var tracks = cut.FindAll("video track");
-        Assert.Equal(["/api/movies/1/subtitles/0", "/api/movies/1/subtitles/1"], tracks.Select(t => t.GetAttribute("src")));
+        Assert.Equal(["/subtitles/movies/1/0", "/subtitles/movies/1/1"], tracks.Select(t => t.GetAttribute("src")));
         Assert.True(tracks[0].HasAttribute("default"));
         Assert.False(tracks[1].HasAttribute("default"));
         Assert.Contains("video-player-subtitles-on", cut.Find(".video-player-subtitles-button").ClassList);
@@ -51,7 +51,7 @@ public class VideoPlayerColumnTests : BunitContext
     {
         var cut = Render<VideoPlayerColumn>(p => p
             .Add(x => x.VideoClass, "test-video")
-            .Add(x => x.Src, "/api/movies/1/stream")
+            .Add(x => x.Src, "/stream/movies/1")
             .Add(x => x.DurationSeconds, 180d)
             .Add(x => x.ShowTimeline, true)
             .Add(x => x.Subtitles, TwoTracks));
@@ -66,7 +66,7 @@ public class VideoPlayerColumnTests : BunitContext
     {
         var cut = Render<VideoPlayerColumn>(p => p
             .Add(x => x.VideoClass, "test-video")
-            .Add(x => x.Src, "/api/movies/1/stream")
+            .Add(x => x.Src, "/stream/movies/1")
             .Add(x => x.Subtitles, TwoTracks));
 
         Assert.Empty(cut.FindAll(".video-player-subtitles-menu"));
@@ -89,13 +89,13 @@ public class VideoPlayerColumnTests : BunitContext
     {
         var cut = Render<VideoPlayerColumn>(p => p
             .Add(x => x.VideoClass, "test-video")
-            .Add(x => x.Src, "/api/movies/1/stream")
+            .Add(x => x.Src, "/stream/movies/1")
             .Add(x => x.Subtitles, TwoTracks));
         cut.Find(".video-player-subtitles-button").Click();
         cut.FindAll(".video-player-subtitles-item")[0].Click();
         Assert.DoesNotContain("video-player-subtitles-on", cut.Find(".video-player-subtitles-button").ClassList);
 
-        cut.Render(p => p.Add(x => x.Subtitles, [new SubtitleTrack("/api/movies/2/subtitles/0", "French", "fr")]));
+        cut.Render(p => p.Add(x => x.Subtitles, [new SubtitleTrack("/subtitles/movies/2/0", "French", "fr")]));
 
         Assert.DoesNotContain("video-player-subtitles-on", cut.Find(".video-player-subtitles-button").ClassList);
         Assert.False(cut.Find("video track").HasAttribute("default"));
@@ -106,7 +106,7 @@ public class VideoPlayerColumnTests : BunitContext
     {
         var cut = Render<VideoPlayerColumn>(p => p
             .Add(x => x.VideoClass, "test-video")
-            .Add(x => x.Src, "/api/movies/1/stream")
+            .Add(x => x.Src, "/stream/movies/1")
             .Add(x => x.Subtitles, TwoTracks));
         cut.Find(".video-player-subtitles-button").Click();
 
@@ -123,12 +123,12 @@ public class VideoPlayerColumnTests : BunitContext
     {
         var cut = Render<VideoPlayerColumn>(p => p
             .Add(x => x.VideoClass, "test-video")
-            .Add(x => x.Src, "/api/movies/1/stream")
+            .Add(x => x.Src, "/stream/movies/1")
             .Add(x => x.Subtitles, TwoTracks));
         cut.Find(".video-player-subtitles-button").Click();
         cut.FindAll(".video-player-subtitles-item")[2].Click();
 
-        cut.Render(p => p.Add(x => x.Subtitles, [new SubtitleTrack("/api/movies/1/subtitles/0?fileId=2", "French", "fr")]));
+        cut.Render(p => p.Add(x => x.Subtitles, [new SubtitleTrack("/subtitles/movies/1/0?fileId=2", "French", "fr")]));
         Assert.Contains("video-player-subtitles-on", cut.Find(".video-player-subtitles-button").ClassList);
 
         var before = JSInterop.Invocations.Count(i => i.Identifier == "setSubtitleTrack");
@@ -155,7 +155,7 @@ public class VideoPlayerColumnTests : BunitContext
         var shown = new List<bool>();
         var cut = Render<VideoPlayerColumn>(p => p
             .Add(x => x.VideoClass, "test-video")
-            .Add(x => x.Src, "/api/movies/1/stream")
+            .Add(x => x.Src, "/stream/movies/1")
             .Add(x => x.DurationSeconds, 180d)
             .Add(x => x.ScrubBarShownChanged, shown.Add));
 
@@ -172,7 +172,7 @@ public class VideoPlayerColumnTests : BunitContext
         var shown = new List<bool>();
         var cut = Render<VideoPlayerColumn>(p => p
             .Add(x => x.VideoClass, "test-video")
-            .Add(x => x.Src, "/api/movies/1/stream")
+            .Add(x => x.Src, "/stream/movies/1")
             .Add(x => x.DurationSeconds, 180d)
             .Add(x => x.ShowTimeline, true)
             .Add(x => x.ScrubBarShownChanged, shown.Add));
@@ -195,7 +195,7 @@ public class VideoPlayerColumnTests : BunitContext
         RenderFragment controls = b => b.AddMarkupContent(0, "<div class=\"test-controls\"></div>");
         var cut = Render<VideoPlayerColumn>(p => p
             .Add(x => x.VideoClass, "test-video")
-            .Add(x => x.Src, "/api/movies/1/stream")
+            .Add(x => x.Src, "/stream/movies/1")
             .Add(x => x.Trickplay, Trickplay)
             .Add(x => x.NativeControls, false)
             .Add(x => x.Controls, controls));
@@ -210,7 +210,7 @@ public class VideoPlayerColumnTests : BunitContext
     {
         var cut = Render<VideoPlayerColumn>(p => p
             .Add(x => x.VideoClass, "test-video")
-            .Add(x => x.Src, "/api/movies/1/stream")
+            .Add(x => x.Src, "/stream/movies/1")
             .Add(x => x.NativeControls, false)
             .Add(x => x.Subtitles, TwoTracks)
             .Add(x => x.Controls, (RenderFragment)(b =>
@@ -228,7 +228,7 @@ public class VideoPlayerColumnTests : BunitContext
     {
         var cut = Render<VideoPlayerColumn>(p => p
             .Add(x => x.VideoClass, "test-video")
-            .Add(x => x.Src, "/api/movies/1/stream")
+            .Add(x => x.Src, "/stream/movies/1")
             .Add(x => x.NativeControls, false)
             .Add(x => x.Controls, (RenderFragment)(b =>
             {
@@ -258,7 +258,7 @@ public class VideoPlayerColumnTests : BunitContext
     {
         var cut = Render<VideoPlayerColumn>(p => p
             .Add(x => x.VideoClass, "test-video")
-            .Add(x => x.Src, "/api/movies/1/stream")
+            .Add(x => x.Src, "/stream/movies/1")
             .Add(x => x.Trickplay, Trickplay));
 
         Assert.False(cut.Find("video.test-video").HasAttribute("controls"));
@@ -277,15 +277,15 @@ public class VideoPlayerColumnTests : BunitContext
         module.Setup<double?>("duration", "video.test-video").SetResult(180d);
         var cut = Render<VideoPlayerColumn>(p => p
             .Add(x => x.VideoClass, "test-video")
-            .Add(x => x.Src, "/api/movies/1/stream")
+            .Add(x => x.Src, "/stream/movies/1")
             .Add(x => x.ShowTimeline, true));
         cut.Find("video.test-video").TriggerEvent("ondurationchange", new EventArgs());
         cut.WaitForAssertion(() => Assert.Equal(180d, cut.FindComponent<ScrubBar>().Instance.DurationSeconds));
 
         // A clip of the same file keeps it; another movie's stream waits for its own.
-        cut.Render(p => p.Add(x => x.Src, "/api/movies/1/stream#t=10,20"));
+        cut.Render(p => p.Add(x => x.Src, "/stream/movies/1#t=10,20"));
         Assert.Single(cut.FindAll(".scrub-bar"));
-        cut.Render(p => p.Add(x => x.Src, "/api/movies/2/stream"));
+        cut.Render(p => p.Add(x => x.Src, "/stream/movies/2"));
         Assert.Empty(cut.FindAll(".scrub-bar"));
     }
 }

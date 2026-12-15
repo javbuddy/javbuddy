@@ -90,7 +90,7 @@ public sealed class SubtitleFilesTests : IDisposable
         var tracks = await service.GetTracksAsync(1);
 
         var track = Assert.Single(tracks);
-        Assert.Equal("/api/movies/1/subtitles/0", track.Url);
+        Assert.Equal("/subtitles/movies/1/0", track.Url);
         Assert.Contains("00:00:01.000 --> 00:00:02.000", await service.GetWebVttAsync(1, null, 0));
         Assert.Null(await service.GetWebVttAsync(1, null, 5));
         Assert.Empty(await service.GetTracksAsync(2));
@@ -107,7 +107,7 @@ public sealed class SubtitleFilesTests : IDisposable
 
         var track = Assert.Single(await service.GetTracksAsync(1, 7));
 
-        Assert.Equal("/api/movies/1/subtitles/0?fileId=7", track.Url);
+        Assert.Equal("/subtitles/movies/1/0?fileId=7", track.Url);
         Assert.NotNull(await service.GetWebVttAsync(1, 7, 0));
     }
 }

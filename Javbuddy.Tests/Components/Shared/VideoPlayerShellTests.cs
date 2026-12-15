@@ -167,7 +167,7 @@ public class VideoPlayerShellTests : BunitContext
             .Add(x => x.Show, true)
             .Add(x => x.MovieId, 1));
 
-        Assert.Equal("/api/movies/1/stream", cut.Find("video.video-player-video").GetAttribute("src"));
+        Assert.Equal("/stream/movies/1", cut.Find("video.video-player-video").GetAttribute("src"));
     }
 
     [Fact]
@@ -550,7 +550,7 @@ public class VideoPlayerShellTests : BunitContext
 
         cut.Render(p => p.Add(x => x.StartAtSeconds, 200d).Add(x => x.EndAtSeconds, 210d));
 
-        Assert.Equal("/api/movies/1/stream#t=200,210", cut.Find("video.video-player-video").GetAttribute("src"));
+        Assert.Equal("/stream/movies/1#t=200,210", cut.Find("video.video-player-video").GetAttribute("src"));
         streamService.Received(1).GetMainFilePathAsync(1);
     }
 
@@ -571,7 +571,7 @@ public class VideoPlayerShellTests : BunitContext
         Assert.Single(cut.FindAll(".video-player-column video.video-player-video"));
 
         pending.SetResult("/library/DEF-456/DEF-456.mp4");
-        cut.WaitForAssertion(() => Assert.Equal("/api/movies/2/stream#t=30", cut.Find("video.video-player-video").GetAttribute("src")));
+        cut.WaitForAssertion(() => Assert.Equal("/stream/movies/2#t=30", cut.Find("video.video-player-video").GetAttribute("src")));
     }
 
     [Fact]
@@ -610,7 +610,7 @@ public class VideoPlayerShellTests : BunitContext
             .Add(x => x.MovieId, 1)
             .Add(x => x.FileId, 11));
 
-        Assert.Equal("/api/movies/1/stream?fileId=11", cut.Find("video.video-player-video").GetAttribute("src"));
+        Assert.Equal("/stream/movies/1?fileId=11", cut.Find("video.video-player-video").GetAttribute("src"));
         streamService.DidNotReceive().GetMainFilePathAsync(1);
     }
 
@@ -643,12 +643,12 @@ public class VideoPlayerShellTests : BunitContext
 
         cut.Find(".video-player-version-select").Change("11");
 
-        cut.WaitForAssertion(() => Assert.Equal("/api/movies/1/stream?fileId=11#t=754.25", cut.Find("video.video-player-video").GetAttribute("src")));
+        cut.WaitForAssertion(() => Assert.Equal("/stream/movies/1?fileId=11#t=754.25", cut.Find("video.video-player-video").GetAttribute("src")));
         Assert.Equal("11", cut.Find(".video-player-version-select").GetAttribute("value"));
 
         // A later re-render from the host doesn't jump back to where the player was opened.
         cut.Render(p => p.Add(x => x.Title, "Retitled"));
-        Assert.Equal("/api/movies/1/stream?fileId=11#t=754.25", cut.Find("video.video-player-video").GetAttribute("src"));
+        Assert.Equal("/stream/movies/1?fileId=11#t=754.25", cut.Find("video.video-player-video").GetAttribute("src"));
     }
 
     [Fact]

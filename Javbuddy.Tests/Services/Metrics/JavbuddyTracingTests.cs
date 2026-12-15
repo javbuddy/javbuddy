@@ -107,7 +107,7 @@ public class JavbuddyTracingTests
     [InlineData("/movies/MIDE-400")]
     [InlineData("/image-cache/MIDE-400/poster/thumb")]
     [InlineData("/trickplay/12/abc/3.webp")]
-    [InlineData("/api/movies/12/subtitles/0")]
+    [InlineData("/subtitles/movies/12/0")]
     [InlineData("/scene-image/4/preview")]
     [InlineData("/deovr")]
     public void ShouldTraceRequest_PagesAndDynamicEndpoints_AreTraced(string path)
@@ -129,9 +129,9 @@ public class JavbuddyTracingTests
     [InlineData("/Components/Shared/ModalShell.pxbkdbp836.razor.js")]
     [InlineData("/favicon.webp")]
     [InlineData("/manifest.json")]
-    [InlineData("/api/movies/12/stream")]
+    [InlineData("/stream/movies/12")]
     [InlineData("/deovr/stream/12/3/movie.mp4")]
-    [InlineData("/api/backups/javbuddy-2026.zip/download")]
+    [InlineData("/downloads/backups/javbuddy-2026.zip")]
     public void ShouldTraceRequest_ProbesScrapesStaticFilesAndFileTransfers_AreNotTraced(string path)
     {
         Assert.False(JavbuddyTracing.ShouldTraceRequest(path));

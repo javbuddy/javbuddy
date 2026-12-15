@@ -43,7 +43,7 @@ public class ResponseCompressionTests
         var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-COMPRESS-1", MovieStatus.Got);
         await DbSeeding.SeedPlayableVideoAsync(fixture.App.Services, fixture.DbFactory, movie);
         using var client = new HttpClient { BaseAddress = new Uri(fixture.App.ServerAddress) };
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/movies/{movie.Id}/stream");
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/stream/movies/{movie.Id}");
         request.Headers.Range = new RangeHeaderValue(100, 199);
         request.Headers.AcceptEncoding.Add(new StringWithQualityHeaderValue("br"));
         request.Headers.AcceptEncoding.Add(new StringWithQualityHeaderValue("gzip"));
