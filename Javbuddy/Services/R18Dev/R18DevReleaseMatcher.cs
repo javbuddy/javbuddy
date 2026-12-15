@@ -94,5 +94,18 @@ public static class R18DevReleaseMatcher
         return collapsed;
     }
 
+    /// <summary>What the actor Missing page shows by default: variants collapsed (<see cref="CollapseDuplicates"/>),
+    /// then only releases the library neither tracks nor deleted, leaving out distributor releases and compilations,
+    /// newest first (undated last), then by code.</summary>
+    public static List<R18DevReleaseRow> MissingReleases(IEnumerable<R18DevReleaseRow> rows) =>
+        CollapseDuplicates(rows)
+            .Where(r => r.StatusClass == "missing"
+                && !CodeNormalization.IsDistributorRelease(r.Movie.DvdId)
+                && !r.Movie.IsCompilation)
+            .OrderByDescending(r => r.Movie.ReleaseDate.HasValue)
+            .ThenByDescending(r => r.Movie.ReleaseDate)
+            .ThenBy(r => r.Movie.DvdId, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
     private static string MovieLink(string code) => $"/movies/{Uri.EscapeDataString(code)}";
 }

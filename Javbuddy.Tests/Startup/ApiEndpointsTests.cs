@@ -313,7 +313,21 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/movies/{id}/nfo", "get")]
     [InlineData("/api/v1/movies/{id}/delete-preview", "get")]
     [InlineData("/api/v1/parse", "get")]
-    public async Task OpenApiDocument_ListsTheMovieAndParseRoutes(string path, string method)
+    [InlineData("/api/v1/movies/{id}/clips", "get")]
+    [InlineData("/api/v1/clips", "get")]
+    [InlineData("/api/v1/clips/options", "get")]
+    [InlineData("/api/v1/actors", "get")]
+    [InlineData("/api/v1/actors/{id}", "get")]
+    [InlineData("/api/v1/actors/{id}/movies", "get")]
+    [InlineData("/api/v1/actors/{id}/missing-releases", "get")]
+    [InlineData("/api/v1/tags", "get")]
+    [InlineData("/api/v1/tags/tree", "get")]
+    [InlineData("/api/v1/catalog/releases", "get")]
+    [InlineData("/api/v1/catalog/releases/{code}", "get")]
+    [InlineData("/api/v1/catalog/releases/{code}/related", "get")]
+    [InlineData("/api/v1/catalog/suggest", "get")]
+    [InlineData("/api/v1/discover", "get")]
+    public async Task OpenApiDocument_ListsTheReadRoutes(string path, string method)
     {
         var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
 
@@ -332,6 +346,21 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             .GetProperty("enum").EnumerateArray().Select(v => v.GetString());
 
         Assert.Equal(["untracked", "wanted", "downloading", "got", "deleted"], values);
+    }
+
+    [Theory]
+    [InlineData("ClipType", new[] { "scene", "highlight", "apex" })]
+    [InlineData("ClipTagSource", new[] { "own", "inherited", "rolledUp" })]
+    [InlineData("ClipActorSource", new[] { "own", "scene", "highlight", "cast" })]
+    public async Task OpenApiDocument_ShowsClipEnumsAsTheirJsonNames(string schema, string[] expected)
+    {
+        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+
+        // A nullable property's enum (actorsFrom) also lists null.
+        var values = document.GetProperty("components").GetProperty("schemas").GetProperty(schema)
+            .GetProperty("enum").EnumerateArray().Where(v => v.ValueKind != JsonValueKind.Null).Select(v => v.GetString());
+
+        Assert.Equal(expected, values);
     }
 }
 

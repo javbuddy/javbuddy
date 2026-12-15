@@ -810,4 +810,47 @@ public sealed class SceneWallQueryServiceTests : IDisposable
         Assert.Empty(await wall.GetApexPlaylistAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1));
         Assert.Empty(await wall.GetScenePlaylistAsync(new SceneWallFilter(TagIds: [bathId]), SceneWallSort.ReleaseDate, 1));
     }
+
+    [Fact]
+    public async Task MovieIds_KeepOnlyThoseMoviesClips_OfEveryKind()
+    {
+        await SeedAsync();
+        var highlights = new MovieHighlightService(factory);
+        var apexes = new MovieApexService(factory);
+        foreach (var movieId in new[] { oldMovieId, newMovieId })
+        {
+            await highlights.AddHighlightAsync(movieId, 10, 20, null);
+            await apexes.AddApexAsync(movieId, 15, []);
+        }
+        var filter = new SceneWallFilter(MovieIds: [newMovieId]);
+
+        Assert.Equal(["NEW-001/Scene 1"], await TitlesAsync(filter));
+        Assert.All((await wall.GetHighlightPageAsync(filter, SceneWallSort.ReleaseDate, 1, 0, 50)).Cards, c => Assert.Equal(newMovieId, c.MovieId));
+        Assert.Single((await wall.GetHighlightPageAsync(filter, SceneWallSort.ReleaseDate, 1, 0, 50)).Cards);
+        Assert.Equal(newMovieId, Assert.Single((await wall.GetApexPageAsync(filter, SceneWallSort.ReleaseDate, 1, 0, 50)).Cards).MovieId);
+    }
+
+    [Fact]
+    public async Task Cards_CarryTheirActorsIds_AndWhereTheyComeFrom()
+    {
+        await SeedAsync();
+        await new MovieHighlightService(factory).AddHighlightAsync(oldMovieId, 10, 20, null);
+        await new MovieApexService(factory).AddApexAsync(oldMovieId, 15, []);
+
+        var sceneCards = (await wall.GetPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1, 0, 50)).Cards;
+        var intro = sceneCards.Single(c => c.DisplayTitle == "Intro");
+        Assert.Equal([new SceneActorItem(aikaId, "Aika")], intro.ActorItems);
+        Assert.Equal(ActorSource.Explicit, intro.ActorsFrom);
+        var inheriting = sceneCards.Single(c => c.Code == "NEW-001");
+        Assert.Equal([yuaId], inheriting.ActorItems.Select(a => a.ActorId));
+        Assert.Equal(ActorSource.Cast, inheriting.ActorsFrom);
+
+        var highlight = Assert.Single((await wall.GetHighlightPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1, 0, 50)).Cards);
+        Assert.Equal([aikaId], highlight.ActorItems.Select(a => a.ActorId));
+        Assert.Equal(ActorSource.Scene, highlight.ActorsFrom);
+
+        var apex = Assert.Single((await wall.GetApexPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1, 0, 50)).Cards);
+        Assert.Equal([aikaId], apex.ActorItems.Select(a => a.ActorId));
+        Assert.Equal(ActorSource.Highlight, apex.ActorsFrom);
+    }
 }

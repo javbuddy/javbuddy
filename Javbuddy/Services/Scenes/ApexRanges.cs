@@ -222,6 +222,18 @@ public sealed record ApexGroup(int LeaderId, IReadOnlyList<ApexItem> Members, do
             .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n, StringComparer.OrdinalIgnoreCase)]
         : [.. Leader.EffectiveActors.Actors.Select(a => a.Name)];
 
+    /// <summary>The effective actors (with ids) behind <see cref="CombinedActorNames"/>: a single apex's own list as
+    /// is, a group's distinct actors across its members, ordered by name.</summary>
+    public IReadOnlyList<SceneActorItem> CombinedActors => IsGroup
+        ? [.. Members.SelectMany(m => m.EffectiveActors.Actors).DistinctBy(a => a.ActorId)
+            .OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase)]
+        : Leader.EffectiveActors.Actors;
+
+    /// <summary>Where <see cref="CombinedActors"/> come from: a single apex's source; a group's when every member's
+    /// is the same, else null.</summary>
+    public ActorSource? CombinedActorsFrom =>
+        Members.Select(m => m.EffectiveActors.Source).Distinct().ToList() is [var only] ? only : null;
+
     /// <summary>Distinct own tags across all members, ordered by name.</summary>
     public IReadOnlyList<SceneTagItem> CombinedTags => IsGroup
         ? [.. Members.SelectMany(m => m.Tags).DistinctBy(t => t.TagId).OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)]

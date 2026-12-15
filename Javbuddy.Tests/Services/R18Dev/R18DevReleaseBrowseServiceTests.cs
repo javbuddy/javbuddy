@@ -416,4 +416,77 @@ public class R18DevReleaseBrowseServiceTests : IDisposable
         Assert.Equal(new R18DevCatalogCounts(47, 46, 0, 1, 3), hidden);
         Assert.Equal(new R18DevCatalogCounts(50, 49, 0, 1, 3), shown);
     }
+
+    [Theory]
+    [InlineData(false, R18DevCatalogAvailability.Ready, false)]
+    [InlineData(true, R18DevCatalogAvailability.NoDump, false)]
+    [InlineData(true, R18DevCatalogAvailability.NeedsReimport, false)]
+    [InlineData(true, R18DevCatalogAvailability.Ready, true)]
+    public async Task GetStateAsync_IsReadyOnlyWhenOnWithABrowsableDump(bool enabled, R18DevCatalogAvailability availability, bool ready)
+    {
+        SeedSettings(enabled);
+        store.GetCatalogAvailabilityAsync(default).ReturnsForAnyArgs(availability);
+
+        var state = await Service.GetStateAsync();
+
+        Assert.Equal(enabled, state.Enabled);
+        Assert.Equal(ready, state.IsReady);
+    }
+
+    /// <summary>A full first page ABC-1…ABC-200, then ABC-0200 (a variant of ABC-200, already shown) and ABC-201…ABC-250.</summary>
+    private void SeedTwoPages()
+    {
+        SeedSettings(enabled: true);
+        var first = Enumerable.Range(1, R18DevReleaseBrowseService.PageSize).Select(i => Entry($"ABC-{i}")).ToList();
+        var second = new[] { Entry("ABC-0200") }.Concat(Enumerable.Range(201, 50).Select(i => Entry($"ABC-{i}"))).ToList();
+        store.GetCatalogPageAsync(Arg.Any<R18DevCatalogFilter>(), Arg.Any<R18DevCanonicalKeyFilter?>(), 0, R18DevReleaseBrowseService.PageSize, Arg.Any<CancellationToken>())
+            .Returns(first);
+        store.GetCatalogPageAsync(Arg.Any<R18DevCatalogFilter>(), Arg.Any<R18DevCanonicalKeyFilter?>(), R18DevReleaseBrowseService.PageSize, R18DevReleaseBrowseService.PageSize, Arg.Any<CancellationToken>())
+            .Returns(second);
+    }
+
+    [Fact]
+    public async Task BrowseRangeAsync_AcrossPages_SkipsWhatAnEarlierPageShowed()
+    {
+        SeedTwoPages();
+
+        var result = await Service.BrowseRangeAsync(new R18DevCatalogFilter(), 195, 10);
+
+        Assert.Equal(Enumerable.Range(196, 10).Select(i => $"ABC-{i}"), result.Rows.Select(r => r.Movie.DvdId));
+        Assert.True(result.HasMore);
+    }
+
+    [Fact]
+    public async Task BrowseRangeAsync_AtTheEnd_HasNoMore()
+    {
+        SeedTwoPages();
+
+        var result = await Service.BrowseRangeAsync(new R18DevCatalogFilter(), 245, 10);
+
+        Assert.Equal(Enumerable.Range(246, 5).Select(i => $"ABC-{i}"), result.Rows.Select(r => r.Movie.DvdId));
+        Assert.False(result.HasMore);
+    }
+
+    [Fact]
+    public async Task BrowseRangeAsync_ARangeInTheFirstPage_ReadsOnlyThatPage()
+    {
+        SeedTwoPages();
+
+        var result = await Service.BrowseRangeAsync(new R18DevCatalogFilter(), 0, 10);
+
+        Assert.Equal(10, result.Rows.Count);
+        Assert.True(result.HasMore);
+        await store.ReceivedWithAnyArgs(1).GetCatalogPageAsync(default!, default, default, default, default);
+    }
+
+    [Fact]
+    public async Task BrowseRangeAsync_SourceDisabled_ReturnsTheDisabledResult()
+    {
+        SeedSettings(enabled: false);
+
+        var result = await Service.BrowseRangeAsync(new R18DevCatalogFilter(), 0, 10);
+
+        Assert.False(result.Enabled);
+        Assert.Empty(result.Rows);
+    }
 }

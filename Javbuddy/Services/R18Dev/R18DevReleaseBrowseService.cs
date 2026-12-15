@@ -36,8 +36,18 @@ public sealed record R18DevRelatedReleases(R18DevCatalogRef? Series, R18DevCatal
     public static readonly R18DevRelatedReleases None = new(null, null, [], 0);
 }
 
+/// <summary>Whether the r18.dev source is on, and how far its dump's catalog can be queried.</summary>
+public sealed record R18DevCatalogState(bool Enabled, R18DevCatalogAvailability Availability)
+{
+    /// <summary>On, with a dump whose catalog can be browsed.</summary>
+    public bool IsReady => Enabled && Availability == R18DevCatalogAvailability.Ready;
+}
+
 public interface IR18DevReleaseBrowseService
 {
+    /// <summary>Whether the source is on and its catalog can be queried; the other reads return nothing when it can't.</summary>
+    Task<R18DevCatalogState> GetStateAsync(CancellationToken ct = default);
+
     /// <summary>One page of r18.dev releases matching <paramref name="filter"/>, newest first, each
     /// marked Got / Wanted / Missing against the local library. The filter's library status is applied
     /// over the whole catalog, not just this page. Retailer/distributor variants of one release are
@@ -45,6 +55,12 @@ public interface IR18DevReleaseBrowseService
     /// releases whose canonical code is in <paramref name="alreadyShown"/> (shown on an earlier page)
     /// are skipped.</summary>
     Task<R18DevReleaseBrowseResult> BrowseAsync(R18DevCatalogFilter filter, int offset, IReadOnlySet<string>? alreadyShown = null, CancellationToken ct = default);
+
+    /// <summary>The browse's releases from <paramref name="skip"/>, at most <paramref name="take"/> of them, in
+    /// <see cref="BrowseAsync"/>'s order: its pages are read from the start, each skipping the releases shown on the
+    /// pages before, as the Movies page's "Show more" does, until the range is filled. <c>HasMore</c> says whether any
+    /// follow. A deep range costs one dump query per <see cref="R18DevReleaseBrowseService.PageSize"/> rows before it.</summary>
+    Task<R18DevReleaseBrowseResult> BrowseRangeAsync(R18DevCatalogFilter filter, int skip, int take, CancellationToken ct = default);
 
     /// <summary>How many releases match <paramref name="filter"/> (ignoring its status), per status,
     /// and how many of them match a previously deleted movie. All zero when the catalog can't be
@@ -99,6 +115,32 @@ public class R18DevReleaseBrowseService(IR18DevSettingsService settingsService, 
             .ToList();
 
         return new R18DevReleaseBrowseResult(true, availability, rows, offset + entries.Count, entries.Count == PageSize);
+    }
+
+    public async Task<R18DevCatalogState> GetStateAsync(CancellationToken ct = default)
+    {
+        var (enabled, availability) = await GetAvailabilityAsync(ct);
+        return new R18DevCatalogState(enabled, availability);
+    }
+
+    public async Task<R18DevReleaseBrowseResult> BrowseRangeAsync(R18DevCatalogFilter filter, int skip, int take, CancellationToken ct = default)
+    {
+        var rows = new List<R18DevReleaseRow>();
+        var shown = new HashSet<string>(StringComparer.Ordinal);
+        var offset = 0;
+        R18DevReleaseBrowseResult page;
+        do
+        {
+            page = await BrowseAsync(filter, offset, shown, ct);
+            if (!page.Enabled || page.Availability != R18DevCatalogAvailability.Ready) return page;
+            rows.AddRange(page.Rows);
+            shown.UnionWith(page.Rows.Select(r => r.CanonicalKey));
+            offset = page.NextOffset;
+        }
+        // One past the range, to know whether more follow.
+        while (page.HasMore && rows.Count <= skip + take);
+
+        return new R18DevReleaseBrowseResult(true, page.Availability, [.. rows.Skip(skip).Take(take)], offset, page.HasMore || rows.Count > skip + take);
     }
 
     public async Task<R18DevCatalogCounts> CountAsync(R18DevCatalogFilter filter, CancellationToken ct = default)

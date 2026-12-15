@@ -1,0 +1,99 @@
+using System.Net;
+using System.Text.Json;
+using Javbuddy.Data;
+using Javbuddy.Models;
+using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Javbuddy.Tests.Startup;
+
+/// <summary>The /api/v1 tag routes against the real app (in-memory TestServer). Each test seeds its own tags, since the
+/// class shares one app and database.</summary>
+public sealed class TagApiEndpointsTests(ApiAppFactory factory) : IClassFixture<ApiAppFactory>
+{
+    private HttpClient Client()
+    {
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
+        return client;
+    }
+
+    private static async Task<JsonElement> JsonAsync(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.OK, $"{(int)response.StatusCode}: {body}");
+        using var document = JsonDocument.Parse(body);
+        return document.RootElement.Clone();
+    }
+
+    /// <summary>"{prefix}" with a subtag "{prefix} Sub" (on two movies) and an actor tag, which is never listed.</summary>
+    private async Task<(int ParentId, int SubId)> SeedAsync(string prefix)
+    {
+        var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var parent = new Tag { Name = prefix };
+        var sub = new Tag { Name = $"{prefix} Sub", ParentTag = parent, NeedsReview = true };
+        var actorTag = new Tag { Name = $"{prefix} Actor", IsActorTag = true };
+        var first = new Movie { Code = $"{prefix}-001" };
+        var second = new Movie { Code = $"{prefix}-002" };
+        db.AddRange(parent, sub, actorTag, first, second);
+        await db.SaveChangesAsync();
+        db.MovieTags.AddRange(new MovieTag { MovieId = first.Id, TagId = sub.Id }, new MovieTag { MovieId = second.Id, TagId = sub.Id });
+        await db.SaveChangesAsync();
+        return (parent.Id, sub.Id);
+    }
+
+    [Fact]
+    public async Task List_SearchesAndSorts_WithoutActorTags()
+    {
+        var (parentId, subId) = await SeedAsync("Taglist");
+        var client = Client();
+
+        var byName = (await JsonAsync(await client.GetAsync("/api/v1/tags?q=taglist"))).EnumerateArray().ToList();
+        var byUse = (await JsonAsync(await client.GetAsync("/api/v1/tags?q=taglist&sort=most-used"))).EnumerateArray().ToList();
+
+        Assert.Equal([parentId, subId], byName.Select(t => t.GetProperty("id").GetInt32()));
+        var sub = byName[1];
+        Assert.Equal("Taglist Sub", sub.GetProperty("name").GetString());
+        Assert.Equal("Taglist › Taglist Sub", sub.GetProperty("label").GetString());
+        Assert.Equal(parentId, sub.GetProperty("parentId").GetInt32());
+        Assert.Equal(2, sub.GetProperty("movieCount").GetInt32());
+        Assert.True(sub.GetProperty("needsReview").GetBoolean());
+        Assert.Equal(1, byName[0].GetProperty("subtagCount").GetInt32());
+        Assert.EndsWith("Z", sub.GetProperty("createdAt").GetString());
+        Assert.Equal([subId, parentId], byUse.Select(t => t.GetProperty("id").GetInt32()));
+    }
+
+    [Fact]
+    public async Task Tree_NestsSubtagsUnderTheirParent()
+    {
+        var (parentId, subId) = await SeedAsync("Tagtree");
+
+        var tree = (await JsonAsync(await Client().GetAsync("/api/v1/tags/tree"))).EnumerateArray().ToList();
+
+        var parent = Assert.Single(tree, t => t.GetProperty("id").GetInt32() == parentId);
+        Assert.Equal(0, parent.GetProperty("movieCount").GetInt32());
+        Assert.Equal(2, parent.GetProperty("totalMovieCount").GetInt32());
+        var sub = Assert.Single(parent.GetProperty("subtags").EnumerateArray());
+        Assert.Equal(subId, sub.GetProperty("id").GetInt32());
+        Assert.Empty(sub.GetProperty("subtags").EnumerateArray());
+        Assert.DoesNotContain(tree, t => t.GetProperty("id").GetInt32() == subId);
+        Assert.DoesNotContain(tree, t => t.GetProperty("name").GetString() == "Tagtree Actor");
+    }
+
+    [Fact]
+    public async Task List_BadSort_Is400()
+    {
+        var response = await Client().GetAsync("/api/v1/tags?sort=popular");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task TagRoutes_NeedTheKey()
+    {
+        Assert.Equal(HttpStatusCode.Unauthorized, (await factory.CreateClient().GetAsync("/api/v1/tags")).StatusCode);
+    }
+}

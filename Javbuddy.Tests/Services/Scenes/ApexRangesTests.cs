@@ -309,4 +309,23 @@ public class ApexRangesTests
             [new ApexGroupAssignment(10, null, false), new ApexGroupAssignment(20, null, true), new ApexGroupAssignment(30, 20, true)],
             ApexRanges.ComputeGroupAssignments(inputs, 500));
     }
+
+    private static ApexItem ApexWith(int id, double seconds, ActorSource source, params SceneActorItem[] actors) =>
+        new(id, id, seconds, []) { EffectiveActors = new EffectiveActors(actors, source, null) };
+
+    [Fact]
+    public void Group_CombinedActors_AreTheMembersDistinctActorsByName_WithTheirSourceWhenShared()
+    {
+        var mei = new SceneActorItem(1, "Mei");
+        var aika = new SceneActorItem(2, "Aika");
+        var single = new ApexGroup(1, [ApexWith(1, 10, ActorSource.Cast, mei)], 0, 20);
+        var shared = new ApexGroup(1, [ApexWith(1, 10, ActorSource.Scene, mei), ApexWith(2, 12, ActorSource.Scene, aika, mei)], 0, 20);
+        var mixed = new ApexGroup(1, [ApexWith(1, 10, ActorSource.Explicit, mei), ApexWith(2, 12, ActorSource.Cast, aika)], 0, 20);
+
+        Assert.Equal([mei], single.CombinedActors);
+        Assert.Equal(ActorSource.Cast, single.CombinedActorsFrom);
+        Assert.Equal([aika, mei], shared.CombinedActors);
+        Assert.Equal(ActorSource.Scene, shared.CombinedActorsFrom);
+        Assert.Null(mixed.CombinedActorsFrom);
+    }
 }

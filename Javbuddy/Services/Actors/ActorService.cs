@@ -104,6 +104,9 @@ public record ActorCardModel(
     public bool HasMetadata => BirthDate.HasValue || HeightCm.HasValue || !string.IsNullOrWhiteSpace(CupSize);
 }
 
+/// <summary>One page of actor cards, and how many match in all.</summary>
+public sealed record ActorCardPage(IReadOnlyList<ActorCardModel> Cards, int TotalCount);
+
 public sealed record ActorPortraitInfo(
     bool HasImage,
     bool HasCroppedImage,
@@ -122,6 +125,14 @@ public interface IActorService
     Task<IReadOnlyList<ActorSearchItem>> SearchActorsAsync(string search, CancellationToken ct = default);
     Task<ActorOperationResult> MergeAsync(int sourceActorId, int targetActorId, bool updateNfoOnDisk = false, CancellationToken ct = default);
     Task<IReadOnlyList<ActorCardModel>> GetActorCardsAsync(CancellationToken ct = default);
+
+    /// <summary>One actor's card (<see cref="GetActorCardsAsync"/>), or null when there's no such actor.</summary>
+    Task<ActorCardModel?> GetActorCardAsync(int actorId, CancellationToken ct = default);
+
+    /// <summary>One page of the Actors list's cards, by name: those whose name, Japanese name or an alias contains
+    /// <paramref name="search"/> (<see cref="ActorSearch.MatchesCard"/>), only favorites with
+    /// <paramref name="favoritesOnly"/>. Unidentified performers are left out, as the list leaves them out by default.</summary>
+    Task<ActorCardPage> GetActorCardPageAsync(string? search, bool favoritesOnly, int skip, int take, CancellationToken ct = default);
     Task<bool> ToggleFavoriteAsync(int actorId, CancellationToken ct = default);
     Task<bool> IsJellyfinEnabledAsync(CancellationToken ct = default);
     Task<ActorEnrichmentResult> RefreshMetadataAsync(int actorId, CancellationToken ct = default);
@@ -1015,8 +1026,31 @@ public class ActorService(
     public async Task<IReadOnlyList<ActorCardModel>> GetActorCardsAsync(CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await LoadCardsAsync(db, db.Actors, ct);
+    }
 
-        var raw = await db.Actors
+    public async Task<ActorCardModel?> GetActorCardAsync(int actorId, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return (await LoadCardsAsync(db, db.Actors.Where(a => a.Id == actorId), ct)).FirstOrDefault();
+    }
+
+    public async Task<ActorCardPage> GetActorCardPageAsync(string? search, bool favoritesOnly, int skip, int take, CancellationToken ct = default)
+    {
+        // Filtered in memory over the whole list, as the Actors page does; fine at a single user's library size.
+        var matches = (await GetActorCardsAsync(ct))
+            .Where(a => !a.IsPlaceholder
+                && (!favoritesOnly || a.IsFavorite)
+                && (string.IsNullOrWhiteSpace(search) || ActorSearch.MatchesCard(a, search)))
+            .OrderBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(a => a.Id)
+            .ToList();
+        return new ActorCardPage([.. matches.Skip(skip).Take(take)], matches.Count);
+    }
+
+    private static async Task<List<ActorCardModel>> LoadCardsAsync(AppDbContext db, IQueryable<Actor> actors, CancellationToken ct)
+    {
+        var raw = await actors
             .AsNoTracking()
             .OrderBy(a => a.LastName)
             .ThenBy(a => a.FirstName)

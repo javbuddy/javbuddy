@@ -147,4 +147,27 @@ public class R18DevReleaseMatcherTests
         Assert.Equal("got", survivor.StatusClass);
         Assert.Equal("/movies/MIDE-001DOD", survivor.LinkUrl);
     }
+
+    [Fact]
+    public void MissingReleases_IsTheMissingPagesDefaultView_NewestFirst()
+    {
+        var deleted = new DeletedMovie { Code = "MIDE-005", NormalizedCode = "MIDE-005", CanonicalKey = Javbuddy.Services.Movies.CodeNormalization.GetCanonicalKey("MIDE-005") };
+        var rows = R18DevReleaseMatcher.Classify(
+            [
+                Entry("MIDE-001", released: new DateOnly(2020, 1, 1)),
+                Entry("MIDE-002", released: new DateOnly(2021, 1, 1)),
+                Entry("MIDE-00002", released: new DateOnly(2021, 1, 1)),
+                Entry("MIDE-003"),
+                Entry("MIDE-004", released: new DateOnly(2022, 1, 1)),
+                Entry("MIDE-005", released: new DateOnly(2023, 1, 1)),
+                Entry("118MIDE-006", released: new DateOnly(2024, 1, 1)),
+                new("MIDE-007", "Best of", null, new DateOnly(2025, 1, 1), null, IsCompilation: true),
+            ],
+            [Local("MIDE-004", MovieStatus.Got)],
+            [deleted]);
+
+        var missing = R18DevReleaseMatcher.MissingReleases(rows);
+
+        Assert.Equal(["MIDE-002", "MIDE-001", "MIDE-003"], missing.Select(r => r.Movie.DvdId));
+    }
 }

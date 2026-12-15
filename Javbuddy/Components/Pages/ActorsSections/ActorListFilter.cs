@@ -237,12 +237,8 @@ public sealed class ActorListFilter
 
         if (!string.IsNullOrWhiteSpace(Text))
         {
-            var search = Text.Trim();
-            query = query.Where(a =>
-                a.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase)
-                || (a.JapaneseNameKanji != null && a.JapaneseNameKanji.Contains(search, StringComparison.OrdinalIgnoreCase))
-                || (a.JapaneseNameKana != null && a.JapaneseNameKana.Contains(search, StringComparison.OrdinalIgnoreCase))
-                || (a.Aliases != null && a.Aliases.Any(al => al.Contains(search, StringComparison.OrdinalIgnoreCase))));
+            var search = Text;
+            query = query.Where(a => ActorSearch.MatchesCard(a, search));
         }
 
         if (Movies == ActorMovieFilter.HasMovies)
