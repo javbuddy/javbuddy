@@ -194,17 +194,22 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
     // ---- POST /tags/bulk ----
 
     [Fact]
-    public async Task Bulk_Approve_ApprovesEach_CountingTheTagsFound()
+    public async Task Bulk_Approve_ApprovesEach_CountingOnlyTheTagsItChanged()
     {
         var first = await SeedAsync(new Tag { Name = "Tagbulk One", NeedsReview = true });
         var second = await SeedAsync(new Tag { Name = "Tagbulk Two", NeedsReview = true });
+        var approved = await SeedAsync(new Tag { Name = "Tagbulk Approved" });
 
         var json = await JsonAsync(await Client().PostAsync(
             "/api/v1/tags/bulk",
-            Body($$"""{"tagIds":[{{first.Id}},{{second.Id}},{{first.Id}},999999],"action":"approve"}""")));
+            Body($$"""{"tagIds":[{{first.Id}},{{second.Id}},{{first.Id}},{{approved.Id}},999999],"action":"approve"}""")));
+        var again = await JsonAsync(await Client().PostAsync(
+            "/api/v1/tags/bulk",
+            Body($$"""{"tagIds":[{{first.Id}}],"action":"approve"}""")));
 
         Assert.Equal("approve", json.GetProperty("action").GetString());
         Assert.Equal(2, json.GetProperty("updated").GetInt32());
+        Assert.Equal(0, again.GetProperty("updated").GetInt32());
         Assert.False((await ReadAsync(first.Id)).NeedsReview);
         Assert.False((await ReadAsync(second.Id)).NeedsReview);
     }

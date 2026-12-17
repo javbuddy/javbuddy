@@ -630,7 +630,7 @@ public class TagServiceTests
     }
 
     [Fact]
-    public async Task ApproveManyAsync_CountsMatchedTags_IncludingApprovedAndIgnoringDuplicatesAndMissing()
+    public async Task ApproveManyAsync_CountsOnlyTagsItApproved_NotApprovedDuplicateOrMissingOnes()
     {
         using var factory = new TestDbContextFactory();
         int pendingId, approvedId, untouchedId;
@@ -648,7 +648,8 @@ public class TagServiceTests
 
         var service = CreateService(factory);
         Assert.Equal(0, await service.ApproveManyAsync([]));
-        Assert.Equal(2, await service.ApproveManyAsync([pendingId, pendingId, approvedId, 999_999]));
+        Assert.Equal(1, await service.ApproveManyAsync([pendingId, pendingId, approvedId, 999_999]));
+        Assert.Equal(0, await service.ApproveManyAsync([pendingId, approvedId]));
 
         await using var verifyDb = await factory.CreateDbContextAsync();
         Assert.False((await verifyDb.Tags.SingleAsync(t => t.Id == pendingId)).NeedsReview);

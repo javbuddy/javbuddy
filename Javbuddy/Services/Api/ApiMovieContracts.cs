@@ -29,8 +29,8 @@ public sealed record CodeStatusResponse(IReadOnlyList<CodeStatus> Items);
 
 /// <summary>One code's library status. <c>matchedCode</c> is the library code it resolved to (for <c>deleted</c>, the
 /// deleted movie's code), null when nothing matched. <c>webUrl</c> is the movie's Javbuddy page, or for a code the
-/// library doesn't track, the page that previews it; null only for a blank code. <c>primary</c> is the main version,
-/// null when the movie has no files.</summary>
+/// library doesn't track, the page that previews it; null only for a blank code. <c>primary</c> is the main version
+/// and <c>versionCount</c> how many there are, for a <c>got</c> movie only: any other status has null and 0.</summary>
 public sealed record CodeStatus(
     string Code,
     string? MatchedCode,
@@ -71,7 +71,7 @@ public sealed record MissingMovie(int Id, string Code, string? Title, string? St
 /// or "Parent##Name" for a subtag). <c>matchedCode</c> is the library code a by-code lookup resolved to (null from
 /// /movies/{id}). <c>streamUrl</c> plays the main version, null when the movie has no local video;
 /// <c>jellyfinUrl</c> is null when it has no linked Jellyfin item. <c>nfoDrift</c> is the .nfo drift last recorded (see
-/// /movies/{id}/nfo for a fresh check).</summary>
+/// /movies/{id}/nfo for a fresh check). <c>review</c> is where it stands in the Cleanup review.</summary>
 public sealed record MovieDetail(
     int Id,
     string Code,
@@ -91,6 +91,7 @@ public sealed record MovieDetail(
     bool IsVr,
     [property: JsonConverter(typeof(JsonStringEnumConverter<MovieContentType>))] MovieContentType ContentType,
     bool HasBrokenBFrames,
+    MovieReviewState Review,
     DateTime AddedAt,
     IReadOnlyList<MovieTagItem> Tags,
     IReadOnlyList<string> Genres,
@@ -102,6 +103,12 @@ public sealed record MovieDetail(
     string? JellyfinUrl,
     string? StreamUrl,
     string? MatchedCode);
+
+/// <summary>The movie's Cleanup review state, as the review actions (/movies/{id}/review/…) set it. <c>blacklisted</c>:
+/// left out of the Cleanup queue for good. <c>snoozedUntil</c>: left out until then; a past time is a snooze that has
+/// lapsed, and null means it was never snoozed. <c>lastReviewedAt</c>: when it was last stamped reviewed, null when
+/// never.</summary>
+public sealed record MovieReviewState(bool Blacklisted, DateTime? SnoozedUntil, DateTime? LastReviewedAt);
 
 /// <summary>One of the movie's tags. <c>label</c> is "Parent › Name" for a subtag. <c>isExplicit</c>: set on the movie
 /// itself (metadata or by hand); <c>fromClips</c>: carried by one of its scenes, highlights or apexes. Either or both.</summary>

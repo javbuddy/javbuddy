@@ -132,6 +132,29 @@ public class ApiMovieMappersTests
     }
 
     [Fact]
+    public void ToMovieDetail_CarriesTheReviewState_InUtc()
+    {
+        var snoozedUntil = new DateTime(2027, 3, 1, 12, 0, 0, DateTimeKind.Unspecified);
+        var reviewedAt = new DateTime(2026, 12, 1, 8, 30, 0, DateTimeKind.Unspecified);
+        var movie = new Movie { Id = 4, Code = "ABP-1", CleanupBlacklisted = true, CleanupSnoozedUntil = snoozedUntil, LastReviewedAt = reviewedAt };
+
+        var review = ApiMappers.ToMovieDetail(movie, [], null, null, "").Review;
+
+        Assert.True(review.Blacklisted);
+        Assert.Equal(DateTime.SpecifyKind(snoozedUntil, DateTimeKind.Utc), review.SnoozedUntil);
+        Assert.Equal(DateTimeKind.Utc, review.SnoozedUntil!.Value.Kind);
+        Assert.Equal(DateTime.SpecifyKind(reviewedAt, DateTimeKind.Utc), review.LastReviewedAt);
+    }
+
+    [Fact]
+    public void ToMovieDetail_NeverReviewed_HasAnEmptyReviewState()
+    {
+        var detail = ApiMappers.ToMovieDetail(new Movie { Id = 4, Code = "ABP-1" }, [], null, null, "");
+
+        Assert.Equal(new MovieReviewState(false, null, null), detail.Review);
+    }
+
+    [Fact]
     public void ToMovieDetail_NoLocalVideo_NoStreamUrl()
     {
         var detail = ApiMappers.ToMovieDetail(new Movie { Id = 4, Code = "ABP-1" }, [], null, null, "");

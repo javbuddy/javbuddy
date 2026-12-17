@@ -14,21 +14,30 @@ public static class ApiTagOperations
         ["newest"] = TagSortOrder.DateAddedDesc,
     };
 
-    /// <summary>Every tag (not actor tags) whose name or parent's holds <paramref name="q"/>, in the given sort (default
-    /// name).</summary>
-    public static async Task<ApiOutcome<List<TagItem>>> ListAsync(string? q, string? sort, ITagService tags, CancellationToken ct)
+    /// <summary>One page of the tags (not actor tags) whose name or parent's holds <paramref name="q"/>, in the given
+    /// sort (default name).</summary>
+    public static async Task<ApiOutcome<Page<TagItem>>> ListAsync(string? q, string? sort, int? skip, int? take, ITagService tags, CancellationToken ct)
     {
+        ApiPaging.TryResolve(skip, take, out var resolvedSkip, out var resolvedTake, out var errors);
         var sortName = string.IsNullOrWhiteSpace(sort) ? "name" : sort.Trim().ToLowerInvariant();
         if (!Sorts.TryGetValue(sortName, out var order))
         {
-            return ApiError.Invalid("sort", $"sort must be one of {string.Join(", ", Sorts.Keys)}.");
+            errors["sort"] = [$"sort must be one of {string.Join(", ", Sorts.Keys)}."];
+        }
+        if (errors.Count > 0)
+        {
+            return ApiError.Invalid(errors);
         }
         var list = await tags.GetTagsAsync(string.IsNullOrWhiteSpace(q) ? null : q.Trim(), order, ct);
-        return ApiOutcome.Ok(list.Select(ApiMappers.ToTagItem).ToList());
+        return ApiOutcome.Ok(new Page<TagItem>(
+            [.. list.Skip(resolvedSkip).Take(resolvedTake).Select(ApiMappers.ToTagItem)],
+            list.Count,
+            resolvedSkip,
+            resolvedTake));
     }
 
     /// <summary>Approves up to <paramref name="maxTags"/> tags at once (repeated ids count once): how many were
-    /// approved.</summary>
+    /// awaiting review and are approved now.</summary>
     public static async Task<ApiOutcome<TagBulkResult>> ApproveManyAsync(IReadOnlyList<int>? tagIds, int maxTags, ITagService tags, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();

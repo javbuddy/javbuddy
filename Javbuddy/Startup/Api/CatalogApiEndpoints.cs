@@ -47,8 +47,15 @@ public static class CatalogApiEndpoints
 
         api.MapGet("/discover", GetDiscoverAsync)
             .WithTags("Discovery")
-            .WithSummary("New releases found on studio sites, awaiting a decision, one section per studio (Movies > Discover)")
-            .Produces<IReadOnlyList<DiscoverSection>>();
+            .WithSummary("New releases found on studio sites, awaiting a decision (Movies > Discover), newest first, one page at a time")
+            .Produces<Page<DiscoverCandidateItem>>()
+            .ProducesValidationProblem();
+
+        api.MapGet("/discover/{candidateId:int}", GetDiscoverCandidateAsync)
+            .WithTags("Discovery")
+            .WithSummary("Everything known about one discovered release, whatever its status, gallery included")
+            .Produces<DiscoverCandidate>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
     private static string PathBase(HttpContext http) => http.Request.PathBase.Value ?? "";
@@ -142,12 +149,15 @@ public static class CatalogApiEndpoints
         return TypedResults.Ok(rows.Select(r => ApiMappers.ToCatalogRelease(r, pathBase)).ToList());
     }
 
-    public static async Task<IResult> GetDiscoverAsync(HttpContext http, IMovieDiscoveryService discovery, CancellationToken ct)
-    {
-        var sections = await discovery.GetCandidateSectionsAsync(ct);
-        var pathBase = PathBase(http);
-        return TypedResults.Ok(sections.Select(s => ApiMappers.ToDiscoverSection(s, pathBase)).ToList());
-    }
+    /// <param name="studio">One studio's releases: its name as the releases give it (e.g. S1 NO.1 STYLE), or its Discover
+    /// source's name (e.g. S1), case ignored.</param>
+    /// <param name="skip">How many to skip (default 0).</param>
+    /// <param name="take">How many to return (1–500, default 50).</param>
+    public static Task<IResult> GetDiscoverAsync(HttpContext http, string? studio, int? skip, int? take, IMovieDiscoveryService discovery, CancellationToken ct) =>
+        ApiDiscoveryOperations.ListAsync(studio, skip, take, discovery, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+
+    public static Task<IResult> GetDiscoverCandidateAsync(HttpContext http, int candidateId, IMovieDiscoveryService discovery, CancellationToken ct) =>
+        ApiDiscoveryOperations.GetAsync(candidateId, discovery, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
 
     private static IResult ReleaseNotFound(string code) => ApiCatalogOperations.ReleaseNotFound(code).ToProblem();
 }

@@ -19,7 +19,8 @@ public enum LibraryCodeState
 /// <summary>One input code's status. <see cref="MatchedCode"/> is the tracked movie's code (or the deleted movie's, for
 /// <see cref="LibraryCodeState.Deleted"/>), null when nothing matched. <see cref="PrimaryFile"/> is the movie's primary
 /// version (only its file name, size, dimensions, codec, overall bitrate and VR format are filled in), null when it has
-/// no file rows. <see cref="JellyfinUrl"/> is null when the movie has no linked item or the media server is off.</summary>
+/// no file rows or isn't Got. <see cref="VersionCount"/> is 0 unless it's Got: a wanted movie's file rows can be stale (a
+/// rescan that sets it back to Missing leaves them), so neither is reported for it. <see cref="JellyfinUrl"/> is null when the movie has no linked item or the media server is off.</summary>
 public sealed record LibraryCodeStatus(
     string Code,
     string? MatchedCode,
@@ -78,7 +79,17 @@ public sealed class LibraryCodeStatusService(
         var jellyfinUrl = webBase is not null && detail is not null && HasJellyfinLink(detail)
             ? JellyfinClient.BuildWebUrl(webBase, detail.JellyfinItemId!, detail.JellyfinServerId!)
             : null;
-        return new LibraryCodeStatus(code, movie.Code, state, movie.Id, detail?.Title, jellyfinUrl, detail?.PrimaryFile, detail?.VersionCount ?? 0);
+        // Only a Got movie's files are reported: a wanted one can still have rows a rescan left behind.
+        var got = state == LibraryCodeState.Got;
+        return new LibraryCodeStatus(
+            code,
+            movie.Code,
+            state,
+            movie.Id,
+            detail?.Title,
+            jellyfinUrl,
+            got ? detail?.PrimaryFile : null,
+            got ? detail?.VersionCount ?? 0 : 0);
     }
 
     private static bool HasJellyfinLink(MovieDetails detail) =>

@@ -67,11 +67,16 @@ public static partial class ApiMappers
         [.. related.Rows.Select(r => ToCatalogRelease(r, pathBase))],
         related.Total);
 
-    public static DiscoverSection ToDiscoverSection(DiscoveredStudioSection section, string pathBase) => new(
-        section.SourceName,
-        section.StudioDisplayName,
-        section.Logo is { } logo ? $"{pathBase}{logo.Url}" : null,
-        [.. section.Candidates.Select(c => ToDiscoverCandidate(c, pathBase))]);
+    public static DiscoverCandidateItem ToDiscoverCandidateItem(DiscoveredMovieCandidateView view, string pathBase) => new(
+        view.Candidate.Id,
+        view.Candidate.Code,
+        view.Candidate.Title,
+        view.Candidate.Studio,
+        DateOf(view.Candidate.ReleaseDate),
+        view.Candidate.IsUpcoming,
+        [.. view.Actresses.Select(a => new DiscoverActressName(a.Name, a.ActorId))],
+        NullIfBlank(view.Candidate.CoverImageUrl),
+        MovieWebUrl(pathBase, view.Candidate.Code));
 
     public static DiscoverCandidate ToDiscoverCandidate(DiscoveredMovieCandidateView view, string pathBase) => new(
         view.Candidate.Id,
@@ -80,6 +85,7 @@ public static partial class ApiMappers
         view.Candidate.Studio,
         DateOf(view.Candidate.ReleaseDate),
         view.Candidate.IsUpcoming,
+        view.Candidate.Status,
         NullIfBlank(view.Candidate.CoverImageUrl),
         view.Candidate.GalleryImageUrls,
         [.. view.Actresses.Select(a => new DiscoverActress(

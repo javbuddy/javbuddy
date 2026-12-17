@@ -354,6 +354,27 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         Assert.False((await ReadMovieAsync(movie.Id)).CleanupBlacklisted);
     }
 
+    [Fact]
+    public async Task Review_ShowsInTheMoviesDetail()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIREV-2", Status = MovieStatus.Got });
+        var client = Client();
+
+        var before = (await JsonAsync(await client.GetAsync($"/api/v1/movies/{movie.Id}"))).GetProperty("review");
+        await client.PostAsync($"/api/v1/movies/{movie.Id}/review/blacklist", null);
+        await client.PostAsync($"/api/v1/movies/{movie.Id}/review/snooze", null);
+        await client.PostAsync($"/api/v1/movies/{movie.Id}/review/reviewed", null);
+        var after = (await JsonAsync(await client.GetAsync($"/api/v1/movies/{movie.Id}"))).GetProperty("review");
+
+        Assert.False(before.GetProperty("blacklisted").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, before.GetProperty("snoozedUntil").ValueKind);
+        Assert.Equal(JsonValueKind.Null, before.GetProperty("lastReviewedAt").ValueKind);
+        Assert.True(after.GetProperty("blacklisted").GetBoolean());
+        Assert.True(after.GetProperty("snoozedUntil").GetDateTime() > DateTime.UtcNow.AddDays(89));
+        Assert.EndsWith("Z", after.GetProperty("snoozedUntil").GetString());
+        Assert.EndsWith("Z", after.GetProperty("lastReviewedAt").GetString());
+    }
+
     // ---- cast ----
 
     [Fact]

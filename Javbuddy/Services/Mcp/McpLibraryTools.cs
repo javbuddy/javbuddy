@@ -67,18 +67,15 @@ public sealed class McpLibraryTools(
             await ApiCatalogOperations.GetActorMissingReleasesAsync(actorId, skip, take, actors, filmography, PathBase, ct), "missing releases");
 
     [McpServerTool(Name = "list_tags", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(McpList<TagItem>))]
-    [Description("The library's tags (not actor tags) with how many movies and scenes carry each, and whether each is awaiting review.")]
+        UseStructuredContent = true, OutputSchemaType = typeof(Page<TagItem>))]
+    [Description("The library's tags (not actor tags) with how many movies and scenes carry each, and whether each is awaiting review, one page at a time.")]
     public async Task<CallToolResult> ListTags(
         [Description("Text in the tag's name or its parent's.")] string? query = null,
         [Description("name (A-Z, default), most-used, least-used or newest.")] string? sort = null,
-        CancellationToken ct = default)
-    {
-        var outcome = await ApiTagOperations.ListAsync(query, sort, tags, ct);
-        return outcome.Error is { } error
-            ? McpToolResults.Error(error)
-            : McpToolResults.Ok(new McpList<TagItem>(outcome.Value!), $"{outcome.Value!.Count} tags, {outcome.Value.Count(t => t.NeedsReview)} awaiting review.");
-    }
+        [Description("How many to skip (default 0).")] int? skip = null,
+        [Description("How many to return (1-500, default 50).")] int? take = null,
+        CancellationToken ct = default) =>
+        McpToolResults.FromPage(await ApiTagOperations.ListAsync(query, sort, skip, take, tags, ct), "tags");
 
     [McpServerTool(Name = "bulk_triage_tags", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagBulkResult))]
@@ -132,13 +129,24 @@ public sealed class McpLibraryTools(
             r => $"{r.Code}: {r.Title ?? "(no title)"}.");
 
     [McpServerTool(Name = "list_discovery_candidates", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(McpList<DiscoverSection>))]
-    [Description("New releases found on studio sites, awaiting a decision, one section per studio (Movies > Discover). Add or dismiss each by its id.")]
-    public async Task<CallToolResult> ListDiscoveryCandidates(CancellationToken ct = default)
-    {
-        var sections = (await discovery.GetCandidateSectionsAsync(ct)).Select(s => ApiMappers.ToDiscoverSection(s, PathBase)).ToList();
-        return McpToolResults.Ok(new McpList<DiscoverSection>(sections), $"{sections.Sum(s => s.Candidates.Count)} releases from {sections.Count} studios.");
-    }
+        UseStructuredContent = true, OutputSchemaType = typeof(Page<DiscoverCandidateItem>))]
+    [Description("New releases found on studio sites, awaiting a decision (Movies > Discover), newest first, one page at a time. Add or dismiss each by its id; get_discovery_candidate has one's gallery.")]
+    public async Task<CallToolResult> ListDiscoveryCandidates(
+        [Description("One studio's releases: its name as the releases give it (e.g. S1 NO.1 STYLE) or its source's name (e.g. S1), case ignored.")] string? studio = null,
+        [Description("How many to skip (default 0).")] int? skip = null,
+        [Description("How many to return (1-500, default 50).")] int? take = null,
+        CancellationToken ct = default) =>
+        McpToolResults.FromPage(await ApiDiscoveryOperations.ListAsync(studio, skip, take, discovery, PathBase, ct), "releases");
+
+    [McpServerTool(Name = "get_discovery_candidate", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(DiscoverCandidate))]
+    [Description("Everything known about one discovered release, whatever its status (New, Dismissed or Added): its gallery, its actresses with their pages, when it was first seen.")]
+    public async Task<CallToolResult> GetDiscoveryCandidate(
+        [Description("The candidate's id, from list_discovery_candidates.")] int id,
+        CancellationToken ct = default) =>
+        McpToolResults.From(
+            await ApiDiscoveryOperations.GetAsync(id, discovery, PathBase, ct),
+            c => $"{c.Code}: {c.Title} ({c.Studio}), {c.Status}.");
 
     [McpServerTool(Name = "add_discovery_candidate", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieAdd))]

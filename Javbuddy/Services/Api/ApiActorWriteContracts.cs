@@ -68,6 +68,6 @@ public enum TagBulkAction
 /// <summary>POST /tags/bulk: one action for up to 500 tags. Repeated ids count once.</summary>
 public sealed record TagBulkRequest(IReadOnlyList<int>? TagIds, TagBulkAction? Action);
 
-/// <summary>POST /tags/bulk. <c>updated</c> counts the tags the ids named (one already approved counts); an id that
-/// names no tag is skipped.</summary>
+/// <summary>POST /tags/bulk. <c>updated</c> counts the tags this call changed: one already approved, or an id that
+/// names no tag, isn't counted.</summary>
 public sealed record TagBulkResult(TagBulkAction Action, int Updated);

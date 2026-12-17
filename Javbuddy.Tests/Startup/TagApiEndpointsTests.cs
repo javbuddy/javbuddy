@@ -50,8 +50,8 @@ public sealed class TagApiEndpointsTests(ApiAppFactory factory) : IClassFixture<
         var (parentId, subId) = await SeedAsync("Taglist");
         var client = Client();
 
-        var byName = (await JsonAsync(await client.GetAsync("/api/v1/tags?q=taglist"))).EnumerateArray().ToList();
-        var byUse = (await JsonAsync(await client.GetAsync("/api/v1/tags?q=taglist&sort=most-used"))).EnumerateArray().ToList();
+        var byName = (await JsonAsync(await client.GetAsync("/api/v1/tags?q=taglist"))).GetProperty("items").EnumerateArray().ToList();
+        var byUse = (await JsonAsync(await client.GetAsync("/api/v1/tags?q=taglist&sort=most-used"))).GetProperty("items").EnumerateArray().ToList();
 
         Assert.Equal([parentId, subId], byName.Select(t => t.GetProperty("id").GetInt32()));
         var sub = byName[1];
@@ -63,6 +63,37 @@ public sealed class TagApiEndpointsTests(ApiAppFactory factory) : IClassFixture<
         Assert.Equal(1, byName[0].GetProperty("subtagCount").GetInt32());
         Assert.EndsWith("Z", sub.GetProperty("createdAt").GetString());
         Assert.Equal([subId, parentId], byUse.Select(t => t.GetProperty("id").GetInt32()));
+    }
+
+    [Fact]
+    public async Task List_PagesWithSkipAndTake_CountingEveryMatch()
+    {
+        var (parentId, subId) = await SeedAsync("Tagpage");
+        var client = Client();
+
+        var first = await JsonAsync(await client.GetAsync("/api/v1/tags?q=tagpage&take=1"));
+        var second = await JsonAsync(await client.GetAsync("/api/v1/tags?q=tagpage&skip=1&take=1"));
+        var defaults = await JsonAsync(await client.GetAsync("/api/v1/tags?q=tagpage"));
+
+        Assert.Equal([parentId], first.GetProperty("items").EnumerateArray().Select(t => t.GetProperty("id").GetInt32()));
+        Assert.Equal(2, first.GetProperty("total").GetInt32());
+        Assert.Equal(1, first.GetProperty("take").GetInt32());
+        Assert.Equal([subId], second.GetProperty("items").EnumerateArray().Select(t => t.GetProperty("id").GetInt32()));
+        Assert.Equal(1, second.GetProperty("skip").GetInt32());
+        Assert.Equal(0, defaults.GetProperty("skip").GetInt32());
+        Assert.Equal(50, defaults.GetProperty("take").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("take=0")]
+    [InlineData("take=501")]
+    [InlineData("skip=-1")]
+    public async Task List_BadPaging_Is400(string query)
+    {
+        var response = await Client().GetAsync($"/api/v1/tags?{query}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
     }
 
     [Fact]

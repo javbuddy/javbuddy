@@ -15,6 +15,15 @@ public interface IMovieDiscoveryService
     /// actress name(s) resolved against tracked Actors.</summary>
     Task<IReadOnlyList<DiscoveredStudioSection>> GetCandidateSectionsAsync(CancellationToken ct = default);
 
+    /// <summary>Candidates awaiting a decision as one list, newest release first (undated ones last, then the most
+    /// recently seen, then in the order they were stored, so the order is stable for paging); each candidate has its
+    /// credited actress name(s) resolved against tracked Actors.</summary>
+    Task<IReadOnlyList<DiscoveredMovieCandidateView>> GetCandidatesAsync(CancellationToken ct = default);
+
+    /// <summary>One candidate, whatever its status, with its actress name(s) resolved against tracked Actors; null when
+    /// there's no such candidate.</summary>
+    Task<DiscoveredMovieCandidateView?> GetCandidateViewAsync(int candidateId, CancellationToken ct = default);
+
     /// <summary>Runs every registered <see cref="IStudioDiscoverySource"/> and upserts the results —
     /// shared by the manual "Scan Now" button and the weekly <c>MovieDiscoveryScanTask</c>.</summary>
     Task<MovieDiscoveryScanResult> RunScanAsync(IProgress<TaskProgress>? progress = null, CancellationToken ct = default);
@@ -42,37 +51,13 @@ public class MovieDiscoveryService(
 
     public async Task<IReadOnlyList<DiscoveredStudioSection>> GetCandidateSectionsAsync(CancellationToken ct = default)
     {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        // Most recent/soonest activity first within each studio: dated candidates newest-first,
-        // undated ones (a pre-order listing with no exact per-item date — see
-        // UpTimelyHtmlParser.ParseReserveListing) last since there's nothing to sort them by. GroupBy
-        // below preserves this relative order within each group, so it doesn't need re-sorting.
-        var candidates = await db.DiscoveredMovieCandidates
-            .Where(c => c.Status == DiscoveredMovieStatus.New)
-            .OrderBy(c => c.ReleaseDate == null)
-            .ThenByDescending(c => c.ReleaseDate)
-            .ThenByDescending(c => c.FirstSeenAt)
-            .AsNoTracking()
-            .ToListAsync(ct);
-
-        var actors = new ActorMatching.ActorIndex(await ActorMatching.LoadActorLookupsAsync(db, ct));
+        // GroupBy below preserves the list's newest-first order within each group, so it doesn't need re-sorting.
+        var views = await GetCandidatesAsync(ct);
         var logoBySource = sources.ToDictionary(s => s.SourceName, s => s.Logo, StringComparer.OrdinalIgnoreCase);
-
-        var views = candidates
-            .Select(candidate => new DiscoveredMovieCandidateView(
-                candidate,
-                candidate.ActressNames
-                    .Select(name =>
-                    {
-                        var match = actors.FindMatch(name);
-                        return new DiscoveredMovieActress(name, match?.Id, match?.DisplayName);
-                    })
-                    .ToList()))
-            .ToList();
 
         // Sections are ordered by each studio's own freshest known release date (a studio with
         // only undated/upcoming candidates sorts last, same nulls-last convention as the
-        // per-candidate sort above), so whichever studio just dropped something new floats to the top.
+        // per-candidate sort in GetCandidatesAsync), so whichever studio just dropped something new floats to the top.
         return views
             .GroupBy(v => v.Candidate.SourceName)
             .Select(group =>
@@ -94,6 +79,47 @@ public class MovieDiscoveryService(
             .Select(x => x.Section)
             .ToList();
     }
+
+    public async Task<IReadOnlyList<DiscoveredMovieCandidateView>> GetCandidatesAsync(CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        // Most recent/soonest activity first: dated candidates newest-first, undated ones (a pre-order listing with no
+        // exact per-item date — see UpTimelyHtmlParser.ParseReserveListing) last since there's nothing to sort them by.
+        // One scan stamps the same FirstSeenAt on everything it finds, so the id breaks the remaining ties.
+        var candidates = await db.DiscoveredMovieCandidates
+            .Where(c => c.Status == DiscoveredMovieStatus.New)
+            .OrderBy(c => c.ReleaseDate == null)
+            .ThenByDescending(c => c.ReleaseDate)
+            .ThenByDescending(c => c.FirstSeenAt)
+            .ThenBy(c => c.Id)
+            .AsNoTracking()
+            .ToListAsync(ct);
+
+        var actors = new ActorMatching.ActorIndex(await ActorMatching.LoadActorLookupsAsync(db, ct));
+        return candidates.Select(candidate => ToView(candidate, actors)).ToList();
+    }
+
+    public async Task<DiscoveredMovieCandidateView?> GetCandidateViewAsync(int candidateId, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var candidate = await db.DiscoveredMovieCandidates.AsNoTracking().FirstOrDefaultAsync(c => c.Id == candidateId, ct);
+        if (candidate is null)
+        {
+            return null;
+        }
+        var actors = new ActorMatching.ActorIndex(await ActorMatching.LoadActorLookupsAsync(db, ct));
+        return ToView(candidate, actors);
+    }
+
+    private static DiscoveredMovieCandidateView ToView(DiscoveredMovieCandidate candidate, ActorMatching.ActorIndex actors) => new(
+        candidate,
+        candidate.ActressNames
+            .Select(name =>
+            {
+                var match = actors.FindMatch(name);
+                return new DiscoveredMovieActress(name, match?.Id, match?.DisplayName);
+            })
+            .ToList());
 
     public async Task<MovieDiscoveryScanResult> RunScanAsync(IProgress<TaskProgress>? progress = null, CancellationToken ct = default)
     {
