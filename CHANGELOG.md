@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-17
+
 ### Added
 
 - **A JSON API for scripts and other tools, under `/api/v1`.** It's off until you set an API key in `Api__Key`. Callers then send the key as the `X-Api-Key` header, as `Authorization: Bearer <key>` or as `?apikey=`. It reads the library and makes the everyday changes, and deletes no movie, actor, tag, file or folder: the one thing it can remove is a download, from the queue and qBittorrent, and that keeps the downloaded files. Checking a movie's `.nfo` also records the drift it finds, as a metadata edit does. Lists come a page at a time, and links point at the matching Javbuddy pages and images. An interactive reference with every route is at `/api/docs`, and the OpenAPI document is at `/api/v1/openapi.json`. Only `/api` needs the key: the web UI and the stream and download addresses work as before. See the configuration reference for rotating the key. What it covers:
