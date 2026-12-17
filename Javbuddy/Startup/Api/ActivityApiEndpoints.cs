@@ -1,0 +1,113 @@
+using Javbuddy.Services.Api;
+using Javbuddy.Services.Movies;
+using Javbuddy.Services.QBittorrent;
+using Javbuddy.Services.Torrents;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Javbuddy.Startup.Api;
+
+/// <summary>The Activity pages over the API: the download queue (with qBittorrent's live progress), its per-status
+/// counts, removing downloads and syncing now; the history of finished downloads and of deleted movies; and every
+/// torrent in qBittorrent, with taking one over. Removing a download takes the torrent out of qBittorrent and keeps its
+/// downloaded data. qBittorrent not configured is a 503 where it's needed; unreachable, a 502.</summary>
+public static class ActivityApiEndpoints
+{
+    public static void MapActivityApiEndpoints(this RouteGroupBuilder api)
+    {
+        var queue = api.MapGroup("/queue").WithTags("Activity");
+
+        queue.MapGet("", GetQueueAsync)
+            .WithSummary("The download queue, newest grab first, with qBittorrent's live progress, speed and ETA")
+            .WithDescription("liveProgress is false when qBittorrent couldn't be asked; the progress is then as of the last sync.")
+            .Produces<QueueList>();
+
+        queue.MapGet("/status", GetQueueStatusAsync)
+            .WithSummary("How many downloads are in the queue, and how many in each status")
+            .Produces<QueueStatus>();
+
+        queue.MapDelete("/{id:int}", RemoveOneAsync)
+            .WithSummary("Remove a download from the queue and from qBittorrent, keeping its downloaded files")
+            .WithDescription("A torrent taken over from qBittorrent stays there and is only no longer tracked. A download that isn't in the queue (sorted, already removed or unknown) is a 404.")
+            .Produces<QueueRemoval>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        queue.MapDelete("", RemoveManyAsync)
+            .WithSummary("Remove up to 500 downloads from the queue and from qBittorrent, keeping their downloaded files")
+            .WithDescription("Every id must be in the queue, or nothing is removed (404 naming the others).")
+            .Produces<QueueRemoval>()
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        queue.MapPost("/refresh", RefreshAsync)
+            .WithSummary("Run the qBittorrent sync now, then answer the queue")
+            .Produces<QueueList>()
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        var history = api.MapGroup("/history").WithTags("Activity");
+
+        history.MapGet("", GetHistoryAsync)
+            .WithSummary("Downloads that left the queue (sorted or removed), newest grab first")
+            .WithDescription("With since (ISO-8601; without an offset it's UTC), only downloads sorted or removed after that time, so a script can poll for changes.")
+            .Produces<Page<HistoryItem>>()
+            .ProducesValidationProblem();
+
+        history.MapGet("/deleted", GetDeletedAsync)
+            .WithSummary("Movies removed from the library, newest first")
+            .Produces<Page<DeletedMovieItem>>()
+            .ProducesValidationProblem();
+
+        var torrents = api.MapGroup("/torrents").WithTags("Activity");
+
+        torrents.MapGet("", ListTorrentsAsync)
+            .WithSummary("Every torrent in qBittorrent, whoever added it, with the queue download following it")
+            .WithDescription("status: all, downloading, finished, paused or error. tracked: true for torrents a queue download follows, false for the others.")
+            .Produces<Page<ClientTorrentItem>>()
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status502BadGateway)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        torrents.MapPost("/{hash}/takeover", TakeOverAsync)
+            .WithSummary("Take a finished qBittorrent torrent over for a movie, so the sort wizard can pick it up")
+            .WithDescription("The code is matched as in /movies/status; one the library doesn't track is added as wanted. qBittorrent itself isn't changed. A torrent already followed answers its existing download.")
+            .Produces<QueueItem>()
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status502BadGateway)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+    }
+
+    private static string PathBase(HttpContext http) => MovieApiEndpoints.PathBase(http);
+
+    public static async Task<IResult> GetQueueAsync(HttpContext http, ITorrentQueueService queue, CancellationToken ct) =>
+        TypedResults.Ok(await ApiDownloadOperations.GetQueueAsync(queue, PathBase(http), ct));
+
+    public static async Task<IResult> GetQueueStatusAsync(ITorrentQueueService queue, CancellationToken ct) =>
+        TypedResults.Ok(await ApiDownloadOperations.GetQueueStatusAsync(queue, ct));
+
+    public static Task<IResult> RemoveOneAsync(int id, ITorrentQueueService queue, IQBittorrentClient qBittorrent, CancellationToken ct) =>
+        ApiDownloadOperations.RemoveAsync([id], ApiDownloadOperations.MaxRemoveIds, queue, qBittorrent, ct).ToResultAsync(TypedResults.Ok);
+
+    public static Task<IResult> RemoveManyAsync([FromBody] QueueRemoveRequest? request, ITorrentQueueService queue, IQBittorrentClient qBittorrent, CancellationToken ct) =>
+        ApiDownloadOperations.RemoveAsync(request?.Ids, ApiDownloadOperations.MaxRemoveIds, queue, qBittorrent, ct).ToResultAsync(TypedResults.Ok);
+
+    public static Task<IResult> RefreshAsync(HttpContext http, ITorrentQueueService queue, IQBittorrentClient qBittorrent, CancellationToken ct) =>
+        ApiDownloadOperations.RefreshAsync(queue, qBittorrent, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+
+    /// <param name="since">Only downloads sorted or removed after this ISO-8601 time.</param>
+    public static Task<IResult> GetHistoryAsync(HttpContext http, string? since, int? skip, int? take, ITorrentHistoryService history, CancellationToken ct) =>
+        ApiDownloadOperations.GetHistoryAsync(since, skip, take, history, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+
+    public static Task<IResult> GetDeletedAsync(HttpContext http, int? skip, int? take, IDeletedMovieService deleted, CancellationToken ct) =>
+        ApiDownloadOperations.GetDeletedAsync(skip, take, deleted, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+
+    /// <param name="status">all (default), downloading, finished, paused or error.</param>
+    /// <param name="tracked">true: only torrents a queue download follows; false: only the others.</param>
+    public static Task<IResult> ListTorrentsAsync(string? status, bool? tracked, int? skip, int? take, ITorrentTakeoverService takeover, IQBittorrentClient qBittorrent, CancellationToken ct) =>
+        ApiDownloadOperations.ListTorrentsAsync(status, tracked, skip, take, takeover, qBittorrent, ct).ToResultAsync(TypedResults.Ok);
+
+    public static Task<IResult> TakeOverAsync(HttpContext http, string hash, TorrentTakeoverRequest? request, ITorrentTakeoverService takeover, ILibraryCodeMatcher matcher, IQBittorrentClient qBittorrent, ITorrentQueueService queue, CancellationToken ct) =>
+        ApiDownloadOperations.TakeOverAsync(hash, request?.Code, takeover, matcher, qBittorrent, queue, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+}

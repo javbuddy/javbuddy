@@ -39,6 +39,8 @@ public static class ApiEndpoints
         api.MapTagWriteApiEndpoints();
         api.MapCatalogApiEndpoints();
         api.MapDiscoverWriteApiEndpoints();
+        api.MapReleaseApiEndpoints();
+        api.MapActivityApiEndpoints();
 
         app.MapApiDocsEndpoints();
     }

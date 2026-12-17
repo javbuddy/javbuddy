@@ -1,0 +1,161 @@
+using System.Text.Json.Serialization;
+using Javbuddy.Models;
+
+namespace Javbuddy.Services.Api;
+
+// The /api/v1 release and download contracts: Prowlarr searches and grabs, the download queue, its history, the
+// deleted-movie history and qBittorrent's own torrent list (see ApiContracts.cs for the conventions). They never carry
+// a release's or download's URL (a Prowlarr download link holds Prowlarr's API key) or a server path (save or content
+// path): a release is grabbed by its opaque releaseId, and the sort wizard stays in the app.
+
+/// <summary>Where a download stands: <c>queued</c> (sent to qBittorrent, not yet seen there), <c>downloading</c>,
+/// <c>seeding</c> (finished and uploading), <c>completed</c> (finished and stopped), <c>error</c>, or <c>removed</c>
+/// (taken out of qBittorrent, in the history only).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<DownloadStatus>))]
+public enum DownloadStatus
+{
+    [JsonStringEnumMemberName("queued")] Queued,
+    [JsonStringEnumMemberName("downloading")] Downloading,
+    [JsonStringEnumMemberName("seeding")] Seeding,
+    [JsonStringEnumMemberName("completed")] Completed,
+    [JsonStringEnumMemberName("removed")] Removed,
+    [JsonStringEnumMemberName("error")] Error,
+}
+
+/// <summary>A qBittorrent torrent's state, grouped as Activity &gt; Torrents filters it: <c>downloading</c>,
+/// <c>finished</c> (seeding or stopped after finishing), <c>paused</c> (stopped before finishing), <c>error</c>, or
+/// <c>other</c> for a passing state (moving, checking).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ClientTorrentState>))]
+public enum ClientTorrentState
+{
+    [JsonStringEnumMemberName("downloading")] Downloading,
+    [JsonStringEnumMemberName("finished")] Finished,
+    [JsonStringEnumMemberName("paused")] Paused,
+    [JsonStringEnumMemberName("error")] Error,
+    [JsonStringEnumMemberName("other")] Other,
+}
+
+/// <summary>GET /movies/{id}/releases: Prowlarr's results for the movie's code, most seeders first. Each release's
+/// <c>releaseId</c> grabs it through POST /movies/{id}/grab until <c>expiresAt</c> (30 minutes; null when nothing was
+/// found). <c>disabledIndexers</c> are the indexers Prowlarr skipped.</summary>
+public sealed record ReleaseSearch(
+    int MovieId,
+    string Code,
+    DateTime? ExpiresAt,
+    IReadOnlyList<ReleaseItem> Releases,
+    IReadOnlyList<DisabledIndexer> DisabledIndexers);
+
+/// <summary>One release. <c>ageDays</c> is Prowlarr's age; <c>protocol</c> is torrent or usenet (Javbuddy grabs to
+/// qBittorrent, so a usenet release won't grab).</summary>
+public sealed record ReleaseItem(
+    string ReleaseId,
+    string? Title,
+    string? Indexer,
+    int IndexerId,
+    long SizeBytes,
+    int? Seeders,
+    int? Leechers,
+    int? Grabs,
+    int AgeDays,
+    DateTime? PublishDate,
+    string? Protocol);
+
+/// <summary>An indexer Prowlarr skipped: switched off (<c>disabledUntil</c> null) or blocked for a while after repeated
+/// failures.</summary>
+public sealed record DisabledIndexer(int Id, string Name, string Reason, DateTime? DisabledUntil);
+
+/// <summary>POST /movies/{id}/grab: a <c>releaseId</c> from GET /movies/{id}/releases for the same movie.</summary>
+public sealed record ReleaseGrabRequest(string? ReleaseId);
+
+/// <summary>The release sent to qBittorrent for the movie. It shows in GET /queue at once, as <c>queued</c> until the next
+/// qBittorrent sync sees it. Its releaseId is used up.</summary>
+public sealed record ReleaseGrab(int MovieId, string Code, string? Title, string? Indexer, long SizeBytes);
+
+/// <summary>A download in the queue (grabbed, or taken over from qBittorrent, and not yet sorted or removed).
+/// <c>progress</c> (0-1), <c>downloadSpeedBytesPerSec</c> and <c>etaSeconds</c> are live from qBittorrent when it
+/// answered, else as of the last sync; <c>etaSeconds</c> is null when there's no estimate. <c>hash</c> is null until
+/// the sync finds the torrent. <c>addedOutsideJavbuddy</c> marks a taken-over torrent, which removing only stops
+/// tracking. <c>webUrl</c> is the movie's Javbuddy page.</summary>
+public sealed record QueueItem(
+    int Id,
+    int MovieId,
+    string MovieCode,
+    string? ReleaseTitle,
+    string? Indexer,
+    long? SizeBytes,
+    DownloadStatus Status,
+    double? Progress,
+    long? DownloadSpeedBytesPerSec,
+    long? EtaSeconds,
+    DateTime GrabbedAt,
+    DateTime? CompletedAt,
+    string? Hash,
+    bool AddedOutsideJavbuddy,
+    string? ErrorMessage,
+    string WebUrl);
+
+/// <summary>GET /queue: the queue, newest grab first. <c>liveProgress</c> is false when qBittorrent couldn't be asked
+/// (not configured or unreachable), so progress is as of the last sync.</summary>
+public sealed record QueueList(IReadOnlyList<QueueItem> Items, bool LiveProgress);
+
+/// <summary>GET /queue/status: how many downloads are in the queue and how many are in each status. <c>completed</c>
+/// is finished and stopped, waiting to be sorted.</summary>
+public sealed record QueueStatus(int Count, int Queued, int Downloading, int Seeding, int Completed, int Errors);
+
+/// <summary>DELETE /queue: up to 500 queue ids.</summary>
+public sealed record QueueRemoveRequest(IReadOnlyList<int>? Ids);
+
+/// <summary>The downloads taken out of the queue: removed from qBittorrent (the torrent only; downloaded files stay),
+/// or for a taken-over torrent, no longer tracked.</summary>
+public sealed record QueueRemoval(IReadOnlyList<int> Removed);
+
+/// <summary>A download that left the queue: sorted (<c>sortedAt</c>), removed (<c>removedAt</c>), or both.</summary>
+public sealed record HistoryItem(
+    int Id,
+    int MovieId,
+    string MovieCode,
+    string? ReleaseTitle,
+    string? Indexer,
+    long? SizeBytes,
+    DownloadStatus Status,
+    DateTime GrabbedAt,
+    DateTime? CompletedAt,
+    DateTime? SortedAt,
+    DateTime? RemovedAt,
+    bool AddedOutsideJavbuddy,
+    string? ErrorMessage,
+    string WebUrl);
+
+/// <summary>A movie removed from the library, newest first. <c>previousStatus</c> is what it was when deleted.
+/// <c>webUrl</c> is the page for its code.</summary>
+public sealed record DeletedMovieItem(
+    int Id,
+    string Code,
+    string? Title,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<MovieStatus>))] MovieStatus PreviousStatus,
+    DateTime DeletedAt,
+    string WebUrl);
+
+/// <summary>A torrent in qBittorrent, whoever added it. <c>state</c> is qBittorrent's own; <c>status</c> groups it.
+/// <c>trackedDownloadId</c>/<c>trackedMovieCode</c> name the queue download following it (null when none);
+/// <c>suggestedCode</c> is the code its name suggests, for POST /torrents/{hash}/takeover.</summary>
+public sealed record ClientTorrentItem(
+    string Hash,
+    string? Name,
+    long SizeBytes,
+    double Progress,
+    string? State,
+    ClientTorrentState Status,
+    string? Category,
+    IReadOnlyList<string> Tags,
+    long DownloadSpeedBytesPerSec,
+    long? EtaSeconds,
+    DateTime? AddedAt,
+    DateTime? CompletedAt,
+    int? TrackedDownloadId,
+    string? TrackedMovieCode,
+    string? SuggestedCode);
+
+/// <summary>POST /torrents/{hash}/takeover: the code of the movie the torrent is (added as wanted when the library
+/// doesn't track it, matched as in /movies/status).</summary>
+public sealed record TorrentTakeoverRequest(string? Code);

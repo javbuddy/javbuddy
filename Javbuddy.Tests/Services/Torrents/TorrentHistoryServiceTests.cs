@@ -87,4 +87,67 @@ public class TorrentHistoryServiceTests
         Assert.Equal(expected, page.Page);
         Assert.NotEmpty(page.Rows);
     }
+
+    [Fact]
+    public async Task GetRangeAsync_SkipNotAMultipleOfTake_ReturnsTheRowsFromThatOffset()
+    {
+        using var factory = new TestDbContextFactory();
+        await SeedAsync(factory,
+            ("e1", T0.AddMinutes(1), true), ("e2", T0.AddMinutes(2), true), ("e3", T0.AddMinutes(3), true),
+            ("e4", T0.AddMinutes(4), true), ("e5", T0.AddMinutes(5), true), ("active", T0.AddMinutes(9), false));
+        var service = new TorrentHistoryService(factory);
+
+        var range = await service.GetRangeAsync(skip: 1, take: 3);
+
+        Assert.Equal(5, range.TotalCount);
+        Assert.Equal(["e4", "e3", "e2"], range.Rows.Select(r => r.ReleaseTitle));
+    }
+
+    [Fact]
+    public async Task GetRangeAsync_SkipPastTheEnd_IsEmpty_NotClampedToTheLastPage()
+    {
+        using var factory = new TestDbContextFactory();
+        await SeedAsync(factory, ("a", T0, true), ("b", T0.AddMinutes(1), true));
+
+        var range = await new TorrentHistoryService(factory).GetRangeAsync(skip: 5, take: 2);
+
+        Assert.Empty(range.Rows);
+        Assert.Equal(2, range.TotalCount);
+    }
+
+    [Fact]
+    public async Task GetRangeAsync_Since_KeepsRowsSortedOrRemovedStrictlyAfterIt_WhateverTheirGrabTime()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "AAA-2" };
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+            TorrentDownload Row(string title, DateTime? sortedAt, DateTime? removedAt) => new()
+            {
+                MovieId = movie.Id,
+                MovieCode = movie.Code!,
+                ReleaseTitle = title,
+                GrabbedAt = T0.AddDays(-30),
+                SortedAt = sortedAt,
+                RemovedFromClientAt = removedAt,
+            };
+            db.TorrentDownloads.AddRange(
+                Row("removed-before", null, T0.AddMinutes(-1)),
+                Row("removed-at", null, T0),
+                Row("removed-after", null, T0.AddMinutes(1)),
+                Row("sorted-after", T0.AddMinutes(2), null),
+                Row("sorted-before-removed-after", T0.AddMinutes(-5), T0.AddMinutes(3)),
+                Row("active", null, null));
+            await db.SaveChangesAsync();
+        }
+
+        var range = await new TorrentHistoryService(factory).GetRangeAsync(0, 50, since: T0);
+
+        Assert.Equal(3, range.TotalCount);
+        Assert.Equal(
+            ["removed-after", "sorted-after", "sorted-before-removed-after"],
+            range.Rows.Select(r => r.ReleaseTitle!).Order());
+    }
 }

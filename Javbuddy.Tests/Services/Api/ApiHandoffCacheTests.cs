@@ -100,4 +100,19 @@ public sealed class ApiHandoffCacheTests : IDisposable
 
         Assert.Null(cache.FindOwner<Payload>(handoff.Id));
     }
+
+    [Fact]
+    public void Remove_ForgetsTheEntry_OnlyForItsType()
+    {
+        var cache = Cache();
+        var handoff = cache.Add(42, new Payload("release"));
+
+        cache.Remove<OtherPayload>(handoff.Id);
+        Assert.NotNull(cache.Find<Payload>(handoff.Id, 42));
+
+        cache.Remove<Payload>($" {handoff.Id.ToUpperInvariant()} ");
+        cache.Remove<Payload>(null);
+
+        Assert.Null(cache.Find<Payload>(handoff.Id, 42));
+    }
 }

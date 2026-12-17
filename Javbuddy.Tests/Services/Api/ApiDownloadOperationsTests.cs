@@ -1,0 +1,390 @@
+using Javbuddy.Models;
+using Javbuddy.Services.Api;
+using Javbuddy.Services.Common;
+using Javbuddy.Services.Movies;
+using Javbuddy.Services.Prowlarr;
+using Javbuddy.Services.QBittorrent;
+using Javbuddy.Services.Torrents;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Time.Testing;
+using NSubstitute;
+
+namespace Javbuddy.Tests.Services.Api;
+
+/// <summary>The release and download operations the REST routes and MCP tools share, over substituted services: which
+/// error each failure is, the handoff of a release from search to grab, and what reaches the services.</summary>
+public sealed class ApiDownloadOperationsTests : IDisposable
+{
+    private readonly MemoryCache memory = new(new MemoryCacheOptions());
+    private readonly FakeTimeProvider time = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+    private readonly IMovieDetailQueryService details = Substitute.For<IMovieDetailQueryService>();
+    private readonly IProwlarrClient prowlarr = Substitute.For<IProwlarrClient>();
+    private readonly IQBittorrentClient qBittorrent = Substitute.For<IQBittorrentClient>();
+    private readonly ITorrentGrabService grabs = Substitute.For<ITorrentGrabService>();
+    private readonly ITorrentQueueService queue = Substitute.For<ITorrentQueueService>();
+    private readonly ITorrentHistoryService history = Substitute.For<ITorrentHistoryService>();
+    private readonly ITorrentTakeoverService takeover = Substitute.For<ITorrentTakeoverService>();
+    private readonly ILibraryCodeMatcher matcher = Substitute.For<ILibraryCodeMatcher>();
+    private readonly ApiHandoffCache handoffs;
+
+    public ApiDownloadOperationsTests()
+    {
+        handoffs = new ApiHandoffCache(memory, time);
+        prowlarr.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://prowlarr.test");
+        prowlarr.GetDisabledIndexersAsync(Arg.Any<CancellationToken>()).Returns([]);
+        qBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://qbittorrent.test");
+        queue.GetActiveAsync(Arg.Any<CancellationToken>()).Returns([]);
+        matcher.MatchAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(call => new LibraryCodeMatch(call.Arg<string>(), call.Arg<string>(), null, null));
+    }
+
+    public void Dispose() => memory.Dispose();
+
+    private Movie GivenMovie(int id, string? code)
+    {
+        var movie = new Movie { Id = id, Code = code };
+        details.GetByIdAsync(id, Arg.Any<CancellationToken>()).Returns(movie);
+        return movie;
+    }
+
+    private static ReleaseResourceDto Release(string title, int? seeders) =>
+        new() { Guid = $"guid-{title}", Title = title, Indexer = "Nyaa", IndexerId = 3, Size = 1000, Seeders = seeders, MagnetUrl = "magnet:?xt=urn:btih:abc", DownloadUrl = "http://prowlarr.test/download?apikey=secret" };
+
+    private void GivenSearch(string code, params ReleaseResourceDto[] releases) =>
+        prowlarr.SearchAsync(code, Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true, [.. releases], null));
+
+    // ---- search ----
+
+    [Fact]
+    public async Task SearchReleases_MostSeedersFirst_EachHeldForTheMovieUnderItsId()
+    {
+        GivenMovie(7, "ABP-123");
+        GivenSearch("ABP-123", Release("few", 2), Release("none", null), Release("many", 40));
+        prowlarr.GetDisabledIndexersAsync(Arg.Any<CancellationToken>()).Returns([new ProwlarrDisabledIndexer(9, "Broken", new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc))]);
+
+        var outcome = await ApiDownloadOperations.SearchReleasesAsync(7, details, prowlarr, handoffs, CancellationToken.None);
+
+        var search = Assert.IsType<ReleaseSearch>(outcome.Value);
+        Assert.Equal(["many", "few", "none"], search.Releases.Select(r => r.Title));
+        Assert.Equal("ABP-123", search.Code);
+        Assert.Equal((time.GetUtcNow() + ApiHandoffCache.Lifetime).UtcDateTime, search.ExpiresAt);
+        Assert.All(search.Releases, r => Assert.Matches("^[0-9a-f]{32}$", r.ReleaseId));
+        Assert.Equal("many", handoffs.Find<ReleaseResourceDto>(search.Releases[0].ReleaseId, 7)?.Title);
+        Assert.Null(handoffs.Find<ReleaseResourceDto>(search.Releases[0].ReleaseId, 8));
+        var indexer = Assert.Single(search.DisabledIndexers);
+        Assert.Equal(("Broken", "temporarily disabled by Prowlarr after repeated failures"), (indexer.Name, indexer.Reason));
+    }
+
+    [Fact]
+    public async Task SearchReleases_NothingFound_HasNoExpiry()
+    {
+        GivenMovie(7, "ABP-123");
+        GivenSearch("ABP-123");
+
+        var search = (await ApiDownloadOperations.SearchReleasesAsync(7, details, prowlarr, handoffs, CancellationToken.None)).Value!;
+
+        Assert.Empty(search.Releases);
+        Assert.Null(search.ExpiresAt);
+    }
+
+    [Fact]
+    public async Task SearchReleases_UnknownMovie_IsNotFound_WithoutSearching()
+    {
+        var outcome = await ApiDownloadOperations.SearchReleasesAsync(7, details, prowlarr, handoffs, CancellationToken.None);
+
+        Assert.Equal(ApiErrorKind.NotFound, outcome.Error?.Kind);
+        await prowlarr.DidNotReceiveWithAnyArgs().SearchAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task SearchReleases_ProwlarrNotConfigured_IsUnavailable()
+    {
+        GivenMovie(7, "ABP-123");
+        prowlarr.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
+
+        var outcome = await ApiDownloadOperations.SearchReleasesAsync(7, details, prowlarr, handoffs, CancellationToken.None);
+
+        Assert.Equal(ApiErrorKind.Unavailable, outcome.Error?.Kind);
+        await prowlarr.DidNotReceiveWithAnyArgs().SearchAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task SearchReleases_ProwlarrFails_IsBadGateway_WithItsReasonRedacted()
+    {
+        GivenMovie(7, "ABP-123");
+        prowlarr.SearchAsync("ABP-123", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(false, null, "Prowlarr returned 500: /srv/prowlarr/config.xml broken"));
+
+        var outcome = await ApiDownloadOperations.SearchReleasesAsync(7, details, prowlarr, handoffs, CancellationToken.None);
+
+        Assert.Equal(ApiErrorKind.BadGateway, outcome.Error?.Kind);
+        Assert.DoesNotContain("/srv/prowlarr", outcome.Error!.Message);
+    }
+
+    [Fact]
+    public async Task SearchReleases_MovieWithoutACode_IsUnprocessable()
+    {
+        GivenMovie(7, null);
+
+        Assert.Equal(ApiErrorKind.Unprocessable, (await ApiDownloadOperations.SearchReleasesAsync(7, details, prowlarr, handoffs, CancellationToken.None)).Error?.Kind);
+    }
+
+    // ---- grab ----
+
+    [Fact]
+    public async Task Grab_SendsTheHeldRelease_ThenUsesItsIdUp()
+    {
+        var movie = GivenMovie(7, "ABP-123");
+        var release = Release("one", 5);
+        var id = handoffs.Add(7, release).Id;
+        grabs.GrabAsync(movie, release, Arg.Any<CancellationToken>()).Returns(new OperationResult(true));
+
+        var outcome = await ApiDownloadOperations.GrabAsync(7, id, details, qBittorrent, grabs, handoffs, CancellationToken.None);
+        var again = await ApiDownloadOperations.GrabAsync(7, id, details, qBittorrent, grabs, handoffs, CancellationToken.None);
+
+        Assert.Equal(new ReleaseGrab(7, "ABP-123", "one", "Nyaa", 1000), outcome.Value);
+        Assert.Equal(ApiErrorKind.Gone, again.Error?.Kind);
+        await grabs.Received(1).GrabAsync(movie, release, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Grab_AnotherMoviesRelease_IsGone()
+    {
+        GivenMovie(7, "ABP-123");
+        var id = handoffs.Add(8, Release("other", 1)).Id;
+
+        var outcome = await ApiDownloadOperations.GrabAsync(7, id, details, qBittorrent, grabs, handoffs, CancellationToken.None);
+
+        Assert.Equal(ApiErrorKind.Gone, outcome.Error?.Kind);
+        await grabs.DidNotReceiveWithAnyArgs().GrabAsync(default!, default!, default);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(" ")]
+    public async Task Grab_NoReleaseId_IsInvalid(string? releaseId) =>
+        Assert.Equal(ApiErrorKind.Invalid, (await ApiDownloadOperations.GrabAsync(7, releaseId, details, qBittorrent, grabs, handoffs, CancellationToken.None)).Error?.Kind);
+
+    [Fact]
+    public async Task Grab_UnknownMovie_IsNotFound() =>
+        Assert.Equal(ApiErrorKind.NotFound, (await ApiDownloadOperations.GrabAsync(7, "abc", details, qBittorrent, grabs, handoffs, CancellationToken.None)).Error?.Kind);
+
+    [Fact]
+    public async Task Grab_QBittorrentNotConfigured_IsUnavailable_AndKeepsTheRelease()
+    {
+        GivenMovie(7, "ABP-123");
+        var id = handoffs.Add(7, Release("one", 5)).Id;
+        qBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
+
+        var outcome = await ApiDownloadOperations.GrabAsync(7, id, details, qBittorrent, grabs, handoffs, CancellationToken.None);
+
+        Assert.Equal(ApiErrorKind.Unavailable, outcome.Error?.Kind);
+        Assert.NotNull(handoffs.Find<ReleaseResourceDto>(id, 7));
+        await grabs.DidNotReceiveWithAnyArgs().GrabAsync(default!, default!, default);
+    }
+
+    [Fact]
+    public async Task Grab_Refused_IsUnprocessable_AndKeepsTheRelease()
+    {
+        var movie = GivenMovie(7, "ABP-123");
+        var release = Release("one", 5);
+        var id = handoffs.Add(7, release).Id;
+        grabs.GrabAsync(movie, release, Arg.Any<CancellationToken>()).Returns(new OperationResult(false, "qBittorrent rejected the torrent."));
+
+        var outcome = await ApiDownloadOperations.GrabAsync(7, id, details, qBittorrent, grabs, handoffs, CancellationToken.None);
+
+        Assert.Equal(ApiErrorKind.Unprocessable, outcome.Error?.Kind);
+        Assert.Equal("qBittorrent rejected the torrent.", outcome.Error!.Message);
+        Assert.NotNull(handoffs.Find<ReleaseResourceDto>(id, 7));
+    }
+
+    // ---- queue ----
+
+    private void GivenQueue(params int[] ids) =>
+        queue.GetActiveAsync(Arg.Any<CancellationToken>()).Returns([.. ids.Select(id => new TorrentDownload { Id = id, MovieId = 1, MovieCode = "ABP-1" })]);
+
+    [Fact]
+    public async Task Remove_DistinctQueueIds_ReachTheService()
+    {
+        GivenQueue(1, 2, 3);
+
+        var outcome = await ApiDownloadOperations.RemoveAsync([2, 1, 2], 500, queue, qBittorrent, CancellationToken.None);
+
+        Assert.Equal([2, 1], outcome.Value!.Removed);
+        await queue.Received(1).RemoveAsync(Arg.Is<IReadOnlyCollection<int>>(ids => ids.SequenceEqual(new[] { 2, 1 })), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Remove_AnIdNotInTheQueue_IsNotFound_AndRemovesNothing()
+    {
+        GivenQueue(1);
+
+        var outcome = await ApiDownloadOperations.RemoveAsync([1, 9], 500, queue, qBittorrent, CancellationToken.None);
+
+        Assert.Equal(ApiErrorKind.NotFound, outcome.Error?.Kind);
+        Assert.Contains("9", outcome.Error!.Message);
+        await queue.DidNotReceiveWithAnyArgs().RemoveAsync(default!, default);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(4)]
+    public async Task Remove_NoIdsOrOverTheCap_IsInvalid(int count)
+    {
+        var outcome = await ApiDownloadOperations.RemoveAsync([.. Enumerable.Range(1, count)], 3, queue, qBittorrent, CancellationToken.None);
+
+        Assert.Equal(ApiErrorKind.Invalid, outcome.Error?.Kind);
+        await queue.DidNotReceiveWithAnyArgs().RemoveAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task Remove_QBittorrentNotConfigured_IsUnavailable()
+    {
+        GivenQueue(1);
+        qBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
+
+        var outcome = await ApiDownloadOperations.RemoveAsync([1], 500, queue, qBittorrent, CancellationToken.None);
+
+        Assert.Equal(ApiErrorKind.Unavailable, outcome.Error?.Kind);
+        await queue.DidNotReceiveWithAnyArgs().RemoveAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task GetQueue_SaysWhetherLiveProgressWasApplied()
+    {
+        GivenQueue(1);
+        queue.ApplyLiveProgressAsync(Arg.Any<IEnumerable<TorrentDownload>>(), Arg.Any<CancellationToken>()).Returns(false);
+
+        var list = await ApiDownloadOperations.GetQueueAsync(queue, "/jb", CancellationToken.None);
+
+        Assert.False(list.LiveProgress);
+        Assert.Equal("/jb/movies/ABP-1", Assert.Single(list.Items).WebUrl);
+    }
+
+    // ---- history ----
+
+    [Theory]
+    [InlineData("2026-01-02T03:04:05Z", "2026-01-02T03:04:05")]
+    [InlineData("2026-01-02T05:04:05+02:00", "2026-01-02T03:04:05")]
+    [InlineData("2026-01-02T03:04:05", "2026-01-02T03:04:05")]
+    [InlineData("2026-01-02", "2026-01-02T00:00:00")]
+    public void ParseSince_IsUtc_AnOffsetlessTimeTakenAsUtc(string since, string expected)
+    {
+        var parsed = ApiDownloadOperations.ParseSince(since).Value!.Value;
+
+        Assert.Equal(DateTimeKind.Utc, parsed.Kind);
+        Assert.Equal(DateTime.Parse(expected, System.Globalization.CultureInfo.InvariantCulture), parsed);
+    }
+
+    [Fact]
+    public void ParseSince_BlankIsNone_AndGarbageIsInvalid()
+    {
+        Assert.Null(ApiDownloadOperations.ParseSince(" ").Value);
+        Assert.Equal(ApiErrorKind.Invalid, ApiDownloadOperations.ParseSince("yesterday").Error?.Kind);
+    }
+
+    [Fact]
+    public async Task GetHistory_PassesSkipTakeAndSince_AndPagesTheTotal()
+    {
+        history.GetRangeAsync(3, 2, new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc), Arg.Any<CancellationToken>())
+            .Returns(new TorrentHistoryRange([new TorrentDownload { Id = 4, MovieCode = "ABP-1", RemovedFromClientAt = DateTime.UtcNow }], 9));
+
+        var page = (await ApiDownloadOperations.GetHistoryAsync("2026-01-02T00:00:00Z", 3, 2, history, "", CancellationToken.None)).Value!;
+
+        Assert.Equal((9, 3, 2), (page.Total, page.Skip, page.Take));
+        Assert.Equal(4, Assert.Single(page.Items).Id);
+    }
+
+    [Fact]
+    public async Task GetHistory_BadSinceAndBadPaging_ReportEveryField()
+    {
+        var error = (await ApiDownloadOperations.GetHistoryAsync("soon", -1, 0, history, "", CancellationToken.None)).Error!;
+
+        Assert.Equal(ApiErrorKind.Invalid, error.Kind);
+        Assert.Equal(["since", "skip", "take"], error.FieldErrors!.Keys.Order());
+        await history.DidNotReceiveWithAnyArgs().GetRangeAsync(default, default, default, default);
+    }
+
+    // ---- client torrents ----
+
+    private static ClientTorrent Torrent(string hash, string state, long addedOn, int? trackedId = null) =>
+        new(new QBittorrentTorrentDto { Hash = hash, Name = hash, State = state, AddedOn = addedOn, Progress = state == "downloading" ? 0.5 : 1 }, trackedId, trackedId is null ? null : "ABP-1", null);
+
+    [Fact]
+    public async Task ListTorrents_FiltersByStatusAndTracking_ThenPages_NewestFirst()
+    {
+        takeover.ListAsync(Arg.Any<CancellationToken>()).Returns(new ClientTorrentList(true, null,
+        [
+            Torrent("a", "downloading", 1), Torrent("b", "stalledUP", 2), Torrent("c", "uploading", 3, trackedId: 5),
+            Torrent("d", "pausedUP", 4), Torrent("e", "error", 5),
+        ]));
+
+        var finished = (await ApiDownloadOperations.ListTorrentsAsync("Finished", null, 1, 1, takeover, qBittorrent, CancellationToken.None)).Value!;
+        var untracked = (await ApiDownloadOperations.ListTorrentsAsync(null, false, null, null, takeover, qBittorrent, CancellationToken.None)).Value!;
+
+        Assert.Equal(3, finished.Total);
+        Assert.Equal("c", Assert.Single(finished.Items).Hash);
+        Assert.Equal(["e", "d", "b", "a"], untracked.Items.Select(t => t.Hash));
+    }
+
+    [Fact]
+    public async Task ListTorrents_UnknownStatus_IsInvalid() =>
+        Assert.Equal(ApiErrorKind.Invalid, (await ApiDownloadOperations.ListTorrentsAsync("seeding", null, null, null, takeover, qBittorrent, CancellationToken.None)).Error?.Kind);
+
+    [Fact]
+    public async Task ListTorrents_NotConfiguredOrFailing_IsUnavailableOrBadGateway()
+    {
+        takeover.ListAsync(Arg.Any<CancellationToken>()).Returns(new ClientTorrentList(false, "qBittorrent returned 500.", []));
+
+        Assert.Equal(ApiErrorKind.BadGateway, (await ApiDownloadOperations.ListTorrentsAsync(null, null, null, null, takeover, qBittorrent, CancellationToken.None)).Error?.Kind);
+
+        qBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
+        Assert.Equal(ApiErrorKind.Unavailable, (await ApiDownloadOperations.ListTorrentsAsync(null, null, null, null, takeover, qBittorrent, CancellationToken.None)).Error?.Kind);
+    }
+
+    // ---- takeover ----
+
+    [Fact]
+    public async Task TakeOver_UsesTheLibrarysCodeForAFuzzyMatch_AndAnswersTheQueueRow()
+    {
+        matcher.MatchAsync("ABP-001", Arg.Any<CancellationToken>()).Returns(new LibraryCodeMatch("ABP-001", "ABP1", new Movie { Id = 3, Code = "ABP-1" }, null));
+        takeover.TakeOverAsync("abc", "ABP-1", Arg.Any<CancellationToken>()).Returns(new TorrentTakeoverResult(true, null, 11));
+        queue.GetActiveAsync(Arg.Any<CancellationToken>()).Returns([new TorrentDownload { Id = 11, MovieId = 3, MovieCode = "ABP-1", AddedOutsideJavbuddy = true }]);
+
+        var item = (await ApiDownloadOperations.TakeOverAsync(" abc ", " ABP-001 ", takeover, matcher, qBittorrent, queue, "", CancellationToken.None)).Value!;
+
+        Assert.Equal((11, "ABP-1", true), (item.Id, item.MovieCode, item.AddedOutsideJavbuddy));
+    }
+
+    [Fact]
+    public async Task TakeOver_AnUntrackedCode_IsPassedAsSent()
+    {
+        takeover.TakeOverAsync("abc", "NEW-5", Arg.Any<CancellationToken>()).Returns(new TorrentTakeoverResult(true, null, 11));
+        GivenQueue(11);
+
+        Assert.NotNull((await ApiDownloadOperations.TakeOverAsync("abc", "NEW-5", takeover, matcher, qBittorrent, queue, "", CancellationToken.None)).Value);
+        await takeover.Received(1).TakeOverAsync("abc", "NEW-5", Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(TorrentTakeoverFailure.Unreachable, ApiErrorKind.BadGateway)]
+    [InlineData(TorrentTakeoverFailure.NotFound, ApiErrorKind.NotFound)]
+    [InlineData(TorrentTakeoverFailure.NotFinished, ApiErrorKind.Unprocessable)]
+    [InlineData(TorrentTakeoverFailure.Invalid, ApiErrorKind.Invalid)]
+    public async Task TakeOver_EachFailure_IsItsError(TorrentTakeoverFailure failure, ApiErrorKind kind)
+    {
+        takeover.TakeOverAsync("abc", "ABP-1", Arg.Any<CancellationToken>()).Returns(TorrentTakeoverResult.Failure("no", failure));
+
+        Assert.Equal(kind, (await ApiDownloadOperations.TakeOverAsync("abc", "ABP-1", takeover, matcher, qBittorrent, queue, "", CancellationToken.None)).Error?.Kind);
+    }
+
+    [Fact]
+    public async Task TakeOver_BadArguments_AreInvalid_AndNotConfiguredIsUnavailable()
+    {
+        var invalid = (await ApiDownloadOperations.TakeOverAsync(" ", " ", takeover, matcher, qBittorrent, queue, "", CancellationToken.None)).Error!;
+        Assert.Equal(["code", "hash"], invalid.FieldErrors!.Keys.Order());
+
+        qBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
+        Assert.Equal(ApiErrorKind.Unavailable, (await ApiDownloadOperations.TakeOverAsync("abc", "ABP-1", takeover, matcher, qBittorrent, queue, "", CancellationToken.None)).Error?.Kind);
+        await takeover.DidNotReceiveWithAnyArgs().TakeOverAsync(default!, default!, default);
+    }
+}

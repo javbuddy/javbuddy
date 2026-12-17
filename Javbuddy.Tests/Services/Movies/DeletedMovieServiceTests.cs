@@ -32,6 +32,32 @@ public class DeletedMovieServiceTests
     }
 
     [Fact]
+    public async Task GetRangeAsync_ReturnsTakeRowsFromAnyOffset_NewestFirst()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.DeletedMovies.AddRange(Enumerable.Range(1, 7).Select(i => new DeletedMovie
+            {
+                Code = $"ABC-{i}",
+                NormalizedCode = $"ABC-{i}",
+                CanonicalKey = $"ABC{i}",
+                DeletedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMinutes(i),
+            }));
+            await db.SaveChangesAsync();
+        }
+        var service = new DeletedMovieService(factory, new MovieChangeNotifier());
+
+        var range = await service.GetRangeAsync(skip: 3, take: 2);
+        var pastTheEnd = await service.GetRangeAsync(skip: 10, take: 2);
+
+        Assert.Equal(7, range.TotalCount);
+        Assert.Equal(["ABC-4", "ABC-3"], range.Movies.Select(m => m.Code));
+        Assert.Empty(pastTheEnd.Movies);
+        Assert.Equal(7, pastTheEnd.TotalCount);
+    }
+
+    [Fact]
     public async Task PurgeAsync_RemovesSelectedHistoryThenAllHistory_WithoutChangingActiveMovies()
     {
         using var factory = new TestDbContextFactory();
