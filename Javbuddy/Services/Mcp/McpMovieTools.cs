@@ -196,4 +196,7 @@ public sealed class McpMovieTools(
 
     internal static string MovieSummaryLine(MovieDetail movie) =>
         $"{movie.Code} (id {movie.Id}): {movie.Title ?? "(no title)"}, {movie.Status}{(movie.IsFavorite ? ", favorite" : "")}.";
+
+    internal static string MovieSummaryLine(McpMovieState movie) =>
+        $"{movie.Code} (id {movie.Id}): {movie.Title ?? "(no title)"}, {movie.Status}{(movie.IsFavorite ? ", favorite" : "")}.";
 }

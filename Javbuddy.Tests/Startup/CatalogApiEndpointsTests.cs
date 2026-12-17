@@ -248,50 +248,113 @@ public sealed class CatalogUnavailableApiTests(ApiAppFactory factory) : IClassFi
     }
 
     [Fact]
-    public async Task Discover_ListsNewCandidatesByStudio()
+    public async Task Discover_ListsNewCandidates_AsOnePagedList_FilteredByStudio()
     {
-        int yuaId = 0;
+        int yuaId = 0, newId = 0, dismissedId = 0;
         await CatalogApiTestHelpers.SeedAsync(factory, db =>
         {
             var yua = new Actor { FirstName = "Yua", LastName = "Discover" };
             db.Actors.Add(yua);
-            db.DiscoveredMovieCandidates.Add(new DiscoveredMovieCandidate
+            var fresh = new DiscoveredMovieCandidate
             {
                 Code = "DISC-001",
                 Title = "Discovered",
-                Studio = "S1 NO.1 STYLE",
-                SourceName = "S1",
+                Studio = "DiscStudio ONE",
+                SourceName = "DiscOne",
                 CoverImageUrl = "https://studio.example/cover.jpg",
+                GalleryImageUrls = ["https://studio.example/1.jpg", "https://studio.example/2.jpg"],
                 ActressNames = ["Discover Yua", "Nobody Known"],
                 ReleaseDate = new DateTime(2026, 12, 1),
                 FirstSeenAt = new DateTime(2026, 12, 2, 10, 0, 0),
-            });
+            };
+            db.DiscoveredMovieCandidates.Add(fresh);
             db.DiscoveredMovieCandidates.Add(new DiscoveredMovieCandidate
+            {
+                Code = "DISC-003",
+                Title = "Older",
+                Studio = "DiscStudio ONE",
+                SourceName = "DiscOne",
+                ReleaseDate = new DateTime(2026, 11, 1),
+            });
+            var dismissed = new DiscoveredMovieCandidate
             {
                 Code = "DISC-002",
                 Title = "Dismissed",
-                Studio = "S1 NO.1 STYLE",
-                SourceName = "S1",
+                Studio = "DiscStudio ONE",
+                SourceName = "DiscOne",
                 Status = DiscoveredMovieStatus.Dismissed,
-            });
+            };
+            db.DiscoveredMovieCandidates.Add(dismissed);
             db.SaveChanges();
             yuaId = yua.Id;
+            newId = fresh.Id;
+            dismissedId = dismissed.Id;
         });
+        var client = CatalogApiTestHelpers.Client(factory);
 
-        var json = await CatalogApiTestHelpers.JsonAsync(await CatalogApiTestHelpers.Client(factory).GetAsync("/api/v1/discover"));
+        var byStudio = await CatalogApiTestHelpers.JsonAsync(await client.GetAsync("/api/v1/discover?studio=discstudio%20one"));
+        var bySource = await CatalogApiTestHelpers.JsonAsync(await client.GetAsync("/api/v1/discover?studio=DISCONE&skip=1&take=1"));
+        var all = await CatalogApiTestHelpers.JsonAsync(await client.GetAsync("/api/v1/discover"));
 
-        var section = Assert.Single(json.EnumerateArray());
-        Assert.Equal("S1", section.GetProperty("source").GetString());
-        Assert.Equal("S1 NO.1 STYLE", section.GetProperty("studio").GetString());
-        Assert.Equal("/studio-logos/s1.png", section.GetProperty("logoUrl").GetString());
-        var candidate = Assert.Single(section.GetProperty("candidates").EnumerateArray());
-        Assert.Equal("DISC-001", candidate.GetProperty("code").GetString());
+        Assert.Equal(2, byStudio.GetProperty("total").GetInt32());
+        Assert.Equal(["DISC-001", "DISC-003"], byStudio.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("code").GetString()));
+        var candidate = byStudio.GetProperty("items")[0];
+        Assert.Equal(newId, candidate.GetProperty("id").GetInt32());
+        Assert.Equal("DiscStudio ONE", candidate.GetProperty("studio").GetString());
         Assert.Equal("2026-12-01", candidate.GetProperty("releaseDate").GetString());
+        Assert.Equal("https://studio.example/cover.jpg", candidate.GetProperty("coverUrl").GetString());
         Assert.Equal("/movies/DISC-001", candidate.GetProperty("webUrl").GetString());
-        Assert.EndsWith("Z", candidate.GetProperty("firstSeenAt").GetString());
+        Assert.False(candidate.TryGetProperty("galleryUrls", out _));
         var actresses = candidate.GetProperty("actresses").EnumerateArray().ToList();
+        Assert.Equal("Discover Yua", actresses[0].GetProperty("name").GetString());
         Assert.Equal(yuaId, actresses[0].GetProperty("actorId").GetInt32());
-        Assert.Equal("/actors/Discover%20Yua", actresses[0].GetProperty("actorWebUrl").GetString());
         Assert.Equal(JsonValueKind.Null, actresses[1].GetProperty("actorId").ValueKind);
+        Assert.Equal(["DISC-003"], bySource.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("code").GetString()));
+        Assert.Equal(2, bySource.GetProperty("total").GetInt32());
+        Assert.DoesNotContain(all.GetProperty("items").EnumerateArray(), i => i.GetProperty("code").GetString() == "DISC-002");
+    }
+
+    [Fact]
+    public async Task Discover_BadPaging_Is400()
+    {
+        await CatalogApiTestHelpers.AssertProblemAsync(await CatalogApiTestHelpers.Client(factory).GetAsync("/api/v1/discover?take=501"), HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task DiscoverCandidate_HasTheGalleryAndStatus_WhateverTheStatus_And404ForAnUnknownId()
+    {
+        int actorId = 0, candidateId = 0;
+        await CatalogApiTestHelpers.SeedAsync(factory, db =>
+        {
+            var actor = new Actor { FirstName = "Mei", LastName = "Discread" };
+            db.Actors.Add(actor);
+            var candidate = new DiscoveredMovieCandidate
+            {
+                Code = "DISCREAD-1",
+                Title = "Read",
+                Studio = "DiscStudio READ",
+                SourceName = "DiscRead",
+                GalleryImageUrls = ["https://studio.example/a.jpg"],
+                ActressNames = ["Discread Mei"],
+                FirstSeenAt = new DateTime(2026, 12, 2, 10, 0, 0),
+                Status = DiscoveredMovieStatus.Dismissed,
+            };
+            db.DiscoveredMovieCandidates.Add(candidate);
+            db.SaveChanges();
+            actorId = actor.Id;
+            candidateId = candidate.Id;
+        });
+        var client = CatalogApiTestHelpers.Client(factory);
+
+        var json = await CatalogApiTestHelpers.JsonAsync(await client.GetAsync($"/api/v1/discover/{candidateId}"));
+
+        Assert.Equal("DISCREAD-1", json.GetProperty("code").GetString());
+        Assert.Equal("Dismissed", json.GetProperty("status").GetString());
+        Assert.Equal(["https://studio.example/a.jpg"], json.GetProperty("galleryUrls").EnumerateArray().Select(u => u.GetString()));
+        Assert.EndsWith("Z", json.GetProperty("firstSeenAt").GetString());
+        var actress = Assert.Single(json.GetProperty("actresses").EnumerateArray());
+        Assert.Equal(actorId, actress.GetProperty("actorId").GetInt32());
+        Assert.Equal("/actors/Discread%20Mei", actress.GetProperty("actorWebUrl").GetString());
+        await CatalogApiTestHelpers.AssertProblemAsync(await client.GetAsync("/api/v1/discover/987654"), HttpStatusCode.NotFound);
     }
 }

@@ -75,6 +75,8 @@ public interface ITagService
     Task<TagOperationResult> DeleteAsync(int tagId, CancellationToken ct = default);
     Task<TagOperationResult> IgnoreAsync(int tagId, CancellationToken ct = default);
     Task<TagOperationResult> ApproveAsync(int tagId, CancellationToken ct = default);
+    /// <summary>Approves the tags awaiting review among <paramref name="tagIds"/>: how many changed (one already
+    /// approved, or an id that names no tag, isn't counted).</summary>
     Task<int> ApproveManyAsync(IReadOnlyList<int> tagIds, CancellationToken ct = default);
     Task<int> IgnoreManyAsync(IReadOnlyList<int> tagIds, CancellationToken ct = default);
     Task<TagOperationResult> MergeManyAsync(IReadOnlyList<int> sourceTagIds, int targetTagId, bool createReplacementRule = false, CancellationToken ct = default);
@@ -595,9 +597,9 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         if (tagIds.Count == 0) return 0;
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        // SQLite counts every matched row, so already-approved tags still count, as they did when this loaded them.
+        // Only tags still awaiting review change, so the count is how many were approved now.
         return await db.Tags
-            .Where(t => tagIds.Contains(t.Id))
+            .Where(t => tagIds.Contains(t.Id) && t.NeedsReview)
             .ExecuteUpdateAsync(set => set.SetProperty(t => t.NeedsReview, false), ct);
     }
 

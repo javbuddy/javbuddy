@@ -360,6 +360,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/catalog/releases/{code}/related", "get")]
     [InlineData("/api/v1/catalog/suggest", "get")]
     [InlineData("/api/v1/discover", "get")]
+    [InlineData("/api/v1/discover/{candidateId}", "get")]
     [InlineData("/api/v1/movies/{id}/releases", "get")]
     [InlineData("/api/v1/queue", "get")]
     [InlineData("/api/v1/queue/status", "get")]
@@ -451,6 +452,34 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var refs = body.GetProperty("application/json").GetProperty("schema").GetProperty("oneOf").EnumerateArray()
             .Where(s => s.TryGetProperty("$ref", out _)).Select(s => s.GetProperty("$ref").GetString());
         Assert.Equal(["#/components/schemas/QueueRemoveRequest"], refs);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/tags", "PageOfTagItem")]
+    [InlineData("/api/v1/discover", "PageOfDiscoverCandidateItem")]
+    [InlineData("/api/v1/discover/{candidateId}", "DiscoverCandidate")]
+    [InlineData("/api/v1/movies/{id}", "MovieDetail")]
+    public async Task OpenApiDocument_DocumentsTheReadResponses(string path, string schema)
+    {
+        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+
+        var content = document.GetProperty("paths").GetProperty(path).GetProperty("get").GetProperty("responses").GetProperty("200").GetProperty("content");
+
+        Assert.Equal($"#/components/schemas/{schema}", content.GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+    }
+
+    [Fact]
+    public async Task OpenApiDocument_ShowsTheMoviesReviewState_AndASlimDiscoverListEntry()
+    {
+        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+        var schemas = document.GetProperty("components").GetProperty("schemas");
+
+        Assert.Equal("#/components/schemas/MovieReviewState", schemas.GetProperty("MovieDetail").GetProperty("properties").GetProperty("review").GetProperty("$ref").GetString());
+        Assert.Equal(["blacklisted", "lastReviewedAt", "snoozedUntil"], schemas.GetProperty("MovieReviewState").GetProperty("properties").EnumerateObject().Select(p => p.Name).Order());
+        var item = schemas.GetProperty("DiscoverCandidateItem").GetProperty("properties");
+        Assert.True(item.TryGetProperty("studio", out _));
+        Assert.False(item.TryGetProperty("galleryUrls", out _));
+        Assert.True(schemas.GetProperty("DiscoverCandidate").GetProperty("properties").TryGetProperty("galleryUrls", out _));
     }
 
     [Fact]

@@ -498,6 +498,66 @@ public class MovieDiscoveryServiceTests
     }
 
     [Fact]
+    public async Task GetCandidatesAsync_IsOneNewestFirstList_AcrossStudios_WithTiesInAStableOrder()
+    {
+        using var factory = new TestDbContextFactory();
+        var seen = new DateTime(2026, 12, 2, 10, 0, 0);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            // One scan stamps the same FirstSeenAt on everything it finds; TIE-1 and TIE-2 also share a release date.
+            db.DiscoveredMovieCandidates.AddRange(
+                new DiscoveredMovieCandidate { Code = "TIE-1", Title = "T", Studio = "S1 NO.1 STYLE", SourceName = "S1", ReleaseDate = new DateTime(2026, 10, 1), FirstSeenAt = seen },
+                new DiscoveredMovieCandidate { Code = "TIE-2", Title = "T", Studio = "S1 NO.1 STYLE", SourceName = "S1", ReleaseDate = new DateTime(2026, 10, 1), FirstSeenAt = seen },
+                new DiscoveredMovieCandidate { Code = "UNDATED-1", Title = "T", Studio = "MOODYZ", SourceName = "Moodyz", FirstSeenAt = seen },
+                new DiscoveredMovieCandidate { Code = "NEWEST-1", Title = "T", Studio = "MOODYZ", SourceName = "Moodyz", ReleaseDate = new DateTime(2026, 12, 1), FirstSeenAt = seen },
+                new DiscoveredMovieCandidate { Code = "GONE-1", Title = "T", Studio = "MOODYZ", SourceName = "Moodyz", ReleaseDate = new DateTime(2026, 12, 5), Status = DiscoveredMovieStatus.Dismissed });
+            db.Actors.Add(new Actor { FirstName = "Tou", LastName = "Shiraishi" });
+            await db.SaveChangesAsync();
+            var tie = await db.DiscoveredMovieCandidates.SingleAsync(c => c.Code == "TIE-1");
+            tie.ActressNames = ["Shiraishi Tou"];
+            await db.SaveChangesAsync();
+        }
+        var service = new MovieDiscoveryService([], factory, Substitute.For<IMovieAddService>(), TimeProvider.System);
+
+        var candidates = await service.GetCandidatesAsync();
+
+        Assert.Equal(["NEWEST-1", "TIE-1", "TIE-2", "UNDATED-1"], candidates.Select(c => c.Candidate.Code));
+        Assert.NotNull(Assert.Single(candidates.Single(c => c.Candidate.Code == "TIE-1").Actresses).ActorId);
+    }
+
+    [Fact]
+    public async Task GetCandidateViewAsync_ResolvesActresses_WhateverTheStatus_OrNull()
+    {
+        using var factory = new TestDbContextFactory();
+        int dismissedId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Actors.Add(new Actor { FirstName = "Tou", LastName = "Shiraishi" });
+            var dismissed = new DiscoveredMovieCandidate
+            {
+                Code = "SIVR-889",
+                Title = "T",
+                Studio = "S1",
+                SourceName = "S1",
+                Status = DiscoveredMovieStatus.Dismissed,
+                ActressNames = ["Shiraishi Tou", "Nobody Known"],
+            };
+            db.DiscoveredMovieCandidates.Add(dismissed);
+            await db.SaveChangesAsync();
+            dismissedId = dismissed.Id;
+        }
+        var service = new MovieDiscoveryService([], factory, Substitute.For<IMovieAddService>(), TimeProvider.System);
+
+        var view = await service.GetCandidateViewAsync(dismissedId);
+
+        Assert.NotNull(view);
+        Assert.Equal(DiscoveredMovieStatus.Dismissed, view.Candidate.Status);
+        Assert.Equal("Shiraishi Tou", view.Actresses[0].ActorDisplayName);
+        Assert.Null(view.Actresses[1].ActorId);
+        Assert.Null(await service.GetCandidateViewAsync(dismissedId + 1000));
+    }
+
+    [Fact]
     public async Task GetCandidateAsync_ReturnsTheCandidateWhateverItsStatus_OrNull()
     {
         using var factory = new TestDbContextFactory();

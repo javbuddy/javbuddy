@@ -49,6 +49,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             ["browse_catalog"] = (true, false, true, false),
             ["get_catalog_release"] = (true, false, true, false),
             ["list_discovery_candidates"] = (true, false, true, false),
+            ["get_discovery_candidate"] = (true, false, true, false),
             ["get_system_status"] = (true, false, true, true),
             ["list_tasks"] = (true, false, true, false),
             ["fetch_movie_metadata"] = (true, false, true, true),
@@ -404,6 +405,167 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
 
         Assert.True(result.IsError);
         Assert.Equal("Not found: No task has the slug \"no-such-task\".", Text(result));
+    }
+
+    // ---- compact results ----
+
+    /// <summary>The properties of <paramref name="tool"/>'s output schema.</summary>
+    private static async Task<HashSet<string>> OutputPropertiesAsync(McpClient client, string tool) =>
+        (await client.ListToolsAsync(cancellationToken: CancellationToken.None)).Single(t => t.Name == tool).ProtocolTool.OutputSchema!.Value
+            .GetProperty("properties").EnumerateObject().Select(p => p.Name).ToHashSet();
+
+    /// <summary>A Got movie with a long description, 30 tags and a file: everything get_movie shows and a write tool
+    /// shouldn't send back.</summary>
+    private async Task<Movie> SeedBigMovieAsync(string code)
+    {
+        var movie = new Movie
+        {
+            Code = code,
+            Status = MovieStatus.Got,
+            MetaTitle = "Big Movie",
+            MetaDescription = new string('x', 4000),
+            MetaStudio = "Studio",
+        };
+        movie.MovieFiles.Add(new MovieFile { FileName = $"{code}.mp4", VersionTag = "Original", IsPrimary = true, FileSizeBytes = 100 });
+        for (var i = 0; i < 30; i++)
+        {
+            movie.MovieTags.Add(new MovieTag { Tag = new Tag { Name = $"{code} Tag {i}" }, IsExplicit = true });
+        }
+        return await SeedAsync(movie);
+    }
+
+    [Fact]
+    public async Task MovieWriteTools_AnswerTheCompactState_NotTheFullDetail()
+    {
+        var movie = await SeedBigMovieAsync("MCPSTATE-1");
+        await using var client = await ConnectAsync(factory);
+        var expected = new[] { "id", "code", "title", "status", "isFavorite", "hasBrokenBFrames", "tags", "cast", "review", "nfoDrift", "webUrl" };
+
+        var result = await CallAsync(client, "set_broken_bframes", new() { ["id"] = movie.Id, ["value"] = true });
+        var favorite = Structured(await CallAsync(client, "set_favorite", new() { ["kind"] = "movie", ["id"] = movie.Id, ["isFavorite"] = true }));
+        var detail = Structured(await CallAsync(client, "get_movie", new() { ["id"] = movie.Id }));
+
+        var state = Structured(result);
+        Assert.Equal(expected.Order(), state.EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal(expected.Order(), (await OutputPropertiesAsync(client, "set_broken_bframes")).Order());
+        Assert.True(state.GetProperty("hasBrokenBFrames").GetBoolean());
+        Assert.Equal("Got", state.GetProperty("status").GetString());
+        Assert.Equal("None", state.GetProperty("nfoDrift").GetString());
+        Assert.Equal(30, state.GetProperty("tags").GetArrayLength());
+        Assert.Equal(["id", "label"], state.GetProperty("tags")[0].EnumerateObject().Select(p => p.Name));
+        Assert.True(favorite.GetProperty("isFavorite").GetBoolean());
+        Assert.Equal(expected.Order(), favorite.EnumerateObject().Select(p => p.Name).Order());
+        // The full detail carries the 4000-character description; the state stays small whatever the movie holds.
+        Assert.True(detail.GetRawText().Length > 5000, $"get_movie is {detail.GetRawText().Length} characters");
+        Assert.True(state.GetRawText().Length < 2000, $"the state is {state.GetRawText().Length} characters");
+    }
+
+    [Fact]
+    public async Task ReviewMovie_AnswersTheStateWithItsReview()
+    {
+        var movie = await SeedAsync(new Movie { Code = "MCPREVIEW-1", Status = MovieStatus.Got });
+        await using var client = await ConnectAsync(factory);
+
+        var blacklisted = Structured(await CallAsync(client, "review_movie", new() { ["id"] = movie.Id, ["action"] = "blacklist" })).GetProperty("review");
+        var snoozed = Structured(await CallAsync(client, "review_movie", new() { ["id"] = movie.Id, ["action"] = "snooze" })).GetProperty("review");
+        var reviewed = Structured(await CallAsync(client, "review_movie", new() { ["id"] = movie.Id, ["action"] = "reviewed" })).GetProperty("review");
+        var unblacklisted = Structured(await CallAsync(client, "review_movie", new() { ["id"] = movie.Id, ["action"] = "unblacklist" })).GetProperty("review");
+        var detail = Structured(await CallAsync(client, "get_movie", new() { ["id"] = movie.Id })).GetProperty("review");
+
+        Assert.True(blacklisted.GetProperty("blacklisted").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, blacklisted.GetProperty("snoozedUntil").ValueKind);
+        Assert.True(snoozed.GetProperty("snoozedUntil").GetDateTime() > DateTime.UtcNow.AddDays(89));
+        Assert.Equal(JsonValueKind.Null, snoozed.GetProperty("lastReviewedAt").ValueKind);
+        Assert.Equal(JsonValueKind.String, reviewed.GetProperty("lastReviewedAt").ValueKind);
+        Assert.False(unblacklisted.GetProperty("blacklisted").GetBoolean());
+        Assert.Equal(unblacklisted.GetRawText(), detail.GetRawText());
+    }
+
+    [Fact]
+    public async Task UpdateMovieMetadata_AnswersTheStateAndTheEditedFields()
+    {
+        var movie = await SeedAsync(new Movie { Code = "MCPMETA-1", MetaTitle = "Old", MetaSeries = "Series", MetaStudio = "Kept", MetaDescription = new string('d', 3000) });
+        await using var client = await ConnectAsync(factory);
+
+        var result = Structured(await CallAsync(client, "update_movie_metadata", new() { ["id"] = movie.Id, ["title"] = "New", ["series"] = "", ["releaseDate"] = "2024-05-01" }));
+
+        Assert.Equal("New", result.GetProperty("movie").GetProperty("title").GetString());
+        var fields = result.GetProperty("fields");
+        Assert.Equal(["releaseDate", "series", "title"], fields.EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal("New", fields.GetProperty("title").GetString());
+        Assert.Equal(JsonValueKind.Null, fields.GetProperty("series").ValueKind);
+        Assert.Equal("2024-05-01", fields.GetProperty("releaseDate").GetString());
+        Assert.False(result.GetProperty("movie").TryGetProperty("description", out _));
+        Assert.Equal("Kept", await ReadAsync(db => db.Movies.Where(m => m.Id == movie.Id).Select(m => m.MetaStudio).SingleAsync()));
+    }
+
+    // ---- tags and discovery ----
+
+    [Fact]
+    public async Task ListTags_PagesWithSkipAndTake()
+    {
+        await SeedAsync(new Tag { Name = "Mcppage A" });
+        await SeedAsync(new Tag { Name = "Mcppage B" });
+        await SeedAsync(new Tag { Name = "Mcppage C" });
+        await using var client = await ConnectAsync(factory);
+
+        var result = await CallAsync(client, "list_tags", new() { ["query"] = "mcppage", ["skip"] = 1, ["take"] = 1 });
+        var tooMany = await CallAsync(client, "list_tags", new() { ["take"] = 501 });
+
+        var page = Structured(result);
+        Assert.Equal(["Mcppage B"], page.GetProperty("items").EnumerateArray().Select(t => t.GetProperty("name").GetString()));
+        Assert.Equal(3, page.GetProperty("total").GetInt32());
+        Assert.Equal("1 of 3 tags (from 1).", Text(result));
+        Assert.StartsWith("Invalid arguments:", Text(tooMany));
+    }
+
+    [Fact]
+    public async Task BulkTriageTags_CountsOnlyTheTagsItApproved()
+    {
+        var pending = await SeedAsync(new Tag { Name = "Mcpbulk Pending", NeedsReview = true });
+        var approved = await SeedAsync(new Tag { Name = "Mcpbulk Approved" });
+        await using var client = await ConnectAsync(factory);
+
+        var first = Structured(await CallAsync(client, "bulk_triage_tags", new() { ["tagIds"] = new[] { pending.Id, approved.Id }, ["action"] = "approve" }));
+        var again = Structured(await CallAsync(client, "bulk_triage_tags", new() { ["tagIds"] = new[] { pending.Id }, ["action"] = "approve" }));
+
+        Assert.Equal(1, first.GetProperty("updated").GetInt32());
+        Assert.Equal(0, again.GetProperty("updated").GetInt32());
+    }
+
+    [Fact]
+    public async Task DiscoveryCandidates_ListSlimByStudio_AndGetOneInFull()
+    {
+        var gallery = Enumerable.Range(1, 40).Select(i => $"https://cdn.studio.example/image/2/content/86354/gallery-{i:D2}.jpg").ToList();
+        var first = await SeedAsync(new DiscoveredMovieCandidate
+        {
+            Code = "MCPDISC-1",
+            Title = "First",
+            Studio = "McpStudio ONE",
+            SourceName = "McpOne",
+            CoverImageUrl = "https://cdn.studio.example/cover.jpg",
+            GalleryImageUrls = gallery,
+            ActressNames = ["Somebody"],
+            ReleaseDate = new DateTime(2026, 12, 1),
+        });
+        await SeedAsync(new DiscoveredMovieCandidate { Code = "MCPDISC-2", Title = "Second", Studio = "McpStudio ONE", SourceName = "McpOne", ReleaseDate = new DateTime(2026, 11, 1) });
+        await SeedAsync(new DiscoveredMovieCandidate { Code = "MCPDISC-3", Title = "Other", Studio = "McpStudio TWO", SourceName = "McpTwo" });
+        await using var client = await ConnectAsync(factory);
+
+        var list = Structured(await CallAsync(client, "list_discovery_candidates", new() { ["studio"] = "mcpone", ["take"] = 1 }));
+        var full = Structured(await CallAsync(client, "get_discovery_candidate", new() { ["id"] = first.Id }));
+        var unknown = await CallAsync(client, "get_discovery_candidate", new() { ["id"] = 987654 });
+
+        Assert.Equal(2, list.GetProperty("total").GetInt32());
+        var item = Assert.Single(list.GetProperty("items").EnumerateArray());
+        Assert.Equal(first.Id, item.GetProperty("id").GetInt32());
+        Assert.Equal("McpStudio ONE", item.GetProperty("studio").GetString());
+        Assert.False(item.TryGetProperty("galleryUrls", out _));
+        Assert.Equal("Somebody", item.GetProperty("actresses")[0].GetProperty("name").GetString());
+        Assert.Equal(40, full.GetProperty("galleryUrls").GetArrayLength());
+        Assert.Equal("New", full.GetProperty("status").GetString());
+        Assert.True(item.GetRawText().Length * 5 < full.GetRawText().Length, $"item {item.GetRawText().Length}, full {full.GetRawText().Length}");
+        Assert.StartsWith("Not found:", Text(unknown));
     }
 
     // ---- raw JSON-RPC and auth ----

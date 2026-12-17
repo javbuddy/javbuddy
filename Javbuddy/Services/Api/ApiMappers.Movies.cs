@@ -88,6 +88,7 @@ public static partial class ApiMappers
         movie.IsVr,
         movie.ContentType,
         movie.HasBrokenBFrames,
+        ToMovieReviewState(movie),
         Utc(movie.FileAddedAt ?? movie.CreatedAt),
         [.. movie.MovieTags
             .OrderBy(t => TagLabel.Format(t.Tag.ParentTag?.Name, t.Tag.Name), StringComparer.OrdinalIgnoreCase)
@@ -101,6 +102,9 @@ public static partial class ApiMappers
         jellyfinUrl,
         movie.HasLocalVideo ? MovieStreamUrl(pathBase, movie.Id) : null,
         matchedCode);
+
+    public static MovieReviewState ToMovieReviewState(Movie movie) =>
+        new(movie.CleanupBlacklisted, Utc(movie.CleanupSnoozedUntil), Utc(movie.LastReviewedAt));
 
     /// <summary>The movie's plain (not actor) tags as genre filter values: the name, or "Parent##Name" for a subtag, the
     /// form <c>/movies?genre=</c> and <c>/movies/options</c> use.</summary>

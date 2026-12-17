@@ -127,6 +127,20 @@ public sealed class LibraryCodeStatusServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetStatusesAsync_AWantedMovieWithAStaleFileRow_ReportsNoVersion()
+    {
+        // A rescan that sets a movie back to Missing can leave its MovieFiles rows (issue #231).
+        await AddMovieAsync("SSIS-200", MovieStatus.Missing, m =>
+            m.MovieFiles.Add(new MovieFile { FileName = "SSIS-200.mp4", VersionTag = "Original", IsPrimary = true, FileSizeBytes = 100 }));
+
+        var status = Assert.Single(await Service().GetStatusesAsync(["SSIS-200"]));
+
+        Assert.Equal(LibraryCodeState.Wanted, status.State);
+        Assert.Null(status.PrimaryFile);
+        Assert.Equal(0, status.VersionCount);
+    }
+
+    [Fact]
     public async Task GetStatusesAsync_BuildsJellyfinLinks_ReadingTheMediaServerSettingsOnce()
     {
         mediaServer.GetWebBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://jf.local/");

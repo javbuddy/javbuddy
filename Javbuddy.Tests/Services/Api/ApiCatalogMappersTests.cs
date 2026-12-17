@@ -59,29 +59,50 @@ public class ApiCatalogMappersTests
         Assert.Equal((CodeLibraryStatus.Untracked, null), (untracked.Status, untracked.MatchedCode));
     }
 
-    [Fact]
-    public void ToDiscoverSection_PrefixesTheLogo_AndLinksMatchedActresses()
-    {
-        var candidate = new DiscoveredMovieCandidate
+    private static DiscoveredMovieCandidateView DiscoveredView() => new(
+        new DiscoveredMovieCandidate
         {
             Id = 4,
             Code = "SSIS-001",
             Title = "New",
-            Studio = "S1",
+            Studio = "S1 NO.1 STYLE",
             SourceName = "S1",
+            CoverImageUrl = "https://studio.example/cover.jpg",
+            GalleryImageUrls = ["https://studio.example/1.jpg", "https://studio.example/2.jpg"],
             ReleaseDate = new DateTime(2026, 12, 1),
             FirstSeenAt = new DateTime(2026, 12, 2),
-        };
-        var section = new DiscoveredStudioSection("S1", "S1 NO.1 STYLE", new StudioLogo("/studio-logos/s1.png", 1, 1),
-            [new DiscoveredMovieCandidateView(candidate, [new DiscoveredMovieActress("Yua", 3, "Mikami Yua"), new DiscoveredMovieActress("Nobody", null, null)])]);
+            Status = DiscoveredMovieStatus.Dismissed,
+        },
+        [new DiscoveredMovieActress("Yua", 3, "Mikami Yua"), new DiscoveredMovieActress("Nobody", null, null)]);
 
-        var mapped = ApiMappers.ToDiscoverSection(section, "/jb");
+    [Fact]
+    public void ToDiscoverCandidateItem_KeepsWhatADecisionNeeds_WithoutTheGallery()
+    {
+        var item = ApiMappers.ToDiscoverCandidateItem(DiscoveredView(), "/jb");
 
-        Assert.Equal("/jb/studio-logos/s1.png", mapped.LogoUrl);
-        var item = Assert.Single(mapped.Candidates);
-        Assert.Equal(new DateOnly(2026, 12, 1), item.ReleaseDate);
-        Assert.Equal("/jb/movies/SSIS-001", item.WebUrl);
-        Assert.Equal(DateTimeKind.Utc, item.FirstSeenAt.Kind);
-        Assert.Equal([new DiscoverActress("Yua", 3, "/jb/actors/Mikami%20Yua"), new DiscoverActress("Nobody", null, null)], item.Actresses);
+        Assert.Equal(new DiscoverCandidateItem(
+            4,
+            "SSIS-001",
+            "New",
+            "S1 NO.1 STYLE",
+            new DateOnly(2026, 12, 1),
+            false,
+            item.Actresses,
+            "https://studio.example/cover.jpg",
+            "/jb/movies/SSIS-001"), item);
+        Assert.Equal([new DiscoverActressName("Yua", 3), new DiscoverActressName("Nobody", null)], item.Actresses);
+    }
+
+    [Fact]
+    public void ToDiscoverCandidate_HasTheGalleryAndStatus_AndLinksMatchedActresses()
+    {
+        var candidate = ApiMappers.ToDiscoverCandidate(DiscoveredView(), "/jb");
+
+        Assert.Equal(new DateOnly(2026, 12, 1), candidate.ReleaseDate);
+        Assert.Equal("/jb/movies/SSIS-001", candidate.WebUrl);
+        Assert.Equal(DiscoveredMovieStatus.Dismissed, candidate.Status);
+        Assert.Equal(["https://studio.example/1.jpg", "https://studio.example/2.jpg"], candidate.GalleryUrls);
+        Assert.Equal(DateTimeKind.Utc, candidate.FirstSeenAt.Kind);
+        Assert.Equal([new DiscoverActress("Yua", 3, "/jb/actors/Mikami%20Yua"), new DiscoverActress("Nobody", null, null)], candidate.Actresses);
     }
 }

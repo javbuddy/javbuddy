@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using Javbuddy.Models;
+
 namespace Javbuddy.Services.Api;
 
 // The /api/v1 r18.dev catalog and discovery contracts (see ApiContracts.cs for the conventions). The catalog is the
@@ -50,13 +53,28 @@ public sealed record CatalogRef(long Id, string Name);
 /// in all. <c>series</c> is null (and <c>items</c> empty) when it has none.</summary>
 public sealed record CatalogRelated(CatalogRef? Series, CatalogRef? Label, IReadOnlyList<CatalogRelease> Items, int Total);
 
-/// <summary>GET /discover: one studio's new releases awaiting a decision (Movies &gt; Discover), newest first.
-/// <c>logoUrl</c> is the studio's logo in Javbuddy, null when it has none.</summary>
-public sealed record DiscoverSection(string Source, string Studio, string? LogoUrl, IReadOnlyList<DiscoverCandidate> Candidates);
+/// <summary>GET /discover: a new release found on a studio's site, awaiting a decision (Movies &gt; Discover), with what
+/// deciding to add or dismiss it needs. <c>studio</c> is the studio as its site names it; <c>releaseDate</c> is null for
+/// a pre-order listing without one; <c>coverUrl</c> is the studio site's image. <c>webUrl</c> is the Javbuddy page that
+/// previews the code. GET /discover/{candidateId} has the rest (gallery, when it was first seen).</summary>
+public sealed record DiscoverCandidateItem(
+    int Id,
+    string Code,
+    string Title,
+    string Studio,
+    DateOnly? ReleaseDate,
+    bool IsUpcoming,
+    IReadOnlyList<DiscoverActressName> Actresses,
+    string? CoverUrl,
+    string WebUrl);
 
-/// <summary>A new release found on a studio's site. <c>releaseDate</c> is null for a pre-order listing without one;
-/// <c>coverUrl</c> and <c>galleryUrls</c> are the studio site's images. <c>webUrl</c> is the Javbuddy page that
-/// previews the code.</summary>
+/// <summary>A credited actress, with the tracked actor she matched (null when none).</summary>
+public sealed record DiscoverActressName(string Name, int? ActorId);
+
+/// <summary>GET /discover/{candidateId}: everything known about one discovered release, whatever its status
+/// (<c>New</c> awaiting a decision, <c>Dismissed</c> or <c>Added</c>). <c>releaseDate</c> is null for a pre-order
+/// listing without one; <c>coverUrl</c> and <c>galleryUrls</c> are the studio site's images. <c>webUrl</c> is the
+/// Javbuddy page that previews the code.</summary>
 public sealed record DiscoverCandidate(
     int Id,
     string Code,
@@ -64,6 +82,7 @@ public sealed record DiscoverCandidate(
     string Studio,
     DateOnly? ReleaseDate,
     bool IsUpcoming,
+    [property: JsonConverter(typeof(JsonStringEnumConverter<DiscoveredMovieStatus>))] DiscoveredMovieStatus Status,
     string? CoverUrl,
     IReadOnlyList<string> GalleryUrls,
     IReadOnlyList<DiscoverActress> Actresses,
