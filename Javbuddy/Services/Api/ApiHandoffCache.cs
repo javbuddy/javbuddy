@@ -54,5 +54,15 @@ public sealed class ApiHandoffCache(IMemoryCache cache, TimeProvider timeProvide
         return timeProvider.GetUtcNow() < entry.ExpiresAt ? entry.OwnerId : null;
     }
 
+    /// <summary>Forgets the entry stored under <paramref name="id"/>, once it has been acted on (a release grabbed), so
+    /// a retried call finds nothing instead of acting twice.</summary>
+    public void Remove<T>(string? id) where T : class
+    {
+        if (!string.IsNullOrWhiteSpace(id))
+        {
+            cache.Remove(Key<T>(id.Trim()));
+        }
+    }
+
     private static string Key<T>(string id) => $"api-handoff:{typeof(T).FullName}:{id.ToLowerInvariant()}";
 }

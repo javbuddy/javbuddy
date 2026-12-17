@@ -241,6 +241,7 @@ public class TorrentTakeoverServiceTests
         var result = await f.Service.TakeOverAsync("abc", "ABP-123");
 
         Assert.False(result.Success);
+        Assert.Equal(TorrentTakeoverFailure.NotFinished, result.FailureKind);
         await f.MovieAdd.DidNotReceiveWithAnyArgs().AddAsync(default!, default);
     }
 
@@ -254,6 +255,21 @@ public class TorrentTakeoverServiceTests
 
         Assert.False(result.Success);
         Assert.Equal("qBittorrent no longer has this torrent.", result.ErrorMessage);
+        Assert.Equal(TorrentTakeoverFailure.NotFound, result.FailureKind);
+    }
+
+    [Fact]
+    public async Task TakeOverAsync_QBittorrentUnreachable_IsAnUnreachableFailure()
+    {
+        using var f = new Fixture();
+        f.Client.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(QBittorrentTorrentsResult.Failure("down"));
+
+        var result = await f.Service.TakeOverAsync("abc", "ABP-123");
+
+        Assert.False(result.Success);
+        Assert.Equal("down", result.ErrorMessage);
+        Assert.Equal(TorrentTakeoverFailure.Unreachable, result.FailureKind);
     }
 
     [Fact]
@@ -264,6 +280,7 @@ public class TorrentTakeoverServiceTests
         var result = await f.Service.TakeOverAsync("abc", "  ");
 
         Assert.False(result.Success);
+        Assert.Equal(TorrentTakeoverFailure.Invalid, result.FailureKind);
         await f.Client.DidNotReceiveWithAnyArgs().GetTorrentsByHashAsync(default!, default);
     }
 }

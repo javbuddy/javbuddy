@@ -1,0 +1,449 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Javbuddy.Data;
+using Javbuddy.Models;
+using Javbuddy.Services.Prowlarr;
+using Javbuddy.Services.QBittorrent;
+using Javbuddy.Services.R18Dev;
+using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
+
+namespace Javbuddy.Tests.Startup;
+
+/// <summary>The /api/v1 release and download routes against the real app, with Prowlarr and qBittorrent substituted
+/// (<see cref="FakeIntegrationsApiAppFactory"/>): search → grab through the handoff, the queue and its status, removal,
+/// refresh, history (since, skip/take), the deleted-movie history, qBittorrent's torrent list and takeover, and each
+/// route's 400/404/410/422/502/503. Each test seeds its own codes, since the class shares one app and database, and
+/// puts the substitutes back to "not configured" first.</summary>
+public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsApiAppFactory>
+{
+    private readonly FakeIntegrationsApiAppFactory factory;
+
+    public DownloadApiEndpointsTests(FakeIntegrationsApiAppFactory factory)
+    {
+        this.factory = factory;
+        factory.ResetDownloadClients();
+    }
+
+    private HttpClient Client()
+    {
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
+        return client;
+    }
+
+    private static HttpContent Body(object value) => new StringContent(JsonSerializer.Serialize(value), Encoding.UTF8, "application/json");
+
+    private static async Task<JsonElement> JsonAsync(HttpResponseMessage response, HttpStatusCode status = HttpStatusCode.OK)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == status, $"{(int)response.StatusCode}: {body}");
+        using var document = JsonDocument.Parse(body);
+        return document.RootElement.Clone();
+    }
+
+    private static async Task<JsonElement> ProblemAsync(HttpResponseMessage response, HttpStatusCode status)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == status, $"{(int)response.StatusCode}: {body}");
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        using var problem = JsonDocument.Parse(body);
+        return problem.RootElement.Clone();
+    }
+
+    private async Task<T> SeedAsync<T>(T entity) where T : class
+    {
+        var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            db.Add(entity);
+            await db.SaveChangesAsync();
+        }
+        factory.Services.GetRequiredService<R18DevLibrarySnapshotCache>().Invalidate();
+        return entity;
+    }
+
+    private async Task<TorrentDownload> SeedDownloadAsync(Movie movie, string title, Action<TorrentDownload>? configure = null)
+    {
+        var row = new TorrentDownload { MovieId = movie.Id, MovieCode = movie.Code!, ReleaseTitle = title, Status = TorrentDownloadStatus.Downloading };
+        configure?.Invoke(row);
+        return await SeedAsync(row);
+    }
+
+    private async Task<T> ReadAsync<T>(Func<AppDbContext, Task<T>> read)
+    {
+        var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using var db = await dbFactory.CreateDbContextAsync();
+        return await read(db);
+    }
+
+    private void ProwlarrConfigured() => factory.Prowlarr.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://prowlarr.test");
+
+    private void QBittorrentConfigured() => factory.QBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://qbittorrent.test");
+
+    private static ReleaseResourceDto Release(string title, int seeders) => new()
+    {
+        Guid = $"guid-{title}",
+        Title = title,
+        Indexer = "Nyaa",
+        IndexerId = 3,
+        Size = 2048,
+        Seeders = seeders,
+        Leechers = 1,
+        Age = 5,
+        Protocol = "torrent",
+        MagnetUrl = $"magnet:?xt=urn:btih:{title}",
+        DownloadUrl = "http://prowlarr.test/1/download?apikey=prowlarr-secret",
+    };
+
+    // ---- releases and grab ----
+
+    [Fact]
+    public async Task Releases_ThenGrab_SendsTheMagnetToQBittorrent_AndQueuesTheDownload()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIREL-1" });
+        ProwlarrConfigured();
+        QBittorrentConfigured();
+        factory.Prowlarr.SearchAsync("APIREL-1", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true, [Release("low", 1), Release("high", 30)], null));
+        factory.Prowlarr.GetDisabledIndexersAsync(Arg.Any<CancellationToken>()).Returns([new ProwlarrDisabledIndexer(9, "Off")]);
+        factory.QBittorrent.AddMagnetAsync("APIREL-1", "magnet:?xt=urn:btih:high", Arg.Any<CancellationToken>()).Returns(new QBittorrentAddResult(true, null));
+        var client = Client();
+
+        var search = await JsonAsync(await client.GetAsync($"/api/v1/movies/{movie.Id}/releases"));
+        var releases = search.GetProperty("releases").EnumerateArray().ToList();
+        Assert.Equal(["high", "low"], releases.Select(r => r.GetProperty("title").GetString()));
+        Assert.Equal("disabled in Prowlarr", search.GetProperty("disabledIndexers")[0].GetProperty("reason").GetString());
+        Assert.DoesNotContain("prowlarr-secret", search.ToString());
+        Assert.DoesNotContain("magnet:", search.ToString());
+        var releaseId = releases[0].GetProperty("releaseId").GetString();
+
+        var grab = await JsonAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { releaseId })));
+        Assert.Equal("high", grab.GetProperty("title").GetString());
+
+        var queued = await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.MovieId == movie.Id));
+        Assert.Equal(("high", TorrentDownloadStatus.Queued), (queued.ReleaseTitle, queued.Status));
+
+        // A releaseId is used up by its grab.
+        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { releaseId })), HttpStatusCode.Gone);
+    }
+
+    [Fact]
+    public async Task Grab_AnotherMoviesReleaseId_Is410()
+    {
+        var searched = await SeedAsync(new Movie { Code = "APIREL-2" });
+        var other = await SeedAsync(new Movie { Code = "APIREL-3" });
+        ProwlarrConfigured();
+        QBittorrentConfigured();
+        factory.Prowlarr.SearchAsync("APIREL-2", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true, [Release("x", 3)], null));
+        var client = Client();
+        var releaseId = (await JsonAsync(await client.GetAsync($"/api/v1/movies/{searched.Id}/releases"))).GetProperty("releases")[0].GetProperty("releaseId").GetString();
+
+        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{other.Id}/grab", Body(new { releaseId })), HttpStatusCode.Gone);
+        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{searched.Id}/grab", Body(new { releaseId = "0123456789abcdef0123456789abcdef" })), HttpStatusCode.Gone);
+    }
+
+    [Fact]
+    public async Task Grab_RefusedByQBittorrent_Is422_WithTheReason()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIREL-4" });
+        ProwlarrConfigured();
+        QBittorrentConfigured();
+        factory.Prowlarr.SearchAsync("APIREL-4", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true, [Release("r", 3)], null));
+        factory.QBittorrent.AddMagnetAsync("APIREL-4", Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentAddResult(false, "qBittorrent said no."));
+        var client = Client();
+        var releaseId = (await JsonAsync(await client.GetAsync($"/api/v1/movies/{movie.Id}/releases"))).GetProperty("releases")[0].GetProperty("releaseId").GetString();
+
+        var problem = await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { releaseId })), HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("qBittorrent said no.", problem.GetProperty("detail").GetString());
+        Assert.False(await ReadAsync(db => db.TorrentDownloads.AnyAsync(d => d.MovieId == movie.Id)));
+    }
+
+    [Fact]
+    public async Task Grab_QBittorrentNotConfigured_Is503()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIREL-5" });
+        ProwlarrConfigured();
+        factory.Prowlarr.SearchAsync("APIREL-5", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true, [Release("r", 3)], null));
+        var client = Client();
+        var releaseId = (await JsonAsync(await client.GetAsync($"/api/v1/movies/{movie.Id}/releases"))).GetProperty("releases")[0].GetProperty("releaseId").GetString();
+
+        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { releaseId })), HttpStatusCode.ServiceUnavailable);
+        await factory.QBittorrent.DidNotReceiveWithAnyArgs().AddMagnetAsync(default!, default!, default);
+    }
+
+    [Fact]
+    public async Task Grab_NoReleaseId_Is400_AndAnUnknownMovie404()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIREL-6" });
+        var client = Client();
+
+        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { })), HttpStatusCode.BadRequest);
+        await ProblemAsync(await client.PostAsync("/api/v1/movies/999999/grab", Body(new { releaseId = "abc" })), HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Releases_NotConfigured503_Failing502_UnknownMovie404()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIREL-7" });
+        var client = Client();
+
+        await ProblemAsync(await client.GetAsync($"/api/v1/movies/{movie.Id}/releases"), HttpStatusCode.ServiceUnavailable);
+        await ProblemAsync(await client.GetAsync("/api/v1/movies/999999/releases"), HttpStatusCode.NotFound);
+
+        ProwlarrConfigured();
+        factory.Prowlarr.SearchAsync("APIREL-7", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(false, null, "Prowlarr returned 500: boom"));
+        var problem = await ProblemAsync(await client.GetAsync($"/api/v1/movies/{movie.Id}/releases"), HttpStatusCode.BadGateway);
+        Assert.Contains("boom", problem.GetProperty("detail").GetString());
+    }
+
+    // ---- queue ----
+
+    [Fact]
+    public async Task Queue_ListsActiveDownloads_WithLiveProgressWhenQBittorrentAnswers()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIQ-1" });
+        var row = await SeedDownloadAsync(movie, "APIQ-1 live", d =>
+        {
+            d.Hash = "apiq1hash";
+            d.SavePath = "/downloads/server-path";
+            d.SourceUrl = "http://prowlarr.test/download?apikey=prowlarr-secret";
+        });
+        await SeedDownloadAsync(movie, "APIQ-1 sorted", d => d.SortedAt = DateTime.UtcNow);
+        var client = Client();
+
+        var offline = await JsonAsync(await client.GetAsync("/api/v1/queue"));
+        Assert.False(offline.GetProperty("liveProgress").GetBoolean());
+
+        factory.QBittorrent.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true,
+            [new QBittorrentTorrentDto { Hash = "APIQ1HASH", Progress = 0.5, DlSpeed = 1000, Eta = 60 }]));
+        var live = await JsonAsync(await client.GetAsync("/api/v1/queue"));
+
+        Assert.True(live.GetProperty("liveProgress").GetBoolean());
+        var item = live.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetInt32() == row.Id);
+        Assert.Equal(0.5, item.GetProperty("progress").GetDouble());
+        Assert.Equal(60, item.GetProperty("etaSeconds").GetInt64());
+        Assert.Equal("downloading", item.GetProperty("status").GetString());
+        Assert.Equal("/movies/APIQ-1", item.GetProperty("webUrl").GetString());
+        Assert.DoesNotContain(live.GetProperty("items").EnumerateArray(), i => i.GetProperty("releaseTitle").GetString() == "APIQ-1 sorted");
+        Assert.DoesNotContain("server-path", live.ToString());
+        Assert.DoesNotContain("prowlarr-secret", live.ToString());
+    }
+
+    [Fact]
+    public async Task QueueStatus_CountsByStatus()
+    {
+        var before = await JsonAsync(await Client().GetAsync("/api/v1/queue/status"));
+        var movie = await SeedAsync(new Movie { Code = "APIQ-2" });
+        await SeedDownloadAsync(movie, "a", d => d.Status = TorrentDownloadStatus.Error);
+        await SeedDownloadAsync(movie, "b", d => d.Status = TorrentDownloadStatus.Seeding);
+
+        var after = await JsonAsync(await Client().GetAsync("/api/v1/queue/status"));
+
+        Assert.Equal(before.GetProperty("count").GetInt32() + 2, after.GetProperty("count").GetInt32());
+        Assert.Equal(before.GetProperty("errors").GetInt32() + 1, after.GetProperty("errors").GetInt32());
+        Assert.Equal(before.GetProperty("seeding").GetInt32() + 1, after.GetProperty("seeding").GetInt32());
+    }
+
+    [Fact]
+    public async Task RemoveOne_TakesTheTorrentOutOfQBittorrent_KeepingItsFiles()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIQ-3" });
+        var row = await SeedDownloadAsync(movie, "remove me", d => d.Hash = "apiq3hash");
+        QBittorrentConfigured();
+
+        var removed = await JsonAsync(await Client().DeleteAsync($"/api/v1/queue/{row.Id}"));
+
+        Assert.Equal(row.Id, removed.GetProperty("removed")[0].GetInt32());
+        await factory.QBittorrent.Received(1).DeleteTorrentAsync("apiq3hash", false, Arg.Any<CancellationToken>());
+        await factory.QBittorrent.DidNotReceive().DeleteTorrentAsync(Arg.Any<string>(), true, Arg.Any<CancellationToken>());
+        var stored = await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == row.Id));
+        Assert.Equal(TorrentDownloadStatus.Removed, stored.Status);
+    }
+
+    [Fact]
+    public async Task RemoveOne_ASortedDownload_Is404_AndLeavesItAlone()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIQ-4" });
+        var sortedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var row = await SeedDownloadAsync(movie, "sorted", d => { d.Hash = "apiq4hash"; d.SortedAt = sortedAt; });
+        QBittorrentConfigured();
+
+        await ProblemAsync(await Client().DeleteAsync($"/api/v1/queue/{row.Id}"), HttpStatusCode.NotFound);
+
+        await factory.QBittorrent.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
+        Assert.Null((await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == row.Id))).RemovedFromClientAt);
+    }
+
+    [Fact]
+    public async Task RemoveMany_TakesABody_AndIsAllOrNothing()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIQ-5" });
+        var first = await SeedDownloadAsync(movie, "one");
+        var second = await SeedDownloadAsync(movie, "two");
+        QBittorrentConfigured();
+        var client = Client();
+
+        static HttpRequestMessage Delete(object body) => new(HttpMethod.Delete, "/api/v1/queue") { Content = Body(body) };
+
+        var missing = await ProblemAsync(await client.SendAsync(Delete(new { ids = new[] { first.Id, 999999 } })), HttpStatusCode.NotFound);
+        Assert.Contains("999999", missing.GetProperty("detail").GetString());
+        Assert.Null((await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == first.Id))).RemovedFromClientAt);
+
+        await ProblemAsync(await client.SendAsync(Delete(new { ids = Array.Empty<int>() })), HttpStatusCode.BadRequest);
+        await ProblemAsync(await client.SendAsync(Delete(new { ids = Enumerable.Range(1, 501).ToArray() })), HttpStatusCode.BadRequest);
+
+        var removed = await JsonAsync(await client.SendAsync(Delete(new { ids = new[] { first.Id, second.Id } })));
+        Assert.Equal([first.Id, second.Id], removed.GetProperty("removed").EnumerateArray().Select(i => i.GetInt32()));
+    }
+
+    [Fact]
+    public async Task Remove_And_Refresh_QBittorrentNotConfigured_Is503()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIQ-6" });
+        var row = await SeedDownloadAsync(movie, "kept");
+        var client = Client();
+
+        await ProblemAsync(await client.DeleteAsync($"/api/v1/queue/{row.Id}"), HttpStatusCode.ServiceUnavailable);
+        await ProblemAsync(await client.PostAsync("/api/v1/queue/refresh", null), HttpStatusCode.ServiceUnavailable);
+        Assert.Null((await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == row.Id))).RemovedFromClientAt);
+    }
+
+    [Fact]
+    public async Task Refresh_RunsTheSync_AndAnswersTheQueue()
+    {
+        QBittorrentConfigured();
+
+        var queue = await JsonAsync(await Client().PostAsync("/api/v1/queue/refresh", null));
+
+        Assert.Equal(JsonValueKind.Array, queue.GetProperty("items").ValueKind);
+        // The sync asked qBittorrent (and, failing, skipped), then the queue read asked for live progress.
+        await factory.QBittorrent.Received(2).GetTorrentsAsync(Arg.Any<CancellationToken>());
+    }
+
+    // ---- history ----
+
+    [Fact]
+    public async Task History_Since_And_SkipTake()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIH-1" });
+        var since = new DateTime(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        await SeedDownloadAsync(movie, "at", d => { d.RemovedFromClientAt = since; d.GrabbedAt = since.AddDays(-9); });
+        await SeedDownloadAsync(movie, "after-1", d => { d.RemovedFromClientAt = since.AddSeconds(1); d.GrabbedAt = since.AddDays(-8); });
+        await SeedDownloadAsync(movie, "after-2", d => { d.SortedAt = since.AddMinutes(1); d.GrabbedAt = since.AddDays(-7); });
+        await SeedDownloadAsync(movie, "after-3", d => { d.SortedAt = since.AddMinutes(2); d.GrabbedAt = since.AddDays(-6); });
+        var client = Client();
+
+        var page = await JsonAsync(await client.GetAsync("/api/v1/history?since=2099-01-01T00:00:00Z&skip=1&take=1"));
+
+        Assert.Equal(3, page.GetProperty("total").GetInt32());
+        Assert.Equal((1, 1), (page.GetProperty("skip").GetInt32(), page.GetProperty("take").GetInt32()));
+        var item = Assert.Single(page.GetProperty("items").EnumerateArray());
+        Assert.Equal("after-2", item.GetProperty("releaseTitle").GetString());
+        Assert.EndsWith("Z", item.GetProperty("sortedAt").GetString());
+    }
+
+    [Theory]
+    [InlineData("/api/v1/history?since=tomorrow")]
+    [InlineData("/api/v1/history?skip=-1")]
+    [InlineData("/api/v1/history?take=501")]
+    [InlineData("/api/v1/history/deleted?take=0")]
+    [InlineData("/api/v1/torrents?status=seeding")]
+    public async Task BadQuery_Is400(string url) =>
+        await ProblemAsync(await Client().GetAsync(url), HttpStatusCode.BadRequest);
+
+    [Fact]
+    public async Task DeletedHistory_PagesFromAnyOffset()
+    {
+        var baseTime = new DateTime(2098, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        foreach (var i in Enumerable.Range(1, 3))
+        {
+            await SeedAsync(new DeletedMovie { Code = $"APID-{i}", NormalizedCode = $"APID-{i}", CanonicalKey = $"APID{i}", DeletedAt = baseTime.AddMinutes(i), PreviousStatus = MovieStatus.Got });
+        }
+
+        var page = await JsonAsync(await Client().GetAsync("/api/v1/history/deleted?skip=1&take=1"));
+
+        var item = Assert.Single(page.GetProperty("items").EnumerateArray());
+        Assert.Equal("APID-2", item.GetProperty("code").GetString());
+        Assert.Equal("Got", item.GetProperty("previousStatus").GetString());
+        Assert.Equal("/movies/APID-2", item.GetProperty("webUrl").GetString());
+    }
+
+    // ---- client torrents and takeover ----
+
+    private static QBittorrentTorrentDto LiveTorrent(string hash, string name, double progress, string state, long addedOn) =>
+        new() { Hash = hash, Name = name, Progress = progress, State = state, Size = 100, AddedOn = addedOn, SavePath = "/downloads/server-path" };
+
+    [Fact]
+    public async Task Torrents_ListsAndFilters_WithoutServerPaths()
+    {
+        QBittorrentConfigured();
+        factory.QBittorrent.GetAllTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true,
+            [LiveTorrent("t1", "APIT-101 1080p", 1, "stalledUP", 1), LiveTorrent("t2", "APIT-2", 0.3, "downloading", 2)]));
+        var client = Client();
+
+        var all = await JsonAsync(await client.GetAsync("/api/v1/torrents"));
+        var finished = await JsonAsync(await client.GetAsync("/api/v1/torrents?status=finished&tracked=false"));
+
+        Assert.Equal(["t2", "t1"], all.GetProperty("items").EnumerateArray().Select(t => t.GetProperty("hash").GetString()));
+        var only = Assert.Single(finished.GetProperty("items").EnumerateArray());
+        Assert.Equal(("t1", "finished", "APIT-101"), (only.GetProperty("hash").GetString(), only.GetProperty("status").GetString(), only.GetProperty("suggestedCode").GetString()));
+        Assert.DoesNotContain("server-path", all.ToString());
+    }
+
+    [Fact]
+    public async Task Torrents_NotConfigured503_Unreachable502()
+    {
+        var client = Client();
+
+        await ProblemAsync(await client.GetAsync("/api/v1/torrents"), HttpStatusCode.ServiceUnavailable);
+
+        QBittorrentConfigured();
+        await ProblemAsync(await client.GetAsync("/api/v1/torrents"), HttpStatusCode.BadGateway);
+    }
+
+    [Fact]
+    public async Task Takeover_AFuzzyCode_LinksTheTrackedMovie_WithoutAddingAnother()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIFZ-1" });
+        QBittorrentConfigured();
+        factory.QBittorrent.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(new QBittorrentTorrentsResult(true, [LiveTorrent("apifz1hash", "APIFZ-001.mp4", 1, "stalledUP", 1)]));
+        var client = Client();
+
+        var item = await JsonAsync(await client.PostAsync("/api/v1/torrents/apifz1hash/takeover", Body(new { code = "apifz-001" })));
+        var again = await JsonAsync(await client.PostAsync("/api/v1/torrents/apifz1hash/takeover", Body(new { code = "APIFZ-1" })));
+
+        Assert.Equal(movie.Id, item.GetProperty("movieId").GetInt32());
+        Assert.True(item.GetProperty("addedOutsideJavbuddy").GetBoolean());
+        Assert.Equal(item.GetProperty("id").GetInt32(), again.GetProperty("id").GetInt32());
+        Assert.Equal(1, await ReadAsync(db => db.Movies.CountAsync(m => m.Code!.StartsWith("APIFZ"))));
+        await factory.QBittorrent.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
+        await factory.QBittorrent.DidNotReceiveWithAnyArgs().AddMagnetAsync(default!, default!, default);
+    }
+
+    [Fact]
+    public async Task Takeover_Failures_AreTheirStatuses()
+    {
+        await SeedAsync(new Movie { Code = "APITO-2" });
+        var client = Client();
+        var url = "/api/v1/torrents/apito2hash/takeover";
+
+        await ProblemAsync(await client.PostAsync(url, Body(new { code = "APITO-2" })), HttpStatusCode.ServiceUnavailable);
+
+        QBittorrentConfigured();
+        await ProblemAsync(await client.PostAsync(url, Body(new { code = " " })), HttpStatusCode.BadRequest);
+        await ProblemAsync(await client.PostAsync(url, Body(new { code = "APITO-2" })), HttpStatusCode.BadGateway);
+
+        factory.QBittorrent.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(new QBittorrentTorrentsResult(true, []));
+        await ProblemAsync(await client.PostAsync(url, Body(new { code = "APITO-2" })), HttpStatusCode.NotFound);
+
+        factory.QBittorrent.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(new QBittorrentTorrentsResult(true, [LiveTorrent("apito2hash", "APITO-2", 0.4, "downloading", 1)]));
+        await ProblemAsync(await client.PostAsync(url, Body(new { code = "APITO-2" })), HttpStatusCode.UnprocessableEntity);
+    }
+}

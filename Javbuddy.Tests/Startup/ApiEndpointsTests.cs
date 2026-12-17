@@ -360,6 +360,12 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/catalog/releases/{code}/related", "get")]
     [InlineData("/api/v1/catalog/suggest", "get")]
     [InlineData("/api/v1/discover", "get")]
+    [InlineData("/api/v1/movies/{id}/releases", "get")]
+    [InlineData("/api/v1/queue", "get")]
+    [InlineData("/api/v1/queue/status", "get")]
+    [InlineData("/api/v1/history", "get")]
+    [InlineData("/api/v1/history/deleted", "get")]
+    [InlineData("/api/v1/torrents", "get")]
     public async Task OpenApiDocument_ListsTheReadRoutes(string path, string method)
     {
         var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
@@ -405,6 +411,11 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/tags/bulk", "post", "200")]
     [InlineData("/api/v1/discover/{candidateId}/add", "post", "201")]
     [InlineData("/api/v1/discover/{candidateId}/dismiss", "post", "204")]
+    [InlineData("/api/v1/movies/{id}/grab", "post", "200")]
+    [InlineData("/api/v1/queue/{id}", "delete", "200")]
+    [InlineData("/api/v1/queue", "delete", "200")]
+    [InlineData("/api/v1/queue/refresh", "post", "200")]
+    [InlineData("/api/v1/torrents/{hash}/takeover", "post", "200")]
     public async Task OpenApiDocument_ListsTheWriteRoutes_WithTheirSuccessCode(string path, string method, string success)
     {
         var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
@@ -430,6 +441,19 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     }
 
     [Fact]
+    public async Task OpenApiDocument_DocumentsTheBulkQueueRemovalBody()
+    {
+        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+
+        var body = document.GetProperty("paths").GetProperty("/api/v1/queue").GetProperty("delete").GetProperty("requestBody").GetProperty("content");
+
+        // The body parameter is nullable (a missing body is a 400 from the route), so the schema is oneOf null or it.
+        var refs = body.GetProperty("application/json").GetProperty("schema").GetProperty("oneOf").EnumerateArray()
+            .Where(s => s.TryGetProperty("$ref", out _)).Select(s => s.GetProperty("$ref").GetString());
+        Assert.Equal(["#/components/schemas/QueueRemoveRequest"], refs);
+    }
+
+    [Fact]
     public async Task OpenApiDocument_ShowsCodeStatusesLowercase()
     {
         var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
@@ -445,6 +469,8 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("ClipTagSource", new[] { "own", "inherited", "rolledUp" })]
     [InlineData("ClipActorSource", new[] { "own", "scene", "highlight", "cast" })]
     [InlineData("TagBulkAction", new[] { "approve" })]
+    [InlineData("DownloadStatus", new[] { "queued", "downloading", "seeding", "completed", "removed", "error" })]
+    [InlineData("ClientTorrentState", new[] { "downloading", "finished", "paused", "error", "other" })]
     public async Task OpenApiDocument_ShowsClipEnumsAsTheirJsonNames(string schema, string[] expected)
     {
         var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));

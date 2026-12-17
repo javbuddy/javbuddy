@@ -9,6 +9,10 @@ public sealed record DeletedMoviePage(IReadOnlyList<DeletedMovie> Movies, int To
 public interface IDeletedMovieService
 {
     Task<DeletedMoviePage> GetPageAsync(int page, CancellationToken ct = default);
+
+    /// <summary>Up to <paramref name="take"/> deleted movies after the first <paramref name="skip"/>, newest deletion
+    /// first, and how many there are in all.</summary>
+    Task<DeletedMoviePage> GetRangeAsync(int skip, int take, CancellationToken ct = default);
     Task PurgeAsync(int? id, CancellationToken ct = default);
 }
 
@@ -16,13 +20,16 @@ public sealed class DeletedMovieService(IDbContextFactory<AppDbContext> dbFactor
 {
     public const int PageSize = 50;
 
-    public async Task<DeletedMoviePage> GetPageAsync(int page, CancellationToken ct = default)
+    public Task<DeletedMoviePage> GetPageAsync(int page, CancellationToken ct = default) =>
+        GetRangeAsync(Math.Max(0, page) * PageSize, PageSize, ct);
+
+    public async Task<DeletedMoviePage> GetRangeAsync(int skip, int take, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var count = await db.DeletedMovies.CountAsync(ct);
         var movies = await db.DeletedMovies.AsNoTracking()
             .OrderByDescending(m => m.DeletedAt).ThenByDescending(m => m.Id)
-            .Skip(Math.Max(0, page) * PageSize).Take(PageSize).ToListAsync(ct);
+            .Skip(Math.Max(0, skip)).Take(Math.Max(0, take)).ToListAsync(ct);
         return new DeletedMoviePage(movies, count);
     }
 

@@ -97,6 +97,49 @@ public class TorrentQueueServiceTests
     }
 
     [Fact]
+    public async Task GetStatusAsync_CountsTheQueueByStatus_LeavingOutSortedAndRemovedRows()
+    {
+        using var factory = new TestDbContextFactory();
+        var statuses = new[]
+        {
+            TorrentDownloadStatus.Queued, TorrentDownloadStatus.Downloading, TorrentDownloadStatus.Downloading,
+            TorrentDownloadStatus.Seeding, TorrentDownloadStatus.Completed, TorrentDownloadStatus.Error, TorrentDownloadStatus.Error,
+            TorrentDownloadStatus.Error,
+        };
+        foreach (var (seeded, index) in statuses.Select((s, i) => (s, i)))
+        {
+            var id = await SeedAsync(factory, $"q{index}");
+            await SetStatusAsync(factory, id, seeded);
+        }
+        var sorted = await SeedAsync(factory, "sorted", sortedAt: DateTime.UtcNow);
+        await SetStatusAsync(factory, sorted, TorrentDownloadStatus.Seeding);
+        var removed = await SeedAsync(factory, "removed", removedAt: DateTime.UtcNow);
+        await SetStatusAsync(factory, removed, TorrentDownloadStatus.Removed);
+        var service = new TorrentQueueService(factory, Substitute.For<IQBittorrentClient>(), NoTasksLauncher(), new TorrentChangeNotifier());
+
+        var status = await service.GetStatusAsync();
+
+        Assert.Equal(new TorrentQueueStatus(Count: 8, Queued: 1, Downloading: 2, Seeding: 1, Completed: 1, Errors: 3), status);
+        Assert.Equal(await service.GetActiveCountAsync(), status.Count);
+    }
+
+    [Fact]
+    public async Task GetStatusAsync_EmptyQueue_IsAllZero()
+    {
+        using var factory = new TestDbContextFactory();
+        var service = new TorrentQueueService(factory, Substitute.For<IQBittorrentClient>(), NoTasksLauncher(), new TorrentChangeNotifier());
+
+        Assert.Equal(new TorrentQueueStatus(0, 0, 0, 0, 0, 0), await service.GetStatusAsync());
+    }
+
+    private static async Task SetStatusAsync(TestDbContextFactory factory, int id, TorrentDownloadStatus status)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        (await db.TorrentDownloads.SingleAsync(d => d.Id == id)).Status = status;
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
     public async Task RemoveAsync_DeletesHashedTorrentsFromClientAndMarksSelectedRowsRemoved()
     {
         using var factory = new TestDbContextFactory();

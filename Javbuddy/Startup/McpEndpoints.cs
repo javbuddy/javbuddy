@@ -17,11 +17,16 @@ public static class McpEndpoints
         typeof(McpMovieTools),
         typeof(McpMovieWriteTools),
         typeof(McpLibraryTools),
+        typeof(McpDownloadTools),
     ];
 
-    /// <summary>The destructive tools, offered only with <c>Mcp__AllowDestructive=true</c>. Empty for now: none is
-    /// built yet. Whatever lands here never deletes files or writes .nfo files.</summary>
-    public static readonly IReadOnlyList<Type> DestructiveToolTypes = [];
+    /// <summary>The destructive tools, offered only with <c>Mcp__AllowDestructive=true</c>: grabbing a release (starts a
+    /// real download) and removing a download from qBittorrent. Whatever lands here never deletes files or writes .nfo
+    /// files: removing a download keeps its downloaded data.</summary>
+    public static readonly IReadOnlyList<Type> DestructiveToolTypes =
+    [
+        typeof(McpDownloadDestructiveTools),
+    ];
 
     /// <summary>Whether the request is for the MCP endpoint, which answers errors without the app's HTML pages.</summary>
     public static bool IsMcpRequest(HttpRequest request) => request.Path.StartsWithSegments(Route, StringComparison.OrdinalIgnoreCase);
@@ -35,7 +40,8 @@ public static class McpEndpoints
                 options.ServerInfo = new() { Name = "Javbuddy", Version = Services.Api.ApiSystemOperations.Version };
                 options.ServerInstructions =
                     "Javbuddy tracks a JAV movie library (wanted and owned movies, actors, tags, clips). Find movies with "
-                    + "search_library, check_codes or list_movies, then act on them by id. No tool deletes files or writes .nfo files.";
+                    + "search_library, check_codes or list_movies, then act on them by id. Releases are found with search_releases "
+                    + "and downloads followed with get_download_queue. No tool deletes files or writes .nfo files.";
             })
             // Stateless: every request stands alone, so nothing is kept between calls and any instance can answer.
             .WithHttpTransport(options => options.Stateless = true)

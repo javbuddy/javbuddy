@@ -4,6 +4,8 @@ using System.Text;
 using System.Text.Json;
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Prowlarr;
+using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Startup;
 using Javbuddy.Tests.TestSupport;
@@ -12,6 +14,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using NSubstitute;
 
 namespace Javbuddy.Tests.Startup;
 
@@ -49,6 +52,12 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             ["get_system_status"] = (true, false, true, true),
             ["list_tasks"] = (true, false, true, false),
             ["fetch_movie_metadata"] = (true, false, true, true),
+            ["search_releases"] = (true, false, true, true),
+            ["get_download_queue"] = (true, false, true, true),
+            ["get_queue_status"] = (true, false, true, false),
+            ["get_download_history"] = (true, false, true, false),
+            ["get_deleted_movies"] = (true, false, true, false),
+            ["list_client_torrents"] = (true, false, true, true),
             // Reversible writes.
             ["add_movie"] = (false, false, true, true),
             ["set_movie_status"] = (false, false, true, false),
@@ -68,7 +77,46 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             ["run_task"] = (false, false, false, true),
             ["add_discovery_candidate"] = (false, false, true, true),
             ["dismiss_discovery_candidate"] = (false, false, true, false),
+            ["take_over_torrent"] = (false, false, true, true),
         };
+
+    /// <summary>The tools <c>Mcp__AllowDestructive=true</c> adds, with the same hints.</summary>
+    public static readonly IReadOnlyDictionary<string, (bool ReadOnly, bool Destructive, bool Idempotent, bool OpenWorld)> ExpectedDestructiveTools =
+        new Dictionary<string, (bool, bool, bool, bool)>
+        {
+            ["grab_release"] = (false, true, false, true),
+            ["remove_download"] = (false, true, true, true),
+        };
+
+    /// <summary>Asserts a tool list is exactly <paramref name="expected"/>, each tool with its hints and a
+    /// description.</summary>
+    internal static void AssertTools(IReadOnlyDictionary<string, (bool ReadOnly, bool Destructive, bool Idempotent, bool OpenWorld)> expected, IList<McpClientTool> tools)
+    {
+        Assert.Equal(expected.Keys.Order(), tools.Select(t => t.Name).Order());
+        foreach (var tool in tools)
+        {
+            var annotations = tool.ProtocolTool.Annotations;
+            Assert.NotNull(annotations);
+            var hints = expected[tool.Name];
+            Assert.True(hints.ReadOnly == annotations.ReadOnlyHint, $"{tool.Name} readOnlyHint");
+            Assert.True(hints.Destructive == annotations.DestructiveHint, $"{tool.Name} destructiveHint");
+            Assert.True(hints.Idempotent == annotations.IdempotentHint, $"{tool.Name} idempotentHint");
+            Assert.True(hints.OpenWorld == annotations.OpenWorldHint, $"{tool.Name} openWorldHint");
+            Assert.False(string.IsNullOrWhiteSpace(tool.Description), $"{tool.Name} has no description");
+        }
+    }
+
+    /// <summary>Asserts no tool takes an argument that could delete a file or names one.</summary>
+    internal static void AssertNoFileDeletionArgument(IEnumerable<McpClientTool> tools)
+    {
+        foreach (var tool in tools)
+        {
+            var properties = tool.JsonSchema.TryGetProperty("properties", out var props) ? props.EnumerateObject().Select(p => p.Name).ToList() : [];
+            // browse_catalog's includeDeleted filters releases by the delete history; it deletes nothing.
+            Assert.DoesNotContain(properties, p => p.Contains("delete", StringComparison.OrdinalIgnoreCase) && p != "includeDeleted");
+            Assert.DoesNotContain(properties, p => p.Contains("file", StringComparison.OrdinalIgnoreCase) && p != "fileId");
+        }
+    }
 
     private async Task<McpClient> ConnectAsync(ApiAppFactory app)
     {
@@ -122,20 +170,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     {
         await using var client = await ConnectAsync(factory);
 
-        var tools = await client.ListToolsAsync(cancellationToken: CancellationToken.None);
-
-        Assert.Equal(ExpectedTools.Keys.Order(), tools.Select(t => t.Name).Order());
-        foreach (var tool in tools)
-        {
-            var annotations = tool.ProtocolTool.Annotations;
-            Assert.NotNull(annotations);
-            var expected = ExpectedTools[tool.Name];
-            Assert.True(expected.ReadOnly == annotations.ReadOnlyHint, $"{tool.Name} readOnlyHint");
-            Assert.True(expected.Destructive == annotations.DestructiveHint, $"{tool.Name} destructiveHint");
-            Assert.True(expected.Idempotent == annotations.IdempotentHint, $"{tool.Name} idempotentHint");
-            Assert.True(expected.OpenWorld == annotations.OpenWorldHint, $"{tool.Name} openWorldHint");
-            Assert.False(string.IsNullOrWhiteSpace(tool.Description), $"{tool.Name} has no description");
-        }
+        AssertTools(ExpectedTools, await client.ListToolsAsync(cancellationToken: CancellationToken.None));
     }
 
     [Fact]
@@ -145,20 +180,21 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
 
         var tools = await client.ListToolsAsync(cancellationToken: CancellationToken.None);
 
+        AssertNoFileDeletionArgument(tools);
         foreach (var tool in tools)
         {
-            var properties = tool.JsonSchema.TryGetProperty("properties", out var props) ? props.EnumerateObject().Select(p => p.Name).ToList() : [];
-            // browse_catalog's includeDeleted filters releases by the delete history; it deletes nothing.
-            Assert.DoesNotContain(properties, p => p.Contains("delete", StringComparison.OrdinalIgnoreCase) && p != "includeDeleted");
-            Assert.DoesNotContain(properties, p => p.Contains("file", StringComparison.OrdinalIgnoreCase) && p != "fileId");
             foreach (var word in new[] { "delete", "remove", "merge", "nfo_sync", "sync_nfo", "push", "grab", "write_nfo" })
             {
+                // get_deleted_movies reads the delete history; it deletes nothing.
+                if (tool.Name == "get_deleted_movies" && word == "delete")
+                {
+                    continue;
+                }
                 Assert.DoesNotContain(word, tool.Name, StringComparison.OrdinalIgnoreCase);
             }
             Assert.True(tool.ProtocolTool.Annotations?.DestructiveHint == false, $"{tool.Name} is destructive");
         }
         Assert.Equal(["get_movie_nfo_status"], tools.Select(t => t.Name).Where(n => n.Contains("nfo", StringComparison.OrdinalIgnoreCase)));
-        Assert.Empty(McpEndpoints.DestructiveToolTypes);
     }
 
     [Fact]
@@ -183,6 +219,10 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("set_favorite", "kind", "id", "isFavorite")]
     [InlineData("apply_movie_metadata", "fetchId", "fields")]
     [InlineData("bulk_update_movies", "movieIds")]
+    [InlineData("search_releases")]
+    [InlineData("get_download_history")]
+    [InlineData("list_client_torrents")]
+    [InlineData("take_over_torrent", "code", "hash")]
     public async Task ToolsList_OnlyTheNeededArgumentsAreRequired(string tool, params string[] required)
     {
         await using var client = await ConnectAsync(factory);
@@ -401,6 +441,59 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         return document.RootElement.Clone();
     }
 
+    // ---- downloads (every integration blank) ----
+
+    [Fact]
+    public async Task DownloadTools_NeedingProwlarrOrQBittorrent_AreNotAvailable_WhileTheyArentConfigured()
+    {
+        await SeedAsync(new Movie { Code = "MCPDL-1" });
+        await using var client = await ConnectAsync(factory);
+
+        var search = await CallAsync(client, "search_releases", new() { ["code"] = "mcpdl001" });
+        var torrents = await CallAsync(client, "list_client_torrents", new() { ["status"] = "finished" });
+        var takeover = await CallAsync(client, "take_over_torrent", new() { ["hash"] = "abc", ["code"] = "MCPDL-1" });
+
+        Assert.Equal("Not available: Prowlarr isn't configured.", Text(search));
+        Assert.Equal("Not available: qBittorrent isn't configured.", Text(torrents));
+        Assert.Equal("Not available: qBittorrent isn't configured.", Text(takeover));
+    }
+
+    [Fact]
+    public async Task GetDownloadQueue_AndStatus_ReadTheQueue_WithoutLiveProgress()
+    {
+        var movie = await SeedAsync(new Movie { Code = "MCPDL-2" });
+        await SeedAsync(new TorrentDownload { MovieId = movie.Id, MovieCode = "MCPDL-2", ReleaseTitle = "MCPDL-2 1080p", Status = TorrentDownloadStatus.Error });
+        await using var client = await ConnectAsync(factory);
+
+        var queue = Structured(await CallAsync(client, "get_download_queue", new()));
+        var status = Structured(await CallAsync(client, "get_queue_status", new()));
+
+        Assert.False(queue.GetProperty("liveProgress").GetBoolean());
+        var item = queue.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("movieCode").GetString() == "MCPDL-2");
+        Assert.Equal("error", item.GetProperty("status").GetString());
+        Assert.True(status.GetProperty("errors").GetInt32() >= 1);
+        Assert.Equal(queue.GetProperty("items").GetArrayLength(), status.GetProperty("count").GetInt32());
+    }
+
+    [Fact]
+    public async Task GetDownloadHistory_Since_AndGetDeletedMovies()
+    {
+        var movie = await SeedAsync(new Movie { Code = "MCPDL-3" });
+        var since = new DateTime(2097, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        await SeedAsync(new TorrentDownload { MovieId = movie.Id, MovieCode = "MCPDL-3", ReleaseTitle = "before", RemovedFromClientAt = since.AddSeconds(-1) });
+        await SeedAsync(new TorrentDownload { MovieId = movie.Id, MovieCode = "MCPDL-3", ReleaseTitle = "after", SortedAt = since.AddSeconds(1) });
+        await SeedAsync(new DeletedMovie { Code = "MCPDEL-1", NormalizedCode = "MCPDEL-1", CanonicalKey = "MCPDEL1", DeletedAt = since, PreviousStatus = MovieStatus.Missing });
+        await using var client = await ConnectAsync(factory);
+
+        var history = Structured(await CallAsync(client, "get_download_history", new() { ["since"] = "2097-01-01T00:00:00Z" }));
+        var badSince = await CallAsync(client, "get_download_history", new() { ["since"] = "next week" });
+        var deleted = Structured(await CallAsync(client, "get_deleted_movies", new() { ["take"] = 1 }));
+
+        Assert.Equal(["after"], history.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("releaseTitle").GetString()));
+        Assert.StartsWith("Invalid arguments:", Text(badSince));
+        Assert.Equal("MCPDEL-1", Assert.Single(deleted.GetProperty("items").EnumerateArray()).GetProperty("code").GetString());
+    }
+
     [Fact]
     public async Task RawJsonRpc_InitializeThenToolsListThenCall_WorkStatelessly()
     {
@@ -500,11 +593,12 @@ public sealed class McpDisabledEndpointsTests
     }
 }
 
-/// <summary>/mcp with <c>Mcp__AllowDestructive=true</c>: no destructive tool exists yet, so the tool list is the
-/// same.</summary>
-public sealed class McpAllowDestructiveEndpointsTests
+/// <summary>/mcp with <c>Mcp__AllowDestructive=true</c>, Prowlarr and qBittorrent substituted: exactly the two
+/// destructive download tools are added, marked destructive, and they grab and remove through the same operations as
+/// the REST routes, never deleting downloaded files.</summary>
+public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDestructiveEndpointsTests.AllowDestructiveAppFactory>
 {
-    private sealed class AllowDestructiveAppFactory : ApiAppFactory
+    public sealed class AllowDestructiveAppFactory : FakeIntegrationsApiAppFactory
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -513,25 +607,101 @@ public sealed class McpAllowDestructiveEndpointsTests
         }
     }
 
-    [Fact]
-    public async Task ToolsList_IsTheSameSet()
+    private readonly AllowDestructiveAppFactory factory;
+
+    public McpAllowDestructiveEndpointsTests(AllowDestructiveAppFactory factory)
     {
-        using var app = new AllowDestructiveAppFactory();
+        this.factory = factory;
+        factory.ResetDownloadClients();
+    }
+
+    private async Task<McpClient> ConnectAsync()
+    {
         var transport = new HttpClientTransport(
             new HttpClientTransportOptions
             {
-                Endpoint = new Uri(app.Server.BaseAddress, McpEndpoints.Route),
+                Endpoint = new Uri(factory.Server.BaseAddress, McpEndpoints.Route),
                 TransportMode = HttpTransportMode.StreamableHttp,
                 AdditionalHeaders = new Dictionary<string, string> { ["X-Api-Key"] = ApiAppFactory.Key },
             },
-            app.CreateClient(),
+            factory.CreateClient(),
             loggerFactory: null,
             ownsHttpClient: true);
-        await using var client = await McpClient.CreateAsync(transport, cancellationToken: CancellationToken.None);
+        return await McpClient.CreateAsync(transport, cancellationToken: CancellationToken.None);
+    }
+
+    private async Task<T> SeedAsync<T>(T entity) where T : class
+    {
+        var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            db.Add(entity);
+            await db.SaveChangesAsync();
+        }
+        factory.Services.GetRequiredService<R18DevLibrarySnapshotCache>().Invalidate();
+        return entity;
+    }
+
+    private static string Text(CallToolResult result) => Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+
+    private static JsonElement Structured(CallToolResult result)
+    {
+        Assert.True(result.IsError is not true, Text(result));
+        return Assert.IsType<JsonElement>(result.StructuredContent);
+    }
+
+    private static async Task<CallToolResult> CallAsync(McpClient client, string tool, Dictionary<string, object?> args) =>
+        await client.CallToolAsync(tool, args, cancellationToken: CancellationToken.None);
+
+    [Fact]
+    public async Task ToolsList_AddsExactlyTheDestructiveTools_MarkedDestructive_WithNoFileDeletionArgument()
+    {
+        await using var client = await ConnectAsync();
 
         var tools = await client.ListToolsAsync(cancellationToken: CancellationToken.None);
 
-        Assert.Equal(McpEndpointsTests.ExpectedTools.Keys.Order(), tools.Select(t => t.Name).Order());
-        Assert.All(tools, t => Assert.False(t.ProtocolTool.Annotations?.DestructiveHint));
+        var expected = McpEndpointsTests.ExpectedTools.Concat(McpEndpointsTests.ExpectedDestructiveTools).ToDictionary();
+        McpEndpointsTests.AssertTools(expected, tools);
+        Assert.Equal(McpEndpointsTests.ExpectedDestructiveTools.Keys.Order(), tools.Where(t => t.ProtocolTool.Annotations?.DestructiveHint == true).Select(t => t.Name).Order());
+        McpEndpointsTests.AssertNoFileDeletionArgument(tools);
+    }
+
+    [Fact]
+    public async Task SearchReleases_ThenGrabRelease_QueuesTheDownload_AndUsesTheReleaseIdUp()
+    {
+        var movie = await SeedAsync(new Movie { Code = "MCPGRAB-1" });
+        factory.Prowlarr.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://prowlarr.test");
+        factory.QBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://qbittorrent.test");
+        factory.Prowlarr.SearchAsync("MCPGRAB-1", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true,
+            [new ReleaseResourceDto { Title = "MCPGRAB-1 1080p", Indexer = "Nyaa", Seeders = 9, MagnetUrl = "magnet:?xt=urn:btih:mcpgrab1" }], null));
+        factory.QBittorrent.AddMagnetAsync("MCPGRAB-1", "magnet:?xt=urn:btih:mcpgrab1", Arg.Any<CancellationToken>()).Returns(new QBittorrentAddResult(true, null));
+        await using var client = await ConnectAsync();
+
+        var search = Structured(await CallAsync(client, "search_releases", new() { ["code"] = "mcpgrab001" }));
+        var releaseId = search.GetProperty("releases")[0].GetProperty("releaseId").GetString();
+        var grab = Structured(await CallAsync(client, "grab_release", new() { ["movieId"] = movie.Id, ["releaseId"] = releaseId }));
+        var again = await CallAsync(client, "grab_release", new() { ["movieId"] = movie.Id, ["releaseId"] = releaseId });
+
+        Assert.Equal(movie.Id, search.GetProperty("movieId").GetInt32());
+        Assert.Equal("MCPGRAB-1 1080p", grab.GetProperty("title").GetString());
+        Assert.StartsWith("Expired:", Text(again));
+        await factory.QBittorrent.Received(1).AddMagnetAsync("MCPGRAB-1", Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RemoveDownload_RemovesTheTorrentButNeverItsFiles_AndRefusesIdsNotInTheQueue()
+    {
+        var movie = await SeedAsync(new Movie { Code = "MCPRM-1" });
+        var row = await SeedAsync(new TorrentDownload { MovieId = movie.Id, MovieCode = "MCPRM-1", Hash = "mcprm1hash", Status = TorrentDownloadStatus.Seeding });
+        factory.QBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://qbittorrent.test");
+        await using var client = await ConnectAsync();
+
+        var unknown = await CallAsync(client, "remove_download", new() { ["ids"] = new[] { row.Id, 987654 } });
+        var removed = Structured(await CallAsync(client, "remove_download", new() { ["ids"] = new[] { row.Id } }));
+
+        Assert.StartsWith("Not found:", Text(unknown));
+        Assert.Equal([row.Id], removed.GetProperty("removed").EnumerateArray().Select(i => i.GetInt32()));
+        await factory.QBittorrent.Received(1).DeleteTorrentAsync("mcprm1hash", false, Arg.Any<CancellationToken>());
+        await factory.QBittorrent.DidNotReceive().DeleteTorrentAsync(Arg.Any<string>(), true, Arg.Any<CancellationToken>());
     }
 }

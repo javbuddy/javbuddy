@@ -16,10 +16,15 @@ public sealed record ClientTorrent(QBittorrentTorrentDto Torrent, int? TrackedDo
 /// <summary>Outcome of listing qBittorrent's torrents.</summary>
 public sealed record ClientTorrentList(bool Success, string? ErrorMessage, List<ClientTorrent> Torrents);
 
-/// <summary>Outcome of taking a torrent over; <see cref="TorrentDownloadId"/> is the download to open the sort wizard on.</summary>
-public sealed record TorrentTakeoverResult(bool Success, string? ErrorMessage, int? TorrentDownloadId)
+/// <summary>Why a takeover failed: a missing hash or code, qBittorrent unreachable (or not configured), the torrent
+/// gone from qBittorrent, or not finished downloading yet.</summary>
+public enum TorrentTakeoverFailure { Invalid, Unreachable, NotFound, NotFinished }
+
+/// <summary>Outcome of taking a torrent over; <see cref="TorrentDownloadId"/> is the download to open the sort wizard on.
+/// <see cref="FailureKind"/> says why a failed one failed.</summary>
+public sealed record TorrentTakeoverResult(bool Success, string? ErrorMessage, int? TorrentDownloadId, TorrentTakeoverFailure? FailureKind = null)
 {
-    public static TorrentTakeoverResult Failure(string message) => new(false, message, null);
+    public static TorrentTakeoverResult Failure(string message, TorrentTakeoverFailure kind = TorrentTakeoverFailure.Invalid) => new(false, message, null, kind);
 }
 
 public interface ITorrentTakeoverService
@@ -84,14 +89,14 @@ public class TorrentTakeoverService(
     public async Task<TorrentTakeoverResult> TakeOverAsync(string hash, string code, CancellationToken ct = default)
     {
         code = code.Trim();
-        if (string.IsNullOrWhiteSpace(hash)) return TorrentTakeoverResult.Failure("No torrent selected.");
-        if (code.Length == 0) return TorrentTakeoverResult.Failure("Enter the movie code.");
+        if (string.IsNullOrWhiteSpace(hash)) return TorrentTakeoverResult.Failure("No torrent selected.", TorrentTakeoverFailure.Invalid);
+        if (code.Length == 0) return TorrentTakeoverResult.Failure("Enter the movie code.", TorrentTakeoverFailure.Invalid);
 
         // Re-read the torrent rather than trusting what the page loaded: it may have been removed since.
         var lookup = await qBittorrentClient.GetTorrentsByHashAsync([hash], ct);
-        if (!lookup.Success) return TorrentTakeoverResult.Failure(lookup.ErrorMessage ?? "qBittorrent unreachable.");
+        if (!lookup.Success) return TorrentTakeoverResult.Failure(lookup.ErrorMessage ?? "qBittorrent unreachable.", TorrentTakeoverFailure.Unreachable);
         var live = lookup.Torrents.FirstOrDefault(t => string.Equals(t.Hash, hash, StringComparison.OrdinalIgnoreCase));
-        if (live is null) return TorrentTakeoverResult.Failure("qBittorrent no longer has this torrent.");
+        if (live is null) return TorrentTakeoverResult.Failure("qBittorrent no longer has this torrent.", TorrentTakeoverFailure.NotFound);
 
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
@@ -103,7 +108,7 @@ public class TorrentTakeoverService(
             if (existingId is not null) return new TorrentTakeoverResult(true, null, existingId);
         }
 
-        if (live.Progress < 1) return TorrentTakeoverResult.Failure("This torrent hasn't finished downloading yet.");
+        if (live.Progress < 1) return TorrentTakeoverResult.Failure("This torrent hasn't finished downloading yet.", TorrentTakeoverFailure.NotFinished);
 
         Movie? movie;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))

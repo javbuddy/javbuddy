@@ -6,10 +6,17 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Torrents;
 
+/// <summary>How many downloads are in the queue (<see cref="Count"/>) and how many of them are in each status.
+/// <see cref="Completed"/> is finished but stopped, waiting to be sorted.</summary>
+public sealed record TorrentQueueStatus(int Count, int Queued, int Downloading, int Seeding, int Completed, int Errors);
+
 public interface ITorrentQueueService
 {
     Task<List<TorrentDownload>> GetActiveAsync(CancellationToken ct = default);
     Task<int> GetActiveCountAsync(CancellationToken ct = default);
+
+    /// <summary>The queue's size and its per-status counts, in one query.</summary>
+    Task<TorrentQueueStatus> GetStatusAsync(CancellationToken ct = default);
     Task RemoveAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default);
 
     /// <summary>Runs the qBittorrent sync now, through the scheduled-task launcher, and returns once it has ended
@@ -48,6 +55,24 @@ public class TorrentQueueService(
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         return await Active(db).CountAsync(ct);
+    }
+
+    public async Task<TorrentQueueStatus> GetStatusAsync(CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var counts = await Active(db)
+            .GroupBy(d => d.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.Status, g => g.Count, ct);
+
+        int CountOf(TorrentDownloadStatus status) => counts.GetValueOrDefault(status);
+        return new TorrentQueueStatus(
+            counts.Values.Sum(),
+            CountOf(TorrentDownloadStatus.Queued),
+            CountOf(TorrentDownloadStatus.Downloading),
+            CountOf(TorrentDownloadStatus.Seeding),
+            CountOf(TorrentDownloadStatus.Completed),
+            CountOf(TorrentDownloadStatus.Error));
     }
 
     public async Task RemoveAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default)

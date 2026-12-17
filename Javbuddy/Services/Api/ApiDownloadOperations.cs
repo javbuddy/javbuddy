@@ -1,0 +1,331 @@
+using System.Globalization;
+using Javbuddy.Services.Movies;
+using Javbuddy.Services.Prowlarr;
+using Javbuddy.Services.QBittorrent;
+using Javbuddy.Services.Torrents;
+
+namespace Javbuddy.Services.Api;
+
+/// <summary>The release and download operations shared by the REST routes and the MCP tools: Prowlarr search and grab
+/// (through <see cref="ApiHandoffCache"/>), the queue, its history, the deleted-movie history and qBittorrent's torrent
+/// list. An integration that isn't configured is <see cref="ApiErrorKind.Unavailable"/>, one that fails
+/// <see cref="ApiErrorKind.BadGateway"/>. Nothing here deletes a file: removing a download takes the torrent out of
+/// qBittorrent and keeps its data.</summary>
+public static class ApiDownloadOperations
+{
+    public const int MaxRemoveIds = 500;
+
+    public static ApiError ProwlarrUnavailable() => ApiError.Unavailable("Prowlarr isn't configured.");
+
+    public static ApiError QBittorrentUnavailable() => ApiError.Unavailable("qBittorrent isn't configured.");
+
+    public static ApiError ReleaseGone() =>
+        ApiError.Gone("That releaseId is unknown, expired (search results are kept for 30 minutes), already grabbed or another movie's. Search again.");
+
+    private static async Task<bool> IsConfiguredAsync(IProwlarrClient prowlarr, CancellationToken ct) =>
+        await prowlarr.GetBaseUrlAsync(ct) is not null;
+
+    private static async Task<bool> IsConfiguredAsync(IQBittorrentClient qBittorrent, CancellationToken ct) =>
+        await qBittorrent.GetBaseUrlAsync(ct) is not null;
+
+    /// <summary>Searches Prowlarr for the movie's code, as the movie page's search does, and holds each release in
+    /// <paramref name="handoffs"/> for the movie under its <c>releaseId</c>. Changes nothing.</summary>
+    public static async Task<ApiOutcome<ReleaseSearch>> SearchReleasesAsync(
+        int movieId,
+        IMovieDetailQueryService details,
+        IProwlarrClient prowlarr,
+        ApiHandoffCache handoffs,
+        CancellationToken ct)
+    {
+        if (await details.GetByIdAsync(movieId, ct) is not { } movie)
+        {
+            return ApiError.MovieNotFound(movieId);
+        }
+        if (string.IsNullOrWhiteSpace(movie.Code))
+        {
+            return ApiError.Unprocessable("The movie has no code to search for.");
+        }
+        if (!await IsConfiguredAsync(prowlarr, ct))
+        {
+            return ProwlarrUnavailable();
+        }
+
+        var disabledTask = prowlarr.GetDisabledIndexersAsync(ct);
+        var result = await prowlarr.SearchAsync(movie.Code, ct);
+        var disabled = await disabledTask;
+        if (!result.Success || result.Releases is null)
+        {
+            return ApiError.BadGateway(ApiMappers.RedactPaths(result.ErrorMessage) ?? "The Prowlarr search failed.");
+        }
+
+        var releases = result.Releases
+            .OrderByDescending(r => r.Seeders ?? 0)
+            .Select(release => (Handoff: handoffs.Add(movieId, release), Release: release))
+            .ToList();
+        return ApiOutcome.Ok(new ReleaseSearch(
+            movieId,
+            movie.Code,
+            releases.Count == 0 ? null : releases.Min(r => r.Handoff.ExpiresAt).UtcDateTime,
+            [.. releases.Select(r => ApiMappers.ToReleaseItem(r.Handoff, r.Release))],
+            [.. disabled.Select(ApiMappers.ToDisabledIndexer)]));
+    }
+
+    /// <summary>Sends the release held under <paramref name="releaseId"/> for the movie to qBittorrent, as the movie
+    /// page's Grab does, and uses the id up.</summary>
+    public static async Task<ApiOutcome<ReleaseGrab>> GrabAsync(
+        int movieId,
+        string? releaseId,
+        IMovieDetailQueryService details,
+        IQBittorrentClient qBittorrent,
+        ITorrentGrabService grabs,
+        ApiHandoffCache handoffs,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(releaseId))
+        {
+            return ApiError.Invalid("releaseId", "releaseId is required: one GET /movies/{id}/releases returned.");
+        }
+        if (await details.GetByIdAsync(movieId, ct) is not { } movie)
+        {
+            return ApiError.MovieNotFound(movieId);
+        }
+        if (handoffs.Find<ReleaseResourceDto>(releaseId, movieId) is not { } release)
+        {
+            return ReleaseGone();
+        }
+        // Before the grab, which would fetch a .torrent file from the indexer first.
+        if (!await IsConfiguredAsync(qBittorrent, ct))
+        {
+            return QBittorrentUnavailable();
+        }
+
+        var result = await grabs.GrabAsync(movie, release, ct);
+        if (!result.Success)
+        {
+            return ApiError.Unprocessable(result.ErrorMessage);
+        }
+        handoffs.Remove<ReleaseResourceDto>(releaseId);
+        return ApiOutcome.Ok(new ReleaseGrab(movie.Id, movie.Code!, release.Title, release.Indexer, release.Size));
+    }
+
+    /// <summary>The queue with qBittorrent's live progress copied on when it answers.</summary>
+    public static async Task<QueueList> GetQueueAsync(ITorrentQueueService queue, string pathBase, CancellationToken ct)
+    {
+        var rows = await queue.GetActiveAsync(ct);
+        var live = await queue.ApplyLiveProgressAsync(rows, ct);
+        return new QueueList([.. rows.Select(r => ApiMappers.ToQueueItem(r, pathBase))], live);
+    }
+
+    public static async Task<QueueStatus> GetQueueStatusAsync(ITorrentQueueService queue, CancellationToken ct) =>
+        ApiMappers.ToQueueStatus(await queue.GetStatusAsync(ct));
+
+    /// <summary>Takes up to <paramref name="maxIds"/> downloads out of the queue, as Activity &gt; Queue's Remove does:
+    /// the torrent leaves qBittorrent with its downloaded data kept, and a taken-over torrent is only no longer
+    /// tracked. Every id must be in the queue (a sorted or already removed download isn't), or nothing is
+    /// removed.</summary>
+    public static async Task<ApiOutcome<QueueRemoval>> RemoveAsync(
+        IReadOnlyList<int>? ids,
+        int maxIds,
+        ITorrentQueueService queue,
+        IQBittorrentClient qBittorrent,
+        CancellationToken ct)
+    {
+        if (ids is not { Count: > 0 } || ids.Count > maxIds)
+        {
+            return ApiError.Invalid("ids", $"ids must hold between 1 and {maxIds} queue ids.");
+        }
+        var distinct = ids.Distinct().ToList();
+        var active = (await queue.GetActiveAsync(ct)).Select(r => r.Id).ToHashSet();
+        var missing = distinct.Where(id => !active.Contains(id)).ToList();
+        if (missing.Count > 0)
+        {
+            return ApiError.NotFound($"Not in the queue: {string.Join(", ", missing)}. Nothing was removed.");
+        }
+        if (!await IsConfiguredAsync(qBittorrent, ct))
+        {
+            return QBittorrentUnavailable();
+        }
+
+        await queue.RemoveAsync(distinct, ct);
+        return ApiOutcome.Ok(new QueueRemoval(distinct));
+    }
+
+    /// <summary>Runs the qBittorrent sync now and answers the queue afterwards.</summary>
+    public static async Task<ApiOutcome<QueueList>> RefreshAsync(ITorrentQueueService queue, IQBittorrentClient qBittorrent, string pathBase, CancellationToken ct)
+    {
+        if (!await IsConfiguredAsync(qBittorrent, ct))
+        {
+            return QBittorrentUnavailable();
+        }
+        await queue.RefreshAsync(ct);
+        return ApiOutcome.Ok(await GetQueueAsync(queue, pathBase, ct));
+    }
+
+    /// <summary>An ISO-8601 time as UTC (one without an offset is taken as UTC), null for none, or why it isn't
+    /// one.</summary>
+    public static ApiOutcome<DateTime?> ParseSince(string? since)
+    {
+        if (string.IsNullOrWhiteSpace(since))
+        {
+            return ApiOutcome.Ok<DateTime?>(null);
+        }
+        return DateTimeOffset.TryParse(since.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var parsed)
+            ? ApiOutcome.Ok<DateTime?>(parsed.UtcDateTime)
+            : ApiError.Invalid("since", "since must be an ISO-8601 date and time, e.g. 2024-05-01T12:00:00Z.");
+    }
+
+    /// <summary>The download history, newest grab first; with <paramref name="since"/>, only downloads that left the
+    /// queue (were sorted or removed) after it.</summary>
+    public static async Task<ApiOutcome<Page<HistoryItem>>> GetHistoryAsync(
+        string? since,
+        int? skip,
+        int? take,
+        ITorrentHistoryService history,
+        string pathBase,
+        CancellationToken ct)
+    {
+        var after = ParseSince(since);
+        var pagingValid = ApiPaging.TryResolve(skip, take, out var resolvedSkip, out var resolvedTake, out var errors);
+        if (after.Error is { FieldErrors: { } sinceErrors })
+        {
+            foreach (var (field, messages) in sinceErrors)
+            {
+                errors[field] = messages;
+            }
+        }
+        if (!pagingValid || after.Error is not null)
+        {
+            return ApiError.Invalid(errors);
+        }
+
+        var range = await history.GetRangeAsync(resolvedSkip, resolvedTake, after.Value, ct);
+        return ApiOutcome.Ok(new Page<HistoryItem>([.. range.Rows.Select(r => ApiMappers.ToHistoryItem(r, pathBase))], range.TotalCount, resolvedSkip, resolvedTake));
+    }
+
+    /// <summary>The movies removed from the library, newest first.</summary>
+    public static async Task<ApiOutcome<Page<DeletedMovieItem>>> GetDeletedAsync(int? skip, int? take, IDeletedMovieService deleted, string pathBase, CancellationToken ct)
+    {
+        if (!ApiPaging.TryResolve(skip, take, out var resolvedSkip, out var resolvedTake, out var errors))
+        {
+            return ApiError.Invalid(errors);
+        }
+        var range = await deleted.GetRangeAsync(resolvedSkip, resolvedTake, ct);
+        return ApiOutcome.Ok(new Page<DeletedMovieItem>([.. range.Movies.Select(m => ApiMappers.ToDeletedMovieItem(m, pathBase))], range.TotalCount, resolvedSkip, resolvedTake));
+    }
+
+    /// <summary>The status filter names <see cref="ListTorrentsAsync"/> takes.</summary>
+    public static readonly IReadOnlyDictionary<string, ClientTorrentStatus> TorrentStatuses =
+        new Dictionary<string, ClientTorrentStatus>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["all"] = ClientTorrentStatus.All,
+            ["downloading"] = ClientTorrentStatus.Downloading,
+            ["finished"] = ClientTorrentStatus.Finished,
+            ["paused"] = ClientTorrentStatus.Paused,
+            ["error"] = ClientTorrentStatus.Error,
+        };
+
+    /// <summary>Every torrent in qBittorrent, newest added first, as Activity &gt; Torrents lists them:
+    /// <paramref name="status"/> filters by state group, <paramref name="tracked"/> by whether a queue download follows
+    /// the torrent.</summary>
+    public static async Task<ApiOutcome<Page<ClientTorrentItem>>> ListTorrentsAsync(
+        string? status,
+        bool? tracked,
+        int? skip,
+        int? take,
+        ITorrentTakeoverService takeover,
+        IQBittorrentClient qBittorrent,
+        CancellationToken ct)
+    {
+        var pagingValid = ApiPaging.TryResolve(skip, take, out var resolvedSkip, out var resolvedTake, out var errors);
+        var statusFilter = ClientTorrentStatus.All;
+        if (!string.IsNullOrWhiteSpace(status) && !TorrentStatuses.TryGetValue(status.Trim(), out statusFilter))
+        {
+            errors["status"] = [$"status must be one of {string.Join(", ", TorrentStatuses.Keys)}."];
+        }
+        if (!pagingValid || errors.Count > 0)
+        {
+            return ApiError.Invalid(errors);
+        }
+        if (!await IsConfiguredAsync(qBittorrent, ct))
+        {
+            return QBittorrentUnavailable();
+        }
+
+        var list = await takeover.ListAsync(ct);
+        if (!list.Success)
+        {
+            return ApiError.BadGateway(ApiMappers.RedactPaths(list.ErrorMessage) ?? "qBittorrent couldn't be reached.");
+        }
+
+        var query = new ClientTorrentQuery(
+            Status: statusFilter,
+            Tracking: tracked switch
+            {
+                true => ClientTorrentTracking.Tracked,
+                false => ClientTorrentTracking.NotTracked,
+                null => ClientTorrentTracking.All,
+            });
+        var matching = query.Apply(list.Torrents);
+        return ApiOutcome.Ok(new Page<ClientTorrentItem>(
+            [.. matching.Skip(resolvedSkip).Take(resolvedTake).Select(ApiMappers.ToClientTorrentItem)],
+            matching.Count,
+            resolvedSkip,
+            resolvedTake));
+    }
+
+    /// <summary>Takes a finished qBittorrent torrent over for the movie <paramref name="code"/> names (matched as in
+    /// /movies/status; an untracked code is added as wanted, as add_movie does), so the sort wizard can pick it up.
+    /// qBittorrent is only read. A torrent already followed answers its existing download.</summary>
+    public static async Task<ApiOutcome<QueueItem>> TakeOverAsync(
+        string? hash,
+        string? code,
+        ITorrentTakeoverService takeover,
+        ILibraryCodeMatcher matcher,
+        IQBittorrentClient qBittorrent,
+        ITorrentQueueService queue,
+        string pathBase,
+        CancellationToken ct)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (string.IsNullOrWhiteSpace(hash))
+        {
+            errors["hash"] = ["hash is required: the torrent's hash, as GET /torrents lists it."];
+        }
+        var validCode = ApiMovieWriteOperations.ValidateCode(code);
+        if (validCode.Error is { FieldErrors: { } codeErrors })
+        {
+            foreach (var (field, messages) in codeErrors)
+            {
+                errors[field] = messages;
+            }
+        }
+        if (errors.Count > 0)
+        {
+            return ApiError.Invalid(errors);
+        }
+        if (!await IsConfiguredAsync(qBittorrent, ct))
+        {
+            return QBittorrentUnavailable();
+        }
+
+        // The takeover itself matches a code only exactly or without its hyphen, so a zero-padded or prefixed form of a
+        // tracked code would add a second movie: resolve it to the library's code first.
+        var match = await matcher.MatchAsync(validCode.Value!, ct);
+        var result = await takeover.TakeOverAsync(hash!.Trim(), match.Tracked?.Code ?? validCode.Value!, ct);
+        if (!result.Success || result.TorrentDownloadId is not { } downloadId)
+        {
+            var message = ApiMappers.RedactPaths(result.ErrorMessage) ?? "The torrent couldn't be taken over.";
+            return result.FailureKind switch
+            {
+                TorrentTakeoverFailure.Unreachable => ApiError.BadGateway(message),
+                TorrentTakeoverFailure.NotFound => ApiError.NotFound(message),
+                TorrentTakeoverFailure.Invalid => ApiError.Invalid("", message),
+                _ => ApiError.Unprocessable(message),
+            };
+        }
+
+        return (await queue.GetActiveAsync(ct)).FirstOrDefault(r => r.Id == downloadId) is { } row
+            ? ApiOutcome.Ok(ApiMappers.ToQueueItem(row, pathBase))
+            : ApiError.NotFound($"Download {downloadId} is no longer in the queue.");
+    }
+}
