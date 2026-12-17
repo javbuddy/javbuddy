@@ -31,7 +31,13 @@ public static class ApiDocsEndpoints
                 .WithTitle("Javbuddy API")
                 .WithOpenApiRoutePattern(OpenApiRoutePattern)
                 .AddPreferredSecuritySchemes(ApiKeySecurityScheme)
-                .AddApiKeyAuthentication(ApiKeySecurityScheme, _ => { }))
+                .AddApiKeyAuthentication(ApiKeySecurityScheme, _ => { })
+                // Nothing of Scalar's own service in a self-hosted app: no developer toolbar (it advertises deploying
+                // on Scalar), no telemetry, and no AI chat or MCP integration (both Scalar cloud features).
+                .HideDeveloperTools()
+                .DisableTelemetry()
+                .DisableAgent()
+                .DisableMcp())
             .AllowAnonymous();
     }
 
