@@ -49,14 +49,14 @@ public sealed class McpSystemTools(
 
     [McpServerTool(Name = "get_disk_space", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpList<DiskSpaceItem>))]
-    [Description("Free and total space for the data directory, library roots, image cache and object store.")]
+    [Description("Free and total space for the data directory, library roots, image cache and object store, by name (never the server path).")]
     public async Task<CallToolResult> GetDiskSpace(CancellationToken ct = default)
     {
         var items = (await diskSpace.GetDiskSpaceAsync(ct)).Select(ApiMappers.ToDiskSpaceItem).ToList();
         var lowest = items.Where(i => i.TotalBytes > 0).OrderBy(i => (double)i.FreeBytes / i.TotalBytes).FirstOrDefault();
         return McpToolResults.Ok(new McpList<DiskSpaceItem>(items), lowest is null
             ? $"{items.Count} locations."
-            : $"{items.Count} locations; the fullest is {lowest.Label ?? lowest.Path} with {FormatBytes(lowest.FreeBytes)} free of {FormatBytes(lowest.TotalBytes)}.");
+            : $"{items.Count} locations; the fullest is {lowest.Label} with {FormatBytes(lowest.FreeBytes)} free of {FormatBytes(lowest.TotalBytes)}.");
     }
 
     private static string FormatBytes(long bytes) => $"{bytes / (1024.0 * 1024 * 1024):0.#} GB";

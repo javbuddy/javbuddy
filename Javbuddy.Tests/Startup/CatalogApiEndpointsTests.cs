@@ -125,6 +125,7 @@ public sealed class CatalogApiEndpointsTests : IClassFixture<FakeCatalogApiAppFa
     [InlineData("/api/v1/catalog/releases?vr=yes")]
     [InlineData("/api/v1/catalog/releases?compilation=no")]
     [InlineData("/api/v1/catalog/releases?yearFrom=2022&yearTo=2021")]
+    [InlineData("/api/v1/catalog/releases?skip=5001")]
     [InlineData("/api/v1/catalog/releases?take=0")]
     [InlineData("/api/v1/catalog/releases/ABC-1/related?limit=0")]
     [InlineData("/api/v1/catalog/suggest")]

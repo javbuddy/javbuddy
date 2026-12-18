@@ -32,6 +32,49 @@ public sealed class ApiHandoffCacheTests : IDisposable
     }
 
     [Fact]
+    public void Claim_GivesTheValueToOneCallerOnly_AndRestoreMakesItClaimableAgain()
+    {
+        var cache = Cache();
+        var payload = new Payload("scrape");
+        var id = cache.Add(42, payload).Id;
+
+        var claim = cache.Claim<Payload>(id, 42);
+        var second = cache.Claim<Payload>(id, 42);
+
+        Assert.Same(payload, claim?.Value);
+        Assert.Null(second);
+        Assert.Null(cache.Find<Payload>(id, 42));
+
+        claim!.Restore();
+
+        Assert.Same(payload, cache.Claim<Payload>(id, 42)?.Value);
+    }
+
+    [Fact]
+    public void Claim_OfAnotherOwnersOrExpiredEntry_FindsNothing_AndLeavesTheEntryAlone()
+    {
+        var cache = Cache();
+        var id = cache.Add(42, new Payload("x")).Id;
+
+        Assert.Null(cache.Claim<Payload>(id, 43));
+        Assert.NotNull(cache.Find<Payload>(id, 42));
+
+        time.Advance(ApiHandoffCache.Lifetime + TimeSpan.FromSeconds(1));
+        Assert.Null(cache.Claim<Payload>(id, 42));
+    }
+
+    [Fact]
+    public async Task Claim_UnderContention_GivesExactlyOneCallerTheValue()
+    {
+        var cache = Cache();
+        var id = cache.Add(1, new Payload("x")).Id;
+
+        var claims = await Task.WhenAll(Enumerable.Range(0, 32).Select(_ => Task.Run(() => cache.Claim<Payload>(id, 1))));
+
+        Assert.Single(claims, c => c is not null);
+    }
+
+    [Fact]
     public void Add_GivesEachValueItsOwnId()
     {
         var cache = Cache();

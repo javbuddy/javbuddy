@@ -111,7 +111,7 @@ public sealed class McpMovieWriteTools(
 
     [McpServerTool(Name = "tag_movie", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]
-    [Description("Give a movie a tag, by tag id or by the exact name of an existing approved tag. Never creates a tag; a movie that already has the tag is left as it is.")]
+    [Description("Give a movie a tag, by tag id or by the exact name of an existing approved tag. Never creates a tag, and refuses one still awaiting review; a movie that already has the tag itself is left as it is (a tag it only has through a scene becomes the movie's own).")]
     public async Task<CallToolResult> TagMovie(
         [Description("The movie's id.")] int id,
         [Description("The tag's id.")] int? tagId = null,
@@ -122,13 +122,14 @@ public sealed class McpMovieWriteTools(
         {
             return McpToolResults.Error(ApiError.MovieNotFound(id));
         }
-        var tag = await McpResolvers.ResolveTagAsync(tagId, tagName, approvedOnly: tagName is not null, tags, ct);
+        var tag = await McpResolvers.ResolveTagAsync(tagId, tagName, approvedOnly: true, tags, ct);
         if (tag.Error is { } tagError)
         {
             return McpToolResults.Error(tagError);
         }
         var resolvedId = tag.Value!.Id;
-        return movie.MovieTags.Any(t => t.TagId == resolvedId)
+        // Only the movie's own tag counts: one held through a scene or highlight alone is made the movie's too.
+        return movie.MovieTags.Any(t => t.TagId == resolvedId && t.IsExplicit)
             ? Movie(await ApiMovieOperations.GetDetailAsync(id, details, PathBase, ct))
             : Movie(await ApiMovieWriteOperations.AddTagAsync(id, resolvedId, tags, details, PathBase, ct));
     }
@@ -262,9 +263,9 @@ public sealed class McpMovieWriteTools(
             ct);
     }
 
-    [McpServerTool(Name = "rescan_movie", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = true,
+    [McpServerTool(Name = "rescan_movie", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(MovieRescan))]
-    [Description("Rescan one movie now: its files and .nfo (read), javinizer-go metadata, actor links and Jellyfin link. Writes no file.")]
+    [Description("Rescan one movie now, as the web UI's Rescan does: its files and .nfo (read), javinizer-go metadata, actor links and Jellyfin link. Writes no .nfo and deletes nothing, but it may crop a landscape poster.jpg in the movie's library folder into portrait, in place.")]
     public async Task<CallToolResult> RescanMovie(
         [Description("The movie's id.")] int id,
         CancellationToken ct = default) =>
@@ -274,7 +275,7 @@ public sealed class McpMovieWriteTools(
 
     [McpServerTool(Name = "bulk_update_movies", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(MovieBulkEditResponse))]
-    [Description("Apply one edit to up to 200 movies: status, favorite, tags to add and tags to remove. Each part left out isn't changed. Returns a result per movie.")]
+    [Description("Apply one edit to up to 200 movies: status, favorite, tags to add (existing approved tags only) and tags to remove. Each part left out isn't changed. Returns a result per movie.")]
     public async Task<CallToolResult> BulkUpdateMovies(
         [Description("The movies' ids (1-200).")] int[] movieIds,
         [Description("Got or Missing.")] string? status = null,
@@ -287,6 +288,14 @@ public sealed class McpMovieWriteTools(
         if (status is not null && parsedStatus is null)
         {
             return McpToolResults.Error(ApiError.Invalid("status", "status must be Got or Missing."));
+        }
+        // The same approved-only rule as tag_movie, for every tag it would add.
+        foreach (var tagId in addTagIds?.Distinct() ?? [])
+        {
+            if ((await McpResolvers.ResolveTagAsync(tagId, null, approvedOnly: true, tags, ct)).Error is { } tagError)
+            {
+                return McpToolResults.Error(tagError);
+            }
         }
         return McpToolResults.From(
             await ApiMovieWriteOperations.BulkEditAsync(new MovieBulkEditRequest(movieIds, parsedStatus, isFavorite, addTagIds, removeTagIds), MaxBulkMovies, bulk, ct),

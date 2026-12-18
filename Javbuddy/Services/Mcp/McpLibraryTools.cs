@@ -96,7 +96,7 @@ public sealed class McpLibraryTools(
 
     [McpServerTool(Name = "browse_catalog", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<CatalogRelease>))]
-    [Description("Browse the imported r18.dev catalog, newest first, each release with its library status, one page at a time. A deep skip gets slower.")]
+    [Description("Browse the imported r18.dev catalog, newest first, each release with its library status, one page at a time. A deep skip gets slower, and skip is at most 5000.")]
     public async Task<CallToolResult> BrowseCatalog(
         [Description("Text in the code (hyphens and spaces ignored) or either title.")] string? query = null,
         [Description("A code prefix such as MIDE, matched whole.")] string? codePrefix = null,
@@ -108,7 +108,7 @@ public sealed class McpLibraryTools(
         [Description("any (default), only or exclude.")] string? vr = null,
         [Description("any (default), only or exclude.")] string? compilation = null,
         [Description("Also list releases matching a movie that was deleted from the library (default false).")] bool? includeDeleted = null,
-        [Description("How many to skip (default 0).")] int? skip = null,
+        [Description("How many to skip (0-5000, default 0).")] int? skip = null,
         [Description("How many to return (1-500, default 50).")] int? take = null,
         CancellationToken ct = default) =>
         McpToolResults.FromPage(

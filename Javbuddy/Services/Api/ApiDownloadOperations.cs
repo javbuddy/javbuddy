@@ -71,7 +71,9 @@ public static class ApiDownloadOperations
     }
 
     /// <summary>Sends the release held under <paramref name="releaseId"/> for the movie to qBittorrent, as the movie
-    /// page's Grab does, and uses the id up.</summary>
+    /// page's Grab does, and uses the id up. The release is claimed (taken out of the cache) before the grab, so two
+    /// concurrent calls with one id can't both send it. A grab that's refused puts it back, so the id can be tried
+    /// again; one that throws doesn't, as qBittorrent may already have the torrent.</summary>
     public static async Task<ApiOutcome<ReleaseGrab>> GrabAsync(
         int movieId,
         string? releaseId,
@@ -99,12 +101,16 @@ public static class ApiDownloadOperations
             return QBittorrentUnavailable();
         }
 
-        var result = await grabs.GrabAsync(movie, release, ct);
+        if (handoffs.Claim<ReleaseResourceDto>(releaseId, movieId) is not { } claim)
+        {
+            return ReleaseGone();
+        }
+        var result = await grabs.GrabAsync(movie, claim.Value, ct);
         if (!result.Success)
         {
+            claim.Restore();
             return ApiError.Unprocessable(result.ErrorMessage);
         }
-        handoffs.Remove<ReleaseResourceDto>(releaseId);
         return ApiOutcome.Ok(new ReleaseGrab(movie.Id, movie.Code!, release.Title, release.Indexer, release.Size));
     }
 
@@ -146,7 +152,11 @@ public static class ApiDownloadOperations
             return QBittorrentUnavailable();
         }
 
-        await queue.RemoveAsync(distinct, ct);
+        var removal = await queue.RemoveAsync(distinct, ct);
+        if (!removal.Success)
+        {
+            return ApiError.BadGateway(ApiMappers.RedactPaths(removal.ErrorMessage) ?? "qBittorrent couldn't remove the torrents.");
+        }
         return ApiOutcome.Ok(new QueueRemoval(distinct));
     }
 

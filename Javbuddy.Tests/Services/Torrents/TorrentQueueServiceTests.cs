@@ -147,12 +147,15 @@ public class TorrentQueueServiceTests
         var unhashed = await SeedAsync(factory, "unhashed");
         var untouched = await SeedAsync(factory, "untouched", hash: "zzz");
         var client = Substitute.For<IQBittorrentClient>();
+        client.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(true);
         var notifier = new TorrentChangeNotifier();
         var notified = 0;
         notifier.Changed += () => notified++;
         var service = new TorrentQueueService(factory, client, NoTasksLauncher(), notifier);
 
-        await service.RemoveAsync([hashed, unhashed]);
+        var result = await service.RemoveAsync([hashed, unhashed]);
+
+        Assert.True(result.Success);
 
         await client.Received(1).DeleteTorrentAsync("abc", false, Arg.Any<CancellationToken>());
         await client.DidNotReceive().DeleteTorrentAsync("zzz", Arg.Any<bool>(), Arg.Any<CancellationToken>());
@@ -164,6 +167,29 @@ public class TorrentQueueServiceTests
         Assert.Equal(TorrentDownloadStatus.Downloading, byId[untouched].Status);
         Assert.Null(byId[untouched].RemovedFromClientAt);
         Assert.Equal(1, notified);
+    }
+
+    [Fact]
+    public async Task RemoveAsync_WhenTheClientDoesNotDeleteATorrent_FailsAndKeepsThatRowTracked_RemovingTheOthers()
+    {
+        using var factory = new TestDbContextFactory();
+        var stuck = await SeedAsync(factory, "stuck", hash: "bad");
+        var fine = await SeedAsync(factory, "fine", hash: "good");
+        var client = Substitute.For<IQBittorrentClient>();
+        client.DeleteTorrentAsync("good", Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(true);
+        client.DeleteTorrentAsync("bad", Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(false);
+        var service = new TorrentQueueService(factory, client, NoTasksLauncher(), new TorrentChangeNotifier());
+
+        var result = await service.RemoveAsync([stuck, fine]);
+
+        Assert.False(result.Success);
+        Assert.Contains("1 of 2", result.ErrorMessage);
+        await client.DidNotReceive().DeleteTorrentAsync(Arg.Any<string>(), true, Arg.Any<CancellationToken>());
+        await using var db = await factory.CreateDbContextAsync();
+        var byId = await db.TorrentDownloads.ToDictionaryAsync(d => d.Id);
+        Assert.Null(byId[stuck].RemovedFromClientAt);
+        Assert.NotEqual(TorrentDownloadStatus.Removed, byId[stuck].Status);
+        Assert.Equal(TorrentDownloadStatus.Removed, byId[fine].Status);
     }
 
     [Fact]
@@ -193,7 +219,9 @@ public class TorrentQueueServiceTests
     {
         using var factory = new TestDbContextFactory();
         var id = await SeedAsync(factory, "one", hash: "abc");
-        var service = new TorrentQueueService(factory, Substitute.For<IQBittorrentClient>(), NoTasksLauncher(), new TorrentChangeNotifier());
+        var client = Substitute.For<IQBittorrentClient>();
+        client.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(true);
+        var service = new TorrentQueueService(factory, client, NoTasksLauncher(), new TorrentChangeNotifier());
 
         await service.RemoveAsync([id, 9999]);
 

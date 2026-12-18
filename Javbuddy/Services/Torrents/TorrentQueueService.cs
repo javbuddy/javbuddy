@@ -1,5 +1,6 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Tasks;
 using Microsoft.EntityFrameworkCore;
@@ -17,7 +18,11 @@ public interface ITorrentQueueService
 
     /// <summary>The queue's size and its per-status counts, in one query.</summary>
     Task<TorrentQueueStatus> GetStatusAsync(CancellationToken ct = default);
-    Task RemoveAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default);
+
+    /// <summary>Removes the downloads from qBittorrent (torrent only, files kept) and marks them Removed. A torrent
+    /// qBittorrent didn't remove stays in the queue, still tracked, and the result fails naming how many; the others
+    /// are removed regardless.</summary>
+    Task<OperationResult> RemoveAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default);
 
     /// <summary>Runs the qBittorrent sync now, through the scheduled-task launcher, and returns once it has ended
     /// (when a sync is already running, once that one has ended).</summary>
@@ -75,21 +80,26 @@ public class TorrentQueueService(
             CountOf(TorrentDownloadStatus.Error));
     }
 
-    public async Task RemoveAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default)
+    public async Task<OperationResult> RemoveAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default)
     {
-        if (ids.Count == 0) return;
+        if (ids.Count == 0) return new OperationResult(true);
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var rows = await db.TorrentDownloads.Where(d => ids.Contains(d.Id)).ToListAsync(ct);
 
         // A torrent taken over from Activity > Torrents is the user's own: removing it only stops tracking it.
+        // A torrent qBittorrent didn't delete (unreachable, refused) stays tracked, so it can be removed again.
+        var kept = new HashSet<TorrentDownload>();
         foreach (var row in rows.Where(r => r.Hash is not null && !r.AddedOutsideJavbuddy))
         {
-            await qBittorrentClient.DeleteTorrentAsync(row.Hash!, ct: ct);
+            if (!await qBittorrentClient.DeleteTorrentAsync(row.Hash!, deleteFiles: false, ct))
+            {
+                kept.Add(row);
+            }
         }
 
         var removedAt = DateTime.UtcNow;
-        foreach (var row in rows)
+        foreach (var row in rows.Where(r => !kept.Contains(r)))
         {
             row.RemovedFromClientAt = removedAt;
             row.Status = TorrentDownloadStatus.Removed;
@@ -97,6 +107,9 @@ public class TorrentQueueService(
         await db.SaveChangesAsync(ct);
 
         changeNotifier.NotifyChanged();
+        return kept.Count == 0
+            ? new OperationResult(true)
+            : new OperationResult(false, $"qBittorrent didn't remove {kept.Count} of {ids.Count} torrents (is it reachable?); they are still in the queue.");
     }
 
     public Task RefreshAsync(CancellationToken ct = default) =>

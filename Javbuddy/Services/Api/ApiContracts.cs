@@ -62,8 +62,9 @@ public sealed record TaskRun(
 /// <summary>GET /system/tasks/{slug}: the task's most recently queued run and its most recently finished one.</summary>
 public sealed record TaskDetail(string Slug, string Name, TaskRun? Latest, TaskRun? LastCompleted);
 
-/// <summary>GET /system/diskspace: one location Javbuddy reads or writes, with its drive's space.</summary>
-public sealed record DiskSpaceItem(string Path, string? Label, long FreeBytes, long TotalBytes, long UsedBytes);
+/// <summary>GET /system/diskspace: one location Javbuddy reads or writes ("Data", "Library", "Image Cache", ...), with
+/// its drive's space. Only a name, never the server path.</summary>
+public sealed record DiskSpaceItem(string Label, long FreeBytes, long TotalBytes, long UsedBytes);
 
 /// <summary>GET /search: the header search's ranked movie and actor matches.</summary>
 public sealed record SearchResponse(IReadOnlyList<SearchMovie> Movies, IReadOnlyList<SearchActor> Actors);

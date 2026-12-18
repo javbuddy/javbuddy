@@ -34,6 +34,7 @@ public sealed class ApiDownloadOperationsTests : IDisposable
         prowlarr.GetDisabledIndexersAsync(Arg.Any<CancellationToken>()).Returns([]);
         qBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://qbittorrent.test");
         queue.GetActiveAsync(Arg.Any<CancellationToken>()).Returns([]);
+        queue.RemoveAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(new OperationResult(true));
         matcher.MatchAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(call => new LibraryCodeMatch(call.Arg<string>(), call.Arg<string>(), null, null));
     }
@@ -147,6 +148,43 @@ public sealed class ApiDownloadOperationsTests : IDisposable
     }
 
     [Fact]
+    public async Task Grab_TwoConcurrentCallsWithOneId_SendTheReleaseOnce()
+    {
+        var movie = GivenMovie(7, "ABP-123");
+        var release = Release("one", 5);
+        var id = handoffs.Add(7, release).Id;
+        var gate = new TaskCompletionSource<OperationResult>();
+        grabs.GrabAsync(movie, release, Arg.Any<CancellationToken>()).Returns(gate.Task);
+
+        var first = ApiDownloadOperations.GrabAsync(7, id, details, qBittorrent, grabs, handoffs, CancellationToken.None);
+        // The first call is now inside the grab; the second must not get past the claim.
+        var second = await ApiDownloadOperations.GrabAsync(7, id, details, qBittorrent, grabs, handoffs, CancellationToken.None);
+        gate.SetResult(new OperationResult(true));
+        var firstOutcome = await first;
+
+        Assert.Equal(ApiErrorKind.Gone, second.Error?.Kind);
+        Assert.NotNull(firstOutcome.Value);
+        await grabs.Received(1).GrabAsync(movie, release, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Grab_ThatIsRefused_PutsTheReleaseBack_SoTheIdCanBeRetried()
+    {
+        var movie = GivenMovie(7, "ABP-123");
+        var release = Release("one", 5);
+        var id = handoffs.Add(7, release).Id;
+        grabs.GrabAsync(movie, release, Arg.Any<CancellationToken>()).Returns(new OperationResult(false, "qBittorrent said no"), new OperationResult(true));
+
+        var refused = await ApiDownloadOperations.GrabAsync(7, id, details, qBittorrent, grabs, handoffs, CancellationToken.None);
+        var retried = await ApiDownloadOperations.GrabAsync(7, id, details, qBittorrent, grabs, handoffs, CancellationToken.None);
+        var third = await ApiDownloadOperations.GrabAsync(7, id, details, qBittorrent, grabs, handoffs, CancellationToken.None);
+
+        Assert.Equal(ApiErrorKind.Unprocessable, refused.Error?.Kind);
+        Assert.NotNull(retried.Value);
+        Assert.Equal(ApiErrorKind.Gone, third.Error?.Kind);
+    }
+
+    [Fact]
     public async Task Grab_AnotherMoviesRelease_IsGone()
     {
         GivenMovie(7, "ABP-123");
@@ -211,6 +249,18 @@ public sealed class ApiDownloadOperationsTests : IDisposable
 
         Assert.Equal([2, 1], outcome.Value!.Removed);
         await queue.Received(1).RemoveAsync(Arg.Is<IReadOnlyCollection<int>>(ids => ids.SequenceEqual(new[] { 2, 1 })), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Remove_WhenQBittorrentFailsToRemoveATorrent_IsABadGateway()
+    {
+        GivenQueue(1);
+        queue.RemoveAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(new OperationResult(false, "qBittorrent didn't remove 1 of 1 torrents"));
+
+        var outcome = await ApiDownloadOperations.RemoveAsync([1], 500, queue, qBittorrent, CancellationToken.None);
+
+        Assert.Equal(ApiErrorKind.BadGateway, outcome.Error?.Kind);
+        Assert.Contains("didn't remove", outcome.Error!.Message);
     }
 
     [Fact]

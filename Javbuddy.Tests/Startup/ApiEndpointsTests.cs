@@ -254,7 +254,8 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
 
         Assert.True(locations.GetArrayLength() > 0);
         var data = locations[0];
-        Assert.False(string.IsNullOrEmpty(data.GetProperty("path").GetString()));
+        Assert.Equal("Data", data.GetProperty("label").GetString());
+        Assert.False(data.TryGetProperty("path", out _));
         Assert.True(data.GetProperty("totalBytes").GetInt64() > 0);
         Assert.Equal(
             data.GetProperty("totalBytes").GetInt64() - data.GetProperty("freeBytes").GetInt64(),

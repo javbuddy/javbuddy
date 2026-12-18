@@ -78,6 +78,50 @@ public class ApiMappersTests
     }
 
     [Fact]
+    public void ToTaskRun_RedactsServerPathsFromTheErrorAndTheSummary()
+    {
+        var run = ApiMappers.ToTaskRun(new ScheduledTaskRun
+        {
+            Id = 8,
+            TaskName = "Library Rescan",
+            QueuedAt = DateTime.UtcNow,
+            EndedAt = DateTime.UtcNow,
+            ErrorMessage = "Access to the path '/media/jav/ABP-001/a.mkv' is denied.",
+            ResultSummary = "Skipped /media/jav/ABP-002 (3 files)",
+        });
+
+        Assert.DoesNotContain("/media", run.Error);
+        Assert.DoesNotContain("/media", run.Summary);
+        Assert.Contains("denied", run.Error);
+    }
+
+    [Fact]
+    public void ToTaskDetail_RedactsServerPathsFromBothRuns()
+    {
+        var failed = new ScheduledTaskRun { Id = 1, TaskName = "Library Rescan", QueuedAt = DateTime.UtcNow, EndedAt = DateTime.UtcNow, ErrorMessage = "no access to /media/jav/x" };
+
+        var detail = ApiMappers.ToTaskDetail("Library Rescan", new ScheduledTaskRunState(failed, failed));
+
+        Assert.DoesNotContain("/media", detail.Latest!.Error);
+        Assert.DoesNotContain("/media", detail.LastCompleted!.Error);
+    }
+
+    [Fact]
+    public void ToDiskSpaceItem_NamesTheLocationAndNeverShowsItsPath()
+    {
+        var item = ApiMappers.ToDiskSpaceItem(new DiskSpaceInfo("/srv/javbuddy/data", 10, 100, null, "Data"));
+        var labelled = ApiMappers.ToDiskSpaceItem(new DiskSpaceInfo("/srv/cache", 10, 100, "Image Cache"));
+
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(item, WebJson));
+
+        Assert.Equal("Data", item.Label);
+        Assert.Equal("Image Cache", labelled.Label);
+        Assert.Equal(90, item.UsedBytes);
+        Assert.False(json.RootElement.TryGetProperty("path", out _));
+        Assert.DoesNotContain("/srv", json.RootElement.GetRawText());
+    }
+
+    [Fact]
     public void ToSystemStatus_AnUnconfiguredIntegrationIsNotHealthy()
     {
         var report = new SystemHealthReport("23", ["warning"], ConfiguredIntegrations.None, 23, ["Pending1"]);

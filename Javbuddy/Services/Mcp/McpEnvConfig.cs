@@ -13,8 +13,8 @@ public static class McpEnvConfig
     public static bool IsEnabled(IConfiguration configuration) =>
         ApiEnvConfig.GetKey(configuration) is not null && (EnvConfig.GetBool(configuration, "Mcp:Enabled") ?? true);
 
-    /// <summary>Whether the destructive tools may be offered. None exists yet; the registration reads this so they
-    /// can only ever be added behind it.</summary>
+    /// <summary>Whether the tools that act on qBittorrent (grab_release, remove_download) are offered; the
+    /// registration reads this so they can only ever be added behind it.</summary>
     public static bool AllowDestructive(IConfiguration configuration) =>
         EnvConfig.GetBool(configuration, "Mcp:AllowDestructive") ?? false;
 }
