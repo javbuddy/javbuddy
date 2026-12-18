@@ -1,0 +1,58 @@
+using System.ComponentModel;
+using Javbuddy.Services.Actors;
+using Javbuddy.Services.Api;
+using Javbuddy.Services.Images;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+
+namespace Javbuddy.Services.Mcp;
+
+/// <summary>The actor picture tools that delete something: a gallery photo, an album (with the photos in it) or the
+/// uploaded portrait. Each acts through the same shared operation (<see cref="ApiActorPhotoOperations"/>) as its REST
+/// route. They delete only what Javbuddy stores for the actor, never a file in the media library. Offered only with
+/// <c>Mcp__AllowDestructive=true</c> (<c>McpEndpoints.DestructiveToolTypes</c>).</summary>
+[McpServerToolType]
+public sealed class McpActorPhotoDestructiveTools(IHttpContextAccessor http, IActorService actors, IActorPhotoService photos, IActorImageCacheService images)
+{
+    private string PathBase => http.HttpContext?.Request.PathBase.Value ?? "";
+
+    [McpServerTool(Name = "delete_actor_photo", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(McpDeleted))]
+    [Description("Delete one of an actor's gallery photos, with the image Javbuddy stored for it. Nothing in the media library is touched.")]
+    public async Task<CallToolResult> DeleteActorPhoto(
+        [Description("The actor's id.")] int actorId,
+        [Description("The photo's id, from get_actor_photos.")] int photoId,
+        CancellationToken ct = default)
+    {
+        var outcome = await ApiActorPhotoOperations.DeletePhotoAsync(actorId, photoId, actors, photos, ct);
+        return outcome.Error is { } error
+            ? McpToolResults.Error(error)
+            : McpToolResults.Ok(new McpDeleted("photo", photoId, outcome.Value!), $"Deleted photo {photoId} of {outcome.Value} (actor {actorId}).");
+    }
+
+    [McpServerTool(Name = "delete_actor_album", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(McpDeleted))]
+    [Description("Delete one of an actor's photo albums as the gallery's Delete Album does: the photos in it are deleted with it, not moved out. To keep some, move them out with move_actor_photo first. Nothing in the media library is touched.")]
+    public async Task<CallToolResult> DeleteActorAlbum(
+        [Description("The actor's id.")] int actorId,
+        [Description("The album's id, from get_actor_photos.")] int albumId,
+        CancellationToken ct = default)
+    {
+        var outcome = await ApiActorPhotoOperations.DeleteAlbumAsync(actorId, albumId, actors, photos, ct);
+        return outcome.Error is { } error
+            ? McpToolResults.Error(error)
+            : McpToolResults.Ok(
+                new McpDeleted("album", albumId, outcome.Value!.Name),
+                $"Deleted the album {outcome.Value.Name} (id {albumId}) and its {outcome.Value.PhotoCount} photos.");
+    }
+
+    [McpServerTool(Name = "reset_actor_portrait", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
+    [Description("Remove an actor's uploaded portrait, as the portrait dialog's Revert to Library Photo does, so the picture from their movies' library folders or their metadata shows again. Without an uploaded portrait, nothing changes. Returns the actor afterwards.")]
+    public async Task<CallToolResult> ResetActorPortrait(
+        [Description("The actor's id.")] int actorId,
+        CancellationToken ct = default) =>
+        McpToolResults.From(
+            await ApiActorPhotoOperations.ResetPortraitAsync(actorId, actors, images, PathBase, ct),
+            a => $"Reset the portrait of {a.Name} (id {a.Id}).");
+}

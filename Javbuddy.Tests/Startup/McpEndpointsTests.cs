@@ -4,6 +4,8 @@ using System.Text;
 using System.Text.Json;
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Actors;
+using Javbuddy.Services.Images;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.R18Dev;
@@ -45,6 +47,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             ["list_actors"] = (true, false, true, false),
             ["get_actor"] = (true, false, true, false),
             ["get_actor_missing_releases"] = (true, false, true, false),
+            ["get_actor_photos"] = (true, false, true, false),
             ["list_tags"] = (true, false, true, false),
             ["browse_catalog"] = (true, false, true, false),
             ["get_catalog_release"] = (true, false, true, false),
@@ -80,6 +83,11 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             ["remove_actor_alias"] = (false, false, true, false),
             ["create_tag"] = (false, false, true, false),
             ["update_tag"] = (false, false, true, false),
+            ["add_actor_photo"] = (false, false, false, true),
+            ["set_actor_portrait"] = (false, true, true, true),
+            ["create_actor_album"] = (false, false, true, false),
+            ["rename_actor_album"] = (false, false, true, false),
+            ["move_actor_photo"] = (false, false, true, false),
             ["run_task"] = (false, false, false, true),
             ["add_discovery_candidate"] = (false, false, true, true),
             ["dismiss_discovery_candidate"] = (false, false, true, false),
@@ -97,11 +105,15 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             ["delete_tag"] = (false, true, true, false),
             ["merge_actors"] = (false, true, true, false),
             ["merge_tags"] = (false, true, true, false),
+            ["delete_actor_photo"] = (false, true, true, false),
+            ["delete_actor_album"] = (false, true, true, false),
+            ["reset_actor_portrait"] = (false, true, true, false),
         };
 
     /// <summary>The tools on by default that carry a destructive hint: rescan_movie may crop a landscape poster.jpg in
-    /// place, as the web UI's Rescan does, and bulk_triage_tags can ignore tags, which deletes them.</summary>
-    public static readonly IReadOnlyList<string> DefaultDestructiveHinted = ["rescan_movie", "bulk_triage_tags"];
+    /// place, as the web UI's Rescan does, bulk_triage_tags can ignore tags, which deletes them, and set_actor_portrait
+    /// replaces any portrait uploaded before.</summary>
+    public static readonly IReadOnlyList<string> DefaultDestructiveHinted = ["rescan_movie", "bulk_triage_tags", "set_actor_portrait"];
 
     /// <summary>Asserts a tool list is exactly <paramref name="expected"/>, each tool with its hints and a
     /// description.</summary>
@@ -256,6 +268,12 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("create_tag", "name")]
     [InlineData("update_tag", "id")]
     [InlineData("bulk_triage_tags", "tagIds", "action")]
+    [InlineData("get_actor_photos", "actorId")]
+    [InlineData("add_actor_photo", "actorId", "url")]
+    [InlineData("set_actor_portrait", "actorId")]
+    [InlineData("create_actor_album", "actorId", "name")]
+    [InlineData("rename_actor_album", "actorId", "albumId", "name")]
+    [InlineData("move_actor_photo", "actorId", "photoId")]
     public async Task ToolsList_OnlyTheNeededArgumentsAreRequired(string tool, params string[] required)
     {
         await using var client = await ConnectAsync(factory);
@@ -693,6 +711,74 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.Equal("Mcptag Renamed", topLevel.GetProperty("name").GetString());
         Assert.StartsWith("Invalid arguments:", Text(both));
         Assert.StartsWith("Invalid arguments:", Text(clearName));
+    }
+
+    private async Task<int> SeedActorPhotoAsync(int actorId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var photos = scope.ServiceProvider.GetRequiredService<IActorPhotoService>();
+        var before = (await photos.GetGalleryAsync(actorId)).Photos.Select(p => p.Id).ToHashSet();
+        Assert.True((await photos.UploadAsync(actorId, [ActorPhotoApiEndpointsTests.Png()], null)).Success);
+        return (await photos.GetGalleryAsync(actorId)).Photos.Single(p => !before.Contains(p.Id)).Id;
+    }
+
+    [Fact]
+    public async Task ActorPhotoTools_AlbumsMoveAndList_ThroughTheGallery()
+    {
+        var actor = await SeedAsync(new Actor { FirstName = "Pic", LastName = "Mcpgallery" });
+        var other = await SeedAsync(new Actor { FirstName = "Pic", LastName = "Mcpgalleryother" });
+        var photoId = await SeedActorPhotoAsync(actor.Id);
+        var othersPhoto = await SeedActorPhotoAsync(other.Id);
+        await using var client = await ConnectAsync(factory);
+
+        var album = Structured(await CallAsync(client, "create_actor_album", new() { ["actorId"] = actor.Id, ["name"] = "Mcp album" }));
+        var albumId = album.GetProperty("id").GetInt32();
+        var duplicate = await CallAsync(client, "create_actor_album", new() { ["actorId"] = actor.Id, ["name"] = "Mcp album" });
+        var renamed = Structured(await CallAsync(client, "rename_actor_album", new() { ["actorId"] = actor.Id, ["albumId"] = albumId, ["name"] = "Mcp renamed" }));
+        var moved = Structured(await CallAsync(client, "move_actor_photo", new() { ["actorId"] = actor.Id, ["photoId"] = photoId, ["albumId"] = albumId }));
+        var gallery = Structured(await CallAsync(client, "get_actor_photos", new() { ["actorId"] = actor.Id }));
+        var movedOut = Structured(await CallAsync(client, "move_actor_photo", new() { ["actorId"] = actor.Id, ["photoId"] = photoId }));
+        var othersMove = await CallAsync(client, "move_actor_photo", new() { ["actorId"] = actor.Id, ["photoId"] = othersPhoto });
+        var unknownActor = await CallAsync(client, "get_actor_photos", new() { ["actorId"] = 987654 });
+
+        Assert.StartsWith("Conflict:", Text(duplicate));
+        Assert.Equal("Mcp renamed", renamed.GetProperty("name").GetString());
+        Assert.Equal(albumId, moved.GetProperty("albumId").GetInt32());
+        Assert.Equal(1, Assert.Single(gallery.GetProperty("albums").EnumerateArray()).GetProperty("photoCount").GetInt32());
+        Assert.Equal($"/actor-photo/{photoId}/thumb", Assert.Single(gallery.GetProperty("photos").EnumerateArray()).GetProperty("thumbUrl").GetString());
+        Assert.Equal(JsonValueKind.Null, movedOut.GetProperty("albumId").ValueKind);
+        Assert.Equal($"Not found: Actor {actor.Id} has no photo with the id {othersPhoto}.", Text(othersMove));
+        Assert.Equal("Not found: No actor has the id 987654.", Text(unknownActor));
+    }
+
+    [Fact]
+    public async Task AddActorPhoto_FromALocalAddress_IsRefused_AndAddsNothing()
+    {
+        var actor = await SeedAsync(new Actor { FirstName = "Pic", LastName = "Mcpaddphoto" });
+        await using var client = await ConnectAsync(factory);
+
+        var local = await CallAsync(client, "add_actor_photo", new() { ["actorId"] = actor.Id, ["url"] = "http://127.0.0.1/p.png" });
+
+        Assert.True(local.IsError);
+        Assert.Equal($"Refused: {RemoteImageDownloadMessages.BlockedAddress}", Text(local));
+        Assert.False(await ReadAsync(db => db.ActorPhotos.AnyAsync(p => p.ActorId == actor.Id)));
+    }
+
+    [Fact]
+    public async Task SetActorPortrait_FromAGalleryPhoto_NeedsExactlyOneSource()
+    {
+        var actor = await SeedAsync(new Actor { FirstName = "Pic", LastName = "Mcpportrait" });
+        var photoId = await SeedActorPhotoAsync(actor.Id);
+        await using var client = await ConnectAsync(factory);
+
+        var neither = await CallAsync(client, "set_actor_portrait", new() { ["actorId"] = actor.Id });
+        var both = await CallAsync(client, "set_actor_portrait", new() { ["actorId"] = actor.Id, ["url"] = "https://example.com/p.png", ["photoId"] = photoId });
+        var json = Structured(await CallAsync(client, "set_actor_portrait", new() { ["actorId"] = actor.Id, ["photoId"] = photoId }));
+
+        Assert.StartsWith("Invalid arguments:", Text(neither));
+        Assert.StartsWith("Invalid arguments:", Text(both));
+        Assert.Equal($"/actor-image/{actor.Id}/thumb", json.GetProperty("imageUrl").GetString());
+        Assert.True(await ReadAsync(db => db.ActorImages.AnyAsync(i => i.ActorId == actor.Id && i.SourceMovieCode == "custom")));
     }
 
     [Fact]
@@ -1176,5 +1262,69 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         Assert.False(await ReadAsync(db => db.Tags.AnyAsync(t => t.Id == first.Id || t.Id == second.Id)));
         Assert.True(await ReadAsync(db => db.MovieTags.AnyAsync(mt => mt.MovieId == movie.Id && mt.TagId == target.Id)));
         Assert.True(await ReadAsync(db => db.TagReplacementRules.AnyAsync(r => r.SourceValue == "Mcpmergetag First" && r.TargetTagId == target.Id)));
+    }
+
+    [Theory]
+    [InlineData("delete_actor_photo", "actorId", "photoId")]
+    [InlineData("delete_actor_album", "actorId", "albumId")]
+    [InlineData("reset_actor_portrait", "actorId")]
+    public async Task ToolsList_TheActorPictureDeletesRequireOnlyTheirIds(string tool, params string[] required)
+    {
+        await using var client = await ConnectAsync();
+
+        var schema = (await client.ListToolsAsync(cancellationToken: CancellationToken.None)).Single(t => t.Name == tool).JsonSchema;
+
+        var actual = schema.TryGetProperty("required", out var list) ? list.EnumerateArray().Select(r => r.GetString()!).Order().ToList() : [];
+        Assert.Equal(required.Order(), actual);
+    }
+
+    private async Task<int> SeedActorPhotoAsync(int actorId, int? albumId = null)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var photos = scope.ServiceProvider.GetRequiredService<IActorPhotoService>();
+        var before = (await photos.GetGalleryAsync(actorId)).Photos.Select(p => p.Id).ToHashSet();
+        Assert.True((await photos.UploadAsync(actorId, [ActorPhotoApiEndpointsTests.Png()], albumId)).Success);
+        return (await photos.GetGalleryAsync(actorId)).Photos.Single(p => !before.Contains(p.Id)).Id;
+    }
+
+    [Fact]
+    public async Task DeleteActorPhotoAndAlbum_DeleteOnlyTheActorsOwn_AndTheAlbumTakesItsPhotos()
+    {
+        var actor = await SeedAsync(new Actor { FirstName = "Pic", LastName = "Mcpdelphoto" });
+        var other = await SeedAsync(new Actor { FirstName = "Pic", LastName = "Mcpdelphotoother" });
+        var album = await SeedAsync(new ActorAlbum { ActorId = actor.Id, Name = "Doomed" });
+        var inAlbum = await SeedActorPhotoAsync(actor.Id, album.Id);
+        var loose = await SeedActorPhotoAsync(actor.Id);
+        var othersPhoto = await SeedActorPhotoAsync(other.Id);
+        await using var client = await ConnectAsync();
+
+        var othersDelete = await CallAsync(client, "delete_actor_photo", new() { ["actorId"] = actor.Id, ["photoId"] = othersPhoto });
+        var photo = Structured(await CallAsync(client, "delete_actor_photo", new() { ["actorId"] = actor.Id, ["photoId"] = loose }));
+        var deletedAlbum = await CallAsync(client, "delete_actor_album", new() { ["actorId"] = actor.Id, ["albumId"] = album.Id });
+
+        Assert.Equal($"Not found: Actor {actor.Id} has no photo with the id {othersPhoto}.", Text(othersDelete));
+        Assert.Equal("photo", photo.GetProperty("kind").GetString());
+        Assert.Equal("album", Structured(deletedAlbum).GetProperty("kind").GetString());
+        Assert.Contains("and its 1 photos", Text(deletedAlbum), StringComparison.Ordinal);
+        Assert.False(await ReadAsync(db => db.ActorPhotos.AnyAsync(p => p.Id == inAlbum || p.Id == loose)));
+        Assert.True(await ReadAsync(db => db.ActorPhotos.AnyAsync(p => p.Id == othersPhoto)));
+    }
+
+    [Fact]
+    public async Task ResetActorPortrait_RemovesTheUploadedOne()
+    {
+        var actor = await SeedAsync(new Actor { FirstName = "Pic", LastName = "Mcpresetportrait" });
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IActorImageCacheService>().SaveCustomImageAsync(actor.Id, ActorPhotoApiEndpointsTests.Png());
+        }
+        await using var client = await ConnectAsync();
+
+        var json = Structured(await CallAsync(client, "reset_actor_portrait", new() { ["actorId"] = actor.Id }));
+        var unknown = await CallAsync(client, "reset_actor_portrait", new() { ["actorId"] = 987654 });
+
+        Assert.Equal(actor.Id, json.GetProperty("id").GetInt32());
+        Assert.False(await ReadAsync(db => db.ActorImages.AnyAsync(i => i.ActorId == actor.Id)));
+        Assert.Equal("Not found: No actor has the id 987654.", Text(unknown));
     }
 }

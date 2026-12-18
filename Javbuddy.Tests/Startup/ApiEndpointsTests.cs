@@ -369,6 +369,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/actors/{id}", "get")]
     [InlineData("/api/v1/actors/{id}/movies", "get")]
     [InlineData("/api/v1/actors/{id}/missing-releases", "get")]
+    [InlineData("/api/v1/actors/{id}/photos", "get")]
     [InlineData("/api/v1/tags", "get")]
     [InlineData("/api/v1/tags/tree", "get")]
     [InlineData("/api/v1/catalog/releases", "get")]
@@ -432,6 +433,14 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/tags/{id}/ignore", "post", "204")]
     [InlineData("/api/v1/tags/{id}/merge", "post", "200")]
     [InlineData("/api/v1/tags/{id}", "delete", "204")]
+    [InlineData("/api/v1/actors/{id}/photos", "post", "201")]
+    [InlineData("/api/v1/actors/{id}/photos/{photoId}", "patch", "200")]
+    [InlineData("/api/v1/actors/{id}/photos/{photoId}", "delete", "204")]
+    [InlineData("/api/v1/actors/{id}/albums", "post", "201")]
+    [InlineData("/api/v1/actors/{id}/albums/{albumId}", "patch", "200")]
+    [InlineData("/api/v1/actors/{id}/albums/{albumId}", "delete", "204")]
+    [InlineData("/api/v1/actors/{id}/portrait", "put", "200")]
+    [InlineData("/api/v1/actors/{id}/portrait", "delete", "204")]
     [InlineData("/api/v1/discover/{candidateId}/add", "post", "201")]
     [InlineData("/api/v1/discover/{candidateId}/dismiss", "post", "204")]
     [InlineData("/api/v1/movies/{id}/grab", "post", "200")]
@@ -454,6 +463,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/movies/{id}/files/{fileId}", "MovieFilePatch")]
     [InlineData("/api/v1/actors/{id}", "ActorPatch")]
     [InlineData("/api/v1/tags/{id}", "TagPatch")]
+    [InlineData("/api/v1/actors/{id}/photos/{photoId}", "ActorPhotoMoveRequest")]
     public async Task OpenApiDocument_DocumentsThePatchBodies(string path, string schema)
     {
         var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
@@ -461,6 +471,21 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var body = document.GetProperty("paths").GetProperty(path).GetProperty("patch").GetProperty("requestBody").GetProperty("content");
 
         Assert.Equal($"#/components/schemas/{schema}", body.GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+    }
+
+    [Theory]
+    [InlineData("/api/v1/actors/{id}/photos", "post", "ActorPhotoUrlRequest", "files")]
+    [InlineData("/api/v1/actors/{id}/portrait", "put", "ActorPortraitRequest", "file")]
+    public async Task OpenApiDocument_DocumentsTheUploadRoutes_AsJsonOrMultipartFiles(string path, string method, string jsonSchema, string fileField)
+    {
+        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+
+        var body = document.GetProperty("paths").GetProperty(path).GetProperty(method).GetProperty("requestBody").GetProperty("content");
+
+        Assert.Equal($"#/components/schemas/{jsonSchema}", body.GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
+        var form = body.GetProperty("multipart/form-data").GetProperty("schema");
+        Assert.Equal([fileField], form.GetProperty("required").EnumerateArray().Select(r => r.GetString()));
+        Assert.Contains("binary", form.GetProperty("properties").GetProperty(fileField).GetRawText(), StringComparison.Ordinal);
     }
 
     [Fact]
