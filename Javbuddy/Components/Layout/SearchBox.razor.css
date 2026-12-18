@@ -73,6 +73,8 @@
     height: 45px;
     flex-shrink: 0;
     object-fit: cover;
+    /* The remote jacket scan has the front cover on the right; anchor the crop there. */
+    object-position: right center;
     border-radius: 2px;
     background: var(--jb-dark-raised);
 }
