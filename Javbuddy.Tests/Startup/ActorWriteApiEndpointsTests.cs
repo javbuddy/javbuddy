@@ -275,4 +275,65 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         await ProblemAsync(await Client().DeleteAsync($"/api/v1/actors/999999/aliases/{theirs.Id}"), HttpStatusCode.NotFound);
         Assert.Single((await ReadActorAsync(other.Id)).Aliases);
     }
+
+    // ---- POST /actors/{id}/merge ----
+
+    [Fact]
+    public async Task Merge_Is200_WithTheTarget_AndTheSourceIsGone()
+    {
+        var source = await SeedAsync(new Actor { FirstName = "Source", LastName = "Actmerge", HeightCm = 161 });
+        var target = await SeedAsync(new Actor { FirstName = "Target", LastName = "Actmerge" });
+
+        var json = await JsonAsync(await Client().PostAsync($"/api/v1/actors/{source.Id}/merge", Body($$"""{"targetActorId":{{target.Id}}}""")));
+
+        Assert.Equal(target.Id, json.GetProperty("id").GetInt32());
+        Assert.Equal(161, json.GetProperty("heightCm").GetInt32());
+        Assert.Contains("Actmerge Source", json.GetProperty("aliases").EnumerateArray().Select(a => a.GetProperty("name").GetString()));
+        await ProblemAsync(await Client().GetAsync($"/api/v1/actors/{source.Id}"), HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Merge_IntoItself_OrAnUnidentifiedPerformer_Is422()
+    {
+        var movie = await SeedAsync(new Movie { Code = "ACTMERGE-1" });
+        var placeholder = await SeedAsync(new Actor { FirstName = "Unidentified 1", LastName = "ACTMERGE-1", PlaceholderMovieId = movie.Id });
+        var actor = await SeedAsync(new Actor { FirstName = "Self", LastName = "Actmerge" });
+        var client = Client();
+
+        await ProblemAsync(await client.PostAsync($"/api/v1/actors/{actor.Id}/merge", Body($$"""{"targetActorId":{{actor.Id}}}""")), HttpStatusCode.UnprocessableEntity);
+        await ProblemAsync(await client.PostAsync($"/api/v1/actors/{actor.Id}/merge", Body($$"""{"targetActorId":{{placeholder.Id}}}""")), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("Self", (await ReadActorAsync(actor.Id)).FirstName);
+    }
+
+    [Fact]
+    public async Task Merge_NoTarget_Is400_AnUnknownSourceOrTarget_Is404()
+    {
+        var actor = await SeedAsync(new Actor { FirstName = "Known", LastName = "Actmerge404" });
+        var client = Client();
+
+        var noTarget = await ProblemAsync(await client.PostAsync($"/api/v1/actors/{actor.Id}/merge", Body("{}")), HttpStatusCode.BadRequest);
+        var unknownTarget = await ProblemAsync(await client.PostAsync($"/api/v1/actors/{actor.Id}/merge", Body("""{"targetActorId":999999}""")), HttpStatusCode.NotFound);
+        await ProblemAsync(await client.PostAsync("/api/v1/actors/999999/merge", Body($$"""{"targetActorId":{{actor.Id}}}""")), HttpStatusCode.NotFound);
+
+        Assert.True(noTarget.GetProperty("errors").TryGetProperty("targetActorId", out _));
+        Assert.Equal("No actor has the id 999999.", unknownTarget.GetProperty("detail").GetString());
+        Assert.Equal("Known", (await ReadActorAsync(actor.Id)).FirstName);
+    }
+
+    // ---- DELETE /actors/{id} ----
+
+    [Fact]
+    public async Task Delete_Is204_ThenTheActorIs404()
+    {
+        var actor = await SeedAsync(new Actor { FirstName = "Gone", LastName = "Actdelete" });
+        var client = Client();
+
+        var response = await client.DeleteAsync($"/api/v1/actors/{actor.Id}");
+        var again = await client.DeleteAsync($"/api/v1/actors/{actor.Id}");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync());
+        await ProblemAsync(again, HttpStatusCode.NotFound);
+        await ProblemAsync(await client.GetAsync($"/api/v1/actors/{actor.Id}"), HttpStatusCode.NotFound);
+    }
 }

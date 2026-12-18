@@ -1,0 +1,126 @@
+using System.ComponentModel;
+using System.Text.Json;
+using Javbuddy.Services.Actors;
+using Javbuddy.Services.Api;
+using Javbuddy.Services.Tags;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+
+namespace Javbuddy.Services.Mcp;
+
+/// <summary>MCP write tools for actors and tags: reversible and non-destructive. Each acts through the same service and
+/// shared operation (<see cref="ApiActorOperations"/>, <see cref="ApiTagOperations"/>) as the REST write route it
+/// mirrors, and answers the actor or tag afterwards. None deletes anything or writes an .nfo file: renaming an actor
+/// updates the cast of their movies in Javbuddy only.</summary>
+[McpServerToolType]
+public sealed class McpLibraryWriteTools(IHttpContextAccessor http, IActorService actors, ITagService tags)
+{
+    private string PathBase => http.HttpContext?.Request.PathBase.Value ?? "";
+
+    private static string ActorSummary(ActorDetail actor) => $"{actor.Name} (id {actor.Id}).";
+
+    private static string TagSummary(TagItem tag) => $"{tag.Label} (id {tag.Id}){(tag.NeedsReview ? ", awaiting review" : "")}.";
+
+    [McpServerTool(Name = "update_actor", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
+    [Description("Change some of an actor's profile in Javbuddy. Only the fields given change; an empty string clears a text field or the birth date. A new name keeps the old one as an alias and updates the cast of the actor's movies in Javbuddy; no .nfo file is written. A name another actor has is refused. Returns the actor afterwards.")]
+    public async Task<CallToolResult> UpdateActor(
+        [Description("The actor's id.")] int id,
+        [Description("The given name (can't be cleared). Javbuddy shows the name family name first.")] string? firstName = null,
+        [Description("The family name.")] string? lastName = null,
+        [Description("The Japanese name in kanji.")] string? japaneseNameKanji = null,
+        [Description("The Japanese name in kana.")] string? japaneseNameKana = null,
+        [Description("The birth date, as 1993-08-16.")] string? birthDate = null,
+        [Description("The cup size, a letter A-K.")] string? cupSize = null,
+        [Description("The height in whole centimeters, 1-300 (can't be cleared here).")] int? heightCm = null,
+        [Description("The bust in whole centimeters, 1-300 (can't be cleared here).")] int? bustCm = null,
+        [Description("The waist in whole centimeters, 1-300 (can't be cleared here).")] int? waistCm = null,
+        [Description("The hips in whole centimeters, 1-300 (can't be cleared here).")] int? hipsCm = null,
+        [Description("Whether the actor is retired.")] bool? isRetired = null,
+        [Description("Whether the actor is transgender.")] bool? isTransgender = null,
+        CancellationToken ct = default)
+    {
+        if (await actors.GetByIdAsync(id, ct) is not { } current)
+        {
+            return McpToolResults.Error(ApiError.ActorNotFound(id));
+        }
+        var body = McpMovieWriteTools.ToBodyObject(new Dictionary<string, string?>
+        {
+            ["firstName"] = firstName,
+            ["lastName"] = lastName,
+            ["japaneseNameKanji"] = japaneseNameKanji,
+            ["japaneseNameKana"] = japaneseNameKana,
+            ["birthDate"] = birthDate,
+            ["cupSize"] = cupSize,
+        });
+        if (heightCm is { } height) body["heightCm"] = height;
+        if (bustCm is { } bust) body["bustCm"] = bust;
+        if (waistCm is { } waist) body["waistCm"] = waist;
+        if (hipsCm is { } hips) body["hipsCm"] = hips;
+        if (isRetired is { } retired) body["isRetired"] = retired;
+        if (isTransgender is { } transgender) body["isTransgender"] = transgender;
+        return McpToolResults.From(
+            await ApiActorOperations.PatchAsync(current, JsonSerializer.SerializeToElement(body), actors, PathBase, ct),
+            a => $"Updated {ActorSummary(a)}");
+    }
+
+    [McpServerTool(Name = "add_actor_alias", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
+    [Description("Give an actor another name they're credited under. Movies whose cast credits the alias are linked to the actor. A name that's already this actor's, or another actor's name or alias, is refused. Returns the actor afterwards, with each alias's id.")]
+    public async Task<CallToolResult> AddActorAlias(
+        [Description("The actor's id.")] int actorId,
+        [Description("The alias.")] string name,
+        CancellationToken ct = default) =>
+        McpToolResults.From(
+            await ApiActorOperations.AddAliasAsync(actorId, name, actors, PathBase, ct),
+            a => $"Added the alias to {ActorSummary(a)}");
+
+    // Takes an alias (a name) off an actor; it deletes no actor and no file.
+    [McpServerTool(Name = "remove_actor_alias", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
+    [Description("Take an alias off an actor, by the alias id get_actor lists. Movies credited only under that alias are no longer linked to the actor. Returns the actor afterwards.")]
+    public async Task<CallToolResult> RemoveActorAlias(
+        [Description("The actor's id.")] int actorId,
+        [Description("The alias's id, from the actor's aliases.")] int aliasId,
+        CancellationToken ct = default) =>
+        McpToolResults.From(
+            await ApiActorOperations.RemoveAliasAsync(actorId, aliasId, actors, PathBase, ct),
+            a => $"Removed the alias from {ActorSummary(a)}");
+
+    [McpServerTool(Name = "create_tag", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(TagItem))]
+    [Description("Add a tag, approved; with parentTagId, as a subtag of an approved top-level tag. A name another tag has is refused, naming that tag's id. Returns the tag.")]
+    public async Task<CallToolResult> CreateTag(
+        [Description("The tag's name.")] string name,
+        [Description("The parent tag's id, to make it a subtag.")] int? parentTagId = null,
+        CancellationToken ct = default) =>
+        McpToolResults.From(
+            await ApiTagOperations.CreateAsync(name, parentTagId, tags, ct),
+            t => $"Created {TagSummary(t)}");
+
+    [McpServerTool(Name = "update_tag", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(TagItem))]
+    [Description("Rename a tag or change its parent. Only what's given changes. Renaming also approves the tag. The movies carrying it get their genres updated in Javbuddy; no .nfo file is written. A name another tag has is refused. Returns the tag afterwards.")]
+    public async Task<CallToolResult> UpdateTag(
+        [Description("The tag's id.")] int id,
+        [Description("The new name (can't be cleared).")] string? name = null,
+        [Description("The id of the top-level tag to make it a subtag of.")] int? parentTagId = null,
+        [Description("true makes it a top-level tag (not with parentTagId).")] bool? topLevel = null,
+        CancellationToken ct = default)
+    {
+        if (await tags.GetTagItemAsync(id, ct) is not { } current)
+        {
+            return McpToolResults.Error(ApiError.TagNotFound(id));
+        }
+        if (parentTagId is not null && topLevel == true)
+        {
+            return McpToolResults.Error(ApiError.Invalid("topLevel", "Send parentTagId or topLevel, not both."));
+        }
+        var body = McpMovieWriteTools.ToBodyObject(new Dictionary<string, string?> { ["name"] = name });
+        if (parentTagId is { } parentId) body["parentTagId"] = parentId;
+        if (topLevel == true) body["parentTagId"] = null;
+        return McpToolResults.From(
+            await ApiTagOperations.PatchAsync(current, JsonSerializer.SerializeToElement(body), tags, ct),
+            t => $"Updated {TagSummary(t)}");
+    }
+}

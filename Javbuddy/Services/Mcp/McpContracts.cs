@@ -18,6 +18,10 @@ public sealed record McpMovieAdd(bool Added, string? MatchedCode, McpMovieState 
 /// <summary>dismiss_discovery_candidate: the candidate is dismissed (it already was, or is now).</summary>
 public sealed record McpDiscoveryDismiss(int CandidateId, bool Dismissed);
 
+/// <summary>delete_movie, delete_actor and delete_tag: what was deleted. <c>kind</c> is movie, actor or tag;
+/// <c>name</c> the movie's code, the actor's name or the tag's label, as they were.</summary>
+public sealed record McpDeleted(string Kind, int Id, string Name);
+
 /// <summary>A movie as the movie write tools answer it: what those tools change, and no more (get_movie has the full
 /// detail). <c>tags</c> are all its tags, each with the id untag_movie takes and its label ("Parent › Name" for a
 /// subtag); <c>cast</c> each name with the tracked actor it matched (null when none); <c>review</c> its Cleanup review

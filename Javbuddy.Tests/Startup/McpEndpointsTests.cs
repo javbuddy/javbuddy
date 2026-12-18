@@ -74,7 +74,12 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             ["set_movie_version"] = (false, false, true, false),
             ["review_movie"] = (false, false, false, false),
             ["set_broken_bframes"] = (false, false, true, false),
-            ["bulk_triage_tags"] = (false, false, true, false),
+            ["bulk_triage_tags"] = (false, true, true, false),
+            ["update_actor"] = (false, false, true, false),
+            ["add_actor_alias"] = (false, false, true, false),
+            ["remove_actor_alias"] = (false, false, true, false),
+            ["create_tag"] = (false, false, true, false),
+            ["update_tag"] = (false, false, true, false),
             ["run_task"] = (false, false, false, true),
             ["add_discovery_candidate"] = (false, false, true, true),
             ["dismiss_discovery_candidate"] = (false, false, true, false),
@@ -87,7 +92,16 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         {
             ["grab_release"] = (false, true, false, true),
             ["remove_download"] = (false, true, true, true),
+            ["delete_movie"] = (false, true, true, false),
+            ["delete_actor"] = (false, true, true, false),
+            ["delete_tag"] = (false, true, true, false),
+            ["merge_actors"] = (false, true, true, false),
+            ["merge_tags"] = (false, true, true, false),
         };
+
+    /// <summary>The tools on by default that carry a destructive hint: rescan_movie may crop a landscape poster.jpg in
+    /// place, as the web UI's Rescan does, and bulk_triage_tags can ignore tags, which deletes them.</summary>
+    public static readonly IReadOnlyList<string> DefaultDestructiveHinted = ["rescan_movie", "bulk_triage_tags"];
 
     /// <summary>Asserts a tool list is exactly <paramref name="expected"/>, each tool with its hints and a
     /// description.</summary>
@@ -107,7 +121,9 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         }
     }
 
-    /// <summary>Asserts no tool takes an argument that could delete a file or names one.</summary>
+    /// <summary>Asserts no tool takes an argument that could delete a file, write an .nfo file, or names a file or a
+    /// path: no deleteFiles (delete_movie always keeps the folder) and no updateNfoOnDisk (merge_actors never writes an
+    /// .nfo), which stay REST-only.</summary>
     internal static void AssertNoFileDeletionArgument(IEnumerable<McpClientTool> tools)
     {
         foreach (var tool in tools)
@@ -115,7 +131,10 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             var properties = tool.JsonSchema.TryGetProperty("properties", out var props) ? props.EnumerateObject().Select(p => p.Name).ToList() : [];
             // browse_catalog's includeDeleted filters releases by the delete history; it deletes nothing.
             Assert.DoesNotContain(properties, p => p.Contains("delete", StringComparison.OrdinalIgnoreCase) && p != "includeDeleted");
+            // set_movie_version's fileId names a version row in Javbuddy, not a file on disk.
             Assert.DoesNotContain(properties, p => p.Contains("file", StringComparison.OrdinalIgnoreCase) && p != "fileId");
+            Assert.DoesNotContain(properties, p => p.Contains("nfo", StringComparison.OrdinalIgnoreCase));
+            Assert.DoesNotContain(properties, p => p.Contains("path", StringComparison.OrdinalIgnoreCase));
         }
     }
 
@@ -191,12 +210,18 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
                 {
                     continue;
                 }
+                // remove_actor_alias takes a name off an actor; it deletes no actor and no file.
+                if (tool.Name == "remove_actor_alias" && word == "remove")
+                {
+                    continue;
+                }
                 Assert.DoesNotContain(word, tool.Name, StringComparison.OrdinalIgnoreCase);
             }
-            // rescan_movie may crop a landscape poster.jpg in place, as the web UI's Rescan does; it is the only one.
-            Assert.True(tool.ProtocolTool.Annotations?.DestructiveHint == (tool.Name == "rescan_movie"), $"{tool.Name} destructive hint");
+            Assert.True(tool.ProtocolTool.Annotations?.DestructiveHint == DefaultDestructiveHinted.Contains(tool.Name), $"{tool.Name} destructive hint");
         }
         Assert.Equal(["get_movie_nfo_status"], tools.Select(t => t.Name).Where(n => n.Contains("nfo", StringComparison.OrdinalIgnoreCase)));
+        // The deletes and merges are only offered with Mcp__AllowDestructive=true.
+        Assert.Empty(tools.Select(t => t.Name).Intersect(ExpectedDestructiveTools.Keys));
     }
 
     [Fact]
@@ -225,6 +250,12 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("get_download_history")]
     [InlineData("list_client_torrents")]
     [InlineData("take_over_torrent", "code", "hash")]
+    [InlineData("update_actor", "id")]
+    [InlineData("add_actor_alias", "actorId", "name")]
+    [InlineData("remove_actor_alias", "actorId", "aliasId")]
+    [InlineData("create_tag", "name")]
+    [InlineData("update_tag", "id")]
+    [InlineData("bulk_triage_tags", "tagIds", "action")]
     public async Task ToolsList_OnlyTheNeededArgumentsAreRequired(string tool, params string[] required)
     {
         await using var client = await ConnectAsync(factory);
@@ -568,6 +599,103 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     }
 
     [Fact]
+    public async Task BulkTriageTags_Ignore_DeletesTheTagsAndRecordsThemIgnored_SkippingOneWithSubtags()
+    {
+        var plain = await SeedAsync(new Tag { Name = "Mcpignore Plain", NeedsReview = true });
+        var parent = await SeedAsync(new Tag { Name = "Mcpignore Parent" });
+        await SeedAsync(new Tag { Name = "Mcpignore Child", ParentTagId = parent.Id });
+        var actorTag = await SeedAsync(new Tag { Name = "Mcpignore Actor Tag", IsActorTag = true });
+        await using var client = await ConnectAsync(factory);
+
+        var unknown = await CallAsync(client, "bulk_triage_tags", new() { ["tagIds"] = new[] { plain.Id, actorTag.Id }, ["action"] = "ignore" });
+        var badAction = await CallAsync(client, "bulk_triage_tags", new() { ["tagIds"] = new[] { plain.Id }, ["action"] = "delete" });
+        var result = await CallAsync(client, "bulk_triage_tags", new() { ["tagIds"] = new[] { plain.Id, parent.Id }, ["action"] = "ignore" });
+
+        Assert.Equal($"Not found: No tag has the id {actorTag.Id}.", Text(unknown));
+        Assert.Equal("Invalid arguments: action must be approve or ignore.", Text(badAction));
+        Assert.Equal(1, Structured(result).GetProperty("updated").GetInt32());
+        Assert.Equal("ignore", Structured(result).GetProperty("action").GetString());
+        Assert.False(await ReadAsync(db => db.Tags.AnyAsync(t => t.Id == plain.Id)));
+        Assert.True(await ReadAsync(db => db.Tags.AnyAsync(t => t.Id == parent.Id)));
+        Assert.True(await ReadAsync(db => db.Tags.AnyAsync(t => t.Id == actorTag.Id)));
+        Assert.True(await ReadAsync(db => db.IgnoredTags.AnyAsync(i => i.Value == "Mcpignore Plain")));
+    }
+
+    [Fact]
+    public async Task UpdateActor_ChangesOnlyTheFieldsGiven_AndAnEmptyStringClears()
+    {
+        var actor = await SeedAsync(new Actor { FirstName = "Upd", LastName = "Mcpactor", JapaneseNameKanji = "漢字", HeightCm = 160, IsRetired = false });
+        await using var client = await ConnectAsync(factory);
+
+        var result = await CallAsync(client, "update_actor", new() { ["id"] = actor.Id, ["japaneseNameKanji"] = "", ["bustCm"] = 85, ["isRetired"] = true });
+        var nothing = await CallAsync(client, "update_actor", new() { ["id"] = actor.Id });
+        var unknown = await CallAsync(client, "update_actor", new() { ["id"] = 987654, ["lastName"] = "X" });
+
+        var json = Structured(result);
+        Assert.Equal(JsonValueKind.Null, json.GetProperty("japaneseNameKanji").ValueKind);
+        Assert.Equal(85, json.GetProperty("bustCm").GetInt32());
+        Assert.Equal(160, json.GetProperty("heightCm").GetInt32());
+        Assert.True(json.GetProperty("isRetired").GetBoolean());
+        Assert.Equal("Mcpactor Upd", json.GetProperty("name").GetString());
+        Assert.StartsWith("Invalid arguments:", Text(nothing));
+        Assert.Equal("Not found: No actor has the id 987654.", Text(unknown));
+    }
+
+    [Fact]
+    public async Task UpdateActor_ToAnotherActorsName_IsAConflict()
+    {
+        await SeedAsync(new Actor { FirstName = "Taken", LastName = "Mcpactordup" });
+        var actor = await SeedAsync(new Actor { FirstName = "Mine", LastName = "Mcpactordup" });
+        await using var client = await ConnectAsync(factory);
+
+        var result = await CallAsync(client, "update_actor", new() { ["id"] = actor.Id, ["firstName"] = "Taken" });
+
+        Assert.True(result.IsError);
+        Assert.StartsWith("Conflict:", Text(result));
+    }
+
+    [Fact]
+    public async Task ActorAliases_AddThenRemove_ByTheIdTheActorLists()
+    {
+        var actor = await SeedAsync(new Actor { FirstName = "Ali", LastName = "Mcpalias" });
+        await using var client = await ConnectAsync(factory);
+
+        var added = Structured(await CallAsync(client, "add_actor_alias", new() { ["actorId"] = actor.Id, ["name"] = "Mcpalias Other" }));
+        var aliasId = Assert.Single(added.GetProperty("aliases").EnumerateArray()).GetProperty("id").GetInt32();
+        var removed = Structured(await CallAsync(client, "remove_actor_alias", new() { ["actorId"] = actor.Id, ["aliasId"] = aliasId }));
+        var again = await CallAsync(client, "remove_actor_alias", new() { ["actorId"] = actor.Id, ["aliasId"] = aliasId });
+        var blank = await CallAsync(client, "add_actor_alias", new() { ["actorId"] = actor.Id, ["name"] = " " });
+
+        Assert.Empty(removed.GetProperty("aliases").EnumerateArray());
+        Assert.Equal($"Not found: Actor {actor.Id} has no alias with the id {aliasId}.", Text(again));
+        Assert.Equal("Invalid arguments: name is required.", Text(blank));
+    }
+
+    [Fact]
+    public async Task CreateTag_ThenUpdateTag_RenamesNestsAndMovesBackToTheTop()
+    {
+        var parent = await SeedAsync(new Tag { Name = "Mcptag Parent" });
+        await using var client = await ConnectAsync(factory);
+
+        var created = Structured(await CallAsync(client, "create_tag", new() { ["name"] = "Mcptag New" }));
+        var id = created.GetProperty("id").GetInt32();
+        var duplicate = await CallAsync(client, "create_tag", new() { ["name"] = "Mcptag New" });
+        var nested = Structured(await CallAsync(client, "update_tag", new() { ["id"] = id, ["name"] = "Mcptag Renamed", ["parentTagId"] = parent.Id }));
+        var topLevel = Structured(await CallAsync(client, "update_tag", new() { ["id"] = id, ["topLevel"] = true }));
+        var both = await CallAsync(client, "update_tag", new() { ["id"] = id, ["parentTagId"] = parent.Id, ["topLevel"] = true });
+        var clearName = await CallAsync(client, "update_tag", new() { ["id"] = id, ["name"] = "" });
+
+        Assert.False(created.GetProperty("needsReview").GetBoolean());
+        Assert.StartsWith("Conflict:", Text(duplicate));
+        Assert.Equal("Mcptag Renamed", nested.GetProperty("name").GetString());
+        Assert.Equal(parent.Id, nested.GetProperty("parentId").GetInt32());
+        Assert.Equal(JsonValueKind.Null, topLevel.GetProperty("parentId").ValueKind);
+        Assert.Equal("Mcptag Renamed", topLevel.GetProperty("name").GetString());
+        Assert.StartsWith("Invalid arguments:", Text(both));
+        Assert.StartsWith("Invalid arguments:", Text(clearName));
+    }
+
+    [Fact]
     public async Task DiscoveryCandidates_ListSlimByStudio_AndGetOneInFull()
     {
         var gallery = Enumerable.Range(1, 40).Select(i => $"https://cdn.studio.example/image/2/content/86354/gallery-{i:D2}.jpg").ToList();
@@ -789,9 +917,9 @@ public sealed class McpDisabledEndpointsTests
     }
 }
 
-/// <summary>/mcp with <c>Mcp__AllowDestructive=true</c>, Prowlarr and qBittorrent substituted: exactly the two
-/// destructive download tools are added, marked destructive, and they grab and remove through the same operations as
-/// the REST routes, never deleting downloaded files.</summary>
+/// <summary>/mcp with <c>Mcp__AllowDestructive=true</c>, Prowlarr and qBittorrent substituted: exactly the destructive
+/// download and library tools are added, marked destructive, and they grab, remove, delete and merge through the same
+/// operations as the REST routes, never deleting files or writing .nfo files.</summary>
 public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDestructiveEndpointsTests.AllowDestructiveAppFactory>
 {
     public sealed class AllowDestructiveAppFactory : FakeIntegrationsApiAppFactory
@@ -865,8 +993,11 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
 
         var expected = McpEndpointsTests.ExpectedTools.Concat(McpEndpointsTests.ExpectedDestructiveTools).ToDictionary();
         McpEndpointsTests.AssertTools(expected, tools);
-        // rescan_movie is destructive-hinted (it may crop a poster.jpg) but is always on, so it isn't one of the added tools.
-        Assert.Equal(McpEndpointsTests.ExpectedDestructiveTools.Keys.Append("rescan_movie").Order(), tools.Where(t => t.ProtocolTool.Annotations?.DestructiveHint == true).Select(t => t.Name).Order());
+        // rescan_movie (it may crop a poster.jpg) and bulk_triage_tags (it can ignore tags) are destructive-hinted but
+        // always on, so they aren't among the added tools.
+        Assert.Equal(
+            McpEndpointsTests.ExpectedDestructiveTools.Keys.Concat(McpEndpointsTests.DefaultDestructiveHinted).Order(),
+            tools.Where(t => t.ProtocolTool.Annotations?.DestructiveHint == true).Select(t => t.Name).Order());
         McpEndpointsTests.AssertNoFileDeletionArgument(tools);
     }
 
@@ -923,5 +1054,127 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
 
         Assert.True(result.IsError);
         Assert.Null((await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == row.Id))).RemovedFromClientAt);
+    }
+
+    // ---- deletes and merges ----
+
+    [Fact]
+    public async Task DeleteMovie_RemovesTheRecord_KeepsItsDeletedHistory_AndNeverItsFolder()
+    {
+        // A throwaway library root holding the movie's folder, so the folder resolves: delete_movie must still keep it.
+        var root = Path.Combine(Path.GetTempPath(), $"javbuddy-mcp-delete-{Guid.NewGuid():N}");
+        var folder = Directory.CreateDirectory(Path.Combine(root, "MCPDEL-1")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(folder, "MCPDEL-1.mp4"), "video");
+        var settings = await SeedAsync(new LocalLibrarySettings { RootPaths = root });
+        try
+        {
+            var movie = await SeedAsync(new Movie { Code = "MCPDEL-1", MetaTitle = "Mcp Delete" });
+            var http = factory.CreateClient();
+            http.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
+            // The folder resolves: it's what deleting with files (REST-only) would remove.
+            var preview = JsonDocument.Parse(await http.GetStringAsync($"/api/v1/movies/{movie.Id}/delete-preview")).RootElement;
+            Assert.Equal(["MCPDEL-1.mp4"], preview.GetProperty("files").EnumerateArray().Select(f => f.GetProperty("path").GetString()));
+            await using var client = await ConnectAsync();
+
+            var result = await CallAsync(client, "delete_movie", new() { ["id"] = movie.Id });
+            var again = await CallAsync(client, "delete_movie", new() { ["id"] = movie.Id });
+
+            var json = Structured(result);
+            Assert.Equal("movie", json.GetProperty("kind").GetString());
+            Assert.Equal(movie.Id, json.GetProperty("id").GetInt32());
+            Assert.Equal("MCPDEL-1", json.GetProperty("name").GetString());
+            Assert.False(await ReadAsync(db => db.Movies.AnyAsync(m => m.Id == movie.Id)));
+            Assert.True(await ReadAsync(db => db.DeletedMovies.AnyAsync(d => d.Code == "MCPDEL-1")));
+            Assert.True(File.Exists(Path.Combine(folder, "MCPDEL-1.mp4")));
+            Assert.Equal($"Not found: No movie has the id {movie.Id}.", Text(again));
+        }
+        finally
+        {
+            await ReadAsync(db => db.LocalLibrarySettings.Where(l => l.Id == settings.Id).ExecuteDeleteAsync());
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DeleteActor_DeletesThem_UnknownIsNotFound()
+    {
+        var actor = await SeedAsync(new Actor { FirstName = "Gone", LastName = "Mcpdelactor" });
+        await using var client = await ConnectAsync();
+
+        var json = Structured(await CallAsync(client, "delete_actor", new() { ["id"] = actor.Id }));
+        var unknown = await CallAsync(client, "delete_actor", new() { ["id"] = 987654 });
+
+        Assert.Equal("actor", json.GetProperty("kind").GetString());
+        Assert.Equal("Mcpdelactor Gone", json.GetProperty("name").GetString());
+        Assert.False(await ReadAsync(db => db.Actors.AnyAsync(a => a.Id == actor.Id)));
+        Assert.True(unknown.IsError);
+        Assert.Equal("Not found: No actor has the id 987654.", Text(unknown));
+    }
+
+    [Fact]
+    public async Task DeleteTag_DeletesIt_RefusesOneWithSubtags_AndAnActorTagIsNotFound()
+    {
+        var tag = await SeedAsync(new Tag { Name = "Mcpdeltag One" });
+        var parent = await SeedAsync(new Tag { Name = "Mcpdeltag Parent" });
+        await SeedAsync(new Tag { Name = "Mcpdeltag Child", ParentTagId = parent.Id });
+        var actorTag = await SeedAsync(new Tag { Name = "Mcpdeltag Actor Tag", IsActorTag = true });
+        await using var client = await ConnectAsync();
+
+        var json = Structured(await CallAsync(client, "delete_tag", new() { ["id"] = tag.Id }));
+        var withSubtags = await CallAsync(client, "delete_tag", new() { ["id"] = parent.Id });
+        var onActorTag = await CallAsync(client, "delete_tag", new() { ["id"] = actorTag.Id });
+
+        Assert.Equal("tag", json.GetProperty("kind").GetString());
+        Assert.Equal("Mcpdeltag One", json.GetProperty("name").GetString());
+        Assert.False(await ReadAsync(db => db.Tags.AnyAsync(t => t.Id == tag.Id)));
+        Assert.StartsWith("Refused:", Text(withSubtags));
+        Assert.Equal($"Not found: No tag has the id {actorTag.Id}.", Text(onActorTag));
+        Assert.True(await ReadAsync(db => db.Tags.AnyAsync(t => t.Id == actorTag.Id)));
+    }
+
+    [Fact]
+    public async Task MergeActors_MergesIntoTheTarget_RefusesItself_UnknownIsNotFound()
+    {
+        var source = await SeedAsync(new Actor { FirstName = "Source", LastName = "Mcpmerge", HeightCm = 158 });
+        var target = await SeedAsync(new Actor { FirstName = "Target", LastName = "Mcpmerge" });
+        await using var client = await ConnectAsync();
+
+        var self = await CallAsync(client, "merge_actors", new() { ["sourceId"] = target.Id, ["targetId"] = target.Id });
+        var unknownTarget = await CallAsync(client, "merge_actors", new() { ["sourceId"] = source.Id, ["targetId"] = 987654 });
+        var json = Structured(await CallAsync(client, "merge_actors", new() { ["sourceId"] = source.Id, ["targetId"] = target.Id }));
+        var again = await CallAsync(client, "merge_actors", new() { ["sourceId"] = source.Id, ["targetId"] = target.Id });
+
+        Assert.StartsWith("Refused:", Text(self));
+        Assert.Equal("Not found: No actor has the id 987654.", Text(unknownTarget));
+        Assert.Equal(target.Id, json.GetProperty("id").GetInt32());
+        Assert.Equal(158, json.GetProperty("heightCm").GetInt32());
+        Assert.Contains("Mcpmerge Source", json.GetProperty("aliases").EnumerateArray().Select(a => a.GetProperty("name").GetString()));
+        Assert.False(await ReadAsync(db => db.Actors.AnyAsync(a => a.Id == source.Id)));
+        Assert.Equal($"Not found: No actor has the id {source.Id}.", Text(again));
+        await factory.NfoSync.DidNotReceiveWithAnyArgs().SyncActorAsync(default, default!, default);
+    }
+
+    [Fact]
+    public async Task MergeTags_MergesTheSourcesIntoTheTarget_SkippingTheTarget_UnknownIsNotFound()
+    {
+        var movie = await SeedAsync(new Movie { Code = "MCPMERGETAG-1" });
+        var first = await SeedAsync(new Tag { Name = "Mcpmergetag First" });
+        var second = await SeedAsync(new Tag { Name = "Mcpmergetag Second" });
+        var target = await SeedAsync(new Tag { Name = "Mcpmergetag Target" });
+        await SeedAsync(new MovieTag { MovieId = movie.Id, TagId = first.Id, IsExplicit = true });
+        await using var client = await ConnectAsync();
+
+        var unknown = await CallAsync(client, "merge_tags", new() { ["sourceIds"] = new[] { first.Id, 987654 }, ["targetId"] = target.Id });
+        var onlyTarget = await CallAsync(client, "merge_tags", new() { ["sourceIds"] = new[] { target.Id }, ["targetId"] = target.Id });
+        var json = Structured(await CallAsync(client, "merge_tags", new() { ["sourceIds"] = new[] { first.Id, second.Id, target.Id }, ["targetId"] = target.Id, ["createReplacementRule"] = true }));
+
+        Assert.Equal("Not found: No tag has the id 987654.", Text(unknown));
+        Assert.StartsWith("Refused:", Text(onlyTarget));
+        Assert.Equal("merge", json.GetProperty("action").GetString());
+        Assert.Equal(2, json.GetProperty("updated").GetInt32());
+        Assert.Equal(target.Id, json.GetProperty("targetTagId").GetInt32());
+        Assert.False(await ReadAsync(db => db.Tags.AnyAsync(t => t.Id == first.Id || t.Id == second.Id)));
+        Assert.True(await ReadAsync(db => db.MovieTags.AnyAsync(mt => mt.MovieId == movie.Id && mt.TagId == target.Id)));
+        Assert.True(await ReadAsync(db => db.TagReplacementRules.AnyAsync(r => r.SourceValue == "Mcpmergetag First" && r.TargetTagId == target.Id)));
     }
 }

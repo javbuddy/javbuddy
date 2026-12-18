@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **The JSON API can delete, merge and ignore movies, actors and tags.** `DELETE /movies/{id}` removes a movie from the library, as Delete on its page does, and lists it under `/history/deleted`; add `?deleteFiles=true` to also delete its library folder, the files `/movies/{id}/delete-preview` lists. `POST /actors/{id}/merge` merges an actor into another one (send `targetActorId`; `updateNfoOnDisk: true` also renames them in their movies' `.nfo` files, as the Merge dialog's option does), and `DELETE /actors/{id}` deletes one. `POST /tags/{id}/ignore` ignores a tag, as the Tags page does, `POST /tags/{id}/merge` merges it into another (`targetTagId`, and `createReplacementRule` to keep metadata mapping it to the target), and `DELETE /tags/{id}` deletes it. `POST /tags/bulk` takes `ignore` and `merge` too, for up to 500 tags. A merge answers with the actor or tag merged into, and a delete or ignore answers 204. An unknown id is a 404, and a change the app refuses, such as merging something into itself or deleting a tag that has subtags, is a 422 with the reason.
+- **The MCP server can edit actors and tags, and, if you allow it, delete and merge.** New tools edit an actor's profile (only the fields given change), add and remove an actor's aliases, and add, rename or move a tag. `bulk_triage_tags` can now ignore tags as well as approve them; it's now marked destructive, since ignoring deletes the tag from every movie and scene, but stays on by default. With `Mcp__AllowDestructive=true` the assistant can also delete a movie, an actor or a tag, and merge actors or tags. Deleting a movie through MCP always keeps its folder and files, and merging actors never rewrites `.nfo` files: both stay in the JSON API, where a person confirms them.
+
 ### Changed
 
 - **The Repair Video dialog's explanation is an info button beside its title.** The paragraph under the title is now an ⓘ that shows it on hover or keyboard focus, and the "~10–30 seconds" estimate is gone from it.

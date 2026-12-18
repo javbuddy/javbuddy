@@ -17,15 +17,19 @@ public static class McpEndpoints
         typeof(McpMovieTools),
         typeof(McpMovieWriteTools),
         typeof(McpLibraryTools),
+        typeof(McpLibraryWriteTools),
         typeof(McpDownloadTools),
     ];
 
     /// <summary>The destructive tools, offered only with <c>Mcp__AllowDestructive=true</c>: grabbing a release (starts a
-    /// real download) and removing a download from qBittorrent. Whatever lands here never deletes files or writes .nfo
-    /// files: removing a download keeps its downloaded data.</summary>
+    /// real download), removing a download from qBittorrent, and deleting or merging movies, actors and tags in
+    /// Javbuddy. Whatever lands here never deletes files in the media library or writes .nfo files: removing a download
+    /// keeps its downloaded data, deleting a movie keeps its folder, and merging actors leaves their .nfo files
+    /// alone.</summary>
     public static readonly IReadOnlyList<Type> DestructiveToolTypes =
     [
         typeof(McpDownloadDestructiveTools),
+        typeof(McpLibraryDestructiveTools),
     ];
 
     /// <summary>Whether the request is for the MCP endpoint, which answers errors without the app's HTML pages.</summary>
@@ -41,7 +45,7 @@ public static class McpEndpoints
                 options.ServerInstructions =
                     "Javbuddy tracks a JAV movie library (wanted and owned movies, actors, tags, clips). Find movies with "
                     + "search_library, check_codes or list_movies, then act on them by id. Releases are found with search_releases "
-                    + "and downloads followed with get_download_queue. No tool deletes files or writes .nfo files.";
+                    + "and downloads followed with get_download_queue. No tool deletes files in the media library or writes .nfo files.";
             })
             // Stateless: every request stands alone, so nothing is kept between calls and any instance can answer.
             .WithHttpTransport(options => options.Stateless = true)

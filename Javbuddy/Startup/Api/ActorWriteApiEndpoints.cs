@@ -3,10 +3,11 @@ using Javbuddy.Services.Api;
 
 namespace Javbuddy.Startup.Api;
 
-/// <summary>The <c>/api/v1/actors</c> writes that delete no actor: add, profile edit, favorite, refresh from the
-/// library and aliases. Each acts through the same service the actor pages use. An unknown actor (or alias) in the path
-/// is a 404, a name another actor already has a 409 naming that actor, and a service that refuses a 422 with its
-/// reason. Each answers with the actor as it is afterwards.</summary>
+/// <summary>The <c>/api/v1/actors</c> writes: add, profile edit, favorite, refresh from the library, aliases, and merging
+/// and deleting an actor. Each acts through the same service the actor pages use and the shared
+/// <see cref="ApiActorOperations"/> the MCP tools use. An unknown actor (or alias) in the path is a 404, a name another
+/// actor already has a 409 naming that actor, and a service that refuses a 422 with its reason. Each answers with the
+/// actor as it is afterwards (a merge with the actor merged into), except a delete, which answers 204.</summary>
 public static class ActorWriteApiEndpoints
 {
     public static void MapActorWriteApiEndpoints(this RouteGroupBuilder api)
@@ -60,23 +61,24 @@ public static class ActorWriteApiEndpoints
             .Produces<ActorDetail>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        actors.MapPost("/{id:int}/merge", MergeAsync)
+            .WithSummary("Merge the actor into another one; answers the actor merged into")
+            .WithDescription("As the Merge dialog does: the target keeps its profile and fills in what it lacks from this actor, takes this actor's names as aliases and their movies, and this actor is deleted. updateNfoOnDisk (default false) also rewrites the name in their movies' .nfo files. Merging an actor into itself, or into an unidentified performer, is a 422; an unknown target a 404.")
+            .Accepts<ActorMergeRequest>("application/json")
+            .Produces<ActorDetail>()
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        actors.MapDelete("/{id:int}", DeleteAsync)
+            .WithSummary("Delete the actor")
+            .WithDescription("As Delete on the actor's page: their links to movies and their pictures go, and the movies keep the name in their cast, unmatched. No file in the library is touched.")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
-    private static IResult Invalid(string field, string message) => MovieWriteApiEndpoints.Invalid(field, message);
-
-    /// <summary>409: another actor already has the name, with that actor's id.</summary>
-    private static IResult Duplicate(ActorOperationResult result) => TypedResults.Problem(
-        statusCode: StatusCodes.Status409Conflict,
-        detail: result.ErrorMessage,
-        extensions: new Dictionary<string, object?> { ["actorId"] = result.DuplicateOfId });
-
-    private static IResult Refused(ActorOperationResult result) =>
-        result.DuplicateOfId is not null ? Duplicate(result) : MovieWriteApiEndpoints.Failed(result.ErrorMessage);
-
-    private static async Task<IResult> DetailAsync(HttpContext http, int id, IActorService actors, CancellationToken ct) =>
-        await ActorApiEndpoints.ToDetailAsync(http, id, actors, ct) is { } detail
-            ? TypedResults.Ok(detail)
-            : ActorApiEndpoints.ActorNotFound(id);
+    private static string PathBase(HttpContext http) => MovieApiEndpoints.PathBase(http);
 
     public static async Task<IResult> CreateAsync(HttpContext http, ActorCreateRequest? request, IActorService actors, CancellationToken ct)
     {
@@ -101,7 +103,7 @@ public static class ActorWriteApiEndpoints
         var result = await actors.CreateAsync(request!.FirstName!, request.LastName, ct);
         if (!result.Success || result.Actor is not { } actor)
         {
-            return Refused(result);
+            return ApiActorOperations.Refused(result).ToProblem();
         }
         if (await ActorApiEndpoints.ToDetailAsync(http, actor.Id, actors, ct) is not { } detail)
         {
@@ -120,17 +122,11 @@ public static class ActorWriteApiEndpoints
         {
             return MovieWriteApiEndpoints.NotJson();
         }
-        if (!ApiMappers.TryReadActorPatch(body, current, out var update, out var errors))
-        {
-            return TypedResults.ValidationProblem(errors);
-        }
-
-        var result = await actors.UpdateAsync(update, ct);
-        return result.Success ? await DetailAsync(http, id, actors, ct) : Refused(result);
+        return await ApiActorOperations.PatchAsync(current, body, actors, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
     }
 
     public static Task<IResult> SetFavoriteAsync(HttpContext http, int id, ActorFavoriteRequest? request, IActorService actors, CancellationToken ct) =>
-        ApiActorOperations.SetFavoriteAsync(id, request?.IsFavorite, actors, MovieApiEndpoints.PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiActorOperations.SetFavoriteAsync(id, request?.IsFavorite, actors, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
 
     public static async Task<IResult> RefreshAsync(HttpContext http, int id, IActorService actors, CancellationToken ct)
     {
@@ -155,35 +151,15 @@ public static class ActorWriteApiEndpoints
             : ActorApiEndpoints.ActorNotFound(id);
     }
 
-    public static async Task<IResult> AddAliasAsync(HttpContext http, int id, ActorAliasRequest? request, IActorService actors, CancellationToken ct)
-    {
-        if (string.IsNullOrWhiteSpace(request?.Name))
-        {
-            return Invalid("name", "name is required.");
-        }
-        if (request.Name.Trim().Length > ApiMappers.MaxNameLength)
-        {
-            return Invalid("name", $"name can be at most {ApiMappers.MaxNameLength} characters.");
-        }
-        if (await actors.GetByIdAsync(id, ct) is null)
-        {
-            return ActorApiEndpoints.ActorNotFound(id);
-        }
-        var result = await actors.AddAliasAsync(id, request.Name, ct);
-        return result.Success ? await DetailAsync(http, id, actors, ct) : MovieWriteApiEndpoints.Failed(result.ErrorMessage);
-    }
+    public static Task<IResult> AddAliasAsync(HttpContext http, int id, ActorAliasRequest? request, IActorService actors, CancellationToken ct) =>
+        ApiActorOperations.AddAliasAsync(id, request?.Name, actors, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
 
-    public static async Task<IResult> RemoveAliasAsync(HttpContext http, int id, int aliasId, IActorService actors, CancellationToken ct)
-    {
-        if (await actors.GetByIdAsync(id, ct) is not { } actor)
-        {
-            return ActorApiEndpoints.ActorNotFound(id);
-        }
-        if (actor.Aliases.All(a => a.Id != aliasId))
-        {
-            return TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, detail: $"Actor {id} has no alias with the id {aliasId}.");
-        }
-        var result = await actors.RemoveAliasAsync(id, aliasId, ct);
-        return result.Success ? await DetailAsync(http, id, actors, ct) : MovieWriteApiEndpoints.Failed(result.ErrorMessage);
-    }
+    public static Task<IResult> RemoveAliasAsync(HttpContext http, int id, int aliasId, IActorService actors, CancellationToken ct) =>
+        ApiActorOperations.RemoveAliasAsync(id, aliasId, actors, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+
+    public static Task<IResult> MergeAsync(HttpContext http, int id, ActorMergeRequest? request, IActorService actors, CancellationToken ct) =>
+        ApiActorOperations.MergeAsync(id, request?.TargetActorId, request?.UpdateNfoOnDisk == true, actors, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+
+    public static Task<IResult> DeleteAsync(int id, IActorService actors, CancellationToken ct) =>
+        ApiActorOperations.DeleteAsync(id, actors, ct).ToResultAsync(_ => TypedResults.NoContent());
 }
