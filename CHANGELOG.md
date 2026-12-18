@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
-## [0.14.0] - 2026-12-17
+## [0.14.0] - 2026-12-18
 
 ### Added
 
