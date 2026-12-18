@@ -122,7 +122,7 @@ It overrides the **Enable DeoVR** setting of **Settings > DeoVR**, which then sh
 
 ### Public API
 
-A JSON API under `/api/v1` for scripts and other tools, with its OpenAPI document at `/api/v1/openapi.json` and an interactive reference at `/api/docs`. It is off until a key is set: while `Api:Key` is unset or blank, everything under `/api` answers 404, the docs included.
+A JSON API under `/api/v1` for scripts and other tools, with its OpenAPI document at `/api/v1/openapi.json` and an interactive reference at `/api/docs`. It is off until a key is set: while `Api:Key` is unset or blank, everything under `/api` answers 404, the docs included. Behind a reverse proxy that terminates HTTPS, have it send `X-Forwarded-Proto` (most do by default): the OpenAPI document points `/api/docs` at the address it was requested on, and without the header that's `http://`, which the browser blocks on an HTTPS page.
 
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|

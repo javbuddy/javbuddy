@@ -1,4 +1,5 @@
 using Javbuddy.Services.DeoVr;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
 using Microsoft.Net.Http.Headers;
 
@@ -75,6 +76,5 @@ public static class DeoVrEndpoints
     }
 
     // The links DeoVR follows go back to the address it reached Javbuddy at.
-    private static string BaseUrl(HttpContext http) => DeoVrUrls.BaseUrl(
-        http.Request.Scheme, http.Request.Host.ToString(), http.Request.PathBase.ToString(), http.Request.Headers["X-Forwarded-Proto"].FirstOrDefault());
+    private static string BaseUrl(HttpContext http) => RequestBaseUrl.From(http.Request);
 }
