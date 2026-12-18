@@ -20,6 +20,7 @@ public static class ApiDocsEndpoints
             // Only the API: the app's media, DeoVR and download routes are minimal APIs too.
             options.ShouldInclude = description => description.RelativePath?.StartsWith(ApiEndpoints.Root[1..] + "/", StringComparison.Ordinal) == true;
             options.AddDocumentTransformer<ApiKeySecurityTransformer>();
+            options.AddDocumentTransformer<ServerUrlTransformer>();
         });
 
     public static void MapApiDocsEndpoints(this WebApplication app)
@@ -39,6 +40,21 @@ public static class ApiDocsEndpoints
                 .DisableAgent()
                 .DisableMcp())
             .AllowAnonymous();
+    }
+
+    /// <summary>Sets the document's one server to the address the document was requested on, with the scheme from a
+    /// reverse proxy's X-Forwarded-Proto: the default uses the request's own scheme, which is http behind a proxy that
+    /// terminates HTTPS, and a browser then blocks Scalar's calls to it as mixed content.</summary>
+    private sealed class ServerUrlTransformer(IHttpContextAccessor httpContextAccessor) : IOpenApiDocumentTransformer
+    {
+        public Task TransformAsync(OpenApiDocument document, OpenApiDocumentTransformerContext context, CancellationToken cancellationToken)
+        {
+            if (httpContextAccessor.HttpContext?.Request is { } request)
+            {
+                document.Servers = [new OpenApiServer { Url = RequestBaseUrl.From(request) }];
+            }
+            return Task.CompletedTask;
+        }
     }
 
     /// <summary>Declares the API key, as the X-Api-Key header or as an HTTP bearer token, and requires one of them on

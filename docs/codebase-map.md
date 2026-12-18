@@ -185,7 +185,7 @@ Domain services (`Services/<Group>/*.cs`):
 | `HtmlTextHelper.cs` / `MediaFileTypes.cs` | `CleanText`/`ResolveUrl` used by the MinnanoAv HTML parser; shared video/image extension sets (`IsReleaseVideo`, `IsImage`) |
 | `NfoActorMatching.cs` / `NfoFieldSync.cs` / `NfoXmlFormatter.cs` | Pure static .nfo XML logic used by `NfoSyncService`: actor name matching/consolidation, writing canonical fields, indented serialization |
 
-`Infrastructure/` — generic, domain-agnostic base classes (plus small shared helpers: `BestEffortFile`, `DiskSpaceGuard`, `ScraperDefaults`, `LinkRepointer`, `EnvConfig`, `ApiKeyAuthentication` (the API-key auth handler), `ThrottledScrapeClientBase<T>`, `ChallengeSolverClient` (FlareSolverr/Trawl `/v1` client), `ScrapeChallenge`, `EnrichmentSourceSettingsService<T>`); see `docs/architecture.md`'s "Service layering" for what each one does and why.
+`Infrastructure/` — generic, domain-agnostic base classes (plus small shared helpers: `BestEffortFile`, `DiskSpaceGuard`, `ScraperDefaults`, `LinkRepointer`, `EnvConfig`, `ApiKeyAuthentication` (the API-key auth handler), `RequestBaseUrl` (a request's address, honouring `X-Forwarded-Proto`), `ThrottledScrapeClientBase<T>`, `ChallengeSolverClient` (FlareSolverr/Trawl `/v1` client), `ScrapeChallenge`, `EnrichmentSourceSettingsService<T>`); see `docs/architecture.md`'s "Service layering" for what each one does and why.
 
 Per-integration subfolders (`Services/<Integration>/`):
 

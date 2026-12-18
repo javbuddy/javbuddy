@@ -303,6 +303,21 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         System.Text.RegularExpressions.Regex.Replace(pattern, @"\{(\w+):[^}]+\}", "{$1}").TrimEnd('/');
 
     [Fact]
+    public async Task OpenApiDocument_ServerUsesTheForwardedProto_SoScalarCallsHttpsBehindAProxy()
+    {
+        static async Task<string?> ServerUrl(HttpResponseMessage response) =>
+            (await JsonAsync(response)).GetProperty("servers")[0].GetProperty("url").GetString();
+
+        var direct = await ServerUrl(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+        using var proxied = new HttpRequestMessage(HttpMethod.Get, "/api/v1/openapi.json");
+        proxied.Headers.Add("X-Forwarded-Proto", "https");
+        var behindProxy = await ServerUrl(await Client(key: null).SendAsync(proxied));
+
+        Assert.Equal("http://localhost", direct);
+        Assert.Equal("https://localhost", behindProxy);
+    }
+
+    [Fact]
     public async Task OpenApiDocument_ListsEveryApiRouteWithTheKeyRequirement()
     {
         var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
