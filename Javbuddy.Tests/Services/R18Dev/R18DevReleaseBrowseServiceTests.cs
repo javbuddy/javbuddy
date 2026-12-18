@@ -456,6 +456,16 @@ public class R18DevReleaseBrowseServiceTests : IDisposable
         Assert.True(result.HasMore);
     }
 
+    [Theory]
+    [InlineData(R18DevReleaseBrowseService.MaxRangeSkip + 1)]
+    [InlineData(-1)]
+    public async Task BrowseRangeAsync_SkipOutsideTheLimit_IsRefusedWithoutReadingTheDump(int skip)
+    {
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => Service.BrowseRangeAsync(new R18DevCatalogFilter(), skip, 10));
+
+        await store.DidNotReceiveWithAnyArgs().GetCatalogPageAsync(default!, default, default, default, default);
+    }
+
     [Fact]
     public async Task BrowseRangeAsync_AtTheEnd_HasNoMore()
     {

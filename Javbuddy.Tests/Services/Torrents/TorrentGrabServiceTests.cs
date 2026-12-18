@@ -57,4 +57,32 @@ public class TorrentGrabServiceTests
         var grab = Assert.Single(recorder.Measurements, m => m.InstrumentName == "javbuddy_torrent_grabs_total");
         Assert.Equal("success", grab.Tags["outcome"]);
     }
+
+    [Fact]
+    public async Task GrabAsync_CallerCancelsOnceQBittorrentAcceptedTheTorrent_StillTracksIt()
+    {
+        using var metrics = new JavbuddyMetrics();
+        using var factory = new TestDbContextFactory();
+        using var cts = new CancellationTokenSource();
+        var qBittorrentClient = Substitute.For<IQBittorrentClient>();
+        qBittorrentClient.AddMagnetAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                cts.Cancel(); // the client aborts right after qBittorrent took the torrent
+                return new QBittorrentAddResult(true, null);
+            });
+        var movie = new Movie { Code = "ABC-124" };
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+        }
+        var release = new ReleaseResourceDto { MagnetUrl = "magnet:?xt=urn:btih:def", Title = "Release", Indexer = "Idx", Size = 1 };
+
+        var result = await CreateService(factory, metrics, qBittorrentClient).GrabAsync(movie, release, cts.Token);
+
+        Assert.True(result.Success);
+        await using var read = await factory.CreateDbContextAsync();
+        Assert.Equal(1, read.TorrentDownloads.Count(t => t.MovieId == movie.Id));
+    }
 }

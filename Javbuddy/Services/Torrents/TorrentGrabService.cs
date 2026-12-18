@@ -79,7 +79,9 @@ public class TorrentGrabService(
             return RecordOutcome(new OperationResult(false, addResult.ErrorMessage ?? "qBittorrent rejected the torrent."));
         }
 
-        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        // qBittorrent already has the torrent, so the row that tracks it is saved even if the caller has gone away
+        // (a client abort): cancelling here would leave a running download Javbuddy never hears about.
+        await using (var db = await dbFactory.CreateDbContextAsync(CancellationToken.None))
         {
             db.TorrentDownloads.Add(new TorrentDownload
             {
@@ -91,7 +93,7 @@ public class TorrentGrabService(
                 SourceUrl = url,
                 Status = TorrentDownloadStatus.Queued
             });
-            await db.SaveChangesAsync(ct);
+            await db.SaveChangesAsync(CancellationToken.None);
         }
 
         changeNotifier.NotifyChanged();

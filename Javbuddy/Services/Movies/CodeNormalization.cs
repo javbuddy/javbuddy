@@ -14,7 +14,10 @@ public static partial class CodeNormalization
     [GeneratedRegex(@"^(\d+)(.*)$")]
     private static partial Regex TrailingDigitsSplitRegex();
 
-    [GeneratedRegex(@"^(?:[A-Z]_\d*|[A-Z]\d+|\d+|(?:DVD|VOD)(?:\d+|_)+|TK|PB|RS|KS)+[-_]?", RegexOptions.IgnoreCase)]
+    // TK/PB/RS/KS count as a distributor prefix only when a code's leading letters run to 4 or more (the lookahead wants
+    // two more letters after them), as in IsDistributorRelease: "PBD-123" and "RSD-123" are real 3-letter codes, not
+    // "D-123".
+    [GeneratedRegex(@"^(?:[A-Z]_\d*|[A-Z]\d+|\d+|(?:DVD|VOD)(?:\d+|_)+|(?:TK|PB|RS|KS)(?=[A-Z]{2}))+[-_]?", RegexOptions.IgnoreCase)]
     private static partial Regex LeadingDistributorPrefixRegex();
 
     [GeneratedRegex(@"^([A-Z]\d{1,2})(\d{3,})$", RegexOptions.IgnoreCase)]

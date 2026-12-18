@@ -69,7 +69,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             ["unlink_actor"] = (false, false, false, false),
             ["update_movie_metadata"] = (false, false, true, false),
             ["apply_movie_metadata"] = (false, false, true, false),
-            ["rescan_movie"] = (false, false, true, true),
+            ["rescan_movie"] = (false, true, true, true),
             ["bulk_update_movies"] = (false, false, true, false),
             ["set_movie_version"] = (false, false, true, false),
             ["review_movie"] = (false, false, false, false),
@@ -193,7 +193,8 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
                 }
                 Assert.DoesNotContain(word, tool.Name, StringComparison.OrdinalIgnoreCase);
             }
-            Assert.True(tool.ProtocolTool.Annotations?.DestructiveHint == false, $"{tool.Name} is destructive");
+            // rescan_movie may crop a landscape poster.jpg in place, as the web UI's Rescan does; it is the only one.
+            Assert.True(tool.ProtocolTool.Annotations?.DestructiveHint == (tool.Name == "rescan_movie"), $"{tool.Name} destructive hint");
         }
         Assert.Equal(["get_movie_nfo_status"], tools.Select(t => t.Name).Where(n => n.Contains("nfo", StringComparison.OrdinalIgnoreCase)));
     }
@@ -341,6 +342,39 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.StartsWith("Not found:", Text(unknown));
         Assert.Equal(tagCount, await ReadAsync(db => db.Tags.CountAsync()));
         Assert.Equal([approved.Id], await ReadAsync(db => db.MovieTags.Where(mt => mt.MovieId == movie.Id).Select(mt => mt.TagId).ToListAsync()));
+    }
+
+    [Fact]
+    public async Task TagMovie_ATagHeldOnlyThroughAClip_BecomesTheMoviesOwn()
+    {
+        var movie = await SeedAsync(new Movie { Code = "MCPTAG-2" });
+        var tag = await SeedAsync(new Tag { Name = "McpClipOnly" });
+        await SeedAsync(new MovieTag { MovieId = movie.Id, TagId = tag.Id, IsExplicit = false, FromClips = true });
+        await using var client = await ConnectAsync(factory);
+
+        var result = await CallAsync(client, "tag_movie", new() { ["id"] = movie.Id, ["tagId"] = tag.Id });
+
+        Assert.True(result.IsError is not true, Text(result));
+        var link = await ReadAsync(db => db.MovieTags.SingleAsync(mt => mt.MovieId == movie.Id && mt.TagId == tag.Id));
+        Assert.True(link.IsExplicit);
+        Assert.True(link.FromClips);
+    }
+
+    [Fact]
+    public async Task TagMovie_ByIdRefusesATagAwaitingReview_AsByName()
+    {
+        var movie = await SeedAsync(new Movie { Code = "MCPTAG-3" });
+        var pending = await SeedAsync(new Tag { Name = "McpPendingById", NeedsReview = true });
+        await using var client = await ConnectAsync(factory);
+
+        var result = await CallAsync(client, "tag_movie", new() { ["id"] = movie.Id, ["tagId"] = pending.Id });
+        var bulk = await CallAsync(client, "bulk_update_movies", new() { ["movieIds"] = new[] { movie.Id }, ["addTagIds"] = new[] { pending.Id } });
+
+        Assert.True(result.IsError);
+        Assert.Contains("awaiting review", Text(result));
+        Assert.True(bulk.IsError);
+        Assert.Contains("awaiting review", Text(bulk));
+        Assert.Empty(await ReadAsync(db => db.MovieTags.Where(mt => mt.MovieId == movie.Id).ToListAsync()));
     }
 
     [Fact]
@@ -804,6 +838,13 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         return entity;
     }
 
+    private async Task<T> ReadAsync<T>(Func<AppDbContext, Task<T>> read)
+    {
+        var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using var db = await dbFactory.CreateDbContextAsync();
+        return await read(db);
+    }
+
     private static string Text(CallToolResult result) => Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
 
     private static JsonElement Structured(CallToolResult result)
@@ -824,7 +865,8 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
 
         var expected = McpEndpointsTests.ExpectedTools.Concat(McpEndpointsTests.ExpectedDestructiveTools).ToDictionary();
         McpEndpointsTests.AssertTools(expected, tools);
-        Assert.Equal(McpEndpointsTests.ExpectedDestructiveTools.Keys.Order(), tools.Where(t => t.ProtocolTool.Annotations?.DestructiveHint == true).Select(t => t.Name).Order());
+        // rescan_movie is destructive-hinted (it may crop a poster.jpg) but is always on, so it isn't one of the added tools.
+        Assert.Equal(McpEndpointsTests.ExpectedDestructiveTools.Keys.Append("rescan_movie").Order(), tools.Where(t => t.ProtocolTool.Annotations?.DestructiveHint == true).Select(t => t.Name).Order());
         McpEndpointsTests.AssertNoFileDeletionArgument(tools);
     }
 
@@ -856,6 +898,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         var movie = await SeedAsync(new Movie { Code = "MCPRM-1" });
         var row = await SeedAsync(new TorrentDownload { MovieId = movie.Id, MovieCode = "MCPRM-1", Hash = "mcprm1hash", Status = TorrentDownloadStatus.Seeding });
         factory.QBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://qbittorrent.test");
+        factory.QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(true);
         await using var client = await ConnectAsync();
 
         var unknown = await CallAsync(client, "remove_download", new() { ["ids"] = new[] { row.Id, 987654 } });
@@ -865,5 +908,20 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         Assert.Equal([row.Id], removed.GetProperty("removed").EnumerateArray().Select(i => i.GetInt32()));
         await factory.QBittorrent.Received(1).DeleteTorrentAsync("mcprm1hash", false, Arg.Any<CancellationToken>());
         await factory.QBittorrent.DidNotReceive().DeleteTorrentAsync(Arg.Any<string>(), true, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RemoveDownload_WhenQBittorrentDoesNotDeleteTheTorrent_IsAToolError_AndKeepsTheDownload()
+    {
+        var movie = await SeedAsync(new Movie { Code = "MCPRM-2" });
+        var row = await SeedAsync(new TorrentDownload { MovieId = movie.Id, MovieCode = "MCPRM-2", Hash = "mcprm2hash", Status = TorrentDownloadStatus.Seeding });
+        factory.QBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://qbittorrent.test");
+        factory.QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(false);
+        await using var client = await ConnectAsync();
+
+        var result = await CallAsync(client, "remove_download", new() { ["ids"] = new[] { row.Id } });
+
+        Assert.True(result.IsError);
+        Assert.Null((await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == row.Id))).RemovedFromClientAt);
     }
 }

@@ -21,7 +21,7 @@ public static class CatalogApiEndpoints
 
         catalog.MapGet("/releases", BrowseAsync)
             .WithSummary("r18.dev releases matching the filters, newest first, each with its library status, one page at a time")
-            .WithDescription("As the Movies page's \"All releases\" shows them: retailer and distributor variants of one release collapsed, distributor-only releases left out. A deep skip reads the dump from the start, so it gets slower the further in it goes.")
+            .WithDescription("As the Movies page's \"All releases\" shows them: retailer and distributor variants of one release collapsed, distributor-only releases left out. A deep skip reads the dump from the start, so it gets slower the further in it goes, and a skip over 5000 is a 400.")
             .Produces<Page<CatalogRelease>>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
@@ -76,7 +76,7 @@ public static class CatalogApiEndpoints
     /// <param name="vr">any (the default), only or exclude.</param>
     /// <param name="compilation">any (the default), only or exclude.</param>
     /// <param name="includeDeleted">Also list releases matching a movie that was deleted from the library (default false).</param>
-    /// <param name="skip">How many to skip (default 0).</param>
+    /// <param name="skip">How many to skip (0–5000, default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> BrowseAsync(
         HttpContext http,

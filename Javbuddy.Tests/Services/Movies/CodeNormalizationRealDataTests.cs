@@ -137,6 +137,30 @@ public class CodeNormalizationRealDataTests
     // ---- A real multi-disc set: same canonical key, but these are genuinely different discs,
     // not duplicates — documents a real limitation rather than asserting it's "correct". ----
 
+    // A TK/PB/RS/KS start is a distributor prefix only on a 4+ letter code (as in IsDistributorRelease); on a 3-letter
+    // code it's the studio's own letters, so these must not collapse onto "D-123" / "L-10".
+    [Theory]
+    [InlineData("PBD-123", "KSD-123")]
+    [InlineData("PBD-123", "RSD-123")]
+    [InlineData("KSD-123", "RSD-123")]
+    [InlineData("PBD-123", "D-123")]
+    [InlineData("KSL-10", "L-10")]
+    [InlineData("RSD123", "D-123")]
+    public void GetCanonicalKey_ThreeLetterTkPbRsKsCodes_AreNotCollapsed(string a, string b)
+    {
+        Assert.NotEqual(CodeNormalization.GetCanonicalKey(a), CodeNormalization.GetCanonicalKey(b));
+    }
+
+    [Theory]
+    [InlineData("PBD-123", "PBD-123")]
+    [InlineData("PBD-0123", "PBD123")]
+    [InlineData("RSSS006", "SS-006")]
+    [InlineData("TKMIH-007", "MIH-007")]
+    public void GetCanonicalKey_ThreeLetterCodesKeepTheirPrefix_AndFourLetterDistributorPrefixesStillStrip(string a, string b)
+    {
+        Assert.Equal(CodeNormalization.GetCanonicalKey(a), CodeNormalization.GetCanonicalKey(b));
+    }
+
     [Fact]
     public void GetCanonicalKey_RealMultiDiscSet_CollapsesToOneCanonicalKey()
     {

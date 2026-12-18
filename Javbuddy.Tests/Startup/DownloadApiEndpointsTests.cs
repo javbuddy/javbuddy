@@ -254,6 +254,7 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         var movie = await SeedAsync(new Movie { Code = "APIQ-3" });
         var row = await SeedDownloadAsync(movie, "remove me", d => d.Hash = "apiq3hash");
         QBittorrentConfigured();
+        factory.QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(true);
 
         var removed = await JsonAsync(await Client().DeleteAsync($"/api/v1/queue/{row.Id}"));
 
@@ -262,6 +263,22 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         await factory.QBittorrent.DidNotReceive().DeleteTorrentAsync(Arg.Any<string>(), true, Arg.Any<CancellationToken>());
         var stored = await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == row.Id));
         Assert.Equal(TorrentDownloadStatus.Removed, stored.Status);
+    }
+
+    [Fact]
+    public async Task RemoveOne_WhenQBittorrentDoesNotDeleteTheTorrent_Is502_AndKeepsItInTheQueue()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIQ-3B" });
+        var row = await SeedDownloadAsync(movie, "stuck", d => d.Hash = "apiq3bhash");
+        QBittorrentConfigured();
+        factory.QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(false);
+
+        await ProblemAsync(await Client().DeleteAsync($"/api/v1/queue/{row.Id}"), HttpStatusCode.BadGateway);
+
+        var stored = await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == row.Id));
+        Assert.Null(stored.RemovedFromClientAt);
+        Assert.NotEqual(TorrentDownloadStatus.Removed, stored.Status);
+        await factory.QBittorrent.DidNotReceive().DeleteTorrentAsync(Arg.Any<string>(), true, Arg.Any<CancellationToken>());
     }
 
     [Fact]

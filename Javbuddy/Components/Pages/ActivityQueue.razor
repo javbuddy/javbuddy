@@ -31,6 +31,11 @@
 
 <h1 class="data-page-title activity-title">Queue</h1>
 
+@if (removeError is not null)
+{
+    <div class="alert alert-danger" style="max-width: 640px;" role="alert">@removeError</div>
+}
+
 @if (rows is null)
 {
     <LoadingIndicator />
@@ -96,6 +101,7 @@ else
     private readonly SelectionSet<int> selected = new();
     private bool refreshing;
     private bool removing;
+    private string? removeError;
     private CancellationTokenSource? liveCts;
     private string? qbittorrentUrl;
 
@@ -195,7 +201,8 @@ else
         removing = true;
         try
         {
-            await QueueService.RemoveAsync(selected.ToList());
+            var result = await QueueService.RemoveAsync(selected.ToList());
+            removeError = result.Success ? null : result.ErrorMessage;
 
             selected.Clear();
             await LoadAsync();

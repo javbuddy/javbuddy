@@ -2,6 +2,7 @@ using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Tasks;
@@ -153,7 +154,7 @@ public class ActivityQueueTests : BunitContext
             Task.FromResult(new List<TorrentDownload> { new() { Id = 1, MovieCode = "AAA-001", ReleaseTitle = "Release", Status = TorrentDownloadStatus.Completed } }),
             Task.FromException<List<TorrentDownload>>(new InvalidOperationException("reload failed")));
         queue.RemoveAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
-            .Returns(Task.FromException(new InvalidOperationException("remove failed")));
+            .Returns(Task.FromException<OperationResult>(new InvalidOperationException("remove failed")));
         Services.AddSingleton(new TorrentChangeNotifier());
         Services.AddSingleton<TimeProvider>(clock);
         Services.AddSingleton(Substitute.For<IQBittorrentClient>());
@@ -188,5 +189,21 @@ public class ActivityQueueTests : BunitContext
         await Record.ExceptionAsync(() => remove.ClickAsync());
 
         Assert.False(cut.Find("button.activity-toolbar-btn-danger").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task RemoveSelected_WhenQBittorrentDidNotRemoveATorrent_ShowsTheError()
+    {
+        var queue = SetUpFailingQueue();
+        queue.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(
+            new List<TorrentDownload> { new() { Id = 1, MovieCode = "AAA-001", ReleaseTitle = "Release", Status = TorrentDownloadStatus.Completed } });
+        queue.RemoveAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(new OperationResult(false, "qBittorrent didn't remove 1 of 1 torrents (is it reachable?); they are still in the queue."));
+        var cut = Render<ActivityQueue>();
+        await cut.FindAll("input[type=checkbox]")[1].ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = true });
+
+        await Record.ExceptionAsync(() => cut.Find("button.activity-toolbar-btn-danger").ClickAsync());
+
+        Assert.Contains("didn't remove 1 of 1", cut.Find("div.alert-danger").TextContent);
     }
 }

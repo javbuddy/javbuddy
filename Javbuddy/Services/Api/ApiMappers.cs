@@ -63,8 +63,8 @@ public static partial class ApiMappers
         run.ProgressCurrent,
         run.ProgressTotal,
         run.ProgressStage,
-        run.ResultSummary,
-        run.ErrorMessage);
+        RedactPaths(run.ResultSummary),
+        RedactPaths(run.ErrorMessage));
 
     public static TaskRunStatus ToTaskRunStatus(ScheduledTaskRun run) =>
         run.EndedAt is not null ? (run.Success ? TaskRunStatus.Succeeded : TaskRunStatus.Failed)
@@ -78,7 +78,7 @@ public static partial class ApiMappers
         state.LastCompleted is { } lastCompleted ? ToTaskRun(lastCompleted) : null);
 
     public static DiskSpaceItem ToDiskSpaceItem(DiskSpaceInfo info) =>
-        new(info.Location, info.Label, info.FreeBytes, info.TotalBytes, info.UsedBytes);
+        new(info.Name ?? info.Label ?? "Storage", info.FreeBytes, info.TotalBytes, info.UsedBytes);
 
     /// <summary>Same rules as the header search box: a movie has a poster once metadata named its source, and an actor
     /// an image once a thumbnail is stored.</summary>

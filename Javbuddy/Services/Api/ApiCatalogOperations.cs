@@ -52,6 +52,10 @@ public static class ApiCatalogOperations
     public static async Task<ApiOutcome<Page<CatalogRelease>>> BrowseAsync(CatalogBrowseQuery query, IR18DevReleaseBrowseService browse, string pathBase, CancellationToken ct)
     {
         ApiPaging.TryResolve(query.Skip, query.Take, out var skip, out var take, out var errors);
+        if (skip > R18DevReleaseBrowseService.MaxRangeSkip)
+        {
+            errors["skip"] = [$"skip must be {R18DevReleaseBrowseService.MaxRangeSkip} or less: the catalog is read from its start. Narrow the filters instead."];
+        }
         var status = Resolve(query.Status, "status", Statuses, R18DevCatalogStatus.All, errors);
         var vr = Resolve(query.Vr, "vr", Flags, R18DevCatalogFlag.Any, errors);
         var compilation = Resolve(query.Compilation, "compilation", Flags, R18DevCatalogFlag.Any, errors);

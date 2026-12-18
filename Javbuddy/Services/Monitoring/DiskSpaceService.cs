@@ -22,7 +22,9 @@ public interface IDiskSpaceService
     Task<List<DiskSpaceInfo>> GetDiskSpaceAsync(string dataDirectory, string imageCachePath, CancellationToken ct = default);
 }
 
-public record DiskSpaceInfo(string Location, long FreeBytes, long TotalBytes, string? Label = null)
+/// <param name="Name">A short name that says what the location is without showing where it is ("Data", "Library 2"), for
+/// the public API and MCP, which never reveal a server path. Label is for the System &gt; Status page, which shows both.</param>
+public record DiskSpaceInfo(string Location, long FreeBytes, long TotalBytes, string? Label = null, string? Name = null)
 {
     public long UsedBytes => Math.Max(0, TotalBytes - FreeBytes);
 }
@@ -60,21 +62,22 @@ public class DiskSpaceService(
 
     public async Task<List<DiskSpaceInfo>> GetDiskSpaceAsync(string dataDirectory, string imageCachePath, CancellationToken ct = default)
     {
-        var locations = new List<(string Path, string? Label)> { (dataDirectory, null) };
-        locations.AddRange((await localLibraryClient.GetRootPathsAsync(ct)).Select(path => (path, (string?)null)));
-        locations.Add((imageCachePath, "Image Cache"));
-        if (objectStores.LocalRoot is { } objectStoreRoot) locations.Add((objectStoreRoot, "Object Store"));
+        var locations = new List<(string Path, string? Label, string Name)> { (dataDirectory, null, "Data") };
+        var roots = (await localLibraryClient.GetRootPathsAsync(ct)).ToList();
+        locations.AddRange(roots.Select((path, i) => (path, (string?)null, roots.Count > 1 ? $"Library {i + 1}" : "Library")));
+        locations.Add((imageCachePath, "Image Cache", "Image Cache"));
+        if (objectStores.LocalRoot is { } objectStoreRoot) locations.Add((objectStoreRoot, "Object Store", "Object Store"));
 
         var result = new List<DiskSpaceInfo>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (path, label) in locations)
+        foreach (var (path, label, name) in locations)
         {
             if (!seen.Add(path)) continue;
 
             var drive = TryGetDriveInfo(path);
             if (drive is null) continue;
 
-            result.Add(new DiskSpaceInfo(path, drive.AvailableFreeSpace, drive.TotalSize, label));
+            result.Add(new DiskSpaceInfo(path, drive.AvailableFreeSpace, drive.TotalSize, label, name));
         }
 
         return result;

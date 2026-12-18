@@ -59,7 +59,9 @@ public interface IR18DevReleaseBrowseService
     /// <summary>The browse's releases from <paramref name="skip"/>, at most <paramref name="take"/> of them, in
     /// <see cref="BrowseAsync"/>'s order: its pages are read from the start, each skipping the releases shown on the
     /// pages before, as the Movies page's "Show more" does, until the range is filled. <c>HasMore</c> says whether any
-    /// follow. A deep range costs one dump query per <see cref="R18DevReleaseBrowseService.PageSize"/> rows before it.</summary>
+    /// follow. A deep range costs one dump query per <see cref="R18DevReleaseBrowseService.PageSize"/> rows before it, so
+    /// <paramref name="skip"/> beyond <see cref="R18DevReleaseBrowseService.MaxRangeSkip"/> is refused with an
+    /// <see cref="ArgumentOutOfRangeException"/>.</summary>
     Task<R18DevReleaseBrowseResult> BrowseRangeAsync(R18DevCatalogFilter filter, int skip, int take, CancellationToken ct = default);
 
     /// <summary>How many releases match <paramref name="filter"/> (ignoring its status), per status,
@@ -93,6 +95,9 @@ public class R18DevReleaseBrowseService(IR18DevSettingsService settingsService, 
     /// <summary>Rows fetched per page — what the Movies page shows per "Show more".</summary>
     public const int PageSize = 200;
 
+    /// <summary>The deepest <c>skip</c> <see cref="BrowseRangeAsync"/> takes: 25 dump pages' worth of releases.</summary>
+    public const int MaxRangeSkip = 5000;
+
     public async Task<R18DevReleaseBrowseResult> BrowseAsync(R18DevCatalogFilter filter, int offset, IReadOnlySet<string>? alreadyShown = null, CancellationToken ct = default)
     {
         var (enabled, availability) = await GetAvailabilityAsync(ct);
@@ -125,6 +130,8 @@ public class R18DevReleaseBrowseService(IR18DevSettingsService settingsService, 
 
     public async Task<R18DevReleaseBrowseResult> BrowseRangeAsync(R18DevCatalogFilter filter, int skip, int take, CancellationToken ct = default)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(skip);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(skip, MaxRangeSkip);
         var rows = new List<R18DevReleaseRow>();
         var shown = new HashSet<string>(StringComparer.Ordinal);
         var offset = 0;
