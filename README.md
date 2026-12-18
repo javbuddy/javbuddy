@@ -117,6 +117,8 @@ Javbuddy has a JSON API for scripts and other tools, under `/api/v1`. It's off b
 
 The same key also turns on an MCP server at `/mcp`, so an AI assistant such as Claude Code can search the library and make everyday changes. It deletes no movie or file and writes no `.nfo` files, though a task it runs still does its usual tidying, such as removing old automatic backups. Grabbing releases and removing downloads are off unless you set `Mcp__AllowDestructive=true`. See [MCP server](docs/configuration.md#mcp-server) for connecting a client.
 
+[Javbuddy Companion](https://github.com/javbuddy/javbuddy-companion) is a Chrome extension built on this API. It marks release codes on the web pages you browse with their status in your library (got, wanted, downloading) and lets you add a code to the wanted list from the page.
+
 ## Tech stack
 
 - .NET 11 Blazor Server (interactive server rendering over SignalR)
