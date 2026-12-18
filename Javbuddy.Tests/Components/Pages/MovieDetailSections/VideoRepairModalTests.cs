@@ -29,6 +29,18 @@ public class VideoRepairModalTests : BunitContext
     }
 
     [Fact]
+    public void Description_IsInInfoTip_WithoutTimeEstimate()
+    {
+        var movie = new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got };
+        var cut = Render<VideoRepairModal>(p => p.Add(x => x.Movie, movie).Add(x => x.Show, true));
+
+        var tip = cut.Find(".info-tip");
+        Assert.Contains("Lossless container and timestamp repair (stream copy, no quality loss).", tip.GetAttribute("data-tip"));
+        Assert.DoesNotContain("seconds", cut.Markup);
+        Assert.Empty(cut.FindAll(".videorepair-desc"));
+    }
+
+    [Fact]
     public void WhenClosed_RendersNothing()
     {
         var movie = new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got };

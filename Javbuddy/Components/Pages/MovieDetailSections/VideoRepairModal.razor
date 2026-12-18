@@ -9,15 +9,11 @@
 
 @if (Show && ready)
 {
-    <ModalShell Themed="true" Title="Repair Video" MaxWidth="600px" OnClose="Close">
+    <ModalShell Themed="true" MaxWidth="600px" OnClose="Close">
+        <TitleContent>
+            <span class="d-inline-flex align-items-center gap-2">Repair Video <InfoTip PageHeader="true" Text="@RepairDescription" /></span>
+        </TitleContent>
         <ChildContent>
-            <div class="videorepair-intro">
-                <p class="videorepair-desc">
-                    Lossless container and timestamp repair (stream copy, no quality loss, ~10–30 seconds).
-                    Reconstructs strictly monotonic presentation timestamps from Picture Order Count (POC) and normalizes container headers, fixing choppy or stuttering playback in web browsers.
-                </p>
-            </div>
-
             @if (!FfmpegResolver.IsAvailable)
             {
                 <div class="alert alert-warning mb-3">
@@ -134,6 +130,8 @@
 }
 
 @code {
+    private const string RepairDescription = "Lossless container and timestamp repair (stream copy, no quality loss). Reconstructs strictly monotonic presentation timestamps from Picture Order Count (POC) and normalizes container headers, fixing choppy or stuttering playback in web browsers.";
+
     [Parameter, EditorRequired] public Movie Movie { get; set; } = null!;
     [Parameter] public EventCallback OnRepaired { get; set; }
 

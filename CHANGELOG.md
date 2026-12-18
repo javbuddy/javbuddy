@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- **The Repair Video dialog's explanation is an info button beside its title.** The paragraph under the title is now an ⓘ that shows it on hover or keyboard focus, and the "~10–30 seconds" estimate is gone from it.
+
 ### Fixed
 
 - **The API reference at `/api/docs` works behind an HTTPS reverse proxy.** Its "Test Request" calls went to `http://`, which the browser blocks on an HTTPS page as mixed content. The OpenAPI document now takes the scheme from the proxy's `X-Forwarded-Proto` header, as DeoVR's links already did.
