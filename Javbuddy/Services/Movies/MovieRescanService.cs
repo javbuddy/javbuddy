@@ -145,7 +145,7 @@ public class MovieRescanService(
                 if (await localLibraryClient.AnyRootReachableAsync(ct))
                 {
                     await using var db = await dbFactory.CreateDbContextAsync(ct);
-                    var movie = await db.Movies.FindAsync([movieId], ct);
+                    var movie = await db.Movies.Include(m => m.MovieFiles).FirstOrDefaultAsync(m => m.Id == movieId, ct);
                     // A movie that may sit on an offline root isn't known to be gone — leave it alone.
                     var unreachableRoots = new UnreachableRoots(await localLibraryClient.GetUnreachableRootPathsAsync(ct));
                     if (movie is not null && !unreachableRoots.MayHide(movie.LocalRootPath))
@@ -155,6 +155,7 @@ public class MovieRescanService(
                             movie.Status = MovieStatus.Missing;
                         }
                         LocalLibraryMetadataMapper.ClearLocalFileData(movie);
+                        db.MovieFiles.RemoveRange(movie.MovieFiles);
                         await db.SaveChangesAsync(ct);
                     }
                 }

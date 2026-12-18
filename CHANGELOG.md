@@ -10,6 +10,7 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ### Fixed
 
+- **A movie reverted to Missing because its folder is gone no longer keeps ghost versions.** A rescan cleared the movie's file details but left its version rows, so it still listed video files that no longer exist. Both the Library Rescan and a single movie's Rescan now remove them, and the next Library Rescan cleans up the ones already left behind.
 - **A cover shown from its remote URL is no longer cropped to its middle.** With the default `LocalMovies` image cache mode, the movie page's poster, the search box, Cleanup's summary and the metadata refresh dialog cut out the center of the full jacket scan. They now keep the front cover on the right, as the poster grid already did.
 - **The API reference at `/api/docs` works behind an HTTPS reverse proxy.** Its "Test Request" calls went to `http://`, which the browser blocks on an HTTPS page as mixed content. The OpenAPI document now takes the scheme from the proxy's `X-Forwarded-Proto` header, as DeoVR's links already did.
 

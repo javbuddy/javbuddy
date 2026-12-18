@@ -24,7 +24,8 @@ namespace Javbuddy.Services.Tasks;
 ///    LibraryImport.razor's Discover flow (create the row, then apply local .nfo/image metadata onto it).
 /// 3. Reverts deleted movies: any Got movie whose folder no longer exists goes back to Missing, with
 ///    its local-file-derived fields cleared via LocalLibraryMetadataMapper.ClearLocalFileData —
-///    descriptive Meta* fields are left alone since they're not tied to the file's presence. Logs a
+///    its version rows (MovieFiles) removed, and likewise any such rows an older revert left on a Missing
+///    movie with no recorded root. Descriptive Meta* fields are left alone since they're not tied to the file's presence. Logs a
 ///    debug message per reverted movie.
 /// 4. Probes MediaInfo, including detecting a video file upgrade/replacement: every Got movie gets a
 ///    cheap file-size/last-write-time check first (RefreshMediaInfoOnlyAsync), and only pays for the
@@ -321,7 +322,7 @@ public class LibraryRescanTask(
     private async Task<int> RevertDeletedMoviesAsync(FolderCodeMatcher folders, UnreachableRoots unreachableRoots, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var gotMovies = await db.Movies.Where(m => m.Status == MovieStatus.Got && m.Code != null).ToListAsync(ct);
+        var gotMovies = await db.Movies.Include(m => m.MovieFiles).Where(m => m.Status == MovieStatus.Got && m.Code != null).ToListAsync(ct);
 
         var reverted = 0;
         foreach (var movie in gotMovies)
@@ -334,13 +335,28 @@ public class LibraryRescanTask(
 
             movie.Status = MovieStatus.Missing;
             LocalLibraryMetadataMapper.ClearLocalFileData(movie);
+            db.MovieFiles.RemoveRange(movie.MovieFiles);
             logger.LogDebug("Local file no longer found for {Code} — reverted to Missing", movie.Code);
             reverted++;
         }
 
-        if (reverted > 0)
+        // Earlier versions reverted a movie without removing its version rows. A non-Got movie with no
+        // recorded root has no files, but only when every root is reachable could it not be on an offline one.
+        if (!unreachableRoots.MayHide(null))
+        {
+            var stale = await db.MovieFiles
+                .Where(f => f.Movie.Status != MovieStatus.Got && f.Movie.LocalRootPath == null)
+                .ToListAsync(ct);
+            db.MovieFiles.RemoveRange(stale);
+        }
+
+        if (db.ChangeTracker.HasChanges())
         {
             await db.SaveChangesAsync(ct);
+        }
+
+        if (reverted > 0)
+        {
             movieChangeNotifier?.NotifyChanged();
         }
         return reverted;

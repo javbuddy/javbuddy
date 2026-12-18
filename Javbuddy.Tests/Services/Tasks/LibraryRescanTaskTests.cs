@@ -356,6 +356,47 @@ public class LibraryRescanTaskTests
         Assert.Equal(expected, (await verifyDb.Movies.SingleAsync()).Status);
     }
 
+    [Theory]
+    [InlineData(false, 0)]  // every root reachable: the movie is reverted and its versions go
+    [InlineData(true, 1)]   // a root is offline: its versions stay
+    public async Task RunAsync_GotMovieWhoseFolderIsGone_RemovesItsVersionRowsOnlyWhenJudgeable(bool anyRootOffline, int expectedRows)
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got };
+            movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mkv" });
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+        }
+
+        var client = CreateLocalLibraryClient(folderCodes: []);
+        client.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns(anyRootOffline ? ["/offline"] : []);
+        await new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
+
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        Assert.Equal(expectedRows, await verifyDb.MovieFiles.CountAsync());
+    }
+
+    [Fact]
+    public async Task RunAsync_MissingMovieWithNoRootButStaleVersionRows_RemovesThem()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Missing };
+            movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mkv" });
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+        }
+
+        var client = CreateLocalLibraryClient(folderCodes: []);
+        await new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
+
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        Assert.Equal(0, await verifyDb.MovieFiles.CountAsync());
+    }
+
     [Fact]
     public async Task RunAsync_NoRootReachable_SkipsImportRevertAndEveryPerMoviePass()
     {
