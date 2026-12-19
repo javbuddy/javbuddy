@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+## [0.14.3] - 2026-12-19
+
+### Fixed
+
+- **The local-photo upload instructions for assistants are more reliable.** `add_actor_photo`'s description now names the `X-Api-Key` header and points to the server's `ImageUpload__MaxBatchFiles` limit instead of a fixed 500, and the example command in the configuration reference stops with a message when no images match and no longer fails under `set -e` when no album is given.
+
 ## [0.14.2] - 2026-12-19
 
 ### Added
