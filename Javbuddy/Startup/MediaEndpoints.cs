@@ -4,6 +4,7 @@ using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Trickplay;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.Net.Http.Headers;
 
 namespace Javbuddy.Startup;
@@ -13,6 +14,11 @@ public static class MediaEndpoints
 {
     public static void MapMediaEndpoints(this WebApplication app)
     {
+        // The image routes answer a missing image with a bare 404, not the HTML not-found page: an <img> can't show
+        // that page, and re-executing it renders the whole app shell (layout, nav menu and its queries) for every
+        // missing thumbnail, poster or clip screenshot still being generated.
+        var images = app.MapGroup("").WithMetadata(new SkipStatusCodePages());
+
         // Serves a movie's poster/fanart out of the local WebP image cache (converted, opaquely stored; see
         // ILocalImageCacheService), converting on demand on a cache miss. A poster with no local file on a
         // Missing movie is cropped locally from the remote cover instead of serving the raw (often
@@ -21,7 +27,7 @@ public static class MediaEndpoints
         // "movie" is code-shaped, not a Movie row, so RemotePosterCropService's Code-keyed cache works for it
         // unchanged. Anything else with no local file falls back to a 302 to the movie's remote metadata
         // image, so every consumer can point at this one URL shape.
-        app.MapGet("/image-cache/{code}/{role}/{variant}", async (
+        images.MapGet("/image-cache/{code}/{role}/{variant}", async (
             HttpContext http, string code, string role, string variant,
             IImageServingService imageServingService, ILocalImageCache imageCache, CancellationToken ct) =>
         {
@@ -68,7 +74,7 @@ public static class MediaEndpoints
 
         // One sheet of a movie's locally generated trickplay. The identity names one exact
         // video file, so a sheet never changes under its URL.
-        app.MapGet("/trickplay/{movieId:int}/{identity}/{index:int}.webp", async (
+        images.MapGet("/trickplay/{movieId:int}/{identity}/{index:int}.webp", async (
             HttpContext http, int movieId, string identity, int index, ITrickplayService trickplay, CancellationToken ct) =>
         {
             var tile = await trickplay.OpenTileAsync(movieId, identity, index, ct);
@@ -77,7 +83,7 @@ public static class MediaEndpoints
 
         // A scene's generated screenshot ("thumb") or hover preview video ("preview"),.
         // 404 while it's missing or stale; that request also queues its (re)generation.
-        app.MapGet("/scene-image/{sceneId:int}/{variant}", async (
+        images.MapGet("/scene-image/{sceneId:int}/{variant}", async (
             HttpContext http, int sceneId, string variant, ISceneMediaService sceneMedia, CancellationToken ct) =>
         {
             var path = await sceneMedia.GetFilePathAsync(sceneId, variant, ct);
@@ -85,7 +91,7 @@ public static class MediaEndpoints
         });
 
         // A highlight's generated screenshot or hover preview; same contract as /scene-image.
-        app.MapGet("/highlight-image/{highlightId:int}/{variant}", async (
+        images.MapGet("/highlight-image/{highlightId:int}/{variant}", async (
             HttpContext http, int highlightId, string variant, IHighlightMediaService highlightMedia, CancellationToken ct) =>
         {
             var path = await highlightMedia.GetFilePathAsync(highlightId, variant, ct);
@@ -93,7 +99,7 @@ public static class MediaEndpoints
         });
 
         // An apex's generated screenshot or hover preview; same contract as /highlight-image.
-        app.MapGet("/apex-image/{apexId:int}/{variant}", async (
+        images.MapGet("/apex-image/{apexId:int}/{variant}", async (
             HttpContext http, int apexId, string variant, IApexMediaService apexMedia, CancellationToken ct) =>
         {
             var path = await apexMedia.GetFilePathAsync(apexId, variant, ct);
@@ -103,7 +109,7 @@ public static class MediaEndpoints
         // Serves one image from a movie's local "extrafanart" subfolder out of the local WebP image
         // cache, by natural-sort index (not filename — see CachedImage.Index). No remote fallback here:
         // extrafanart has no equivalent remote-metadata field.
-        app.MapGet("/image-cache/{code}/extrafanart/{index}/{variant}", async (
+        images.MapGet("/image-cache/{code}/extrafanart/{index}/{variant}", async (
             HttpContext http, string code, int index, string variant, ILocalImageCacheService imageCacheService, ILocalImageCache imageCache, CancellationToken ct) =>
         {
             var path = await imageCacheService.GetOrCreateAsync(code, LocalImageCacheService.RoleExtraFanart, index, variant, ct);
@@ -116,14 +122,14 @@ public static class MediaEndpoints
         // redirects to external domains or leaks client network traffic.
         // Uses "no-cache" so browsers revalidate with ETag / Last-Modified on every view — ensuring
         // newly uploaded or cropped custom portraits reflect immediately without hard reloads.
-        app.MapGet("/actor-image/{actorId:int}/{variant}", async (
+        images.MapGet("/actor-image/{actorId:int}/{variant}", async (
             HttpContext http, int actorId, string variant, IActorImageCacheService imageCacheService, CancellationToken ct) =>
         {
             var result = await imageCacheService.GetOrCreateAsync(actorId, variant, ct);
             return ServeImage(http, result, "no-cache");
         });
 
-        app.MapGet("/actor-photo/{photoId:int}/{variant}", async (
+        images.MapGet("/actor-photo/{photoId:int}/{variant}", async (
             HttpContext http, int photoId, string variant, IActorPhotoService actorPhotoService, CancellationToken ct) =>
         {
             var result = await actorPhotoService.GetImageAsync(photoId, variant, ct);
@@ -185,4 +191,7 @@ public static class MediaEndpoints
         ".mp4" => "video/mp4",
         _ => "application/octet-stream",
     };
+
+    // Endpoint metadata the status code pages middleware (UseStatusCodePagesWithReExecute) checks to leave a response alone.
+    private sealed class SkipStatusCodePages : ISkipStatusCodePagesMetadata;
 }
