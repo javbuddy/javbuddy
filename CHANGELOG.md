@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- **Upgrading from a version before 0.10.0 no longer stalls at startup on a large image cache.** The database upgrade to 0.10.0 removes image cache entries whose movie codes differ only by case, and it compared every entry with every other one: with about 100,000 cached images (a few thousand movies with screenshots), Javbuddy spent several minutes on it before it started answering. It now takes well under a second. Databases already on 0.10.0 or later aren't affected.
+
 ## [0.14.3] - 2026-12-19
 
 ### Fixed

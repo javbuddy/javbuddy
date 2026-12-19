@@ -45,6 +45,31 @@ public sealed class CodeColumnsNoCaseMigrationTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task Upgrade_OfALargeImageCache_FinishesQuickly()
+    {
+        // The case-duplicate cleanup once compared every row with every earlier one: ~18 s for 30,000 rows, and
+        // minutes for a real cache of ~100k, all before the app starts listening.
+        const int rows = 30_000;
+        var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options;
+        await using var db = new AppDbContext(options);
+        var migrator = db.GetService<IMigrator>();
+        await migrator.MigrateAsync(PreviousMigration);
+        await Exec($"""
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows})
+            INSERT INTO "CachedImages" ("Id", "Code", "Role", "Index", "Variant", "StorageId", "SourceUrl", "SourceIdentity", "SourceLength", "SourceLastWriteUtc", "UpdatedAt")
+            SELECT i, 'ABP-' || (i / 30), 'extrafanart', i % 30, 'thumb', printf('00000000-0000-0000-0000-%012d', i), '', '', 0, '2026-01-01', '2026-01-01' FROM n
+            """);
+        await Image(rows + 1, "abp-1", "extrafanart", 0, "thumb"); // case-duplicate of row 30
+
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        await migrator.MigrateAsync();
+        stopwatch.Stop();
+
+        Assert.Equal(rows, await db.CachedImages.CountAsync());
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"Upgrade took {stopwatch.Elapsed}.");
+    }
+
     private Task Image(int id, string code, string role, int index, string variant) =>
         Exec($"""
             INSERT INTO "CachedImages" ("Id", "Code", "Role", "Index", "Variant", "StorageId", "SourceUrl", "SourceIdentity", "SourceLength", "SourceLastWriteUtc", "UpdatedAt")
