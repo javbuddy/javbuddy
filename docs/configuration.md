@@ -156,8 +156,9 @@ The server can't read files on the assistant's machine, so to add a folder of im
 ```bash
 shopt -s nullglob nocaseglob
 files=(./photos/*.{jpg,jpeg,png,webp,gif,mp4,webm})
+[ ${#files[@]} -gt 0 ] || { echo "no images found" >&2; exit 1; }
 args=(); for f in "${files[@]}"; do args+=(-F "files=@$f"); done
-[ -n "$ALBUM" ] && args+=(-F "albumId=$ALBUM")
+if [ -n "$ALBUM" ]; then args+=(-F "albumId=$ALBUM"); fi
 curl -sS -H "X-Api-Key: $JAVBUDDY_API_KEY" "${args[@]}" "https://<host>/api/v1/actors/$ACTOR/photos"
 ```
 

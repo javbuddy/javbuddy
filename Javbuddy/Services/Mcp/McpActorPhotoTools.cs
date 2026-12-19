@@ -9,9 +9,9 @@ namespace Javbuddy.Services.Mcp;
 
 /// <summary>MCP tools for an actor's pictures: reading the photo gallery, adding a photo, albums, moving a photo and
 /// setting the portrait. Each acts through the same shared operation (<see cref="ApiActorPhotoOperations"/>) as the REST
-/// route it mirrors. MCP can't send file bytes, so a new image always comes from a URL (or, for the portrait, one of the
-/// actor's gallery photos); local files go through the multipart REST upload from the client's side instead, which
-/// the add_actor_photo description says. These pictures live in Javbuddy's own data and image cache; nothing in the media library is
+/// route it mirrors. MCP can't send file bytes, so a new image always comes from a URL (or, for the portrait, one of
+/// the actor's gallery photos). Local files go through the multipart REST upload from the client's side instead, as
+/// the add_actor_photo description explains. These pictures live in Javbuddy's own data and image cache; nothing in the media library is
 /// touched. Deleting a photo or an album and removing the portrait are in
 /// <see cref="McpActorPhotoDestructiveTools"/>.</summary>
 [McpServerToolType]
@@ -31,7 +31,7 @@ public sealed class McpActorPhotoTools(IHttpContextAccessor http, IActorService 
 
     [McpServerTool(Name = "add_actor_photo", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorPhotosAdded))]
-    [Description("Fetch an image from a URL (a JPEG, PNG or WebP, within the upload size limit) and add it to an actor's photo gallery, into one of their albums when albumId is given. Each call adds another photo. This tool can't read local files: to upload files from the user's machine, such as a whole directory, run a shell command that POSTs them as multipart/form-data (one -F files=@<path> per file, and albumId) to this server's /api/v1/actors/{actorId}/photos with the same API key, at most 500 files a request. Returns the photo added, with its id.")]
+    [Description("Fetch an image from a URL (a JPEG, PNG or WebP, within the upload size limit) and add it to an actor's photo gallery, into one of their albums when albumId is given. Each call adds another photo. This tool can't read local files: to upload files from the user's machine, such as a whole directory, run a shell command that POSTs them as multipart/form-data (one -F files=@<path> per file, and albumId) to this server's /api/v1/actors/{actorId}/photos with the same API key in the X-Api-Key header (the route also takes GIFs and MP4 or WebM clips), within the server's batch limit (ImageUpload__MaxBatchFiles, 500 by default) a request. Returns the photo added, with its id.")]
     public async Task<CallToolResult> AddActorPhoto(
         [Description("The actor's id.")] int actorId,
         [Description("The image's http(s) URL.")] string url,
