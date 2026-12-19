@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-19
+
 ### Added
 
 - **The JSON API can delete, merge and ignore movies, actors and tags.** `DELETE /movies/{id}` removes a movie from the library, as Delete on its page does, and lists it under `/history/deleted`; add `?deleteFiles=true` to also delete its library folder, the files `/movies/{id}/delete-preview` lists. `POST /actors/{id}/merge` merges an actor into another one (send `targetActorId`; `updateNfoOnDisk: true` also renames them in their movies' `.nfo` files, as the Merge dialog's option does), and `DELETE /actors/{id}` deletes one. `POST /tags/{id}/ignore` ignores a tag, as the Tags page does, `POST /tags/{id}/merge` merges it into another (`targetTagId`, and `createReplacementRule` to keep metadata mapping it to the target), and `DELETE /tags/{id}` deletes it. `POST /tags/bulk` takes `ignore` and `merge` too, for up to 500 tags. A merge answers with the actor or tag merged into, and a delete or ignore answers 204. An unknown id is a 404, and a change the app refuses, such as merging something into itself or deleting a tag that has subtags, is a 422 with the reason.
