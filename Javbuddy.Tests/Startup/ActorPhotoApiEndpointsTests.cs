@@ -6,7 +6,10 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Images;
+using Javbuddy.Startup.Api;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.AspNetCore.Http.Metadata;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SkiaSharp;
@@ -393,6 +396,50 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         Assert.Contains($"{ImageUploadSettings.Default.MaxSizeMb} MB", problem.GetProperty("detail").GetString());
 
         Assert.False(await HasCustomPortraitAsync(actor.Id));
+    }
+
+    [Fact]
+    public async Task SetPortrait_ARequestOverItsLimit_Is422_WithoutReadingTheForm()
+    {
+        var actor = await SeedActorAsync("Portraithuge");
+        var limit = ActorPhotoApiEndpoints.PortraitRequestLimit(ImageUploadSettings.Default);
+
+        using var huge = Form(("file", "p.png", new byte[limit + 1]));
+        var problem = await ProblemAsync(await Client().PutAsync($"/api/v1/actors/{actor.Id}/portrait", huge), HttpStatusCode.UnprocessableEntity);
+
+        Assert.Contains($"{ImageUploadSettings.Default.MaxSizeMb} MB", problem.GetProperty("detail").GetString());
+        Assert.False(await HasCustomPortraitAsync(actor.Id));
+    }
+
+    [Fact]
+    public void SetPortrait_TheFormLimitIsAboveTheRequestLimit_SoALargerConfiguredSizeStillFits()
+    {
+        var endpoint = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Single(e => e.RoutePattern.RawText?.EndsWith("/portrait", StringComparison.Ordinal) == true
+                && e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Contains("PUT") == true);
+
+        var requestLimit = endpoint.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize;
+        var formLimit = endpoint.Metadata.GetMetadata<IFormOptionsMetadata>()?.MultipartBodyLengthLimit;
+
+        Assert.Equal(ActorPhotoApiEndpoints.PortraitRequestLimit(ImageUploadSettings.Default), requestLimit);
+        Assert.True(formLimit > requestLimit, $"form limit {formLimit}, request limit {requestLimit}");
+    }
+
+    [Fact]
+    public async Task AddPhotos_AJsonBodyOverItsLimit_Is422_AndAddsNothing()
+    {
+        var actor = await SeedActorAsync("Photojsonhuge");
+        var padding = new string(' ', (int)ActorPhotoApiEndpoints.MaxPhotoJsonBytes);
+        var json = "{\"url\":\"https://example.com/p.png\"" + padding + "}";
+
+        var problem = await ProblemAsync(
+            await Client().PostAsync($"/api/v1/actors/{actor.Id}/photos", Body(json)),
+            HttpStatusCode.UnprocessableEntity);
+
+        Assert.Contains("too large", problem.GetProperty("detail").GetString());
+        var gallery = await JsonAsync(await Client().GetAsync($"/api/v1/actors/{actor.Id}/photos"));
+        Assert.Equal(0, gallery.GetProperty("photos").GetArrayLength());
     }
 
     [Theory]

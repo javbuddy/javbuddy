@@ -77,8 +77,15 @@ public sealed class McpLibraryDestructiveTools(
         [Description("The ids of the tags to merge away (1-500).")] int[] sourceIds,
         [Description("The id of the tag to keep.")] int targetId,
         [Description("true also makes metadata naming a merged tag add the target from now on (default false).")] bool? createReplacementRule = null,
-        CancellationToken ct = default) =>
-        McpToolResults.From(
+        CancellationToken ct = default)
+    {
+        // Checked here so the error names this tool's argument, not the REST route's tagIds.
+        if (sourceIds is not { Length: > 0 } || sourceIds.Length > MaxMergeTags)
+        {
+            return McpToolResults.Error(ApiError.Invalid("sourceIds", $"sourceIds must hold between 1 and {MaxMergeTags} ids."));
+        }
+        return McpToolResults.From(
             await ApiTagOperations.MergeManyAsync(sourceIds, targetId, createReplacementRule == true, MaxMergeTags, tags, ct),
             r => $"Merged {r.Updated} tags into tag {targetId}.");
+    }
 }

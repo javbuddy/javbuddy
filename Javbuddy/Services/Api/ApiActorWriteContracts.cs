@@ -85,5 +85,8 @@ public sealed record TagBulkRequest(IReadOnlyList<int>? TagIds, TagBulkAction? A
 
 /// <summary>POST /tags/bulk. <c>updated</c> counts the tags this call changed: for <c>approve</c>, one already approved
 /// or an id that names no tag isn't counted; for <c>ignore</c>, a tag with subtags is skipped and isn't counted; for
-/// <c>merge</c>, it's the tags merged into <c>targetTagId</c> (null for the other actions).</summary>
-public sealed record TagBulkResult(TagBulkAction Action, int Updated, int? TargetTagId = null);
+/// <c>merge</c>, it's the tags merged into <c>targetTagId</c>, which only a merge answers.</summary>
+public sealed record TagBulkResult(
+    TagBulkAction Action,
+    int Updated,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TargetTagId = null);

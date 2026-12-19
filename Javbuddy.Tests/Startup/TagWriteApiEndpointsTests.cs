@@ -208,6 +208,8 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
             Body($$"""{"tagIds":[{{first.Id}}],"action":"approve"}""")));
 
         Assert.Equal("approve", json.GetProperty("action").GetString());
+        // Only a merge names a target: approve answers what it did before merge existed.
+        Assert.False(json.TryGetProperty("targetTagId", out _));
         Assert.Equal(2, json.GetProperty("updated").GetInt32());
         Assert.Equal(0, again.GetProperty("updated").GetInt32());
         Assert.False((await ReadAsync(first.Id)).NeedsReview);
@@ -350,6 +352,7 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
             Body($$"""{"tagIds":[{{first.Id}},{{second.Id}},{{first.Id}},{{parent.Id}}],"action":"ignore"}""")));
 
         Assert.Equal("ignore", json.GetProperty("action").GetString());
+        Assert.False(json.TryGetProperty("targetTagId", out _));
         Assert.Equal(2, json.GetProperty("updated").GetInt32());
         Assert.False(await ExistsAsync(first.Id));
         Assert.False(await ExistsAsync(second.Id));

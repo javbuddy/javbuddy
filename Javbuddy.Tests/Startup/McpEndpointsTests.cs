@@ -1250,10 +1250,12 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         await SeedAsync(new MovieTag { MovieId = movie.Id, TagId = first.Id, IsExplicit = true });
         await using var client = await ConnectAsync();
 
+        var none = await CallAsync(client, "merge_tags", new() { ["sourceIds"] = Array.Empty<int>(), ["targetId"] = target.Id });
         var unknown = await CallAsync(client, "merge_tags", new() { ["sourceIds"] = new[] { first.Id, 987654 }, ["targetId"] = target.Id });
         var onlyTarget = await CallAsync(client, "merge_tags", new() { ["sourceIds"] = new[] { target.Id }, ["targetId"] = target.Id });
         var json = Structured(await CallAsync(client, "merge_tags", new() { ["sourceIds"] = new[] { first.Id, second.Id, target.Id }, ["targetId"] = target.Id, ["createReplacementRule"] = true }));
 
+        Assert.Equal("Invalid arguments: sourceIds must hold between 1 and 500 ids.", Text(none));
         Assert.Equal("Not found: No tag has the id 987654.", Text(unknown));
         Assert.StartsWith("Refused:", Text(onlyTarget));
         Assert.Equal("merge", json.GetProperty("action").GetString());

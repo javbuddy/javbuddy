@@ -152,6 +152,18 @@ public class ApiActorPhotoOperationsTests
     }
 
     [Fact]
+    public async Task SetPortraitAsync_AServerFailureWhileSaving_IsntBlamedOnTheImage()
+    {
+        var images = Substitute.For<IActorImageCacheService>();
+        var photos = Substitute.For<IActorPhotoService>();
+        photos.GetGalleryAsync(5, Arg.Any<CancellationToken>()).Returns(new ActorPhotoGalleryData([], [Photo(3)]));
+        photos.GetPhotoBytesAsync(5, 3, Arg.Any<CancellationToken>()).Returns(Image);
+        images.SaveCustomImageAsync(5, Image, null, Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("No space left on device."));
+
+        await Assert.ThrowsAsync<IOException>(() => ApiActorPhotoOperations.SetPortraitAsync(5, null, 3, ActorsWith(5), photos, images, "", default));
+    }
+
+    [Fact]
     public async Task SetPortraitAsync_AnotherActorsPhoto_IsNotFound_WithoutReadingIt()
     {
         var photos = Substitute.For<IActorPhotoService>();

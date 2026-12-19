@@ -3,6 +3,7 @@ using System.Text.Json;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Api;
 using Javbuddy.Services.Images;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
@@ -20,6 +21,10 @@ public static class ActorPhotoApiEndpoints
     private const string Multipart = "multipart/form-data";
     private const string Json = "application/json";
 
+    /// <summary>The most a JSON body of POST /photos (a URL and an album id) may hold: the route's own size limit is
+    /// lifted for uploaded clips, which shouldn't let a JSON body grow without end.</summary>
+    public const long MaxPhotoJsonBytes = 64 * 1024;
+
     /// <summary>Room for the multipart framing around a portrait at the size limit.</summary>
     private const long PortraitFormOverheadBytes = 1024 * 1024;
 
@@ -36,7 +41,7 @@ public static class ActorPhotoApiEndpoints
 
         actors.MapPost("/photos", AddPhotosAsync)
             .WithSummary("Add photos to the actor's gallery: uploaded files, or one image fetched from a URL")
-            .WithDescription($"As multipart/form-data: one or more files (any field name) and an optional albumId field. Images (JPEG, PNG, WebP or GIF; animated GIFs and WebPs stay animated) are held to the upload size limit, {uploadSettings.MaxSizeMb} MB each; MP4 and WebM clips aren't; at most {uploadSettings.MaxBatchFiles} files a request (ImageUpload__MaxSizeMb and ImageUpload__MaxBatchFiles). One refused file refuses them all. As JSON: url, a JPEG, PNG or WebP fetched as the portrait dialog's \"from URL\" does, and an optional albumId. Answers the photos added. Another actor's album is a 404; a refused file or a URL that can't be fetched a 422 with the reason.")
+            .WithDescription($"As multipart/form-data: one or more files (any field name) and an optional albumId field. Images (JPEG, PNG, WebP or GIF; animated GIFs and WebPs stay animated) are held to the upload size limit, {uploadSettings.MaxSizeMb} MB each; MP4 and WebM clips aren't; at most {uploadSettings.MaxBatchFiles} files a request (ImageUpload__MaxSizeMb and ImageUpload__MaxBatchFiles). One refused file refuses them all. As JSON: url, a JPEG, PNG or WebP fetched as the portrait dialog's \"from URL\" does, and an optional albumId (a JSON body over {MaxPhotoJsonBytes / 1024} KB is a 422). Answers the photos added. Another actor's album is a 404; a refused file or a URL that can't be fetched a 422 with the reason.")
             // One Accepts for both: routing matches the content type against only the last one.
             .Accepts<ActorPhotoUrlRequest>(Json, Multipart)
             .AddOpenApiOperationTransformer(MultipartBody(MultipartPhotosSchema))
@@ -100,7 +105,10 @@ public static class ActorPhotoApiEndpoints
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
-            .WithMetadata(new RequestSizeLimitAttribute(uploadSettings.MaxSizeBytes + PortraitFormOverheadBytes));
+            .WithMetadata(new RequestSizeLimitAttribute(PortraitRequestLimit(uploadSettings)))
+            // The form's own limit (128 MB by default) would otherwise refuse a portrait a larger ImageUpload__MaxSizeMb
+            // allows. A little above the request's, so going over is always the request limit's 413 (answered as a 422).
+            .WithFormOptions(multipartBodyLengthLimit: PortraitRequestLimit(uploadSettings) + PortraitFormOverheadBytes);
 
         actors.MapDelete("/portrait", ResetPortraitAsync)
             .WithSummary("Remove the actor's uploaded portrait")
@@ -108,6 +116,9 @@ public static class ActorPhotoApiEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound);
     }
+
+    /// <summary>The most a portrait upload's request may hold: the image size limit and the form framing around it.</summary>
+    public static long PortraitRequestLimit(ImageUploadSettings settings) => settings.MaxSizeBytes + PortraitFormOverheadBytes;
 
     private static OpenApiSchema MultipartPhotosSchema() => new()
     {
@@ -163,6 +174,9 @@ public static class ActorPhotoApiEndpoints
         }
     }
 
+    private static IResult JsonTooLarge() =>
+        ApiError.Unprocessable($"The JSON body is too large: send a url and an optional albumId, at most {MaxPhotoJsonBytes / 1024} KB.").ToProblem();
+
     private static IResult NotFormOrJson() =>
         ApiError.Invalid("", "Send the image as multipart/form-data, or a JSON object.").ToProblem();
 
@@ -212,7 +226,25 @@ public static class ActorPhotoApiEndpoints
             return await ApiActorPhotoOperations.AddPhotosAsync(id, items, albumId, actors, photos, PathBase(http), ct).ToResultAsync(Created);
         }
 
-        var (read, request) = await ReadJsonAsync<ActorPhotoUrlRequest>(http, ct);
+        if (http.Request.ContentLength > MaxPhotoJsonBytes)
+        {
+            return JsonTooLarge();
+        }
+        // A body without a length (chunked) is held to the same limit by the server while it's read.
+        if (http.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } sizeLimit)
+        {
+            sizeLimit.MaxRequestBodySize = MaxPhotoJsonBytes;
+        }
+        (bool Read, ActorPhotoUrlRequest? Value) json;
+        try
+        {
+            json = await ReadJsonAsync<ActorPhotoUrlRequest>(http, ct);
+        }
+        catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
+        {
+            return JsonTooLarge();
+        }
+        var (read, request) = json;
         return read && request is not null
             ? await ApiActorPhotoOperations.AddPhotoFromUrlAsync(id, request.Url, request.AlbumId, actors, photos, images, PathBase(http), ct).ToResultAsync(Created)
             : NotFormOrJson();
@@ -254,6 +286,11 @@ public static class ActorPhotoApiEndpoints
     {
         if (http.Request.HasFormContentType)
         {
+            // Refused before reading when the length says so; a body without one is stopped by the request limit.
+            if (http.Request.ContentLength > PortraitRequestLimit(settings))
+            {
+                return ApiActorPhotoOperations.PortraitTooLarge(settings).ToProblem();
+            }
             var (form, problem) = await ReadFormAsync(http, () => ApiActorPhotoOperations.PortraitTooLarge(settings).ToProblem(), ct);
             if (form is null)
             {

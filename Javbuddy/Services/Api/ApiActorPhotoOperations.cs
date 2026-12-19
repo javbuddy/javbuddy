@@ -361,9 +361,10 @@ public static class ApiActorPhotoOperations
                 return ApiError.ActorNotFound(actorId);
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (InvalidOperationException)
         {
-            // The converter throws on bytes it can't decode; the portrait dialog shows it as a failed save.
+            // The converter throws this on bytes it can't decode; the portrait dialog shows it as a failed save. Any
+            // other failure (disk, database) is the server's, so it isn't blamed on the image.
             return ApiError.Unprocessable("The image couldn't be made into a portrait.");
         }
         return await ApiActorOperations.GetDetailAsync(actorId, actors, pathBase, ct);
