@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **An assistant can upload a folder of local images to an actor's photo album.** The MCP server can't read files on the assistant's machine, so `add_actor_photo`'s description now tells the assistant to POST them to the JSON API's multipart route from its own shell, and the configuration reference has a ready-made command for it.
+
 ## [0.14.1] - 2026-12-19
 
 ### Added
