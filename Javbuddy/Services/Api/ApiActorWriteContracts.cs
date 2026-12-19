@@ -58,16 +58,35 @@ public sealed record TagCreateRequest(string? Name, int? ParentTagId = null);
 /// before the rename; when the rename is then refused, the new parent stays.</summary>
 public sealed record TagPatch(string? Name = null, int? ParentTagId = null);
 
-/// <summary>What POST /tags/bulk does to each tag. Only <c>approve</c> for now.</summary>
+/// <summary>POST /actors/{id}/merge: the actor to merge this one into. <c>updateNfoOnDisk</c> (default false) also
+/// rewrites the merged actor's name to the target's in the .nfo files of their movies, as the Merge dialog's option does;
+/// it's ignored for an unidentified performer, who is never in an .nfo.</summary>
+public sealed record ActorMergeRequest(int? TargetActorId, bool? UpdateNfoOnDisk = null);
+
+/// <summary>POST /tags/{id}/merge: the tag to merge this one into. <c>createReplacementRule</c> (default false) also adds
+/// a rule so metadata naming the merged tag gets the target from now on.</summary>
+public sealed record TagMergeRequest(int? TargetTagId, bool? CreateReplacementRule = null);
+
+/// <summary>What POST /tags/bulk does to each tag: <c>approve</c> it, <c>ignore</c> it (delete it from every movie and
+/// scene and keep metadata from adding it again, as the Tags page's Ignore does), or <c>merge</c> it into
+/// <c>targetTagId</c>.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<TagBulkAction>))]
 public enum TagBulkAction
 {
     [JsonStringEnumMemberName("approve")] Approve,
+    [JsonStringEnumMemberName("ignore")] Ignore,
+    [JsonStringEnumMemberName("merge")] Merge,
 }
 
-/// <summary>POST /tags/bulk: one action for up to 500 tags. Repeated ids count once.</summary>
-public sealed record TagBulkRequest(IReadOnlyList<int>? TagIds, TagBulkAction? Action);
+/// <summary>POST /tags/bulk: one action for up to 500 tags. Repeated ids count once. <c>targetTagId</c> (required) and
+/// <c>createReplacementRule</c> (default false) are for <c>merge</c> only; the target among <c>tagIds</c> is skipped,
+/// since a tag isn't merged into itself.</summary>
+public sealed record TagBulkRequest(IReadOnlyList<int>? TagIds, TagBulkAction? Action, int? TargetTagId = null, bool? CreateReplacementRule = null);
 
-/// <summary>POST /tags/bulk. <c>updated</c> counts the tags this call changed: one already approved, or an id that
-/// names no tag, isn't counted.</summary>
-public sealed record TagBulkResult(TagBulkAction Action, int Updated);
+/// <summary>POST /tags/bulk. <c>updated</c> counts the tags this call changed: for <c>approve</c>, one already approved
+/// or an id that names no tag isn't counted; for <c>ignore</c>, a tag with subtags is skipped and isn't counted; for
+/// <c>merge</c>, it's the tags merged into <c>targetTagId</c>, which only a merge answers.</summary>
+public sealed record TagBulkResult(
+    TagBulkAction Action,
+    int Updated,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TargetTagId = null);

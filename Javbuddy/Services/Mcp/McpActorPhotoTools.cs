@@ -1,0 +1,90 @@
+using System.ComponentModel;
+using Javbuddy.Services.Actors;
+using Javbuddy.Services.Api;
+using Javbuddy.Services.Images;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+
+namespace Javbuddy.Services.Mcp;
+
+/// <summary>MCP tools for an actor's pictures: reading the photo gallery, adding a photo, albums, moving a photo and
+/// setting the portrait. Each acts through the same shared operation (<see cref="ApiActorPhotoOperations"/>) as the REST
+/// route it mirrors. MCP can't send file bytes, so a new image always comes from a URL (or, for the portrait, one of the
+/// actor's gallery photos). These pictures live in Javbuddy's own data and image cache; nothing in the media library is
+/// touched. Deleting a photo or an album and removing the portrait are in
+/// <see cref="McpActorPhotoDestructiveTools"/>.</summary>
+[McpServerToolType]
+public sealed class McpActorPhotoTools(IHttpContextAccessor http, IActorService actors, IActorPhotoService photos, IActorImageCacheService images)
+{
+    private string PathBase => http.HttpContext?.Request.PathBase.Value ?? "";
+
+    [McpServerTool(Name = "get_actor_photos", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(ActorGallery))]
+    [Description("An actor's photo gallery: their albums (id, name, photo count) and photos, newest first (id, album, when uploaded, aspect ratio, kind: still, animated or video, and links to the images).")]
+    public async Task<CallToolResult> GetActorPhotos(
+        [Description("The actor's id.")] int actorId,
+        CancellationToken ct = default) =>
+        McpToolResults.From(
+            await ApiActorPhotoOperations.GetGalleryAsync(actorId, actors, photos, PathBase, ct),
+            g => $"{g.Photos.Count} photos in {g.Albums.Count} albums for actor {actorId}.");
+
+    [McpServerTool(Name = "add_actor_photo", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = true,
+        UseStructuredContent = true, OutputSchemaType = typeof(ActorPhotosAdded))]
+    [Description("Fetch an image from a URL (a JPEG, PNG or WebP, within the upload size limit) and add it to an actor's photo gallery, into one of their albums when albumId is given. Each call adds another photo. Returns the photo added, with its id.")]
+    public async Task<CallToolResult> AddActorPhoto(
+        [Description("The actor's id.")] int actorId,
+        [Description("The image's http(s) URL.")] string url,
+        [Description("The id of one of the actor's albums to put it in; leave out for none.")] int? albumId = null,
+        CancellationToken ct = default) =>
+        McpToolResults.From(
+            await ApiActorPhotoOperations.AddPhotoFromUrlAsync(actorId, url, albumId, actors, photos, images, PathBase, ct),
+            added => $"Added photo {string.Join(", ", added.Photos.Select(p => p.Id))} to actor {actorId}'s gallery.");
+
+    // Destructive: it replaces any portrait uploaded before, which can't be got back.
+    [McpServerTool(Name = "set_actor_portrait", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = true,
+        UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
+    [Description("Set an actor's portrait (profile picture) from an image URL (a JPEG, PNG or WebP) or from one of their gallery photos by photoId; give exactly one. The whole image is used, not cropped. It replaces any portrait uploaded before. Returns the actor afterwards.")]
+    public async Task<CallToolResult> SetActorPortrait(
+        [Description("The actor's id.")] int actorId,
+        [Description("The image's http(s) URL.")] string? url = null,
+        [Description("The id of one of the actor's gallery photos, from get_actor_photos.")] int? photoId = null,
+        CancellationToken ct = default) =>
+        McpToolResults.From(
+            await ApiActorPhotoOperations.SetPortraitAsync(actorId, url, photoId, actors, photos, images, PathBase, ct),
+            a => $"Set the portrait of {a.Name} (id {a.Id}).");
+
+    [McpServerTool(Name = "create_actor_album", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(ActorAlbumItem))]
+    [Description("Add an empty photo album to an actor's gallery. A name another of the actor's albums has is refused, naming that album's id. Returns the album.")]
+    public async Task<CallToolResult> CreateActorAlbum(
+        [Description("The actor's id.")] int actorId,
+        [Description("The album's name (at most 100 characters).")] string name,
+        CancellationToken ct = default) =>
+        McpToolResults.From(
+            await ApiActorPhotoOperations.CreateAlbumAsync(actorId, name, actors, photos, ct),
+            a => $"Created the album {a.Name} (id {a.Id}).");
+
+    [McpServerTool(Name = "rename_actor_album", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(ActorAlbumItem))]
+    [Description("Rename one of an actor's photo albums. A name another of their albums has is refused. Returns the album afterwards.")]
+    public async Task<CallToolResult> RenameActorAlbum(
+        [Description("The actor's id.")] int actorId,
+        [Description("The album's id, from get_actor_photos.")] int albumId,
+        [Description("The new name (at most 100 characters).")] string name,
+        CancellationToken ct = default) =>
+        McpToolResults.From(
+            await ApiActorPhotoOperations.RenameAlbumAsync(actorId, albumId, name, actors, photos, ct),
+            a => $"Renamed album {a.Id} to {a.Name}.");
+
+    [McpServerTool(Name = "move_actor_photo", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(ActorPhotoItem))]
+    [Description("Move one of an actor's photos into one of their albums, or, with albumId left out, out of any album. Returns the photo afterwards.")]
+    public async Task<CallToolResult> MoveActorPhoto(
+        [Description("The actor's id.")] int actorId,
+        [Description("The photo's id, from get_actor_photos.")] int photoId,
+        [Description("The id of the album to move it into; leave out to take it out of its album.")] int? albumId = null,
+        CancellationToken ct = default) =>
+        McpToolResults.From(
+            await ApiActorPhotoOperations.MovePhotoAsync(actorId, photoId, albumId, actors, photos, PathBase, ct),
+            p => p.AlbumId is { } album ? $"Moved photo {p.Id} into album {album}." : $"Moved photo {p.Id} out of its album.");
+}

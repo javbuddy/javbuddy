@@ -208,6 +208,8 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
             Body($$"""{"tagIds":[{{first.Id}}],"action":"approve"}""")));
 
         Assert.Equal("approve", json.GetProperty("action").GetString());
+        // Only a merge names a target: approve answers what it did before merge existed.
+        Assert.False(json.TryGetProperty("targetTagId", out _));
         Assert.Equal(2, json.GetProperty("updated").GetInt32());
         Assert.Equal(0, again.GetProperty("updated").GetInt32());
         Assert.False((await ReadAsync(first.Id)).NeedsReview);
@@ -215,7 +217,7 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
     }
 
     [Theory]
-    [InlineData("""{"tagIds":[1],"action":"ignore"}""")]
+    [InlineData("""{"tagIds":[1],"action":"delete"}""")]
     [InlineData("""{"tagIds":[1],"action":"merge"}""")]
     [InlineData("""{"tagIds":[1]}""")]
     [InlineData("""{"tagIds":[],"action":"approve"}""")]
@@ -231,5 +233,178 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
         var ids = string.Join(",", Enumerable.Range(1, 501));
 
         await ProblemAsync(await Client().PostAsync("/api/v1/tags/bulk", Body($$"""{"tagIds":[{{ids}}],"action":"approve"}""")), HttpStatusCode.BadRequest);
+    }
+
+    private async Task<bool> ExistsAsync(int id)
+    {
+        var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using var db = await dbFactory.CreateDbContextAsync();
+        return await db.Tags.AnyAsync(t => t.Id == id);
+    }
+
+    private async Task<T> QueryAsync<T>(Func<AppDbContext, Task<T>> read)
+    {
+        var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using var db = await dbFactory.CreateDbContextAsync();
+        return await read(db);
+    }
+
+    // ---- ignore ----
+
+    [Fact]
+    public async Task Ignore_Is204_DeletesTheTagAndRecordsItIgnored()
+    {
+        var tag = await SeedAsync(new Tag { Name = "Tagignore One", NeedsReview = true });
+
+        var response = await Client().PostAsync($"/api/v1/tags/{tag.Id}/ignore", null);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.False(await ExistsAsync(tag.Id));
+        Assert.True(await QueryAsync(db => db.IgnoredTags.AnyAsync(i => i.Value == "Tagignore One")));
+        await ProblemAsync(await Client().PostAsync($"/api/v1/tags/{tag.Id}/ignore", null), HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Ignore_ACategoryWithSubtags_Is422()
+    {
+        var parent = await SeedAsync(new Tag { Name = "Tagignore Parent" });
+        await SeedAsync(new Tag { Name = "Tagignore Child", ParentTagId = parent.Id });
+
+        await ProblemAsync(await Client().PostAsync($"/api/v1/tags/{parent.Id}/ignore", null), HttpStatusCode.UnprocessableEntity);
+
+        Assert.True(await ExistsAsync(parent.Id));
+    }
+
+    // ---- merge ----
+
+    [Fact]
+    public async Task Merge_Is200_WithTheTarget_MovingTheMovies()
+    {
+        var movie = await SeedMovieAsync("TAGMERGE-1");
+        var source = await SeedAsync(new Tag { Name = "Tagmerge Source" });
+        var target = await SeedAsync(new Tag { Name = "Tagmerge Target", NeedsReview = true });
+        await QueryAsync(async db =>
+        {
+            db.MovieTags.Add(new MovieTag { MovieId = movie.Id, TagId = source.Id, IsExplicit = true });
+            return await db.SaveChangesAsync();
+        });
+
+        var json = await JsonAsync(await Client().PostAsync($"/api/v1/tags/{source.Id}/merge", Body($$"""{"targetTagId":{{target.Id}},"createReplacementRule":true}""")));
+
+        Assert.Equal(target.Id, json.GetProperty("id").GetInt32());
+        Assert.Equal(1, json.GetProperty("movieCount").GetInt32());
+        Assert.False(json.GetProperty("needsReview").GetBoolean());
+        Assert.False(await ExistsAsync(source.Id));
+        Assert.True(await QueryAsync(db => db.TagReplacementRules.AnyAsync(r => r.SourceValue == "Tagmerge Source" && r.TargetTagId == target.Id)));
+    }
+
+    [Fact]
+    public async Task Merge_IntoItself_Is422_NoTarget_Is400_AnUnknownOrActorTag_Is404()
+    {
+        var tag = await SeedAsync(new Tag { Name = "Tagmerge Self" });
+        var actorTag = await SeedAsync(new Tag { Name = "Tagmerge Actor Tag", IsActorTag = true });
+        var client = Client();
+
+        await ProblemAsync(await client.PostAsync($"/api/v1/tags/{tag.Id}/merge", Body($$"""{"targetTagId":{{tag.Id}}}""")), HttpStatusCode.UnprocessableEntity);
+        await ProblemAsync(await client.PostAsync($"/api/v1/tags/{tag.Id}/merge", Body("{}")), HttpStatusCode.BadRequest);
+        await ProblemAsync(await client.PostAsync($"/api/v1/tags/{tag.Id}/merge", Body($$"""{"targetTagId":{{actorTag.Id}}}""")), HttpStatusCode.NotFound);
+        await ProblemAsync(await client.PostAsync($"/api/v1/tags/{actorTag.Id}/merge", Body($$"""{"targetTagId":{{tag.Id}}}""")), HttpStatusCode.NotFound);
+        await ProblemAsync(await client.PostAsync("/api/v1/tags/999999/merge", Body($$"""{"targetTagId":{{tag.Id}}}""")), HttpStatusCode.NotFound);
+        Assert.True(await ExistsAsync(tag.Id));
+        Assert.True(await ExistsAsync(actorTag.Id));
+    }
+
+    // ---- DELETE /tags/{id} ----
+
+    [Fact]
+    public async Task Delete_Is204_WithSubtags_Is422_AnActorTag_Is404()
+    {
+        var tag = await SeedAsync(new Tag { Name = "Tagdelete One" });
+        var parent = await SeedAsync(new Tag { Name = "Tagdelete Parent" });
+        await SeedAsync(new Tag { Name = "Tagdelete Child", ParentTagId = parent.Id });
+        var actorTag = await SeedAsync(new Tag { Name = "Tagdelete Actor Tag", IsActorTag = true });
+        var client = Client();
+
+        var response = await client.DeleteAsync($"/api/v1/tags/{tag.Id}");
+        await ProblemAsync(await client.DeleteAsync($"/api/v1/tags/{parent.Id}"), HttpStatusCode.UnprocessableEntity);
+        await ProblemAsync(await client.DeleteAsync($"/api/v1/tags/{actorTag.Id}"), HttpStatusCode.NotFound);
+        await ProblemAsync(await client.DeleteAsync($"/api/v1/tags/{tag.Id}"), HttpStatusCode.NotFound);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.False(await ExistsAsync(tag.Id));
+        Assert.False(await QueryAsync(db => db.IgnoredTags.AnyAsync(i => i.Value == "Tagdelete One")));
+        Assert.True(await ExistsAsync(parent.Id));
+        Assert.True(await ExistsAsync(actorTag.Id));
+    }
+
+    // ---- POST /tags/bulk: ignore and merge ----
+
+    [Fact]
+    public async Task Bulk_Ignore_IgnoresEach_SkippingACategoryWithSubtags()
+    {
+        var first = await SeedAsync(new Tag { Name = "Tagbulkignore One" });
+        var second = await SeedAsync(new Tag { Name = "Tagbulkignore Two" });
+        var parent = await SeedAsync(new Tag { Name = "Tagbulkignore Parent" });
+        await SeedAsync(new Tag { Name = "Tagbulkignore Child", ParentTagId = parent.Id });
+
+        var json = await JsonAsync(await Client().PostAsync(
+            "/api/v1/tags/bulk",
+            Body($$"""{"tagIds":[{{first.Id}},{{second.Id}},{{first.Id}},{{parent.Id}}],"action":"ignore"}""")));
+
+        Assert.Equal("ignore", json.GetProperty("action").GetString());
+        Assert.False(json.TryGetProperty("targetTagId", out _));
+        Assert.Equal(2, json.GetProperty("updated").GetInt32());
+        Assert.False(await ExistsAsync(first.Id));
+        Assert.False(await ExistsAsync(second.Id));
+        Assert.True(await ExistsAsync(parent.Id));
+    }
+
+    [Fact]
+    public async Task Bulk_IgnoreOrMerge_AnUnknownOrActorTag_Is404_AndChangesNothing()
+    {
+        var tag = await SeedAsync(new Tag { Name = "Tagbulk404 One" });
+        var target = await SeedAsync(new Tag { Name = "Tagbulk404 Target" });
+        var actorTag = await SeedAsync(new Tag { Name = "Tagbulk404 Actor Tag", IsActorTag = true });
+        var client = Client();
+
+        await ProblemAsync(await client.PostAsync("/api/v1/tags/bulk", Body($$"""{"tagIds":[{{tag.Id}},{{actorTag.Id}}],"action":"ignore"}""")), HttpStatusCode.NotFound);
+        await ProblemAsync(await client.PostAsync("/api/v1/tags/bulk", Body($$"""{"tagIds":[{{tag.Id}},999999],"action":"merge","targetTagId":{{target.Id}}}""")), HttpStatusCode.NotFound);
+        await ProblemAsync(await client.PostAsync("/api/v1/tags/bulk", Body($$"""{"tagIds":[{{tag.Id}}],"action":"merge","targetTagId":{{actorTag.Id}}}""")), HttpStatusCode.NotFound);
+
+        Assert.True(await ExistsAsync(tag.Id));
+        Assert.True(await ExistsAsync(actorTag.Id));
+    }
+
+    [Fact]
+    public async Task Bulk_Merge_MergesEachIntoTheTarget_SkippingTheTarget_OnlyTheTarget_Is422()
+    {
+        var first = await SeedAsync(new Tag { Name = "Tagbulkmerge One" });
+        var second = await SeedAsync(new Tag { Name = "Tagbulkmerge Two" });
+        var target = await SeedAsync(new Tag { Name = "Tagbulkmerge Target" });
+        var client = Client();
+
+        var json = await JsonAsync(await client.PostAsync(
+            "/api/v1/tags/bulk",
+            Body($$"""{"tagIds":[{{first.Id}},{{second.Id}},{{target.Id}},{{first.Id}}],"action":"merge","targetTagId":{{target.Id}}}""")));
+        await ProblemAsync(
+            await client.PostAsync("/api/v1/tags/bulk", Body($$"""{"tagIds":[{{target.Id}}],"action":"merge","targetTagId":{{target.Id}}}""")),
+            HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("merge", json.GetProperty("action").GetString());
+        Assert.Equal(2, json.GetProperty("updated").GetInt32());
+        Assert.Equal(target.Id, json.GetProperty("targetTagId").GetInt32());
+        Assert.False(await ExistsAsync(first.Id));
+        Assert.False(await ExistsAsync(second.Id));
+        Assert.True(await ExistsAsync(target.Id));
+    }
+
+    private async Task<Movie> SeedMovieAsync(string code)
+    {
+        var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var movie = new Movie { Code = code };
+        db.Movies.Add(movie);
+        await db.SaveChangesAsync();
+        return movie;
     }
 }

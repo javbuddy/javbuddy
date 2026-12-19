@@ -1,7 +1,9 @@
 using Javbuddy.Models;
+using Javbuddy.Services.Actors;
 using Javbuddy.Services.Api;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Tags;
 using Javbuddy.Startup.Api;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -154,4 +156,72 @@ public class ApiOperationsTests
     [InlineData("1")]
     public void TryParseJavinizerField_RejectsAnUnknownName(string? name) =>
         Assert.False(ApiMappers.TryParseJavinizerField(name, out _));
+
+    [Fact]
+    public async Task DeleteAsync_AFolderThatCantBeDeleted_IsUnprocessable_WithoutItsPath()
+    {
+        var details = Substitute.For<IMovieDetailQueryService>();
+        details.GetByIdAsync(7, Arg.Any<CancellationToken>()).Returns(new Movie { Id = 7, Code = "ABP-7" });
+        var movies = Substitute.For<IMovieService>();
+        movies.DeleteAsync(7, true, Arg.Any<CancellationToken>())
+            .Returns(OperationResult.Fail("Refusing to delete \"/srv/media/ABP-7\": it isn't a folder directly inside a configured local library root."));
+
+        var outcome = await ApiMovieWriteOperations.DeleteAsync(7, deleteFiles: true, movies, details, default);
+
+        Assert.Equal(ApiErrorKind.Unprocessable, outcome.Error?.Kind);
+        Assert.DoesNotContain("/srv/media", outcome.Error!.Message);
+        Assert.Equal(StatusCodes.Status422UnprocessableEntity, Assert.IsType<ProblemHttpResult>(outcome.Error.ToProblem()).StatusCode);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_AnUnknownMovie_IsNotFound_AndNeverReachesTheService()
+    {
+        var movies = Substitute.For<IMovieService>();
+
+        var outcome = await ApiMovieWriteOperations.DeleteAsync(8, deleteFiles: false, movies, Substitute.For<IMovieDetailQueryService>(), default);
+
+        Assert.Equal(ApiErrorKind.NotFound, outcome.Error?.Kind);
+        await movies.DidNotReceiveWithAnyArgs().DeleteAsync(default, default, default);
+    }
+
+    [Fact]
+    public void Refused_ADuplicateName_IsAConflictNamingTheActorOrTag()
+    {
+        var actor = ApiActorOperations.Refused(ActorOperationResult.Duplicate(3, "Taken."));
+        var tag = ApiTagOperations.Refused(TagOperationResult.Duplicate(4, "Taken."));
+        var other = ApiTagOperations.Refused(TagOperationResult.Fail("No."));
+
+        Assert.Equal(3, Assert.IsType<ProblemHttpResult>(actor.ToProblem()).ProblemDetails.Extensions["actorId"]);
+        Assert.Equal(StatusCodes.Status409Conflict, Assert.IsType<ProblemHttpResult>(tag.ToProblem()).StatusCode);
+        Assert.Equal(4, tag.Extensions!["tagId"]);
+        Assert.Equal(ApiErrorKind.Unprocessable, other.Kind);
+    }
+
+    [Fact]
+    public async Task MergeAsync_AnUnidentifiedPerformer_NeverRewritesNfoFiles()
+    {
+        var actors = Substitute.For<IActorService>();
+        actors.GetByIdAsync(1, Arg.Any<CancellationToken>()).Returns(new Actor { Id = 1, FirstName = "Unidentified 1", LastName = "ABP-1", PlaceholderMovieId = 9 });
+        actors.GetByIdAsync(2, Arg.Any<CancellationToken>()).Returns(new Actor { Id = 2, FirstName = "Target" });
+        actors.MergeAsync(1, 2, Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(ActorOperationResult.Fail("stop here"));
+
+        await ApiActorOperations.MergeAsync(1, 2, updateNfoOnDisk: true, actors, "", default);
+
+        await actors.Received(1).MergeAsync(1, 2, false, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("""{"tagIds":[1],"action":"merge"}""", "targetTagId")]
+    [InlineData("""{"tagIds":[]}""", "tagIds")]
+    public async Task BulkAsync_ValidatesTheActionsArguments_BeforeReachingTheService(string json, string field)
+    {
+        var tags = Substitute.For<ITagService>();
+        var request = System.Text.Json.JsonSerializer.Deserialize<TagBulkRequest>(json, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+
+        var outcome = await ApiTagOperations.BulkAsync(request, 500, tags, default);
+
+        Assert.Equal(ApiErrorKind.Invalid, outcome.Error?.Kind);
+        Assert.True(outcome.Error!.FieldErrors!.ContainsKey(field), outcome.Error.Message);
+        Assert.Empty(tags.ReceivedCalls());
+    }
 }

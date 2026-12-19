@@ -723,7 +723,13 @@ public class ActorImageCacheService(
             return new(false, ErrorMessage: RemoteImageDownloadMessages.Describe(download, uploadSettings.MaxSizeMb));
         }
 
-        var imageBytes = download.Bytes!;
+        return CheckPortraitImage(download.Bytes!);
+    }
+
+    /// <summary>Whether <paramref name="imageBytes"/> is an image a portrait can be made from (a JPEG, PNG or WebP, as
+    /// the upload dialog takes): the bytes with their content type, or the reason it isn't.</summary>
+    public static ActorImageDownloadResult CheckPortraitImage(byte[] imageBytes)
+    {
         using var codecStream = new MemoryStream(imageBytes);
         using var codec = SkiaSharp.SKCodec.Create(codecStream);
         if (codec is null)

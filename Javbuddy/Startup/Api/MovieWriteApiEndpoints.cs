@@ -7,11 +7,11 @@ using Javbuddy.Services.Tags;
 
 namespace Javbuddy.Startup.Api;
 
-/// <summary>The <c>/api/v1/movies</c> writes that delete nothing: add, status and favorite, bulk edit, metadata and
-/// version edits, review flags, cast and tags, rescan, Javinizer refresh and .nfo writes. Each acts through the same
-/// service the page uses. An unknown movie (or version) in the path is a 404; a service that refuses is a 422 with its
-/// reason (any server path in it replaced). Setters are idempotent, and a movie write answers with the movie as it is
-/// afterwards.</summary>
+/// <summary>The <c>/api/v1/movies</c> writes: add, status and favorite, bulk edit, metadata and version edits, review
+/// flags, cast and tags, rescan, Javinizer refresh, .nfo writes, and deleting a movie (with its library folder only
+/// when asked). Each acts through the same service the page uses. An unknown movie (or version) in the path is a 404;
+/// a service that refuses is a 422 with its reason (any server path in it replaced). Setters are idempotent, and a
+/// movie write answers with the movie as it is afterwards, except a delete, which answers 204.</summary>
 public static class MovieWriteApiEndpoints
 {
     public const int MaxBulkMovies = 500;
@@ -31,6 +31,14 @@ public static class MovieWriteApiEndpoints
             .WithSummary("Apply one status, favorite and tag edit to up to 500 movies, with a result per movie")
             .Produces<MovieBulkEditResponse>()
             .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        movies.MapDelete("/{id:int}", DeleteAsync)
+            .WithSummary("Remove the movie from the library; with deleteFiles=true, also delete its library folder")
+            .WithDescription("As Delete on the movie's page: the movie leaves the library and is listed in /history/deleted. deleteFiles (default false) first deletes the movie's whole folder from disk, the files /movies/{id}/delete-preview lists, and only a folder directly inside a configured library root. A folder that can't be deleted, or a library that isn't available, is a 422 and the movie is kept. No folder found isn't an error.")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         movies.MapPut("/{id:int}/status", SetStatusAsync)
@@ -186,6 +194,10 @@ public static class MovieWriteApiEndpoints
 
     public static Task<IResult> BulkEditAsync(MovieBulkEditRequest? request, IMovieBulkEditService bulk, CancellationToken ct) =>
         ApiMovieWriteOperations.BulkEditAsync(request, MaxBulkMovies, bulk, ct).ToResultAsync(TypedResults.Ok);
+
+    /// <param name="deleteFiles">Also delete the movie's library folder from disk (default false).</param>
+    public static Task<IResult> DeleteAsync(int id, bool? deleteFiles, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
+        ApiMovieWriteOperations.DeleteAsync(id, deleteFiles == true, movies, details, ct).ToResultAsync(_ => TypedResults.NoContent());
 
     public static Task<IResult> SetStatusAsync(HttpContext http, int id, MovieStatusRequest? request, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
         ApiMovieWriteOperations.SetStatusAsync(id, request?.Status, movies, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);

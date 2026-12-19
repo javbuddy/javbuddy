@@ -356,7 +356,10 @@ public sealed class McpMovieWriteTools(
 
     /// <summary>A PATCH body of the given fields: each null one is left out (unchanged), an empty one sent as null
     /// (cleared).</summary>
-    public static JsonElement ToBody(IReadOnlyDictionary<string, string?> fields)
+    public static JsonElement ToBody(IReadOnlyDictionary<string, string?> fields) => JsonSerializer.SerializeToElement(ToBodyObject(fields));
+
+    /// <summary><see cref="ToBody"/> as an object a tool can add its non-text fields to.</summary>
+    public static JsonObject ToBodyObject(IReadOnlyDictionary<string, string?> fields)
     {
         var body = new JsonObject();
         foreach (var (name, value) in fields)
@@ -364,6 +367,6 @@ public sealed class McpMovieWriteTools(
             if (value is null) continue;
             body[name] = value.Length == 0 ? null : value;
         }
-        return JsonSerializer.SerializeToElement(body);
+        return body;
     }
 }

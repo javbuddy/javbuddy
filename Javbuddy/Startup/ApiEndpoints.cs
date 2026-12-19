@@ -35,6 +35,7 @@ public static class ApiEndpoints
         api.MapClipApiEndpoints();
         api.MapActorApiEndpoints();
         api.MapActorWriteApiEndpoints();
+        api.MapActorPhotoApiEndpoints();
         api.MapTagApiEndpoints();
         api.MapTagWriteApiEndpoints();
         api.MapCatalogApiEndpoints();

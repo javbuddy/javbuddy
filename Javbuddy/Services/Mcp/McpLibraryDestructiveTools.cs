@@ -1,0 +1,91 @@
+using System.ComponentModel;
+using Javbuddy.Services.Actors;
+using Javbuddy.Services.Api;
+using Javbuddy.Services.Movies;
+using Javbuddy.Services.Tags;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+
+namespace Javbuddy.Services.Mcp;
+
+/// <summary>The library tools that delete records: deleting a movie, an actor or a tag, and merging actors or tags
+/// (which deletes the merged ones). Each acts through the same shared operation as its REST route. None deletes a file
+/// in the media library or writes an .nfo file: delete_movie always keeps the movie's folder, and merge_actors never rewrites .nfo files;
+/// both of those stay REST-only, so a person confirms them. Offered only with <c>Mcp__AllowDestructive=true</c>
+/// (<c>McpEndpoints.DestructiveToolTypes</c>).</summary>
+[McpServerToolType]
+public sealed class McpLibraryDestructiveTools(
+    IHttpContextAccessor http,
+    IMovieService movies,
+    IMovieDetailQueryService details,
+    IActorService actors,
+    ITagService tags)
+{
+    /// <summary>The most tags one merge_tags call may merge, as for the REST bulk route.</summary>
+    public const int MaxMergeTags = 500;
+
+    private string PathBase => http.HttpContext?.Request.PathBase.Value ?? "";
+
+    private static CallToolResult Deleted(ApiOutcome<string> outcome, string kind, int id, Func<string, string> summary) =>
+        outcome.Error is { } error ? McpToolResults.Error(error) : McpToolResults.Ok(new McpDeleted(kind, id, outcome.Value!), summary(outcome.Value!));
+
+    [McpServerTool(Name = "delete_movie", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(McpDeleted))]
+    [Description("Remove a movie from the library, as Delete on its page does without deleting files: its record, versions, tags and clips in Javbuddy go, and it's listed in get_deleted_movies. Its folder and files in the library are always kept.")]
+    public async Task<CallToolResult> DeleteMovie(
+        [Description("The movie's id.")] int id,
+        CancellationToken ct = default) =>
+        // Never the folder: deleting files is REST-only (DELETE /movies/{id}?deleteFiles=true), for a person to confirm.
+        Deleted(
+            await ApiMovieWriteOperations.DeleteAsync(id, deleteFiles: false, movies, details, ct),
+            "movie",
+            id,
+            code => $"Removed {code} (movie id {id}) from the library; its files are kept.");
+
+    [McpServerTool(Name = "delete_actor", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(McpDeleted))]
+    [Description("Delete an actor, as Delete on their page does: their links to movies, aliases and pictures go, and the movies keep the name in their cast, unmatched. No file in the library is touched.")]
+    public async Task<CallToolResult> DeleteActor(
+        [Description("The actor's id.")] int id,
+        CancellationToken ct = default) =>
+        Deleted(await ApiActorOperations.DeleteAsync(id, actors, ct), "actor", id, name => $"Deleted the actor {name} (id {id}).");
+
+    [McpServerTool(Name = "delete_tag", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(McpDeleted))]
+    [Description("Delete a tag, as Delete on the Tags page does: it comes off every movie and scene (their genres are updated in Javbuddy; no .nfo file is written). Metadata naming it can add it again; to stop that, ignore it with bulk_triage_tags instead. A tag with subtags is refused.")]
+    public async Task<CallToolResult> DeleteTag(
+        [Description("The tag's id.")] int id,
+        CancellationToken ct = default) =>
+        Deleted(await ApiTagOperations.DeleteAsync(id, tags, ct), "tag", id, label => $"Deleted the tag {label} (id {id}).");
+
+    [McpServerTool(Name = "merge_actors", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
+    [Description("Merge one actor into another, as the Merge dialog does: the target keeps its profile and fills in what it lacks from the source, takes the source's names as aliases and their movies, and the source is deleted. No .nfo file is written. Merging into itself or into an unidentified performer is refused. Returns the target afterwards.")]
+    public async Task<CallToolResult> MergeActors(
+        [Description("The id of the actor to merge away.")] int sourceId,
+        [Description("The id of the actor to keep.")] int targetId,
+        CancellationToken ct = default) =>
+        // Never the .nfo files: rewriting them is REST-only (updateNfoOnDisk), for a person to confirm.
+        McpToolResults.From(
+            await ApiActorOperations.MergeAsync(sourceId, targetId, updateNfoOnDisk: false, actors, PathBase, ct),
+            a => $"Merged actor {sourceId} into {a.Name} (id {a.Id}).");
+
+    [McpServerTool(Name = "merge_tags", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(TagBulkResult))]
+    [Description("Merge up to 500 tags into one, as the Tags page's Merge does: their movies and scenes get the target instead, their subtags move to it, and they're deleted. The target among sourceIds is skipped. Every id must name a tag list_tags lists, or nothing is merged. Returns how many were merged.")]
+    public async Task<CallToolResult> MergeTags(
+        [Description("The ids of the tags to merge away (1-500).")] int[] sourceIds,
+        [Description("The id of the tag to keep.")] int targetId,
+        [Description("true also makes metadata naming a merged tag add the target from now on (default false).")] bool? createReplacementRule = null,
+        CancellationToken ct = default)
+    {
+        // Checked here so the error names this tool's argument, not the REST route's tagIds.
+        if (sourceIds is not { Length: > 0 } || sourceIds.Length > MaxMergeTags)
+        {
+            return McpToolResults.Error(ApiError.Invalid("sourceIds", $"sourceIds must hold between 1 and {MaxMergeTags} ids."));
+        }
+        return McpToolResults.From(
+            await ApiTagOperations.MergeManyAsync(sourceIds, targetId, createReplacementRule == true, MaxMergeTags, tags, ct),
+            r => $"Merged {r.Updated} tags into tag {targetId}.");
+    }
+}

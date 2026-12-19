@@ -7,10 +7,10 @@ using Javbuddy.Services.Tags;
 
 namespace Javbuddy.Services.Api;
 
-/// <summary>The movie writes that delete nothing, shared by the REST write routes and the MCP write tools: each checks
-/// the movie exists (an unknown one is <see cref="ApiErrorKind.NotFound"/>), acts through the same service the pages
-/// use, and turns a refusal into <see cref="ApiErrorKind.Unprocessable"/> with its reason (server paths
-/// replaced).</summary>
+/// <summary>The movie writes, shared by the REST write routes and the MCP write tools: each checks the movie exists (an
+/// unknown one is <see cref="ApiErrorKind.NotFound"/>), acts through the same service the pages use, and turns a refusal
+/// into <see cref="ApiErrorKind.Unprocessable"/> with its reason (server paths replaced). Only
+/// <see cref="DeleteAsync"/> deletes anything.</summary>
 public static class ApiMovieWriteOperations
 {
     public const int MaxCodeLength = 50;
@@ -61,6 +61,20 @@ public static class ApiMovieWriteOperations
     public static ApiError AlreadyTracked(Movie existing) => ApiError.Conflict(
         $"The library already has {existing.Code}.",
         new Dictionary<string, object?> { ["movieId"] = existing.Id, ["matchedCode"] = existing.Code });
+
+    /// <summary>Removes the movie from the library, as Delete on its page does, keeping its deleted-history entry. With
+    /// <paramref name="deleteFiles"/> its library folder is deleted from disk first (only a folder directly inside a
+    /// configured library root; a folder that can't be deleted keeps the movie and is refused). The movie's code, for a
+    /// summary.</summary>
+    public static async Task<ApiOutcome<string>> DeleteAsync(int id, bool deleteFiles, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct)
+    {
+        if (await details.GetByIdAsync(id, ct) is not { } movie)
+        {
+            return ApiError.MovieNotFound(id);
+        }
+        var result = await movies.DeleteAsync(id, deleteFiles, ct);
+        return result.Success ? ApiOutcome.Ok(movie.Code ?? $"movie {id}") : ApiError.Unprocessable(result.ErrorMessage);
+    }
 
     /// <summary>Applies one status, favorite and tag edit to up to <paramref name="maxMovies"/> movies, with a result
     /// per movie.</summary>

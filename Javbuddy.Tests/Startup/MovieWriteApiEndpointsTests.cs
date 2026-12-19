@@ -499,4 +499,47 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     {
         await ProblemAsync(await Client().PostAsync("/api/v1/nfo/push", Body(json)), HttpStatusCode.BadRequest);
     }
+
+    // ---- DELETE /movies/{id} ----
+
+    [Fact]
+    public async Task Delete_Is204_RemovesTheMovie_AndKeepsItsDeletedHistory()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIDEL-1", MetaTitle = "Api Delete" });
+        var client = Client();
+
+        var response = await client.DeleteAsync($"/api/v1/movies/{movie.Id}");
+        var again = await client.DeleteAsync($"/api/v1/movies/{movie.Id}");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Empty(await response.Content.ReadAsByteArrayAsync());
+        Assert.False(await ReadAsync(db => db.Movies.AnyAsync(m => m.Id == movie.Id)));
+        Assert.True(await ReadAsync(db => db.DeletedMovies.AnyAsync(d => d.Code == "APIDEL-1")));
+        var problem = await ProblemAsync(again, HttpStatusCode.NotFound);
+        Assert.Equal($"No movie has the id {movie.Id}.", problem.GetProperty("detail").GetString());
+    }
+
+    [Fact]
+    public async Task Delete_WithDeleteFiles_AndNoFolderInTheLibrary_Is204()
+    {
+        // No library root is configured here, so no folder resolves: there's nothing on disk to delete, which isn't an
+        // error (as in the app). The 422 for a folder that can't be deleted is in ApiOperationsTests.
+        var movie = await SeedAsync(new Movie { Code = "APIDEL-2" });
+
+        var response = await Client().DeleteAsync($"/api/v1/movies/{movie.Id}?deleteFiles=true");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.False(await ReadAsync(db => db.Movies.AnyAsync(m => m.Id == movie.Id)));
+    }
+
+    [Fact]
+    public async Task Delete_ABadDeleteFiles_Is400_AndKeepsTheMovie()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIDEL-3" });
+
+        var response = await Client().DeleteAsync($"/api/v1/movies/{movie.Id}?deleteFiles=maybe");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.True(await ReadAsync(db => db.Movies.AnyAsync(m => m.Id == movie.Id)));
+    }
 }

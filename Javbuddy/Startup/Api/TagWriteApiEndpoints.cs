@@ -3,11 +3,12 @@ using Javbuddy.Services.Tags;
 
 namespace Javbuddy.Startup.Api;
 
-/// <summary>The <c>/api/v1/tags</c> writes that delete no tag: add, rename and nest, and approve (one or many).
-/// Ignoring and merging aren't here: both delete the tag and take it off every movie and scene. Each acts through the
-/// same service the Tags page uses. An unknown tag in the path, or an actor tag (which /tags doesn't list), is a 404; a
+/// <summary>The <c>/api/v1/tags</c> writes: add, rename and nest, approve, ignore, merge and delete (one, or many with
+/// /bulk). Each acts through the same service the Tags page uses and the shared <see cref="ApiTagOperations"/> the MCP
+/// tools use. Ignoring, merging and deleting take the tag off every movie and scene and delete it; the movies' genres are
+/// updated in Javbuddy and no .nfo is rewritten. An unknown tag, or an actor tag (which /tags doesn't list), is a 404; a
 /// name another tag has is a 409 naming that tag, and a service that refuses a 422 with its reason. Each answers with
-/// the tag as it is afterwards.</summary>
+/// the tag as it is afterwards (a merge with the tag merged into), except ignore and delete, which answer 204.</summary>
 public static class TagWriteApiEndpoints
 {
     public const int MaxBulkTags = 500;
@@ -40,42 +41,42 @@ public static class TagWriteApiEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        tags.MapPost("/{id:int}/ignore", IgnoreAsync)
+            .WithSummary("Ignore the tag: delete it and keep metadata from adding it again")
+            .WithDescription("As Ignore on the Tags page: the tag comes off every movie and scene and is deleted, and metadata naming it no longer adds it. A tag with subtags is a 422.")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        tags.MapPost("/{id:int}/merge", MergeAsync)
+            .WithSummary("Merge the tag into another one; answers the tag merged into")
+            .WithDescription("As the Merge dialog does: the tag's movies and scenes get the target instead, its subtags move to the target, and it's deleted. createReplacementRule (default false) also makes metadata naming it add the target from now on. Merging a tag into itself is a 422; an unknown target, or an actor tag, a 404.")
+            .Accepts<TagMergeRequest>("application/json")
+            .Produces<TagItem>()
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        tags.MapDelete("/{id:int}", DeleteAsync)
+            .WithSummary("Delete the tag")
+            .WithDescription("As Delete on the Tags page: the tag comes off every movie and scene and is deleted. Metadata naming it can add it again (ignore it to stop that). A tag with subtags is a 422.")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         tags.MapPost("/bulk", BulkAsync)
-            .WithSummary("Apply one action to up to 500 tags: approve")
+            .WithSummary("Apply one action to up to 500 tags: approve, ignore or merge")
+            .WithDescription("approve counts only the tags that were awaiting review. ignore skips (and doesn't count) a tag with subtags. merge needs targetTagId and skips the target if it's among tagIds; merging only the target into itself is a 422. For ignore and merge every id must name a tag /tags lists, else 404 and nothing changes.")
             .Produces<TagBulkResult>()
-            .ProducesValidationProblem();
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 
     private static IResult TagNotFound(int id) => ApiError.TagNotFound(id).ToProblem();
 
-    /// <summary>409 for a name another tag has (with that tag's id), else 422 with the service's reason.</summary>
-    private static IResult Refused(TagOperationResult result) =>
-        result.DuplicateOfId is { } existingId
-            ? TypedResults.Problem(
-                statusCode: StatusCodes.Status409Conflict,
-                detail: result.ErrorMessage,
-                extensions: new Dictionary<string, object?> { ["tagId"] = existingId })
-            : MovieWriteApiEndpoints.Failed(result.ErrorMessage);
-
-    private static async Task<IResult> ItemAsync(int id, ITagService tags, CancellationToken ct) =>
-        await tags.GetTagItemAsync(id, ct) is { } item ? TypedResults.Ok(ApiMappers.ToTagItem(item)) : TagNotFound(id);
-
-    public static async Task<IResult> CreateAsync(TagCreateRequest? request, ITagService tags, CancellationToken ct)
-    {
-        if (ApiMappers.ValidateTagName(request?.Name) is { } nameError)
-        {
-            return MovieWriteApiEndpoints.Invalid("name", nameError);
-        }
-
-        var result = await tags.CreateTagAsync(request!.Name!, request.ParentTagId, ct);
-        if (!result.Success || result.Tag is not { } tag)
-        {
-            return Refused(result);
-        }
-        return await tags.GetTagItemAsync(tag.Id, ct) is { } item
-            ? TypedResults.Created((string?)null, ApiMappers.ToTagItem(item))
-            : TagNotFound(tag.Id);
-    }
+    public static Task<IResult> CreateAsync(TagCreateRequest? request, ITagService tags, CancellationToken ct) =>
+        ApiTagOperations.CreateAsync(request?.Name, request?.ParentTagId, tags, ct).ToResultAsync(item => TypedResults.Created((string?)null, item));
 
     public static async Task<IResult> PatchAsync(HttpContext http, int id, ITagService tags, CancellationToken ct)
     {
@@ -87,24 +88,7 @@ public static class TagWriteApiEndpoints
         {
             return MovieWriteApiEndpoints.NotJson();
         }
-        if (!ApiMappers.TryReadTagPatch(body, out var edit, out var errors))
-        {
-            return TypedResults.ValidationProblem(errors);
-        }
-
-        // The parent first: a refused parent then leaves the name alone too. A part that changes nothing isn't sent,
-        // so an unchanged name doesn't approve the tag and an unchanged parent doesn't resync genres.
-        if (edit.SetParent && edit.ParentTagId != current.ParentTagId
-            && await tags.SetParentAsync(id, edit.ParentTagId, ct) is { Success: false } parentRefused)
-        {
-            return Refused(parentRefused);
-        }
-        if (edit.SetName && !string.Equals(edit.Name, current.Name, StringComparison.Ordinal)
-            && await tags.RenameAsync(id, edit.Name!, ct) is { Success: false } renameRefused)
-        {
-            return Refused(renameRefused);
-        }
-        return await ItemAsync(id, tags, ct);
+        return await ApiTagOperations.PatchAsync(current, body, tags, ct).ToResultAsync(TypedResults.Ok);
     }
 
     public static async Task<IResult> ApproveAsync(int id, ITagService tags, CancellationToken ct)
@@ -114,21 +98,20 @@ public static class TagWriteApiEndpoints
             return TagNotFound(id);
         }
         var result = await tags.ApproveAsync(id, ct);
-        return result.Success ? await ItemAsync(id, tags, ct) : Refused(result);
+        return result.Success
+            ? await ApiTagOperations.GetItemAsync(id, tags, ct).ToResultAsync(TypedResults.Ok)
+            : ApiTagOperations.Refused(result).ToProblem();
     }
 
-    public static async Task<IResult> BulkAsync(TagBulkRequest? request, ITagService tags, CancellationToken ct)
-    {
-        var errors = new Dictionary<string, string[]>();
-        ApiTagOperations.ValidateTagIds(request?.TagIds, MaxBulkTags, errors);
-        if (request?.Action is not { } action || !Enum.IsDefined(action))
-        {
-            errors["action"] = ["action must be approve."];
-        }
-        if (errors.Count > 0)
-        {
-            return TypedResults.ValidationProblem(errors);
-        }
-        return await ApiTagOperations.ApproveManyAsync(request!.TagIds, MaxBulkTags, tags, ct).ToResultAsync(TypedResults.Ok);
-    }
+    public static Task<IResult> IgnoreAsync(int id, ITagService tags, CancellationToken ct) =>
+        ApiTagOperations.IgnoreAsync(id, tags, ct).ToResultAsync(_ => TypedResults.NoContent());
+
+    public static Task<IResult> MergeAsync(int id, TagMergeRequest? request, ITagService tags, CancellationToken ct) =>
+        ApiTagOperations.MergeAsync(id, request?.TargetTagId, request?.CreateReplacementRule == true, tags, ct).ToResultAsync(TypedResults.Ok);
+
+    public static Task<IResult> DeleteAsync(int id, ITagService tags, CancellationToken ct) =>
+        ApiTagOperations.DeleteAsync(id, tags, ct).ToResultAsync(_ => TypedResults.NoContent());
+
+    public static Task<IResult> BulkAsync(TagBulkRequest? request, ITagService tags, CancellationToken ct) =>
+        ApiTagOperations.BulkAsync(request, MaxBulkTags, tags, ct).ToResultAsync(TypedResults.Ok);
 }

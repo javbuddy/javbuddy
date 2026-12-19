@@ -2424,7 +2424,8 @@ public class MovieDetailTests : BunitContext
 
             ToolbarMenuTrigger(cut, "Tools").Click();
             cut.FindAll(".toolbar-menu-item").Single(b => b.TextContent.Trim() == "Repair Video").Click();
-            cut.WaitForAssertion(() => Assert.Equal("Repair Video", cut.Find(".modal-shell-title").TextContent.Trim()));
+            // The title is followed by its info tip, whose circled "i" is text too.
+            cut.WaitForAssertion(() => Assert.StartsWith("Repair Video", cut.Find(".modal-shell-title").TextContent.Trim()));
             cut.Find(".modal-shell-close-btn").Click();
             Assert.Empty(cut.FindAll(".modal-shell-backdrop"));
         }

@@ -23,7 +23,7 @@ public sealed class McpLibraryTools(
     IMovieDiscoveryService discovery,
     IMovieDetailQueryService details)
 {
-    /// <summary>The most tags one bulk_triage_tags call may approve, as for the REST route.</summary>
+    /// <summary>The most tags one bulk_triage_tags call may approve or ignore, as for the REST route.</summary>
     public const int MaxBulkTags = 500;
 
     private string PathBase => http.HttpContext?.Request.PathBase.Value ?? "";
@@ -77,21 +77,28 @@ public sealed class McpLibraryTools(
         CancellationToken ct = default) =>
         McpToolResults.FromPage(await ApiTagOperations.ListAsync(query, sort, skip, take, tags, ct), "tags");
 
-    [McpServerTool(Name = "bulk_triage_tags", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
+    // Destructive: ignoring deletes the tag and takes it off every movie and scene. On by default, as triage.
+    [McpServerTool(Name = "bulk_triage_tags", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagBulkResult))]
-    [Description("Approve up to 500 tags that metadata added, so they're no longer awaiting review. approve is the only action here.")]
+    [Description("Triage up to 500 tags at once. approve: they're no longer awaiting review (counts only those that were). ignore: as the Tags page's Ignore, each is deleted, taken off every movie and scene, and metadata naming it no longer adds it; a tag with subtags is skipped and not counted, and every id must name a tag list_tags lists, or nothing is ignored.")]
     public async Task<CallToolResult> BulkTriageTags(
         [Description("The tags' ids.")] int[] tagIds,
-        [Description("approve.")] string action,
+        [Description("approve or ignore.")] string action,
         CancellationToken ct = default)
     {
-        if (!string.Equals(action?.Trim(), "approve", StringComparison.OrdinalIgnoreCase))
+        switch (action?.Trim().ToLowerInvariant())
         {
-            return McpToolResults.Error(ApiError.Invalid("action", "action must be approve."));
+            case "approve":
+                return McpToolResults.From(
+                    await ApiTagOperations.ApproveManyAsync(tagIds, MaxBulkTags, tags, ct),
+                    r => $"{r.Updated} tags approved.");
+            case "ignore":
+                return McpToolResults.From(
+                    await ApiTagOperations.IgnoreManyAsync(tagIds, MaxBulkTags, tags, ct),
+                    r => $"{r.Updated} tags ignored.");
+            default:
+                return McpToolResults.Error(ApiError.Invalid("action", "action must be approve or ignore."));
         }
-        return McpToolResults.From(
-            await ApiTagOperations.ApproveManyAsync(tagIds, MaxBulkTags, tags, ct),
-            r => $"{r.Updated} tags approved.");
     }
 
     [McpServerTool(Name = "browse_catalog", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,

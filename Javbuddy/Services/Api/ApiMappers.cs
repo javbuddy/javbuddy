@@ -108,4 +108,7 @@ public static partial class ApiMappers
     public static string ActorWebUrl(string pathBase, string displayName) => $"{pathBase}/actors/{Uri.EscapeDataString(displayName)}";
 
     public static string ActorThumbUrl(string pathBase, int actorId) => $"{pathBase}/actor-image/{actorId}/thumb";
+
+    /// <summary>One of an actor photo's images as /actor-photo serves it: thumb, full or original.</summary>
+    public static string ActorPhotoUrl(string pathBase, int photoId, string variant) => $"{pathBase}/actor-photo/{photoId}/{variant}";
 }
