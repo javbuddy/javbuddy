@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- **A missing image no longer costs a whole page render.** When a poster, thumbnail, actor photo, trickplay sheet, or a scene, highlight or apex screenshot that is still being generated wasn't there, Javbuddy answered the image request with its full "page not found" page, built with the sidebar and its database lookups, about 75 KB each. Such requests now get an empty "not found" answer, so a page with many missing images loads lighter. Pages that don't exist still show the "page not found" page.
+
 ## [0.14.3] - 2026-12-19
 
 ### Fixed
