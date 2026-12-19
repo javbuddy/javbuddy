@@ -64,9 +64,3 @@ public abstract class RendererInfoBunitContext : BunitContext
 
 /// <summary>Renders as the interactive circuit does (<c>RendererInfo.IsInteractive</c> is true).</summary>
 public abstract class InteractiveBunitContext : RendererInfoBunitContext;
-
-/// <summary>Renders as the prerender does (<c>RendererInfo.IsInteractive</c> is false).</summary>
-public abstract class PrerenderBunitContext : RendererInfoBunitContext
-{
-    protected PrerenderBunitContext() => Interactive = false;
-}

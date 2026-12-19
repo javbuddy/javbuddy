@@ -175,7 +175,7 @@
     private int visibleCount = PhotoBatchSize;
     // Set when the sentinel can't be watched (no IntersectionObserver, or the JS module failed to load).
     private bool needsLoadMoreButton;
-    // Bumped whenever the rendered batch restarts (filter change, collapse), so a load-more call the sentinel
+    // Bumped whenever the rendered batch restarts (filter change, another actor), so a load-more call the sentinel
     // fired for the previous batch is dropped when it arrives.
     private int gridGeneration;
     private bool disposed;
@@ -276,8 +276,9 @@
 
     private void ToggleGalleryExpansion()
     {
-        // The rendered tiles stay: the collapsed CSS clips them, and re-expanding then neither rebuilds
-        // them (their thumbnails would fade in again) nor starts the batches over.
+        // In All and Uncategorized the rendered tiles stay: the collapsed CSS clips them, and re-expanding then
+        // neither rebuilds them (their thumbnails would fade in again) nor starts the batches over. A collapsed
+        // album shows its first batch, so re-expanding one with more photos than that adds the rest again.
         isGalleryExpanded = !isGalleryExpanded;
     }
 

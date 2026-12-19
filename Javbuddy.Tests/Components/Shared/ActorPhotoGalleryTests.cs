@@ -8,7 +8,7 @@ using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Shared;
 
-public class ActorPhotoGalleryTests : InteractiveBunitContext
+public class ActorPhotoGalleryTests : BunitContext
 {
     public ActorPhotoGalleryTests()
     {
@@ -415,13 +415,15 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
         int.Parse(cut.Find(".actor-photo-gallery-sentinel").GetAttribute("data-generation")!);
 
     [Fact]
-    public void LargeGallery_RendersOnlyTheFirstBatchOfTiles_WithTheFullCountOnTheButton()
+    public void LargeGallery_RendersOnlyTheFirstBatchOfTiles_WithTheFullCounts_AndTheInlineThumbnailScript()
     {
         var cut = RenderLargeGallery(800);
 
         Assert.Equal(300, cut.FindAll(".actor-photo-tile").Count);
+        Assert.Equal("(800)", cut.Find(".actor-photo-count").TextContent.Trim());
         Assert.Equal("Show all 800 photos", cut.Find(".actor-photo-gallery-expand").TextContent.Trim());
         Assert.Empty(cut.FindAll(".actor-photo-gallery-sentinel"));
+        Assert.Single(cut.FindAll("script"));
     }
 
     [Fact]
@@ -544,7 +546,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
     }
 
     [Fact]
-    public void WhileThePhotosLoad_ShowsNoPlaceholder_AndRendersThemOnceLoaded()
+    public void WhenThePhotosArriveAfterTheFirstRender_RendersTheFirstBatch()
     {
         var full = new TaskCompletionSource<ActorPhotoGalleryData>();
         var service = Substitute.For<IActorPhotoService>();
@@ -552,7 +554,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
         Services.AddSingleton(service);
 
         var cut = Render<ActorPhotoGallery>(parameters => parameters.Add(component => component.ActorId, 7));
-        Assert.Empty(cut.FindAll("[aria-busy]"));
+        Assert.Empty(cut.FindAll(".actor-photo-tile"));
 
         cut.InvokeAsync(() => full.SetResult(new ActorPhotoGalleryData([], Photos(800))));
 
@@ -570,29 +572,5 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
 
         Assert.Equal(300, cut.FindAll(".actor-photo-tile").Count);
         Assert.All(cut.FindAll(".actor-photo-tile-img"), img => Assert.Null(img.GetAttribute("src")));
-    }
-}
-
-/// <summary>The prerender: the renderer reports that it is not interactive.</summary>
-public class ActorPhotoGalleryPrerenderTests : PrerenderBunitContext
-{
-    [Fact]
-    public void WhenNotInteractive_PrerendersTheFirstBatch_WithFullCounts_AndTheInlineThumbnailScript()
-    {
-        var service = Substitute.For<IActorPhotoService>();
-        var photos = Enumerable.Range(1, 800).Select(id => new ActorPhotoSummary(id, null, new DateTime(2026, 1, 1))).ToList();
-        service.GetGalleryAsync(7, Arg.Any<CancellationToken>()).Returns(new ActorPhotoGalleryData([], photos));
-        Services.AddSingleton(service);
-
-        var cut = Render<ActorPhotoGallery>(parameters => parameters
-            .Add(component => component.ActorId, 7)
-            .Add(component => component.ActorName, "Mikami Yua"));
-
-        // The real card, not a placeholder: the circuit's render of the same markup then swaps in invisibly.
-        Assert.Empty(cut.FindAll("[aria-busy]"));
-        Assert.Equal(300, cut.FindAll(".actor-photo-tile").Count);
-        Assert.Equal("(800)", cut.Find(".actor-photo-count").TextContent.Trim());
-        Assert.Equal("Show all 800 photos", cut.Find(".actor-photo-gallery-expand").TextContent.Trim());
-        Assert.Single(cut.FindAll("script"));
     }
 }
