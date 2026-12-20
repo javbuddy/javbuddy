@@ -10,6 +10,7 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ### Changed
 
+- **The Actors page loads faster.** Each actor's movie, owned and photo counts are now worked out in one pass over the library instead of one lookup per actor and count: with 8,000 actors the list loads in about 0.35 s instead of 0.55 s on SQLite, and 0.25 s instead of 1.7 s on PostgreSQL.
 - **Actor Detail loads much faster for actors with many photos (#166).** The Photos card now renders 300 photos at a time instead of every tile at once (the next 300 load as you scroll once "Show all" is open; an album opened there still shows all its photos), and the photo count, albums and viewer still cover every photo. The Scenes, Highlights and Apexes sections' missing-image checks also run once per visit instead of twice.
 
 ### Fixed

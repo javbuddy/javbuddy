@@ -52,6 +52,61 @@ public sealed class ActorCardQueryTests : IDisposable
     }
 
     [Fact]
+    public async Task GetActorCardsAsync_CountsEachActorsOwnMoviesPhotosAndThumbnail()
+    {
+        var thumbAt = new DateTime(2026, 3, 4, 5, 6, 7, DateTimeKind.Utc);
+        int mei, rin, empty;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var meiActor = new Actor { FirstName = "Mei", LastName = "Ito" };
+            meiActor.Aliases.Add(new ActorAlias { Name = "Mei-chan" });
+            meiActor.Aliases.Add(new ActorAlias { Name = "Mei I." });
+            var rinActor = new Actor { FirstName = "Rin", LastName = "Abe" };
+            var emptyActor = new Actor { FirstName = "Nobody", LastName = "Yet" };
+            var movies = new[]
+            {
+                new Movie { Code = "CNT-001", Status = MovieStatus.Got, ContentType = MovieContentType.Censored },
+                new Movie { Code = "CNT-002", Status = MovieStatus.Got, ContentType = MovieContentType.Uncensored },
+                new Movie { Code = "CNT-003", Status = MovieStatus.Missing, ContentType = MovieContentType.Decensored },
+                new Movie { Code = "CNT-004", Status = MovieStatus.Missing, ContentType = MovieContentType.Censored },
+            };
+            db.AddRange(meiActor, rinActor, emptyActor);
+            db.Movies.AddRange(movies);
+            await db.SaveChangesAsync();
+            (mei, rin, empty) = (meiActor.Id, rinActor.Id, emptyActor.Id);
+            db.MovieActors.AddRange(movies.Take(3).Select(m => new MovieActor { MovieId = m.Id, ActorId = mei }));
+            db.MovieActors.Add(new MovieActor { MovieId = movies[3].Id, ActorId = rin });
+            db.ActorPhotos.AddRange(Enumerable.Range(0, 3).Select(_ => new ActorPhoto { ActorId = mei }));
+            db.ActorPhotos.Add(new ActorPhoto { ActorId = rin });
+            db.ActorImages.AddRange(
+                new ActorImage { ActorId = mei, Variant = "thumb", UpdatedAt = thumbAt },
+                // Only the thumbnail counts as the card's image.
+                new ActorImage { ActorId = rin, Variant = "full" });
+            await db.SaveChangesAsync();
+        }
+
+        var list = await Service.GetActorCardsAsync();
+        var cards = list.ToDictionary(c => c.Id);
+
+        var meiCard = cards[mei];
+        Assert.Equal((3, 2, 1, 1, 1, 3), (meiCard.MovieCount, meiCard.OwnedCount, meiCard.CensoredCount, meiCard.UncensoredCount, meiCard.DecensoredCount, meiCard.ImageCount));
+        Assert.True(meiCard.HasImage);
+        Assert.Equal(thumbAt.Ticks, meiCard.ImageVersion);
+        Assert.Equal(["Mei-chan", "Mei I."], meiCard.Aliases);
+        var rinCard = cards[rin];
+        Assert.Equal((1, 0, 1, 0, 0, 1), (rinCard.MovieCount, rinCard.OwnedCount, rinCard.CensoredCount, rinCard.UncensoredCount, rinCard.DecensoredCount, rinCard.ImageCount));
+        Assert.False(rinCard.HasImage);
+        Assert.Empty(rinCard.Aliases!);
+        var emptyCard = cards[empty];
+        Assert.Equal((0, 0, 0, 0, 0, 0), (emptyCard.MovieCount, emptyCard.OwnedCount, emptyCard.CensoredCount, emptyCard.UncensoredCount, emptyCard.DecensoredCount, emptyCard.ImageCount));
+        Assert.Null(emptyCard.ImageVersion);
+        // Sorted by last name, then first name.
+        Assert.Equal(["Abe Rin", "Ito Mei", "Yet Nobody"], list.Select(c => c.DisplayName));
+        // One card on its own is the same as in the list.
+        Assert.Equivalent(meiCard, await Service.GetActorCardAsync(mei));
+    }
+
+    [Fact]
     public async Task GetActorCardPageAsync_ByName_WithoutPlaceholders_PagedWithTheTotal()
     {
         await SeedAsync();
