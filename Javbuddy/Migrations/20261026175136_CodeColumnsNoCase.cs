@@ -13,14 +13,15 @@ public partial class _20261026175136_CodeColumnsNoCase : Migration
         // The NOCASE unique indexes rebuilt below would fail on rows whose codes differ only by case (image cache keys
         // use the un-normalized route value), and Migrate() would then throw at startup. Both tables are disposable
         // cache/candidate data, so each later case-duplicate is dropped and the first row is kept.
+        // Grouped rather than a correlated EXISTS: the existing (binary) index can't serve a NOCASE comparison, so the
+        // correlated form compared every row with every earlier one and took minutes on a cache of ~100k rows.
         migrationBuilder.Sql("""
-            DELETE FROM "CachedImages" WHERE EXISTS (SELECT 1 FROM "CachedImages" AS o
-                WHERE o."Code" = "CachedImages"."Code" COLLATE NOCASE AND o."Role" = "CachedImages"."Role"
-                AND o."Index" = "CachedImages"."Index" AND o."Variant" = "CachedImages"."Variant" AND o."Id" < "CachedImages"."Id");
+            DELETE FROM "CachedImages" WHERE "Id" NOT IN (SELECT MIN("Id") FROM "CachedImages"
+                GROUP BY "Code" COLLATE NOCASE, "Role", "Index", "Variant");
             """);
         migrationBuilder.Sql("""
-            DELETE FROM "DiscoveredMovieCandidates" WHERE EXISTS (SELECT 1 FROM "DiscoveredMovieCandidates" AS o
-                WHERE o."Code" = "DiscoveredMovieCandidates"."Code" COLLATE NOCASE AND o."Id" < "DiscoveredMovieCandidates"."Id");
+            DELETE FROM "DiscoveredMovieCandidates" WHERE "Id" NOT IN (SELECT MIN("Id") FROM "DiscoveredMovieCandidates"
+                GROUP BY "Code" COLLATE NOCASE);
             """);
 
         migrationBuilder.AlterColumn<string>(
