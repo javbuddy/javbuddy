@@ -61,10 +61,6 @@ public static class BackupDatabase
         from.BackupDatabase(to);
     }
 
-    /// <summary>Replaces everything in the Postgres database with the rows of the SQLite backup at
-    /// <paramref name="backupPath"/>, in one transaction: on any failure (such as a value too long for its Postgres column,
-    /// which SQLite never enforced) nothing changes. The backup file is first migrated to the current schema, which
-    /// brings a backup made by an older version up to date. Returns the number of rows restored.</summary>
     /// <summary>Migrates the backup at <paramref name="backupPath"/> to the current schema and throws, naming every
     /// problem, if Postgres would refuse some of its rows (see <see cref="DatabaseCopier.FindIncompatibleValuesAsync"/>).
     /// Reads nothing from the Postgres database itself.</summary>
@@ -76,6 +72,10 @@ public static class BackupDatabase
         await DatabaseCopier.ThrowIfIncompatibleAsync(source, target.Model, ct);
     }
 
+    /// <summary>Replaces everything in the Postgres database with the rows of the SQLite backup at
+    /// <paramref name="backupPath"/>, in one transaction: on any failure (such as a value too long for its Postgres column,
+    /// which SQLite never enforced) nothing changes. The backup file is first migrated to the current schema, which
+    /// brings a backup made by an older version up to date. Returns the number of rows restored.</summary>
     public static async Task<int> RestoreIntoPostgresAsync(string backupPath, string postgresConnectionString, CancellationToken ct)
     {
         await using var source = OpenContext(backupPath);
