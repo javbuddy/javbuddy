@@ -18,6 +18,10 @@ public class ActorDetailScrollRestoreFlowTests(E2EFixture fixture)
         fixture.ResetFakes();
         var actor = await DbSeeding.SeedActorAsync(fixture.DbFactory, "ScrollBack Actor");
         await DbSeeding.SeedManyMoviesAsync(fixture.DbFactory, 80, "SCROLLBACK");
+        // Photos above the filmography, as most actors have: the gallery's inline script also runs when the circuit
+        // re-renders the page, and measuring the grid before the rest of the page was back used to clamp the scroll.
+        await DbSeeding.SeedActorPhotosAsync(fixture.DbFactory, actor.Id, 40,
+            [(Guid.NewGuid(), 0.75), (Guid.NewGuid(), 1.5), (Guid.NewGuid(), 1)]);
         try
         {
             await using (var db = await fixture.DbFactory.CreateDbContextAsync())
@@ -34,9 +38,19 @@ public class ActorDetailScrollRestoreFlowTests(E2EFixture fixture)
             await page.GotoInteractiveAsync(actorPath);
             var saved = await ScrollUntilSavedAsync(page, $"javbuddy-actor-detail-scroll-{routeName}", 2500);
 
-            await page.Locator(".actor-detail-movies .poster-card").Nth(30).ClickAsync();
+            // A poster already on screen, as a user would click: Playwright scrolls one that isn't into view first, and
+            // the page would come back where that left it, not at the saved position.
+            var onScreen = await page.EvaluateAsync<int>(
+                "() => [...document.querySelectorAll('.actor-detail-movies .poster-card')].findIndex(c => { const r = c.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })");
+            Assert.True(onScreen >= 0, "no poster is fully on screen at the saved position");
+            await page.Locator(".actor-detail-movies .poster-card").Nth(onScreen).ClickAsync();
             await page.WaitForURLAsync("**/movies/**");
             await page.Locator("main h1").First.WaitForAsync();
+            // Going back only once the movie page is interactive and has been open a moment, as a user would: going
+            // back sooner, the circuit doesn't render the actor page again when it comes back, and that render is
+            // what used to move the scroll position (the photo gallery's script measured a page cut off below it).
+            await page.Locator("main .page-toolbar button").WaitForInteractiveAsync();
+            await page.WaitForTimeoutAsync(1000);
 
             // Every frame the filmography is on screen for, from the first one, until its own module has started
             // (it clears data-scroll-restoring) and a little after: the early restore has to land before the first
@@ -68,6 +82,7 @@ public class ActorDetailScrollRestoreFlowTests(E2EFixture fixture)
             await using var db = await fixture.DbFactory.CreateDbContextAsync();
             await db.MovieActors.Where(ma => ma.ActorId == actor.Id).ExecuteDeleteAsync();
             await db.Movies.Where(m => m.Code!.StartsWith("SCROLLBACK-")).ExecuteDeleteAsync();
+            await db.ActorPhotos.Where(p => p.ActorId == actor.Id).ExecuteDeleteAsync();
             await db.Actors.Where(a => a.Id == actor.Id).ExecuteDeleteAsync();
         }
     }

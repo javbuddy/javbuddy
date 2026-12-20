@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- **Going back to an actor with photos from one of their movies no longer jumps the page for a moment.** The page opened where you left it, then briefly showed a spot further up (often the photos) before snapping back, as it finished loading. It now stays put.
+
 ## [0.14.4] - 2026-12-20
 
 ### Added
