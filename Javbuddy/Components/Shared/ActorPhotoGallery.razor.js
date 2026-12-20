@@ -120,7 +120,8 @@ function loadImage(tile) {
     if (photoImg && photoImg.dataset.src && !photoImg.src) {
         photoImg.src = photoImg.dataset.src;
         if (photoImg.complete) {
-            photoImg.classList.add('loaded');
+            // Already in the browser: shown at once, without the fade-in.
+            photoImg.classList.add('loaded', 'instant');
         } else {
             photoImg.addEventListener('load', () => photoImg.classList.add('loaded'), { once: true });
         }

@@ -232,6 +232,40 @@
     })();
 
     (function () {
+        // Lazy images (data-src, given a src by their component's IntersectionObserver module) lose it whenever Blazor
+        // inserts a new element for them: when the circuit starts, it replaces the prerendered page with its own render.
+        // The photo gallery's tiles and the lazy posters would go blank until their module runs again, then fade in a
+        // second time. An image this page has already shown gets its src back as soon as it's inserted, before the
+        // next paint, so it stays on screen; nothing that wasn't shown is loaded.
+        // Actor Detail's photo gallery and its lazy posters (PosterImageLoading.JsLazy, only used there).
+        var LAZY = '.actor-photo-gallery img.actor-photo-tile-img, img.js-lazy-poster-img';
+        var shown = new Set();
+        document.addEventListener('load', function (e) {
+            var img = e.target;
+            if (img instanceof HTMLImageElement && img.matches(LAZY) && img.getAttribute('src')) shown.add(img.getAttribute('src'));
+        }, true);
+        function restore(img) {
+            var url = img.getAttribute('data-src');
+            if (!url || img.getAttribute('src') || !shown.has(url)) return;
+            img.setAttribute('src', url);
+            // The gallery's fade-in is skipped for it (ActorPhotoGallery.razor.css): an enhanced navigation back to the
+            // page can style the new element before this runs, and the fade would then still play.
+            img.classList.add('instant');
+        }
+        new MutationObserver(function (records) {
+            for (var i = 0; i < records.length; i++) {
+                for (var j = 0; j < records[i].addedNodes.length; j++) {
+                    var node = records[i].addedNodes[j];
+                    if (node.nodeType !== 1) continue;
+                    if (node.matches(LAZY)) restore(node);
+                    var imgs = node.querySelectorAll(LAZY);
+                    for (var k = 0; k < imgs.length; k++) restore(imgs[k]);
+                }
+            }
+        }).observe(document, { childList: true, subtree: true });
+    })();
+
+    (function () {
         // A drag that starts inside a dialog (selecting text in an input) and is released over its backdrop
         // is reported as a click on the backdrop, which would close the dialog and discard the edit. A
         // backdrop marked data-backdrop-dismiss only gets the click when the press began on it too. Capture

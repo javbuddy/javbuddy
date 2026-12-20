@@ -101,7 +101,9 @@
                         var img = tile.querySelector('img[data-src]');
                         if (img && !img.src) {
                             img.src = img.dataset.src;
+                            // Already in the browser (a reload): shown at once, without the fade-in.
                             img.classList.add('loaded');
+                            if (img.complete) img.classList.add('instant');
                         }
                     });
                 })();
