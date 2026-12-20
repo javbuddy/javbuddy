@@ -43,6 +43,24 @@ public class VideoPlayerShellTests : BunitContext
     }
 
     [Fact]
+    public void WhileTheStreamResolves_ShowsTheEmptyPlayerArea_WithoutText()
+    {
+        var pending = new TaskCompletionSource<string?>();
+        streamService.GetMainFilePathAsync(2).Returns(pending.Task);
+
+        var cut = Render<VideoPlayerShell>(p => p.Add(x => x.Show, true).Add(x => x.MovieId, 2));
+
+        var area = cut.Find(".video-player-loading[aria-busy]");
+        Assert.Equal("", area.TextContent.Trim());
+        Assert.DoesNotContain("Loading…", cut.Markup);
+        Assert.Empty(cut.FindAll(".video-player-error"));
+
+        pending.SetResult(null);
+
+        cut.WaitForAssertion(() => Assert.Contains("Video file not available locally.", cut.Find(".video-player-error").TextContent));
+    }
+
+    [Fact]
     public void KeysAreHandledInTheBrowser_NotByAServerSideKeydownHandler()
     {
         var module = SetupKeysModule();

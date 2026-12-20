@@ -28,10 +28,7 @@
             @ViewButton(WallView.Highlights, "highlights", "Highlights")
             @ViewButton(WallView.Apexes, "apexes", "Apexes")
         </div>
-        @if (loaded)
-        {
-            <span class="scene-wall-count">@total @Noun(total)</span>
-        }
+        <span class="scene-wall-count">@if (loaded) { @($"{total} {Noun(total)}") } else { <Skeleton Width="5rem" /> }</span>
         @* Every clip the filters match, one after another in the clip player. *@
         <div class="scene-wall-play" role="group" aria-label="Play">
             <button type="button" class="btn btn-sm btn-outline-secondary scene-wall-play-btn" disabled="@(!CanPlayAll)" @onclick="() => PlayAllAsync(shuffle: false)"
@@ -49,7 +46,16 @@
         </div>
     </div>
 
-    @if (options is not null)
+    @if (options is null)
+    {
+        @* Still loading: the controls' frame (docs/ui-guidelines.md, "Loading states"). *@
+        <div class="scene-wall-filters" aria-busy="true">
+            <Skeleton Width="220px" Height="31px" />
+            <Skeleton Width="5rem" Height="31px" />
+            <Skeleton Width="9rem" Height="31px" />
+        </div>
+    }
+    else
     {
         @* Same controls as the Movies page's toolbar, built from the same shared
            pieces: text search, a Filter dropdown of multi-select groups with a reset ×, and Sort. *@
@@ -153,7 +159,20 @@
 
     @if (!loaded)
     {
-        <LoadingIndicator />
+        @* Still loading: empty cards where the wall's go, not the empty message. *@
+        <div class="scene-wall-grid" aria-busy="true">
+            @for (var i = 0; i < LoadingCardCount; i++)
+            {
+                <div class="scene-wall-loading-card">
+                    <div class="scene-wall-loading-media"></div>
+                    <div class="scene-wall-loading-body">
+                        <Skeleton Width="70%" Height="1.125rem" />
+                        <Skeleton Width="90%" />
+                        <Skeleton Width="50%" />
+                    </div>
+                </div>
+            }
+        </div>
     }
     else if (total == 0)
     {
@@ -220,6 +239,8 @@
 
     private SceneWallOptions? options;
     private bool loaded;
+    // Empty cards shown while the wall loads: about a screen's worth.
+    private const int LoadingCardCount = 12;
     private int total;
     // The loaded window: the cards from windowStart on, of the current view's kind.
     private int windowStart;

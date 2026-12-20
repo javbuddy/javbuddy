@@ -13,11 +13,7 @@
 
 <h1 class="data-page-title missing-title">Missing</h1>
 
-@if (!loaded)
-{
-    <LoadingIndicator />
-}
-else if (total == 0)
+@if (loaded && total == 0)
 {
     <p class="text-muted">Nothing missing — every tracked movie is marked Got.</p>
 }
@@ -26,8 +22,9 @@ else if (total == 0)
    loaded and rendered, with VirtualizedGrid reserving the height of the rest — rendering every row
    cost tens of MB per request on a large library. Always rendered once loaded, even while empty, since
    its JS holds on to it for the page's lifetime. Its row geometry needs every row to be the same
-   height, which is why each cell stays on one line (the full text is in the tooltip). *@
-<div class="missing-table @(loaded && total > 0 ? "" : "missing-table-hidden")">
+   height, which is why each cell stays on one line (the full text is in the tooltip). While the first window loads,
+   the header shows over empty rows (docs/ui-guidelines.md, "Loading states"). *@
+<div class="missing-table @(!loaded || total > 0 ? "" : "missing-table-hidden")">
     <div class="data-table-row data-table-stack data-table-header missing-row missing-header">
         <span>Code</span>
         <span>Title</span>
@@ -39,6 +36,21 @@ else if (total == 0)
         </button>
         <span>Status</span>
     </div>
+    @if (!loaded)
+    {
+        <div aria-busy="true">
+            @for (var i = 0; i < LoadingRowCount; i++)
+            {
+                <div class="data-table-row data-table-stack missing-row">
+                    <span class="missing-cell"><Skeleton Width="6rem" /></span>
+                    <span class="missing-cell"><Skeleton Width="85%" /></span>
+                    <span class="missing-cell"><Skeleton Width="7rem" /></span>
+                    <span class="missing-cell"><Skeleton Width="6rem" /></span>
+                    <span class="missing-status"></span>
+                </div>
+            }
+        </div>
+    }
     <VirtualizedGrid @ref="grid"
                      WindowStart="windowStart"
                      WindowCount="movies.Count"
@@ -78,6 +90,8 @@ else if (total == 0)
     // grid asks for whatever the viewport needs, and MaxWindowItems only backstops a bogus request.
     private const int InitialWindowSize = 48;
     private const int MaxWindowItems = 1000;
+    // Empty rows shown while the first window loads: about a screen's worth.
+    private const int LoadingRowCount = 15;
 
     private bool loaded;
     private int total;

@@ -184,12 +184,33 @@
     // the same one on every other render, which needn't query again.
     private (int MovieId, IReadOnlyList<MovieCastEntry> Cast)? actorTagsLoadedFor;
 
+    /// <summary>The cast's actor tags, handed from the prerender to the interactive render so the pills under the cast
+    /// don't disappear while it loads them again: the tags and the library entries they're labelled from, not the whole
+    /// library, which the interactive render loads behind them for the add-tag search.</summary>
+    [PersistentState(AllowUpdates = true)]
+    public CastActorTags? PrerenderedActorTags { get; set; }
+
+    public sealed record CastActorTags(int MovieId, IReadOnlyList<EffectiveActorTag> Tags, IReadOnlyList<ActorTagListItem> Labels);
+
     protected override async Task OnParametersSetAsync()
     {
         if (actorTagsLoadedFor is { } loaded && loaded.MovieId == Movie.Id && ReferenceEquals(loaded.Cast, Cast)) return;
         actorTagsLoadedFor = (Movie.Id, Cast);
+        if (PrerenderedActorTags is { } handed && handed.MovieId == Movie.Id)
+        {
+            PrerenderedActorTags = null;
+            actorTags = handed.Tags;
+            actorTagLibrary = handed.Labels;
+            actorTagLibrary = await ActorTagService.GetActorTagsAsync();
+            return;
+        }
         actorTags = await ActorTagService.GetMovieTagsAsync(Movie.Id);
         actorTagLibrary = await ActorTagService.GetActorTagsAsync();
+        if (!RendererInfo.IsInteractive)
+        {
+            var used = actorTags.Select(t => t.TagId).ToHashSet();
+            PrerenderedActorTags = new CastActorTags(Movie.Id, actorTags, [.. actorTagLibrary.Where(t => used.Contains(t.Id))]);
+        }
     }
 
     // The page reloads: the scenes section shows what its clips inherit, and the movie's plain tags may have changed.

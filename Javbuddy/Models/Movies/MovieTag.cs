@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Javbuddy.Models;
 
 /// <summary>Indexed association between a tracked movie and a canonical tag. A row is the movie's
@@ -8,6 +10,8 @@ namespace Javbuddy.Models;
 public class MovieTag
 {
     public int MovieId { get; set; }
+    // Not in JSON (see Movie.MovieTags): the movie is the one holding this link.
+    [JsonIgnore]
     public Movie Movie { get; set; } = null!;
 
     public int TagId { get; set; }

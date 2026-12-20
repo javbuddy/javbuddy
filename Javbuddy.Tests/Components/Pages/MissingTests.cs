@@ -71,6 +71,29 @@ public class MissingTests : BunitContext
         Assert.Equal(new[] { "AAA-001", "AAA-002" }, codes);
     }
 
+    [Fact]
+    public void UntilTheFirstWindowLoads_ShowsTheHeaderOverEmptyRows_NotNothingMissing()
+    {
+        using var factory = SetUpServices();
+        var pending = new TaskCompletionSource<MissingMoviesPage>();
+        var query = Substitute.For<IMovieGridQueryService>();
+        query.GetMissingPageAsync(Arg.Any<bool>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(pending.Task);
+        Services.AddSingleton(query);
+
+        var cut = Render<Missing>();
+
+        Assert.DoesNotContain("missing-table-hidden", cut.Find(".missing-table").ClassName);
+        Assert.NotNull(cut.Find(".missing-header"));
+        Assert.NotEmpty(cut.FindAll(".missing-table [aria-busy] .missing-row .skeleton"));
+        Assert.DoesNotContain("Nothing missing", cut.Markup);
+        Assert.DoesNotContain("Loading…", cut.Markup);
+
+        pending.SetResult(new MissingMoviesPage([new Movie { Id = 1, Code = "AAA-001", Status = MovieStatus.Missing }], 1));
+
+        cut.WaitForAssertion(() => Assert.Equal(new[] { "AAA-001" }, Codes(cut)));
+        Assert.Empty(cut.FindAll("[aria-busy]"));
+    }
+
     private static List<string> Codes(IRenderedComponent<Missing> cut) =>
         cut.FindAll(".missing-row-item > .missing-code").Select(e => e.TextContent).ToList();
 

@@ -79,6 +79,27 @@ public class MovieCleanupTests : BunitContext
     }
 
     [Fact]
+    public void UntilTheQueueIsBuilt_ShowsTheCardsFrame_NotTheEmptyState()
+    {
+        var pending = new TaskCompletionSource<List<int>>();
+        var cleanupService = Substitute.For<IMovieCleanupService>();
+        cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(pending.Task);
+        using var factory = SetUpServices(cleanupService);
+
+        var cut = Render<MovieCleanup>();
+
+        Assert.NotNull(cut.Find(".cleanup-card[aria-busy] .cleanup-loading-player"));
+        Assert.NotNull(cut.Find(".cleanup-card[aria-busy] .cleanup-info .skeleton"));
+        Assert.DoesNotContain("No movies eligible", cut.Markup);
+        Assert.DoesNotContain("Loading…", cut.Markup);
+
+        pending.SetResult([]);
+
+        cut.WaitForAssertion(() => Assert.Contains("No movies eligible for cleanup right now", cut.Markup));
+        Assert.Empty(cut.FindAll("[aria-busy]"));
+    }
+
+    [Fact]
     public void NoEligibleMovies_ShowsEmptyState()
     {
         var cleanupService = Substitute.For<IMovieCleanupService>();

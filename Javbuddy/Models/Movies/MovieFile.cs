@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Text.Json.Serialization;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.Movies;
@@ -13,6 +14,7 @@ public class MovieFile : IMediaTechnicalInfo
     public int Id { get; set; }
 
     public int MovieId { get; set; }
+    [JsonIgnore]
     public Movie Movie { get; set; } = null!;
 
     /// <summary>The video file's name (no directory path), e.g. "MIDE-400.mkv" or "MIDE-400-RIFE-3.1.webm".</summary>

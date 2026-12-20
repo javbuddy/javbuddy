@@ -246,6 +246,14 @@
     padding: 0 1rem;
 }
 
+/* The player's place in the card while the queue loads: VideoPlayerColumn's area, empty. */
+.cleanup-loading-player {
+    flex: 1 1 0;
+    min-width: 0;
+    border-radius: 6px;
+    background-color: #000;
+}
+
 .cleanup-info {
     width: 340px;
     flex-shrink: 0;
@@ -772,6 +780,13 @@
     .cleanup-card ::deep .video-player-area {
         flex: none;
         height: auto;
+        aspect-ratio: 16 / 9;
+        max-height: 55vh;
+    }
+
+    .cleanup-loading-player {
+        flex: none;
+        width: 100%;
         aspect-ratio: 16 / 9;
         max-height: 55vh;
     }

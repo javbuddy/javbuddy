@@ -10,14 +10,12 @@
 <PageTitle>Photos · Actors · Javbuddy</PageTitle>
 
 <div class="d-flex align-items-center justify-content-between mb-3">
-    <h1 class="mb-0">Photos @(totalPhotoCount is { } total ? $"({total})" : "")</h1>
+    <h1 class="mb-0">Photos @if (totalPhotoCount is { } total) { @($"({total})") } else { <Skeleton Width="2.5em" /> }</h1>
 </div>
 
-@if (totalPhotoCount is null)
-{
-    <LoadingIndicator />
-}
-else if (totalPhotoCount == 0)
+@* While the photos load, the toolbar renders at once (its filter and sort menus open once they're in) and the
+   timeline shows an empty section (docs/ui-guidelines.md, "Loading states"). *@
+@if (totalPhotoCount == 0)
 {
     <p class="text-muted">No actor photos uploaded yet. You can upload photos on any actor's detail page.</p>
 }
@@ -29,6 +27,7 @@ else
                style="min-width: 220px;"
                placeholder="Filter by actor or album…"
                value="@textFilter"
+               disabled="@(totalPhotoCount is null)"
                @oninput="OnTextFilterInput" />
 
         @if (showFilterDropdown || showSortDropdown || showDensityDropdown)
@@ -89,7 +88,16 @@ else
         </div>
     </div>
 
-    @if (FilteredPhotos.Count == 0)
+    @if (totalPhotoCount is null)
+    {
+        <div class="actor-photos-timeline density-@(density.ToString().ToLowerInvariant())" aria-busy="true">
+            <section class="actor-photos-timeline-section">
+                <h2 class="actor-photos-timeline-heading"><Skeleton Width="8rem" /></h2>
+                <Skeleton Block="true" Height="@($"{(TileHeightFor(density) * 2 + JustifiedGridLayout.TileGap).ToString("0", CultureInfo.InvariantCulture)}px")" />
+            </section>
+        </div>
+    }
+    else if (FilteredPhotos.Count == 0)
     {
         <p class="text-muted">No photos match your current filters. <button type="button" class="btn btn-link p-0" @onclick="ResetFilters">Reset filters</button></p>
     }
@@ -245,6 +253,7 @@ else
 
     private void ToggleFilterDropdown()
     {
+        if (totalPhotoCount is null) return;
         showFilterDropdown = !showFilterDropdown;
         showSortDropdown = false;
         showDensityDropdown = false;
@@ -259,6 +268,7 @@ else
 
     private void ToggleSortDropdown()
     {
+        if (totalPhotoCount is null) return;
         showSortDropdown = !showSortDropdown;
         showFilterDropdown = false;
         showDensityDropdown = false;

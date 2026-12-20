@@ -3,12 +3,13 @@ using Javbuddy.Components.Pages.MovieDetailSections;
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Tags;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages.MovieDetailSections;
 
-public class MovieCastSectionTests : BunitContext
+public class MovieCastSectionTests : InteractiveBunitContext
 {
     private readonly IActorTagService actorTags = Substitute.For<IActorTagService>();
     private readonly Javbuddy.Services.Movies.IMovieCoverCropService coverCrop = Substitute.For<Javbuddy.Services.Movies.IMovieCoverCropService>();

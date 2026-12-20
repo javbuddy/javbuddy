@@ -77,6 +77,26 @@ public class NfoEditorTests : BunitContext
     }
 
     [Fact]
+    public void History_WhileTheVersionsLoad_ShowsThePickersSlot_NotNoEarlierVersions()
+    {
+        var pending = new TaskCompletionSource<IReadOnlyList<NfoGenerationItem>>();
+        history.GetGenerationsAsync(7, Arg.Any<CancellationToken>()).Returns(pending.Task);
+        var cut = Render<NfoEditor>(p => p.Add(x => x.Code, "ABC-123").Add(x => x.MovieId, 7));
+        cut.Render(p => p.Add(x => x.Show, true));
+
+        cut.FindAll("button").Single(b => b.TextContent == "History").Click();
+
+        Assert.NotNull(cut.Find(".nfo-modal-content .skeleton"));
+        Assert.DoesNotContain("No earlier versions stored yet", cut.Markup);
+        Assert.DoesNotContain("Loading…", cut.Markup);
+
+        pending.SetResult([]);
+
+        cut.WaitForAssertion(() => Assert.Contains("No earlier versions stored yet", cut.Markup));
+        Assert.Empty(cut.FindAll(".nfo-modal-content .skeleton"));
+    }
+
+    [Fact]
     public async Task History_WithNoGenerations_SaysSoAndOffersNoRestore()
     {
         history.GetGenerationsAsync(7, Arg.Any<CancellationToken>()).Returns(new List<NfoGenerationItem>());

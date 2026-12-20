@@ -54,6 +54,35 @@
     gap: 1rem;
 }
 
+/* The empty cards shown while the wall loads, shaped like ClipCard's (its rules are scoped to it). */
+.scene-wall-loading-card {
+    display: flex;
+    flex-direction: column;
+    border-radius: 6px;
+    overflow: hidden;
+    color: #212529;
+    background-color: var(--scene-wall-card-bg, #fff);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+:root[data-theme="dark"] .scene-wall-loading-card {
+    --scene-wall-card-bg: var(--jb-dark-surface);
+    color: var(--jb-dark-text);
+}
+
+.scene-wall-loading-media {
+    aspect-ratio: 16 / 9;
+    background-color: #212529;
+}
+
+.scene-wall-loading-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.5rem 0.6rem 0.6rem;
+    min-height: 6.25rem;
+}
+
 /* Scenes | Highlights switch. */
 .scene-wall-view-toggle {
     display: inline-flex;

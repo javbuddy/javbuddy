@@ -1,4 +1,5 @@
 @page "/movies/{RouteCode}"
+@using System.Text.Json
 @using Javbuddy.Models
 @using Javbuddy.Services.Jellyfin
 @using Javbuddy.Services.R18Dev
@@ -16,7 +17,23 @@
 
 @if (!loaded)
 {
-    <LoadingIndicator />
+    @* Still loading (the prerender handed nothing over): the page's frame at once, the movie as it arrives
+       (docs/ui-guidelines.md, "Loading states"). *@
+    <div class="page-toolbar">
+        <BackButton Href="@BackHref" CssClass="page-toolbar-btn">@BackLabel</BackButton>
+    </div>
+    <div class="movie-detail-frame" aria-busy="true">
+        <div class="movie-detail-layout">
+            <div class="movie-detail-sidebar">
+                <div class="movie-detail-poster"></div>
+            </div>
+            <div class="movie-detail-main">
+                <h1 class="movie-detail-title"><Skeleton Width="70%" /></h1>
+                <p><Skeleton Width="24rem" Height="1.6rem" /></p>
+                <p><Skeleton Width="90%" /><br /><Skeleton Width="80%" /></p>
+            </div>
+        </div>
+    </div>
 }
 else if (movie is null && preview is not null)
 {
@@ -231,6 +248,17 @@ else
     private R18DevRelatedReleases related = R18DevRelatedReleases.None;
     private string? loadedRouteCode;
 
+    /// <summary>What the first screen shows, handed from the prerender to the interactive render: without it the
+    /// interactive render would start empty and load it all again, so an in-app navigation showed the page, then an
+    /// empty frame, then the page. The extrafanart listing and the cast's actor tags are loaded by their sections.</summary>
+    [PersistentState(AllowUpdates = true)]
+    public MovieDetailFirstScreen? PrerenderedFirstScreen { get; set; }
+
+    public sealed record MovieDetailFirstScreen(
+        string RouteCode, Movie? Movie, R18DevMovieDetail? Preview, R18DevRelatedReleases Related, string? PosterVersion,
+        string? JellyfinWebUrl, List<MovieCastEntry> Cast, IReadOnlyList<SceneItem> Scenes, IReadOnlyList<SceneActorItem> SceneCast,
+        IReadOnlyList<HighlightItem> Highlights, IReadOnlyList<ApexItem> Apexes);
+
     // Keyed on the code rather than run once in OnInitializedAsync: the router reuses this page for
     // a link to another movie (the related releases shelf, the header search), so a new code has to
     // start over with that movie.
@@ -239,15 +267,53 @@ else
         if (RouteCode == loadedRouteCode) return;
         if (loadedRouteCode is not null) ResetForNewMovie();
         loadedRouteCode = RouteCode;
+        // The prerender's movie, when it is this one (the instance is reused from one movie to the next).
+        if (PrerenderedFirstScreen is { } prerendered && prerendered.RouteCode == RouteCode)
+        {
+            PrerenderedFirstScreen = null;
+            ApplyFirstScreen(prerendered);
+            return;
+        }
         await LoadAsync(MovieParts.All);
         related = await ReleaseBrowseService.GetRelatedAsync(RouteCode, RelatedReleaseCount);
+        if (!RendererInfo.IsInteractive)
+        {
+            var screen = new MovieDetailFirstScreen(
+                RouteCode, movie, preview, related, posterVersion, jellyfinWebUrl, castEntries, scenes, sceneCast, highlights, apexes);
+            PrerenderedFirstScreen = JsonSerializer.SerializeToUtf8Bytes(screen, JsonSerializerOptions.Web).Length <= FirstScreenBudgetBytes
+                ? screen
+                : null;
+        }
+    }
+
+    // Program.cs caps the circuit's start message at 128 KB, and the handed-over state reaches it encoded to about 1.8
+    // times its JSON: a movie with more clips, tags or versions than fit loads again behind the loading frame instead.
+    private const int FirstScreenBudgetBytes = 40 * 1024;
+
+    // What LoadAsync(MovieParts.All) and the related releases set, from the prerender. The clips' media was
+    // queued by the prerender's load.
+    private void ApplyFirstScreen(MovieDetailFirstScreen screen)
+    {
+        movie = screen.Movie;
+        preview = screen.Preview;
+        related = screen.Related;
+        posterVersion = screen.PosterVersion;
+        jellyfinWebUrl = screen.JellyfinWebUrl;
+        castEntries = screen.Cast;
+        scenes = screen.Scenes;
+        sceneCast = screen.SceneCast;
+        highlights = screen.Highlights;
+        apexes = screen.Apexes;
+        RecountScenes();
+        imagesRefresh++;
+        loaded = true;
     }
 
     private const int RelatedReleaseCount = 12;
 
     // Puts every per-movie field back to its initial value, so nothing of the previous movie (an open
     // dialog, a notice, a child component reference) is still there for the next. The state the sections and
-    // dialogs keep themselves (a busy flag, an open menu) goes with them while the loading indicator replaces them.
+    // dialogs keep themselves (a busy flag, an open menu) goes with them while the loading frame replaces them.
     private void ResetForNewMovie()
     {
         loaded = false;
