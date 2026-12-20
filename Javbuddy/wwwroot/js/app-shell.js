@@ -289,6 +289,7 @@
                 window.lsSidebar.apply();
                 window.lsMovieBackdrop.apply();
                 restoreGridScrollEarly();
+                restoreScrollEarly();
             });
         }
     });
@@ -310,6 +311,28 @@
             leading.style.height = spacers.leading;
             trailing.style.height = spacers.trailing;
             window.scrollTo({ top: saved, behavior: 'instant' });
+        } catch (e) { }
+    }
+
+    // The same for a page whose content arrives at its full height (Actor Detail's filmography): the markup
+    // names the sessionStorage key its own module saves the position under, so the page can go back there
+    // before it is painted rather than after its circuit has started and the module has loaded. The module
+    // still restores again once it starts, for a page that grows afterwards, and clears data-scroll-restoring
+    // (app.css), which keeps scroll anchoring from moving the page while the circuit re-renders it.
+    function restoreScrollEarly() {
+        var root = document.documentElement;
+        root.removeAttribute('data-scroll-restoring');
+        try {
+            var el = document.querySelector('[data-scroll-restore-key]');
+            // Markup left over from the previous page (another actor's section, kept in place until the circuit
+            // re-renders it) would restore that page's position here. Without a filmography the module never starts,
+            // so nothing would clear the flag or restore anyway. A path that doesn't match just leaves it to the module.
+            if (!el || !el.querySelector('.poster-card')) return;
+            if (decodeURIComponent(location.pathname) !== el.getAttribute('data-scroll-restore-path')) return;
+            var saved = Number(sessionStorage.getItem(el.getAttribute('data-scroll-restore-key')));
+            if (!saved) return;
+            root.setAttribute('data-scroll-restoring', '');
+            window.scrollTo({ top: Math.min(saved, root.scrollHeight - window.innerHeight), behavior: 'instant' });
         } catch (e) { }
     }
 })();

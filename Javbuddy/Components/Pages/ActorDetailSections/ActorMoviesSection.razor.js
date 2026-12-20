@@ -85,6 +85,8 @@ export function trackScroll(storageKey) {
 
     scrollTracking = { onScroll, restoreFrame: 0, stopRestoring: null };
     restoreScrollPosition(storageKey, scrollTracking);
+    // Set by app-shell.js's early restore of a back-navigation; the circuit's re-render it guarded is done by now.
+    document.documentElement.removeAttribute('data-scroll-restoring');
     window.addEventListener('scroll', onScroll, { passive: true });
 }
 

@@ -7,8 +7,11 @@
 
 @* Actor Detail's Movies section: the actor's filmography as a poster grid, with the Movies page's filter toolbar
    and sort (applied in memory over the movies the page loaded), a heart on each poster, the image
-   observer that loads posters near the viewport, and the remembered scroll position. *@
-<section class="actor-detail-movies card mb-4">
+   observer that loads posters near the viewport, and the remembered scroll position. data-scroll-restore-key lets
+   app-shell.js put the page back at that position the moment a back-navigation's markup lands, before this
+   component's JS has loaded; data-scroll-restore-path tells it whether the markup is this URL's, since going from one
+   actor straight to another keeps the previous actor's section in place until the circuit re-renders it. *@
+<section class="actor-detail-movies card mb-4" data-scroll-restore-key="@ScrollStorageKey(RouteName)" data-scroll-restore-path="@($"/actors/{RouteName}")">
     <div class="card-body">
         <div class="actor-detail-movies-header">
             <h2 class="card-title">Movies <span class="actor-detail-movies-count">(@Movies.Count)</span></h2>

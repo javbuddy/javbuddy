@@ -2,6 +2,7 @@ using Javbuddy.E2ETests.Fixtures;
 using Javbuddy.E2ETests.Support;
 using Javbuddy.Models;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Playwright;
 
 namespace Javbuddy.E2ETests.Flows;
 
@@ -11,6 +12,131 @@ namespace Javbuddy.E2ETests.Flows;
 [Collection(E2ECollection.Name)]
 public class ActorDetailScrollRestoreFlowTests(E2EFixture fixture)
 {
+    [Fact]
+    public async Task GoingBackFromAMovie_PaintsTheFilmographyAtTheSavedPosition_NotAtTheTopFirst()
+    {
+        fixture.ResetFakes();
+        var actor = await DbSeeding.SeedActorAsync(fixture.DbFactory, "ScrollBack Actor");
+        await DbSeeding.SeedManyMoviesAsync(fixture.DbFactory, 80, "SCROLLBACK");
+        try
+        {
+            await using (var db = await fixture.DbFactory.CreateDbContextAsync())
+            {
+                var movieIds = await db.Movies.Where(m => m.Code.StartsWith("SCROLLBACK-")).Select(m => m.Id).ToListAsync();
+                db.MovieActors.AddRange(movieIds.Select(id => new MovieActor { MovieId = id, ActorId = actor.Id }));
+                await db.SaveChangesAsync();
+            }
+
+            var routeName = $"{actor.LastName} {actor.FirstName}".Trim();
+            var actorPath = $"/actors/{Uri.EscapeDataString(routeName)}";
+            var page = await fixture.NewPageAsync();
+            await page.SetViewportSizeAsync(1280, 720);
+            await page.GotoInteractiveAsync(actorPath);
+            var saved = await ScrollUntilSavedAsync(page, $"javbuddy-actor-detail-scroll-{routeName}", 2500);
+
+            await page.Locator(".actor-detail-movies .poster-card").Nth(30).ClickAsync();
+            await page.WaitForURLAsync("**/movies/**");
+            await page.Locator("main h1").First.WaitForAsync();
+
+            // Every frame the filmography is on screen for, from the first one, until its own module has started
+            // (it clears data-scroll-restoring) and a little after: the early restore has to land before the first
+            // paint, and the circuit re-rendering the page must not move it. Enhanced navigation keeps this document.
+            await page.EvaluateAsync(
+                """
+                path => {
+                    window.__scrollFrames = [];
+                    const tick = () => {
+                        if (location.pathname === path && document.querySelector('.actor-detail-movies')) window.__scrollFrames.push(Math.round(scrollY));
+                        requestAnimationFrame(tick);
+                    };
+                    requestAnimationFrame(tick);
+                }
+                """, actorPath);
+            await page.GoBackAsync();
+            await page.WaitForFunctionAsync(
+                "() => document.querySelector('.actor-detail-movies') && !document.documentElement.hasAttribute('data-scroll-restoring')",
+                null, new() { PollingInterval = 20 });
+            await page.WaitForTimeoutAsync(300);
+
+            var frames = await page.EvaluateAsync<int[]>("() => window.__scrollFrames");
+            Assert.NotEmpty(frames);
+            Assert.All(frames, y => Assert.InRange(y, saved - 2, saved + 2));
+        }
+        finally
+        {
+            await fixture.CloseOpenPagesAsync();
+            await using var db = await fixture.DbFactory.CreateDbContextAsync();
+            await db.MovieActors.Where(ma => ma.ActorId == actor.Id).ExecuteDeleteAsync();
+            await db.Movies.Where(m => m.Code.StartsWith("SCROLLBACK-")).ExecuteDeleteAsync();
+            await db.Actors.Where(a => a.Id == actor.Id).ExecuteDeleteAsync();
+        }
+    }
+
+    [Fact]
+    public async Task GoingFromOneActorStraightToAnother_DoesNotRestoreTheFirstActorsPosition()
+    {
+        fixture.ResetFakes();
+        var first = await DbSeeding.SeedActorAsync(fixture.DbFactory, "ScrollFrom Actor");
+        var second = await DbSeeding.SeedActorAsync(fixture.DbFactory, "ScrollTo Actor");
+        await DbSeeding.SeedManyMoviesAsync(fixture.DbFactory, 80, "SCROLLA2A");
+        try
+        {
+            await using (var db = await fixture.DbFactory.CreateDbContextAsync())
+            {
+                var movieIds = await db.Movies.Where(m => m.Code.StartsWith("SCROLLA2A-")).Select(m => m.Id).ToListAsync();
+                db.MovieActors.AddRange(movieIds.SelectMany(id => new[]
+                {
+                    new MovieActor { MovieId = id, ActorId = first.Id },
+                    new MovieActor { MovieId = id, ActorId = second.Id },
+                }));
+                await db.SaveChangesAsync();
+            }
+
+            var firstRoute = $"{first.LastName} {first.FirstName}".Trim();
+            var secondPath = $"/actors/{Uri.EscapeDataString($"{second.LastName} {second.FirstName}".Trim())}";
+            var page = await fixture.NewPageAsync();
+            await page.SetViewportSizeAsync(1280, 720);
+            await page.GotoInteractiveAsync($"/actors/{Uri.EscapeDataString(firstRoute)}");
+            await ScrollUntilSavedAsync(page, $"javbuddy-actor-detail-scroll-{firstRoute}", 1400);
+
+            // The way the search box gets there: the same page component, so the first actor's section is still in the
+            // DOM when the second actor's markup lands.
+            await page.EvaluateAsync("path => Blazor.navigateTo(path)", secondPath);
+            await page.WaitForURLAsync($"**{secondPath}");
+            await page.WaitForFunctionAsync(
+                "() => document.title.includes('ScrollTo') && document.querySelector('.actor-detail-movies .poster-card')",
+                null, new() { PollingInterval = 20 });
+            await page.WaitForTimeoutAsync(500);
+
+            Assert.Equal(0, await page.EvaluateAsync<double>("() => scrollY"));
+        }
+        finally
+        {
+            await fixture.CloseOpenPagesAsync();
+            await using var db = await fixture.DbFactory.CreateDbContextAsync();
+            await db.MovieActors.Where(ma => ma.ActorId == first.Id || ma.ActorId == second.Id).ExecuteDeleteAsync();
+            await db.Movies.Where(m => m.Code.StartsWith("SCROLLA2A-")).ExecuteDeleteAsync();
+            await db.Actors.Where(a => a.Id == first.Id || a.Id == second.Id).ExecuteDeleteAsync();
+        }
+    }
+
+    // The page is interactive before its filmography module has started tracking the scroll, and a scroll made before
+    // then is never saved. Nudges the page a pixel at a time until the module has saved where it sits.
+    private static async Task<int> ScrollUntilSavedAsync(IPage page, string storageKey, int top)
+    {
+        await page.EvaluateAsync("top => window.scrollTo({ top, behavior: 'instant' })", top);
+        await page.WaitForFunctionAsync(
+            """
+            ([key, top]) => {
+                if (sessionStorage.getItem(key) === String(Math.round(scrollY))) return true;
+                window.scrollTo({ top: Math.round(scrollY) === top ? top + 1 : top, behavior: 'instant' });
+                return false;
+            }
+            """,
+            new object[] { storageKey, top }, new() { PollingInterval = 100 });
+        return int.Parse(await page.EvaluateAsync<string>("key => sessionStorage.getItem(key)", storageKey), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     [Fact]
     public async Task AnUnreachableSavedPosition_DoesNotPinThePage_OnceTheUserScrolls()
     {
