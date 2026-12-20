@@ -24,7 +24,7 @@ namespace Javbuddy.Tests.Components.Pages;
 /// <summary>Covers the System &gt; Status page's "Sub-services" health section: an unconfigured
 /// integration is reported as such without ever calling out to it, and a configured one is
 /// actually pinged via TestConnectionAsync and its result rendered.</summary>
-public class SystemStatusTests : BunitContext
+public class SystemStatusTests : InteractiveBunitContext
 {
     private (TestDbContextFactory Factory, IJavinizerClient Javinizer, IProwlarrClient Prowlarr, IQBittorrentClient QBittorrent, IJellyfinClient Jellyfin) SetUpServices(
         string? connectionString = null, string contentRootPath = "", ImageCacheSettings? imageCacheSettings = null)
@@ -129,6 +129,51 @@ public class SystemStatusTests : BunitContext
 
         cut.WaitForAssertion(() => Assert.Contains("javinizer-go", cut.FindAll(".health-table").Last().TextContent));
         Assert.DoesNotContain("No sub-services configured.", cut.Markup);
+    }
+
+    [Fact]
+    public void UntilTheSectionsLoad_TheyStandWithSlots_NotNoIssuesOrNoLocations()
+    {
+        SetUpServices();
+        var report = new TaskCompletionSource<SystemHealthReport>();
+        var status = Substitute.For<ISystemStatusService>();
+        status.GetHealthReportAsync(Arg.Any<CancellationToken>()).Returns(report.Task);
+        status.GetSubServiceHealthAsync(Arg.Any<ConfiguredIntegrations>(), Arg.Any<CancellationToken>()).Returns([]);
+        Services.AddScoped(_ => status);
+
+        var cut = Render<SystemStatus>();
+
+        Assert.NotNull(cut.Find(".health-table[aria-busy] .skeleton"));
+        Assert.Equal(5, cut.FindAll(".about-table[aria-busy] .about-row .skeleton").Count);
+        Assert.Contains("Used Space", cut.Find(".disk-space-table[aria-busy]").TextContent);
+        Assert.DoesNotContain("No issues found.", cut.Markup);
+        Assert.DoesNotContain("No locations to report.", cut.Markup);
+        Assert.DoesNotContain("Loading…", cut.Markup);
+
+        report.SetResult(new SystemHealthReport("1", [], ConfiguredIntegrations.None));
+
+        cut.WaitForAssertion(() => Assert.Contains("No locations to report.", cut.Markup));
+        Assert.Contains("No issues found.", cut.Markup);
+        Assert.Empty(cut.FindAll("[aria-busy]"));
+    }
+
+    [Fact]
+    public void ThePrerender_HandsOverTheHealthReport_ThatRoundTripsThroughJson()
+    {
+        Interactive = false;
+        SetUpServices();
+        var configured = ConfiguredIntegrations.None with { Javinizer = true };
+        var status = Substitute.For<ISystemStatusService>();
+        status.GetHealthReportAsync(Arg.Any<CancellationToken>()).Returns(new SystemHealthReport("3", ["Prowlarr is not configured"], configured));
+        Services.AddScoped(_ => status);
+
+        var cut = Render<SystemStatus>();
+
+        var json = System.Text.Json.JsonSerializer.Serialize(cut.Instance.PrerenderedHealth, System.Text.Json.JsonSerializerOptions.Web);
+        var back = System.Text.Json.JsonSerializer.Deserialize<SystemHealthReport>(json, System.Text.Json.JsonSerializerOptions.Web)!;
+        Assert.Equal("3", back.MigrationVersion);
+        Assert.Equal("Prowlarr is not configured", Assert.Single(back.Messages));
+        Assert.Equal(configured, back.Configured);
     }
 
     [Fact]

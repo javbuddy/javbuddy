@@ -12,7 +12,22 @@
 
         @if (Settings is null)
         {
-            <LoadingIndicator />
+            @* Loaded when the drawer opens, and never handed over (the form holds keys and passwords): slots for a
+               couple of fields and the buttons, waiting (docs/ui-guidelines.md, "Loading states"). *@
+            <div aria-busy="true">
+                @for (var i = 0; i < LoadingFieldCount; i++)
+                {
+                    <div class="mb-3">
+                        <Skeleton Width="8rem" CssClass="mb-2" />
+                        <Skeleton Block="true" Height="2.4rem" />
+                    </div>
+                }
+                <button class="btn btn-primary" type="button" disabled>Save</button>
+                @if (ShowTestButton)
+                {
+                    <button class="btn btn-outline-secondary" type="button" disabled>Test connection</button>
+                }
+            </div>
         }
         else
         {
@@ -57,6 +72,8 @@
     /// component owns its own state (Settings/Testing/Saved/etc.) and Save/Test callbacks — this
     /// component only renders the common shell, since the form fields themselves, descriptions,
     /// and env-banner text genuinely differ per integration.</summary>
+    private const int LoadingFieldCount = 2;
+
     [Parameter, EditorRequired] public string Title { get; set; } = "";
     [Parameter] public RenderFragment? Description { get; set; }
     [Parameter] public bool EnvConfigured { get; set; }

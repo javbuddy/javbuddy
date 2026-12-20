@@ -1,4 +1,5 @@
 @page "/activity/history"
+@using System.Text.Json
 @using Javbuddy.Models
 @implements IDisposable
 @inject ITorrentHistoryService HistoryService
@@ -24,7 +25,25 @@
     <p class="text-muted">Deleted movies show as <strong>Previously Deleted</strong> in r18.dev searches and actor missing filmographies. Adding one to your library again, or a library rescan finding its folder, clears its record. Purging a record lets the movie show as missing again.</p>
     @if (deleted is null)
     {
-        <LoadingIndicator />
+        <div class="activity-table" aria-busy="true">
+            <div class="data-table-row data-table-stack data-table-header activity-row activity-header activity-row-deleted">
+                <span>Movie</span>
+                <span>Title</span>
+                <span>Previous status</span>
+                <span>Deleted</span>
+                <span></span>
+            </div>
+            @for (var i = 0; i < LoadingRowCount; i++)
+            {
+                <div class="data-table-row data-table-stack activity-row activity-row-deleted">
+                    <span><Skeleton Width="5rem" /></span>
+                    <span><Skeleton Width="90%" /></span>
+                    <span><Skeleton Width="4rem" /></span>
+                    <span><Skeleton Width="8rem" /></span>
+                    <span></span>
+                </div>
+            }
+        </div>
     }
     else if (deleted.TotalCount == 0)
     {
@@ -68,7 +87,33 @@
 }
 else if (history is null)
 {
-    <LoadingIndicator />
+    @* Still loading (the prerender handed nothing over): the table's frame, its rows as slots
+       (docs/ui-guidelines.md, "Loading states"). *@
+    <div class="activity-table" aria-busy="true">
+        <div class="data-table-row data-table-stack data-table-header activity-row activity-header activity-row-history">
+            <span>Movie</span>
+            <span>Release</span>
+            <span>Indexer</span>
+            <span>Size</span>
+            <span>Status</span>
+            <span>Grabbed</span>
+            <span>Ended</span>
+            <span></span>
+        </div>
+        @for (var i = 0; i < LoadingRowCount; i++)
+        {
+            <div class="data-table-row data-table-stack activity-row activity-row-history">
+                <span><Skeleton Width="5rem" /></span>
+                <span><Skeleton Width="90%" /><br /><Skeleton Width="70%" /></span>
+                <span><Skeleton Width="5rem" /></span>
+                <span><Skeleton Width="4rem" /></span>
+                <span><Skeleton Width="4.5rem" /></span>
+                <span><Skeleton Width="8rem" /></span>
+                <span><Skeleton Width="8rem" /></span>
+                <span></span>
+            </div>
+        }
+    </div>
 }
 else if (history.TotalCount == 0)
 {
@@ -121,6 +166,7 @@ else
 
 @code {
     private const int PageSize = 50;
+    private const int LoadingRowCount = 6;
     private const string DeletedView = "deleted";
 
     private TorrentHistoryPage? history;
@@ -151,15 +197,38 @@ else
 
     protected override async Task OnParametersSetAsync() => await LoadAsync();
 
+    /// <summary>The page shown, handed from the prerender to the interactive render, so an in-app navigation keeps the
+    /// table instead of blanking while it loads it again. The rows carry only the table's columns, and only when small
+    /// enough to hand over (long release titles load again behind the slots instead).</summary>
+    [PersistentState(AllowUpdates = true)]
+    public HistoryFirstScreen? PrerenderedFirstScreen { get; set; }
+
+    public sealed record HistoryFirstScreen(bool Deleted, int Page, TorrentHistoryPage? History, DeletedMoviePage? DeletedMovies);
+
+    // Program.cs caps the circuit's start message at 128 KB, and the handed-over state reaches it encoded to about 1.8
+    // times its JSON.
+    private const int FirstScreenBudgetBytes = 40 * 1024;
+
     private async Task LoadAsync()
     {
+        // The prerender's page, when it is this one (the instance is reused from one page or view to the next).
+        if (PrerenderedFirstScreen is { } prerendered && prerendered.Deleted == ShowDeleted && prerendered.Page == CurrentPage)
+        {
+            PrerenderedFirstScreen = null;
+            history = prerendered.History ?? history;
+            deleted = prerendered.DeletedMovies ?? deleted;
+            return;
+        }
+
         if (!ShowDeleted)
         {
             history = await HistoryService.GetPageAsync(CurrentPage, PageSize);
+            HandOver(new HistoryFirstScreen(false, CurrentPage, history with { Rows = [.. history.Rows.Select(ForTable)] }, null));
             return;
         }
 
         deleted = await DeletedMovies.GetPageAsync(CurrentPage - 1);
+        HandOver(new HistoryFirstScreen(true, CurrentPage, null, deleted));
         // Past the end — e.g. the last row of the last page was just purged: step back to the
         // last page that still has rows.
         if (deleted.Movies.Count == 0 && deleted.TotalCount > 0)
@@ -167,6 +236,30 @@ else
             Nav.NavigateTo(PageHref(DeletedTotalPages), replace: true);
         }
     }
+
+    private void HandOver(HistoryFirstScreen screen)
+    {
+        if (RendererInfo.IsInteractive) return;
+        PrerenderedFirstScreen = JsonSerializer.SerializeToUtf8Bytes(screen, JsonSerializerOptions.Web).Length <= FirstScreenBudgetBytes
+            ? screen
+            : null;
+    }
+
+    // A row with only what the table shows.
+    private static TorrentDownload ForTable(TorrentDownload row) => new()
+    {
+        Id = row.Id,
+        MovieId = row.MovieId,
+        MovieCode = row.MovieCode,
+        ReleaseTitle = row.ReleaseTitle,
+        Indexer = row.Indexer,
+        Size = row.Size,
+        Status = row.Status,
+        GrabbedAt = row.GrabbedAt,
+        CompletedAt = row.CompletedAt,
+        SortedAt = row.SortedAt,
+        RemovedFromClientAt = row.RemovedFromClientAt,
+    };
 
     private string PageHref(int page) => PageHref(page, ShowDeleted);
 

@@ -8,20 +8,15 @@
 <h1>Connections</h1>
 <p class="text-muted connections-intro">External services Javbuddy talks to. Click a tile to configure.</p>
 
-@if (statuses is null)
-{
-    <LoadingIndicator />
-}
-else
-{
-    <div class="connections-grid">
-        @foreach (var tile in Tiles)
-        {
-            var status = Get(tile.Key);
-            <StatusTile Title="@tile.Title" Description="@tile.Description" Configured="status.Configured" Summary="@status.Summary" EnvConfigured="status.EnvConfigured" OnOpen="() => Open(tile.Key)" />
-        }
-    </div>
-}
+@* Until the statuses are in (the prerender handed nothing over), each tile stands with slots for its status
+   (docs/ui-guidelines.md, "Loading states"). *@
+<div class="connections-grid">
+    @foreach (var tile in Tiles)
+    {
+        var status = Get(tile.Key);
+        <StatusTile Title="@tile.Title" Description="@tile.Description" Loading="statuses is null" Configured="status.Configured" Summary="@status.Summary" EnvConfigured="status.EnvConfigured" OnOpen="() => Open(tile.Key)" />
+    }
+</div>
 
 <SlideOverDrawer Show="@(activeKey is not null)" Title="@DrawerTitle" OnClose="Close">
     @switch (activeKey)
@@ -65,13 +60,26 @@ else
 
     private string DrawerTitle => Tiles.FirstOrDefault(t => t.Key == activeKey)?.Title ?? "";
 
+    /// <summary>The tiles' statuses, handed from the prerender to the interactive render, so an in-app navigation keeps
+    /// them instead of blanking while it loads them again. Only the tile text (a service's address, never a key).</summary>
+    [PersistentState(AllowUpdates = true)]
+    public List<ConnectionStatus>? PrerenderedStatuses { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
+        if (PrerenderedStatuses is { } prerendered)
+        {
+            PrerenderedStatuses = null;
+            statuses = prerendered;
+            return;
+        }
+
         statuses = await ConnectionStatusService.GetStatusesAsync();
+        if (!RendererInfo.IsInteractive) PrerenderedStatuses = statuses;
     }
 
     private ConnectionStatus Get(string key) =>
-        statuses!.FirstOrDefault(s => s.Key == key) ?? new ConnectionStatus(key, false, false, "Not configured");
+        statuses?.FirstOrDefault(s => s.Key == key) ?? new ConnectionStatus(key, false, false, "Not configured");
 
     private void Open(string key) => activeKey = key;
 

@@ -3,13 +3,14 @@ using Javbuddy.Components.Pages;
 using Javbuddy.Models;
 using Javbuddy.Services.Backups;
 using Javbuddy.Services.Common;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages;
 
-public class SystemBackupsTests : BunitContext
+public class SystemBackupsTests : InteractiveBunitContext
 {
     private readonly IBackupService backups = Substitute.For<IBackupService>();
     private readonly IBackupSettingsService settings = Substitute.For<IBackupSettingsService>();
@@ -31,6 +32,42 @@ public class SystemBackupsTests : BunitContext
         Services.AddSingleton(backups);
         Services.AddSingleton(settings);
         Services.AddSingleton(lifetime);
+    }
+
+    [Fact]
+    public void UntilTheListLoads_TheCardsStandWithSlots_NotNoBackupsYet()
+    {
+        var pending = new TaskCompletionSource<IReadOnlyList<BackupEntry>>();
+        backups.ListAsync(Arg.Any<CancellationToken>()).Returns(pending.Task);
+
+        var cut = Render<SystemBackups>();
+
+        Assert.Contains("Automatic Backups", cut.Markup);
+        Assert.NotEmpty(cut.FindAll("[aria-busy] .backups-list .skeleton"));
+        Assert.True(cut.Find("#backup-now").HasAttribute("disabled"));
+        Assert.DoesNotContain("No backups yet.", cut.Markup);
+        Assert.DoesNotContain("Loading…", cut.Markup);
+
+        pending.SetResult([]);
+
+        cut.WaitForAssertion(() => Assert.Contains("No backups yet.", cut.Markup));
+        Assert.Empty(cut.FindAll(".skeleton"));
+        Assert.False(cut.Find("#backup-now").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public void TheHandedOverFirstScreen_RoundTripsThroughJson()
+    {
+        var screen = new SystemBackups.BackupsFirstScreen(
+            new BackupSettings { RetentionDays = 4 }, new BackupSettings { FrequencyDays = 2 },
+            [Entry("javbuddy-auto-20261102-040000.zip", BackupKind.Auto, 2)]);
+
+        var back = System.Text.Json.JsonSerializer.Deserialize<SystemBackups.BackupsFirstScreen>(
+            System.Text.Json.JsonSerializer.Serialize(screen, System.Text.Json.JsonSerializerOptions.Web), System.Text.Json.JsonSerializerOptions.Web)!;
+
+        Assert.Equal(4, back.Stored.RetentionDays);
+        Assert.Equal(2, back.Effective.FrequencyDays);
+        Assert.Equal(screen.Entries[0], Assert.Single(back.Entries));
     }
 
     [Fact]

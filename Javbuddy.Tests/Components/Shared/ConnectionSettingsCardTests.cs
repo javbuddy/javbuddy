@@ -20,7 +20,7 @@ public class ConnectionSettingsCardTests : BunitContext
     }
 
     [Fact]
-    public void SettingsNull_ShowsLoadingIndicatorInsteadOfForm()
+    public void SettingsNull_ShowsFieldSlotsAndWaitingButtons_InsteadOfTheForm()
     {
         var cut = Render<ConnectionSettingsCard<TestSettings>>(p =>
         {
@@ -30,8 +30,11 @@ public class ConnectionSettingsCardTests : BunitContext
             p.Add(x => x.OnSave, EventCallback.Empty);
         });
 
-        Assert.NotEmpty(cut.FindAll("em"));
         Assert.Empty(cut.FindAll("form"));
+        Assert.NotEmpty(cut.FindAll("[aria-busy] .skeleton"));
+        Assert.All(cut.FindAll("[aria-busy] button"), button => Assert.True(button.HasAttribute("disabled")));
+        Assert.Equal(["Save", "Test connection"], cut.FindAll("[aria-busy] button").Select(b => b.TextContent.Trim()));
+        Assert.DoesNotContain("Loading…", cut.Markup);
     }
 
     [Fact]

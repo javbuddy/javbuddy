@@ -288,10 +288,15 @@ public class SortMetadataEditorTests : BunitContext
         var state = Open(new MovieViewDto { Id = "A" });
         var cut = Render<SortMetadataEditor>(p => p.Add(x => x.Editor, state));
 
+        // Until the first preview answers: slots for the folder and a file, no "Loading…" text.
+        Assert.NotNull(cut.Find(".sme-preview [aria-busy] .sme-preview-folder .skeleton"));
+        Assert.DoesNotContain("Loading…", cut.Markup);
+
         state.SetLivePreview(new OrganizePreviewResponseDto { FolderName = new string('あ', 90), VideoFiles = ["/o/A.mp4"] }, null);
         cut.Render();
         Assert.Contains("A.mp4", cut.Find(".sme-preview-file").TextContent);
         Assert.NotNull(cut.Find(".sme-preview-warning"));
+        Assert.Empty(cut.FindAll(".sme-preview [aria-busy]"));
 
         state.SetLivePreview(null, "down");
         cut.Render();

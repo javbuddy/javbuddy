@@ -22,6 +22,26 @@ public class PathMappingsSectionTests : BunitContext
     }
 
     [Fact]
+    public void UntilTheMappingsLoad_ShowsASlot_NotNoMappingsConfigured()
+    {
+        var pending = new TaskCompletionSource<List<PathMapping>>();
+        pathMappingService.GetAllAsync(Arg.Any<CancellationToken>()).Returns(pending.Task);
+        Services.AddSingleton(pathMappingService);
+        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+
+        var cut = Render<PathMappingsSection>();
+
+        Assert.NotNull(cut.Find(".path-mapping-card[aria-busy] .skeleton"));
+        Assert.DoesNotContain("No mappings configured yet", cut.Markup);
+        Assert.DoesNotContain("Loading…", cut.Markup);
+
+        pending.SetResult([]);
+
+        cut.WaitForAssertion(() => Assert.Contains("No mappings configured yet", cut.Markup));
+        Assert.Empty(cut.FindAll("[aria-busy]"));
+    }
+
+    [Fact]
     public void RendersOneCardPerMappingWithThreeLabelledPrefixFields()
     {
         Register([new PathMapping { Id = 7, QBittorrentPrefix = "/downloads", JavinizerPrefix = "/scratch", AppPrefix = @"D:\scratch" }]);

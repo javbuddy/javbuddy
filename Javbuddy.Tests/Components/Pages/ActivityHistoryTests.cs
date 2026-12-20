@@ -8,13 +8,14 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages;
 
 /// <summary>Covers the Sort icon link's per-row visibility on Activity &gt; History:
 /// it must show for a torrent that's Completed (regression guard) or still Seeding, but not for
 /// one still actively Downloading.</summary>
-public class ActivityHistoryTests : BunitContext
+public class ActivityHistoryTests : InteractiveBunitContext
 {
     private TestDbContextFactory SetUpServices()
     {
@@ -50,6 +51,78 @@ public class ActivityHistoryTests : BunitContext
         db.TorrentDownloads.Add(download);
         db.SaveChanges();
         return download;
+    }
+
+    [Fact]
+    public void UntilTheHistoryLoads_TheTableStandsWithSlots_NotNoHistoryYet()
+    {
+        SetUpServices();
+        var pending = new TaskCompletionSource<TorrentHistoryPage>();
+        var history = Substitute.For<ITorrentHistoryService>();
+        history.GetPageAsync(1, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(pending.Task);
+        Services.AddScoped(_ => history);
+
+        var cut = Render<ActivityHistory>();
+
+        Assert.Contains("Release", cut.Find(".activity-table[aria-busy] .activity-header").TextContent);
+        Assert.NotEmpty(cut.FindAll(".activity-table[aria-busy] .skeleton"));
+        Assert.DoesNotContain("No history yet.", cut.Markup);
+        Assert.DoesNotContain("Loading…", cut.Markup);
+
+        pending.SetResult(new TorrentHistoryPage([], 1, 50, 0));
+
+        cut.WaitForAssertion(() => Assert.Contains("No history yet.", cut.Markup));
+        Assert.Empty(cut.FindAll(".skeleton"));
+    }
+
+    [Fact]
+    public void ThePrerender_HandsOverThePage_WithOnlyTheTablesColumns()
+    {
+        Interactive = false;
+        var factory = SetUpServices();
+        var seeded = SeedTorrent(factory, TorrentDownloadStatus.Completed, removedFromClientAt: DateTime.UtcNow);
+        using (var db = factory.CreateDbContext())
+        {
+            var stored = db.TorrentDownloads.Single(d => d.Id == seeded.Id);
+            stored.SourceUrl = "magnet:?xt=urn:btih:abc";
+            stored.ContentPath = "/downloads/abc";
+            db.SaveChanges();
+        }
+
+        var cut = Render<ActivityHistory>();
+
+        var handedOver = cut.Instance.PrerenderedFirstScreen;
+        Assert.NotNull(handedOver);
+        Assert.Equal((false, 1), (handedOver.Deleted, handedOver.Page));
+        var row = Assert.Single(handedOver.History!.Rows);
+        Assert.Equal(("Completed Release", TorrentDownloadStatus.Completed), (row.ReleaseTitle, row.Status));
+        Assert.NotNull(row.RemovedFromClientAt);
+        Assert.Null(row.SourceUrl);
+        Assert.Null(row.ContentPath);
+        var json = System.Text.Json.JsonSerializer.Serialize(handedOver, System.Text.Json.JsonSerializerOptions.Web);
+        var back = System.Text.Json.JsonSerializer.Deserialize<ActivityHistory.HistoryFirstScreen>(json, System.Text.Json.JsonSerializerOptions.Web)!;
+        Assert.Equal(1, back.History!.TotalCount);
+    }
+
+    [Fact]
+    public void UntilTheDeletedMoviesLoad_TheTableStandsWithSlots_NotNoDeletedMoviesRecorded()
+    {
+        SetUpServices();
+        var pending = new TaskCompletionSource<DeletedMoviePage>();
+        var deleted = Substitute.For<IDeletedMovieService>();
+        deleted.GetPageAsync(0, Arg.Any<CancellationToken>()).Returns(pending.Task);
+        Services.AddScoped(_ => deleted);
+        Services.GetRequiredService<NavigationManager>().NavigateTo("/activity/history?view=deleted");
+
+        var cut = Render<ActivityHistory>();
+
+        Assert.Contains("Previous status", cut.Find(".activity-table[aria-busy] .activity-header").TextContent);
+        Assert.DoesNotContain("No deleted movies recorded.", cut.Markup);
+
+        pending.SetResult(new DeletedMoviePage([], 0));
+
+        cut.WaitForAssertion(() => Assert.Contains("No deleted movies recorded.", cut.Markup));
+        Assert.Empty(cut.FindAll(".skeleton"));
     }
 
     [Fact]

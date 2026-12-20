@@ -1,4 +1,5 @@
 @page "/system/backups"
+@using System.Text.Json
 @using Javbuddy.Models
 @using Javbuddy.Services.Backups
 @inject IBackupService Backups
@@ -25,12 +26,9 @@
     </div>
 }
 
-@if (form is null || effective is null || entries is null)
-{
-    <LoadingIndicator />
-}
-else
-{
+@* Until the settings and the list are in (the prerender handed nothing over), the cards and the toolbar stand with
+   slots for their values and the buttons wait (docs/ui-guidelines.md, "Loading states"). *@
+<div aria-busy="@(form is null || effective is null || entries is null ? "true" : null)">
     <div class="backups-card">
         <div class="backups-card-text">
             <h2>Automatic Backups</h2>
@@ -40,12 +38,19 @@ else
                 <p class="form-text">Set by the <code>Backup__Enabled</code> environment variable.</p>
             }
         </div>
-        <div class="form-check form-switch backups-card-control">
-            <input class="form-check-input" type="checkbox" role="switch" id="backup-enabled" aria-label="Automatic backups"
-                   checked="@(BackupSettingsService.IsSetByEnvironment(nameof(BackupSettings.Enabled)) ? effective.Enabled : form.Enabled)"
-                   disabled="@BackupSettingsService.IsSetByEnvironment(nameof(BackupSettings.Enabled))"
-                   @onchange="e => form.Enabled = (bool)e.Value!" />
-        </div>
+        @if (form is null || effective is null)
+        {
+            <div class="backups-card-control"><Skeleton Width="2.5rem" Height="1.5rem" /></div>
+        }
+        else
+        {
+            <div class="form-check form-switch backups-card-control">
+                <input class="form-check-input" type="checkbox" role="switch" id="backup-enabled" aria-label="Automatic backups"
+                       checked="@(BackupSettingsService.IsSetByEnvironment(nameof(BackupSettings.Enabled)) ? effective.Enabled : form.Enabled)"
+                       disabled="@BackupSettingsService.IsSetByEnvironment(nameof(BackupSettings.Enabled))"
+                       @onchange="e => form.Enabled = (bool)e.Value!" />
+            </div>
+        }
     </div>
 
     <div class="backups-card">
@@ -57,13 +62,20 @@ else
                 <p class="form-text">Set by the <code>Backup__RetentionDays</code> environment variable.</p>
             }
         </div>
-        <div class="input-group backups-card-control">
-            <input class="form-control" type="number" min="1" max="@BackupSettings.MaxDays" id="backup-retention" aria-label="Retention in days"
-                   value="@(BackupSettingsService.IsSetByEnvironment(nameof(BackupSettings.RetentionDays)) ? effective.RetentionDays : form.RetentionDays)"
-                   disabled="@BackupSettingsService.IsSetByEnvironment(nameof(BackupSettings.RetentionDays))"
-                   @onchange="e => form.RetentionDays = ParseDays(e.Value)" />
-            <span class="input-group-text">days</span>
-        </div>
+        @if (form is null || effective is null)
+        {
+            <div class="backups-card-control"><Skeleton Block="true" Height="2.4rem" /></div>
+        }
+        else
+        {
+            <div class="input-group backups-card-control">
+                <input class="form-control" type="number" min="1" max="@BackupSettings.MaxDays" id="backup-retention" aria-label="Retention in days"
+                       value="@(BackupSettingsService.IsSetByEnvironment(nameof(BackupSettings.RetentionDays)) ? effective.RetentionDays : form.RetentionDays)"
+                       disabled="@BackupSettingsService.IsSetByEnvironment(nameof(BackupSettings.RetentionDays))"
+                       @onchange="e => form.RetentionDays = ParseDays(e.Value)" />
+                <span class="input-group-text">days</span>
+            </div>
+        }
     </div>
 
     <div class="backups-card">
@@ -75,17 +87,24 @@ else
                 <p class="form-text">Set by the <code>Backup__FrequencyDays</code> environment variable.</p>
             }
         </div>
-        <div class="input-group backups-card-control">
-            <input class="form-control" type="number" min="1" max="@BackupSettings.MaxDays" id="backup-frequency" aria-label="Frequency in days"
-                   value="@(BackupSettingsService.IsSetByEnvironment(nameof(BackupSettings.FrequencyDays)) ? effective.FrequencyDays : form.FrequencyDays)"
-                   disabled="@BackupSettingsService.IsSetByEnvironment(nameof(BackupSettings.FrequencyDays))"
-                   @onchange="e => form.FrequencyDays = ParseDays(e.Value)" />
-            <span class="input-group-text">days</span>
-        </div>
+        @if (form is null || effective is null)
+        {
+            <div class="backups-card-control"><Skeleton Block="true" Height="2.4rem" /></div>
+        }
+        else
+        {
+            <div class="input-group backups-card-control">
+                <input class="form-control" type="number" min="1" max="@BackupSettings.MaxDays" id="backup-frequency" aria-label="Frequency in days"
+                       value="@(BackupSettingsService.IsSetByEnvironment(nameof(BackupSettings.FrequencyDays)) ? effective.FrequencyDays : form.FrequencyDays)"
+                       disabled="@BackupSettingsService.IsSetByEnvironment(nameof(BackupSettings.FrequencyDays))"
+                       @onchange="e => form.FrequencyDays = ParseDays(e.Value)" />
+                <span class="input-group-text">days</span>
+            </div>
+        }
     </div>
 
     <div class="backups-save">
-        <button type="button" class="btn btn-secondary" id="backup-save" @onclick="SaveAsync" disabled="@busy">Save</button>
+        <button type="button" class="btn btn-secondary" id="backup-save" @onclick="SaveAsync" disabled="@(busy || form is null)">Save</button>
     </div>
 
     @if (error is not null)
@@ -102,14 +121,14 @@ else
             <label class="backups-count" title="Select all">
                 <input type="checkbox" aria-label="Select all backups" checked="@selected.AllSelected(visibleNames)"
                        @onchange="e => selected.SetAll(visibleNames, (bool)e.Value!)" />
-                <span>@selected.Count / @entries.Count</span>
+                <span>@selected.Count / @if (entries is null) { <Skeleton Width="1em" /> } else { @entries.Count }</span>
             </label>
-            <button type="button" class="backups-btn" id="backup-now" @onclick="BackupNowAsync" disabled="@busy">Backup Now</button>
+            <button type="button" class="backups-btn" id="backup-now" @onclick="BackupNowAsync" disabled="@(busy || entries is null)">Backup Now</button>
             <button type="button" class="backups-btn" id="backup-restore" @onclick="() => confirmRestore = SelectedEntry" disabled="@(busy || SelectedEntry is null)">Restore</button>
             <button type="button" class="backups-btn" id="backup-delete" @onclick="() => confirmDelete = true" disabled="@(busy || selected.Count == 0)">Delete</button>
-            <label class="backups-btn backups-import @(busy ? "disabled" : "")">
+            <label class="backups-btn backups-import @(busy || entries is null ? "disabled" : "")">
                 Import
-                <InputFile OnChange="ImportAsync" accept=".zip,application/zip" disabled="@busy" />
+                <InputFile OnChange="ImportAsync" accept=".zip,application/zip" disabled="@(busy || entries is null)" />
             </label>
             @if (SelectedEntry is { } single)
             {
@@ -123,7 +142,14 @@ else
         <input class="form-control backups-filter" type="search" placeholder="Filter" aria-label="Filter backups" @bind="Filter" @bind:event="oninput" />
     </div>
 
-    @if (entries.Count == 0)
+    @if (entries is null)
+    {
+        <div class="backups-list">
+            <Skeleton Block="true" Height="5.4rem" CssClass="mb-1" />
+            <Skeleton Block="true" Height="5.4rem" CssClass="mb-1" />
+        </div>
+    }
+    else if (entries.Count == 0)
     {
         <p class="text-muted">No backups yet.</p>
     }
@@ -158,7 +184,7 @@ else
             }
         </div>
     }
-}
+</div>
 
 @if (confirmRestore is { } restoring)
 {
@@ -217,11 +243,39 @@ else
 
     private string DeleteItemName => selected.Count == 1 ? selected.ToList()[0] : $"{selected.Count} backups";
 
+    /// <summary>The settings and the list, handed from the prerender to the interactive render, so an in-app navigation
+    /// keeps them instead of blanking while it loads them again. Only when small enough to hand over (a long list of
+    /// backups loads again behind the slots instead).</summary>
+    [PersistentState(AllowUpdates = true)]
+    public BackupsFirstScreen? PrerenderedFirstScreen { get; set; }
+
+    public sealed record BackupsFirstScreen(BackupSettings Stored, BackupSettings Effective, List<BackupEntry> Entries);
+
+    // Program.cs caps the circuit's start message at 128 KB, and the handed-over state reaches it encoded to about 1.8
+    // times its JSON.
+    private const int FirstScreenBudgetBytes = 40 * 1024;
+
     protected override async Task OnInitializedAsync()
     {
         restorePending = Backups.RestorePending;
+        if (PrerenderedFirstScreen is { } prerendered)
+        {
+            PrerenderedFirstScreen = null;
+            form = prerendered.Stored;
+            effective = prerendered.Effective;
+            entries = prerendered.Entries;
+            return;
+        }
+
         await LoadSettingsAsync();
         await ReloadAsync();
+        if (!RendererInfo.IsInteractive)
+        {
+            var screen = new BackupsFirstScreen(form!, effective!, entries!);
+            PrerenderedFirstScreen = JsonSerializer.SerializeToUtf8Bytes(screen, JsonSerializerOptions.Web).Length <= FirstScreenBudgetBytes
+                ? screen
+                : null;
+        }
     }
 
     private async Task LoadSettingsAsync()

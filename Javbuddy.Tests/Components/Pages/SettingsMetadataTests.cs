@@ -23,7 +23,7 @@ using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages;
 
-public class SettingsMetadataTests : BunitContext
+public class SettingsMetadataTests : InteractiveBunitContext
 {
     private readonly IConnectionStatusService connectionStatusService = Substitute.For<IConnectionStatusService>();
 
@@ -82,6 +82,39 @@ public class SettingsMetadataTests : BunitContext
         Assert.True(checkbox.HasAttribute("disabled"));
         Assert.True(checkbox.HasAttribute("checked"));
         Assert.Contains("R18Dev__Enabled", cut.Markup);
+    }
+
+    [Fact]
+    public void UntilTheSettingsLoad_EachTileStandsWithSlots_NotDisabled()
+    {
+        var factory = TestDbContextFactory.ForComponents();
+        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
+        Services.AddSingleton(Substitute.For<IR18DevDumpStore>());
+        var configuration = new ConfigurationBuilder().Build();
+        Services.AddSingleton<IConfiguration>(configuration);
+        var pending = new TaskCompletionSource<R18DevSettings>();
+        var r18Dev = Substitute.For<IR18DevSettingsService>();
+        r18Dev.GetStoredAsync(Arg.Any<CancellationToken>()).Returns(pending.Task);
+        r18Dev.GetEffectiveAsync(Arg.Any<CancellationToken>()).Returns(new R18DevSettings());
+        Services.AddSingleton(r18Dev);
+        Services.AddSingleton<IMinnanoAvSettingsService>(new MinnanoAvSettingsService(factory));
+        Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
+        Services.AddSingleton<IDiscoverySettingsService>(new DiscoverySettingsService(TwoSources(), factory));
+        Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
+        Services.AddSingleton(NewTaskActivityTracker());
+
+        var cut = Render<SettingsMetadata>();
+
+        Assert.Equal(["Movies", "Actors", "Discovery", "Sources"], cut.FindAll("h2.metadata-section-title").Select(h => h.TextContent));
+        Assert.Equal(4, cut.FindAll(".status-tile[aria-busy]").Count);
+        Assert.Empty(cut.FindAll(".status-tile-badge"));
+        Assert.DoesNotContain("Disabled", cut.Markup);
+        Assert.DoesNotContain("Loading…", cut.Markup);
+
+        pending.SetResult(new R18DevSettings());
+
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".status-tile[aria-busy]")));
+        Assert.Contains("0 of 2 enabled", cut.Markup);
     }
 
     [Fact]

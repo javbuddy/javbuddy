@@ -9,10 +9,11 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages;
 
-public class SettingsDeoVrTests : BunitContext
+public class SettingsDeoVrTests : InteractiveBunitContext
 {
     private readonly TestDbContextFactory dbFactory = TestDbContextFactory.ForComponents();
 
@@ -38,6 +39,50 @@ public class SettingsDeoVrTests : BunitContext
         var cut = Render<SettingsDeoVr>();
         cut.WaitForElement("#deovr-enabled");
         return cut;
+    }
+
+    [Fact]
+    public void UntilTheSettingsLoad_TheCardsStandWithSlots_NotNoGroups()
+    {
+        var pending = new TaskCompletionSource<DeoVrSettings>();
+        var settings = Substitute.For<IDeoVrSettingsService>();
+        settings.GetStoredAsync(Arg.Any<CancellationToken>()).Returns(pending.Task);
+        settings.GetEffectiveAsync(Arg.Any<CancellationToken>()).Returns(new DeoVrSettings());
+        Services.AddSingleton(settings);
+
+        var cut = Render<SettingsDeoVr>();
+
+        Assert.Equal(["Connection", "Groups"], cut.FindAll(".deovr-card[aria-busy] .card-title").Select(t => t.TextContent));
+        Assert.True(cut.Find(".deovr-card[aria-busy] button").HasAttribute("disabled"));
+        Assert.Empty(cut.FindAll(".deovr-no-groups"));
+        Assert.DoesNotContain("Loading…", cut.Markup);
+
+        pending.SetResult(new DeoVrSettings());
+
+        cut.WaitForElement("#deovr-enabled");
+        Assert.Empty(cut.FindAll("[aria-busy]"));
+    }
+
+    [Fact]
+    public void TheHandedOverFirstScreen_RoundTripsThroughJson_WithTheGroupsFilters()
+    {
+        var filter = new MovieGridFilter(
+            Studios: ["S1"], Features: [MovieFeatureFilterOption.HasScenes], ActorIds: [3, 4], MatchAllGenres: true,
+            ActorAttributes: ActorAttributeSelection.Empty with { CupSizes = ["E"] },
+            Counts: MovieCountSelection.Empty with { Scenes = new IntRange(2, null) },
+            ExcludedContentTypes: [MovieContentType.Uncensored]);
+        var screen = new SettingsDeoVr.DeoVrFirstScreen(
+            new DeoVrSettings { Enabled = true }, new DeoVrSettings { Enabled = true },
+            [new DeoVrGroupDefinition(1, "VR", filter, new MovieGridSort("added", true, 0))]);
+
+        var back = System.Text.Json.JsonSerializer.Deserialize<SettingsDeoVr.DeoVrFirstScreen>(
+            System.Text.Json.JsonSerializer.Serialize(screen, System.Text.Json.JsonSerializerOptions.Web), System.Text.Json.JsonSerializerOptions.Web)!;
+
+        var group = Assert.Single(back.Groups);
+        Assert.True(back.Stored.Enabled);
+        Assert.Equal(("VR", new MovieGridSort("added", true, 0)), (group.Name, group.Sort));
+        // What the editor compares (and saves): the filter serialized as the group store keeps it.
+        Assert.Equal(DeoVrGroupFilter.Serialize(filter), DeoVrGroupFilter.Serialize(group.Filter));
     }
 
     [Fact]

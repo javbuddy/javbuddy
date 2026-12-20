@@ -46,6 +46,27 @@ public class ActivityTorrentsTests : BunitContext
         takeover.ListAsync(Arg.Any<CancellationToken>()).Returns(new ClientTorrentList(true, null, [.. items]));
 
     [Fact]
+    public void UntilTheListLoads_TheFiltersAndTableStandWithSlots_NotNoTorrents()
+    {
+        var pending = new TaskCompletionSource<ClientTorrentList>();
+        takeover.ListAsync(Arg.Any<CancellationToken>()).Returns(pending.Task);
+        Saved(null);
+
+        var cut = Render<ActivityTorrents>();
+
+        Assert.NotNull(cut.Find(".activity-count-badge .skeleton"));
+        Assert.Contains("Category", cut.Find("[aria-busy] .activity-header").TextContent);
+        Assert.NotEmpty(cut.FindAll("[aria-busy] .activity-row-torrents .skeleton"));
+        Assert.DoesNotContain("No torrents in qBittorrent", cut.Markup);
+        Assert.DoesNotContain("Loading…", cut.Markup);
+
+        pending.SetResult(new ClientTorrentList(true, null, []));
+
+        cut.WaitForAssertion(() => Assert.Contains("No torrents in qBittorrent", cut.Markup));
+        Assert.Empty(cut.FindAll(".skeleton"));
+    }
+
+    [Fact]
     public void Rows_ShowTheRightActionPerTorrent()
     {
         List(

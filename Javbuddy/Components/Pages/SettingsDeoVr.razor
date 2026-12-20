@@ -18,7 +18,23 @@
 
 @if (settings is null || effective is null)
 {
-    <LoadingIndicator />
+    @* Still loading (the prerender handed nothing over): the cards' frames with slots (docs/ui-guidelines.md,
+       "Loading states"). *@
+    <div class="card deovr-card" aria-busy="true">
+        <div class="card-body">
+            <h5 class="card-title">Connection</h5>
+            <p><Skeleton Width="90%" /><br /><Skeleton Width="60%" /></p>
+            <p><Skeleton Width="10rem" /></p>
+            <button class="btn btn-primary" type="button" disabled>Save</button>
+        </div>
+    </div>
+    <div class="card deovr-card mt-4" aria-busy="true">
+        <div class="card-body">
+            <h5 class="card-title">Groups</h5>
+            <p><Skeleton Width="90%" /><br /><Skeleton Width="60%" /></p>
+            <Skeleton Block="true" Height="2.6rem" CssClass="mb-3" />
+        </div>
+    </div>
 }
 else
 {
@@ -163,12 +179,40 @@ else
     // The address this page was opened at; DeoVR's links follow whichever address DeoVR itself uses.
     private string DeoVrAddress => $"{Navigation.BaseUri.TrimEnd('/')}{DeoVrUrls.Root}";
 
+    /// <summary>The settings and the groups, handed from the prerender to the interactive render, so an in-app
+    /// navigation keeps them instead of blanking while it loads them again. Only when small enough to hand over (many
+    /// groups with long filters load again behind the slots instead).</summary>
+    [PersistentState(AllowUpdates = true)]
+    public DeoVrFirstScreen? PrerenderedFirstScreen { get; set; }
+
+    // Program.cs caps the circuit's start message at 128 KB, and the handed-over state reaches it encoded to about 1.8
+    // times its JSON.
+    private const int FirstScreenBudgetBytes = 40 * 1024;
+
+    public sealed record DeoVrFirstScreen(DeoVrSettings Stored, DeoVrSettings Effective, List<DeoVrGroupDefinition> Groups);
+
     protected override async Task OnInitializedAsync()
     {
         allFromEnv = SettingsService.IsSetByEnvironment(nameof(DeoVrSettings.Enabled));
+        if (PrerenderedFirstScreen is { } prerendered)
+        {
+            PrerenderedFirstScreen = null;
+            settings = prerendered.Stored;
+            effective = prerendered.Effective;
+            groups = prerendered.Groups;
+            return;
+        }
+
         settings = await SettingsService.GetStoredAsync();
         effective = await SettingsService.GetEffectiveAsync();
         groups = await GroupService.ListAsync();
+        if (!RendererInfo.IsInteractive)
+        {
+            var screen = new DeoVrFirstScreen(settings, effective, [.. groups]);
+            PrerenderedFirstScreen = JsonSerializer.SerializeToUtf8Bytes(screen, JsonSerializerOptions.Web).Length <= FirstScreenBudgetBytes
+                ? screen
+                : null;
+        }
     }
 
     private RenderFragment EnvNote(string field) => @<text>

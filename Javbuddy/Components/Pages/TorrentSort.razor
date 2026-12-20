@@ -8,9 +8,40 @@
 
 <PageTitle>Sort @(State.Torrent?.MovieCode) · Javbuddy</PageTitle>
 
-@if (State.Torrent is null)
+@if (State.Torrent is null && initialized)
 {
-    <LoadingIndicator />
+    <div class="page-toolbar sort-toolbar">
+        <BackButton Href="@BackHref" CssClass="page-toolbar-btn">@BackLabel</BackButton>
+    </div>
+    <p class="text-muted">Download not found.</p>
+}
+else if (State.Torrent is null)
+{
+    @* Still loading: the wizard's frame at once, the download as it arrives (docs/ui-guidelines.md, "Loading states").
+       Its state (a resumed scrape, the merge check) is the wizard's own, so nothing is handed over from the prerender. *@
+    <div class="page-toolbar sort-toolbar">
+        <BackButton Href="@BackHref" CssClass="page-toolbar-btn">@BackLabel</BackButton>
+    </div>
+
+    <div aria-busy="true">
+        <h1 class="sort-title">Sort <Skeleton Width="7rem" /></h1>
+        <p><Skeleton Width="32rem" /></p>
+
+        <ol class="sort-steps">
+            <li>1. Merge</li>
+            <li>2. Scan</li>
+            <li>3. Destination</li>
+            <li>4. Scrape</li>
+            <li>5. Review</li>
+            <li>6. Preview</li>
+            <li>7. Organize</li>
+        </ol>
+
+        <div class="sort-panel">
+            <Skeleton Width="22rem" CssClass="mb-2" />
+            <Skeleton Block="true" Height="2.4rem" />
+        </div>
+    </div>
 }
 else
 {
@@ -685,10 +716,14 @@ else
     private string BackHref => From == FromTorrents ? "/activity/torrents" : "/activity/queue";
     private string BackLabel => From == FromTorrents ? "Back to Torrents" : "Back to Queue";
 
+    // Tells a download that isn't there apart from one still loading.
+    private bool initialized;
+
     protected override async Task OnInitializedAsync()
     {
         State.OnChange += OnStateChanged;
         await State.InitializeAsync(TorrentDownloadId);
+        initialized = true;
     }
 
     private void OnStateChanged() => InvokeAsync(StateHasChanged);
