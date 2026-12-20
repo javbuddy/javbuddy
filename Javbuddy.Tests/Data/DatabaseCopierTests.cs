@@ -127,6 +127,14 @@ public class DatabaseCopierTests
             db.Actors.AddRange(
                 new Actor { FirstName = "Yūka" }, new Actor { FirstName = "YŪKA" },
                 new Actor { FirstName = "Mū", LastName = "Ito" }, new Actor { FirstName = "MŪ", LastName = "Sato" });
+            // At its 100-character limit counted in characters, though twice that in UTF-16 units: Postgres takes it.
+            db.DeoVrGroups.Add(new DeoVrGroup { Name = string.Concat(Enumerable.Repeat("😀", 100)) });
+            await db.SaveChangesAsync();
+            var movieId = await db.Movies.Select(m => m.Id).FirstAsync();
+            // A reference to a tag that doesn't exist, which SQLite stores while its foreign keys are off.
+            await db.Database.OpenConnectionAsync();
+            await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = OFF");
+            db.MovieTags.Add(new MovieTag { MovieId = movieId, TagId = 999 });
             await db.SaveChangesAsync();
         }
         await using var target = new PostgresDesignTimeDbContextFactory().CreateDbContext([]);
@@ -138,7 +146,8 @@ public class DatabaseCopierTests
         Assert.Contains("Movies.MetaTitle (1 row(s) containing a NUL character)", problems);
         Assert.Contains(problems, p => p.StartsWith("Tags (Name): 1 row(s) differ", StringComparison.Ordinal) && p.Contains("Écolière / écolière", StringComparison.Ordinal));
         Assert.Contains(problems, p => p.StartsWith("Actors (FirstName): 1 row(s) differ", StringComparison.Ordinal));
-        Assert.Equal(4, problems.Count);
+        Assert.Contains("MovieTags (TagId): 1 row(s) refer to a Tags row that doesn't exist (999)", problems);
+        Assert.Equal(5, problems.Count);
     }
 
     [PostgresFact]

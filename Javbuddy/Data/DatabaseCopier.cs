@@ -137,15 +137,17 @@ public static class DatabaseCopier
     }
 
     /// <summary>What in <paramref name="source"/> (SQLite, which enforces none of it) a Postgres database with
-    /// <paramref name="targetModel"/> would refuse: a value longer than its column allows, a NUL character in text, and
-    /// rows a unique index tells apart on SQLite but not on Postgres, where its case-insensitive (citext) columns ignore
-    /// the case of every letter rather than only A to Z. Each problem is described for the log, with examples.</summary>
+    /// <paramref name="targetModel"/> would refuse: a value longer than its column allows, a NUL character in text, rows a
+    /// unique index tells apart on SQLite but not on Postgres, where its case-insensitive (citext) columns ignore the case
+    /// of every letter rather than only A to Z, and references to a row that doesn't exist (SQLite doesn't check them while
+    /// EF Core rebuilds a table, for one). Each problem is described for the log, with examples.</summary>
     public static async Task<IReadOnlyList<string>> FindIncompatibleValuesAsync(AppDbContext source, IModel targetModel, CancellationToken ct = default)
     {
         var problems = new List<string>();
+        var references = new ReferenceCheck(targetModel);
         foreach (var entityType in targetModel.GetEntityTypes().OrderBy(e => e.GetTableName(), StringComparer.Ordinal))
         {
-            var scan = new TableScan(entityType);
+            var scan = new TableScan(entityType, references);
             if (scan.IsEmpty)
             {
                 continue;
@@ -154,6 +156,7 @@ public static class DatabaseCopier
             await task;
             problems.AddRange(scan.Problems());
         }
+        problems.AddRange(references.Problems());
         return problems;
     }
 
@@ -188,9 +191,15 @@ public static class DatabaseCopier
         private readonly int[] _overlong;
         private readonly int[] _nul;
         private readonly List<UniqueCheck> _unique;
+        private readonly ReferenceCheck _references;
+        private readonly List<IKey> _referencedKeys;
+        private readonly List<IForeignKey> _foreignKeys;
 
-        public TableScan(IEntityType entityType)
+        public TableScan(IEntityType entityType, ReferenceCheck references)
         {
+            _references = references;
+            _referencedKeys = references.ReferencedKeysOf(entityType);
+            _foreignKeys = [.. entityType.GetForeignKeys()];
             _table = entityType.GetTableName() ?? entityType.DisplayName();
             _text = entityType.GetProperties()
                 .Where(p => (p.GetProviderClrType() ?? p.ClrType) == typeof(string))
@@ -205,7 +214,7 @@ public static class DatabaseCopier
                 .ToList();
         }
 
-        public bool IsEmpty => _text.Count == 0 && _unique.Count == 0;
+        public bool IsEmpty => _text.Count == 0 && _unique.Count == 0 && _referencedKeys.Count == 0 && _foreignKeys.Count == 0;
 
         public void Add(object row)
         {
@@ -215,8 +224,10 @@ public static class DatabaseCopier
                 {
                     continue;
                 }
-                // citext has no length limit on Postgres, whatever the model's max length says.
-                if (!IsCaseInsensitive(_text[i]) && _text[i].GetMaxLength() is { } max && text.Length > max)
+                // citext has no length limit on Postgres, whatever the model's max length says. varchar(n) counts characters,
+                // where Length counts UTF-16 units (two for an emoji).
+                if (!IsCaseInsensitive(_text[i]) && _text[i].GetMaxLength() is { } max && text.Length > max
+                    && text.EnumerateRunes().Count() > max)
                 {
                     _overlong[i]++;
                 }
@@ -228,6 +239,14 @@ public static class DatabaseCopier
             foreach (var check in _unique)
             {
                 check.Add(row);
+            }
+            foreach (var key in _referencedKeys)
+            {
+                _references.AddKey(key, row);
+            }
+            foreach (var foreignKey in _foreignKeys)
+            {
+                _references.AddReference(foreignKey, row);
             }
         }
 
@@ -254,6 +273,77 @@ public static class DatabaseCopier
                         + $"{check.Clashes.Count} row(s) differ from another only in letter case, which this database ignores ({examples})";
                 }
             }
+        }
+    }
+
+    /// <summary>Every foreign key's values checked against the keys they reference, once every table has been scanned.
+    /// Values are compared as stored, with case-insensitive (citext) columns lower-cased as Postgres compares them.</summary>
+    private sealed class ReferenceCheck
+    {
+        private const int MaxExamples = 3;
+
+        private readonly Dictionary<IKey, HashSet<string>> _keys = [];
+        private readonly Dictionary<IForeignKey, Dictionary<string, int>> _references = [];
+
+        public ReferenceCheck(IModel model)
+        {
+            foreach (var foreignKey in model.GetEntityTypes().SelectMany(e => e.GetForeignKeys()))
+            {
+                _keys.TryAdd(foreignKey.PrincipalKey, new HashSet<string>(StringComparer.Ordinal));
+                _references[foreignKey] = new Dictionary<string, int>(StringComparer.Ordinal);
+            }
+        }
+
+        public List<IKey> ReferencedKeysOf(IEntityType entityType) =>
+            [.. _keys.Keys.Where(key => key.DeclaringEntityType == entityType)];
+
+        public void AddKey(IKey key, object row)
+        {
+            if (KeyOf(key.Properties, row) is { } value)
+            {
+                _keys[key].Add(value);
+            }
+        }
+
+        public void AddReference(IForeignKey foreignKey, object row)
+        {
+            // A row with any NULL in the foreign key references nothing.
+            if (KeyOf(foreignKey.Properties, row) is { } value)
+            {
+                var counts = _references[foreignKey];
+                counts[value] = counts.GetValueOrDefault(value) + 1;
+            }
+        }
+
+        public IEnumerable<string> Problems()
+        {
+            foreach (var (foreignKey, counts) in _references.OrderBy(r => r.Key.DeclaringEntityType.GetTableName(), StringComparer.Ordinal))
+            {
+                var keys = _keys[foreignKey.PrincipalKey];
+                var missing = counts.Where(reference => !keys.Contains(reference.Key)).ToList();
+                if (missing.Count == 0)
+                {
+                    continue;
+                }
+                var examples = string.Join(", ", missing.Take(MaxExamples).Select(reference => reference.Key.Replace('\u001f', '/')));
+                yield return $"{foreignKey.DeclaringEntityType.GetTableName()} ({string.Join(", ", foreignKey.Properties.Select(p => p.GetColumnName()))}): "
+                    + $"{missing.Sum(reference => reference.Value)} row(s) refer to a {foreignKey.PrincipalEntityType.GetTableName()} row that doesn't exist ({examples})";
+            }
+        }
+
+        private static string? KeyOf(IReadOnlyList<IProperty> properties, object row)
+        {
+            var parts = new string[properties.Count];
+            for (var i = 0; i < properties.Count; i++)
+            {
+                if (StoredValue(properties[i], row) is not { } value)
+                {
+                    return null;
+                }
+                var text = Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+                parts[i] = IsCaseInsensitive(properties[i]) ? text.ToLowerInvariant() : text;
+            }
+            return string.Join("\u001f", parts);
         }
     }
 
