@@ -2300,8 +2300,12 @@ public class MoviesTests : BunitContext
 
         cut.WaitForAssertion(() => browse.Received().BrowseAsync(
             Arg.Is<R18DevCatalogFilter>(f => f.Series == series && f.Label == null), 0, null, Arg.Any<CancellationToken>()));
-        Assert.Contains("btn-secondary", FindButton(cut, "All releases (r18.dev)")!.ClassName);
-        Assert.Contains("Series: Series A", cut.Markup);
+        // The browse is asked for before the render that shows it, so wait for that render too.
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("btn-secondary", FindButton(cut, "All releases (r18.dev)")!.ClassName);
+            Assert.Contains("Series: Series A", cut.Markup);
+        });
     }
 
     private void SetViewStateCookie(string json)
