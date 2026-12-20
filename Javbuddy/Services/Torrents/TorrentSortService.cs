@@ -236,6 +236,19 @@ public class TorrentSortService(
                 {
                     return new OperationResult(false, job.Data.PersistError ?? "javinizer-go reported the organize job failed.");
                 }
+
+                if (job.Data.Status == JavinizerJobStatus.Cancelled)
+                {
+                    return new OperationResult(false, "javinizer-go cancelled the organize job.");
+                }
+
+                // javinizer-go flips the job to running before the organize call returns, and an
+                // apply phase with any per-file failure ends back in completed rather than failed —
+                // so completed here means the organize finished without success.
+                if (job.Data.Status == JavinizerJobStatus.Completed)
+                {
+                    return new OperationResult(false, await DescribeOrganizeFailureAsync(jobId, cts.Token));
+                }
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -244,6 +257,28 @@ public class TorrentSortService(
         }
 
         return new OperationResult(false, "Timed out waiting for javinizer-go to finish organizing.");
+    }
+
+    /// <summary>Collects the per-file errors javinizer-go wrote back for an organize that ended
+    /// without reaching organized, for the wizard's error banner.</summary>
+    private async Task<string> DescribeOrganizeFailureAsync(string jobId, CancellationToken ct)
+    {
+        const string fallback = "javinizer-go could not organize one or more files.";
+        var job = await javinizerClient.GetBatchJobAsync(jobId, includeData: true, ct);
+        if (!job.Success || job.Data is null)
+        {
+            return fallback;
+        }
+
+        var errors = (job.Data.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>())
+            .Where(r => r.Status == JavinizerJobStatus.Failed && r.Movie is not null && !string.IsNullOrWhiteSpace(r.Error)
+                && job.Data.Excluded?.GetValueOrDefault(r.ResultId) != true
+                && (r.FilePath is null || job.Data.Excluded?.GetValueOrDefault(r.FilePath) != true))
+            .Select(r => r.FilePath is null ? r.Error! : $"{Path.GetFileName(r.FilePath)}: {r.Error}")
+            .Distinct()
+            .ToList();
+
+        return errors.Count == 0 ? fallback : $"{fallback} {string.Join("; ", errors)}";
     }
 
     public async Task<OperationResult> RescrapeAsync(int torrentDownloadId, string resultId, string manualSearchInput, CancellationToken ct = default)
