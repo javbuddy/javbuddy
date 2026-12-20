@@ -23,6 +23,7 @@ public record JavinizerSourcesResult(bool Success, List<ScraperSourceResultDto>?
 public record JavinizerFieldOverrideResult(bool Success, FieldOverrideResponseDto? Data, string? ErrorMessage);
 public record JavinizerScrapersResult(bool Success, List<ScraperInfoDto>? Scrapers, string? ErrorMessage);
 public record JavinizerPosterCropResult(bool Success, PosterCropResponseDto? Data, string? ErrorMessage);
+public record JavinizerSecurityConfigResult(bool Success, JavinizerSecurityConfigDto? Security, string? ErrorMessage);
 public record JavinizerBytesResult(bool Success, byte[]? Bytes, string? ContentType, string? ErrorMessage, bool NotFound = false);
 
 /// <summary>A named organize destination offered to the user in TorrentSort's Destination step,
@@ -71,6 +72,11 @@ public interface IJavinizerClient
     /// <paramref name="fullSize"/>, else the cropped <c>{movieId}.jpg</c>.</summary>
     Task<JavinizerBytesResult> GetTempPosterAsync(string jobId, string movieId, bool fullSize, CancellationToken ct = default);
     Task<JavinizerPosterCropResult> CropPosterAsync(string jobId, string resultId, PosterCropRequestDto request, CancellationToken ct = default);
+    /// <summary>The <c>api.security</c> block of javinizer-go's running config (<c>GET /api/v1/config</c>).</summary>
+    Task<JavinizerSecurityConfigResult> GetSecurityConfigAsync(CancellationToken ct = default);
+    /// <summary>Replaces javinizer-go's allowed/denied directories and UNC settings
+    /// (<c>PUT /api/v1/config/security</c>, which hot-reloads) and returns what it persisted.</summary>
+    Task<JavinizerSecurityConfigResult> UpdateSecurityConfigAsync(JavinizerSecurityConfigDto security, CancellationToken ct = default);
 }
 
 public class JavinizerClient : ApiClientBase<JavinizerSettings>, IJavinizerClient
@@ -304,6 +310,22 @@ public class JavinizerClient : ApiClientBase<JavinizerSettings>, IJavinizerClien
         var path = $"/api/v1/batch/{Uri.EscapeDataString(jobId)}/results/{Uri.EscapeDataString(resultId)}/poster-crop";
         var (success, body, error) = await SendAsync<PosterCropResponseDto>(HttpMethod.Post, path, request, ct);
         return new JavinizerPosterCropResult(success, body, error);
+    }
+
+    public async Task<JavinizerSecurityConfigResult> GetSecurityConfigAsync(CancellationToken ct = default)
+    {
+        var (success, body, error) = await SendAsync<JavinizerConfigDto>(HttpMethod.Get, "/api/v1/config", null, ct);
+        if (success && body?.Api?.Security is null)
+        {
+            return new JavinizerSecurityConfigResult(false, null, "javinizer-go's config has no api.security block.");
+        }
+        return new JavinizerSecurityConfigResult(success, body?.Api?.Security?.WithoutNulls(), error);
+    }
+
+    public async Task<JavinizerSecurityConfigResult> UpdateSecurityConfigAsync(JavinizerSecurityConfigDto security, CancellationToken ct = default)
+    {
+        var (success, body, error) = await SendAsync<JavinizerSecurityResponseDto>(HttpMethod.Put, "/api/v1/config/security", security, ct);
+        return new JavinizerSecurityConfigResult(success, body?.Security?.WithoutNulls(), error);
     }
 
     /// <summary>Shared plumbing for the batch-job endpoints above: settings lookup, Bearer auth,

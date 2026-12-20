@@ -89,6 +89,7 @@ public static class ServiceRegistration
     public static IServiceCollection AddIntegrationAndMovieServices(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddScoped<IJavinizerClient, JavinizerClient>();
+        services.AddScoped<IJavinizerDestinationAccessService, JavinizerDestinationAccessService>();
         services.AddScoped<IProwlarrClient, ProwlarrClient>();
         services.AddScoped<IChallengeSolverClient, FlareSolverrClient>();
         services.AddScoped<IJellyfinClient, JellyfinClient>();

@@ -11,6 +11,19 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 ### Changed
 
 - **The Actors page loads faster.** Each actor's movie, owned and photo counts are now worked out in one pass over the library instead of one lookup per actor and count: with 8,000 actors the list loads in about 0.35 s instead of 0.55 s on SQLite, and 0.25 s instead of 1.7 s on PostgreSQL.
+
+### Fixed
+
+- **Going back to an actor with photos from one of their movies no longer jumps the page for a moment.** The page opened where you left it, then briefly showed a spot further up (often the photos) before snapping back, as it finished loading. It now stays put.
+
+## [0.14.4] - 2026-12-20
+
+### Added
+
+- **Javbuddy warns when javinizer-go won't allow a sort destination or download folder (#228).** javinizer-go only scans and organizes inside its `api.security.allowed_directories`, and a folder outside them used to fail only partway through the sort wizard, with "Access denied to requested directory". The Destination step, and a successful javinizer-go connection test in Settings, now name every destination alias, and every path mapping's javinizer-go folder, that isn't inside an allowed directory (or is inside a denied one). For a missing one, an **Add to javinizer-go's allowed directories** button adds that folder to javinizer-go's settings; nothing changes there unless you click it.
+
+### Changed
+
 - **Actor Detail loads much faster for actors with many photos (#166).** The Photos card now renders 300 photos at a time instead of every tile at once (the next 300 load as you scroll once "Show all" is open; an album opened there still shows all its photos), and the photo count, albums and viewer still cover every photo. The Scenes, Highlights and Apexes sections' missing-image checks also run once per visit instead of twice.
 
 ### Fixed

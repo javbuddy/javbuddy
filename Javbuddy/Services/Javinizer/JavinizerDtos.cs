@@ -729,3 +729,50 @@ public class PosterCropResponseDto
     [JsonPropertyName("should_crop_poster")]
     public bool ShouldCropPoster { get; set; }
 }
+
+// GET /api/v1/config (internal/api/system: the redacted config.Config) — only the api.security
+// block is read here; PUT /api/v1/config/security takes the operator-editable subset of it
+// (SecurityUpdateRequest), with all four fields required.
+
+public class JavinizerConfigDto
+{
+    [JsonPropertyName("api")]
+    public JavinizerApiConfigDto? Api { get; set; }
+}
+
+public class JavinizerApiConfigDto
+{
+    [JsonPropertyName("security")]
+    public JavinizerSecurityConfigDto? Security { get; set; }
+}
+
+public class JavinizerSecurityConfigDto
+{
+    [JsonPropertyName("allowed_directories")]
+    public List<string> AllowedDirectories { get; set; } = [];
+
+    [JsonPropertyName("denied_directories")]
+    public List<string> DeniedDirectories { get; set; } = [];
+
+    [JsonPropertyName("allow_unc")]
+    public bool AllowUnc { get; set; }
+
+    [JsonPropertyName("allowed_unc_servers")]
+    public List<string> AllowedUncServers { get; set; } = [];
+
+    /// <summary>javinizer-go serialises an unset list as <c>null</c> (seen live for
+    /// <c>allowed_unc_servers</c>), which overwrites the defaults above.</summary>
+    public JavinizerSecurityConfigDto WithoutNulls()
+    {
+        AllowedDirectories ??= [];
+        DeniedDirectories ??= [];
+        AllowedUncServers ??= [];
+        return this;
+    }
+}
+
+public class JavinizerSecurityResponseDto
+{
+    [JsonPropertyName("security")]
+    public JavinizerSecurityConfigDto? Security { get; set; }
+}

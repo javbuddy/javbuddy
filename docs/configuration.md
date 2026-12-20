@@ -91,7 +91,7 @@ Set on **System → Backups**; each setting here overrides its field there and l
 | `Javinizer:BaseUrl` | `Javinizer__BaseUrl` | *(none)* | Base URL for internal communication with the `javinizer-go` backend (e.g. `http://javinizer:8080`). |
 | `Javinizer:ExternalUrl` | `Javinizer__ExternalUrl` | *(none)* | Optional browser-facing URL if different from `BaseUrl`. |
 | `Javinizer:ApiToken` | `Javinizer__ApiToken` | *(none)* | API token for `javinizer-go` authentication. |
-| `Javinizer:DestinationAliases` | `Javinizer__DestinationAliases__0__Name`, `Javinizer__DestinationAliases__0__Path` | `[]` | Named destinations offered in Torrent sort, one `Name`/`Path` pair per index (`__1__Name`, …). `Path` is the folder as javinizer-go sees it. |
+| `Javinizer:DestinationAliases` | `Javinizer__DestinationAliases__0__Name`, `Javinizer__DestinationAliases__0__Path` | `[]` | Named destinations offered in Torrent sort, one `Name`/`Path` pair per index (`__1__Name`, …). `Path` is the folder as javinizer-go sees it, and must be inside one of javinizer-go's `api.security.allowed_directories` (Javbuddy warns when it isn't). |
 
 #### Prowlarr (Torrent Indexer)
 
@@ -205,7 +205,7 @@ Used when services run in different Docker containers or across different networ
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
 | `PathMapping:QBittorrentPrefix` | `PathMapping__QBittorrentPrefix` | *(none)* | Download path prefix as reported by qBittorrent (e.g. `/downloads/complete`). |
-| `PathMapping:JavinizerPrefix` | `PathMapping__JavinizerPrefix` | *(none)* | Corresponding path prefix as seen by `javinizer-go` (e.g. `/data/torrents`). |
+| `PathMapping:JavinizerPrefix` | `PathMapping__JavinizerPrefix` | *(none)* | Corresponding path prefix as seen by `javinizer-go` (e.g. `/data/torrents`). Must be inside one of javinizer-go's `api.security.allowed_directories` (Javbuddy warns when it isn't). |
 | `PathMapping:AppPrefix` | `PathMapping__AppPrefix` | *(none)* | Corresponding path prefix as seen by Javbuddy (needed for VR part-merging). |
 
 ### FFmpeg (Video Processing & VR Merge)

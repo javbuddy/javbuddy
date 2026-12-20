@@ -1,0 +1,78 @@
+@using Javbuddy.Services.Javinizer
+@inject IJavinizerDestinationAccessService DestinationAccessService
+
+@* Warns when a configured destination alias, or the javinizer-go side of a path mapping, lies
+   outside javinizer-go's allowed directories (or inside a denied one), which javinizer-go would only
+   reject at the Scan or Preview step, and offers an explicit button to add a missing folder to its
+   allowed directories. *@
+@if (report is { CheckError: { } checkError } && ShowCheckError)
+{
+    <div class="alert alert-secondary small dest-access" role="status">
+        Couldn't check javinizer-go's allowed directories: @checkError
+    </div>
+}
+@foreach (var issue in report?.Issues ?? [])
+{
+    <div class="alert alert-warning small dest-access" role="alert">
+        @if (issue.Path.Kind == DestinationAccessPathKind.Destination)
+        {
+            <span>Destination <strong>@issue.Path.Name</strong> (<code>@issue.Path.Path</code>)</span>
+        }
+        else
+        {
+            <span>Download folder <code>@issue.Path.Path</code> (path mapping for <code>@issue.Path.Name</code>)</span>
+        }
+        @if (issue.Problem == DestinationAccessProblem.NotAllowed)
+        {
+            <span> isn't inside any of javinizer-go's allowed directories, so @Consequence(issue.Path.Kind) will fail with "Access denied".</span>
+            <div class="mt-2">
+                <button type="button" class="btn btn-outline-warning btn-sm" disabled="@(allowing is not null)" @onclick="() => AllowAsync(issue.Path.Path)">
+                    @(allowing == issue.Path.Path ? "Adding…" : "Add to javinizer-go's allowed directories")
+                </button>
+            </div>
+        }
+        else
+        {
+            <span> is inside one of javinizer-go's denied directories, so @Consequence(issue.Path.Kind) will fail with "Access denied". Remove it from <code>api.security.denied_directories</code> in javinizer-go.</span>
+        }
+    </div>
+}
+@if (allowError is not null)
+{
+    <div class="alert alert-danger small dest-access" role="alert">Couldn't update javinizer-go: @allowError</div>
+}
+
+@code {
+    /// <summary>Show a note when javinizer-go's rules couldn't be read (e.g. on the settings page, where
+    /// the connection was just tested); the sort wizard leaves it out.</summary>
+    [Parameter] public bool ShowCheckError { get; set; }
+
+    private DestinationAccessReport? report;
+    private string? allowing;
+    private string? allowError;
+
+    private static string Consequence(DestinationAccessPathKind kind) =>
+        kind == DestinationAccessPathKind.Destination ? "sorting to it" : "scanning downloads there";
+
+    protected override async Task OnInitializedAsync() => report = await DestinationAccessService.CheckAsync();
+
+    private async Task AllowAsync(string path)
+    {
+        allowing = path;
+        allowError = null;
+        try
+        {
+            var result = await DestinationAccessService.AllowDirectoryAsync(path);
+            if (!result.Success)
+            {
+                allowError = result.ErrorMessage;
+                return;
+            }
+            report = await DestinationAccessService.CheckAsync();
+        }
+        finally
+        {
+            allowing = null;
+        }
+    }
+}

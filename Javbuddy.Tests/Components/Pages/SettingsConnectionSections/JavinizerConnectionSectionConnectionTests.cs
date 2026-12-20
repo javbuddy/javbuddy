@@ -22,6 +22,9 @@ public class JavinizerConnectionSectionConnectionTests : BunitContext
 
         var javinizerClient = Substitute.For<IJavinizerClient>();
         Services.AddSingleton(javinizerClient);
+        var destinationAccess = Substitute.For<IJavinizerDestinationAccessService>();
+        destinationAccess.CheckAsync(Arg.Any<CancellationToken>()).Returns(DestinationAccessReport.None);
+        Services.AddSingleton(destinationAccess);
         return javinizerClient;
     }
 

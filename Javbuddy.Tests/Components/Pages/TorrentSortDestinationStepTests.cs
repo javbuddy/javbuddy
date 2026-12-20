@@ -2,6 +2,7 @@ using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Models;
 using Javbuddy.Services.Ffmpeg;
+using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Services.VrMerge;
@@ -51,6 +52,9 @@ public class TorrentSortDestinationStepTests : BunitContext
             torrentSortService, pathMappingService, localLibraryClient, factory,
             config ?? new ConfigurationBuilder().Build(), vrMergeService, vrMergeJobTracker, ffmpegResolver);
         Services.AddSingleton(state);
+        var destinationAccess = Substitute.For<IJavinizerDestinationAccessService>();
+        destinationAccess.CheckAsync(Arg.Any<CancellationToken>()).Returns(DestinationAccessReport.None);
+        Services.AddSingleton(destinationAccess);
 
         return (factory, torrentDownloadId);
     }
