@@ -41,7 +41,7 @@ public class R18DevDumpImporterTests : IDisposable
         \.
         """;
 
-    private R18DevDumpImporter CreateImporter()
+    private R18DevDumpImporter CreateImporter(params (string Key, string? Value)[] settings)
     {
         var dumpPath = Path.Combine(tempDir, "dump.sql");
         File.WriteAllText(dumpPath, SampleDump);
@@ -53,9 +53,26 @@ public class R18DevDumpImporterTests : IDisposable
                 ["ConnectionStrings:Default"] = $"Data Source={mainDbPath}",
                 ["R18Dev:DumpSourceOverride"] = dumpPath,
             })
+            .AddInMemoryCollection(settings.Select(s => KeyValuePair.Create(s.Key, s.Value)))
             .Build();
 
         return new R18DevDumpImporter(Substitute.For<IHttpClientFactory>(), dbFactory, configuration);
+    }
+
+    [Fact]
+    public async Task ImportAsync_OnPostgres_CreatesTheDataFolderItLivesIn()
+    {
+        // With Postgres there's no database file to sit next to: the dump goes in Data:Path, which may not exist yet.
+        var dataFolder = Path.Combine(tempDir, "not", "there", "yet");
+        var importer = CreateImporter(
+            ("Database:Provider", "Postgres"),
+            ("ConnectionStrings:Default", "Host=db;Database=javbuddy"),
+            ("Data:Path", dataFolder));
+
+        var result = await importer.ImportAsync(new ImmediateProgress<TaskProgress>(_ => { }));
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.True(File.Exists(Path.Combine(dataFolder, "Javbuddy.r18dev.db")));
     }
 
     [Fact]

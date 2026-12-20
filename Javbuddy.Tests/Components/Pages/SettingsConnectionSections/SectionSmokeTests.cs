@@ -26,7 +26,7 @@ public class SectionSmokeTests : BunitContext
 {
     private TestDbContextFactory CreateDbFactory()
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         return factory;
     }

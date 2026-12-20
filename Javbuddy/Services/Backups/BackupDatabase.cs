@@ -1,3 +1,4 @@
+using System.Data;
 using Javbuddy.Data;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -10,8 +11,9 @@ public sealed record DatabaseSummary(IReadOnlyList<string> AppliedMigrations, in
     public string MigrationId => AppliedMigrations.LastOrDefault() ?? "";
 }
 
-/// <summary>The SQLite file operations behind backups, all on a standalone connection (never the app's pooled one):
-/// a consistent snapshot through SQLite's online backup API, and reading or checking a snapshot or staged copy.</summary>
+/// <summary>The database operations behind backups. A backup is always a SQLite file, opened on a standalone connection
+/// (never the app's pooled one): a consistent snapshot of the live database (SQLite or Postgres), reading or checking a
+/// snapshot or staged copy, and restoring one into Postgres.</summary>
 public static class BackupDatabase
 {
     private static string Standalone(string path) => new SqliteConnectionStringBuilder
@@ -20,7 +22,32 @@ public static class BackupDatabase
         Pooling = false,
     }.ToString();
 
-    /// <summary>Copies the live database to <paramref name="destinationPath"/> as one consistent snapshot, including
+    /// <summary>Writes the live database to <paramref name="destinationPath"/> as one consistent SQLite snapshot while the
+    /// app keeps reading and writing. SQLite: SQLite's online backup API, including whatever is still in the write-ahead
+    /// log. Postgres: every row copied out of one repeatable-read (snapshot) transaction into a new SQLite file migrated
+    /// to the current schema, so the archive is the same either way and restores on either provider.</summary>
+    public static async Task SnapshotAsync(BackupLocation location, string destinationPath, CancellationToken ct)
+    {
+        if (location.Provider == DatabaseProvider.Sqlite)
+        {
+            // The snapshot call blocks while SQLite copies the file, so keep it off the caller's thread.
+            await Task.Run(() => Snapshot(location.ConnectionString, destinationPath), ct);
+            return;
+        }
+
+        await using var target = OpenContext(destinationPath);
+        await target.Database.MigrateAsync(ct);
+        await using var source = OpenPostgres(location.ConnectionString);
+        await using var read = await source.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        await using (var write = await target.Database.BeginTransactionAsync(ct))
+        {
+            await DatabaseCopier.CopyAllAsync(source, target, ct);
+            await write.CommitAsync(ct);
+        }
+        await read.CommitAsync(ct);
+    }
+
+    /// <summary>Copies the live SQLite database to <paramref name="destinationPath"/> as one consistent snapshot, including
     /// whatever is still in the write-ahead log, while the app keeps reading and writing.</summary>
     public static void Snapshot(string sourceConnectionString, string destinationPath)
     {
@@ -32,6 +59,42 @@ public static class BackupDatabase
         from.Open();
         to.Open();
         from.BackupDatabase(to);
+    }
+
+    /// <summary>Migrates the backup at <paramref name="backupPath"/> to the current schema and throws, naming every
+    /// problem, if Postgres would refuse some of its rows (see <see cref="DatabaseCopier.FindIncompatibleValuesAsync"/>).
+    /// Reads nothing from the Postgres database itself.</summary>
+    public static async Task CheckRestorableIntoPostgresAsync(string backupPath, string postgresConnectionString, CancellationToken ct)
+    {
+        await using var source = OpenContext(backupPath);
+        await source.Database.MigrateAsync(ct);
+        await using var target = OpenPostgres(postgresConnectionString);
+        await DatabaseCopier.ThrowIfIncompatibleAsync(source, target.Model, ct);
+    }
+
+    /// <summary>Replaces everything in the Postgres database with the rows of the SQLite backup at
+    /// <paramref name="backupPath"/>, in one transaction: on any failure (such as a value too long for its Postgres column,
+    /// which SQLite never enforced) nothing changes. The backup file is first migrated to the current schema, which
+    /// brings a backup made by an older version up to date. Returns the number of rows restored.</summary>
+    public static async Task<int> RestoreIntoPostgresAsync(string backupPath, string postgresConnectionString, CancellationToken ct)
+    {
+        await using var source = OpenContext(backupPath);
+        await source.Database.MigrateAsync(ct);
+        await using var target = OpenPostgres(postgresConnectionString);
+        await using var transaction = await target.Database.BeginTransactionAsync(ct);
+        await PostgresMaintenance.TruncateAllAsync(target.Database, target.Model, ct);
+        var rows = await DatabaseCopier.CopyAllAsync(source, target, ct);
+        await PostgresMaintenance.ResetIdentitySequencesAsync(target.Database, target.Model, ct);
+        await transaction.CommitAsync(ct);
+        return rows;
+    }
+
+    /// <summary>A context on the Postgres database without the app's interceptors, so a copy is exact.</summary>
+    private static PostgresAppDbContext OpenPostgres(string connectionString)
+    {
+        var options = new DbContextOptionsBuilder<PostgresAppDbContext>();
+        JavbuddyDatabase.Configure(options, DatabaseProvider.Postgres, connectionString);
+        return new PostgresAppDbContext(options.Options);
     }
 
     private static AppDbContext OpenContext(string path) =>

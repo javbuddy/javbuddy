@@ -29,7 +29,7 @@ public class MoviesTests : BunitContext
 {
     private TestDbContextFactory SetUpServices()
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         RegisterCommonServices();
         return factory;
@@ -45,7 +45,7 @@ public class MoviesTests : BunitContext
     {
         // Own connection per context: the initial load can still be running when the debounced reload
         // starts, and a shared SQLite connection isn't safe for concurrent queries.
-        var factory = TestDbContextFactory.WithConnectionPerContext();
+        var factory = TestDbContextFactory.ForComponentsWithConnectionPerContext();
         var counting = new CountingDbContextFactory(factory);
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(counting);
         RegisterCommonServices();
@@ -2300,8 +2300,12 @@ public class MoviesTests : BunitContext
 
         cut.WaitForAssertion(() => browse.Received().BrowseAsync(
             Arg.Is<R18DevCatalogFilter>(f => f.Series == series && f.Label == null), 0, null, Arg.Any<CancellationToken>()));
-        Assert.Contains("btn-secondary", FindButton(cut, "All releases (r18.dev)")!.ClassName);
-        Assert.Contains("Series: Series A", cut.Markup);
+        // The browse is asked for before the render that shows it, so wait for that render too.
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("btn-secondary", FindButton(cut, "All releases (r18.dev)")!.ClassName);
+            Assert.Contains("Series: Series A", cut.Markup);
+        });
     }
 
     private void SetViewStateCookie(string json)

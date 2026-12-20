@@ -26,7 +26,7 @@ public class TorrentSortReviewScreenshotActionsTests : BunitContext
     private (TestDbContextFactory Factory, int TorrentDownloadId, ITorrentSortService TorrentSortService, TorrentSortWizardState State)
         SetUpServices(MovieViewDto movie)
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         int torrentDownloadId;
         using (var db = factory.CreateDbContext())
         {

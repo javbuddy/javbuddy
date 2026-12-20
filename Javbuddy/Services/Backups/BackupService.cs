@@ -98,8 +98,7 @@ public sealed class BackupService(
         try
         {
             var snapshot = Path.Combine(work.FullName, BackupArchive.DatabaseEntryName);
-            // The snapshot call blocks while SQLite copies the file, so keep it off the caller's thread.
-            await Task.Run(() => BackupDatabase.Snapshot(location.ConnectionString, snapshot), ct);
+            await BackupDatabase.SnapshotAsync(location, snapshot, ct);
             var manifest = await BackupRestoreApplier.BuildManifestAsync(snapshot, time.GetUtcNow().UtcDateTime, ct);
 
             var zipPath = Path.Combine(work.FullName, "backup.zip");

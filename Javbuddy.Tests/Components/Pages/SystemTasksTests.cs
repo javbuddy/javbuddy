@@ -29,7 +29,7 @@ public class SystemTasksTests : BunitContext
 
     private (TestDbContextFactory Factory, ScheduledTaskChangeNotifier Notifier) SetUpServices(params IScheduledTask[] tasks)
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
 
         var notifier = new ScheduledTaskChangeNotifier();

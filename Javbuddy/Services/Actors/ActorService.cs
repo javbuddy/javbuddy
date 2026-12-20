@@ -212,8 +212,8 @@ public class ActorService(
             .Include(a => a.CupSizePeriods)
             .FirstOrDefaultAsync(a => a.FirstName != null
                 && ((a.LastName == null && a.FirstName == route)
-                    || (a.PlaceholderMovieId == null && a.LastName != null && EF.Functions.Collate(a.LastName + " " + a.FirstName, "NOCASE") == route)
-                    || (a.PlaceholderMovieId != null && EF.Functions.Collate(a.FirstName + " (" + a.LastName + ")", "NOCASE") == route)
+                    || (a.PlaceholderMovieId == null && a.LastName != null && DbText.NoCase(a.LastName + " " + a.FirstName) == route)
+                    || (a.PlaceholderMovieId != null && DbText.NoCase(a.FirstName + " (" + a.LastName + ")") == route)
                     || a.Aliases.Any(al => al.Name == route)), ct);
     }
 
@@ -598,11 +598,11 @@ public class ActorService(
             .Where(a => a.Id != actorId && a.FirstName != null)
             .FirstOrDefaultAsync(a =>
                 (a.LastName == null && a.FirstName == trimmed)
-                || (a.LastName != null && EF.Functions.Collate(a.LastName + " " + a.FirstName, "NOCASE") == trimmed)
-                || (a.LastName != null && EF.Functions.Collate(a.FirstName + " " + a.LastName, "NOCASE") == trimmed)
-                || (a.JapaneseNameKanji != null && EF.Functions.Collate(a.JapaneseNameKanji, "NOCASE") == trimmed)
-                || (a.JapaneseNameKana != null && EF.Functions.Collate(a.JapaneseNameKana, "NOCASE") == trimmed)
-                || (a.R18DevName != null && EF.Functions.Collate(a.R18DevName, "NOCASE") == trimmed), ct);
+                || (a.LastName != null && DbText.NoCase(a.LastName + " " + a.FirstName) == trimmed)
+                || (a.LastName != null && DbText.NoCase(a.FirstName + " " + a.LastName) == trimmed)
+                || (a.JapaneseNameKanji != null && DbText.NoCase(a.JapaneseNameKanji) == trimmed)
+                || (a.JapaneseNameKana != null && DbText.NoCase(a.JapaneseNameKana) == trimmed)
+                || (a.R18DevName != null && DbText.NoCase(a.R18DevName) == trimmed), ct);
 
         if (otherActorPrimary is not null)
         {
@@ -1065,13 +1065,13 @@ public class ActorService(
     public async Task<IReadOnlyList<ActorCardModel>> GetActorCardsAsync(CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await LoadCardsAsync(db, db.Actors, ct);
+        return await LoadCardsAsync(db, actorId: null, ct);
     }
 
     public async Task<ActorCardModel?> GetActorCardAsync(int actorId, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return (await LoadCardsAsync(db, db.Actors.Where(a => a.Id == actorId), ct)).FirstOrDefault();
+        return (await LoadCardsAsync(db, actorId, ct)).FirstOrDefault();
     }
 
     public async Task<ActorCardPage> GetActorCardPageAsync(string? search, bool favoritesOnly, int skip, int take, CancellationToken ct = default)
@@ -1087,13 +1087,51 @@ public class ActorService(
         return new ActorCardPage([.. matches.Skip(skip).Take(take)], matches.Count);
     }
 
-    private static async Task<List<ActorCardModel>> LoadCardsAsync(AppDbContext db, IQueryable<Actor> actors, CancellationToken ct)
+    /// <summary>Every actor's card, or only <paramref name="actorId"/>'s. The per-actor counts come from one grouped pass
+    /// over each table, joined to the actors, rather than a subquery per actor and count: with thousands of actors those
+    /// added up to tens of thousands of lookups, which Postgres pays for far more than SQLite.</summary>
+    private static async Task<List<ActorCardModel>> LoadCardsAsync(AppDbContext db, int? actorId, CancellationToken ct)
     {
-        var raw = await actors
-            .AsNoTracking()
-            .OrderBy(a => a.LastName)
-            .ThenBy(a => a.FirstName)
-            .Select(a => new
+        var actors = db.Actors.AsNoTracking();
+        var castings = db.MovieActors.AsQueryable();
+        var photos = db.ActorPhotos.AsQueryable();
+        var thumbnails = db.ActorImages.Where(image => image.Variant == "thumb");
+        var aliases = db.ActorAliases.AsQueryable();
+        if (actorId is { } id)
+        {
+            actors = actors.Where(a => a.Id == id);
+            castings = castings.Where(ma => ma.ActorId == id);
+            photos = photos.Where(photo => photo.ActorId == id);
+            thumbnails = thumbnails.Where(image => image.ActorId == id);
+            aliases = aliases.Where(alias => alias.ActorId == id);
+        }
+
+        var movieCounts =
+            from ma in castings
+            join m in db.Movies on ma.MovieId equals m.Id
+            group m by ma.ActorId into movies
+            select new
+            {
+                ActorId = movies.Key,
+                MovieCount = movies.Count(),
+                OwnedCount = movies.Count(m => m.Status == MovieStatus.Got),
+                CensoredCount = movies.Count(m => m.ContentType == MovieContentType.Censored),
+                UncensoredCount = movies.Count(m => m.ContentType == MovieContentType.Uncensored),
+                DecensoredCount = movies.Count(m => m.ContentType == MovieContentType.Decensored),
+            };
+        var photoCounts = photos.GroupBy(photo => photo.ActorId).Select(g => new { ActorId = g.Key, Count = g.Count() });
+
+        // (ActorId, Variant) is unique, so the thumbnail join adds at most one row per actor.
+        var raw = await (
+            from a in actors
+            join counts in movieCounts on a.Id equals counts.ActorId into countsJoin
+            from counts in countsJoin.DefaultIfEmpty()
+            join photoCount in photoCounts on a.Id equals photoCount.ActorId into photoJoin
+            from photoCount in photoJoin.DefaultIfEmpty()
+            join thumbnail in thumbnails on a.Id equals thumbnail.ActorId into thumbnailJoin
+            from thumbnail in thumbnailJoin.DefaultIfEmpty()
+            orderby a.LastName, a.FirstName
+            select new
             {
                 a.Id,
                 FirstName = a.FirstName ?? string.Empty,
@@ -1103,17 +1141,13 @@ public class ActorService(
                 a.JapaneseNameKanji,
                 a.JapaneseNameKana,
                 a.JellyfinPersonId,
-                MovieCount = a.MovieActors.Count,
-                OwnedCount = a.MovieActors.Count(ma => ma.Movie.Status == MovieStatus.Got),
-                CensoredCount = a.MovieActors.Count(ma => ma.Movie.ContentType == MovieContentType.Censored),
-                UncensoredCount = a.MovieActors.Count(ma => ma.Movie.ContentType == MovieContentType.Uncensored),
-                DecensoredCount = a.MovieActors.Count(ma => ma.Movie.ContentType == MovieContentType.Decensored),
-                ImageCount = db.ActorPhotos.Count(photo => photo.ActorId == a.Id),
-                ImageUpdatedAt = db.ActorImages
-                    .Where(ai => ai.ActorId == a.Id && ai.Variant == "thumb")
-                    .Select(ai => (DateTime?)ai.UpdatedAt)
-                    .FirstOrDefault(),
-                Aliases = a.Aliases.Select(al => al.Name).ToList(),
+                MovieCount = counts == null ? 0 : counts.MovieCount,
+                OwnedCount = counts == null ? 0 : counts.OwnedCount,
+                CensoredCount = counts == null ? 0 : counts.CensoredCount,
+                UncensoredCount = counts == null ? 0 : counts.UncensoredCount,
+                DecensoredCount = counts == null ? 0 : counts.DecensoredCount,
+                ImageCount = photoCount == null ? 0 : photoCount.Count,
+                ImageUpdatedAt = thumbnail == null ? (DateTime?)null : thumbnail.UpdatedAt,
                 a.CupSize,
                 a.BirthDate,
                 a.IsRetired,
@@ -1123,6 +1157,10 @@ public class ActorService(
             })
             .ToListAsync(ct);
 
+        // On their own: a collection in the projection above would be a split query repeating all of its joins.
+        var aliasesByActor = (await aliases.AsNoTracking().OrderBy(alias => alias.Id).Select(alias => new { alias.ActorId, alias.Name }).ToListAsync(ct))
+            .ToLookup(alias => alias.ActorId, alias => alias.Name);
+
         return raw.Select(a => new ActorCardModel(
             a.Id,
             ActorDisplayName.For(a.FirstName, a.LastName, a.PlaceholderMovieId),
@@ -1130,7 +1168,7 @@ public class ActorService(
             a.ImageUpdatedAt.HasValue,
             a.IsFavorite,
             a.CreatedAt,
-            a.Aliases,
+            aliasesByActor[a.Id].ToList(),
             a.JapaneseNameKanji,
             a.JapaneseNameKana,
             a.ImageUpdatedAt?.Ticks,

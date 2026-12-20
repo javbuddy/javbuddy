@@ -1,3 +1,4 @@
+using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Tests.TestSupport;
@@ -39,7 +40,8 @@ public class ActorSearchTests
         var service = new ActorService(factory);
 
         Assert.Single(await service.SearchActorsAsync("iiyūka"));
-        Assert.Empty(await service.SearchActorsAsync("IIYŪKA"));
+        // SQLite folds only ASCII case, so a non-ASCII letter must match as written; Postgres (citext) folds every letter.
+        Assert.Equal(factory.Provider == DatabaseProvider.Postgres ? 1 : 0, (await service.SearchActorsAsync("IIYŪKA")).Count);
         Assert.Single(await service.SearchActorsAsync("ICHIIYūKA"));
     }
 

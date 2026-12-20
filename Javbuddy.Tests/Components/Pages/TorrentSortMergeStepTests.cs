@@ -37,7 +37,7 @@ public class TorrentSortMergeStepTests : BunitContext
 
     private (TestDbContextFactory Factory, int TorrentDownloadId, IVrMergeService VrMergeService) SetUpServices()
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         int torrentDownloadId;
         using (var db = factory.CreateDbContext())
         {

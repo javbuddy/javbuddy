@@ -21,7 +21,7 @@ public class TorrentSortDestinationStepTests : BunitContext
 {
     private (TestDbContextFactory Factory, int TorrentDownloadId) SetUpServices(IConfiguration? config = null)
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         int torrentDownloadId;
         using (var db = factory.CreateDbContext())
         {

@@ -19,7 +19,7 @@ public class MissingTests : BunitContext
 {
     private TestDbContextFactory SetUpServices()
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IMovieGridQueryService>(new MovieGridQueryService(factory));
         var prowlarr = Substitute.For<IProwlarrClient>();

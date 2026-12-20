@@ -1,3 +1,4 @@
+using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Javinizer;
@@ -72,7 +73,6 @@ public class SystemStatusServiceTests
     [Fact]
     public async Task GetHealthReportAsync_ReportsAppliedAndPendingMigrationsAsData()
     {
-        // The test database is created from the model, not migrated, so no migration is recorded as applied.
         List<string> allMigrations;
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -81,6 +81,17 @@ public class SystemStatusServiceTests
 
         var report = await CreateService().GetHealthReportAsync();
 
+        if (factory.Provider == DatabaseProvider.Postgres)
+        {
+            // A Postgres test database is a copy of a migrated template, so every migration is applied.
+            Assert.Equal(allMigrations.Count, report.AppliedMigrations);
+            Assert.Equal(allMigrations.Count.ToString(), report.MigrationVersion);
+            Assert.Empty(report.PendingMigrations ?? []);
+            Assert.DoesNotContain(report.Messages, m => m.Contains("pending EF Core migration"));
+            return;
+        }
+
+        // A SQLite test database is created from the model, not migrated, so no migration is recorded as applied.
         Assert.Equal(0, report.AppliedMigrations);
         Assert.Equal("none applied", report.MigrationVersion);
         Assert.Equal(allMigrations, report.PendingMigrations);

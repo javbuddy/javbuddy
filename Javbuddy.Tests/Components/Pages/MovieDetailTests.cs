@@ -41,7 +41,7 @@ public class MovieDetailTests : BunitContext
         IR18DevDumpStore? r18DevDumpStore = null,
         IImageServingService? imageServing = null)
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton(imageServing ?? Substitute.For<IImageServingService>());
         Services.AddSingleton<IMovieDetailQueryService>(new MovieDetailQueryService(factory));

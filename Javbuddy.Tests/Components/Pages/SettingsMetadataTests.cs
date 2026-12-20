@@ -60,7 +60,7 @@ public class SettingsMetadataTests : BunitContext
     [Fact]
     public void R18DevEnabledEnvironmentVariable_ShowsTheTileEnabledAndLocksTheCheckbox()
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton(Substitute.For<IR18DevDumpStore>());
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["R18Dev:Enabled"] = "true" }).Build();
@@ -87,7 +87,7 @@ public class SettingsMetadataTests : BunitContext
     [Fact]
     public void RendersMoviesAndActorsSectionsWithStatusTiles()
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
 
         var dumpStore = Substitute.For<IR18DevDumpStore>();
@@ -134,7 +134,7 @@ public class SettingsMetadataTests : BunitContext
     {
         connectionStatusService.GetLocalLibraryStatusAsync(Arg.Any<CancellationToken>())
             .Returns(new ConnectionStatus("locallibrary", true, true, "2 root paths configured"));
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         var dumpStore = Substitute.For<IR18DevDumpStore>();
         Services.AddSingleton(dumpStore);
@@ -157,7 +157,7 @@ public class SettingsMetadataTests : BunitContext
     [Fact]
     public void OpenLocalLibraryDrawer_ShowsMediaInfoTrickplayAndArtworkSections()
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         using (var db = factory.CreateDbContext())
         {
             db.MediaInfoSettings.Add(new MediaInfoSettings { Enabled = true });
@@ -195,7 +195,7 @@ public class SettingsMetadataTests : BunitContext
     [Fact]
     public void OpenMinnanoAvDrawer_ShowsSettings()
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         using (var db = factory.CreateDbContext())
         {
             db.MinnanoAvSettings.Add(new MinnanoAvSettings { Enabled = true, RequestDelayMs = 750 });
@@ -233,7 +233,7 @@ public class SettingsMetadataTests : BunitContext
     [InlineData("true", true, true)]
     public void MinnanoAvDrawer_ChallengeSolverCheckbox_DefaultsOnAndIsLockedByEnv(string? env, bool expectedChecked, bool expectedLocked)
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton(Substitute.For<IR18DevDumpStore>());
         Services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
@@ -256,7 +256,7 @@ public class SettingsMetadataTests : BunitContext
     [Fact]
     public async Task MinnanoAvBatchEnrichNow_RunsDetachedAndReportsProgressViaTaskActivityTracker_EvenAfterPageIsDisposed()
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         using (var db = factory.CreateDbContext())
         {
             db.MinnanoAvSettings.Add(new MinnanoAvSettings { Enabled = true, RequestDelayMs = 750 });
@@ -362,7 +362,7 @@ public class SettingsMetadataTests : BunitContext
     [Fact]
     public async Task DiscoveryDrawer_SavesTheCheckedSources_AndTheTileSummaryFollows()
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton(Substitute.For<IR18DevDumpStore>());
         Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());

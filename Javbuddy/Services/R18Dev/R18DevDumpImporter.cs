@@ -76,6 +76,8 @@ public class R18DevDumpImporter(IHttpClientFactory httpClientFactory, IDbContext
         // never block the *next* run from starting — it's an orphaned regenerable cache file,
         // not something we need to reclaim before proceeding.
         var tempPath = $"{dbPath}.importing-{Guid.NewGuid():N}";
+        // On Postgres this is the configured data folder (Data:Path), which may not exist yet.
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(dbPath))!);
 
         try
         {

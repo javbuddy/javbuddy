@@ -294,7 +294,7 @@ public class ActorPhotoServiceTests : IDisposable
         var pages = await verify.ActorPhotos.OrderBy(p => p.UploadedAt).ThenBy(p => p.Id).Select(p => p.AspectRatio).ToListAsync();
         Assert.Equal([20d, 1d, 2d, 10d], pages);
         var batch = await verify.ActorPhotos.Where(p => p.AspectRatio != 20d).OrderBy(p => p.UploadedAt).Select(p => p.UploadedAt).ToListAsync();
-        Assert.Equal([batch[0], batch[0].AddTicks(1), batch[0].AddTicks(2)], batch);
+        Assert.Equal([batch[0], batch[0].AddMicroseconds(1), batch[0].AddMicroseconds(2)], batch);
     }
 
     [Fact]

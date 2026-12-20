@@ -21,7 +21,7 @@ public class MovieTagsTests : BunitContext
     [Fact]
     public async Task DeletingATagWithSubtags_ShowsAnErrorInsteadOfThrowing()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         var tagService = new TagService(factory, Substitute.For<INfoSyncService>());
         var parent = await tagService.CreateTagAsync("Cosplay");
         await tagService.CreateTagAsync("ram", parent.Tag!.Id);

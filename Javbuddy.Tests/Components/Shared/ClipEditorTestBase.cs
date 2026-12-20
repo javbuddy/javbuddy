@@ -22,7 +22,7 @@ public abstract class ClipEditorTestBase : BunitContext
     protected const string ModulePath = "./Components/Shared/ClipEditor.razor.js";
     protected const string Selector = "video.cleanup-video";
 
-    protected readonly TestDbContextFactory factory = new();
+    protected readonly TestDbContextFactory factory = TestDbContextFactory.ForComponents();
     protected readonly MovieSceneService sceneService;
     protected readonly MovieHighlightService highlightService;
     protected readonly MovieApexService apexService;

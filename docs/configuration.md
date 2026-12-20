@@ -33,17 +33,51 @@ In Linux, Docker, and shell environments, nested JSON configuration keys use dou
 
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
-| `Database:Provider` | `Database__Provider` | `Sqlite` | Database provider (`Sqlite`). |
-| `ConnectionStrings:Default` | `ConnectionStrings__Default` | `Data Source=Javbuddy.db` | SQLite connection string or database file path. |
+| `Database:Provider` | `Database__Provider` | `Sqlite` | Database provider: `Sqlite` or `Postgres` (see [PostgreSQL](#postgresql)). |
+| `ConnectionStrings:Default` | `ConnectionStrings__Default` | `Data Source=Javbuddy.db` | SQLite connection string or database file path; with `Postgres`, an Npgsql connection string (required, no default). |
+| `Data:Path` | `Data__Path` | the working directory (`/data` in Docker) | With `Postgres` only: the folder for the files that otherwise sit next to the SQLite database (`backups/` and the r18.dev reference database). Ignored with SQLite. |
 | `DataProtection:KeysPath` | `DataProtection__KeysPath` | *(system default)* | Directory for ASP.NET Data Protection XML keyring (persists auth cookies across container restarts). |
+
+#### PostgreSQL
+
+Javbuddy runs on PostgreSQL 18 or later as well as SQLite, with the same features. It creates and upgrades its schema itself at startup, as with SQLite, but it doesn't create the database: create an empty database and a role that owns it first. Startup also runs `CREATE EXTENSION IF NOT EXISTS citext` (case-insensitive codes, names and tags), which the database owner may do since citext is a trusted extension.
+
+```sql
+CREATE ROLE javbuddy LOGIN PASSWORD '...';
+CREATE DATABASE javbuddy OWNER javbuddy;
+```
+
+```yaml
+environment:
+  Database__Provider: Postgres
+  ConnectionStrings__Default: "Host=db;Database=javbuddy;Username=javbuddy;Password=..."
+```
+
+Behind **PgBouncer** in transaction pooling mode, point the connection string at PgBouncer and add `No Reset On Close=true`: PgBouncer hands each transaction to whichever server connection is free, so Npgsql's reset on returning a connection to its pool does nothing useful. Nothing in Javbuddy relies on session state (no session settings, advisory locks or `LISTEN`), the startup migration's lock is held for one transaction, and Npgsql doesn't use prepared statements unless you turn them on (below). Keep Npgsql's pool (`Maximum Pool Size`, default 100) at or below PgBouncer's `max_client_conn` for this client.
+
+Optionally, add `Max Auto Prepare=100` to the connection string: Npgsql then prepares the queries Javbuddy runs most, so Postgres stops planning them again on every run (most reads were 10–30% faster in testing). Behind PgBouncer this needs PgBouncer 1.21 or later with `max_prepared_statements` above 0, the default since 1.24. Whether or not you turn it on, run PgBouncer 1.26.2 or later: it fixes ten security issues, among them CVE-2026-145683 in transaction pooling and CVE-2026-145681, which only affects setups with prepared statements on. Npgsql calls automatic preparation experimental: if you see errors mentioning prepared statements, remove the setting.
+
+```yaml
+ConnectionStrings__Default: "Host=pgbouncer;Port=6432;Database=javbuddy;Username=javbuddy;Password=...;No Reset On Close=true"
+```
+
+What differs from SQLite:
+
+- **Case-insensitive text** (movie codes, actor names and aliases, tag names, and every search) ignores case as on SQLite, but for every letter rather than ASCII only: `Ū` matches `ū` on Postgres and not on SQLite. Hiragana and katakana, and half- and full-width forms, stay distinct on both.
+- **Sorting text** follows the database's collation (usually linguistic, e.g. `en_US.utf8`) instead of SQLite's binary order, so names that differ only in case or punctuation can sort differently. Where NULL sorts (below every value) is the same on both.
+- **Timestamps** are `timestamp with time zone`, which keeps microseconds; the few that are compared with a file's own timestamp (`…LastWriteUtc`) are stored as exact ticks (`bigint`) so an unchanged file is never seen as changed.
+- **Database Maintenance** runs `VACUUM (ANALYZE)` instead of SQLite's optimize and vacuum. Autovacuum also does this on its own schedule.
+- **Backups** are the same archives as on SQLite (a SQLite database file inside), made from one consistent snapshot of Postgres; see [Database Backups](#database-backups). Making one copies every row, so it takes longer than on SQLite: about 25–45 seconds for a library of 30,000 movies, against under a second.
+
+**Moving an existing SQLite library to Postgres:** on the SQLite install, create a backup on **System → Backups** and download it. Start Javbuddy on the new, empty Postgres database (with the same image cache and object store volumes), upload the backup there, restore it and restart. Before touching anything, the restore checks the backup for rows Postgres would refuse: a value longer than its column allows or a NUL character in text (SQLite enforces neither), and names, codes or tags that differ only in the case of a non-ASCII letter (`Écolière` and `écolière`), which SQLite keeps apart and Postgres treats as duplicates. If it finds any, the log names them with examples, nothing changes, and the restore stays staged until you fix them in the SQLite install and back up again. The restore itself runs in one transaction, so anything else that fails also leaves the data as it was. Restoring takes about a minute or two for 30,000 movies, during which Javbuddy isn't answering yet.
 
 ### Database Backups
 
-Set on **System → Backups**; each setting here overrides its field there and locks it. A backup holds the database only, which includes the connection settings you saved on the Settings pages (the qBittorrent, Prowlarr, Jellyfin and javinizer-go keys) in plain text. Javbuddy has no login, so anyone who can reach it can download a backup (`/downloads/backups/{file}`); keep backup files and exports private, and put Javbuddy behind an authenticating reverse proxy if the network isn't trusted. A restore applies at the next start, so *Restart now* only brings Javbuddy back up under a restart policy (such as Docker's `restart: unless-stopped`).
+Set on **System → Backups**; each setting here overrides its field there and locks it. A backup is a zip holding a SQLite copy of the database whichever provider Javbuddy runs on, so a backup made on one provider restores on the other (with Postgres, a restore replaces every row in one transaction at the next start). A backup holds the database only, which includes the connection settings you saved on the Settings pages (the qBittorrent, Prowlarr, Jellyfin and javinizer-go keys) in plain text. Javbuddy has no login, so anyone who can reach it can download a backup (`/downloads/backups/{file}`); keep backup files and exports private, and put Javbuddy behind an authenticating reverse proxy if the network isn't trusted. A restore applies at the next start, so *Restart now* only brings Javbuddy back up under a restart policy (such as Docker's `restart: unless-stopped`).
 
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
-| `Backup:Path` | `Backup__Path` | `backups` next to the database file (`/data/backups` in Docker) | Directory holding the backup archives. |
+| `Backup:Path` | `Backup__Path` | `backups` next to the database file, or in `Data:Path` with Postgres (`/data/backups` in Docker) | Directory holding the backup archives. |
 | `Backup:Enabled` | `Backup__Enabled` | `true` | Create automatic backups. |
 | `Backup:FrequencyDays` | `Backup__FrequencyDays` | `1` | Days between automatic backups (1 to 36500). |
 | `Backup:RetentionDays` | `Backup__RetentionDays` | `10` | Days to keep automatic backups (1 to 36500); manual and pre-restore backups are never removed automatically. |
@@ -207,7 +241,7 @@ Controls the maximum permitted file size and batch file count when uploading act
 
 Javbuddy's persisted data splits into three independent tiers with different I/O, durability, and cost requirements, so each can be backed by a different volume/storage class:
 
-1. **Database & keys** (`ConnectionStrings:Default`, `DataProtection:KeysPath`) — the SQLite DB and the ASP.NET DataProtection key ring. Needs strong POSIX locking and low-latency random I/O; belongs on replicated block storage (Ceph RBD, Longhorn), never NFS — NFS risks corrupted SQLite locks and slow transactions. The database runs in WAL mode, so `Javbuddy.db-wal` and `Javbuddy.db-shm` appear next to it (keep them on the same volume; WAL also needs shared memory, which is another reason it can't live on NFS, and why Docker Desktop bind mounts from a Windows or macOS host are a poor fit too — use a named volume there). A file copy of the database alone, taken while the app is running, can miss recent writes.
+1. **Database & keys** (`ConnectionStrings:Default`, `DataProtection:KeysPath`) — the SQLite DB (unless the database is Postgres) and the ASP.NET DataProtection key ring. Needs strong POSIX locking and low-latency random I/O; belongs on replicated block storage (Ceph RBD, Longhorn), never NFS — NFS risks corrupted SQLite locks and slow transactions. The database runs in WAL mode, so `Javbuddy.db-wal` and `Javbuddy.db-shm` appear next to it (keep them on the same volume; WAL also needs shared memory, which is another reason it can't live on NFS, and why Docker Desktop bind mounts from a Windows or macOS host are a poor fit too — use a named volume there). A file copy of the database alone, taken while the app is running, can miss recent writes.
 2. **Disposable image cache** (`ImageCache:Path`) — generated WebP thumbnails/covers. High-IOPS, fully regenerable; fine on a single-replica PVC or fast local disk (NVMe/SSD), and safe to lose.
 3. **Durable object store** (`ObjectStore:Path`) — canonical uploaded actor portraits and gallery photos, and generated trickplay. Bulk capacity rather than latency-sensitive; suits NFS/ReadWriteMany without consuming expensive replicated block storage. One store (`Services/Infrastructure/ObjectStore.cs`, currently backed by the filesystem) with one key prefix per kind of data.
 

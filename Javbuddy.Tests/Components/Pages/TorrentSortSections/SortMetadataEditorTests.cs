@@ -17,7 +17,7 @@ public class SortMetadataEditorTests : BunitContext
 {
     private readonly ISortEditorLookupService lookup = Substitute.For<ISortEditorLookupService>();
     private readonly ITorrentSortService sortService = Substitute.For<ITorrentSortService>();
-    private readonly TestDbContextFactory factory = new();
+    private readonly TestDbContextFactory factory = TestDbContextFactory.ForComponents();
 
     protected override void Dispose(bool disposing)
     {

@@ -2,11 +2,17 @@ using System.Text.Json;
 using Javbuddy.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Javbuddy.Data;
 
-public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
+/// <summary>The app's EF Core context. As configured for SQLite it carries the SQLite model and migrations
+/// (<c>Migrations/Sqlite</c>); <see cref="PostgresAppDbContext"/> derives from it for Postgres. Services always ask for
+/// <c>IDbContextFactory&lt;AppDbContext&gt;</c> and get whichever one <c>Database:Provider</c> selects.</summary>
+public class AppDbContext(DbContextOptions options) : DbContext(options)
 {
     public DbSet<Movie> Movies => Set<Movie>();
     public DbSet<DeletedMovie> DeletedMovies => Set<DeletedMovie>();
@@ -85,14 +91,17 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
         modelBuilder.Entity<Movie>(entity =>
         {
+            FileTimestamp(entity.Property(m => m.MediaVideoFileLastWriteUtc));
+            FileTimestamp(entity.Property(m => m.MediaNfoLastWriteUtc));
+            FileTimestamp(entity.Property(m => m.NfoBaselineLastWriteUtc));
             // NOCASE so a case-insensitive code lookup is a plain equality the unique index can seek.
-            entity.Property(m => m.Code).UseCollation("NOCASE");
+            CaseInsensitive(entity.Property(m => m.Code));
             entity.HasIndex(m => m.Code).IsUnique();
             // Partial: favorites are a small minority, so the filter reads only those rows.
             entity.HasIndex(m => m.IsFavorite).HasFilter("\"IsFavorite\"");
             // Query-only: never written, and never read back after a save (which would add RETURNING to every Movies write).
             var dateAdded = entity.Property<DateTime>(Movie.DateAddedColumn)
-                .HasComputedColumnSql("COALESCE(\"FileAddedAt\", \"CreatedAt\")", stored: false)
+                .HasComputedColumnSql("COALESCE(\"FileAddedAt\", \"CreatedAt\")", stored: StoresDateAdded)
                 .ValueGeneratedNever();
             dateAdded.Metadata.SetBeforeSaveBehavior(PropertySaveBehavior.Ignore);
             dateAdded.Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
@@ -126,7 +135,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 urls => urls.Aggregate(0, (hash, url) => HashCode.Combine(hash, StringComparer.Ordinal.GetHashCode(url))),
                 urls => urls.ToList());
 
-            entity.Property(c => c.Code).UseCollation("NOCASE");
+            CaseInsensitive(entity.Property(c => c.Code));
             entity.HasIndex(c => c.Code).IsUnique();
             entity.Property(c => c.Status).HasConversion<string>().HasMaxLength(20);
             entity.Property(c => c.GalleryImageUrls)
@@ -147,8 +156,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         {
             // NOCASE like the C# duplicate checks. SQLite treats NULLs as distinct in a unique index, so a
             // single-name actor (no LastName) gets its own partial unique index on FirstName.
-            entity.Property(a => a.FirstName).UseCollation("NOCASE");
-            entity.Property(a => a.LastName).UseCollation("NOCASE");
+            CaseInsensitive(entity.Property(a => a.FirstName));
+            CaseInsensitive(entity.Property(a => a.LastName));
             entity.HasIndex(a => new { a.FirstName, a.LastName }).IsUnique();
             entity.HasIndex(a => a.FirstName, "IX_Actors_FirstName_SingleName").IsUnique().HasFilter("\"LastName\" IS NULL");
             entity.HasIndex(a => a.IsFavorite).HasFilter("\"IsFavorite\"");
@@ -165,7 +174,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
         modelBuilder.Entity<ActorAlias>(entity =>
         {
-            entity.Property(a => a.Name).UseCollation("NOCASE");
+            CaseInsensitive(entity.Property(a => a.Name));
             entity.HasIndex(a => new { a.ActorId, a.Name }).IsUnique();
             entity.HasOne(a => a.Actor)
                 .WithMany(actor => actor.Aliases)
@@ -198,6 +207,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
         modelBuilder.Entity<MovieFile>(entity =>
         {
+            FileTimestamp(entity.Property(f => f.LastWriteUtc));
             entity.HasIndex(f => new { f.MovieId, f.FileName }).IsUnique();
             entity.HasOne(f => f.Movie)
                 .WithMany(m => m.MovieFiles)
@@ -209,13 +219,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         // in another (the cache upsert's ON CONFLICT uses this unique index).
         modelBuilder.Entity<CachedImage>(entity =>
         {
-            entity.Property(c => c.Code).UseCollation("NOCASE");
+            FileTimestamp(entity.Property(c => c.SourceLastWriteUtc));
+            CaseInsensitive(entity.Property(c => c.Code));
             entity.HasIndex(c => new { c.Code, c.Role, c.Index, c.Variant }).IsUnique();
         });
 
         modelBuilder.Entity<ActorImage>(entity =>
         {
-            entity.Property(a => a.SourceMovieCode).UseCollation("NOCASE");
+            FileTimestamp(entity.Property(a => a.SourceLastWriteUtc));
+            CaseInsensitive(entity.Property(a => a.SourceMovieCode));
             entity.HasIndex(a => new { a.ActorId, a.Variant }).IsUnique();
         });
 
@@ -244,7 +256,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
         modelBuilder.Entity<TorrentDownload>(entity =>
         {
-            entity.Property(t => t.MovieCode).UseCollation("NOCASE");
+            CaseInsensitive(entity.Property(t => t.MovieCode));
             entity.Property(t => t.Status).HasConversion<string>().HasMaxLength(20);
         });
 
@@ -254,7 +266,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         // seek them. Ignore-list values and rule sources stay case-sensitive: an Exact-mode entry is distinct per casing.
         modelBuilder.Entity<Tag>(entity =>
         {
-            entity.Property(t => t.Name).UseCollation("NOCASE");
+            CaseInsensitive(entity.Property(t => t.Name));
             entity.HasIndex(t => t.Name).IsUnique();
             entity.HasIndex(t => t.ParentTagId);
             entity.HasOne(t => t.ParentTag)
@@ -691,6 +703,25 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
         modelBuilder.Entity<TrickplaySet>(entity => entity.HasIndex(set => new { set.CodeFolder, set.Identity }).IsUnique());
 
+        RegisterDbFunctions(modelBuilder);
         base.OnModelCreating(modelBuilder);
     }
+
+    /// <summary>Makes a column compare case-insensitively, so its unique index rejects a case-only duplicate and an equality
+    /// lookup can seek it. SQLite: the NOCASE collation (ASCII case only).</summary>
+    protected virtual void CaseInsensitive(PropertyBuilder property) => property.UseCollation("NOCASE");
+
+    /// <summary>Marks a column holding a file's timestamp, which change detection compares for equality (or ordering) with
+    /// the file system's own value, to the tick. SQLite stores every <see cref="DateTime"/> with full precision already.
+    /// Every such column's name contains <c>LastWrite</c>.</summary>
+    protected virtual void FileTimestamp(PropertyBuilder property)
+    {
+    }
+
+    /// <summary>Whether <see cref="Movie.DateAddedColumn"/> is stored. SQLite indexes a virtual column, so it isn't.</summary>
+    protected virtual bool StoresDateAdded => false;
+
+    /// <summary>Registers the provider's translations of <see cref="DbText"/>.</summary>
+    protected virtual void RegisterDbFunctions(ModelBuilder modelBuilder) =>
+        DbText.RegisterSqlite(modelBuilder, this.GetService<IRelationalTypeMappingSource>());
 }

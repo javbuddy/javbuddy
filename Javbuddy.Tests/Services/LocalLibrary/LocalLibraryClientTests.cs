@@ -1099,7 +1099,8 @@ public class LocalLibraryClientTests
         await client.RefreshMediaInfoOnlyAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();
-        Assert.Equal(creationTimeUtc, verifyDb.Movies.Single(m => m.Id == movieId).FileAddedAt);
+        // To the microsecond, all a Postgres timestamp keeps; it's recorded once, never compared with the file again.
+        Assert.Equal(creationTimeUtc, verifyDb.Movies.Single(m => m.Id == movieId).FileAddedAt!.Value, TimeSpan.FromMicroseconds(1));
     }
 
     [Fact]
@@ -1110,7 +1111,8 @@ public class LocalLibraryClientTests
         var folder = root.AddMovieFolder("ABC-123");
         var moviePath = Path.Combine(folder, "ABC-123.mp4");
         await File.WriteAllTextAsync(moviePath, "a bigger 4k file");
-        var originalFileAddedAt = DateTime.UtcNow.AddYears(-2);
+        // Whole seconds, which every provider stores exactly (Postgres keeps microseconds, not ticks).
+        var originalFileAddedAt = new DateTime(2024, 6, 1, 12, 0, 0, DateTimeKind.Utc);
 
         int movieId;
         using (var db = factory.CreateDbContext())

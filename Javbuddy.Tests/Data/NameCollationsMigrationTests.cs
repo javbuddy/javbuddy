@@ -70,7 +70,7 @@ public sealed class NameCollationsMigrationTests : IDisposable
             await using var db = new AppDbContext(options);
             add(db);
             var ex = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
-            Assert.True(SqliteConstraintErrors.IsDuplicateKey(ex), ex.InnerException?.Message);
+            Assert.True(DbConstraintErrors.IsDuplicateKey(ex), ex.InnerException?.Message);
         }
     }
 

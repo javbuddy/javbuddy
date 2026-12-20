@@ -14,7 +14,7 @@ namespace Javbuddy.Tests.Components.Pages;
 
 public class SettingsDeoVrTests : BunitContext
 {
-    private readonly TestDbContextFactory dbFactory = new();
+    private readonly TestDbContextFactory dbFactory = TestDbContextFactory.ForComponents();
 
     public SettingsDeoVrTests()
     {

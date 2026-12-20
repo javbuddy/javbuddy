@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **PostgreSQL support.** Javbuddy can now store its data in PostgreSQL 18 or later as well as SQLite (still the default). Set `Database__Provider=Postgres` and `ConnectionStrings__Default`; the schema is created and upgraded at startup like on SQLite, and PgBouncer in transaction mode works. Codes, names and tags still match regardless of case on Postgres (through the `citext` extension, created automatically). Backups are portable: a backup made on either database restores onto either, which is also how you move an existing SQLite library to Postgres. On Postgres the Database Maintenance task runs `VACUUM (ANALYZE)`, and the r18.dev dump and backups are kept under the new `Data__Path` folder (`/data` in the Docker image). See [PostgreSQL](docs/configuration.md#postgresql).
+
+### Changed
+
+- **The Actors page loads faster.** Each actor's movie, owned and photo counts are now worked out in one pass over the library instead of one lookup per actor and count: with 8,000 actors the list loads in about 0.35 s instead of 0.55 s on SQLite, and 0.25 s instead of 1.7 s on PostgreSQL.
+
 ## [0.15.0] - 2026-12-20
 
 ### Changed

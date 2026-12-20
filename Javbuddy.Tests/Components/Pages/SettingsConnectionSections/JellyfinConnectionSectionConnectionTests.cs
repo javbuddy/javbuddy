@@ -18,7 +18,7 @@ public class JellyfinConnectionSectionConnectionTests : BunitContext
 {
     private IJellyfinClient SetUpServices(IConfiguration? configuration = null)
     {
-        var dbFactory = new TestDbContextFactory();
+        var dbFactory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
         Services.AddSingleton<IConnectionSettingsSaveService>(new ConnectionSettingsSaveService(dbFactory));
         var trickplaySettings = Substitute.For<ITrickplaySettingsService>();
