@@ -22,6 +22,10 @@
                 <div><strong>Server version:</strong> @testResult.Version</div>
             </div>
         }
+        @if (testResult?.Success == true)
+        {
+            <JavinizerDestinationAccessWarning ShowCheckError="true" />
+        }
     </TestResultDetails>
     <Description>
         Used to fetch metadata for movies by their release code. Create an API token in your
