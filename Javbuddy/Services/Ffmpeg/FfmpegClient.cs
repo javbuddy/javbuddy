@@ -599,7 +599,9 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
     // preset 6 crf 34 came out 26% smaller at a slightly higher VMAF (96.0 vs 95.7, no clip more
     // than 0.6 lower), and faster to encode, for ~125 MB more peak memory. crf 36 or preset 8 lost
     // more than 0.5 VMAF on about half the clips. The source frame rate (not the WebP's 10 fps)
-    // made it ~209 KB instead of ~119 KB on ~30 fps clips. ClipMediaGenerator.PreviewCodec marks
+    // made it ~209 KB instead of ~119 KB on ~30 fps clips; -fpsmax caps it at 60, since SVT-AV1
+    // rejects anything above 240 fps (a 300 fps source failed outright, where libvpx encoded it) and a
+    // hover preview gains nothing past 60. ClipMediaGenerator.PreviewCodec marks
     // previews made with this codec; bump it when the codec changes so old ones are regenerated.
     public static List<string> BuildPreviewVideoArguments(string inputPath, double seconds, double durationSeconds, bool leftEyeOnly, string outputPath) =>
     [
@@ -607,6 +609,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
         "-ss", FormatSeconds(seconds), "-t", FormatSeconds(durationSeconds), "-i", inputPath,
         "-an", "-sn", "-dn",
         "-vf", SceneVideoFilter(leftEyeOnly, fps: null, bt709: true),
+        "-fpsmax", "60",
         "-c:v", "libsvtav1", "-crf", "34", "-preset", "6",
         "-pix_fmt", "yuv420p", "-f", "webm",
         outputPath,
