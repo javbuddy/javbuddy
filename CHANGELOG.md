@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- **Pages no longer flash a "Loading…" line after you open them, which was most visible on PostgreSQL.** A page arrived complete from the server, then its live version started empty and loaded everything again, showing "Loading…" until it had. The actor page now keeps its header and toolbar on screen from the start, and sections that are still loading show empty placeholders the size of their content instead of "Loading…", a count of 0 or "no photos yet". Placeholders can be plain or shimmering; to compare them, add `?skeleton=plain` or `?skeleton=shimmer` to any address.
+
 ## [0.16.1] - 2026-12-20
 
 ### Fixed

@@ -9,7 +9,7 @@
 <section class="actor-photo-gallery card mb-4 @(isGalleryExpanded ? "actor-photo-gallery-expanded" : null)">
     <div class="card-body">
         <div class="actor-photo-gallery-header">
-            <h2 class="card-title">Photos <span class="actor-photo-count">(@gallery.Photos.Count)</span></h2>
+            <h2 class="card-title">Photos <span class="actor-photo-count">@if (GalleryLoading) { <Skeleton Width="2.5em" /> } else { @($"({gallery.Photos.Count})") }</span></h2>
             <div class="actor-photo-gallery-header-actions">
                 <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ToggleAlbumEditor">Albums</button>
                 <button type="button" class="btn btn-primary btn-sm" @onclick="() => showUploadModal = true">Add photos</button>
@@ -39,6 +39,16 @@
             </div>
         }
 
+        @if (GalleryLoading)
+        {
+            @* Still loading: the section's frame, not "0" and "no photos" (docs/ui-guidelines.md, "Loading states"). *@
+            <div aria-busy="true">
+                <div class="actor-photo-album-pills"><Skeleton Width="5rem" Height="1.8rem" /></div>
+                <Skeleton Block="true" Height="220px" />
+            </div>
+        }
+        else
+        {
         <div class="actor-photo-album-pills" role="group" aria-label="Photo album filter">
             <button class="actor-photo-album-pill @(activeAlbumId is null && !showUncategorized ? "active" : "")" @onclick="ShowAll">All (@gallery.Photos.Count)</button>
             @if (UncategorizedCount > 0)
@@ -119,6 +129,7 @@
                     @(isGalleryExpanded ? "Show fewer photos" : $"Show all {filteredPhotos.Count} photos")
                 </button>
             }
+        }
         }
     </div>
 </section>
@@ -221,8 +232,13 @@
         if (ActorId <= 0) return;
         if (photoService is null) return;
         gallery = await photoService.GetGalleryAsync(ActorId);
+        galleryLoadedFor = ActorId;
         ApplyFilter();
     }
+
+    // Until the first gallery of this actor is in, the section shows its frame rather than "0" and "no photos".
+    private int? galleryLoadedFor;
+    private bool GalleryLoading => galleryLoadedFor != ActorId;
 
     // For an external caller reaching in via @ref (e.g. after metadata enrichment adds photos
     // elsewhere on the page) — unlike an internal EventCallback such as the upload modal's

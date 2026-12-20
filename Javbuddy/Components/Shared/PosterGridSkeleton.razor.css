@@ -188,3 +188,14 @@
         transform: translateX(100%);
     }
 }
+
+/* The plain placeholder style (data-skeleton on <html>, see Skeleton.razor): the cards' frames only, no grey or
+   shimmer. Blazor scopes only the last compound selector, so the <html> attribute still applies. */
+html[data-skeleton="plain"] .skeleton-poster,
+html[data-skeleton="plain"] .skeleton-line {
+    background: transparent;
+}
+
+html[data-skeleton="plain"] .skeleton-shimmer {
+    display: none;
+}

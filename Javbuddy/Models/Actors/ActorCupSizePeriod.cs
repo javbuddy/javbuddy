@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace Javbuddy.Models;
 
@@ -11,6 +12,7 @@ public class ActorCupSizePeriod
     public int Id { get; set; }
 
     public int ActorId { get; set; }
+    [JsonIgnore]
     public Actor Actor { get; set; } = null!;
 
     public DateTime EffectiveFrom { get; set; }

@@ -138,4 +138,23 @@ public class ActorDetailHeroTests : BunitContext
         Assert.Equal("r18: Yua Mikami r18", cut.Find(".actor-hero-badges .actor-badge").TextContent);
         Assert.Equal("Ichika", cut.Find(".actor-alias-tag").TextContent);
     }
+
+    [Fact]
+    public void WithoutAnActorYet_RendersTheHeroFrameWithEmptySlots()
+    {
+        var cut = Render<ActorDetailHero>(p => p.Add(c => c.Actor, null));
+
+        Assert.Equal("true", cut.Find(".actor-hero").GetAttribute("aria-busy"));
+        Assert.NotEmpty(cut.FindAll(".actor-hero-title .skeleton"));
+        Assert.Empty(cut.Find(".actor-hero").TextContent.Trim());
+    }
+
+    [Fact]
+    public void WithoutTheMovieCountYet_ShowsASlotInsteadOfZero()
+    {
+        var cut = RenderHero(MikamiYua(), p => p.Add(c => c.MovieCount, null).Add(c => c.ImageCount, 3));
+
+        Assert.NotNull(cut.Find("p.actor-hero-meta .skeleton"));
+        Assert.Empty(cut.Find("p.actor-hero-meta").TextContent.Trim());
+    }
 }

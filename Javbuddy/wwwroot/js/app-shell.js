@@ -40,6 +40,18 @@
         };
     })();
 
+    // Placeholder style while a page's data loads (Components/Shared/Skeleton.razor): "plain" leaves the slots empty,
+    // "shimmer" animates them. Temporary, to compare the two: ?skeleton=plain or ?skeleton=shimmer on any URL sets it.
+    (function () {
+        function apply() {
+            var fromUrl = new URLSearchParams(window.location.search).get('skeleton');
+            if (fromUrl === 'plain' || fromUrl === 'shimmer') writeCookie('ls-skeleton', fromUrl);
+            document.documentElement.setAttribute('data-skeleton', readCookie('ls-skeleton') === 'shimmer' ? 'shimmer' : 'plain');
+        }
+        apply();
+        window.lsSkeleton = { apply: apply };
+    })();
+
     (function () {
         function getPref() {
             return readCookie('ls-sidebar-collapsed') === 'true';
@@ -287,6 +299,7 @@
             window.Blazor.addEventListener('enhancedload', function () {
                 window.lsTheme.apply();
                 window.lsSidebar.apply();
+                window.lsSkeleton.apply();
                 window.lsMovieBackdrop.apply();
                 restoreGridScrollEarly();
                 restoreScrollEarly();

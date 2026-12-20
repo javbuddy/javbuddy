@@ -30,7 +30,11 @@
 }
 else if (actor is null)
 {
-    <LoadingIndicator />
+    @* Still loading: the page's frame at once, the actor's details as they arrive (docs/ui-guidelines.md, "Loading states"). *@
+    <div class="page-toolbar">
+        <BackButton Href="/actors" CssClass="page-toolbar-btn">All actors</BackButton>
+    </div>
+    <ActorDetailHero Actor="null" />
 }
 else
 {
@@ -91,7 +95,7 @@ else
                 Missing
             </a>
         }
-        @if (allMovies.Any(m => m.Status == MovieStatus.Got))
+        @if (hasOwnedMovies)
         {
             <span class="page-toolbar-sep"></span>
             <a class="page-toolbar-btn" href="@($"/movies/review?actorId={actor.Id}")" title="Step through this actor's movies one at a time in Review mode">
@@ -107,7 +111,7 @@ else
     </div>
 
     <ActorDetailHero Actor="actor"
-                     MovieCount="allMovies.Count"
+                     MovieCount="movieCount"
                      ImageCount="imageCount"
                      HasImage="hasImage"
                      ImageVersion="imageVersion"
@@ -129,6 +133,7 @@ else
             case ActorDetailSection.Movies:
                 <ActorMoviesSection RouteName="@RouteName"
                                     Movies="allMovies"
+                                    Loading="!moviesLoaded"
                                     DownloadingCodes="downloadingCodes"
                                     PosterOptions="posterOptions"
                                     RefreshToken="moviesRefresh" />
@@ -207,6 +212,9 @@ else
     private long imageVersion;
     private ActorPortraitInfo portraitInfo = new(false, false, false);
     private string? jellyfinWebUrl;
+    private int? movieCount;
+    private bool hasOwnedMovies;
+    private bool moviesLoaded;
     private MoviePosterOptions posterOptions = MoviePosterOptions.Default;
     private IReadOnlySet<string> downloadingCodes = new HashSet<string>();
     // Bumped when the actor's favorite flag was changed on the movies' cast, so the Movies section filters again.
@@ -227,44 +235,81 @@ else
         posterOptions = MoviePosterOptions.Load(httpContextAccessor);
     }
 
+    /// <summary>The toolbar and hero's data, handed from the prerender to the interactive render: without it the
+    /// interactive render would start empty and load it all again, so an in-app navigation showed the page, then an
+    /// empty frame, then the page. The movies are too many to hand over; their section loads them again.</summary>
+    [PersistentState(AllowUpdates = true)]
+    public ActorDetailHeader? PrerenderedHeader { get; set; }
+
+    public sealed record ActorDetailHeader(
+        string RouteName, Actor? Actor, ActorPortraitInfo PortraitInfo, int ImageCount, bool R18DevEnabled,
+        string? JellyfinWebUrl, int? MovieCount, bool HasOwnedMovies);
+
     protected override async Task OnParametersSetAsync()
     {
         if (loadedRouteName == RouteName) return;
         loadedRouteName = RouteName;
+        if (PrerenderedHeader is { } header && header.RouteName == RouteName)
+        {
+            PrerenderedHeader = null;
+            ApplyHeader(header);
+            await LoadMoviesAsync();
+            return;
+        }
         await LoadAsync();
     }
 
     private async Task LoadAsync()
     {
-        actor = await ActorService.GetByRouteNameAsync(RouteName);
-        loaded = true;
-
-        // Reset per-actor state so a stale previous actor's movies/flags can never leak through
-        // while this instance is reused across a route-parameter change.
-        allMovies = new();
-        imageCount = 0;
-        hasImage = false;
-        portraitInfo = new(false, false, false);
-        r18DevEnabled = false;
-        jellyfinWebUrl = null;
-
-        if (actor is not null)
+        var found = await ActorService.GetByRouteNameAsync(RouteName);
+        var info = ActorPortraitInfoNone;
+        int photos = 0;
+        var r18Dev = false;
+        string? jellyfinUrl = null;
+        if (found is not null)
         {
-            var info = await ActorService.GetPortraitInfoAsync(actor.Id);
-            portraitInfo = info ?? new(false, false, false);
-            hasImage = portraitInfo.HasImage;
-            imageVersion = portraitInfo.ImageVersion;
-
-            allMovies = await ActorDetailQuery.GetMoviesAsync(actor.Id);
-            downloadingCodes = await ActorDetailQuery.GetDownloadingCodesAsync();
-
-            imageCount = await ActorDetailQuery.GetPhotoCountAsync(actor.Id);
-            r18DevEnabled = (await R18DevSettingsService.GetEffectiveAsync()).Enabled;
-
-            jellyfinWebUrl = !string.IsNullOrWhiteSpace(actor.JellyfinPersonId)
-                ? await JellyfinClient.GetWebUrlAsync(actor.JellyfinPersonId, actor.JellyfinServerId)
+            info = await ActorService.GetPortraitInfoAsync(found.Id) ?? ActorPortraitInfoNone;
+            photos = await ActorDetailQuery.GetPhotoCountAsync(found.Id);
+            r18Dev = (await R18DevSettingsService.GetEffectiveAsync()).Enabled;
+            jellyfinUrl = !string.IsNullOrWhiteSpace(found.JellyfinPersonId)
+                ? await JellyfinClient.GetWebUrlAsync(found.JellyfinPersonId, found.JellyfinServerId)
                 : null;
         }
+
+        // The counts come from the movies, so the header is complete only once they're loaded.
+        ApplyHeader(new ActorDetailHeader(RouteName, found, info, photos, r18Dev, jellyfinUrl, null, false));
+        await LoadMoviesAsync();
+        PrerenderedHeader = new ActorDetailHeader(RouteName, found, info, photos, r18Dev, jellyfinUrl, movieCount, hasOwnedMovies);
+    }
+
+    private static readonly ActorPortraitInfo ActorPortraitInfoNone = new(false, false, false);
+
+    // Sets everything the toolbar and hero show, replacing a previous actor's (the instance is reused when going
+    // from one actor straight to another), and empties the movies until LoadMoviesAsync has them.
+    private void ApplyHeader(ActorDetailHeader header)
+    {
+        actor = header.Actor;
+        loaded = true;
+        portraitInfo = header.PortraitInfo;
+        hasImage = portraitInfo.HasImage;
+        imageVersion = portraitInfo.ImageVersion;
+        imageCount = header.ImageCount;
+        r18DevEnabled = header.R18DevEnabled;
+        jellyfinWebUrl = header.JellyfinWebUrl;
+        movieCount = header.MovieCount;
+        hasOwnedMovies = header.HasOwnedMovies;
+        allMovies = new();
+        moviesLoaded = actor is null;
+    }
+
+    private async Task LoadMoviesAsync()
+    {
+        if (actor is null) return;
+        allMovies = await ActorDetailQuery.GetMoviesAsync(actor.Id);
+        downloadingCodes = await ActorDetailQuery.GetDownloadingCodesAsync();
+        movieCount = allMovies.Count;
+        hasOwnedMovies = allMovies.Any(m => m.Status == MovieStatus.Got);
+        moviesLoaded = true;
     }
 
     private bool IsOpen(ActorDetailDialog dialog) => openDialog == dialog;

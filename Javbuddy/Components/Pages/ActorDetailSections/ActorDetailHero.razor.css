@@ -1,4 +1,5 @@
 .actor-hero {
+    --actor-hero-avatar-size: 96px;
     display: flex;
     align-items: center;
     gap: 1.5rem;
@@ -16,8 +17,8 @@
 
 .actor-hero-avatar {
     flex-shrink: 0;
-    width: 96px;
-    height: 96px;
+    width: var(--actor-hero-avatar-size);
+    height: var(--actor-hero-avatar-size);
     border-radius: 50%;
     background: var(--jb-accent);
     color: #fff;
@@ -216,13 +217,12 @@
 /* Phones: a smaller avatar, padding and title, so the name and attribute chips get most of the width. */
 @media (max-width: 640.98px) {
     .actor-hero {
+        --actor-hero-avatar-size: 64px;
         gap: 1rem;
         padding: 1rem;
     }
 
     .actor-hero-avatar {
-        width: 64px;
-        height: 64px;
         font-size: 1.3rem;
     }
 

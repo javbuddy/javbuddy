@@ -17,11 +17,9 @@
     <a class="btn btn-primary" href="actors/add/new">Add New</a>
 </div>
 
-@if (actors is null)
-{
-    <LoadingIndicator />
-}
-else if (actors.Count == 0)
+@* While the actors load, the toolbar and chips render at once and the grid shows empty cards
+   (docs/ui-guidelines.md, "Loading states"). *@
+@if (actors is { Count: 0 })
 {
     <p class="text-muted">No actors yet. <a href="actors/add/new">Add one</a> or <a href="actors/add/import">import from your movies</a>.</p>
 }
@@ -135,12 +133,38 @@ else
 
     <div class="actor-attention-chips">
         <span class="text-muted small">Needs attention:</span>
-        <button type="button" class="actor-attention-chip @(filter.Photo == ActorPhotoFilter.MissingPhoto ? "active" : "")" @onclick="ToggleNoPhotoChip">No photo <b>@attentionCounts.NoPhoto</b></button>
-        <button type="button" class="actor-attention-chip @(filter.NoMetadataOnly ? "active" : "")" @onclick="() => ApplyFilterAsync(() => filter.NoMetadataOnly = !filter.NoMetadataOnly)">No metadata <b>@attentionCounts.NoMetadata</b></button>
-        <button type="button" class="actor-attention-chip @(filter.Movies == ActorMovieFilter.NoMovies ? "active" : "")" @onclick="ToggleNoMoviesChip">No movies <b>@attentionCounts.NoMovies</b></button>
-        <button type="button" class="actor-attention-chip @(filter.MissingMoviesOnly ? "active" : "")" @onclick="() => ApplyFilterAsync(() => filter.MissingMoviesOnly = !filter.MissingMoviesOnly)">Missing movies <b>@attentionCounts.MissingMovies</b></button>
+        <button type="button" class="actor-attention-chip @(filter.Photo == ActorPhotoFilter.MissingPhoto ? "active" : "")" @onclick="ToggleNoPhotoChip">No photo <b>@if (actors is null) { <Skeleton Width="1.2em" /> } else { @attentionCounts.NoPhoto }</b></button>
+        <button type="button" class="actor-attention-chip @(filter.NoMetadataOnly ? "active" : "")" @onclick="() => ApplyFilterAsync(() => filter.NoMetadataOnly = !filter.NoMetadataOnly)">No metadata <b>@if (actors is null) { <Skeleton Width="1.2em" /> } else { @attentionCounts.NoMetadata }</b></button>
+        <button type="button" class="actor-attention-chip @(filter.Movies == ActorMovieFilter.NoMovies ? "active" : "")" @onclick="ToggleNoMoviesChip">No movies <b>@if (actors is null) { <Skeleton Width="1.2em" /> } else { @attentionCounts.NoMovies }</b></button>
+        <button type="button" class="actor-attention-chip @(filter.MissingMoviesOnly ? "active" : "")" @onclick="() => ApplyFilterAsync(() => filter.MissingMoviesOnly = !filter.MissingMoviesOnly)">Missing movies <b>@if (actors is null) { <Skeleton Width="1.2em" /> } else { @attentionCounts.MissingMovies }</b></button>
     </div>
 
+    @if (actors is null)
+    {
+        <div class="actor-grid @(viewMode == ActorViewMode.Table ? "actor-table" : $"size-{sizeStep}")" aria-busy="true">
+            @for (var i = 0; i < LoadingCardCount; i++)
+            {
+                @if (viewMode == ActorViewMode.Table)
+                {
+                    <div class="actor-row"><Skeleton Width="12rem" /></div>
+                }
+                else
+                {
+                    <div class="actor-card">
+                        <div class="actor-card-link">
+                            <div class="actor-avatar actor-avatar-loading"><Skeleton Circle="true" Width="100%" Height="100%" /></div>
+                            <div class="actor-info">
+                                <div class="actor-name"><Skeleton Width="70%" /></div>
+                                <div class="actor-meta"><Skeleton Width="50%" /></div>
+                            </div>
+                        </div>
+                    </div>
+                }
+            }
+        </div>
+    }
+    else
+    {
     @if (filteredActors.Count == 0)
     {
         @if (filter.OnlyFavoritesFiltered)
@@ -303,9 +327,13 @@ else
         </VirtualizedGrid>
     </div>
     </div>
+    }
 }
 
 @code {
+    /// <summary>Empty cards shown while the actors load: enough to fill a screen.</summary>
+    private const int LoadingCardCount = 24;
+
     private const int InitialWindowSize = 60;
     private const string WindowStartCookieName = "javbuddy-actors-window-start";
 

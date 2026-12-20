@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace Javbuddy.Models;
 
@@ -8,6 +9,7 @@ public class ActorAlias
     public int Id { get; set; }
 
     public int ActorId { get; set; }
+    [JsonIgnore]
     public Actor Actor { get; set; } = null!;
 
     [Required]

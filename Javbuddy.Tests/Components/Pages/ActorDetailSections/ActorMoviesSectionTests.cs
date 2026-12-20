@@ -35,6 +35,19 @@ public class ActorMoviesSectionTests : BunitContext
         cut.FindAll("button").First(b => b.TextContent.Contains("Missing (")).Click();
 
     [Fact]
+    public void WhileLoading_KeepsTheCardWithPlaceholderPosters_NotTheEmptyState()
+    {
+        var cut = Render<ActorMoviesSection>(p => p
+            .Add(c => c.RouteName, "Mikami Yua")
+            .Add(c => c.Movies, [])
+            .Add(c => c.Loading, true));
+
+        Assert.NotNull(cut.Find("section.actor-detail-movies h2.card-title .skeleton"));
+        Assert.NotEmpty(cut.FindAll(".skeleton-card"));
+        Assert.DoesNotContain("No movies in your library", cut.Markup);
+    }
+
+    [Fact]
     public void WithoutMovies_KeepsTheCardWithItsEmptyState_AndNoToolbar()
     {
         var cut = RenderSection([]);
