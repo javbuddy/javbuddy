@@ -17,6 +17,7 @@ public sealed class MovieExtraFanartStillsServiceTests : IDisposable
     private readonly IFfmpegClient ffmpeg = Substitute.For<IFfmpegClient>();
     private readonly IMovieExtraFanartService extraFanart = Substitute.For<IMovieExtraFanartService>();
     private readonly List<double> requestedSeconds = [];
+    private readonly List<string> framePaths = [];
 
     public MovieExtraFanartStillsServiceTests()
     {
@@ -28,6 +29,7 @@ public sealed class MovieExtraFanartStillsServiceTests : IDisposable
             .Returns(call =>
             {
                 requestedSeconds.Add(call.ArgAt<double>(1));
+                framePaths.Add(call.ArgAt<string>(3));
                 using var bitmap = new SKBitmap(1280, 720);
                 bitmap.Erase(new SKColor(120, 120, 120));
                 using var data = bitmap.Encode(SKEncodedImageFormat.Webp, 90);
@@ -99,15 +101,17 @@ public sealed class MovieExtraFanartStillsServiceTests : IDisposable
     public async Task Preview_passes_the_left_eye_flag_to_ffmpeg_and_cleans_up_its_scratch_folder()
     {
         var id = await AddMovieAsync();
-        var scratchFolders = () => Directory.GetDirectories(Path.GetTempPath(), "javbuddy-stills-*").ToHashSet();
-        var before = scratchFolders();
 
         var result = await CreateService().PreviewAsync(id, 2, ExtraFanartStillsMode.Append, leftEyeOnly: true);
 
         await ffmpeg.Received().ExtractFrameWebpAsync(Arg.Any<string>(), Arg.Any<double>(), true, Arg.Any<string>(), Arg.Any<CancellationToken>());
-        Assert.Single(scratchFolders().Except(before));
+        // The scratch folder is where ffmpeg was told to write the frames, not whatever else is in the shared temp
+        // folder: other tests create similarly named folders there at the same time.
+        var scratch = Assert.Single(framePaths.Select(Path.GetDirectoryName).Distinct());
+        Assert.True(Directory.Exists(scratch));
+        Assert.NotEqual(Path.GetFullPath(folder), Path.GetFullPath(scratch!));
         result.Preview!.Dispose();
-        Assert.Empty(scratchFolders().Except(before));
+        Assert.False(Directory.Exists(scratch));
     }
 
     [Fact]
