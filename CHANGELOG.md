@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- **Actor Detail loads much faster for actors with many photos (#166).** The Photos card now renders 300 photos at a time instead of every tile at once (the next 300 load as you scroll once "Show all" is open; an album opened there still shows all its photos), and the photo count, albums and viewer still cover every photo. The Scenes, Highlights and Apexes sections' missing-image checks also run once per visit instead of twice.
+
+### Fixed
+
+- **Actor Detail's photos and posters no longer flash empty while the page loads.** Photos and posters already on screen used to blank out and fade back in, sometimes twice, as the page finished loading or when you came back to the actor from one of their movies; they now stay put. Reloading the page while scrolled down also no longer shows the top of the page for a moment before jumping back to where you were (Chrome and Edge), and scrolling right after the page restores your position is no longer held back for a couple of seconds.
+
 ## [0.14.3] - 2026-12-19
 
 ### Fixed

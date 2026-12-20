@@ -83,14 +83,18 @@ export function trackScroll(storageKey) {
         });
     };
 
-    scrollTracking = { onScroll, restoreFrame: 0 };
+    scrollTracking = { onScroll, restoreFrame: 0, stopRestoring: null };
     restoreScrollPosition(storageKey, scrollTracking);
     window.addEventListener('scroll', onScroll, { passive: true });
 }
 
 // The filmography may still be growing (images and late layout) when this runs, and a scrollTo past
 // the document's current height just clamps, so retry each frame until the page is tall enough, for
-// up to two seconds.
+// up to two seconds. A position the page can no longer reach (saved while it was taller, or a
+// fractional scrollY at the very bottom) would keep the retries pinning the page there, so the user
+// scrolling or pressing a key ends them, and a gap under a pixel counts as reached.
+const userScrollEvents = ['wheel', 'touchstart', 'keydown', 'mousedown'];
+
 function restoreScrollPosition(storageKey, tracking) {
     let saved;
     try {
@@ -101,22 +105,35 @@ function restoreScrollPosition(storageKey, tracking) {
     if (!saved) return;
 
     const deadline = performance.now() + 2000;
+    const stop = () => stopRestoring(tracking);
+    tracking.stopRestoring = stop;
     function attempt() {
         if (scrollTracking !== tracking) return;
         const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
         // Explicitly instant, so the restore never animates even if a `scroll-behavior: smooth` rule returns (app.css sets `auto` on <html>).
         window.scrollTo({ top: Math.min(saved, maxScroll), behavior: 'instant' });
-        if (maxScroll < saved && performance.now() < deadline) {
+        if (saved - maxScroll >= 1 && performance.now() < deadline) {
             tracking.restoreFrame = requestAnimationFrame(attempt);
+        } else {
+            stop();
         }
     }
+    for (const type of userScrollEvents) window.addEventListener(type, stop, { passive: true, capture: true });
     attempt();
+}
+
+function stopRestoring(tracking) {
+    cancelAnimationFrame(tracking.restoreFrame);
+    if (tracking.stopRestoring) {
+        for (const type of userScrollEvents) window.removeEventListener(type, tracking.stopRestoring, { capture: true });
+        tracking.stopRestoring = null;
+    }
 }
 
 function disposeScrollTracking() {
     if (scrollTracking) {
         window.removeEventListener('scroll', scrollTracking.onScroll);
-        cancelAnimationFrame(scrollTracking.restoreFrame);
+        stopRestoring(scrollTracking);
         scrollTracking = null;
     }
 }

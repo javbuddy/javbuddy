@@ -15,6 +15,14 @@
 @rendermode InteractiveServer
 
 <PageTitle>@(actor?.DisplayName ?? "Actor") · Javbuddy</PageTitle>
+@* A reload scrolled down the page used to paint it at the top for a moment, until enough of it was parsed for the
+   browser to restore the scroll position: the first paint now waits for the marker after the last section (Chrome and
+   Edge; other browsers ignore it). Only a page load is affected, not an enhanced navigation. The link must name this
+   page's own URL: a bare fragment would resolve against <base href="/"> and be ignored, and a path relative to that
+   base (not Nav.Uri's host, which a reverse proxy may not pass on) resolves to the address the browser shows. *@
+<HeadContent>
+    <link rel="expect" href="@($"{Nav.ToBaseRelativePath(Nav.Uri).Split('#')[0]}#actor-detail-sections-end")" blocking="render" />
+</HeadContent>
 
 @if (loaded && actor is null)
 {
@@ -136,6 +144,7 @@ else
                 break;
         }
     }
+    <div id="actor-detail-sections-end" hidden></div>
 
     <ImageLightboxModal Show="@IsOpen(ActorDetailDialog.Lightbox)"
                         Title="@(actor?.DisplayName ?? "")"

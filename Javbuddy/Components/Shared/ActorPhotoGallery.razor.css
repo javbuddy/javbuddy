@@ -56,6 +56,11 @@
     opacity: 1;
 }
 
+/* An image the browser already had when its src was set: no fade-in, which would only flash it. */
+.actor-photo-tile img.actor-photo-tile-img.instant {
+    transition: transform 0.15s ease;
+}
+
 .actor-photo-tile:hover img.actor-photo-tile-img {
     transform: scale(1.02);
 }
