@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+## [0.14.4] - 2026-12-20
+
 ### Added
 
 - **Javbuddy warns when javinizer-go won't allow a sort destination or download folder (#228).** javinizer-go only scans and organizes inside its `api.security.allowed_directories`, and a folder outside them used to fail only partway through the sort wizard, with "Access denied to requested directory". The Destination step, and a successful javinizer-go connection test in Settings, now name every destination alias, and every path mapping's javinizer-go folder, that isn't inside an allowed directory (or is inside a denied one). For a missing one, an **Add to javinizer-go's allowed directories** button adds that folder to javinizer-go's settings; nothing changes there unless you click it.
