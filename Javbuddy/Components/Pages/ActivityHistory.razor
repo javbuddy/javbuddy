@@ -197,6 +197,10 @@ else
 
     protected override async Task OnParametersSetAsync() => await LoadAsync();
 
+    // A [PersistentState] value is supplied again with every parameter update, so clearing it doesn't stick: without
+    // this flag a later reload would take the prerender's (by then stale) data again. Taken once per instance.
+    private bool handoverTaken;
+
     /// <summary>The page shown, handed from the prerender to the interactive render, so an in-app navigation keeps the
     /// table instead of blanking while it loads it again. The rows carry only the table's columns, and only when small
     /// enough to hand over (long release titles load again behind the slots instead).</summary>
@@ -212,9 +216,9 @@ else
     private async Task LoadAsync()
     {
         // The prerender's page, when it is this one (the instance is reused from one page or view to the next).
-        if (PrerenderedFirstScreen is { } prerendered && prerendered.Deleted == ShowDeleted && prerendered.Page == CurrentPage)
+        if (!handoverTaken && PrerenderedFirstScreen is { } prerendered && prerendered.Deleted == ShowDeleted && prerendered.Page == CurrentPage)
         {
-            PrerenderedFirstScreen = null;
+            handoverTaken = true;
             history = prerendered.History ?? history;
             deleted = prerendered.DeletedMovies ?? deleted;
             return;

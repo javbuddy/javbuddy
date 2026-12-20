@@ -355,6 +355,10 @@ else
         await LoadAsync();
     }
 
+    // A [PersistentState] value is supplied again with every parameter update, so clearing it doesn't stick: without
+    // this flag a later reload would take the prerender's (by then stale) data again. Taken once per instance.
+    private bool handoverTaken;
+
     /// <summary>The actor and its image flags, handed from the prerender to the interactive render, so an in-app
     /// navigation keeps the form instead of blanking while it loads them again.</summary>
     [PersistentState(AllowUpdates = true)]
@@ -365,9 +369,9 @@ else
     private async Task LoadAsync()
     {
         // The prerender's actor, when it is this one (the instance is reused from one actor to the next).
-        if (PrerenderedHeader is { } prerendered && prerendered.RouteName == RouteName)
+        if (!handoverTaken && PrerenderedHeader is { } prerendered && prerendered.RouteName == RouteName)
         {
-            PrerenderedHeader = null;
+            handoverTaken = true;
             ApplyHeader(prerendered);
             return;
         }

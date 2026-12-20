@@ -77,9 +77,9 @@
         var key = (Movie.Id, Movie.Code, RefreshToken);
         if (loadedFor == key) return;
         loadedFor = key;
-        if (PrerenderedListing is { } handed && handed.MovieId == Movie.Id)
+        if (!handoverTaken && PrerenderedListing is { } handed && handed.MovieId == Movie.Id)
         {
-            PrerenderedListing = null;
+            handoverTaken = true;
             extraFanartFiles = handed.Files;
             hasLocalFolder = handed.HasLocalFolder;
             return;
@@ -95,6 +95,10 @@
                 : null;
         }
     }
+
+    // A [PersistentState] value is supplied again with every parameter update, so clearing it doesn't stick: without
+    // this flag a later reload would take the prerender's (by then stale) data again. Taken once per instance.
+    private bool handoverTaken;
 
     /// <summary>The prerender's listing, handed to the interactive render so the section doesn't disappear while that
     /// lists the folder again.</summary>

@@ -248,6 +248,10 @@ else
     private R18DevRelatedReleases related = R18DevRelatedReleases.None;
     private string? loadedRouteCode;
 
+    // A [PersistentState] value is supplied again with every parameter update, so clearing it doesn't stick: without
+    // this flag a later reload would take the prerender's (by then stale) data again. Taken once per instance.
+    private bool handoverTaken;
+
     /// <summary>What the first screen shows, handed from the prerender to the interactive render: without it the
     /// interactive render would start empty and load it all again, so an in-app navigation showed the page, then an
     /// empty frame, then the page. The extrafanart listing and the cast's actor tags are loaded by their sections.</summary>
@@ -268,9 +272,9 @@ else
         if (loadedRouteCode is not null) ResetForNewMovie();
         loadedRouteCode = RouteCode;
         // The prerender's movie, when it is this one (the instance is reused from one movie to the next).
-        if (PrerenderedFirstScreen is { } prerendered && prerendered.RouteCode == RouteCode)
+        if (!handoverTaken && PrerenderedFirstScreen is { } prerendered && prerendered.RouteCode == RouteCode)
         {
-            PrerenderedFirstScreen = null;
+            handoverTaken = true;
             ApplyFirstScreen(prerendered);
             return;
         }

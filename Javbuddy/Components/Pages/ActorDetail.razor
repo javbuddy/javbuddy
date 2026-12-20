@@ -235,6 +235,10 @@ else
         posterOptions = MoviePosterOptions.Load(httpContextAccessor);
     }
 
+    // A [PersistentState] value is supplied again with every parameter update, so clearing it doesn't stick: without
+    // this flag a later reload would take the prerender's (by then stale) data again. Taken once per instance.
+    private bool handoverTaken;
+
     /// <summary>The toolbar and hero's data, handed from the prerender to the interactive render: without it the
     /// interactive render would start empty and load it all again, so an in-app navigation showed the page, then an
     /// empty frame, then the page. The movies are too many to hand over; their section loads them again.</summary>
@@ -249,9 +253,9 @@ else
     {
         if (loadedRouteName == RouteName) return;
         loadedRouteName = RouteName;
-        if (PrerenderedHeader is { } header && header.RouteName == RouteName)
+        if (!handoverTaken && PrerenderedHeader is { } header && header.RouteName == RouteName)
         {
-            PrerenderedHeader = null;
+            handoverTaken = true;
             ApplyHeader(header);
             await LoadMoviesAsync();
             return;
