@@ -11,6 +11,7 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 ### Fixed
 
 - **Actor Detail's photos and posters no longer flash empty while the page loads.** Photos and posters already on screen used to blank out and fade back in, sometimes twice, as the page finished loading or when you came back to the actor from one of their movies; they now stay put. Reloading the page while scrolled down also no longer shows the top of the page for a moment before jumping back to where you were (Chrome and Edge), and scrolling right after the page restores your position is no longer held back for a couple of seconds.
+- **Going back to an actor from one of their movies opens the page where you left it.** The page used to show the top of the filmography for a moment before jumping down to your place; it now appears already scrolled there, without the small jump that followed while it finished loading.
 
 ## [0.14.3] - 2026-12-19
 

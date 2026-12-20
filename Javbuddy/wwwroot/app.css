@@ -11,6 +11,13 @@ html, body {
     scroll-behavior: auto;
 }
 
+/* Set by app-shell.js's early scroll restore and cleared by the page's own module once it starts. In between, the
+   circuit replaces the server-rendered page with an identical one, and scroll anchoring would shift the restored
+   position by a row while it does. */
+html[data-scroll-restoring] {
+    overflow-anchor: none;
+}
+
 /* Color tokens — the app's most repeated hard-coded colors, named by role. Each keeps one value in both
    themes (no per-theme switching yet); the dark-* ones are the dark theme's greys. Custom properties
    cross CSS isolation scopes, so any .razor.css can use them. See docs/ui-guidelines.md. */
