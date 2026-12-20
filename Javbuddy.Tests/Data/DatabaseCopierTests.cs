@@ -86,13 +86,13 @@ public class DatabaseCopierTests
     }
 
     [PostgresFact]
-    public async Task CopyAll_IntoPostgres_RefusesValuesLongerThanTheirColumn_WithoutWritingAnything()
+    public async Task CopyAll_IntoPostgres_RefusesANulCharacter_WithoutWritingAnything()
     {
         using var sqlite = SqliteFactory();
         await using (var db = sqlite.CreateDbContext())
         {
-            // SQLite never enforces a declared length.
-            db.Movies.Add(new Movie { Code = "LONG-1", Title = new string('A', 310) });
+            // SQLite stores a NUL in text; Postgres can't.
+            db.Movies.Add(new Movie { Code = "NUL-1", Title = "a\0b" });
             db.Tags.Add(new Tag { Name = "Fine" });
             await db.SaveChangesAsync();
         }
@@ -102,7 +102,7 @@ public class DatabaseCopierTests
             await using var from = sqlite.CreateDbContext();
             await using var to = PostgresContext(postgres);
             var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => DatabaseCopier.CopyAllAsync(from, to));
-            Assert.Contains("Movies.Title (1 row(s) over 300 characters)", ex.Message);
+            Assert.Contains("Movies.Title (1 row(s) containing a NUL character)", ex.Message);
             Assert.Equal(0, await to.Tags.CountAsync());
         }
         finally
@@ -118,7 +118,7 @@ public class DatabaseCopierTests
         await using (var db = sqlite.CreateDbContext())
         {
             db.Movies.AddRange(
-                // citext has no length limit on Postgres, so only the bounded Title is too long.
+                // Postgres stores every string unbounded, whatever its max length, so nothing here is too long.
                 new Movie { Code = new string('C', 60), Title = new string('T', 310) },
                 new Movie { Code = "NUL-1", MetaTitle = "a\0b" });
             // Distinct under SQLite's ASCII-only NOCASE, the same under citext.
@@ -127,10 +127,12 @@ public class DatabaseCopierTests
             db.Actors.AddRange(
                 new Actor { FirstName = "Yūka" }, new Actor { FirstName = "YŪKA" },
                 new Actor { FirstName = "Mū", LastName = "Ito" }, new Actor { FirstName = "MŪ", LastName = "Sato" });
-            // At its 100-character limit counted in characters, though twice that in UTF-16 units: Postgres takes it.
-            db.DeoVrGroups.Add(new DeoVrGroup { Name = string.Concat(Enumerable.Repeat("😀", 100)) });
             await db.SaveChangesAsync();
             var movieId = await db.Movies.Select(m => m.Id).FirstAsync();
+            var drifted = await db.Movies.SingleAsync(m => m.Code == "NUL-1");
+            drifted.NfoConflictDetails = new string('d', 5000);
+            db.TorrentDownloads.Add(new TorrentDownload { MovieId = movieId, MovieCode = "X", SourceUrl = "http://prowlarr/download?link=" + new string('l', 3000) });
+            await db.SaveChangesAsync();
             // A reference to a tag that doesn't exist, which SQLite stores while its foreign keys are off.
             await db.Database.OpenConnectionAsync();
             await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = OFF");
@@ -142,12 +144,11 @@ public class DatabaseCopierTests
 
         var problems = await DatabaseCopier.FindIncompatibleValuesAsync(from, target.Model);
 
-        Assert.Contains("Movies.Title (1 row(s) over 300 characters)", problems);
         Assert.Contains("Movies.MetaTitle (1 row(s) containing a NUL character)", problems);
         Assert.Contains(problems, p => p.StartsWith("Tags (Name): 1 row(s) differ", StringComparison.Ordinal) && p.Contains("Écolière / écolière", StringComparison.Ordinal));
         Assert.Contains(problems, p => p.StartsWith("Actors (FirstName): 1 row(s) differ", StringComparison.Ordinal));
         Assert.Contains("MovieTags (TagId): 1 row(s) refer to a Tags row that doesn't exist (999)", problems);
-        Assert.Equal(5, problems.Count);
+        Assert.Equal(4, problems.Count);
     }
 
     [PostgresFact]

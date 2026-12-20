@@ -16,7 +16,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220172539_CachedImagePreviewCodec";
+    public override string LastMigrationId => "20261220190756_UnboundedText";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -46,15 +46,13 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("CupSize")
-                    .HasMaxLength(10)
-                    .HasColumnType("character varying(10)");
+                    .HasColumnType("text");
 
                 b.Property<DateTime?>("FavoritedAt")
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("FirstName")
                     .IsRequired()
-                    .HasMaxLength(200)
                     .HasColumnType("citext");
 
                 b.Property<int?>("HeightCm")
@@ -73,23 +71,18 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean");
 
                 b.Property<string>("JapaneseNameKana")
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)");
+                    .HasColumnType("text");
 
                 b.Property<string>("JapaneseNameKanji")
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)");
+                    .HasColumnType("text");
 
                 b.Property<string>("JellyfinPersonId")
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)");
+                    .HasColumnType("text");
 
                 b.Property<string>("JellyfinServerId")
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)");
+                    .HasColumnType("text");
 
                 b.Property<string>("LastName")
-                    .HasMaxLength(200)
                     .HasColumnType("citext");
 
                 b.Property<int?>("PlaceholderMovieId")
@@ -99,8 +92,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer");
 
                 b.Property<string>("R18DevName")
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)");
+                    .HasColumnType("text");
 
                 b.Property<int?>("Waist")
                     .HasColumnType("integer");
@@ -146,8 +138,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Name")
                     .IsRequired()
-                    .HasMaxLength(100)
-                    .HasColumnType("character varying(100)");
+                    .HasColumnType("text");
 
                 b.HasKey("Id");
 
@@ -173,7 +164,6 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Name")
                     .IsRequired()
-                    .HasMaxLength(200)
                     .HasColumnType("citext");
 
                 b.HasKey("Id");
@@ -197,8 +187,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("CupSize")
                     .IsRequired()
-                    .HasMaxLength(10)
-                    .HasColumnType("character varying(10)");
+                    .HasColumnType("text");
 
                 b.Property<DateTime>("EffectiveFrom")
                     .HasColumnType("timestamp with time zone");
@@ -235,8 +224,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("double precision");
 
                 b.Property<string>("SourceExtension")
-                    .HasMaxLength(10)
-                    .HasColumnType("character varying(10)");
+                    .HasColumnType("text");
 
                 b.Property<long>("SourceLastWriteUtc")
                     .HasColumnType("bigint");
@@ -246,15 +234,13 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("SourceMovieCode")
                     .IsRequired()
-                    .HasMaxLength(50)
                     .HasColumnType("citext");
 
                 b.Property<Guid?>("SourceStorageId")
                     .HasColumnType("uuid");
 
                 b.Property<string>("SourceUrl")
-                    .HasMaxLength(2000)
-                    .HasColumnType("character varying(2000)");
+                    .HasColumnType("text");
 
                 b.Property<Guid>("StorageId")
                     .HasColumnType("uuid");
@@ -264,8 +250,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Variant")
                     .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)");
+                    .HasColumnType("text");
 
                 b.HasKey("Id");
 
@@ -297,12 +282,10 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("MediaKind")
                     .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)");
+                    .HasColumnType("text");
 
                 b.Property<string>("SourceExtension")
-                    .HasMaxLength(10)
-                    .HasColumnType("character varying(10)");
+                    .HasColumnType("text");
 
                 b.Property<Guid?>("SourceStorageId")
                     .HasColumnType("uuid");
@@ -511,25 +494,21 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
                 b.Property<string>("BlurHash")
-                    .HasMaxLength(40)
-                    .HasColumnType("character varying(40)");
+                    .HasColumnType("text");
 
                 b.Property<string>("Code")
                     .IsRequired()
-                    .HasMaxLength(50)
                     .HasColumnType("citext");
 
                 b.Property<int>("Index")
                     .HasColumnType("integer");
 
                 b.Property<string>("PreviewCodec")
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)");
+                    .HasColumnType("text");
 
                 b.Property<string>("Role")
                     .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)");
+                    .HasColumnType("text");
 
                 b.Property<long?>("SceneEndMs")
                     .HasColumnType("bigint");
@@ -538,8 +517,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("bigint");
 
                 b.Property<string>("SourceIdentity")
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)");
+                    .HasColumnType("text");
 
                 b.Property<long>("SourceLastWriteUtc")
                     .HasColumnType("bigint");
@@ -548,8 +526,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("bigint");
 
                 b.Property<string>("SourceUrl")
-                    .HasMaxLength(2000)
-                    .HasColumnType("character varying(2000)");
+                    .HasColumnType("text");
 
                 b.Property<Guid>("StorageId")
                     .HasColumnType("uuid");
@@ -559,8 +536,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Variant")
                     .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)");
+                    .HasColumnType("text");
 
                 b.HasKey("Id");
 
@@ -580,13 +556,11 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("CanonicalKey")
                     .IsRequired()
-                    .HasMaxLength(50)
-                    .HasColumnType("character varying(50)");
+                    .HasColumnType("text");
 
                 b.Property<string>("Code")
                     .IsRequired()
-                    .HasMaxLength(50)
-                    .HasColumnType("character varying(50)");
+                    .HasColumnType("text");
 
                 b.Property<DateTime>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
@@ -596,17 +570,14 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("NormalizedCode")
                     .IsRequired()
-                    .HasMaxLength(50)
-                    .HasColumnType("character varying(50)");
+                    .HasColumnType("text");
 
                 b.Property<string>("PreviousStatus")
                     .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)");
+                    .HasColumnType("text");
 
                 b.Property<string>("Title")
-                    .HasMaxLength(300)
-                    .HasColumnType("character varying(300)");
+                    .HasColumnType("text");
 
                 b.HasKey("Id");
 
@@ -634,8 +605,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Name")
                     .IsRequired()
-                    .HasMaxLength(100)
-                    .HasColumnType("character varying(100)");
+                    .HasColumnType("text");
 
                 b.Property<int>("Position")
                     .HasColumnType("integer");
@@ -645,8 +615,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("SortField")
                     .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)");
+                    .HasColumnType("text");
 
                 b.HasKey("Id");
 
@@ -690,12 +659,10 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("ActressNames")
                     .IsRequired()
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)");
+                    .HasColumnType("text");
 
                 b.Property<string>("Code")
                     .IsRequired()
-                    .HasMaxLength(50)
                     .HasColumnType("citext");
 
                 b.Property<string>("CoverImageUrl")
@@ -706,8 +673,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("GalleryImageUrls")
                     .IsRequired()
-                    .HasMaxLength(8000)
-                    .HasColumnType("character varying(8000)");
+                    .HasColumnType("text");
 
                 b.Property<bool>("IsUpcoming")
                     .HasColumnType("boolean");
@@ -720,23 +686,19 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("SourceName")
                     .IsRequired()
-                    .HasMaxLength(50)
-                    .HasColumnType("character varying(50)");
+                    .HasColumnType("text");
 
                 b.Property<string>("Status")
                     .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)");
+                    .HasColumnType("text");
 
                 b.Property<string>("Studio")
                     .IsRequired()
-                    .HasMaxLength(100)
-                    .HasColumnType("character varying(100)");
+                    .HasColumnType("text");
 
                 b.Property<string>("Title")
                     .IsRequired()
-                    .HasMaxLength(300)
-                    .HasColumnType("character varying(300)");
+                    .HasColumnType("text");
 
                 b.HasKey("Id");
 
@@ -759,8 +721,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("SourceName")
                     .IsRequired()
-                    .HasMaxLength(100)
-                    .HasColumnType("character varying(100)");
+                    .HasColumnType("text");
 
                 b.HasKey("Id");
 
@@ -779,8 +740,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
                 b.Property<string>("BaseUrl")
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)");
+                    .HasColumnType("text");
 
                 b.Property<int>("MaxTimeoutMs")
                     .HasColumnType("integer");
@@ -948,13 +908,11 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("MatchMode")
                     .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)");
+                    .HasColumnType("text");
 
                 b.Property<string>("Value")
                     .IsRequired()
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)");
+                    .HasColumnType("text");
 
                 b.HasKey("Id");
 
@@ -973,16 +931,13 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
                 b.Property<string>("ApiToken")
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)");
+                    .HasColumnType("text");
 
                 b.Property<string>("BaseUrl")
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)");
+                    .HasColumnType("text");
 
                 b.Property<string>("ExternalUrl")
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)");
+                    .HasColumnType("text");
 
                 b.HasKey("Id");
 
@@ -998,19 +953,16 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
                 b.Property<string>("ApiKey")
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)");
+                    .HasColumnType("text");
 
                 b.Property<string>("BaseUrl")
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)");
+                    .HasColumnType("text");
 
                 b.Property<bool>("Enabled")
                     .HasColumnType("boolean");
 
                 b.Property<string>("ExternalUrl")
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)");
+                    .HasColumnType("text");
 
                 b.Property<DateTime?>("LastLinkSyncAt")
                     .HasColumnType("timestamp with time zone");
@@ -1035,8 +987,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
                 b.Property<string>("RootPaths")
-                    .HasMaxLength(2000)
-                    .HasColumnType("character varying(2000)");
+                    .HasColumnType("text");
 
                 b.HasKey("Id");
 
@@ -1068,15 +1019,13 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
                 b.Property<string>("BaseUrl")
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)");
+                    .HasColumnType("text");
 
                 b.Property<bool>("Enabled")
                     .HasColumnType("boolean");
 
                 b.Property<string>("LastEnrichSummary")
-                    .HasMaxLength(300)
-                    .HasColumnType("character varying(300)");
+                    .HasColumnType("text");
 
                 b.Property<DateTime?>("LastEnrichedAt")
                     .HasColumnType("timestamp with time zone");
@@ -1114,7 +1063,6 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Code")
                     .IsRequired()
-                    .HasMaxLength(50)
                     .HasColumnType("citext");
 
                 b.Property<int>("ContentType")
@@ -1161,8 +1109,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("bigint");
 
                 b.Property<string>("LocalRootPath")
-                    .HasMaxLength(1000)
-                    .HasColumnType("character varying(1000)");
+                    .HasColumnType("text");
 
                 b.Property<string>("MediaAspectRatio")
                     .HasColumnType("text");
@@ -1411,34 +1358,27 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("bigint");
 
                 b.Property<string>("NfoConflictDetails")
-                    .HasMaxLength(1000)
-                    .HasColumnType("character varying(1000)");
+                    .HasColumnType("text");
 
                 b.Property<string>("NfoDriftKind")
                     .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)");
+                    .HasColumnType("text");
 
                 b.Property<string>("Notes")
-                    .HasMaxLength(2000)
-                    .HasColumnType("character varying(2000)");
+                    .HasColumnType("text");
 
                 b.Property<string>("Status")
                     .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)");
+                    .HasColumnType("text");
 
                 b.Property<string>("Title")
-                    .HasMaxLength(300)
-                    .HasColumnType("character varying(300)");
+                    .HasColumnType("text");
 
                 b.Property<string>("UnmatchedActorNames")
-                    .HasMaxLength(1000)
-                    .HasColumnType("character varying(1000)");
+                    .HasColumnType("text");
 
                 b.Property<string>("VrType")
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)");
+                    .HasColumnType("text");
 
                 b.HasKey("Id");
 
@@ -1642,8 +1582,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("FileName")
                     .IsRequired()
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)");
+                    .HasColumnType("text");
 
                 b.Property<long>("FileSizeBytes")
                     .HasColumnType("bigint");
@@ -1673,15 +1612,13 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean");
 
                 b.Property<string>("JasnaRestoration")
-                    .HasMaxLength(64)
-                    .HasColumnType("character varying(64)");
+                    .HasColumnType("text");
 
                 b.Property<string>("JasnaSettingsJson")
                     .HasColumnType("text");
 
                 b.Property<string>("JasnaVersion")
-                    .HasMaxLength(32)
-                    .HasColumnType("character varying(32)");
+                    .HasColumnType("text");
 
                 b.Property<long?>("LastWriteUtc")
                     .HasColumnType("bigint");
@@ -1715,8 +1652,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("VersionTag")
                     .IsRequired()
-                    .HasMaxLength(100)
-                    .HasColumnType("character varying(100)");
+                    .HasColumnType("text");
 
                 b.Property<int?>("VideoBitRateKbps")
                     .HasColumnType("integer");
@@ -1746,8 +1682,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("bigint");
 
                 b.Property<string>("VrType")
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)");
+                    .HasColumnType("text");
 
                 b.Property<bool>("VrTypePinned")
                     .HasColumnType("boolean");
@@ -1796,8 +1731,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("double precision");
 
                 b.Property<string>("Title")
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)");
+                    .HasColumnType("text");
 
                 b.HasKey("Id");
 
@@ -1869,8 +1803,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Trigger")
                     .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)");
+                    .HasColumnType("text");
 
                 b.HasKey("Id");
 
@@ -1888,18 +1821,15 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
                 b.Property<string>("AppPrefix")
-                    .HasMaxLength(1000)
-                    .HasColumnType("character varying(1000)");
+                    .HasColumnType("text");
 
                 b.Property<string>("JavinizerPrefix")
                     .IsRequired()
-                    .HasMaxLength(1000)
-                    .HasColumnType("character varying(1000)");
+                    .HasColumnType("text");
 
                 b.Property<string>("QBittorrentPrefix")
                     .IsRequired()
-                    .HasMaxLength(1000)
-                    .HasColumnType("character varying(1000)");
+                    .HasColumnType("text");
 
                 b.HasKey("Id");
 
@@ -1918,16 +1848,13 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
                 b.Property<string>("ApiKey")
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)");
+                    .HasColumnType("text");
 
                 b.Property<string>("BaseUrl")
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)");
+                    .HasColumnType("text");
 
                 b.Property<string>("ExternalUrl")
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)");
+                    .HasColumnType("text");
 
                 b.HasKey("Id");
 
@@ -1943,20 +1870,16 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
                 b.Property<string>("ApiKey")
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)");
+                    .HasColumnType("text");
 
                 b.Property<string>("BaseUrl")
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)");
+                    .HasColumnType("text");
 
                 b.Property<string>("Category")
-                    .HasMaxLength(100)
-                    .HasColumnType("character varying(100)");
+                    .HasColumnType("text");
 
                 b.Property<string>("ExternalUrl")
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)");
+                    .HasColumnType("text");
 
                 b.HasKey("Id");
 
@@ -1972,19 +1895,16 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
                 b.Property<string>("DumpSourceOverride")
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)");
+                    .HasColumnType("text");
 
                 b.Property<bool>("Enabled")
                     .HasColumnType("boolean");
 
                 b.Property<string>("LastImportSourceDate")
-                    .HasMaxLength(100)
-                    .HasColumnType("character varying(100)");
+                    .HasColumnType("text");
 
                 b.Property<string>("LastImportSummary")
-                    .HasMaxLength(300)
-                    .HasColumnType("character varying(300)");
+                    .HasColumnType("text");
 
                 b.Property<DateTime?>("LastImportedAt")
                     .HasColumnType("timestamp with time zone");
@@ -2024,8 +1944,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("double precision");
 
                 b.Property<string>("Title")
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)");
+                    .HasColumnType("text");
 
                 b.HasKey("Id");
 
@@ -2169,8 +2088,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Source")
                     .IsRequired()
-                    .HasMaxLength(10)
-                    .HasColumnType("character varying(10)");
+                    .HasColumnType("text");
 
                 b.HasKey("Id");
 
@@ -2229,15 +2147,13 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("ErrorMessage")
-                    .HasMaxLength(2000)
-                    .HasColumnType("character varying(2000)");
+                    .HasColumnType("text");
 
                 b.Property<int?>("ProgressCurrent")
                     .HasColumnType("integer");
 
                 b.Property<string>("ProgressStage")
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)");
+                    .HasColumnType("text");
 
                 b.Property<int?>("ProgressTotal")
                     .HasColumnType("integer");
@@ -2246,8 +2162,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("ResultSummary")
-                    .HasMaxLength(2000)
-                    .HasColumnType("character varying(2000)");
+                    .HasColumnType("text");
 
                 b.Property<DateTime?>("StartedAt")
                     .HasColumnType("timestamp with time zone");
@@ -2257,8 +2172,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("TaskName")
                     .IsRequired()
-                    .HasMaxLength(100)
-                    .HasColumnType("character varying(100)");
+                    .HasColumnType("text");
 
                 b.HasKey("Id");
 
@@ -2285,7 +2199,6 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Name")
                     .IsRequired()
-                    .HasMaxLength(200)
                     .HasColumnType("citext");
 
                 b.Property<bool>("NeedsReview")
@@ -2317,13 +2230,11 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("MatchMode")
                     .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)");
+                    .HasColumnType("text");
 
                 b.Property<string>("SourceValue")
                     .IsRequired()
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)");
+                    .HasColumnType("text");
 
                 b.Property<int>("TargetTagId")
                     .HasColumnType("integer");
@@ -2369,15 +2280,13 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("ContentPath")
-                    .HasMaxLength(1000)
-                    .HasColumnType("character varying(1000)");
+                    .HasColumnType("text");
 
                 b.Property<long?>("DownloadSpeedBytesPerSec")
                     .HasColumnType("bigint");
 
                 b.Property<string>("ErrorMessage")
-                    .HasMaxLength(2000)
-                    .HasColumnType("character varying(2000)");
+                    .HasColumnType("text");
 
                 b.Property<long?>("EtaSeconds")
                     .HasColumnType("bigint");
@@ -2386,20 +2295,16 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("Hash")
-                    .HasMaxLength(100)
-                    .HasColumnType("character varying(100)");
+                    .HasColumnType("text");
 
                 b.Property<string>("Indexer")
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)");
+                    .HasColumnType("text");
 
                 b.Property<string>("JavinizerBatchJobId")
-                    .HasMaxLength(100)
-                    .HasColumnType("character varying(100)");
+                    .HasColumnType("text");
 
                 b.Property<string>("MovieCode")
                     .IsRequired()
-                    .HasMaxLength(50)
                     .HasColumnType("citext");
 
                 b.Property<int>("MovieId")
@@ -2409,15 +2314,13 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("double precision");
 
                 b.Property<string>("ReleaseTitle")
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)");
+                    .HasColumnType("text");
 
                 b.Property<DateTime?>("RemovedFromClientAt")
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("SavePath")
-                    .HasMaxLength(1000)
-                    .HasColumnType("character varying(1000)");
+                    .HasColumnType("text");
 
                 b.Property<long?>("Size")
                     .HasColumnType("bigint");
@@ -2426,13 +2329,11 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("SourceUrl")
-                    .HasMaxLength(2000)
-                    .HasColumnType("character varying(2000)");
+                    .HasColumnType("text");
 
                 b.Property<string>("Status")
                     .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)");
+                    .HasColumnType("text");
 
                 b.HasKey("Id");
 

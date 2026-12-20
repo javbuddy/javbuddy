@@ -1,4 +1,6 @@
 using Javbuddy.Data;
+using Javbuddy.Models;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Tests.Data;
@@ -56,6 +58,58 @@ public class DatabaseModelTests
         Assert.All(fileTimestamps, p => Assert.Equal("bigint", p.GetColumnType()));
     }
 
+    [Fact]
+    public void Postgres_StoresEveryStringUnbounded()
+    {
+        using var db = new PostgresDesignTimeDbContextFactory().CreateDbContext([]);
+
+        var strings = db.Model.GetEntityTypes()
+            .SelectMany(e => e.GetProperties())
+            .Where(p => (p.GetTypeMapping().Converter?.ProviderClrType ?? p.ClrType) == typeof(string))
+            .ToList();
+
+        // Includes lists stored as JSON, such as a discovered movie's cast.
+        Assert.Contains(strings, p => p.Name == "ActressNames");
+        Assert.All(strings, p => Assert.Contains(p.GetColumnType(), new[] { "text", PostgresAppDbContext.CaseInsensitiveTextType }));
+    }
+
+    [PostgresFact]
+    public async Task Postgres_StoresTextLongerThanItsMaxLength()
+    {
+        var postgres = TestPostgres.CreateMigratedDatabase();
+        try
+        {
+            var url = "http://prowlarr/download?link=" + new string('l', 3000);
+            await using (var db = PostgresContext(postgres))
+            {
+                var movie = new Movie { Code = "LONG-1", Title = new string('A', 310), NfoConflictDetails = new string('d', 5000) };
+                db.Movies.Add(movie);
+                db.DiscoveredMovieCandidates.Add(new DiscoveredMovieCandidate
+                {
+                    Code = "LONG-1",
+                    Title = "t",
+                    Studio = "s",
+                    SourceName = "src",
+                    ActressNames = [.. Enumerable.Range(0, 100).Select(i => $"伊藤舞雪{i}")],
+                });
+                await db.SaveChangesAsync();
+                db.TorrentDownloads.Add(new TorrentDownload { MovieId = movie.Id, MovieCode = "LONG-1", SourceUrl = url });
+                await db.SaveChangesAsync();
+            }
+
+            await using var read = PostgresContext(postgres);
+            var stored = await read.Movies.SingleAsync();
+            Assert.Equal(310, stored.Title!.Length);
+            Assert.Equal(5000, stored.NfoConflictDetails!.Length);
+            Assert.Equal(url, (await read.TorrentDownloads.SingleAsync()).SourceUrl);
+            Assert.Equal(100, (await read.DiscoveredMovieCandidates.SingleAsync()).ActressNames.Count);
+        }
+        finally
+        {
+            TestPostgres.Drop(postgres);
+        }
+    }
+
     [Theory]
     [InlineData(null, DatabaseProvider.Sqlite)]
     [InlineData("Sqlite", DatabaseProvider.Sqlite)]
@@ -67,4 +121,11 @@ public class DatabaseModelTests
     [Fact]
     public void ParseProvider_RejectsAnUnknownProvider() =>
         Assert.Throws<InvalidOperationException>(() => JavbuddyDatabase.ParseProvider("MySql"));
+
+    private static PostgresAppDbContext PostgresContext(string connectionString)
+    {
+        var options = new DbContextOptionsBuilder<PostgresAppDbContext>();
+        JavbuddyDatabase.Configure(options, DatabaseProvider.Postgres, connectionString);
+        return new PostgresAppDbContext(options.Options);
+    }
 }

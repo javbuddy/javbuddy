@@ -8,8 +8,9 @@ namespace Javbuddy.Data;
 
 /// <summary>
 /// <see cref="AppDbContext"/> as configured for PostgreSQL, with its own migrations (<c>Migrations/Postgres</c>) and model
-/// snapshot. It adds no data, only the Postgres store types: <c>citext</c> where SQLite uses NOCASE, a stored
-/// <c>DateAdded</c> (Postgres can't index a virtual generated column) and UTC timestamps.
+/// snapshot. It adds no data, only the Postgres store types: <c>citext</c> where SQLite uses NOCASE, unbounded
+/// <c>text</c> for every other string, a stored <c>DateAdded</c> (Postgres can't index a virtual generated column) and UTC
+/// timestamps.
 /// </summary>
 public class PostgresAppDbContext(DbContextOptions<PostgresAppDbContext> options) : AppDbContext(options)
 {
@@ -23,6 +24,22 @@ public class PostgresAppDbContext(DbContextOptions<PostgresAppDbContext> options
     {
         modelBuilder.HasPostgresExtension(CaseInsensitiveTextType);
         base.OnModelCreating(modelBuilder);
+        UnboundedText(modelBuilder);
+    }
+
+    /// <summary>Stores every string as unbounded <c>text</c> rather than <c>character varying(n)</c>. SQLite never enforced
+    /// a model's max lengths, so the app writes scraped and derived text (titles, cast lists, download links, error messages)
+    /// with no limit; Postgres would refuse the whole save over one long value. A <c>[StringLength]</c> still validates a
+    /// form; it just isn't a column limit on either database. <c>text</c> costs nothing over <c>varchar(n)</c> on Postgres.</summary>
+    private static void UnboundedText(ModelBuilder modelBuilder)
+    {
+        foreach (var property in modelBuilder.Model.GetEntityTypes().SelectMany(e => e.GetProperties()))
+        {
+            if ((property.GetValueConverter()?.ProviderClrType ?? property.GetProviderClrType() ?? property.ClrType) == typeof(string))
+            {
+                property.SetMaxLength(null);
+            }
+        }
     }
 
     /// <summary>Every <see cref="DateTime"/> is a UTC instant (<c>timestamp with time zone</c>). Npgsql refuses to write one

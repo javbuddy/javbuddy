@@ -73,8 +73,8 @@ public static class BackupDatabase
     }
 
     /// <summary>Replaces everything in the Postgres database with the rows of the SQLite backup at
-    /// <paramref name="backupPath"/>, in one transaction: on any failure (such as a value too long for its Postgres column,
-    /// which SQLite never enforced) nothing changes. The backup file is first migrated to the current schema, which
+    /// <paramref name="backupPath"/>, in one transaction: on any failure (such as a NUL character in text, which
+    /// SQLite allows) nothing changes. The backup file is first migrated to the current schema, which
     /// brings a backup made by an older version up to date. Returns the number of rows restored.</summary>
     public static async Task<int> RestoreIntoPostgresAsync(string backupPath, string postgresConnectionString, CancellationToken ct)
     {

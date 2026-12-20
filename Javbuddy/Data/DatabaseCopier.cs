@@ -137,7 +137,7 @@ public static class DatabaseCopier
     }
 
     /// <summary>What in <paramref name="source"/> (SQLite, which enforces none of it) a Postgres database with
-    /// <paramref name="targetModel"/> would refuse: a value longer than its column allows, a NUL character in text, rows a
+    /// <paramref name="targetModel"/> would refuse: a NUL character in text, rows a
     /// unique index tells apart on SQLite but not on Postgres, where its case-insensitive (citext) columns ignore the case
     /// of every letter rather than only A to Z, and references to a row that doesn't exist (SQLite doesn't check them while
     /// EF Core rebuilds a table, for one). Each problem is described for the log, with examples.</summary>
@@ -188,7 +188,6 @@ public static class DatabaseCopier
 
         private readonly string _table;
         private readonly List<IProperty> _text;
-        private readonly int[] _overlong;
         private readonly int[] _nul;
         private readonly List<UniqueCheck> _unique;
         private readonly ReferenceCheck _references;
@@ -202,10 +201,9 @@ public static class DatabaseCopier
             _foreignKeys = [.. entityType.GetForeignKeys()];
             _table = entityType.GetTableName() ?? entityType.DisplayName();
             _text = entityType.GetProperties()
-                .Where(p => (p.GetProviderClrType() ?? p.ClrType) == typeof(string))
+                .Where(p => (p.GetValueConverter()?.ProviderClrType ?? p.GetProviderClrType() ?? p.ClrType) == typeof(string))
                 .Where(p => p.GetBeforeSaveBehavior() == PropertySaveBehavior.Save)
                 .ToList();
-            _overlong = new int[_text.Count];
             _nul = new int[_text.Count];
             _unique = entityType.GetIndexes()
                 .Where(index => index.IsUnique && index.Properties.OfType<IProperty>().Any(IsCaseInsensitive))
@@ -223,13 +221,6 @@ public static class DatabaseCopier
                 if (StoredValue(_text[i], row) is not string text)
                 {
                     continue;
-                }
-                // citext has no length limit on Postgres, whatever the model's max length says. varchar(n) counts characters,
-                // where Length counts UTF-16 units (two for an emoji).
-                if (!IsCaseInsensitive(_text[i]) && _text[i].GetMaxLength() is { } max && text.Length > max
-                    && text.EnumerateRunes().Count() > max)
-                {
-                    _overlong[i]++;
                 }
                 if (text.Contains('\0', StringComparison.Ordinal))
                 {
@@ -255,10 +246,6 @@ public static class DatabaseCopier
             for (var i = 0; i < _text.Count; i++)
             {
                 var column = $"{_table}.{_text[i].GetColumnName()}";
-                if (_overlong[i] > 0)
-                {
-                    yield return $"{column} ({_overlong[i]} row(s) over {_text[i].GetMaxLength()} characters)";
-                }
                 if (_nul[i] > 0)
                 {
                     yield return $"{column} ({_nul[i]} row(s) containing a NUL character)";
