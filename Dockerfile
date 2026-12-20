@@ -1,8 +1,8 @@
 # Minimal ffmpeg/ffprobe built from the pinned upstream release tarball. Javbuddy needs to decode
-# anything (all decoders, demuxers and filters stay), encode WebP stills and VP9 clips, remux with
+# anything (all decoders, demuxers and filters stay), encode WebP stills and AV1 clips, remux with
 # stream copy, and run the null muxer for scene detection (which needs wrapped_avframe/pcm_s16le).
 # Encoders, muxers and protocols are cut to that, so the result is a fraction of the size of a
-# full-featured static build. libwebp/libvpx/libdav1d are linked dynamically against the distro's
+# full-featured static build. libwebp/libsvtav1/libdav1d are linked dynamically against the distro's
 # libraries, which the final stage installs (so their security fixes arrive via apt). Bump by
 # updating FFMPEG_VERSION and FFMPEG_SHA256 (the sha256 of ffmpeg-<version>.tar.xz).
 FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute AS ffmpeg
@@ -14,7 +14,7 @@ WORKDIR /src
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         ca-certificates curl xz-utils build-essential nasm pkg-config \
-        libwebp-dev libvpx-dev libdav1d-dev \
+        libwebp-dev libsvtav1enc-dev libdav1d-dev \
     && rm -rf /var/lib/apt/lists/* \
     && curl -fsSL -o ffmpeg.tar.xz "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz" \
     && echo "${FFMPEG_SHA256}  ffmpeg.tar.xz" > ffmpeg.tar.xz.sha256 \
@@ -22,10 +22,10 @@ RUN apt-get update \
     && tar -xJf ffmpeg.tar.xz --strip-components=1
 RUN ./configure --prefix=/out --disable-doc --disable-debug --disable-ffplay --disable-network \
         --disable-autodetect --disable-hwaccels --disable-devices \
-        --disable-encoders --enable-encoder=libwebp,libvpx_vp9,wrapped_avframe,pcm_s16le \
+        --disable-encoders --enable-encoder=libwebp,libsvtav1,wrapped_avframe,pcm_s16le \
         --disable-muxers --enable-muxer=mp4,mov,matroska,webm,avi,mpegts,asf,null,image2,webp \
         --disable-protocols --enable-protocol=file,pipe \
-        --enable-libwebp --enable-libvpx --enable-libdav1d \
+        --enable-libwebp --enable-libsvtav1 --enable-libdav1d \
         --disable-shared --enable-static \
     && make -j"$(nproc)" \
     && make install \
@@ -52,14 +52,14 @@ RUN dotnet publish Javbuddy/Javbuddy.csproj -c Release -r "$(cat /rid)" --self-c
 # the native libraries Javbuddy needs plus their shared-library dependencies, as a ready-to-copy
 # rootfs. Built on the full aspnet image, which shares the chiseled image's glibc.
 FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute AS native-libs
-# libfontconfig1: SkiaSharp. libwebp7, libvpx12, libdav1d7: shared libraries the ffmpeg build links
+# libfontconfig1: SkiaSharp. libwebp7, libsvtav1enc2, libdav1d7: shared libraries the ffmpeg build links
 # against. libcurl3-gnutls, libmms0: shared libraries the NuGet package's libmediainfo.so links against.
 # busybox-static: a ~3 MB shell and basic tools, so `docker exec <container> sh` works.
 # Unpinned apt packages: the base image tag floats, and exact distro versions disappear from the archive.
 # hadolint ignore=DL3008
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        libfontconfig1 libcurl3-gnutls libmms0 libwebp7 libvpx12 libdav1d7 busybox-static \
+        libfontconfig1 libcurl3-gnutls libmms0 libwebp7 libsvtav1enc2 libdav1d7 busybox-static \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=ffmpeg /out/bin/ffmpeg /out/bin/ffprobe /rootfs/usr/local/bin/

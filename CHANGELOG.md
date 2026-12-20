@@ -12,6 +12,14 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 - **The Actors page loads faster.** Each actor's movie, owned and photo counts are now worked out in one pass over the library instead of one lookup per actor and count: with 8,000 actors the list loads in about 0.35 s instead of 0.55 s on SQLite, and 0.25 s instead of 1.7 s on PostgreSQL.
 
+## [0.15.0] - 2026-12-20
+
+### Changed
+
+- **Hover previews are now AV1 instead of VP9: about a quarter smaller, slightly sharper, and quicker to make.** Scene, highlight and apex hover previews are encoded with AV1 (SVT-AV1). Compared on 11 clips from six movies (1080p, 4K and 8K VR), they came out 26% smaller at a slightly higher quality (VMAF 96.0 vs 95.7) and were quicker to encode, using about 125 MB more memory while encoding. Existing VP9 previews are re-encoded the next time they're needed (opening the movie, the Scenes wall or hovering a clip); until then, a clip shows its screenshot without the hover video. Previews of sources above 60 fps are capped at 60 fps. Screenshots, trickplay and other WebP images are unchanged.
+  - AV1 plays in current Chrome, Edge and Firefox on any device. **Safari only plays it on devices with AV1 hardware decoding** (Macs with an M3 chip or later, iPhone 15 Pro or later), so previews no longer play in Safari on older Macs, iPhones and iPads; use another browser there.
+  - Running from source: the `ffmpeg` on the `PATH` (or `Ffmpeg__Path`) now needs the `libsvtav1` encoder, or hover previews fail to generate. The Docker image bundles it (and no longer bundles the VP9 encoder).
+
 ### Fixed
 
 - **Going back to an actor with photos from one of their movies no longer jumps the page for a moment.** The page opened where you left it, then briefly showed a spot further up (often the photos) before snapping back, as it finished loading. It now stays put.

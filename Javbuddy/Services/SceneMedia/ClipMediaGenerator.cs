@@ -18,7 +18,7 @@ public readonly record struct ClipGenerateOutcome(bool WroteAny, bool FailedAny)
 }
 
 /// <summary>The kind-agnostic half of scene/highlight media: find and probe the
-/// movie's main file, sample a still (WebP) and a preview (WebM video) for a time range,
+/// movie's main file, sample a still (WebP) and a preview (AV1 WebM video) for a time range,
 /// write them as image-cache entries stamped with that range and the file, and keep the cache within its size limit. Callers decide the
 /// cache role, the index and the range.</summary>
 public sealed class ClipMediaGenerator(
@@ -28,6 +28,11 @@ public sealed class ClipMediaGenerator(
     ILocalImageCache imageCache,
     IImageCacheMaintenanceService cacheMaintenance)
 {
+    /// <summary>Stamped on a hover preview row (CachedImage.PreviewCodec) as it's written: a preview made
+    /// with another codec, or before codecs were recorded (VP9), isn't current, so it's regenerated the next time it's
+    /// needed. Change it along with FfmpegClient.BuildPreviewVideoArguments' codec.</summary>
+    public const string PreviewCodec = "av1";
+
     public IReadOnlyList<string> EnabledVariants =>
         new[] { SceneMediaService.VariantThumb, SceneMediaService.VariantPreview }.Where(imageCache.Settings.CachesLocalVariant).ToList();
 
@@ -35,6 +40,7 @@ public sealed class ClipMediaGenerator(
         row.SceneStartMs == window.StartMs
         && row.SceneEndMs == window.EndMs
         && window.Source.Matches(row.SourceIdentity)
+        && (row.Variant != SceneMediaService.VariantPreview || row.PreviewCodec == PreviewCodec)
         && !imageCache.Settings.IsExpired(row.UpdatedAt)
         && File.Exists(imageCache.GetStoragePath(row));
 
@@ -118,6 +124,7 @@ public sealed class ClipMediaGenerator(
         row.SceneStartMs = window.StartMs;
         row.SceneEndMs = window.EndMs;
         row.SourceIdentity = window.Source.Key;
+        row.PreviewCodec = variant == SceneMediaService.VariantPreview ? PreviewCodec : null;
         row.UpdatedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
     }
