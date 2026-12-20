@@ -46,6 +46,24 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     private static MovieGridFilter Attr(ActorAttributeSelection selection) => new(ActorAttributes: selection);
 
     [Fact]
+    public async Task TextAndCodePrefixFilters_IgnoreLetterCase()
+    {
+        using (var db = factory.CreateDbContext())
+        {
+            db.Movies.AddRange(
+                new Movie { Code = "ABC-001", Title = "Beautiful Wife" },
+                new Movie { Code = "ABC-002", MetaTitle = "SUMMER Story" },
+                new Movie { Code = "XYZ-003", Title = "other" });
+            db.SaveChanges();
+        }
+
+        Assert.Equal(["ABC-001"], Codes(await service.GetRangeAsync(new MovieGridFilter(Text: "beautiful"), CodeAscending, 0, 10)));
+        Assert.Equal(["ABC-002"], Codes(await service.GetRangeAsync(new MovieGridFilter(Text: "summer"), CodeAscending, 0, 10)));
+        Assert.Equal(["XYZ-003"], Codes(await service.GetRangeAsync(new MovieGridFilter(Text: "xyz"), CodeAscending, 0, 10)));
+        Assert.Equal(2, await service.CountAsync(new MovieGridFilter(CodePrefix: "abc")));
+    }
+
+    [Fact]
     public async Task TextAndCodePrefixFilters_TreatPercentAndUnderscoreAsLiterals()
     {
         using (var db = factory.CreateDbContext())

@@ -23,7 +23,7 @@ public class ActorMissingTests : BunitContext
 {
     private TestDbContextFactory SetUpServices(IR18DevDumpStore? dumpStore = null)
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorService>(new ActorService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));

@@ -1,0 +1,21 @@
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace Javbuddy.Data;
+
+/// <summary>Tells a duplicate-key failure from the other constraint errors (foreign key, NOT NULL, CHECK) on either
+/// provider. SQLite reports all of them as primary error code 19, so only its extended code tells them apart.</summary>
+public static class DbConstraintErrors
+{
+    private const int SqliteConstraintPrimaryKey = 1555; // SQLITE_CONSTRAINT_PRIMARYKEY: a duplicate composite key, e.g. MovieTag (MovieId, TagId)
+    private const int SqliteConstraintUnique = 2067;     // SQLITE_CONSTRAINT_UNIQUE: a duplicate in a unique index, e.g. Actor (FirstName, LastName)
+
+    /// <summary>True when the save failed because a row with the same primary key or unique index value already exists.</summary>
+    public static bool IsDuplicateKey(DbUpdateException ex) => ex.InnerException switch
+    {
+        SqliteException sqlite => sqlite.SqliteExtendedErrorCode is SqliteConstraintPrimaryKey or SqliteConstraintUnique,
+        PostgresException postgres => postgres.SqlState == PostgresErrorCodes.UniqueViolation,
+        _ => false,
+    };
+}

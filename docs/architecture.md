@@ -67,11 +67,11 @@ The JSON API under `/api/v1` is a thin adapter over the same services the pages 
 
 ## Data layer
 
-EF Core + SQLite, via `AppDbContext` and `IDbContextFactory<AppDbContext>` (see above). Schema changes ship as EF Core migrations that upgrade existing databases in place; recreating the DB from scratch is not an acceptable fallback.
+EF Core with two first-class providers, SQLite (default) and PostgreSQL 18+ (`Database:Provider`), via `AppDbContext` (`PostgresAppDbContext` on Postgres, handed out through the same factory) and `IDbContextFactory<AppDbContext>` (see above). Schema changes ship as EF Core migrations that upgrade existing databases in place; recreating the DB from scratch is not an acceptable fallback.
 
-Always inspect a freshly generated EF Core migration for spurious column renames before applying it — see `docs/database-workflow.md` for the full migration workflow and current-vs-future (Postgres) notes.
+Always inspect a freshly generated EF Core migration for spurious column renames before applying it — see `docs/database-workflow.md` for the full migration workflow, the two migration sets (`Migrations/Sqlite`, `Migrations/Postgres`) and the provider differences queries must respect.
 
-There's also a second, independent SQLite database — `Javbuddy.r18dev.db` — imported from a downloaded r18.dev SQL dump (`Services/R18Dev/R18DevDumpImporter.cs`). It's a read-only reference dataset queried directly with raw SQL (`R18DevDumpStore.cs`), not through `AppDbContext`. Aside from encapsulated image-cache atomic upsert helpers (`Data/AppDbContextImageCacheExtensions.cs`), the connection PRAGMAs (`Data/SqlitePragmaInterceptor.cs`) the database upkeep the Database Maintenance task runs (`Data/SqliteMaintenance.cs`), and the integrity check run on an extracted backup copy (`Services/Backups/BackupDatabase.cs`), raw SQL is not used against `AppDbContext` (see `AGENTS.md`'s Do's and Don'ts).
+There's also a second, independent SQLite database — `Javbuddy.r18dev.db` — imported from a downloaded r18.dev SQL dump (`Services/R18Dev/R18DevDumpImporter.cs`). It's a read-only reference dataset queried directly with raw SQL (`R18DevDumpStore.cs`), not through `AppDbContext`. Aside from encapsulated image-cache atomic upsert helpers (`Data/AppDbContextImageCacheExtensions.cs`), the connection PRAGMAs (`Data/SqlitePragmaInterceptor.cs`), the database upkeep the Database Maintenance task runs (`Data/SqliteMaintenance.cs`) and its Postgres counterparts (`Data/PostgresMaintenance.cs`), and the integrity check run on an extracted backup copy (`Services/Backups/BackupDatabase.cs`), raw SQL is not used against `AppDbContext` (see `AGENTS.md`'s Do's and Don'ts).
 
 ## Search/tooling note
 

@@ -8,7 +8,8 @@ namespace Javbuddy.Services.Tasks;
 /// <summary>Keeps the SQLite database healthy: refreshes the query planner's statistics, without which it guesses how
 /// selective each index is, and vacuums the file to return the free pages that deleted rows leave behind (nothing
 /// else ever shrinks it). The vacuum rewrites the whole file and holds the write lock meanwhile, so it only runs once
-/// free pages make up a worthwhile share of the file.</summary>
+/// free pages make up a worthwhile share of the file. On Postgres it runs <c>VACUUM (ANALYZE)</c> instead, which does
+/// the same without locking anyone out (autovacuum also runs it on its own schedule).</summary>
 public sealed class DatabaseMaintenanceTask(IDbContextFactory<AppDbContext> dbFactory) : IScheduledTask
 {
     private const double MinFreeShareToVacuum = 0.10;
@@ -22,6 +23,10 @@ public sealed class DatabaseMaintenanceTask(IDbContextFactory<AppDbContext> dbFa
     public async Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
+        if (!db.Database.IsSqlite())
+        {
+            return await RunPostgresAsync(db, ct, progress);
+        }
 
         progress.Report(new TaskProgress(0, 2, "Optimizing query planner statistics"));
         await SqliteMaintenance.OptimizeAsync(db.Database, ct);
@@ -50,6 +55,16 @@ public sealed class DatabaseMaintenanceTask(IDbContextFactory<AppDbContext> dbFa
 
         var summary = $"optimized statistics, vacuumed {ByteSizeFormatter.Format(sizeBefore)} → {ByteSizeFormatter.Format(sizeAfter)}";
         return logTruncated ? summary : summary + "; the write-ahead log was in use and shrinks at its next checkpoint";
+    }
+
+    private static async Task<string> RunPostgresAsync(AppDbContext db, CancellationToken ct, IProgress<TaskProgress> progress)
+    {
+        progress.Report(new TaskProgress(0, 1, "Vacuuming and analyzing"));
+        var sizeBefore = await PostgresMaintenance.GetSizeBytesAsync(db.Database, ct);
+        await PostgresMaintenance.VacuumAnalyzeAsync(db.Database, ct);
+        var sizeAfter = await PostgresMaintenance.GetSizeBytesAsync(db.Database, ct);
+        progress.Report(new TaskProgress(1, 1, "Vacuuming and analyzing"));
+        return $"vacuumed and analyzed the database ({ByteSizeFormatter.Format(sizeBefore)} → {ByteSizeFormatter.Format(sizeAfter)})";
     }
 
     /// <summary>The volume that lacks room for a vacuum of <paramref name="liveBytes"/> of data, or null when both have

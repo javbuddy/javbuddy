@@ -29,7 +29,7 @@ public class MoviesTests : BunitContext
 {
     private TestDbContextFactory SetUpServices()
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         RegisterCommonServices();
         return factory;
@@ -45,7 +45,7 @@ public class MoviesTests : BunitContext
     {
         // Own connection per context: the initial load can still be running when the debounced reload
         // starts, and a shared SQLite connection isn't safe for concurrent queries.
-        var factory = TestDbContextFactory.WithConnectionPerContext();
+        var factory = TestDbContextFactory.ForComponentsWithConnectionPerContext();
         var counting = new CountingDbContextFactory(factory);
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(counting);
         RegisterCommonServices();

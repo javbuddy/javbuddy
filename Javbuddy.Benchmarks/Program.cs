@@ -1,0 +1,268 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using Javbuddy.Benchmarks;
+using Javbuddy.Data;
+using Javbuddy.Models;
+using Javbuddy.Services.Actors;
+using Javbuddy.Services.Backups;
+using Javbuddy.Services.Movies;
+using Javbuddy.Services.Scenes;
+using Javbuddy.Services.Tags;
+using Microsoft.EntityFrameworkCore;
+
+// Times Javbuddy's real queries against one database. Usage (Release build):
+//   dotnet run -c Release --project Javbuddy.Benchmarks -- --provider sqlite   --connection "Data Source=$HOME/bench/bench.db" --seed
+//   dotnet run -c Release --project Javbuddy.Benchmarks -- --provider postgres --connection "Host=...;Database=jb_bench;..." --seed
+//   dotnet run -c Release --project Javbuddy.Benchmarks -- --provider postgres --connection "<via pgbouncer>" --label pgbouncer
+// --seed migrates and fills an empty database first (--scale 1 = 30k movies); without it the database is reused.
+// --restore-from <SQLite backup file> (Postgres only) also times restoring that backup into the database, replacing it.
+// Results print as a Markdown table and are appended to --output (default benchmark-results.md).
+var options = Options.Parse(args);
+var provider = JavbuddyDatabase.ParseProvider(options.Provider);
+var signal = new ClipActorRefreshSignal();
+
+AppDbContext CreateContext()
+{
+    if (provider == DatabaseProvider.Postgres)
+    {
+        var postgres = new DbContextOptionsBuilder<PostgresAppDbContext>();
+        JavbuddyDatabase.Configure(postgres, provider, options.Connection);
+        postgres.AddInterceptors(new ClipActorStaleInterceptor(signal));
+        return new PostgresAppDbContext(postgres.Options);
+    }
+    var sqlite = new DbContextOptionsBuilder<AppDbContext>();
+    JavbuddyDatabase.Configure(sqlite, provider, options.Connection);
+    // As in the app: WAL, synchronous=NORMAL, busy timeout, cache size.
+    sqlite.AddInterceptors(new SqlitePragmaInterceptor(), new ClipActorStaleInterceptor(signal));
+    return new AppDbContext(sqlite.Options);
+}
+
+var factory = new Factory(CreateContext);
+var label = options.Label ?? options.Provider;
+var report = new StringBuilder();
+void Log(string line)
+{
+    Console.WriteLine(line);
+    report.AppendLine(line);
+}
+
+Log($"## {label} — {DateTime.UtcNow:yyyy-MM-dd HH:mm} UTC");
+Log("");
+
+if (options.Seed)
+{
+    var migrate = Stopwatch.StartNew();
+    await using (var db = CreateContext())
+    {
+        await db.Database.MigrateAsync();
+        if (db.Database.IsSqlite()) SqlitePragmaInterceptor.EnableWal(db.Database, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+    }
+    Log($"Migrate empty database: {migrate.Elapsed.TotalMilliseconds:F0} ms");
+    var seed = Stopwatch.StartNew();
+    var rows = await BenchmarkSeeder.SeedAsync(CreateContext, BenchmarkSeeder.Scale.FromFactor(options.Scale), Console.WriteLine);
+    Log($"Seed {rows:N0} rows: {seed.Elapsed.TotalSeconds:F1} s ({rows / seed.Elapsed.TotalSeconds:N0} rows/s)");
+    await using (var db = CreateContext())
+    {
+        if (db.Database.IsSqlite()) await SqliteMaintenance.OptimizeAsync(db.Database, default);
+        else await PostgresMaintenance.VacuumAnalyzeAsync(db.Database, default);
+    }
+}
+
+int movieCount, maxMovieId;
+string sampleCode, sampleActorRoute;
+int sampleActorId, sampleTagId;
+await using (var db = CreateContext())
+{
+    movieCount = await db.Movies.CountAsync();
+    maxMovieId = await db.Movies.MaxAsync(m => m.Id);
+    sampleCode = (await db.Movies.OrderBy(m => m.Id).Skip(movieCount / 2).Select(m => m.Code).FirstAsync())!;
+    var actor = await db.Actors.OrderBy(a => a.Id).Skip(100).FirstAsync();
+    sampleActorId = actor.Id;
+    sampleActorRoute = $"{actor.LastName} {actor.FirstName}";
+    sampleTagId = await db.Tags.Where(t => t.ParentTagId != null).OrderBy(t => t.Id).Skip(10).Select(t => t.Id).FirstAsync();
+}
+Log($"Library: {movieCount:N0} movies. Iterations per scenario: {options.Iterations} (after {options.Warmup} warm-up).");
+Log("");
+
+var grid = new MovieGridQueryService(factory);
+var search = new SearchService(factory);
+var detail = new MovieDetailQueryService(factory);
+var actors = new ActorService(factory);
+var tags = new TagService(factory, null!);
+var scenes = new SceneWallQueryService(factory, new MovieSceneService(factory));
+var byAdded = new MovieGridSort("added", true, 0);
+
+var scenarios = new List<(string Name, Func<Task> Run)>
+{
+    ("Grid: first page, newest added", () => grid.GetRangeAsync(new MovieGridFilter(), byAdded, 0, 60)),
+    ("Grid: page 100, newest added", () => grid.GetRangeAsync(new MovieGridFilter(), byAdded, 6_000, 60)),
+    ("Grid: count + status counts", async () => { await grid.CountAsync(new MovieGridFilter()); await grid.GetStatusCountsAsync(new MovieGridFilter()); }),
+    ("Grid: sort by title", () => grid.GetRangeAsync(new MovieGridFilter(), new MovieGridSort("title", false, 0), 0, 60)),
+    ("Grid: sort by release (nullable)", () => grid.GetRangeAsync(new MovieGridFilter(), new MovieGridSort("release", false, 0), 0, 60)),
+    ("Grid: text search \"summer\"", () => grid.GetRangeAsync(new MovieGridFilter(Text: "summer"), byAdded, 0, 60)),
+    ("Grid: code prefix \"SSIS\"", () => grid.GetRangeAsync(new MovieGridFilter(CodePrefix: "SSIS"), byAdded, 0, 60)),
+    ("Grid: actor filter", () => grid.GetRangeAsync(new MovieGridFilter(ActorIds: [sampleActorId]), byAdded, 0, 60)),
+    ("Grid: library options (facets)", () => grid.GetLibraryOptionsAsync()),
+    ("Search box \"sum\"", () => search.SearchAsync("sum")),
+    ("Movie detail by code (case-insensitive)", () => detail.GetByCodeAsync(sampleCode.ToLowerInvariant())),
+    ("Actor by route name (NOCASE)", () => actors.GetByRouteNameAsync(sampleActorRoute.ToUpperInvariant())),
+    ("Actor search \"name12\"", () => actors.SearchActorsAsync("name12")),
+    ("Actor cards (all actors)", () => actors.GetActorCardsAsync()),
+    ("Tags list (with usage)", () => tags.GetTagsAsync()),
+    ("Tag subtree ids", () => tags.GetTagSubtreeIdsAsync(sampleTagId)),
+    ("Scene wall first page", () => scenes.GetPageAsync(new SceneWallFilter(), SceneWallSort.DateAdded, 0, 0, 60)),
+};
+
+var writeCounter = 0;
+var writes = new List<(string Name, Func<Task> Run)>
+{
+    ("Write: image cache pair upsert", async () =>
+    {
+        var n = Interlocked.Increment(ref writeCounter);
+        await using var db = CreateContext();
+        await db.UpsertCachedImagePairAsync($"BENCH-{n % 500:D3}", "poster", 0, Guid.NewGuid(), Guid.NewGuid(), 1, DateTime.UtcNow);
+    }),
+    ("Write: toggle favorite (tracked)", async () =>
+    {
+        var id = 1 + Interlocked.Increment(ref writeCounter) % maxMovieId;
+        await using var db = CreateContext();
+        if (await db.Movies.FirstOrDefaultAsync(m => m.Id == id) is { } movie)
+        {
+            movie.IsFavorite = !movie.IsFavorite;
+            await db.SaveChangesAsync();
+        }
+    }),
+    ("Write: add + delete tag", async () =>
+    {
+        var n = Interlocked.Increment(ref writeCounter);
+        await using var db = CreateContext();
+        var tag = new Tag { Name = $"bench {n} {Guid.NewGuid():N}" };
+        db.Tags.Add(tag);
+        await db.SaveChangesAsync();
+        db.Tags.Remove(tag);
+        await db.SaveChangesAsync();
+    }),
+};
+
+Log("| Scenario | p50 ms | p95 ms | mean ms |");
+Log("|---|---:|---:|---:|");
+foreach (var (name, run) in scenarios.Concat(writes))
+{
+    var times = await TimeAsync(run, options.Warmup, options.Iterations);
+    Log($"| {name} | {Percentile(times, 0.50):F2} | {Percentile(times, 0.95):F2} | {times.Average():F2} |");
+}
+Log("");
+
+// Throughput: many circuits browsing at once (a mix of the read scenarios), and many writers at once.
+Log($"| Concurrent ({options.Concurrency} workers, {options.Seconds} s) | ops/s | p95 ms | errors |");
+Log("|---|---:|---:|---:|");
+foreach (var (name, pool) in new[] { ("Mixed reads", scenarios), ("Mixed writes", writes) })
+{
+    var (opsPerSecond, p95, errors) = await ThroughputAsync(pool, options.Concurrency, TimeSpan.FromSeconds(options.Seconds));
+    Log($"| {name} | {opsPerSecond:F0} | {p95:F1} | {errors} |");
+}
+Log("");
+
+// Backups: the snapshot the Database Backup task takes, and (with --restore-from <SQLite backup file>) restoring one
+// into Postgres, which is also how an existing SQLite library moves to Postgres.
+var work = Directory.CreateTempSubdirectory("javbuddy-bench-");
+try
+{
+    var location = new BackupLocation(work.FullName, provider == DatabaseProvider.Sqlite
+        ? new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(options.Connection).DataSource : "", options.Connection, provider);
+    var snapshotPath = Path.Combine(work.FullName, "snapshot.db");
+    var snapshot = Stopwatch.StartNew();
+    await BackupDatabase.SnapshotAsync(location, snapshotPath, default);
+    Log($"Backup snapshot: {snapshot.Elapsed.TotalSeconds:F1} s ({new FileInfo(snapshotPath).Length / 1048576.0:F0} MB SQLite file)");
+    if (options.RestoreFrom is { } restoreFrom && provider == DatabaseProvider.Postgres)
+    {
+        var copy = Path.Combine(work.FullName, "restore.db");
+        File.Copy(restoreFrom, copy);
+        var restore = Stopwatch.StartNew();
+        var restored = await BackupDatabase.RestoreIntoPostgresAsync(copy, options.Connection, default);
+        Log($"Restore SQLite backup into Postgres: {restore.Elapsed.TotalSeconds:F1} s ({restored:N0} rows, {restored / restore.Elapsed.TotalSeconds:N0} rows/s)");
+    }
+}
+finally
+{
+    Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+    work.Delete(recursive: true);
+}
+Log("");
+
+await File.AppendAllTextAsync(options.Output, report.ToString());
+Console.WriteLine($"Appended to {Path.GetFullPath(options.Output)}");
+return 0;
+
+static async Task<List<double>> TimeAsync(Func<Task> run, int warmup, int iterations)
+{
+    for (var i = 0; i < warmup; i++) await run();
+    var times = new List<double>(iterations);
+    for (var i = 0; i < iterations; i++)
+    {
+        var watch = Stopwatch.StartNew();
+        await run();
+        times.Add(watch.Elapsed.TotalMilliseconds);
+    }
+    return times;
+}
+
+static double Percentile(List<double> values, double p)
+{
+    var sorted = values.Order().ToList();
+    return sorted[(int)Math.Min(sorted.Count - 1, Math.Ceiling(p * sorted.Count) - 1)];
+}
+
+static async Task<(double OpsPerSecond, double P95, int Errors)> ThroughputAsync(
+    List<(string Name, Func<Task> Run)> pool, int workers, TimeSpan duration)
+{
+    var stop = Stopwatch.StartNew();
+    var latencies = new System.Collections.Concurrent.ConcurrentBag<double>();
+    var errors = 0;
+    await Task.WhenAll(Enumerable.Range(0, workers).Select(worker => Task.Run(async () =>
+    {
+        var next = worker;
+        while (stop.Elapsed < duration)
+        {
+            var watch = Stopwatch.StartNew();
+            try
+            {
+                await pool[next++ % pool.Count].Run();
+                latencies.Add(watch.Elapsed.TotalMilliseconds);
+            }
+            catch (Exception)
+            {
+                Interlocked.Increment(ref errors);
+            }
+        }
+    })));
+    var all = latencies.ToList();
+    return (all.Count / stop.Elapsed.TotalSeconds, all.Count == 0 ? 0 : Percentile(all, 0.95), errors);
+}
+
+internal sealed class Factory(Func<AppDbContext> create) : IDbContextFactory<AppDbContext>
+{
+    public AppDbContext CreateDbContext() => create();
+}
+
+internal sealed record Options(string Provider, string Connection, bool Seed, double Scale, int Iterations, int Warmup,
+    int Concurrency, int Seconds, string? Label, string Output, string? RestoreFrom)
+{
+    public static Options Parse(string[] args)
+    {
+        string? Value(string name) => args.SkipWhile(a => a != name).Skip(1).FirstOrDefault();
+        return new Options(
+            Value("--provider") ?? "sqlite",
+            Value("--connection") ?? throw new ArgumentException("--connection is required."),
+            args.Contains("--seed"),
+            double.Parse(Value("--scale") ?? "1", CultureInfo.InvariantCulture),
+            int.Parse(Value("--iterations") ?? "30", CultureInfo.InvariantCulture),
+            int.Parse(Value("--warmup") ?? "3", CultureInfo.InvariantCulture),
+            int.Parse(Value("--concurrency") ?? "16", CultureInfo.InvariantCulture),
+            int.Parse(Value("--seconds") ?? "15", CultureInfo.InvariantCulture),
+            Value("--label"),
+            Value("--output") ?? "benchmark-results.md",
+            Value("--restore-from"));
+    }
+}

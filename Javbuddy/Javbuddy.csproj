@@ -31,6 +31,7 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <!-- The public API's OpenAPI document (/api/v1/openapi.json) and its Scalar reference UI (/api/docs). -->
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <!-- The MCP server at /mcp (Startup/McpEndpoints.cs, Services/Mcp): the official C# SDK, Streamable HTTP. -->

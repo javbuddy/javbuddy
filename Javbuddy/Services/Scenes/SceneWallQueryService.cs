@@ -757,10 +757,10 @@ public sealed partial class SceneWallQueryService(
         {
             var pattern = TextPattern(filter);
             query = query.Where(s =>
-                (s.Title != null && EF.Functions.Like(s.Title, pattern, SqlLike.EscapeChar))
-                || (s.Movie.Code != null && EF.Functions.Like(s.Movie.Code, pattern, SqlLike.EscapeChar))
-                || (s.Movie.MetaTitle != null && EF.Functions.Like(s.Movie.MetaTitle, pattern, SqlLike.EscapeChar))
-                || (s.Movie.Title != null && EF.Functions.Like(s.Movie.Title, pattern, SqlLike.EscapeChar)));
+                (s.Title != null && DbText.Like(s.Title, pattern, SqlLike.EscapeChar))
+                || (s.Movie.Code != null && DbText.Like(s.Movie.Code, pattern, SqlLike.EscapeChar))
+                || (s.Movie.MetaTitle != null && DbText.Like(s.Movie.MetaTitle, pattern, SqlLike.EscapeChar))
+                || (s.Movie.Title != null && DbText.Like(s.Movie.Title, pattern, SqlLike.EscapeChar)));
         }
         if (filter.FavoritesOnly)
         {
@@ -803,10 +803,10 @@ public sealed partial class SceneWallQueryService(
         {
             var pattern = TextPattern(filter);
             query = query.Where(h =>
-                (h.Title != null && EF.Functions.Like(h.Title, pattern, SqlLike.EscapeChar))
-                || (h.Movie.Code != null && EF.Functions.Like(h.Movie.Code, pattern, SqlLike.EscapeChar))
-                || (h.Movie.MetaTitle != null && EF.Functions.Like(h.Movie.MetaTitle, pattern, SqlLike.EscapeChar))
-                || (h.Movie.Title != null && EF.Functions.Like(h.Movie.Title, pattern, SqlLike.EscapeChar)));
+                (h.Title != null && DbText.Like(h.Title, pattern, SqlLike.EscapeChar))
+                || (h.Movie.Code != null && DbText.Like(h.Movie.Code, pattern, SqlLike.EscapeChar))
+                || (h.Movie.MetaTitle != null && DbText.Like(h.Movie.MetaTitle, pattern, SqlLike.EscapeChar))
+                || (h.Movie.Title != null && DbText.Like(h.Movie.Title, pattern, SqlLike.EscapeChar)));
         }
         if (filter.FavoritesOnly)
         {
@@ -875,9 +875,9 @@ public sealed partial class SceneWallQueryService(
         {
             var pattern = TextPattern(filter);
             query = query.Where(a =>
-                (a.Movie.Code != null && EF.Functions.Like(a.Movie.Code, pattern, SqlLike.EscapeChar))
-                || (a.Movie.MetaTitle != null && EF.Functions.Like(a.Movie.MetaTitle, pattern, SqlLike.EscapeChar))
-                || (a.Movie.Title != null && EF.Functions.Like(a.Movie.Title, pattern, SqlLike.EscapeChar)));
+                (a.Movie.Code != null && DbText.Like(a.Movie.Code, pattern, SqlLike.EscapeChar))
+                || (a.Movie.MetaTitle != null && DbText.Like(a.Movie.MetaTitle, pattern, SqlLike.EscapeChar))
+                || (a.Movie.Title != null && DbText.Like(a.Movie.Title, pattern, SqlLike.EscapeChar)));
         }
         if (filter.FavoritesOnly)
         {

@@ -1,25 +1,27 @@
-using Microsoft.Data.Sqlite;
+using Javbuddy.Data;
 
 namespace Javbuddy.Services.Backups;
 
-/// <summary>Where the app's SQLite database lives and where its backups are kept. Backups default to a
-/// <c>backups</c> folder next to the database (the <c>/data</c> volume in Docker); <c>Backup__Path</c> moves them.</summary>
-public sealed record BackupLocation(string Folder, string DatabasePath, string ConnectionString)
+/// <summary>Which database is backed up and where its backups are kept. Backups default to a <c>backups</c> folder in the
+/// data folder (next to the SQLite file, or <c>Data:Path</c> with Postgres; the <c>/data</c> volume in Docker);
+/// <c>Backup__Path</c> moves them. <see cref="DatabasePath"/> is the SQLite file, and empty with Postgres.</summary>
+public sealed record BackupLocation(string Folder, string DatabasePath, string ConnectionString, DatabaseProvider Provider = DatabaseProvider.Sqlite)
 {
-    /// <summary>Where a restore waits, hidden from the backup list, until the next startup swaps it in.</summary>
+    /// <summary>Where a restore waits, hidden from the backup list, until the next startup applies it.</summary>
     public string PendingFolder => Path.Combine(Folder, ".restore-pending");
 
     public string PendingDatabasePath => Path.Combine(PendingFolder, BackupArchive.DatabaseEntryName);
 
     public static BackupLocation Resolve(IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("Default") ?? "Data Source=Javbuddy.db";
+        var provider = JavbuddyDatabase.GetProvider(configuration);
+        var connectionString = JavbuddyDatabase.GetConnectionString(configuration, provider);
         // SQLite opens a relative path against the working directory, so that's what the database path means.
-        var databasePath = Path.GetFullPath(new SqliteConnectionStringBuilder(connectionString).DataSource);
+        var databasePath = DataDirectory.SqliteDatabasePath(configuration) ?? "";
         var configured = configuration["Backup:Path"];
         var folder = string.IsNullOrWhiteSpace(configured)
-            ? Path.Combine(Path.GetDirectoryName(databasePath)!, "backups")
+            ? Path.Combine(DataDirectory.Resolve(configuration), "backups")
             : Path.GetFullPath(configured);
-        return new BackupLocation(folder, databasePath, connectionString);
+        return new BackupLocation(folder, databasePath, connectionString, provider);
     }
 }

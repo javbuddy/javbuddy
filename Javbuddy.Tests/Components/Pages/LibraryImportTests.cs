@@ -31,7 +31,7 @@ public class LibraryImportTests : BunitContext
         }
     }
 
-    private readonly TestDbContextFactory factory = new();
+    private readonly TestDbContextFactory factory = TestDbContextFactory.ForComponents();
     private readonly TaskCompletionSource releaseRescan = new();
     private readonly ScheduledTaskRunTracker tracker = new();
 

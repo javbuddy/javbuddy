@@ -26,7 +26,7 @@ public class ActivityQueueTests : BunitContext
 
     private TestDbContextFactory SetUpServices()
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton(new TorrentChangeNotifier());
 

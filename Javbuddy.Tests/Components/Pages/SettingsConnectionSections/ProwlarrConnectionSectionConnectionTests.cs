@@ -15,7 +15,7 @@ public class ProwlarrConnectionSectionConnectionTests : BunitContext
 {
     private IProwlarrClient SetUpServices(IConfiguration? configuration = null)
     {
-        var dbFactory = new TestDbContextFactory();
+        var dbFactory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
         Services.AddSingleton<IConnectionSettingsSaveService>(new ConnectionSettingsSaveService(dbFactory));
         Services.AddSingleton(configuration ?? new ConfigurationBuilder().Build());
@@ -86,7 +86,7 @@ public class ProwlarrConnectionSectionConnectionTests : BunitContext
     [Fact]
     public async Task WhenEnvConfigured_TestConnection_DoesNotPersistTheEnvValuesToTheDatabase()
     {
-        var dbFactory = new TestDbContextFactory();
+        var dbFactory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
         Services.AddSingleton<IConnectionSettingsSaveService>(new ConnectionSettingsSaveService(dbFactory));
         Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>

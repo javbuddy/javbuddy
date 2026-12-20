@@ -1,7 +1,7 @@
+using Javbuddy.Data;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
-using Microsoft.Data.Sqlite;
 
 namespace Javbuddy.Services.Monitoring;
 
@@ -39,26 +39,12 @@ public class DiskSpaceService(
     public Task<List<DiskSpaceInfo>> GetDiskSpaceAsync(CancellationToken ct = default) =>
         GetDiskSpaceAsync(ResolveDataDirectory(configuration, environment.ContentRootPath), imageCache.RootPath, ct);
 
-    /// <summary>The directory holding the SQLite DB, with Program.cs's own connection-string fallback, so it reports
-    /// the directory actually in effect rather than just what's configured; a relative path is taken from the content
-    /// root. The DB, image cache and DataProtection key ring are meant to live together under it (see Dockerfile), so
-    /// System &gt; Status shows it for checking a volume mount.</summary>
-    public static string ResolveDataDirectory(IConfiguration configuration, string contentRootPath)
-    {
-        var connectionString = configuration.GetConnectionString("Default") ?? "Data Source=Javbuddy.db";
-        var dataSource = new SqliteConnectionStringBuilder(connectionString).DataSource;
-        var directory = Path.GetDirectoryName(dataSource);
-        if (string.IsNullOrEmpty(directory))
-        {
-            directory = contentRootPath;
-        }
-        else if (!Path.IsPathRooted(directory))
-        {
-            directory = Path.GetFullPath(directory, contentRootPath);
-        }
-
-        return directory;
-    }
+    /// <summary>The data directory in effect (<see cref="DataDirectory"/>: the SQLite DB's folder, or <c>Data:Path</c> on
+    /// Postgres), with Program.cs's own connection-string fallback; a relative path is taken from the content root. The DB,
+    /// image cache and DataProtection key ring are meant to live together under it (see Dockerfile), so System &gt; Status
+    /// shows it for checking a volume mount.</summary>
+    public static string ResolveDataDirectory(IConfiguration configuration, string contentRootPath) =>
+        DataDirectory.Resolve(configuration, contentRootPath);
 
     public async Task<List<DiskSpaceInfo>> GetDiskSpaceAsync(string dataDirectory, string imageCachePath, CancellationToken ct = default)
     {

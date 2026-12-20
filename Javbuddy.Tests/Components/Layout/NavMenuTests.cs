@@ -36,7 +36,7 @@ public class NavMenuTests : BunitContext
     private TestDbContextFactory SetUpServices(TorrentChangeNotifier? notifier = null, ScheduledTaskChangeNotifier? taskNotifier = null, params IScheduledTask[] tasks)
     {
         Services.AddSingleton(discoverySettings);
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton(notifier ?? new TorrentChangeNotifier());
         var scheduledTaskNotifier = taskNotifier ?? new ScheduledTaskChangeNotifier();

@@ -105,6 +105,12 @@ public static class AppDbContextImageCacheExtensions
                 $"Values for {spec.Entity.Name} must be exactly: {string.Join(", ", spec.SharedProperties)}.", nameof(shared));
         }
 
+        // A value as the column stores it: on Postgres a file timestamp is a tick count, not a timestamp (see FileTimestamp).
+        object? ToProvider(string property, object? value) =>
+            value is not null && entityType.FindProperty(property)?.GetTypeMapping().Converter is { } converter
+                ? converter.ConvertToProvider(value)
+                : value;
+
         string Column(string property) => "\"" + (entityType.FindProperty(property)?.GetColumnName(store)
             ?? throw new InvalidOperationException($"{spec.Entity.Name}.{property} is not a mapped column.")) + "\"";
 
@@ -116,7 +122,7 @@ public static class AppDbContextImageCacheExtensions
         args[1] = thumbStorageId;
         for (var i = 0; i < sharedCount; i++)
         {
-            args[2 + i] = shared[spec.SharedProperties[i]];
+            args[2 + i] = ToProvider(spec.SharedProperties[i], shared[spec.SharedProperties[i]]);
         }
 
         args[fullVariantIndex] = VariantFull;

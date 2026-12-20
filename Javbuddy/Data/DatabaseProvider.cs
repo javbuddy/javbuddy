@@ -1,0 +1,100 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
+
+namespace Javbuddy.Data;
+
+/// <summary>The database engine behind <see cref="AppDbContext"/>, chosen with <c>Database:Provider</c>.</summary>
+public enum DatabaseProvider
+{
+    Sqlite,
+    Postgres,
+}
+
+/// <summary>Reads the configured provider and connection string, and configures a context for either engine. Shared by the
+/// app, the design-time factories, the tests and the benchmarks, so they all build the same model the same way.</summary>
+public static class JavbuddyDatabase
+{
+    public const string DefaultSqliteConnectionString = "Data Source=Javbuddy.db";
+
+    /// <summary>The configured provider; accepts <c>Sqlite</c>, <c>Postgres</c> or <c>PostgreSQL</c> in any case.</summary>
+    public static DatabaseProvider GetProvider(IConfiguration configuration) =>
+        ParseProvider(configuration.GetValue("Database:Provider", "Sqlite"));
+
+    public static DatabaseProvider ParseProvider(string? value) => value?.Trim().ToUpperInvariant() switch
+    {
+        null or "" or "SQLITE" => DatabaseProvider.Sqlite,
+        "POSTGRES" or "POSTGRESQL" => DatabaseProvider.Postgres,
+        _ => throw new InvalidOperationException($"Unsupported Database:Provider '{value}'. Use Sqlite or Postgres."),
+    };
+
+    /// <summary>The main connection string. SQLite falls back to <see cref="DefaultSqliteConnectionString"/>; Postgres has no
+    /// sensible default, so a missing one fails at startup rather than at the first query.</summary>
+    public static string GetConnectionString(IConfiguration configuration, DatabaseProvider provider) =>
+        configuration.GetConnectionString("Default") is { Length: > 0 } connectionString
+            ? connectionString
+            : provider == DatabaseProvider.Sqlite
+                ? DefaultSqliteConnectionString
+                : throw new InvalidOperationException(
+                    "Database:Provider is Postgres but ConnectionStrings:Default is not set (e.g. "
+                    + "ConnectionStrings__Default=\"Host=db;Database=javbuddy;Username=javbuddy;Password=...\").");
+
+    /// <summary>The context type that carries the provider's model and migrations: <see cref="AppDbContext"/> for SQLite,
+    /// <see cref="PostgresAppDbContext"/> for Postgres. Everything else asks for <see cref="AppDbContext"/>.</summary>
+    public static Type ContextType(DatabaseProvider provider) =>
+        provider == DatabaseProvider.Postgres ? typeof(PostgresAppDbContext) : typeof(AppDbContext);
+
+    /// <summary>Points <paramref name="options"/> at the database. Split queries on both engines: the movie and actor detail
+    /// queries include several collections, which a single query would multiply into a cartesian product.</summary>
+    public static DbContextOptionsBuilder Configure(DbContextOptionsBuilder options, DatabaseProvider provider, string connectionString)
+    {
+        switch (provider)
+        {
+            case DatabaseProvider.Sqlite:
+                options.UseSqlite(connectionString, sqlite =>
+                    sqlite.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery));
+                break;
+            case DatabaseProvider.Postgres:
+                options.UseNpgsql(connectionString, npgsql => npgsql
+                    .SetPostgresVersion(PostgresAppDbContext.MinimumServerVersion, 0)
+                    .UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery));
+                // NULL sorts where SQLite puts it, so every sort means the same on both providers.
+                options.ReplaceService<IQuerySqlGeneratorFactory, SqliteNullOrderingQuerySqlGeneratorFactory>();
+                break;
+        }
+        return options;
+    }
+
+    /// <summary>Registers <c>IDbContextFactory&lt;AppDbContext&gt;</c> for the provider. <paramref name="configure"/> adds what
+    /// every context needs beyond the connection (interceptors).</summary>
+    public static IServiceCollection AddAppDbContextFactory(
+        this IServiceCollection services,
+        DatabaseProvider provider,
+        string connectionString,
+        Action<IServiceProvider, DbContextOptionsBuilder> configure)
+    {
+        if (provider == DatabaseProvider.Postgres)
+        {
+            services.AddDbContextFactory<PostgresAppDbContext>((sp, options) =>
+                configure(sp, Configure(options, provider, connectionString)));
+            services.AddSingleton<IDbContextFactory<AppDbContext>>(sp =>
+                new DerivedDbContextFactory<PostgresAppDbContext>(sp.GetRequiredService<IDbContextFactory<PostgresAppDbContext>>()));
+        }
+        else
+        {
+            services.AddDbContextFactory<AppDbContext>((sp, options) =>
+                configure(sp, Configure(options, provider, connectionString)));
+        }
+        return services;
+    }
+}
+
+/// <summary>Hands out a provider-specific derived context (<see cref="PostgresAppDbContext"/>) wherever the app asks for
+/// <c>IDbContextFactory&lt;AppDbContext&gt;</c>.</summary>
+public sealed class DerivedDbContextFactory<TContext>(IDbContextFactory<TContext> inner) : IDbContextFactory<AppDbContext>
+    where TContext : AppDbContext
+{
+    public AppDbContext CreateDbContext() => inner.CreateDbContext();
+
+    public async Task<AppDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
+        await inner.CreateDbContextAsync(cancellationToken);
+}

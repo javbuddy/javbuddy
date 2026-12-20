@@ -19,7 +19,7 @@ public class LocalLibrarySectionTests : BunitContext
     [Fact]
     public void LocalLibrarySection_RendersTitle()
     {
-        using var dbFactory = new TestDbContextFactory();
+        using var dbFactory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
         Services.AddSingleton<IConnectionSettingsSaveService>(new ConnectionSettingsSaveService(dbFactory));
         Services.AddSingleton(Substitute.For<IConfiguration>());
@@ -43,7 +43,7 @@ public class LocalLibrarySectionTests : BunitContext
     [Fact]
     public void Save_RaisesOnSaved()
     {
-        using var dbFactory = new TestDbContextFactory();
+        using var dbFactory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
         Services.AddSingleton<IConnectionSettingsSaveService>(new ConnectionSettingsSaveService(dbFactory));
         Services.AddSingleton(Substitute.For<IConfiguration>());

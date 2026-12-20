@@ -91,6 +91,27 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
         Assert.Equal(expected, shortfall?.Root);
     }
 
+    [Javbuddy.Tests.TestSupport.PostgresFact]
+    public async Task RunAsync_OnPostgres_VacuumsAndAnalyzes()
+    {
+        using var factory = new Javbuddy.Tests.TestSupport.TestDbContextFactory();
+        await using (var db = factory.CreateDbContext())
+        {
+            db.Tags.AddRange(Enumerable.Range(0, 50).Select(i => new Tag { Name = $"Tag {i}" }));
+            await db.SaveChangesAsync();
+        }
+
+        var summary = await new DatabaseMaintenanceTask(factory).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+
+        Assert.StartsWith("vacuumed and analyzed the database (", summary);
+        await using var check = factory.CreateDbContext();
+        // VACUUM (ANALYZE) records when it last ran on each table.
+        var analyzed = await check.Database
+            .SqlQueryRaw<DateTime?>("SELECT last_analyze AS \"Value\" FROM pg_stat_user_tables WHERE relname = 'Tags'")
+            .SingleAsync();
+        Assert.NotNull(analyzed);
+    }
+
     private sealed class Factory(DbContextOptions<AppDbContext> options) : IDbContextFactory<AppDbContext>
     {
         public AppDbContext CreateDbContext() => new(options);

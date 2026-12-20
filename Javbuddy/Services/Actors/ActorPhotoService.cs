@@ -165,13 +165,13 @@ public sealed class ActorPhotoService(
             const string esc = SqlLike.EscapeChar;
             query = query.Where(p =>
                 (p.Actor != null && (
-                    (p.Actor.FirstName != null && EF.Functions.Like(p.Actor.FirstName, pattern, esc)) ||
-                    (p.Actor.LastName != null && EF.Functions.Like(p.Actor.LastName, pattern, esc)) ||
-                    (p.Actor.LastName != null && p.Actor.FirstName != null && EF.Functions.Like(p.Actor.LastName + " " + p.Actor.FirstName, pattern, esc)) ||
-                    (p.Actor.FirstName != null && p.Actor.LastName != null && EF.Functions.Like(p.Actor.FirstName + " " + p.Actor.LastName, pattern, esc)) ||
-                    (p.Actor.JapaneseNameKanji != null && EF.Functions.Like(p.Actor.JapaneseNameKanji, pattern, esc)) ||
-                    (p.Actor.JapaneseNameKana != null && EF.Functions.Like(p.Actor.JapaneseNameKana, pattern, esc)))) ||
-                (p.Album != null && EF.Functions.Like(p.Album.Name, pattern, esc)));
+                    (p.Actor.FirstName != null && DbText.Like(p.Actor.FirstName, pattern, esc)) ||
+                    (p.Actor.LastName != null && DbText.Like(p.Actor.LastName, pattern, esc)) ||
+                    (p.Actor.LastName != null && p.Actor.FirstName != null && DbText.Like(p.Actor.LastName + " " + p.Actor.FirstName, pattern, esc)) ||
+                    (p.Actor.FirstName != null && p.Actor.LastName != null && DbText.Like(p.Actor.FirstName + " " + p.Actor.LastName, pattern, esc)) ||
+                    (p.Actor.JapaneseNameKanji != null && DbText.Like(p.Actor.JapaneseNameKanji, pattern, esc)) ||
+                    (p.Actor.JapaneseNameKana != null && DbText.Like(p.Actor.JapaneseNameKana, pattern, esc)))) ||
+                (p.Album != null && DbText.Like(p.Album.Name, pattern, esc)));
         }
 
         query = sort switch
@@ -279,7 +279,8 @@ public sealed class ActorPhotoService(
         {
             int processed = 0;
             // Albums order by UploadedAt, so it comes from the position in the batch: reading the clock per file would
-            // let a clock step during a long upload reorder the pages.
+            // let a clock step during a long upload reorder the pages. One microsecond apart, the finest step Postgres
+            // keeps (SQLite keeps the 100 ns tick).
             var batchStart = DateTime.UtcNow;
             foreach (var item in PhotoFileNameOrder.Sort(items, item => item.FileName))
             {
@@ -292,7 +293,7 @@ public sealed class ActorPhotoService(
                     await stream.CopyToAsync(file, ct);
                 }
 
-                photos.Add(await IngestAsync(actorId, albumId, upload.Path, batchStart.AddTicks(processed), ct));
+                photos.Add(await IngestAsync(actorId, albumId, upload.Path, batchStart.AddMicroseconds(processed), ct));
                 processed++;
                 progress?.Report(processed);
             }

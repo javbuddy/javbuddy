@@ -18,7 +18,7 @@ public class VideoPlayerModalTests : BunitContext
     private readonly IJellyfinClient jellyfinClient = Substitute.For<IJellyfinClient>();
     private readonly IMovieStreamService streamService = Substitute.For<IMovieStreamService>();
     private readonly ITrickplayService trickplayService = Substitute.For<ITrickplayService>();
-    private readonly TestDbContextFactory factory = new();
+    private readonly TestDbContextFactory factory = TestDbContextFactory.ForComponents();
     private readonly Javbuddy.Services.ClipExport.IClipExportService clipExport = Substitute.For<Javbuddy.Services.ClipExport.IClipExportService>();
 
     public VideoPlayerModalTests()

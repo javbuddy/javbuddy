@@ -29,7 +29,7 @@ public class SystemStatusTests : BunitContext
     private (TestDbContextFactory Factory, IJavinizerClient Javinizer, IProwlarrClient Prowlarr, IQBittorrentClient QBittorrent, IJellyfinClient Jellyfin) SetUpServices(
         string? connectionString = null, string contentRootPath = "", ImageCacheSettings? imageCacheSettings = null)
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         JSInterop.SetupModule("./Components/Shared/UptimeClock.razor.js").Mode = JSRuntimeMode.Loose;
 

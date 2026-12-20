@@ -15,22 +15,45 @@ namespace Javbuddy.Tests.TestSupport;
 /// dispose the factory itself once the test is done with it.
 /// By default every context shares that one connection, which isn't thread-safe: a test whose
 /// contexts run concurrently uses <see cref="WithConnectionPerContext"/> instead.
+/// With <c>JAVBUDDY_TEST_POSTGRES</c> set (see <see cref="TestPostgres"/>) it is backed by a throwaway PostgreSQL
+/// database instead, where every context has its own pooled connection either way. bUnit component tests use
+/// <see cref="ForComponents"/>, which stays on SQLite: they assert right after an event handler returns, relying on
+/// Microsoft.Data.Sqlite completing async calls synchronously, while Npgsql's really are asynchronous. The services they
+/// render through are tested on both providers.
 /// </summary>
 public sealed class TestDbContextFactory : IDbContextFactory<AppDbContext>, IDisposable
 {
-    private readonly SqliteConnection _connection;
-    private readonly DbContextOptions<AppDbContext> _options;
+    private readonly SqliteConnection? _connection;
+    private readonly string? _postgresConnectionString;
+    private readonly Func<AppDbContext> _create;
+
+    /// <summary>The provider these contexts run on.</summary>
+    public DatabaseProvider Provider { get; }
 
     /// <summary>What the contexts' ClipActorStaleInterceptor signals, as the app's worker would see it.</summary>
     public ClipActorRefreshSignal ClipActorSignal { get; } = new();
 
     public TestDbContextFactory(params IInterceptor[] interceptors)
-        : this(connectionPerContext: false, interceptors)
+        : this(connectionPerContext: false, TestPostgres.Provider, interceptors)
     {
     }
 
-    private TestDbContextFactory(bool connectionPerContext, IInterceptor[] interceptors)
+    private TestDbContextFactory(bool connectionPerContext, DatabaseProvider provider, IInterceptor[] interceptors)
     {
+        Provider = provider;
+        // As in the app, every save keeps the stored effective actors' stale flag in step.
+        IInterceptor[] allInterceptors = [new ClipActorStaleInterceptor(ClipActorSignal), .. interceptors];
+
+        if (provider == DatabaseProvider.Postgres)
+        {
+            _postgresConnectionString = TestPostgres.CreateMigratedDatabase();
+            var postgres = new DbContextOptionsBuilder<PostgresAppDbContext>();
+            JavbuddyDatabase.Configure(postgres, DatabaseProvider.Postgres, _postgresConnectionString);
+            var postgresOptions = postgres.AddInterceptors(allInterceptors).Options;
+            _create = () => new PostgresAppDbContext(postgresOptions);
+            return;
+        }
+
         // A named shared-cache database lets each context open its own connection to it, as
         // production's file database does; the factory's connection keeps it alive. Pooling is off
         // so no pooled connection keeps it alive after the factory is disposed.
@@ -43,26 +66,41 @@ public sealed class TestDbContextFactory : IDbContextFactory<AppDbContext>, IDis
         var builder = new DbContextOptionsBuilder<AppDbContext>();
         Action<SqliteDbContextOptionsBuilder> sqliteOptions = o =>
             o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery);
-        _options = (connectionPerContext
+        var options = (connectionPerContext
                 ? builder.UseSqlite(connectionString, sqliteOptions)
                 : builder.UseSqlite(_connection, sqliteOptions))
-            // As in the app, every save keeps the stored effective actors' stale flag in step.
-            .AddInterceptors([new ClipActorStaleInterceptor(ClipActorSignal), .. interceptors])
+            .AddInterceptors(allInterceptors)
             .Options;
+        _create = () => new AppDbContext(options);
 
-        using var context = new AppDbContext(_options);
+        using var context = _create();
         context.Database.EnsureCreated();
     }
 
     /// <summary>A factory whose contexts each open their own connection, for tests that use
     /// several contexts at once.</summary>
     public static TestDbContextFactory WithConnectionPerContext(params IInterceptor[] interceptors) =>
-        new(connectionPerContext: true, interceptors);
+        new(connectionPerContext: true, TestPostgres.Provider, interceptors);
 
-    public AppDbContext CreateDbContext() => new(_options);
+    /// <summary>A factory for a bUnit component test: always SQLite (see the class summary).</summary>
+    public static TestDbContextFactory ForComponents(params IInterceptor[] interceptors) =>
+        new(connectionPerContext: false, DatabaseProvider.Sqlite, interceptors);
+
+    /// <summary><see cref="ForComponents"/> with a connection per context.</summary>
+    public static TestDbContextFactory ForComponentsWithConnectionPerContext(params IInterceptor[] interceptors) =>
+        new(connectionPerContext: true, DatabaseProvider.Sqlite, interceptors);
+
+    public AppDbContext CreateDbContext() => _create();
 
     public Task<AppDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(CreateDbContext());
 
-    public void Dispose() => _connection.Dispose();
+    public void Dispose()
+    {
+        _connection?.Dispose();
+        if (_postgresConnectionString is not null)
+        {
+            TestPostgres.Drop(_postgresConnectionString);
+        }
+    }
 }

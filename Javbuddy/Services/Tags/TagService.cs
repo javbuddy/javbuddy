@@ -104,7 +104,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         if (!string.IsNullOrWhiteSpace(search))
         {
             var pattern = SqlLike.Contains(search.Trim());
-            query = query.Where(t => EF.Functions.Like(t.Name, pattern, SqlLike.EscapeChar) || (t.ParentTag != null && EF.Functions.Like(t.ParentTag.Name, pattern, SqlLike.EscapeChar)));
+            query = query.Where(t => DbText.Like(t.Name, pattern, SqlLike.EscapeChar) || (t.ParentTag != null && DbText.Like(t.ParentTag.Name, pattern, SqlLike.EscapeChar)));
         }
 
         var projected = await ToListItemsAsync(db, query, ct);
@@ -419,7 +419,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         if (!string.IsNullOrWhiteSpace(search))
         {
             var pattern = SqlLike.Contains(search.Trim());
-            query = query.Where(t => EF.Functions.Like(t.Name, pattern, SqlLike.EscapeChar));
+            query = query.Where(t => DbText.Like(t.Name, pattern, SqlLike.EscapeChar));
         }
 
         var candidates = await query
@@ -473,7 +473,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
         if (createReplacementRule)
         {
-            var ruleExists = await db.TagReplacementRules.AnyAsync(r => EF.Functions.Collate(r.SourceValue, "NOCASE") == source.Name, ct);
+            var ruleExists = await db.TagReplacementRules.AnyAsync(r => DbText.NoCase(r.SourceValue) == source.Name, ct);
             if (!ruleExists)
             {
                 db.TagReplacementRules.Add(new TagReplacementRule
@@ -505,7 +505,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         foreach (var rule in rulesTargetingSource)
         {
             var alreadyCoveredByTarget = await db.TagReplacementRules.AnyAsync(r =>
-                r.Id != rule.Id && r.TargetTagId == target.Id && r.MatchMode == rule.MatchMode && EF.Functions.Collate(r.SourceValue, "NOCASE") == rule.SourceValue, ct);
+                r.Id != rule.Id && r.TargetTagId == target.Id && r.MatchMode == rule.MatchMode && DbText.NoCase(r.SourceValue) == rule.SourceValue, ct);
             if (alreadyCoveredByTarget)
             {
                 db.TagReplacementRules.Remove(rule);
@@ -563,7 +563,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
             return TagOperationResult.Fail("Cannot ignore a category that has subtags. Reparent or delete the subtags first.");
         }
 
-        var alreadyIgnored = await db.IgnoredTags.AnyAsync(i => EF.Functions.Collate(i.Value, "NOCASE") == tag.Name, ct);
+        var alreadyIgnored = await db.IgnoredTags.AnyAsync(i => DbText.NoCase(i.Value) == tag.Name, ct);
         if (!alreadyIgnored)
         {
             db.IgnoredTags.Add(new IgnoredTag { Value = tag.Name, MatchMode = TagMatchMode.CaseInsensitive });
@@ -675,7 +675,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         var relevantRules = await db.TagReplacementRules
             .Where(r => r.TargetTagId == target.Id
                 || loadedSourceIds.Contains(r.TargetTagId)
-                || (createReplacementRule && sourceNames.Contains(EF.Functions.Collate(r.SourceValue, "NOCASE"))))
+                || (createReplacementRule && sourceNames.Contains(DbText.NoCase(r.SourceValue))))
             .ToListAsync(ct);
         var rulesBySourceTag = relevantRules.Where(r => r.TargetTagId != target.Id).ToLookup(r => r.TargetTagId);
 

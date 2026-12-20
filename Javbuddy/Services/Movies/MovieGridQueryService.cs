@@ -300,9 +300,17 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         if (take <= 0) return [];
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var rows = await BuildOrderedQuery(db, filter, sort)
+        // The window's ids first, then its rows: in one query Postgres computes the per-row subqueries below for every
+        // row OFFSET skips (about 170 ms at row 6,000 of 30,000, against 3 ms on SQLite).
+        var ids = await BuildOrderedQuery(db, filter, sort)
             .Skip(skip)
             .Take(take)
+            .Select(m => m.Id)
+            .ToListAsync(ct);
+        if (ids.Count == 0) return [];
+
+        var rows = await db.Movies
+            .Where(m => ids.Contains(m.Id))
             .AsNoTracking()
             .Select(m => new
             {
@@ -346,7 +354,9 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
             row.Movie.PosterVersion = PosterVersion.Compute(row.PosterCachedAt, row.MetaCoverUrl);
             row.Movie.PosterBlurHash = row.PosterBlurHash;
         }
-        return rows.Select(row => row.Movie).ToList();
+        var position = ids.Select((id, index) => (id, index)).ToDictionary(p => p.id, p => p.index);
+        // A movie deleted between the two queries is simply left out.
+        return rows.Select(row => row.Movie).OrderBy(movie => position[movie.Id]).ToList();
     }
 
     public async Task<List<Movie>> GetWithFilesAsync(MovieGridFilter filter, MovieGridSort sort, CancellationToken ct = default)
@@ -501,14 +511,14 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         {
             var pattern = SqlLike.Contains(filter.Text.Trim());
             query = query.Where(m =>
-                (m.Code != null && EF.Functions.Like(m.Code, pattern, SqlLike.EscapeChar))
-                || (m.MetaTitle != null && EF.Functions.Like(m.MetaTitle, pattern, SqlLike.EscapeChar))
-                || (m.Title != null && EF.Functions.Like(m.Title, pattern, SqlLike.EscapeChar)));
+                (m.Code != null && DbText.Like(m.Code, pattern, SqlLike.EscapeChar))
+                || (m.MetaTitle != null && DbText.Like(m.MetaTitle, pattern, SqlLike.EscapeChar))
+                || (m.Title != null && DbText.Like(m.Title, pattern, SqlLike.EscapeChar)));
         }
         if (!string.IsNullOrWhiteSpace(filter.CodePrefix))
         {
             var codePrefix = SqlLike.StartsWith(filter.CodePrefix);
-            query = query.Where(m => m.Code != null && EF.Functions.Like(m.Code, codePrefix, SqlLike.EscapeChar));
+            query = query.Where(m => m.Code != null && DbText.Like(m.Code, codePrefix, SqlLike.EscapeChar));
         }
 
         return query;

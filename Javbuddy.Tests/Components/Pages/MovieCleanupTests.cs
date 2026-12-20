@@ -45,7 +45,7 @@ public class MovieCleanupTests : BunitContext
         IMovieStreamService? streamService = null,
         ITrickplayService? trickplayService = null)
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IMovieSceneService>(new MovieSceneService(factory));
         Services.AddSingleton<IMovieDetailQueryService>(new MovieDetailQueryService(factory));

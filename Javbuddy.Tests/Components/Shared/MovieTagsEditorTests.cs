@@ -13,7 +13,7 @@ namespace Javbuddy.Tests.Components.Shared;
 
 public class MovieTagsEditorTests : BunitContext
 {
-    private readonly TestDbContextFactory factory = new();
+    private readonly TestDbContextFactory factory = TestDbContextFactory.ForComponents();
     private readonly TagService tagService;
     private readonly int movieId;
 

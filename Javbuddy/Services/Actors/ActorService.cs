@@ -212,8 +212,8 @@ public class ActorService(
             .Include(a => a.CupSizePeriods)
             .FirstOrDefaultAsync(a => a.FirstName != null
                 && ((a.LastName == null && a.FirstName == route)
-                    || (a.PlaceholderMovieId == null && a.LastName != null && EF.Functions.Collate(a.LastName + " " + a.FirstName, "NOCASE") == route)
-                    || (a.PlaceholderMovieId != null && EF.Functions.Collate(a.FirstName + " (" + a.LastName + ")", "NOCASE") == route)
+                    || (a.PlaceholderMovieId == null && a.LastName != null && DbText.NoCase(a.LastName + " " + a.FirstName) == route)
+                    || (a.PlaceholderMovieId != null && DbText.NoCase(a.FirstName + " (" + a.LastName + ")") == route)
                     || a.Aliases.Any(al => al.Name == route)), ct);
     }
 
@@ -598,11 +598,11 @@ public class ActorService(
             .Where(a => a.Id != actorId && a.FirstName != null)
             .FirstOrDefaultAsync(a =>
                 (a.LastName == null && a.FirstName == trimmed)
-                || (a.LastName != null && EF.Functions.Collate(a.LastName + " " + a.FirstName, "NOCASE") == trimmed)
-                || (a.LastName != null && EF.Functions.Collate(a.FirstName + " " + a.LastName, "NOCASE") == trimmed)
-                || (a.JapaneseNameKanji != null && EF.Functions.Collate(a.JapaneseNameKanji, "NOCASE") == trimmed)
-                || (a.JapaneseNameKana != null && EF.Functions.Collate(a.JapaneseNameKana, "NOCASE") == trimmed)
-                || (a.R18DevName != null && EF.Functions.Collate(a.R18DevName, "NOCASE") == trimmed), ct);
+                || (a.LastName != null && DbText.NoCase(a.LastName + " " + a.FirstName) == trimmed)
+                || (a.LastName != null && DbText.NoCase(a.FirstName + " " + a.LastName) == trimmed)
+                || (a.JapaneseNameKanji != null && DbText.NoCase(a.JapaneseNameKanji) == trimmed)
+                || (a.JapaneseNameKana != null && DbText.NoCase(a.JapaneseNameKana) == trimmed)
+                || (a.R18DevName != null && DbText.NoCase(a.R18DevName) == trimmed), ct);
 
         if (otherActorPrimary is not null)
         {

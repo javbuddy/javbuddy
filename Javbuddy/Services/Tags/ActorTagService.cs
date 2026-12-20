@@ -69,7 +69,7 @@ public class ActorTagService(IDbContextFactory<AppDbContext> dbFactory, IClipTag
         if (!string.IsNullOrWhiteSpace(search))
         {
             var pattern = SqlLike.Contains(search.Trim());
-            query = query.Where(t => EF.Functions.Like(t.Name, pattern, SqlLike.EscapeChar) || (t.ParentTag != null && EF.Functions.Like(t.ParentTag.Name, pattern, SqlLike.EscapeChar)));
+            query = query.Where(t => DbText.Like(t.Name, pattern, SqlLike.EscapeChar) || (t.ParentTag != null && DbText.Like(t.ParentTag.Name, pattern, SqlLike.EscapeChar)));
         }
 
         var tags = await query.Select(t => new

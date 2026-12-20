@@ -41,6 +41,37 @@ jobs:
           path: TestResults/unit/*.trx
           if-no-files-found: ignore
 
+  # The DB-backed unit tests again, on PostgreSQL (see docs/database-workflow.md, "Testing on PostgreSQL").
+  test-postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      JAVBUDDY_TEST_POSTGRES: Host=localhost;Port=5432;Username=postgres;Password=postgres
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fontconfig
+      - run: dotnet test Javbuddy.Tests/Javbuddy.Tests.csproj --logger "trx;LogFileName=unit-postgres.trx" --results-directory TestResults/unit-postgres
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-unit-postgres
+          path: TestResults/unit-postgres/*.trx
+          if-no-files-found: ignore
+
   e2e:
     runs-on: ubuntu-latest
     steps:
@@ -65,7 +96,7 @@ jobs:
 
   # Fork PRs get a read-only token and can't write checks/comments, so they only get the raw logs.
   publish-test-results:
-    needs: [test, e2e]
+    needs: [test, test-postgres, e2e]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     permissions:
@@ -83,6 +114,12 @@ jobs:
           check_name: Unit test results
           comment_title: Unit test results
           files: artifacts/test-results-unit/*.trx
+      - name: Unit test results (PostgreSQL)
+        uses: EnricoMi/publish-unit-test-result-action@v2
+        with:
+          check_name: Unit test results (PostgreSQL)
+          comment_title: Unit test results (PostgreSQL)
+          files: artifacts/test-results-unit-postgres/*.trx
       - name: E2E test results
         uses: EnricoMi/publish-unit-test-result-action@v2
         with:
@@ -93,7 +130,7 @@ jobs:
   # Each platform builds natively on its own runner (compiling ffmpeg under QEMU emulation would be
   # far too slow) and pushes by digest; docker-merge then stitches the digests into one multi-arch tag.
   docker-build:
-    needs: [format, test, e2e]
+    needs: [format, test, test-postgres, e2e]
     strategy:
       fail-fast: false
       matrix:

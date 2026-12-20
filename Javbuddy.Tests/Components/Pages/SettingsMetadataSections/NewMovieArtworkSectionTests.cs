@@ -10,7 +10,7 @@ namespace Javbuddy.Tests.Components.Pages.SettingsMetadataSections;
 
 public class NewMovieArtworkSectionTests : BunitContext
 {
-    private readonly TestDbContextFactory dbFactory = new();
+    private readonly TestDbContextFactory dbFactory = TestDbContextFactory.ForComponents();
 
     protected override void Dispose(bool disposing)
     {

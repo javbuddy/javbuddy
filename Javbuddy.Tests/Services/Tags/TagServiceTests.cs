@@ -416,8 +416,9 @@ public class TagServiceTests
         Assert.True(result.Success);
 
         await using var verifyDb = await factory.CreateDbContextAsync();
-        var values = await verifyDb.TagReplacementRules.Where(r => r.TargetTagId == targetId).Select(r => r.SourceValue).OrderBy(v => v).ToListAsync();
-        Assert.Equal(["SOLO", "solo"], values);
+        var values = await verifyDb.TagReplacementRules.Where(r => r.TargetTagId == targetId).Select(r => r.SourceValue).ToListAsync();
+        // Sorted here: the database's text order differs per provider (binary on SQLite, the collation's on Postgres).
+        Assert.Equal(["SOLO", "solo"], values.Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -429,14 +430,15 @@ public class TagServiceTests
         Assert.Equal(small, large);
     }
 
-    [Fact]
+    [SqliteFact]
     public async Task MergeManyAsync_WithCaseVariantSourceNames_CreatesOneReplacementRulePerCaseInsensitiveName()
     {
         using var factory = new TestDbContextFactory();
         int sourceOneId, sourceTwoId, sourceThreeId, targetId;
         await using (var db = await factory.CreateDbContextAsync())
         {
-            // Tag.Name's NOCASE unique index only folds ASCII, so non-ASCII case-variant source tags can coexist.
+            // Tag.Name's NOCASE unique index only folds ASCII, so non-ASCII case-variant source tags can coexist (on
+            // SQLite only: Postgres's citext folds every letter, so they can't, hence [SqliteFact]).
             var sourceOne = new Tag { Name = "Ūncensored" };
             var sourceTwo = new Tag { Name = "ūNCENSORED" };
             var sourceThree = new Tag { Name = "Leaked" };

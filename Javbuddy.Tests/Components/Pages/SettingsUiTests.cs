@@ -9,7 +9,7 @@ namespace Javbuddy.Tests.Components.Pages;
 
 public class SettingsUiTests : BunitContext
 {
-    private readonly TestDbContextFactory dbFactory = new();
+    private readonly TestDbContextFactory dbFactory = TestDbContextFactory.ForComponents();
     private readonly Dictionary<string, string?> env = [];
 
     public SettingsUiTests()

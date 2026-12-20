@@ -58,7 +58,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_ForAnUnidentifiedPerformer_MarksThem_AndOffersOnlyWhatAppliesToThem()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -89,7 +89,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_RendersEditButton_AndHeroDetails()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -162,7 +162,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_NfoDriftFilterGroup_OrsSelectedDirections()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -217,7 +217,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_TracksScrollPerActor_OnceTheFilmographyRenders()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -262,7 +262,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_FilmographyCards_LinkToMovieDetailWithTheActorAsBackContext()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -295,7 +295,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_FilmographyCards_ShowDownloadingStatusAndToggleFavorite()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -336,7 +336,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_UnfavoritingWithTheFavoritesFilterOn_RemovesTheMovie()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -376,7 +376,7 @@ public class ActorDetailTests : InteractiveBunitContext
 
     private (TestDbContextFactory Factory, Javbuddy.Services.Movies.IMovieService MovieService, IActorService ActorService, Actor Actor) SetUpFavoritesPage()
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -452,7 +452,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [InlineData("Features", "Favorites", "GEN-003")]
     public async Task ActorDetail_GenreAndFeatureFilters_MatchTheMoviesPage(string group, string option, string expectedCodes)
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -501,7 +501,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void ActorDetail_RendersAliases_WhenPresent()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -530,7 +530,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_ClickingMergeButton_OpensMergeModal()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -565,7 +565,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_ClickingSearchButton_OpensMinnanoAvSearchModal()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -592,7 +592,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_DeleteButton_RequiresConfirmationBeforeDeleting()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -635,7 +635,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_DeleteConfirmation_CancelAndEscapeCloseWithoutDeleting()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -670,7 +670,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_RendersFavoriteButton_InToolbar_AndUpdatesOnToggle()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -721,7 +721,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void ActorDetail_RendersFavoriteStar_InHero_WhenActorIsFavoriteInitially()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -756,7 +756,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_ClickingSyncNfoButton_OpensSyncModal()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -790,7 +790,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_RendersRefreshButton_AndCallsActorServiceRefreshMetadata()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -825,7 +825,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void ActorDetail_DoesNotRenderMetadataSourceBadge()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -853,7 +853,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_ClickingAvatarWithImage_OpensLightboxModal()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -897,7 +897,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void ActorDetail_HeroAvatarImage_UsesImageVersionFromPortraitInfo()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -927,7 +927,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_ClickingAvatarWithoutImage_OpensUploadModal()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -965,7 +965,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void ActorDetail_RendersOpenInJellyfinLink_WhenJellyfinPersonIdLinked_AndClientResolvesUrl()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -1005,7 +1005,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void ActorDetail_RendersStaticJellyfinBadge_WhenJellyfinPersonIdLinked_ButClientReturnsNull()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -1045,7 +1045,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void ActorDetail_DoesNotRenderJellyfinBadge_WhenActorHasNoJellyfinPersonId()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -1075,7 +1075,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_FiltersByStatus_UpdatesVisibleMovies()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -1116,7 +1116,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_VrMovie_ShowsAVrBadgeOnItsPoster()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -1153,7 +1153,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_FiltersByText_AfterDebounce_UpdatesVisibleMovies()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -1195,7 +1195,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_LargeFilmography_RendersOnlyFirstBatchEager_RestAsJsLazy()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -1253,7 +1253,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_SortingMoviesByTitle_OrdersCorrectly()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -1295,7 +1295,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_SortingMoviesByAdded_OrdersByFileAddedThenCreated()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -1332,7 +1332,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_ChangingTheSortWithAStatusFilterOn_KeepsTheFilter_AndTheStatusCounts()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -1371,7 +1371,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_DefaultMovieSort_OrdersByReleaseDateDescending()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -1465,7 +1465,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_ClickingGenreFilter_ShowsOnlyMoviesWithThatTag()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -1503,7 +1503,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_ClickingAContentTypeAgain_ExcludesIt_AndResetFiltersClearsTheExclusion()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -1549,7 +1549,7 @@ public class ActorDetailTests : InteractiveBunitContext
         // genre — both as a single facet in the dropdown and as a single exact match when clicked —
         // not get split into "Nasty" and "hardcore" pieces the way re-parsing MetaGenres's own
         // comma-joined text would.
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -1592,7 +1592,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_ResetFilters_RestoresAllMovies()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -1631,7 +1631,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_RendersPhysicalAttributes_WhenPopulated()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -1708,7 +1708,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void ActorDetail_CupSizePeriods_RenderChainWithCurrentStepAndDateTooltips()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami", CupSize = "C" };
         actor.CupSizePeriods.Add(new ActorCupSizePeriod { EffectiveFrom = new DateTime(2024, 1, 1), CupSize = "E" });
 
@@ -1727,7 +1727,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void ActorDetail_CupSizePeriodsWithoutBaseCup_StillShowCupAttribute()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
         actor.CupSizePeriods.Add(new ActorCupSizePeriod { EffectiveFrom = new DateTime(2024, 1, 1), CupSize = "E" });
 
@@ -1742,7 +1742,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void ActorDetail_NoCupSizePeriods_ShowsPlainCupWithoutChain()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami", CupSize = "C" };
 
         var cut = RenderActorWithCupHistory(factory, actor);
@@ -1755,7 +1755,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_OmitsPhysicalAttributes_WhenEmpty()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -1788,7 +1788,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task MinnanoAvEnrichment_RefreshesPhotoGalleryWithoutRequiringPageRefresh()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -1821,7 +1821,7 @@ public class ActorDetailTests : InteractiveBunitContext
 
     private async Task<IRenderedComponent<ActorDetail>> RenderWithMoviesAsync(params MovieStatus[] movieStatuses)
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
@@ -1886,7 +1886,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_MoviesSection_KeepsItsCardAndEmptyState_WhenTheActorHasNoMovies()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         var cut = await RenderWithASceneAsync(factory);
 
         var section = cut.Find("section.actor-detail-movies.card");
@@ -1919,7 +1919,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task ActorDetail_ShowsOnlyTheClipSectionsTheActorHas_AfterMoviesByDefault()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         var cut = await RenderWithASceneAsync(factory);
 
         var section = cut.Find(".actor-clips");
@@ -1933,7 +1933,7 @@ public class ActorDetailTests : InteractiveBunitContext
     public async Task ActorDetail_OrdersSectionsAsTheBrowserRemembers()
     {
         JSInterop.Setup<string?>("lsActorDetailSections.get").SetResult("Scenes,Movies");
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         var cut = await RenderWithASceneAsync(factory);
 
         cut.WaitForAssertion(() =>
@@ -1945,7 +1945,7 @@ public class ActorDetailTests : InteractiveBunitContext
     public async Task ActorDetail_UsesThePosterOptionsTheBrowserRemembers()
     {
         JSInterop.Setup<string?>("lsPosterOptions.get").SetResult("""{"PosterSize":"small","ShowTitle":false}""");
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));

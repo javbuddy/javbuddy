@@ -79,7 +79,7 @@ services:
     environment:
       LocalLibrary__RootPaths__0: /media
     volumes:
-      - ./data:/data        # SQLite database + key ring — needs reliable file locking (not NFS)
+      - ./data:/data        # SQLite database, r18.dev dump, backups + key ring — needs reliable file locking (not NFS)
       - ./cache:/cache      # Regenerable image cache — fast disk, safe to lose
       - ./objects:/objects  # Actor photos and trickplay — bulk storage, NFS is fine
       - /path/to/your/library:/media
@@ -91,6 +91,8 @@ docker compose up -d
 ```
 
 Open <http://localhost:8080>. Javbuddy needs javinizer-go, and Prowlarr and qBittorrent for downloads. **[docs/getting-started.md](docs/getting-started.md)** walks through deploying them and the first run end to end.
+
+Javbuddy stores its data in a SQLite file under `/data` by default. To use PostgreSQL 18 or later instead (PgBouncer in transaction mode works), set `Database__Provider=Postgres` and `ConnectionStrings__Default`; see [PostgreSQL](docs/configuration.md#postgresql).
 
 Integrations can be configured in the UI or through environment variables (which then lock the UI field). Every setting, the path-mapping options for when Javbuddy, javinizer-go and qBittorrent see your files under different paths, and a Kubernetes example are in **[docs/configuration.md](docs/configuration.md)**.
 
@@ -122,7 +124,7 @@ The same key also turns on an MCP server at `/mcp`, so an AI assistant such as C
 ## Tech stack
 
 - .NET 11 Blazor Server (interactive server rendering over SignalR)
-- EF Core with SQLite
+- EF Core with SQLite (default) or PostgreSQL 18+
 - FFmpeg and MediaInfo for media work; WebGL for the VR viewer
 - Docker image with FFmpeg bundled
 

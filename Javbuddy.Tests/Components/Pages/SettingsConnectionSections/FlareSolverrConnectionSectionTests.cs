@@ -14,7 +14,7 @@ namespace Javbuddy.Tests.Components.Pages.SettingsConnectionSections;
 public class FlareSolverrConnectionSectionTests : BunitContext
 {
     private readonly IChallengeSolverClient solver = Substitute.For<IChallengeSolverClient>();
-    private readonly TestDbContextFactory dbFactory = new();
+    private readonly TestDbContextFactory dbFactory = TestDbContextFactory.ForComponents();
 
     public FlareSolverrConnectionSectionTests()
     {

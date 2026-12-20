@@ -81,30 +81,14 @@ if (!string.IsNullOrWhiteSpace(dataProtectionKeysPath))
         .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath));
 }
 
-// Database. Provider is configurable so we can move from SQLite (dev) to
-// Postgres later without touching call sites. Default is SQLite.
-var provider = builder.Configuration.GetValue("Database:Provider", "Sqlite");
-var connectionString = builder.Configuration.GetConnectionString("Default")
-    ?? "Data Source=Javbuddy.db";
+// Database: SQLite (default, a file next to the app) or PostgreSQL, chosen with Database:Provider.
+var provider = JavbuddyDatabase.GetProvider(builder.Configuration);
+var connectionString = JavbuddyDatabase.GetConnectionString(builder.Configuration, provider);
 
-builder.Services.AddDbContextFactory<AppDbContext>((sp, options) =>
+builder.Services.AddAppDbContextFactory(provider, connectionString, (sp, options) =>
 {
-    switch (provider)
-    {
-        case "Sqlite":
-            options.UseSqlite(connectionString, sqliteOptions =>
-                sqliteOptions.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery));
-            options.AddInterceptors(new SqlitePragmaInterceptor());
-            break;
-        // To enable Postgres later: add the Npgsql.EntityFrameworkCore.PostgreSQL
-        // package and uncomment the line below.
-        // case "Postgres":
-        //     options.UseNpgsql(connectionString);
-        //     break;
-        default:
-            throw new InvalidOperationException(
-                $"Unsupported Database:Provider '{provider}'.");
-    }
+    if (provider == DatabaseProvider.Sqlite)
+        options.AddInterceptors(new SqlitePragmaInterceptor());
     // Keeps the stored effective actors' stale flag in step with every tracked write.
     options.AddInterceptors(sp.GetRequiredService<ClipActorStaleInterceptor>());
 });
@@ -125,7 +109,7 @@ using (var scope = app.Services.CreateScope())
 {
     // A restore staged on System > Backups replaces the database file here, before anything opens it, and the
     // migrations below then bring an older backup up to date.
-    if (provider == "Sqlite")
+    if (provider == DatabaseProvider.Sqlite)
     {
         await BackupRestoreApplier.ApplyPendingAsync(
             BackupLocation.Resolve(app.Configuration), TimeProvider.System, app.Logger);
@@ -136,6 +120,10 @@ using (var scope = app.Services.CreateScope())
     db.Database.Migrate();
     if (db.Database.IsSqlite())
         SqlitePragmaInterceptor.EnableWal(db.Database, app.Logger);
+    else
+        // Postgres restores into the migrated schema, row by row, before anything else reads the database.
+        await BackupRestoreApplier.ApplyPendingToPostgresAsync(
+            BackupLocation.Resolve(app.Configuration), TimeProvider.System, app.Logger);
 
     var runner = scope.ServiceProvider.GetRequiredService<ScheduledTaskRunner>();
     await runner.CleanUpOrphanedRunsAsync();

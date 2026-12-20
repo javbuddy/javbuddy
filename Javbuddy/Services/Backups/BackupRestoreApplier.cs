@@ -1,16 +1,18 @@
 using System.Reflection;
+using Javbuddy.Data;
 using Microsoft.Data.Sqlite;
 
 namespace Javbuddy.Services.Backups;
 
-/// <summary>Swaps in a restore staged by <see cref="BackupService.StageRestoreAsync"/>. Runs at startup, before
-/// migrations and before anything has the database open, because the file can't be replaced under a running app's
-/// pooled connections. The database being replaced is first kept as a <c>pre-restore</c> backup; if that or the swap
-/// fails, the current database stays as it was.</summary>
+/// <summary>Applies a restore staged by <see cref="BackupService.StageRestoreAsync"/> at startup. SQLite: swaps the file
+/// in before migrations and before anything has the database open, because the file can't be replaced under a running
+/// app's pooled connections. Postgres: after migrations, replaces every row in one transaction. Either way the database
+/// being replaced is first kept as a <c>pre-restore</c> backup; if that or the restore fails, the current database stays
+/// as it was.</summary>
 public static class BackupRestoreApplier
 {
-    /// <summary>True when a staged restore replaced the database. A restore that fails is kept staged (and logged), so
-    /// it is retried at the next start instead of silently vanishing; one that succeeds is consumed.</summary>
+    /// <summary>True when a staged restore replaced the SQLite database. A restore that fails is kept staged (and logged),
+    /// so it is retried at the next start instead of silently vanishing; one that succeeds is consumed.</summary>
     public static async Task<bool> ApplyPendingAsync(BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct = default)
     {
         if (!File.Exists(location.PendingDatabasePath))
@@ -43,6 +45,51 @@ public static class BackupRestoreApplier
         }
 
         logger.LogWarning("Restored the database from a staged backup; the previous database is kept as a pre-restore backup.");
+        RemovePendingFolder(location, logger);
+        return true;
+    }
+
+    /// <summary>True when a staged restore replaced the Postgres database's contents. Call it after migrations, so the
+    /// schema exists. As with SQLite, a failed restore stays staged and the data stays as it was; unlike SQLite, a current
+    /// database that can't be snapshotted first blocks the restore, since there are no files to keep a copy of instead.</summary>
+    public static async Task<bool> ApplyPendingToPostgresAsync(BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct = default)
+    {
+        if (!File.Exists(location.PendingDatabasePath))
+        {
+            return false;
+        }
+
+        Directory.CreateDirectory(location.Folder);
+        var work = BackupArchive.CreateWorkFolder(location.Folder);
+        try
+        {
+            // A working copy, since migrating the backup to the current schema writes to it.
+            var copy = Path.Combine(work.FullName, BackupArchive.DatabaseEntryName);
+            File.Copy(location.PendingDatabasePath, copy);
+            // Before the pre-restore backup, so a backup Postgres would refuse anyway doesn't leave another full snapshot
+            // behind at every start while it stays staged.
+            await BackupDatabase.CheckRestorableIntoPostgresAsync(copy, location.ConnectionString, ct);
+            await KeepPreRestoreBackupAsync(location, time, logger, ct);
+            var rows = await BackupDatabase.RestoreIntoPostgresAsync(copy, location.ConnectionString, ct);
+            logger.LogWarning("Restored {Rows} rows from a staged backup; the previous database is kept as a pre-restore backup.", rows);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Applying the staged database restore failed; keeping the current database and the staged restore.");
+            return false;
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            work.Delete(recursive: true);
+        }
+
+        RemovePendingFolder(location, logger);
+        return true;
+    }
+
+    private static void RemovePendingFolder(BackupLocation location, ILogger logger)
+    {
         try
         {
             Directory.Delete(location.PendingFolder, recursive: true);
@@ -51,12 +98,11 @@ public static class BackupRestoreApplier
         {
             logger.LogWarning(ex, "Could not remove the staged restore folder {Folder}.", location.PendingFolder);
         }
-        return true;
     }
 
     /// <summary>Keeps what is about to be replaced: a pre-restore backup archive, or when SQLite can't read the
     /// database (the case where someone restores because it is damaged) a plain copy of its files in a
-    /// <c>pre-restore-files-*</c> folder. Throws only when neither could be made.</summary>
+    /// <c>pre-restore-files-*</c> folder. Throws only when neither could be made (on Postgres, when the snapshot fails).</summary>
     internal static async Task KeepPreRestoreBackupAsync(BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct)
     {
         Directory.CreateDirectory(location.Folder);
@@ -64,7 +110,7 @@ public static class BackupRestoreApplier
         try
         {
             var snapshot = Path.Combine(work.FullName, BackupArchive.DatabaseEntryName);
-            BackupDatabase.Snapshot(location.ConnectionString, snapshot);
+            await BackupDatabase.SnapshotAsync(location, snapshot, ct);
             var manifest = await BuildManifestAsync(snapshot, time.GetUtcNow().UtcDateTime, ct);
 
             // Built in the scratch folder and moved, so an interrupted write never leaves a half archive in the list.
@@ -72,7 +118,7 @@ public static class BackupRestoreApplier
             await BackupArchive.CreateAsync(zip, snapshot, manifest, ct);
             File.Move(zip, BackupService.UniquePath(location.Folder, BackupKind.PreRestore, manifest.CreatedUtc));
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException && location.Provider == DatabaseProvider.Sqlite)
         {
             logger.LogWarning(ex, "Could not snapshot the current database; keeping a plain copy of its files before the restore.");
             var copy = Directory.CreateDirectory(Path.Combine(location.Folder, $"pre-restore-files-{time.GetUtcNow().UtcDateTime:yyyyMMdd-HHmmss}"));
