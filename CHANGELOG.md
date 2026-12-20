@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-20
+
 ### Fixed
 
 - **On PostgreSQL, a long title, cast list, download link or error message no longer makes a save fail.** Text columns had length limits that SQLite never enforced, so the app writes scraped and derived text of any length; Postgres refused the whole save over one value past its limit, so a discovery run, a torrent grab through a long Prowlarr link, a library-wide cast sync or a long `.nfo` drift report could fail, and so could restoring a SQLite backup that held such a value (long drift details, download links over 2,000 characters and cast lists over 500 were seen in a real library). Every text column on Postgres is now unbounded `text`; upgrading changes the column types in place, without rewriting any table. A restore that failed for this reason and is still staged goes through after you upgrade and restart.
