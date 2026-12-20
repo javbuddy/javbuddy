@@ -90,9 +90,14 @@
                HTML, before the interactive circuit connects (matching App.razor's theme/sidebar
                flicker-prevention scripts). Loads whichever thumbnails the "show 5 rows" CSS
                collapse (ActorPhotoGallery.razor.css) currently renders within the visible grid
-               height, so visible photos never wait on the circuit/JS module. *@
+               height, so visible photos never wait on the circuit/JS module. It also runs when the
+               circuit's first render inserts it, in the middle of the batch that replaces the page:
+               measuring the grid there would lay out a page cut off below the gallery and clamp the
+               scroll position (going back to the actor from a movie would show the wrong place until
+               the Movies section restored it), so the measuring waits for a microtask, which runs once
+               the whole batch is in and still before the browser paints. *@
             <script>
-                (function () {
+                queueMicrotask(function () {
                     var grid = document.querySelector('.actor-photo-grid-preview .actor-photos-justified-grid');
                     if (!grid) return;
                     var maxHeight = grid.offsetHeight || 1120;
@@ -106,7 +111,7 @@
                             if (img.complete) img.classList.add('instant');
                         }
                     });
-                })();
+                });
             </script>
             @if (filteredPhotos.Count > 5)
             {
