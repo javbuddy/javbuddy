@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging.Abstractions;
+
 namespace Javbuddy.Services.Torrents.SortWizard;
 
 /// <summary>Step 6 of the TorrentSort wizard: running the organize call with a live elapsed-time
@@ -5,8 +7,11 @@ namespace Javbuddy.Services.Torrents.SortWizard;
 public sealed class OrganizeStep(
     WizardSession session,
     ITorrentSortService torrentSortService,
-    TimeProvider timeProvider) : IAsyncDisposable
+    TimeProvider timeProvider,
+    ILogger<OrganizeStep>? logger = null) : IAsyncDisposable
 {
+    private readonly ILogger<OrganizeStep> logger = logger ?? NullLogger<OrganizeStep>.Instance;
+
     private CancellationTokenSource? organizeTickerCts;
 
     public bool Organizing { get; private set; }
@@ -50,11 +55,14 @@ public sealed class OrganizeStep(
             activityCompleted = true;
             throw;
         }
-        catch
+        catch (Exception ex)
         {
+            // Shown in the error banner (with Retry) rather than rethrown: an exception escaping
+            // the click handler would leave the page on "Organizing…" until a reload.
+            logger.LogError(ex, "Organizing torrent download {TorrentDownloadId} failed", session.TorrentDownloadId);
+            OrganizeError = $"Organize failed: {ex.Message}";
             session.CompleteActivity(activityId, "File organization failed. Check the server logs for details.", failed: true);
             activityCompleted = true;
-            throw;
         }
         finally
         {

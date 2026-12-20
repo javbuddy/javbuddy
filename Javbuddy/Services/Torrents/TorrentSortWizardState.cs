@@ -43,7 +43,8 @@ public sealed class TorrentSortWizardState : IAsyncDisposable
         IFfmpegBinaryResolver ffmpegBinaryResolver,
         TaskActivityTracker? activities = null,
         TimeProvider? timeProvider = null,
-        ISortEditorLookupService? sortEditorLookup = null)
+        ISortEditorLookupService? sortEditorLookup = null,
+        ILogger<OrganizeStep>? organizeLogger = null)
     {
         this.torrentSortService = torrentSortService;
         this.pathMappingService = pathMappingService;
@@ -58,7 +59,7 @@ public sealed class TorrentSortWizardState : IAsyncDisposable
         Review = new ReviewStep(Session, torrentSortService);
         EditModal = new MovieEditModalState(Session, torrentSortService, dbFactory, sortEditorLookup ?? NullSortEditorLookup.Instance, time, Review.RefreshJobDataAsync);
         Preview = new PreviewStep(Session, torrentSortService);
-        Organize = new OrganizeStep(Session, torrentSortService, time);
+        Organize = new OrganizeStep(Session, torrentSortService, time, organizeLogger);
         Cleanup = new CleanupStep(Session, torrentSortService);
     }
 

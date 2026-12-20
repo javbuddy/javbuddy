@@ -12,6 +12,7 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Services.Torrents;
 
@@ -873,6 +874,31 @@ public class TorrentSortWizardStateTests
 
         Assert.Equal(WizardStep.Done, state.Step);
         Assert.Null(state.Organize.OrganizeError);
+    }
+
+    [Fact]
+    public async Task OrganizeAsync_ServiceThrows_ShowsErrorInsteadOfRethrowing()
+    {
+        // An exception escaping the click handler would leave the page on "Organizing…" until a
+        // reload; it must land in the error banner (with Retry) instead.
+        using var factory = new TestDbContextFactory();
+        var tracker = new TaskActivityTracker(new ScheduledTaskChangeNotifier(), TimeProvider.System);
+        var (state, sortService, _, _) = CreateState(factory, activities: tracker);
+        state.Destination = "/media/jav";
+        var notified = 0;
+        state.OnChange += () => notified++;
+
+        sortService.OrganizeAsync(Arg.Any<int>(), "/media/jav", Arg.Any<CancellationToken>())
+            .ThrowsAsync(new HttpRequestException("Connection refused"));
+
+        await state.Organize.OrganizeAsync();
+
+        Assert.False(state.Organize.Organizing);
+        Assert.Null(state.Organize.OrganizeStartedAt);
+        Assert.NotEqual(WizardStep.Done, state.Step);
+        Assert.Contains("Connection refused", state.Organize.OrganizeError);
+        Assert.True(notified > 0);
+        Assert.Equal(new TaskActivity("Sorting · movie sort", "File organization failed. Check the server logs for details.", false, Failed: true), tracker.Current);
     }
 
     [Fact]
