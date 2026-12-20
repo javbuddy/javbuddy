@@ -105,7 +105,7 @@ The short version (see [Getting started](docs/getting-started.md) for the full w
 
 ### Running from source
 
-Clone the repository (`git clone https://github.com/javbuddy/javbuddy.git`). Requires the .NET 11 SDK, plus `ffmpeg` and `ffprobe` on the `PATH` (or `Ffmpeg__Path` / `Ffmpeg__ProbePath`) for trickplay, previews and VR merge.
+Clone the repository (`git clone https://github.com/javbuddy/javbuddy.git`). Requires the .NET 11 SDK, plus `ffmpeg` and `ffprobe` on the `PATH` (or `Ffmpeg__Path` / `Ffmpeg__ProbePath`) for trickplay, previews and VR merge. The `ffmpeg` build needs the `libwebp` and `libsvtav1` encoders (`ffmpeg -encoders` lists them); most distribution and Homebrew builds include both.
 
 ```bash
 dotnet run --project Javbuddy

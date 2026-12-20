@@ -57,6 +57,7 @@ public class MovieDetailHoverPreviewFlowTests(E2EFixture fixture)
                     StorageId = Guid.NewGuid(),
                     SceneStartMs = window.StartMs,
                     SceneEndMs = window.EndMs,
+                    PreviewCodec = variant == SceneMediaService.VariantPreview ? ClipMediaGenerator.PreviewCodec : null,
                     UpdatedAt = DateTime.UtcNow,
                 };
                 var path = cache.GetStoragePath(row);

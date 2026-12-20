@@ -125,7 +125,7 @@ public class FfmpegClientTests
     [Fact]
     public void FrameArguments_UseOnlyEncodersTheBundledFfmpegHas_FullSizeWebpAsBt601()
     {
-        // The Docker image's ffmpeg is built with --enable-encoder=libwebp,libvpx_vp9,wrapped_avframe,pcm_s16le only,
+        // The Docker image's ffmpeg is built with --enable-encoder=libwebp,libsvtav1,wrapped_avframe,pcm_s16le only,
         // so a frame must not ask for mjpeg (an ".jpg" output would) or any other encoder.
         var args = FfmpegClient.BuildFrameWebpArguments("in.mp4", 603.5, false, "out.webp");
 
@@ -137,13 +137,14 @@ public class FfmpegClientTests
     }
 
     [Fact]
-    public void PreviewVideoArguments_CropLeftEye_SourceFrameRate_Vp9Crf32_TaggedBt709()
+    public void PreviewVideoArguments_CropLeftEye_SourceFrameRateUpTo60_Av1Crf34_TaggedBt709()
     {
         Assert.Equal(
             ["-hide_banner", "-nostdin", "-y", "-ss", "603", "-t", "4", "-i", "in.mp4", "-an", "-sn", "-dn",
              "-vf", "crop=iw/2:ih:0:0,scale=-2:360:flags=lanczos+accurate_rnd+full_chroma_int:out_color_matrix=bt709:out_range=tv,"
                  + "setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv",
-             "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "32", "-deadline", "good", "-cpu-used", "2", "-row-mt", "1",
+             "-fpsmax", "60",
+             "-c:v", "libsvtav1", "-crf", "34", "-preset", "6",
              "-pix_fmt", "yuv420p", "-f", "webm", "out.webm"],
             FfmpegClient.BuildPreviewVideoArguments("in.mp4", 603, 4, leftEyeOnly: true, "out.webm"));
     }

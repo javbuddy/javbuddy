@@ -15,12 +15,12 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261206182712_AddApexGrouping";
+    public override string LastMigrationId => "20261220154341_CachedImagePreviewCodec";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
-        modelBuilder.HasAnnotation("ProductVersion", "11.0.0");
+        modelBuilder.HasAnnotation("ProductVersion", "11.0.1");
 
         modelBuilder.Entity("Javbuddy.Models.Actor", b =>
             {
@@ -502,6 +502,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("Index")
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("PreviewCodec")
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Role")
                     .IsRequired()
