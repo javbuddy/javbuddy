@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **Javbuddy warns when javinizer-go won't allow a sort destination or download folder (#228).** javinizer-go only scans and organizes inside its `api.security.allowed_directories`, and a folder outside them used to fail only partway through the sort wizard, with "Access denied to requested directory". The Destination step, and a successful javinizer-go connection test in Settings, now name every destination alias, and every path mapping's javinizer-go folder, that isn't inside an allowed directory (or is inside a denied one). For a missing one, an **Add to javinizer-go's allowed directories** button adds that folder to javinizer-go's settings; nothing changes there unless you click it.
+
 ### Changed
 
 - **Actor Detail loads much faster for actors with many photos (#166).** The Photos card now renders 300 photos at a time instead of every tile at once (the next 300 load as you scroll once "Show all" is open; an album opened there still shows all its photos), and the photo count, albums and viewer still cover every photo. The Scenes, Highlights and Apexes sections' missing-image checks also run once per visit instead of twice.
