@@ -69,6 +69,7 @@ public static class AppDbContextImageCacheExtensions
             nameof(CachedImage.SceneStartMs),
             nameof(CachedImage.SceneEndMs),
             nameof(CachedImage.SourceIdentity),
+            nameof(CachedImage.PreviewCodec),
         ]);
 
     /// <summary>The entity properties the upsert for <paramref name="entity"/> writes (inserts, and updates on conflict

@@ -33,10 +33,10 @@ public interface IFfmpegClient
 
     /// <summary>Writes one full-resolution frame at <paramref name="seconds"/> as a high-quality WebP (the source for a
     /// generated poster or fanart, which a 360p still is too small for). leftEyeOnly crops a side-by-side VR frame to its left half. WebP rather than JPEG because the bundled
-    /// ffmpeg is built with only the libwebp and libvpx_vp9 encoders (see the Dockerfile); the caller converts it.</summary>
+    /// ffmpeg is built with only the libwebp and libsvtav1 encoders (see the Dockerfile); the caller converts it.</summary>
     Task<FfmpegRunResult> ExtractFrameWebpAsync(string inputPath, double seconds, bool leftEyeOnly, string outputPath, CancellationToken ct = default);
 
-    /// <summary>Writes a short, silent 360p VP9 WebM at the source frame rate (a scene hover preview, played muted
+    /// <summary>Writes a short, silent 360p AV1 WebM at the source frame rate (a scene hover preview, played muted
     /// and looping) starting at <paramref name="seconds"/>.</summary>
     Task<FfmpegRunResult> ExtractPreviewVideoAsync(string inputPath, double seconds, double durationSeconds, bool leftEyeOnly, string outputPath, CancellationToken ct = default);
 
@@ -593,18 +593,21 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
         outputPath,
     ];
 
-    // VP9 over animated WebP: motion compensation makes it ~120 KB at 10 fps instead of ~408 KB
-    // at higher quality. Picked over H.264 from a comparison on five real 1080p clips (VP9 crf 32:
-    // 42.2 dB / SSIM 0.979; H.264 crf 26 at the same SSIM was ~10% larger). -b:v 0 makes crf
-    // constant-quality; row-mt lets the 360p frame use more than one thread. The source frame rate
-    // (not the WebP's 10 fps) made it ~209 KB instead of ~119 KB on ~30 fps clips.
+    // A video codec over animated WebP: motion compensation makes it ~120 KB at 10 fps instead of
+    // ~408 KB at higher quality. AV1 (SVT-AV1 2.3, as bundled) replaced VP9 crf 32 / cpu-used 2
+    // after a comparison on 11 four-second clips from six real movies (1080p, 4K and 8K VR):
+    // preset 6 crf 34 came out 26% smaller at a slightly higher VMAF (96.0 vs 95.7, no clip more
+    // than 0.6 lower), and faster to encode, for ~125 MB more peak memory. crf 36 or preset 8 lost
+    // more than 0.5 VMAF on about half the clips. The source frame rate (not the WebP's 10 fps)
+    // made it ~209 KB instead of ~119 KB on ~30 fps clips. ClipMediaGenerator.PreviewCodec marks
+    // previews made with this codec; bump it when the codec changes so old ones are regenerated.
     public static List<string> BuildPreviewVideoArguments(string inputPath, double seconds, double durationSeconds, bool leftEyeOnly, string outputPath) =>
     [
         "-hide_banner", "-nostdin", "-y",
         "-ss", FormatSeconds(seconds), "-t", FormatSeconds(durationSeconds), "-i", inputPath,
         "-an", "-sn", "-dn",
         "-vf", SceneVideoFilter(leftEyeOnly, fps: null, bt709: true),
-        "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "32", "-deadline", "good", "-cpu-used", "2", "-row-mt", "1",
+        "-c:v", "libsvtav1", "-crf", "34", "-preset", "6",
         "-pix_fmt", "yuv420p", "-f", "webm",
         outputPath,
     ];

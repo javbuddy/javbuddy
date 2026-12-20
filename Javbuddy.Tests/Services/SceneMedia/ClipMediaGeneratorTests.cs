@@ -186,6 +186,45 @@ public sealed class ClipMediaGeneratorTests : IDisposable
     }
 
     [Fact]
+    public async Task GenerateAsync_StampsOnlyThePreviewWithItsCodec()
+    {
+        await SeedMovieAsync();
+
+        await Create().GenerateAsync("scene", 1, movieId, 10, 20, Window, [], CancellationToken.None);
+
+        var rows = await RowsAsync();
+        Assert.Equal(ClipMediaGenerator.PreviewCodec, rows.Single(r => r.Variant == SceneMediaService.VariantPreview).PreviewCodec);
+        Assert.Null(rows.Single(r => r.Variant == SceneMediaService.VariantThumb).PreviewCodec);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("vp9")]
+    public async Task GenerateAsync_PreviewFromAnotherCodec_RegeneratesOnlyThePreviewOverTheSameStorageId(string? oldCodec)
+    {
+        await SeedMovieAsync();
+        var generator = Create();
+        await generator.GenerateAsync("scene", 1, movieId, 10, 20, Window, [], CancellationToken.None);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await db.CachedImages.Where(r => r.Variant == SceneMediaService.VariantPreview)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.PreviewCodec, oldCodec));
+        }
+        var before = await RowsAsync();
+        Assert.False(generator.IsCurrent(before.Single(r => r.Variant == SceneMediaService.VariantPreview), Window));
+        Assert.True(generator.IsCurrent(before.Single(r => r.Variant == SceneMediaService.VariantThumb), Window));
+        calls.Clear();
+
+        var outcome = await generator.GenerateAsync("scene", 1, movieId, 10, 20, Window, before, CancellationToken.None);
+
+        Assert.True(outcome.WroteAny);
+        Assert.Equal(["preview"], calls.Select(c => c.Kind));
+        var after = await RowsAsync();
+        Assert.Equal(before.Select(r => r.StorageId).Order(), after.Select(r => r.StorageId).Order());
+        Assert.All(after, r => Assert.True(generator.IsCurrent(r, Window)));
+    }
+
+    [Fact]
     public async Task GenerateAsync_VariantsFilter_OnlyMakesTheRequestedOnes()
     {
         await SeedMovieAsync();
