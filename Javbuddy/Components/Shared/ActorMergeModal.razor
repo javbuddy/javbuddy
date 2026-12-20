@@ -33,7 +33,11 @@
                 <div class="col-md-6">
                     <label class="form-label text-muted small text-uppercase fw-semibold mb-1">@(SourceActor.IsPlaceholder ? "Unidentified (Will be deleted)" : "Source (Will be deleted)")</label>
                     <div class="actor-card source-card">
-                        @if (sourceHasImage)
+                        @if (sourceHasImage is null)
+                        {
+                            <Skeleton Circle="true" Width="44px" Height="44px" />
+                        }
+                        else if (sourceHasImage is true)
                         {
                             <div class="actor-card-avatar actor-card-avatar-photo">
                                 <img src="@($"/actor-image/{SourceActor.Id}/thumb")" alt="@SourceActor.DisplayName" />
@@ -60,7 +64,19 @@
 
                 <div class="col-md-6">
                     <label class="form-label text-muted small text-uppercase fw-semibold mb-1">Target (Canonical)</label>
-                    @if (selectedTarget is not null)
+                    @if (!candidatesLoaded)
+                    {
+                        @* The suggested target, if there is one, is picked once the candidates are in: a slot until then
+                           rather than "Select an actor" flipping to it. *@
+                        <div class="actor-card target-card-loading" aria-hidden="true">
+                            <Skeleton Circle="true" Width="44px" Height="44px" />
+                            <div class="actor-card-info">
+                                <div><Skeleton Width="8rem" /></div>
+                                <div class="small"><Skeleton Width="6rem" /></div>
+                            </div>
+                        </div>
+                    }
+                    else if (selectedTarget is not null)
                     {
                         <div class="actor-card target-card">
                             @if (selectedTarget.HasImage)
@@ -111,10 +127,24 @@
                            disabled="@isMerging" />
                 </div>
 
-                <div class="candidate-list">
-                    @if (isSearching)
+                <div class="candidate-list @(CandidatesPending ? "is-loading" : null)">
+                    @if (CandidatesPending)
                     {
-                        <div class="p-3 text-center"><LoadingIndicator /></div>
+                        @* Slots shaped like candidate rows while the list loads (on open or for a new filter), never
+                           "No candidate actors found." (docs/ui-guidelines.md, "Loading states"). *@
+                        <div class="candidate-list-loading" aria-busy="true">
+                            @for (var i = 0; i < 5; i++)
+                            {
+                                <div class="candidate-item candidate-item-skeleton">
+                                    <Skeleton Circle="true" Width="32px" Height="32px" />
+                                    <div class="candidate-info">
+                                        <div class="candidate-name"><Skeleton Width="9rem" /></div>
+                                        <div class="candidate-japanese"><Skeleton Width="7rem" /></div>
+                                    </div>
+                                    <div class="candidate-meta small"><Skeleton Width="4rem" /></div>
+                                </div>
+                            }
+                        </div>
                     }
                     else if (candidates.Count == 0)
                     {
@@ -223,12 +253,15 @@
     private IReadOnlyList<ActorMergeCandidate> candidates = [];
     private ActorMergeCandidate? selectedTarget;
     private bool isSearching;
+    private bool candidatesLoaded;
+    private bool CandidatesPending => isSearching || !candidatesLoaded;
     private int loadVersion;
     private readonly Debouncer searchDebouncer = new();
     private bool isMerging;
     private string? errorMessage;
     private int? loadedForActorId;
-    private bool sourceHasImage;
+    // Null until known, so the avatar is a slot rather than initials that turn into a photo.
+    private bool? sourceHasImage;
     private bool updateNfoOnDisk = true;
 
     protected override async Task OnParametersSetAsync()
@@ -241,6 +274,8 @@
             selectedTarget = null;
             errorMessage = null;
             updateNfoOnDisk = true;
+            candidates = [];
+            candidatesLoaded = false;
 
             if (SourceHasImage is true)
             {
@@ -248,6 +283,7 @@
             }
             else
             {
+                sourceHasImage = null;
                 sourceHasImage = await ActorService.HasImageAsync(SourceActor.Id);
             }
 
@@ -281,8 +317,12 @@
         }
         finally
         {
-            // Only the latest load owns the flag; a superseded one leaves it on for its successor.
-            if (version == loadVersion) isSearching = false;
+            // Only the latest load owns the flags; a superseded one leaves them for its successor.
+            if (version == loadVersion)
+            {
+                isSearching = false;
+                candidatesLoaded = true;
+            }
         }
     }
 

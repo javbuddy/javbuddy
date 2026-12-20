@@ -36,7 +36,6 @@ One row per product area.
 | `ActorImportFieldPicker.razor` | The "Select fields to import" rows of the MinnanoAv actor search modal | `ActorImportFieldPickerTests.cs` |
 | `ConnectionSettingsCard.razor` | Card UI for one integration's connection status/test/save form | `ConnectionSettingsCardTests.cs` |
 | `DropdownMenuButton.razor` | Button that opens a dropdown menu of actions | `DropdownMenuButtonTests.cs` |
-| `LoadingIndicator.razor` | Spinner/placeholder shown while data loads | `LoadingIndicatorTests.cs` |
 | `CastSearchAdd.razor` | Actor search box + results list for adding a tracked actor to a movie's cast; restylable via `--cast-search-*` CSS custom properties | `CastSearchAddTests.cs` |
 | `TagSearchAdd.razor` | Tag-library search box + results list for adding an approved tag to a movie; restylable via `--tag-search-*` CSS custom properties | `TagSearchAddTests.cs` |
 | `SearchAddBox.razor` | Generic debounced search box + results dropdown (the base of `CastSearchAdd` and `TagSearchAdd`) | `SearchAddBoxTests.cs` |

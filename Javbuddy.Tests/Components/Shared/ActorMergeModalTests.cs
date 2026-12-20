@@ -276,4 +276,41 @@ public class ActorMergeModalTests : BunitContext
 
         await actorService.Received(1).MergeAsync(1, 2, false, Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public void UntilTheCandidatesLoad_ShowsSlotRows_NotTheEmptyMessageOrAPickPrompt()
+    {
+        var actorService = Substitute.For<IActorService>();
+        // Both loads pending: the source image check runs before the candidate query, and the list must already
+        // read as loading during it.
+        var image = new TaskCompletionSource<bool>();
+        var pending = new TaskCompletionSource<IReadOnlyList<ActorMergeCandidate>>();
+        actorService.HasImageAsync(1, Arg.Any<CancellationToken>()).Returns(image.Task);
+        actorService.GetMergeCandidatesAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(pending.Task);
+        Services.AddSingleton(actorService);
+
+        var cut = Render<ActorMergeModal>(p => p
+            .Add(x => x.Show, true)
+            .Add(x => x.SourceActor, new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" }));
+
+        Assert.Contains("Mikami Yua", cut.Find(".source-card").TextContent);
+        Assert.NotNull(cut.Find(".source-card .skeleton-circle"));
+        Assert.Equal(5, cut.FindAll(".candidate-item-skeleton").Count);
+        Assert.NotNull(cut.Find(".target-card-loading .skeleton"));
+        Assert.DoesNotContain("No candidate actors found.", cut.Markup);
+        Assert.DoesNotContain("Select an actor from the list below", cut.Markup);
+        Assert.True(cut.Find(".btn-danger").HasAttribute("disabled"));
+
+        image.SetResult(false);
+        Assert.Equal(5, cut.FindAll(".candidate-item-skeleton").Count);
+        Assert.DoesNotContain("No candidate actors found.", cut.Markup);
+
+        pending.SetResult([new ActorMergeCandidate(2, "Mikami Yua", null, null, 5, false, true)]);
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".candidate-item")));
+        Assert.Contains("MY", cut.Find(".source-card .actor-card-avatar").TextContent);
+        Assert.Empty(cut.FindAll(".skeleton"));
+        Assert.Contains("Mikami Yua", cut.Find(".target-card").TextContent);
+        Assert.False(cut.Find(".btn-danger").HasAttribute("disabled"));
+    }
 }

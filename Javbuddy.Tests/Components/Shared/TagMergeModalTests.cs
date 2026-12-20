@@ -267,4 +267,28 @@ public class TagMergeModalTests : BunitContext
         Assert.DoesNotContain("Loading", cut.Find(".tag-candidate-list").TextContent);
         Assert.Contains("No candidate tags found.", cut.Find(".tag-candidate-list").TextContent);
     }
+
+    [Fact]
+    public void UntilTheCandidatesLoad_ShowsSlotRows_NotTheEmptyMessage()
+    {
+        var tagService = Substitute.For<ITagService>();
+        var pending = new TaskCompletionSource<IReadOnlyList<TagMergeCandidate>>();
+        tagService.GetMergeCandidatesAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(pending.Task);
+        Services.AddSingleton(tagService);
+
+        var cut = Render<TagMergeModal>(p => p
+            .Add(x => x.Show, true)
+            .Add(x => x.SourceTag, new Tag { Id = 1, Name = "Solowork" }));
+
+        Assert.Contains("Solowork", cut.Find(".tag-merge-notice").TextContent);
+        Assert.Equal(7, cut.FindAll(".tag-candidate-item-skeleton").Count);
+        Assert.DoesNotContain("No candidate tags found.", cut.Markup);
+        Assert.True(cut.Find(".btn-danger").HasAttribute("disabled"));
+
+        pending.SetResult([new TagMergeCandidate(2, "Solo", 5, true)]);
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".tag-candidate-item")));
+        Assert.Empty(cut.FindAll(".skeleton"));
+        Assert.False(cut.Find(".btn-danger").HasAttribute("disabled"));
+    }
 }

@@ -121,4 +121,39 @@ public class ActorNfoSyncModalTests : BunitContext
 
         Assert.True(closed);
     }
+
+    [Fact]
+    public void UntilThePreviewLoads_ShowsTheTableFrameWithSlots_NotTheEmptyMessage()
+    {
+        var nfoSyncService = Substitute.For<INfoSyncService>();
+        var pending = new TaskCompletionSource<ActorNfoSyncPreviewResult>();
+        nfoSyncService.PreviewSyncActorAsync(1, Arg.Any<IReadOnlyList<string>?>(), Arg.Any<CancellationToken>())
+            .Returns(pending.Task);
+        Services.AddSingleton(nfoSyncService);
+
+        var cut = Render<ActorNfoSyncModal>(p => p
+            .Add(x => x.Show, true)
+            .Add(x => x.Actor, new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" }));
+
+        Assert.Equal("true", cut.Find(".sync-preview-loading").GetAttribute("aria-busy"));
+        Assert.Contains("Current in .nfo", cut.Find("thead").TextContent);
+        Assert.Equal(8, cut.FindAll("tbody tr").Count);
+        Assert.NotNull(cut.Find(".sync-stats-bar .skeleton"));
+        Assert.DoesNotContain("No movies linked to this actor.", cut.Markup);
+        Assert.DoesNotContain("Loading", cut.Markup);
+        var syncButton = cut.Find(".btn-primary");
+        Assert.True(syncButton.HasAttribute("disabled"));
+        Assert.Equal("Sync .nfo Files", syncButton.TextContent.Trim());
+
+        pending.SetResult(new ActorNfoSyncPreviewResult(
+            1,
+            "Mikami Yua",
+            [new ActorNfoMoviePreview(10, "IPX-001", "Movie 1", "/path/1.nfo", ActorNfoMovieStatus.WillUpdate, ["Yua Mikami"], "Mikami Yua")]));
+
+        cut.WaitForAssertion(() => Assert.Contains("IPX-001", cut.Find("tbody tr").TextContent));
+        Assert.Single(cut.FindAll("tbody tr"));
+        Assert.Empty(cut.FindAll(".skeleton"));
+        Assert.Contains("Sync 1 .nfo File", cut.Find(".btn-primary").TextContent);
+        Assert.False(cut.Find(".btn-primary").HasAttribute("disabled"));
+    }
 }

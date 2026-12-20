@@ -8,9 +8,39 @@
         <ChildContent>
             @if (isLoading)
             {
-                <div class="p-4 text-center">
-                    <LoadingIndicator />
-                    <p class="text-muted small mt-2 mb-0">Scanning linked movie .nfo files…</p>
+                @* The scan runs when the dialog opens: its frame renders at once, with slots for the counts and movies
+                   until they're in, never "No movies linked" (docs/ui-guidelines.md, "Loading states"). *@
+                <div class="sync-preview-loading" aria-busy="true">
+                    <p class="text-muted small mb-3">
+                        Scans linked movie <code>.nfo</code> XML files on disk and aligns actor names matching aliases, reversed names, or previous spellings with canonical name <Skeleton Width="8rem" />.
+                    </p>
+                    <div class="sync-stats-bar mb-3">
+                        <Skeleton Width="4.5rem" Height="1.4em" />
+                    </div>
+                    <div class="sync-movie-list-container is-loading">
+                        <table class="table table-sm table-dark align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Movie</th>
+                                    <th>Current in .nfo</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @for (var i = 0; i < 8; i++)
+                                {
+                                    <tr>
+                                        <td>
+                                            <div><Skeleton Width="5rem" /></div>
+                                            <div class="small"><Skeleton Width="12rem" /></div>
+                                        </td>
+                                        <td><Skeleton Width="7rem" /></td>
+                                        <td><Skeleton Width="5.5rem" Height="1.4em" /></td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             }
             else if (errorMessage is not null)
@@ -124,7 +154,11 @@
             <button type="button" class="btn btn-secondary" @onclick="CloseAsync" disabled="@isSyncing">
                 @(syncResult is not null ? "Close" : "Cancel")
             </button>
-            @if (syncResult is null && previewResult is not null)
+            @if (isLoading)
+            {
+                <button type="button" class="btn btn-primary" disabled>Sync .nfo Files</button>
+            }
+            else if (syncResult is null && previewResult is not null)
             {
                 <button type="button"
                         class="btn btn-primary"

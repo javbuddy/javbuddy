@@ -129,7 +129,7 @@ public class ActorMissingTests : InteractiveBunitContext
     }
 
     [Fact]
-    public void Prerendering_ShowsLoadingIndicatorImmediately()
+    public void Prerendering_ShowsTheSkeletonImmediately()
     {
         var dumpStore = Substitute.For<IR18DevDumpStore>();
         using var factory = SetUpServices(dumpStore);
