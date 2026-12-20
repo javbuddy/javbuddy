@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-20
+
 ### Added
 
 - **PostgreSQL support.** Javbuddy can now store its data in PostgreSQL 18 or later as well as SQLite (still the default). Set `Database__Provider=Postgres` and `ConnectionStrings__Default`; the schema is created and upgraded at startup like on SQLite, and PgBouncer in transaction mode works. Codes, names and tags still match regardless of case on Postgres (through the `citext` extension, created automatically). Backups are portable: a backup made on either database restores onto either, which is also how you move an existing SQLite library to Postgres. On Postgres the Database Maintenance task runs `VACUUM (ANALYZE)`, and the r18.dev dump and backups are kept under the new `Data__Path` folder (`/data` in the Docker image). See [PostgreSQL](docs/configuration.md#postgresql).
