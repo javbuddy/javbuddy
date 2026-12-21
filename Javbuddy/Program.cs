@@ -2,6 +2,7 @@ using Javbuddy.Components;
 using Javbuddy.Data;
 using Javbuddy.Services.Backups;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tasks;
@@ -123,6 +124,10 @@ var app = builder.Build();
 
 // A malformed setting falls back to its saved value or default; say so once, rather than leave it silently ignored.
 ConfigurationDiagnostics.LogProblems(app.Configuration, app.Logger);
+
+// Make sure SQLITE_TMPDIR exists and drop temp leftovers from a crashed or killed earlier run.
+StartupTempFiles.Prepare(
+    Environment.GetEnvironmentVariable(StartupTempFiles.SqliteTmpDirVariable), Path.GetTempPath(), DateTime.UtcNow, app.Logger);
 
 // Apply pending migrations and clean up any orphaned task runs from prior shutdowns/crashes at startup.
 using (var scope = app.Services.CreateScope())
