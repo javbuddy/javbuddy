@@ -43,7 +43,7 @@
             <div class="form-check">
                 <input class="form-check-input" type="checkbox" id="jellyfin-enabled"
                        @bind="settings!.Enabled"
-                       disabled="@enabledEnvConfigured" />
+                       disabled="@(enabledEnvConfigured || envConfigured)" />
                 <label class="form-check-label" for="jellyfin-enabled">
                     Enable Jellyfin integration
                 </label>
