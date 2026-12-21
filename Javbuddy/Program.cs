@@ -89,6 +89,14 @@ if (!string.IsNullOrWhiteSpace(dataProtectionKeysPath))
         .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath));
 }
 
+// Believes X-Forwarded-Proto/Host/For only from a trusted reverse proxy (see ForwardedHeadersSetup).
+if (ForwardedHeadersSetup.IsEnabled(builder.Configuration))
+{
+    builder.Services.AddOptions<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>()
+        .Configure<ILoggerFactory>((options, loggers) =>
+            ForwardedHeadersSetup.Configure(options, builder.Configuration, loggers.CreateLogger(typeof(ForwardedHeadersSetup))));
+}
+
 // Database: SQLite (default, a file next to the app) or PostgreSQL, chosen with Database:Provider.
 var provider = JavbuddyDatabase.GetProvider(builder.Configuration);
 var connectionString = JavbuddyDatabase.GetConnectionString(builder.Configuration, provider);
@@ -148,6 +156,12 @@ using (var scope = app.Services.CreateScope())
 }
 
 // Configure the HTTP request pipeline.
+// First, so the scheme and host a TLS-terminating proxy forwards are in place before HSTS, redirects and link building.
+// With ASPNETCORE_FORWARDEDHEADERS_ENABLED=true the framework has already added it, with the same options.
+if (ForwardedHeadersSetup.IsEnabled(app.Configuration) && !ForwardedHeadersSetup.IsAddedByFramework(app.Configuration))
+{
+    app.UseForwardedHeaders();
+}
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);

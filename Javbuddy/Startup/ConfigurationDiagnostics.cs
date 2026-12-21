@@ -24,6 +24,7 @@ public static class ConfigurationDiagnostics
     public static readonly IReadOnlyList<TypedSetting> TypedSettings =
     [
         Bool("Backup:Enabled"),
+        Bool("ForwardedHeaders:Enabled"),
         Bool("DeoVr:Enabled"),
         Bool("Jellyfin:Enabled"),
         Bool("Mcp:Enabled"),

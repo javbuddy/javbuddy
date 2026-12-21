@@ -12,7 +12,7 @@ This guide takes you from nothing to a working Javbuddy with metadata, downloads
 | [qBittorrent](https://www.qbittorrent.org/) 5.2.0 or later | Downloading | Only for downloading |
 | [Jellyfin](https://jellyfin.org/) | "Open in Jellyfin" links | No |
 
-Javbuddy has no login of its own, so run it on a trusted network or behind an authenticating reverse proxy.
+Javbuddy has no login of its own, so run it on a trusted network or behind an authenticating reverse proxy (see [Reverse proxy](reverse-proxy.md); it must be served at the root of a host, not a sub-path). For logs, health checks, resources and where the data lives, see [Operations](operations.md).
 
 You also need a folder for your library (even an empty one) and, if you download, a folder for finished downloads.
 

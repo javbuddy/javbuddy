@@ -48,9 +48,9 @@ public static class ApiDocsEndpoints
             .AllowAnonymous();
     }
 
-    /// <summary>Sets the document's one server to the address the document was requested on, with the scheme from a
-    /// reverse proxy's X-Forwarded-Proto: the default uses the request's own scheme, which is http behind a proxy that
-    /// terminates HTTPS, and a browser then blocks Scalar's calls to it as mixed content.</summary>
+    /// <summary>Sets the document's one server to the address the document was requested on, with the scheme and host a
+    /// trusted reverse proxy forwarded (applied by the forwarded-headers middleware, see ForwardedHeadersSetup): with the
+    /// proxy's http scheme a browser would block Scalar's calls to it as mixed content.</summary>
     private sealed class ServerUrlTransformer(IHttpContextAccessor httpContextAccessor) : IOpenApiDocumentTransformer
     {
         public Task TransformAsync(OpenApiDocument document, OpenApiDocumentTransformerContext context, CancellationToken cancellationToken)

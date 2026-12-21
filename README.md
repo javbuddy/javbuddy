@@ -10,7 +10,7 @@ Javbuddy is a self-hosted manager for JAV collections, modeled on Sonarr/Radarr:
 
 - **AI disclosure.** This project was created 100% with AI.
 - **Adult content.** Javbuddy manages collections of adult videos and pulls metadata and cover images from adult-content sources. It is for adults only and ships no media. You are responsible for what you add to your library and for following the law where you live. Download only what you are allowed to.
-- **No authentication.** Javbuddy has no login of its own. Run it on a network you trust, or put it behind a reverse proxy that adds authentication, such as basic auth or an OIDC proxy.
+- **No authentication.** Javbuddy has no login of its own. Run it on a network you trust, or put it behind a reverse proxy that adds authentication, such as basic auth or an OIDC proxy (see [Reverse proxy](docs/reverse-proxy.md); Javbuddy must be served at the root of a host, not under a sub-path like `/javbuddy`).
 - **Docker only.** Docker is the only supported way to run it. Anything else, including native hosting on Windows or macOS, is best effort.
 - **Browser support.** It has been tested only on Chromium on desktop.
 
@@ -141,6 +141,8 @@ Javbuddy also has an MCP server at `/mcp`, so an AI assistant such as Claude Cod
 - [Getting started](docs/getting-started.md) — deploy javinizer-go, Prowlarr and qBittorrent, folder permissions, and the first run end to end
 - [Library guide](docs/library-guide.md) — folder layout, importing an existing collection, Torrent sort, path mappings
 - [Configuration reference](docs/configuration.md) — every setting, storage tiers, Compose and Kubernetes examples
+- [Reverse proxy](docs/reverse-proxy.md) — nginx, Caddy and Traefik, WebSockets, forwarded headers, and what an auth proxy must exempt
+- [Operations](docs/operations.md) — resources, logs, health and metrics, data locations, uninstalling
 - [Local library format](docs/local-library-format.md) — folder layout, `.nfo` dialects, `.actors/`
 - [Jellyfin integration](docs/jellyfin-integration.md) — the "Open in Jellyfin" links
 - [Screenshots](docs/screenshots.md) — the main pages, shown with a fictional demo library
