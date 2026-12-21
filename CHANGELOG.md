@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **Javbuddy now backs up the database before it upgrades it (#283).** When a new version has migrations to apply to an existing database, it first writes a pre-upgrade backup (`javbuddy-pre-upgrade-….zip` in the backup folder, listed as **Pre-upgrade** on System → Backups), even with `Backup__Enabled=false`, so an upgrade that fails halfway or a data fix-up that goes wrong can be undone without losing what changed since the last automatic backup. Like pre-restore backups, retention never deletes them. If that backup can't be written (a full disk, a backup folder it can't write to), Javbuddy refuses to start and leaves the database as it was, rather than upgrading without a safety net; the previous version still runs on it. See [Upgrading](docs/getting-started.md#upgrading).
+
 ### Changed
 
 - **Breaking (Docker): `:latest` now follows releases, not every push to `main` (#258).** The image used to be republished as `:latest` on every merge to `main`, so a compose file on `:latest` ran unreleased code, including database migrations that can't be undone. `:latest`, `:X.Y.Z`, `:X.Y` and `:X` are now published only when a release is published, and a pre-release gets only its full version tag. Builds of `main` are published as `:edge` and `:sha-<short>`. If you want the old behaviour, change your image to `ghcr.io/javbuddy/javbuddy:edge`; otherwise keep `:latest` or pin `:X.Y.Z`. The README, `docker-compose.yml` and the Upgrading guide describe both channels.

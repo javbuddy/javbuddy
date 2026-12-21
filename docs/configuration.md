@@ -96,9 +96,9 @@ Set on **System → Backups**; each setting here overrides its field there and l
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
 | `Backup:Path` | `Backup__Path` | `backups` next to the database file, or in `Data:Path` with Postgres (`/data/backups` in Docker) | Directory holding the backup archives. |
-| `Backup:Enabled` | `Backup__Enabled` | `true` | Create automatic backups. |
+| `Backup:Enabled` | `Backup__Enabled` | `true` | Create automatic backups. The pre-upgrade backup taken before a new version migrates the database is written either way. |
 | `Backup:FrequencyDays` | `Backup__FrequencyDays` | `1` | Days between automatic backups (1 to 36500). |
-| `Backup:RetentionDays` | `Backup__RetentionDays` | `10` | Days to keep automatic backups (1 to 36500); manual and pre-restore backups are never removed automatically. |
+| `Backup:RetentionDays` | `Backup__RetentionDays` | `10` | Days to keep automatic backups (1 to 36500); manual, pre-restore and pre-upgrade backups are never removed automatically. |
 
 ### Integrations
 
