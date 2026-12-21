@@ -1,11 +1,15 @@
 using Javbuddy.Components.Pages.ActorsSections;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
+using Javbuddy.Tests.TestSupport;
 
 namespace Javbuddy.Tests.Components.Pages.ActorsSections;
 
 public class ActorListFilterTests
 {
+    // The filter's query run over the cards the way the list used to, in memory (the SQL is compared with that in ActorListQueryParityTests).
+    private static List<ActorCardModel> Apply(ActorListFilter filter, IEnumerable<ActorCardModel> actors) => LegacyActorList.Apply(actors, filter.ToQuery());
+
     private static readonly ActorCardModel[] Actors =
     [
         new(1, "Aoi", 3, true, HeightCm: 150, CupSize: "B", OwnedCount: 3),
@@ -13,9 +17,9 @@ public class ActorListFilterTests
         new(3, "Yui", 2, true, IsFavorite: true, IsRetired: true, OwnedCount: 1),
     ];
 
-    private static ActorListFilter CreateFilter() => new() { HeightBounds = ActorCardText.HeightBounds(Actors) };
+    private static ActorListFilter CreateFilter() => new() { HeightBounds = LegacyActorList.HeightBounds(Actors) };
 
-    private static List<int> Ids(ActorListFilter filter) => filter.Apply(Actors).Select(a => a.Id).ToList();
+    private static List<int> Ids(ActorListFilter filter) => Apply(filter, Actors).Select(a => a.Id).ToList();
 
     [Fact]
     public void Text_MatchesNamesAndAliases()
@@ -56,7 +60,7 @@ public class ActorListFilterTests
         var filter = new ActorListFilter();
 
         filter.ContentTypes.Add(MovieContentType.Uncensored);
-        Assert.Equal([2], filter.Apply(actors).Select(a => a.Id).ToList());
+        Assert.Equal([2], Apply(filter, actors).Select(a => a.Id).ToList());
         Assert.Equal(1, filter.ActiveFilterCount);
 
         var restored = new ActorListFilter();
@@ -64,13 +68,13 @@ public class ActorListFilterTests
         Assert.Contains(MovieContentType.Uncensored, restored.ContentTypes);
 
         filter.ContentTypes.Add(MovieContentType.Decensored);
-        Assert.Equal([2, 3], filter.Apply(actors).Select(a => a.Id).ToList());
+        Assert.Equal([2, 3], Apply(filter, actors).Select(a => a.Id).ToList());
 
         filter.ClearContentTypes();
         filter.CycleContentType(MovieContentType.Decensored);
         filter.CycleContentType(MovieContentType.Decensored);
         Assert.Contains(MovieContentType.Decensored, filter.ExcludedContentTypes);
-        Assert.Equal([1, 2], filter.Apply(actors).Select(a => a.Id).ToList());
+        Assert.Equal([1, 2], Apply(filter, actors).Select(a => a.Id).ToList());
 
         var restoredExcluded = new ActorListFilter();
         restoredExcluded.Apply(filter.ToViewState());
@@ -92,7 +96,7 @@ public class ActorListFilterTests
 
         filter.SetSort("uncensored");
 
-        Assert.Equal([2, 1], filter.Apply(actors).Select(a => a.Id).ToList());
+        Assert.Equal([2, 1], Apply(filter, actors).Select(a => a.Id).ToList());
         Assert.Equal("3 uncensored", ActorCardText.SortValueBadge(actors[1], "uncensored"));
         Assert.True(ActorCardText.SortsByAttribute("uncensored"));
     }
@@ -108,7 +112,7 @@ public class ActorListFilterTests
         var filter = new ActorListFilter();
 
         filter.CycleTransgender();
-        Assert.Equal([1], filter.Apply(actors).Select(a => a.Id).ToList());
+        Assert.Equal([1], Apply(filter, actors).Select(a => a.Id).ToList());
         Assert.Equal("Transgender only", filter.TransgenderFilterLabel);
         Assert.Equal(1, filter.ActiveFilterCount);
 
@@ -117,7 +121,7 @@ public class ActorListFilterTests
         Assert.Equal(ActorTransgenderFilter.TransgenderOnly, restored.Transgender);
 
         filter.CycleTransgender();
-        Assert.Equal([2], filter.Apply(actors).Select(a => a.Id).ToList());
+        Assert.Equal([2], Apply(filter, actors).Select(a => a.Id).ToList());
         filter.Clear();
         Assert.Equal(ActorTransgenderFilter.All, filter.Transgender);
     }
@@ -179,7 +183,7 @@ public class ActorListFilterTests
     [Fact]
     public void AvailableCupSizes_AddsDataValuesShortestFirst()
     {
-        var cups = ActorCardText.AvailableCupSizes(Actors);
+        var cups = LegacyActorList.AvailableCupSizes(Actors);
 
         Assert.Equal("AA", cups[ActorPhysicalAttributesHelper.StandardCupSizes.Count]);
     }
@@ -194,14 +198,14 @@ public class ActorListFilterTests
         };
         var filter = new ActorListFilter();
 
-        Assert.Equal([1], filter.Apply(actors).Select(a => a.Id).ToList());
+        Assert.Equal([1], Apply(filter, actors).Select(a => a.Id).ToList());
         Assert.False(filter.HasActiveFilters);
 
         filter.ShowUnidentified = true;
-        Assert.Equal([1, 2], filter.Apply(actors).Select(a => a.Id).ToList());
+        Assert.Equal([1, 2], Apply(filter, actors).Select(a => a.Id).ToList());
         Assert.Equal(0, filter.ActiveFilterCount);
 
         filter.Clear();
-        Assert.Equal([1], filter.Apply(actors).Select(a => a.Id).ToList());
+        Assert.Equal([1], Apply(filter, actors).Select(a => a.Id).ToList());
     }
 }

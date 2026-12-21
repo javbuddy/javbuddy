@@ -4,19 +4,13 @@ using Javbuddy.Services.Common;
 
 namespace Javbuddy.Components.Pages.ActorsSections;
 
-// Saved in the view-state cookie as their integer values, so only ever append.
-public enum ActorMovieFilter { All, HasMovies, NoMovies }
-public enum ActorPhotoFilter { All, HasPhoto, MissingPhoto }
-public enum ActorImageFilter { All, HasImages, NoImages }
-public enum ActorStatusFilter { All, ActiveOnly, RetiredOnly }
-public enum ActorTransgenderFilter { All, TransgenderOnly, Exclude }
+// Saved in the view-state cookie as their integer values, so only ever append. The filter enums live with ActorListQuery.
 public enum ActorViewMode { Grid, Table }
 
-/// <summary>The Actors list's selected filters and sort order, and the in-memory query they make
-/// over the full actor list.</summary>
+/// <summary>The Actors list's selected filters and sort order, and the <see cref="ActorListQuery"/> they make.</summary>
 public sealed class ActorListFilter
 {
-    public static readonly string[] SortFields = ["name", "movie_count", "owned", "missing", "image_count", "censored", "uncensored", "decensored", "recent", "favorites", "age", "height", "cup_size"];
+    public static readonly string[] SortFields = ActorListQuery.SortFields;
 
     public string Text { get; set; } = "";
     public ActorMovieFilter Movies { get; set; } = ActorMovieFilter.All;
@@ -226,145 +220,29 @@ public sealed class ActorListFilter
         }
     }
 
-    public IEnumerable<ActorCardModel> Apply(IEnumerable<ActorCardModel> actors)
+    /// <summary>The query the list runs for this filter and sort: the database filters, sorts and pages it. A height range
+    /// is only a filter once it's narrower than <see cref="HeightBounds"/>.</summary>
+    public ActorListQuery ToQuery() => new()
     {
-        var query = actors;
-
-        if (!ShowUnidentified)
-        {
-            query = query.Where(a => !a.IsPlaceholder);
-        }
-
-        if (!string.IsNullOrWhiteSpace(Text))
-        {
-            var search = Text;
-            query = query.Where(a => ActorSearch.MatchesCard(a, search));
-        }
-
-        if (Movies == ActorMovieFilter.HasMovies)
-        {
-            query = query.Where(a => a.MovieCount > 0);
-        }
-        else if (Movies == ActorMovieFilter.NoMovies)
-        {
-            query = query.Where(a => a.MovieCount == 0);
-        }
-
-        if (Photo == ActorPhotoFilter.HasPhoto)
-        {
-            query = query.Where(a => a.HasImage);
-        }
-        else if (Photo == ActorPhotoFilter.MissingPhoto)
-        {
-            query = query.Where(a => !a.HasImage);
-        }
-
-        if (Images == ActorImageFilter.HasImages)
-        {
-            query = query.Where(a => a.ImageCount > 0);
-        }
-        else if (Images == ActorImageFilter.NoImages)
-        {
-            query = query.Where(a => a.ImageCount == 0);
-        }
-
-        if (ContentTypes.Count > 0)
-        {
-            query = query.Where(a => ContentTypes.Any(type => a.CountOf(type) > 0));
-        }
-
-        if (ExcludedContentTypes.Count > 0)
-        {
-            query = query.Where(a => !ExcludedContentTypes.Any(type => a.CountOf(type) > 0));
-        }
-
-        if (JellyfinLinkedOnly)
-        {
-            query = query.Where(a => a.HasJellyfin);
-        }
-
-        if (FavoritesOnly)
-        {
-            query = query.Where(a => a.IsFavorite);
-        }
-
-        if (Status == ActorStatusFilter.ActiveOnly)
-        {
-            query = query.Where(a => !a.IsRetired);
-        }
-        else if (Status == ActorStatusFilter.RetiredOnly)
-        {
-            query = query.Where(a => a.IsRetired);
-        }
-
-        if (Transgender == ActorTransgenderFilter.TransgenderOnly)
-        {
-            query = query.Where(a => a.IsTransgender);
-        }
-        else if (Transgender == ActorTransgenderFilter.Exclude)
-        {
-            query = query.Where(a => !a.IsTransgender);
-        }
-
-        if (NoMetadataOnly)
-        {
-            query = query.Where(a => !a.HasMetadata);
-        }
-
-        if (MissingMoviesOnly)
-        {
-            query = query.Where(a => a.MissingCount > 0);
-        }
-
-        if (CupSizes.Count > 0)
-        {
-            query = query.Where(a => a.CupSize != null && CupSizes.Contains(a.CupSize));
-        }
-
-        if (HeightFilterActive)
-        {
-            var min = EffectiveHeightMin;
-            var max = EffectiveHeightMax;
-            query = query.Where(a => a.HeightCm.HasValue && a.HeightCm.Value >= min && a.HeightCm.Value <= max);
-        }
-
-        return (SortField, SortDescending) switch
-        {
-            ("name", false) => query.OrderBy(a => a.DisplayName),
-            ("name", true) => query.OrderByDescending(a => a.DisplayName),
-            ("movie_count", false) => query.OrderBy(a => a.MovieCount).ThenBy(a => a.DisplayName),
-            ("movie_count", true) => query.OrderByDescending(a => a.MovieCount).ThenBy(a => a.DisplayName),
-            ("image_count", false) => query.OrderBy(a => a.ImageCount).ThenBy(a => a.DisplayName),
-            ("image_count", true) => query.OrderByDescending(a => a.ImageCount).ThenBy(a => a.DisplayName),
-            ("recent", false) => query.OrderBy(a => a.CreatedAt).ThenBy(a => a.DisplayName),
-            ("recent", true) => query.OrderByDescending(a => a.CreatedAt).ThenBy(a => a.DisplayName),
-            ("favorites", false) => query.OrderBy(a => a.IsFavorite).ThenBy(a => a.DisplayName),
-            ("favorites", true) => query.OrderByDescending(a => a.IsFavorite).ThenBy(a => a.DisplayName),
-            ("height", false) => query.OrderBy(a => !a.HeightCm.HasValue).ThenBy(a => a.HeightCm).ThenBy(a => a.DisplayName),
-            ("height", true) => query.OrderBy(a => !a.HeightCm.HasValue).ThenByDescending(a => a.HeightCm).ThenBy(a => a.DisplayName),
-            ("age", false) => query.OrderBy(a => !a.Age.HasValue).ThenBy(a => a.Age).ThenBy(a => a.DisplayName),
-            ("age", true) => query.OrderBy(a => !a.Age.HasValue).ThenByDescending(a => a.Age).ThenBy(a => a.DisplayName),
-            ("censored", false) => query.OrderBy(a => a.CensoredCount).ThenBy(a => a.DisplayName),
-            ("censored", true) => query.OrderByDescending(a => a.CensoredCount).ThenBy(a => a.DisplayName),
-            ("uncensored", false) => query.OrderBy(a => a.UncensoredCount).ThenBy(a => a.DisplayName),
-            ("uncensored", true) => query.OrderByDescending(a => a.UncensoredCount).ThenBy(a => a.DisplayName),
-            ("decensored", false) => query.OrderBy(a => a.DecensoredCount).ThenBy(a => a.DisplayName),
-            ("decensored", true) => query.OrderByDescending(a => a.DecensoredCount).ThenBy(a => a.DisplayName),
-            ("owned", false) => query.OrderBy(a => a.OwnedCount).ThenBy(a => a.DisplayName),
-            ("owned", true) => query.OrderByDescending(a => a.OwnedCount).ThenBy(a => a.DisplayName),
-            ("missing", false) => query.OrderBy(a => a.MissingCount).ThenBy(a => a.DisplayName),
-            ("missing", true) => query.OrderByDescending(a => a.MissingCount).ThenBy(a => a.DisplayName),
-            ("cup_size", false) => query.OrderBy(a => a.CupSize is null).ThenBy(a => CupSizeRank(a)).ThenBy(a => a.DisplayName),
-            ("cup_size", true) => query.OrderBy(a => a.CupSize is null).ThenByDescending(a => CupSizeRank(a)).ThenBy(a => a.DisplayName),
-            _ => query.OrderBy(a => a.DisplayName)
-        };
-    }
-
-    // Cup sizes aren't limited to a single letter (the cup chips merge in any free-text value seen in
-    // the data), so plain alphabetical order would sort "AA" before "B". Rank by length first, then
-    // value, matching the chips' own ordering.
-    private static (int Length, string Value) CupSizeRank(ActorCardModel a) =>
-        a.CupSize is null ? (0, "") : (a.CupSize.Length, a.CupSize);
+        Text = Text,
+        Movies = Movies,
+        Photo = Photo,
+        Images = Images,
+        Status = Status,
+        Transgender = Transgender,
+        ContentTypes = [.. ContentTypes],
+        ExcludedContentTypes = [.. ExcludedContentTypes],
+        JellyfinLinkedOnly = JellyfinLinkedOnly,
+        FavoritesOnly = FavoritesOnly,
+        NoMetadataOnly = NoMetadataOnly,
+        MissingMoviesOnly = MissingMoviesOnly,
+        ShowUnidentified = ShowUnidentified,
+        CupSizes = [.. CupSizes],
+        HeightMin = HeightFilterActive ? EffectiveHeightMin : null,
+        HeightMax = HeightFilterActive ? EffectiveHeightMax : null,
+        SortField = SortField,
+        SortDescending = SortDescending,
+    };
 }
 
 /// <summary>The Actors page's view as saved in its cookie and carried from the

@@ -126,6 +126,8 @@ public static class ServiceRegistration
         services.AddScoped<IActorTagService, ActorTagService>();
         services.AddSingleton<ClipActorRefreshSignal>();
         services.AddSingleton<ClipActorStaleInterceptor>();
+        services.AddSingleton<MovieLibraryOptionsCache>();
+        services.AddSingleton<LibraryFacetsInvalidationInterceptor>();
         services.AddHostedService<ClipActorRefreshWorker>();
         services.AddSingleton<NfoDriftCheckQueue>();
         services.AddSingleton<INfoDriftCheckQueue>(sp => sp.GetRequiredService<NfoDriftCheckQueue>());

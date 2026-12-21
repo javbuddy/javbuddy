@@ -73,26 +73,6 @@ public static class ActorCardText
         _ => null
     };
 
-    /// <summary>The standard cups plus any other value seen in the data, shortest first ("B" before "AA").</summary>
-    public static IReadOnlyList<string> AvailableCupSizes(IEnumerable<ActorCardModel> actors)
-    {
-        var list = new HashSet<string>(ActorPhysicalAttributesHelper.StandardCupSizes, StringComparer.OrdinalIgnoreCase);
-        foreach (var a in actors)
-        {
-            if (!string.IsNullOrWhiteSpace(a.CupSize))
-            {
-                list.Add(a.CupSize.Trim().ToUpperInvariant());
-            }
-        }
-        return list.OrderBy(c => c.Length).ThenBy(c => c).ToList();
-    }
-
-    public static (int Min, int Max)? HeightBounds(IEnumerable<ActorCardModel> actors)
-    {
-        var heights = actors.Where(a => a.HeightCm.HasValue).Select(a => a.HeightCm!.Value).ToList();
-        return heights.Count == 0 ? null : (heights.Min(), heights.Max());
-    }
-
     public static string ThumbUrl(ActorCardModel actor) =>
         $"/actor-image/{actor.Id}/thumb{(actor.ImageVersion.HasValue ? $"?v={actor.ImageVersion.Value}" : "")}";
 

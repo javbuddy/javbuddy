@@ -160,9 +160,16 @@ public interface IActorService
     Task<ActorCardModel?> GetActorCardAsync(int actorId, CancellationToken ct = default);
 
     /// <summary>One page of the Actors list's cards, by name: those whose name, Japanese name or an alias contains
-    /// <paramref name="search"/> (<see cref="ActorSearch.MatchesCard"/>), only favorites with
+    /// <paramref name="search"/> (<see cref="ActorListQueries"/>), only favorites with
     /// <paramref name="favoritesOnly"/>. Unidentified performers are left out, as the list leaves them out by default.</summary>
     Task<ActorCardPage> GetActorCardPageAsync(string? search, bool favoritesOnly, int skip, int take, CancellationToken ct = default);
+
+    /// <summary>One page of the Actors list under <paramref name="query"/>'s filters and sort, and how many actors match in
+    /// all. Filtered, sorted and paged in SQL: only the page's cards are built.</summary>
+    Task<ActorCardPage> GetActorListPageAsync(ActorListQuery query, int skip, int take, CancellationToken ct = default);
+
+    /// <summary>The Actors list's counts that don't depend on its filters (see <see cref="ActorListFacets"/>).</summary>
+    Task<ActorListFacets> GetActorListFacetsAsync(bool includeUnidentified, CancellationToken ct = default);
     Task<bool> ToggleFavoriteAsync(int actorId, CancellationToken ct = default);
 
     /// <summary>Sets an actor's favorite flag (idempotent: favoriting a favorite keeps its <c>FavoritedAt</c>). Fails
@@ -1065,45 +1072,54 @@ public class ActorService(
     public async Task<IReadOnlyList<ActorCardModel>> GetActorCardsAsync(CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await LoadCardsAsync(db, actorId: null, ct);
+        return await LoadCardsAsync(db, actorIds: null, ct);
     }
 
     public async Task<ActorCardModel?> GetActorCardAsync(int actorId, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return (await LoadCardsAsync(db, actorId, ct)).FirstOrDefault();
+        return (await LoadCardsAsync(db, [actorId], ct)).FirstOrDefault();
     }
 
-    public async Task<ActorCardPage> GetActorCardPageAsync(string? search, bool favoritesOnly, int skip, int take, CancellationToken ct = default)
+    public Task<ActorCardPage> GetActorCardPageAsync(string? search, bool favoritesOnly, int skip, int take, CancellationToken ct = default) =>
+        GetActorListPageAsync(new ActorListQuery { Text = search, FavoritesOnly = favoritesOnly }, skip, take, ct);
+
+    public async Task<ActorCardPage> GetActorListPageAsync(ActorListQuery query, int skip, int take, CancellationToken ct = default)
     {
-        // Filtered in memory over the whole list, as the Actors page does; fine at a single user's library size.
-        var matches = (await GetActorCardsAsync(ct))
-            .Where(a => !a.IsPlaceholder
-                && (!favoritesOnly || a.IsFavorite)
-                && (string.IsNullOrWhiteSpace(search) || ActorSearch.MatchesCard(a, search)))
-            .OrderBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(a => a.Id)
-            .ToList();
-        return new ActorCardPage([.. matches.Skip(skip).Take(take)], matches.Count);
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var (ids, total) = await ActorListQueries.LoadPageIdsAsync(db, query, skip, take, DateOnly.FromDateTime(DateTime.UtcNow), ct);
+        if (ids.Count == 0) return new ActorCardPage([], total);
+
+        // The page's cards only: the counts, photos and aliases are aggregated for these ids, not for every actor.
+        var cards = (await LoadCardsAsync(db, ids, ct)).ToDictionary(card => card.Id);
+        // An actor deleted between the two queries is simply left out.
+        return new ActorCardPage([.. ids.Where(cards.ContainsKey).Select(id => cards[id])], total);
     }
 
-    /// <summary>Every actor's card, or only <paramref name="actorId"/>'s. The per-actor counts come from one grouped pass
+    public async Task<ActorListFacets> GetActorListFacetsAsync(bool includeUnidentified, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await ActorListQueries.LoadFacetsAsync(db, includeUnidentified, ct);
+    }
+
+    /// <summary>Every actor's card, or only <paramref name="actorIds"/>'. The per-actor counts come from one grouped pass
     /// over each table, joined to the actors, rather than a subquery per actor and count: with thousands of actors those
     /// added up to tens of thousands of lookups, which Postgres pays for far more than SQLite.</summary>
-    private static async Task<List<ActorCardModel>> LoadCardsAsync(AppDbContext db, int? actorId, CancellationToken ct)
+    private static async Task<List<ActorCardModel>> LoadCardsAsync(AppDbContext db, IReadOnlyCollection<int>? actorIds, CancellationToken ct)
     {
         var actors = db.Actors.AsNoTracking();
         var castings = db.MovieActors.AsQueryable();
         var photos = db.ActorPhotos.AsQueryable();
         var thumbnails = db.ActorImages.Where(image => image.Variant == "thumb");
         var aliases = db.ActorAliases.AsQueryable();
-        if (actorId is { } id)
+        if (actorIds is not null)
         {
-            actors = actors.Where(a => a.Id == id);
-            castings = castings.Where(ma => ma.ActorId == id);
-            photos = photos.Where(photo => photo.ActorId == id);
-            thumbnails = thumbnails.Where(image => image.ActorId == id);
-            aliases = aliases.Where(alias => alias.ActorId == id);
+            var ids = actorIds.ToList();
+            actors = actors.Where(a => ids.Contains(a.Id));
+            castings = castings.Where(ma => ids.Contains(ma.ActorId));
+            photos = photos.Where(photo => ids.Contains(photo.ActorId));
+            thumbnails = thumbnails.Where(image => ids.Contains(image.ActorId));
+            aliases = aliases.Where(alias => ids.Contains(alias.ActorId));
         }
 
         var movieCounts =
