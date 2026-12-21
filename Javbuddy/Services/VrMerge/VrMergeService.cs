@@ -1,5 +1,6 @@
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Movies;
 
 namespace Javbuddy.Services.VrMerge;
 
@@ -10,9 +11,10 @@ public interface IVrMergeService
     Task<VrMergeCandidate?> DetectAsync(string folderPath, CancellationToken ct = default);
 
     /// <summary>Merges the given parts (already ordered/filtered by the caller) into
-    /// "&lt;folder&gt;.mp4", via a "&lt;folder&gt;.merging.mp4" staging name so a failed or
-    /// interrupted run never leaves a plausible-looking file for javinizer-go to pick up. Source
-    /// parts are left untouched.</summary>
+    /// "&lt;folder&gt;.mp4", via a "&lt;folder&gt;.merging.&lt;guid&gt;.mp4" staging name (see
+    /// MovieVersionParser.MergeStagingMarker) that is removed however the run ends short of
+    /// success, so a failed, cancelled or crashed run never leaves a plausible-looking file for
+    /// javinizer-go or a library scan to pick up. Source parts are left untouched.</summary>
     Task<VrMergeResult> MergeAsync(VrMergeRequest request, IProgress<FfmpegProgress>? progress, CancellationToken ct = default);
 }
 
@@ -111,7 +113,9 @@ public class VrMergeService(IFfmpegClient ffmpegClient) : IVrMergeService
             return VrMergeResult.Failed($"\"{Path.GetFileName(outputPath)}\" already exists in this folder — remove or rename it before merging.");
         }
 
-        var mergingPath = Path.Combine(request.FolderPath, folderName + ".merging.mp4");
+        // A fresh name per run, carrying the staging marker library scans skip (FindVideoFiles), so
+        // a partial file is never taken for a movie version and two runs never share one.
+        var mergingPath = Path.Combine(request.FolderPath, $"{folderName}{MovieVersionParser.MergeStagingMarker}{Guid.NewGuid():N}.mp4");
 
         var freeSpaceError = DiskSpaceGuard.CheckFreeSpace(
             request.FolderPath,
@@ -129,29 +133,40 @@ public class VrMergeService(IFfmpegClient ffmpegClient) : IVrMergeService
                 (long)Math.Round(p.DurationSeconds * 1_000_000)))
             .ToList();
 
-        var runResult = await ffmpegClient.ConcatWithChaptersAsync(new FfmpegConcatRequest(concatParts, mergingPath), progress, ct);
-        if (!runResult.Success)
+        // Whatever ends the run short of the final rename (a failed result, cancellation, an
+        // exception from ffmpeg or the probe), the staging file is removed.
+        var moved = false;
+        try
         {
-            BestEffortFile.TryDeleteFile(mergingPath);
-            return VrMergeResult.Failed(runResult.ErrorMessage ?? "ffmpeg failed to merge the parts.");
-        }
+            var runResult = await ffmpegClient.ConcatWithChaptersAsync(new FfmpegConcatRequest(concatParts, mergingPath), progress, ct);
+            if (!runResult.Success)
+            {
+                return VrMergeResult.Failed(runResult.ErrorMessage ?? "ffmpeg failed to merge the parts.");
+            }
 
-        if (!File.Exists(mergingPath) || new FileInfo(mergingPath).Length == 0)
+            if (!File.Exists(mergingPath) || new FileInfo(mergingPath).Length == 0)
+            {
+                return VrMergeResult.Failed("ffmpeg reported success but produced no output file.");
+            }
+
+            var verifyInfo = await ffmpegClient.ProbeAsync(mergingPath, ct);
+            if (verifyInfo is null || verifyInfo.ChapterCount != request.OrderedParts.Count)
+            {
+                var actual = verifyInfo?.ChapterCount.ToString() ?? "unknown";
+                return VrMergeResult.Failed($"Merged file failed verification (expected {request.OrderedParts.Count} chapters, found {actual}).");
+            }
+
+            File.Move(mergingPath, outputPath);
+            moved = true;
+            return VrMergeResult.Ok(outputPath);
+        }
+        finally
         {
-            BestEffortFile.TryDeleteFile(mergingPath);
-            return VrMergeResult.Failed("ffmpeg reported success but produced no output file.");
+            if (!moved)
+            {
+                BestEffortFile.TryDeleteFile(mergingPath);
+            }
         }
-
-        var verifyInfo = await ffmpegClient.ProbeAsync(mergingPath, ct);
-        if (verifyInfo is null || verifyInfo.ChapterCount != request.OrderedParts.Count)
-        {
-            var actual = verifyInfo?.ChapterCount.ToString() ?? "unknown";
-            BestEffortFile.TryDeleteFile(mergingPath);
-            return VrMergeResult.Failed($"Merged file failed verification (expected {request.OrderedParts.Count} chapters, found {actual}).");
-        }
-
-        File.Move(mergingPath, outputPath);
-        return VrMergeResult.Ok(outputPath);
     }
 
 }
