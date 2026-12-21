@@ -12,6 +12,8 @@ public class ActorPhotoGalleryTests : BunitContext
 {
     public ActorPhotoGalleryTests()
     {
+        // The gallery's lazy-loading and hover modules only log a JSException; an unplanned call in Strict mode would throw.
+        JSInterop.Mode = JSRuntimeMode.Loose;
         JSInterop.SetupModule("./Components/Shared/ImageZoomControls.razor.js").Mode = JSRuntimeMode.Loose;
         JSInterop.AllowModalShell();
     }

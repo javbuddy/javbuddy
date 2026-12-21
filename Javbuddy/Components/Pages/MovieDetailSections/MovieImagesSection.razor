@@ -5,6 +5,7 @@
 @using Javbuddy.Services.LocalLibrary
 @inject ILocalLibraryClient LocalLibraryClient
 @inject IMovieExtraFanartService ExtraFanartService
+@inject ILogger<MovieImagesSection> Logger
 
 @if (ExtraFanartThumbUrls.Count > 0 || hasLocalFolder)
 {
@@ -170,18 +171,14 @@
         if (imagePendingDelete is null) return;
 
         deletingImage = true;
-        imagesError = null;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             var result = await ExtraFanartService.DeleteAsync(Movie.Id, imagePendingDelete);
             if (!result.Success) imagesError = result.ErrorMessage;
             await ReloadExtraFanartAfterChangeAsync();
-        }
-        finally
-        {
-            deletingImage = false;
-            imagePendingDelete = null;
-        }
+        }, Logger, e => imagesError = e, "Could not delete the image");
+        deletingImage = false;
+        imagePendingDelete = null;
     }
 
     private List<string> ExtraFanartThumbUrls =>

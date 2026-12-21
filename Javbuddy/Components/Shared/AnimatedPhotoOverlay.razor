@@ -21,7 +21,7 @@
 
     /// <summary>Starts the app-wide hover listener that plays these overlays; a host calls it once rendered
     /// (repeat calls are no-ops in the browser).</summary>
-    public static async Task EnsureHoverBoundAsync(IJSRuntime js)
+    public static async Task EnsureHoverBoundAsync(IJSRuntime js, ILogger logger)
     {
         try
         {
@@ -31,9 +31,9 @@
         catch (JSDisconnectedException)
         {
         }
-        catch (Exception)
+        catch (JSException ex)
         {
-            // In test or non-browser environments, JS module import may not resolve.
+            logger.LogWarning(ex, "Could not start the animated photo hover playback");
         }
     }
 }

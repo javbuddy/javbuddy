@@ -14,6 +14,7 @@
 @inject IClipExportService ClipExport
 @inject SceneMediaQueue SceneMediaQueue
 @inject IJSRuntime JS
+@inject ILogger<ClipEditor> Logger
 @implements IAsyncDisposable
 
 @* One movie's scenes, highlights and apexes as a tree: each scene expands to the highlights
@@ -361,10 +362,10 @@
     private void OnMediaGenerated(int movieId)
     {
         if (disposed) return;
-        _ = InvokeAsync(async () =>
+        UiGuard.Dispatch(InvokeAsync, async () =>
         {
             if (movieId == MovieId) await ReloadMediaAsync();
-        });
+        }, Logger, "Refreshing clip media");
     }
 
     // A finished media job only changes the media versions the three lists carry, so just those are re-read

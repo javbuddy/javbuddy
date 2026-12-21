@@ -4,6 +4,7 @@
 @inject IActorService ActorService
 @inject IActorImageCacheService ActorImageCacheService
 @inject NavigationManager Nav
+@inject ILogger<ActorEdit> Logger
 @rendermode InteractiveServer
 
 <PageTitle>@(actor is not null ? $"Edit {actor.DisplayName}" : "Edit Actor") · Javbuddy</PageTitle>
@@ -420,24 +421,33 @@ else
     private async Task QuickRemoveAliasAsync(int aliasId)
     {
         if (actor is null || saving) return;
-        var result = await ActorService.RemoveAliasAsync(actor.Id, aliasId);
-        if (result.Success)
+        await UiGuard.RunAsync(async () =>
         {
-            actor = await ActorService.GetByIdAsync(actor.Id);
-        }
-        else
-        {
-            errorMessage = result.ErrorMessage ?? "Failed to remove alias.";
-        }
+            var result = await ActorService.RemoveAliasAsync(actor.Id, aliasId);
+            if (result.Success)
+            {
+                actor = await ActorService.GetByIdAsync(actor.Id);
+            }
+            else
+            {
+                errorMessage = result.ErrorMessage ?? "Failed to remove alias.";
+            }
+        }, Logger, e => errorMessage = e, "Could not remove the alias");
     }
 
     private async Task SaveAsync()
     {
         saving = true;
-        errorMessage = null;
 
-        var result = await ActorService.UpdateAsync(model);
-        if (!result.Success)
+        ActorOperationResult? result = null;
+        if (!await UiGuard.RunAsync(async () => result = await ActorService.UpdateAsync(model),
+            Logger, e => errorMessage = e, "Could not save the actor"))
+        {
+            saving = false;
+            return;
+        }
+
+        if (!result!.Success)
         {
             errorMessage = result.ErrorMessage;
             saving = false;

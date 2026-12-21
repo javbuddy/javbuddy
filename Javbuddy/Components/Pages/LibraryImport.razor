@@ -3,6 +3,7 @@
 @using Javbuddy.Services.Tasks
 @inject IScheduledTaskOverviewService TaskOverview
 @inject ScheduledTaskLauncher TaskLauncher
+@inject ILogger<LibraryImport> Logger
 @rendermode InteractiveServer
 @implements IDisposable
 
@@ -55,6 +56,10 @@ else
 {
     <p class="text-muted">A Library Rescan is already running.</p>
 }
+@if (startError is not null)
+{
+    <p class="text-danger" role="alert">@startError</p>
+}
 
 @code {
     private const string TaskName = "Library Rescan";
@@ -72,6 +77,7 @@ else
     // same to LoadAsync's naive latest-row check.
     private DateTime? pendingSinceUtc;
     private bool alreadyRunning;
+    private string? startError;
 
     private string ButtonLabel
     {
@@ -130,18 +136,30 @@ else
         alreadyRunning = false;
         isRunning = true;
 
-        // Queued on application-owned background execution so the run keeps going (and gets
-        // recorded) even after this click handler returns or the user navigates away — a full
-        // rescan can take minutes. Mirrors System > Tasks' own "Run now" button (see SystemTasks.razor).
-        if (!await TaskLauncher.QueueAndWaitUntilRecordedAsync(TaskName))
+        var queued = false;
+        await UiGuard.RunAsync(async () =>
         {
-            // Already running (a scheduled run, or another tab): nothing was queued, so track that run, not a pending one.
-            pendingSinceUtc = null;
-            alreadyRunning = true;
-        }
+            // Queued on application-owned background execution so the run keeps going (and gets
+            // recorded) even after this click handler returns or the user navigates away — a full
+            // rescan can take minutes. Mirrors System > Tasks' own "Run now" button (see SystemTasks.razor).
+            if (!await TaskLauncher.QueueAndWaitUntilRecordedAsync(TaskName))
+            {
+                // Already running (a scheduled run, or another tab): nothing was queued, so track that run, not a pending one.
+                pendingSinceUtc = null;
+                alreadyRunning = true;
+            }
+            queued = true;
 
-        // The "queued" row exists now, so the refresh finds it.
-        await LoadAsync();
+            // The "queued" row exists now, so the refresh finds it.
+            await LoadAsync();
+        }, Logger, e => startError = e, "Could not start the rescan");
+        if (!queued)
+        {
+            // Nothing was queued: give the button back. (A failed refresh after queueing is left to the poll.)
+            pendingSinceUtc = null;
+            isRunning = false;
+            return;
+        }
         StartPollingIfNeeded();
     }
 
@@ -153,23 +171,21 @@ else
         _ = PollLoopAsync(pollCts.Token);
     }
 
+    // A failed refresh is logged and retried on the next tick, so one transient error doesn't freeze the page on
+    // a stale "Running".
     private async Task PollLoopAsync(CancellationToken ct)
     {
         try
         {
-            while (!ct.IsCancellationRequested)
+            await UiGuard.PollAsync(TimeSpan.FromSeconds(2), async _ =>
             {
-                await Task.Delay(TimeSpan.FromSeconds(2), ct);
                 await InvokeAsync(async () =>
                 {
                     await LoadAsync();
                     StateHasChanged();
                 });
-                if (!isRunning) break;
-            }
-        }
-        catch (OperationCanceledException)
-        {
+                return isRunning;
+            }, Logger, "Polling the library rescan", ct);
         }
         finally
         {

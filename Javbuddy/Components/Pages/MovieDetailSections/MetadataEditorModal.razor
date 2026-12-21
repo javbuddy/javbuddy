@@ -1,5 +1,6 @@
 @using Javbuddy.Models
 @inject IMovieService MovieService
+@inject ILogger<MetadataEditorModal> Logger
 
 @if (Show)
 {
@@ -262,9 +263,9 @@
             model.MetaDescription,
             model.Versions.Count == 0 ? model.ContentType : null);
 
-        OperationResult result;
-        string? nfoWarning;
-        try
+        OperationResult result = OperationResult.Ok();
+        string? nfoWarning = null;
+        var completed = await UiGuard.RunAsync(async () =>
         {
             result = await MovieService.UpdateMetadataAsync(Movie.Id, update);
             nfoWarning = result.Success ? result.ErrorMessage : null;
@@ -279,11 +280,9 @@
                 result = await MovieService.SetVrTypeAsync(Movie.Id, vr.FileId,
                     vr.Choice is VrChoice.Auto or VrChoice.None ? null : vr.Choice, detect: vr.Choice == VrChoice.Auto);
             }
-        }
-        finally
-        {
-            saving = false;
-        }
+        }, Logger, e => saveError = e, "Could not save the metadata");
+        saving = false;
+        if (!completed) return;
 
         if (!result.Success)
         {

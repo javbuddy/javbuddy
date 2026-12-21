@@ -9,6 +9,7 @@
 @inject ILocalImageCache LocalImageCache
 @inject IConfiguration Configuration
 @inject IWebHostEnvironment Env
+@inject ILogger<SystemStatus> Logger
 @rendermode InteractiveServer
 @implements IDisposable
 
@@ -49,13 +50,20 @@ else
     </button>
 </div>
 
+@if (subServiceError is not null)
+{
+    <div class="text-danger mb-2" role="alert">@subServiceError</div>
+}
 @if (subServiceHealth is null)
 {
-    @* Checked after the page shows (each check is a network call): a slot until they answer
-       (docs/ui-guidelines.md, "Loading states"). *@
-    <div class="health-table" aria-busy="true">
-        <div class="health-row"><Skeleton Width="16rem" /></div>
-    </div>
+    @if (subServiceError is null)
+    {
+        @* Checked after the page shows (each check is a network call): a slot until they answer
+           (docs/ui-guidelines.md, "Loading states"). *@
+        <div class="health-table" aria-busy="true">
+            <div class="health-row"><Skeleton Width="16rem" /></div>
+        </div>
+    }
 }
 else if (subServiceHealth.All(row => !row.Configured))
 {
@@ -148,7 +156,11 @@ else
     </div>
 </div>
 
-<div class="about-table" aria-busy="@(imageCacheStats is null ? "true" : null)">
+@if (imageCacheError is not null)
+{
+    <div class="text-danger mb-2" role="alert">@imageCacheError</div>
+}
+<div class="about-table" aria-busy="@(imageCacheStats is null && imageCacheError is null ? "true" : null)">
     <div class="about-row">
         <span class="about-label">Cached Files</span>
         <span>@CacheValue(s => $"{s.FileCount:N0} ({ByteSizeFormatter.Format(s.TotalBytes)})")</span>
@@ -173,7 +185,11 @@ else
 
 <h2 class="data-page-title status-section-title">Disk Space</h2>
 
-@if (diskSpace is null)
+@if (diskSpaceError is not null)
+{
+    <div class="text-danger mb-2" role="alert">@diskSpaceError</div>
+}
+else if (diskSpace is null)
 {
     <div class="disk-space-table" aria-busy="true">
         <div class="data-table-row data-table-header disk-space-row disk-space-header">
@@ -288,6 +304,11 @@ else
 
     private List<DiskSpaceInfo>? diskSpace;
 
+    // Per-section failures, shown in place of the section's loading slot, which would otherwise spin forever.
+    private string? subServiceError;
+    private string? imageCacheError;
+    private string? diskSpaceError;
+
     private ConfiguredIntegrations configuredFlags = ConfiguredIntegrations.None;
     private CancellationTokenSource? slowSectionsCts;
     private bool initialized;
@@ -318,6 +339,10 @@ else
         {
             <text>@format(stats)</text>
         }
+        else if (imageCacheError is not null)
+        {
+            <text>—</text>
+        }
         else
         {
             <Skeleton Width="7rem" />
@@ -342,30 +367,30 @@ else
         }
     }
 
+    // Each section loads on its own, so one that fails (logged, its error shown in its place) doesn't leave the
+    // others spinning.
     private async Task LoadSlowSectionsAsync(CancellationToken ct)
     {
         try
         {
-            await LoadSubServiceHealthAsync(configuredFlags, ct);
-            if (ct.IsCancellationRequested) return;
-            await InvokeAsync(StateHasChanged);
-
-            imageCacheStats = await ImageCacheMaintenanceService.GetStatsAsync(ct);
-            if (ct.IsCancellationRequested) return;
-            await InvokeAsync(StateHasChanged);
-
-            diskSpace = await DiskSpaceService.GetDiskSpaceAsync(ct);
-            if (ct.IsCancellationRequested) return;
-            await InvokeAsync(StateHasChanged);
+            await LoadSectionAsync(() => LoadSubServiceHealthAsync(configuredFlags, ct), e => subServiceError = e,
+                "Could not check the sub-services", ct);
+            await LoadSectionAsync(async () => imageCacheStats = await ImageCacheMaintenanceService.GetStatsAsync(ct),
+                e => imageCacheError = e, "Could not read the image cache statistics", ct);
+            await LoadSectionAsync(async () => diskSpace = await DiskSpaceService.GetDiskSpaceAsync(ct),
+                e => diskSpaceError = e, "Could not read the disk space", ct);
         }
         catch (OperationCanceledException)
         {
             // Circuit disposed or cancelled
         }
-        catch (Exception)
-        {
-            // Catch unexpected background exceptions to protect the circuit
-        }
+    }
+
+    private async Task LoadSectionAsync(Func<Task> load, Action<string?> setError, string failureMessage, CancellationToken ct)
+    {
+        await UiGuard.RunAsync(load, Logger, setError, failureMessage);
+        ct.ThrowIfCancellationRequested();
+        await InvokeAsync(StateHasChanged);
     }
 
     private static int UsedPercent(DiskSpaceInfo location) => location.TotalBytes <= 0
@@ -388,30 +413,24 @@ else
     private async Task RefreshSubServiceHealthAsync()
     {
         refreshingSubServices = true;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             configuredFlags = await SystemStatusService.GetConfiguredAsync();
             await LoadSubServiceHealthAsync(configuredFlags);
-        }
-        finally
-        {
-            refreshingSubServices = false;
-        }
+        }, Logger, e => subServiceError = e, "Could not check the sub-services");
+        refreshingSubServices = false;
     }
 
     private async Task PurgeCacheAsync()
     {
         purging = true;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             await ImageCacheMaintenanceService.PurgeAsync();
             imageCacheStats = await ImageCacheMaintenanceService.GetStatsAsync();
-        }
-        finally
-        {
-            purging = false;
-            confirmingPurge = false;
-        }
+        }, Logger, e => imageCacheError = e, "Could not purge the image cache");
+        purging = false;
+        confirmingPurge = false;
     }
 
     // The source has no timer or linked tokens, so it is only cancelled, never disposed: disposing

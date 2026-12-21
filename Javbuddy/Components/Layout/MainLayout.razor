@@ -1,4 +1,5 @@
 @inherits LayoutComponentBase
+@inject NavigationManager Navigation
 
 <div class="app-shell">
     <header class="app-header">
@@ -16,7 +17,25 @@
 
         <main>
             <article class="content px-4">
-                @Body
+                @* This layout renders statically (Routes has no render mode; each page picks InteractiveServer
+                   itself, so each page is its own interactive root). This boundary therefore only catches what fails
+                   while a page prerenders on the server: the response is a 200 with the app shell and this notice
+                   instead of the /Error page, and ErrorBoundary logs the exception (Warning, with its stack). A
+                   NavigateTo during prerender still redirects; the framework doesn't let a boundary catch it. It can't
+                   see the interactive circuit, which UiGuard (handlers, notifier callbacks, poll loops) and
+                   IslandErrorBoundary guard instead. *@
+                <ErrorBoundary>
+                    <ChildContent>
+                        @Body
+                    </ChildContent>
+                    <ErrorContent>
+                        <div class="page-error alert alert-danger mt-3" role="alert">
+                            <h1 class="h5">This page hit an unexpected error</h1>
+                            <p class="mb-2">The error was logged. Reloading usually gets it back.</p>
+                            <a class="btn btn-sm btn-danger" href="@Navigation.Uri" data-enhance-nav="false">Reload the page</a>
+                        </div>
+                    </ErrorContent>
+                </ErrorBoundary>
             </article>
         </main>
     </div>

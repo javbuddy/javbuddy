@@ -7,6 +7,7 @@
 @inject IMovieCleanupService MovieCleanupService
 @inject MovieFilterNavigationState FilterNavigationState
 @inject NavigationManager Nav
+@inject ILogger<MovieDetailBadges> Logger
 
 @* Movie Detail's badge row: status, content type, the NFO drift, Cleanup blacklist and broken B-frame flags,
    the cast age warning, runtime, year, code, studio, label and series, the resolution, VR format and file size, the
@@ -213,6 +214,9 @@
     /// <summary>A change was made: the page reloads these parts of its data.</summary>
     [Parameter] public EventCallback<MovieParts> OnReload { get; set; }
 
+    /// <summary>A failed action's message for the notice under the toolbar.</summary>
+    [Parameter] public EventCallback<MovieNotice?> OnNotice { get; set; }
+
     /// <summary>Play the whole movie.</summary>
     [Parameter] public EventCallback OnPlay { get; set; }
 
@@ -257,8 +261,13 @@
 
     private async Task RemoveFromCleanupBlacklist()
     {
-        await MovieCleanupService.UnblacklistAsync(Movie.Id);
-        await OnReload.InvokeAsync(MovieParts.Core);
+        string? error = null;
+        await UiGuard.RunAsync(async () =>
+        {
+            await MovieCleanupService.UnblacklistAsync(Movie.Id);
+            await OnReload.InvokeAsync(MovieParts.Core);
+        }, Logger, e => error = e, "Could not remove the movie from the cleanup blacklist");
+        if (error is not null) await OnNotice.InvokeAsync(new MovieNotice(error, true));
     }
 
     private IEnumerable<MovieFile> OrderedVersions => Movie.MovieFiles
@@ -288,8 +297,7 @@
             return;
         }
         settingPrimary = true;
-        versionMenuError = null;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             var result = await MovieService.SetPrimaryFileAsync(Movie.Id, fileId);
             if (!result.Success)
@@ -300,11 +308,8 @@
             CloseVersionMenu();
             // A different main file changes the media details, the trickplay and the clips' media.
             await OnReload.InvokeAsync(MovieParts.All);
-        }
-        finally
-        {
-            settingPrimary = false;
-        }
+        }, Logger, e => versionMenuError = e, "Could not set the primary version");
+        settingPrimary = false;
     }
 
     private static string ClipSummary(int count, double seconds) =>

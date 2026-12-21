@@ -20,7 +20,10 @@
          data-total-count="@TotalCount"
          data-scroll-storage-key="@ScrollStorageKey"></div>
 
-    @ChildContent
+    @* Only the cards: the spacers stay, so the JS keeps its anchors while the fallback shows. *@
+    <IslandErrorBoundary What="This list">
+        @ChildContent
+    </IslandErrorBoundary>
 
     <div class="virtualized-grid-spacer" @ref="trailingSpacerRef"></div>
 </div>
