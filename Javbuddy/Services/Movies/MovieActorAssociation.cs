@@ -1,6 +1,9 @@
+using System.Text;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Common;
+using Javbuddy.Services.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Movies;
@@ -100,6 +103,211 @@ public static class MovieActorAssociation
                 ApplyCast(movie, changedCasts[movie.Id]);
             }
         }
+    }
+
+    /// <summary>More actors than this and a scoped sync would run more name searches than one library-wide
+    /// pass costs, so <see cref="SynchronizeActorsAsync"/> falls back to <see cref="SynchronizeAllAsync"/>.</summary>
+    private const int MaxScopedActors = 25;
+
+    private const int ScopeChunkSize = 500;
+
+    /// <summary>What an edit to some actors can reach: the actors (and any actor sharing one of their
+    /// names), every name they answer to, and the movies linked to those actors.</summary>
+    public sealed record ActorSyncScope(IReadOnlySet<int> ActorIds, IReadOnlySet<string> Names, IReadOnlySet<int> MovieIds);
+
+    /// <summary>Captures what an edit to <paramref name="actorIds"/> will reach, from the database as it is
+    /// now. Call it before the edit when the edit can drop a name or the actor's links (a rename, a removed
+    /// alias, a delete), and hand the result to <see cref="SynchronizeActorsAsync"/>.</summary>
+    public static async Task<ActorSyncScope> CaptureScopeAsync(AppDbContext db, IReadOnlyCollection<int> actorIds, CancellationToken ct = default)
+    {
+        var lookups = await ActorMatching.LoadActorLookupsAsync(db, ct);
+        return await BuildScopeAsync(db, lookups, new ActorMatching.ActorIndex(lookups), actorIds, ct);
+    }
+
+    /// <summary>Re-resolves the cast of only the movies an edit to <paramref name="actorIds"/> can change, and
+    /// leaves every other movie alone. Gives the same links and cast summaries as
+    /// <see cref="SynchronizeAllAsync"/> would, which it falls back to for a big batch of actors. A movie can
+    /// only change if it is linked to one of those actors (or to one sharing a name with them), or its cast
+    /// names one of their names; <paramref name="before"/> adds the names and links the actors had before the
+    /// edit, so a name that was dropped or an actor that was deleted is still covered.</summary>
+    public static async Task SynchronizeActorsAsync(AppDbContext db, IReadOnlyCollection<int> actorIds, ActorSyncScope? before = null, CancellationToken ct = default)
+    {
+        if (actorIds.Count + (before?.ActorIds.Count ?? 0) > MaxScopedActors)
+        {
+            await SynchronizeAllAsync(db, ct);
+            return;
+        }
+
+        var lookups = await ActorMatching.LoadActorLookupsAsync(db, ct);
+        var actors = new ActorMatching.ActorIndex(lookups);
+        var after = await BuildScopeAsync(db, lookups, actors, actorIds, ct);
+
+        var movieIds = new HashSet<int>(after.MovieIds);
+        if (before is not null)
+        {
+            movieIds.UnionWith(before.MovieIds);
+        }
+        // The links alone miss a movie whose cast names the actor but isn't linked yet (a new alias or name).
+        var names = new HashSet<string>(after.Names, StringComparer.OrdinalIgnoreCase);
+        if (before is not null)
+        {
+            names.UnionWith(before.Names);
+        }
+        foreach (var compactName in names.Select(name => name.CompactName()).Where(name => name.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var pattern = CaseFoldingContainsPattern(compactName);
+            movieIds.UnionWith(await db.Movies
+                .Where(movie => movie.MetaActresses != null
+                    && DbText.Like(movie.MetaActresses.Replace(" ", "").Replace("\u3000", ""), pattern, SqlLike.EscapeChar))
+                .Select(movie => movie.Id)
+                .ToListAsync(ct));
+        }
+
+        if (movieIds.Count == 0)
+        {
+            return;
+        }
+
+        var trackedMovies = db.ChangeTracker.Entries<Movie>()
+            .Where(entry => entry.State != EntityState.Added)
+            .ToDictionary(entry => entry.Entity.Id, entry => entry.Entity);
+        var changedCasts = new Dictionary<int, ResolvedCast>();
+
+        foreach (var chunk in movieIds.Order().Chunk(ScopeChunkSize))
+        {
+            var chunkIds = chunk.ToList();
+            var rows = await db.Movies
+                .Where(movie => chunkIds.Contains(movie.Id))
+                .Select(movie => new MovieCastRow(movie.Id, movie.MetaActresses, movie.HasUnmatchedActors, movie.UnmatchedActorNames))
+                .ToListAsync(ct);
+            // Read untracked: only the rows that really change are attached below.
+            var linkedActorIds = (await db.MovieActors
+                .AsNoTracking()
+                .Where(link => chunkIds.Contains(link.MovieId))
+                .Select(link => new { link.MovieId, link.ActorId, IsPlaceholder = link.Actor.PlaceholderMovieId != null })
+                .ToListAsync(ct))
+                .GroupBy(link => link.MovieId)
+                .ToDictionary(group => group.Key, group => group.ToList());
+
+            var removals = new HashSet<(int MovieId, int ActorId)>();
+            foreach (var row in rows)
+            {
+                var trackedMovie = trackedMovies.GetValueOrDefault(row.Id);
+                var cast = ResolveCast(trackedMovie is not null ? trackedMovie.MetaActresses : row.MetaActresses, actors);
+                if (trackedMovie is not null)
+                {
+                    ApplyCast(trackedMovie, cast);
+                }
+                else if (row.MetaActresses != cast.MetaActresses
+                    || row.HasUnmatchedActors != cast.UnmatchedNames.Count > 0
+                    || row.UnmatchedActorNames != JoinUnmatchedNames(cast.UnmatchedNames))
+                {
+                    changedCasts[row.Id] = cast;
+                }
+
+                var existing = linkedActorIds.GetValueOrDefault(row.Id, []);
+                foreach (var link in existing.Where(link => !cast.ActorIds.Contains(link.ActorId) && !link.IsPlaceholder))
+                {
+                    removals.Add((row.Id, link.ActorId));
+                }
+
+                var existingActorIds = existing.Select(link => link.ActorId).ToHashSet();
+                foreach (var actorId in cast.ActorIds.Where(actorId => !existingActorIds.Contains(actorId)))
+                {
+                    db.MovieActors.Add(new MovieActor { MovieId = row.Id, ActorId = actorId });
+                }
+            }
+
+            if (removals.Count > 0)
+            {
+                var removalActorIds = removals.Select(removal => removal.ActorId).Distinct().ToList();
+                var toRemove = await db.MovieActors
+                    .Where(link => chunkIds.Contains(link.MovieId) && removalActorIds.Contains(link.ActorId))
+                    .ToListAsync(ct);
+                db.MovieActors.RemoveRange(toRemove.Where(link => removals.Contains((link.MovieId, link.ActorId))));
+            }
+        }
+
+        if (changedCasts.Count > 0)
+        {
+            foreach (var chunk in changedCasts.Keys.Chunk(ScopeChunkSize))
+            {
+                var chunkIds = chunk.ToList();
+                var changedMovies = await db.Movies.Where(movie => chunkIds.Contains(movie.Id)).ToListAsync(ct);
+                foreach (var movie in changedMovies)
+                {
+                    ApplyCast(movie, changedCasts[movie.Id]);
+                }
+            }
+        }
+    }
+
+    private static async Task<ActorSyncScope> BuildScopeAsync(AppDbContext db, List<ActorMatching.ActorLookup> lookups,
+        ActorMatching.ActorIndex index, IReadOnlyCollection<int> actorIds, CancellationToken ct)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var lookup in lookups.Where(lookup => actorIds.Contains(lookup.Id)))
+        {
+            foreach (var name in new[] { lookup.DisplayName, lookup.ReversedName, lookup.R18DevName, lookup.JapaneseNameKanji, lookup.JapaneseNameKana }
+                .Concat(lookup.Aliases ?? []))
+            {
+                if (!string.IsNullOrWhiteSpace(name)) names.Add(name);
+            }
+        }
+
+        // An actor answering to one of these names too makes it ambiguous, which changes how the movies
+        // linked to that actor resolve and are worded. So does one whose main name is one of these without
+        // its spaces: a cast name is only tidied to an actor's main name when that name resolves to them alone,
+        // and the main name is also looked up space-stripped against kanji, kana and aliases.
+        var scopeActorIds = new HashSet<int>(actorIds);
+        var compactNames = names.Select(name => name.CompactName()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in names)
+        {
+            index.AddMatchingIds(name, scopeActorIds);
+        }
+        foreach (var lookup in lookups.Where(lookup => compactNames.Contains(lookup.DisplayName.CompactName())))
+        {
+            scopeActorIds.Add(lookup.Id);
+        }
+
+        var scopeIds = scopeActorIds.ToList();
+        var movieIds = new HashSet<int>();
+        foreach (var chunk in scopeIds.Chunk(ScopeChunkSize))
+        {
+            var chunkIds = chunk.ToList();
+            movieIds.UnionWith(await db.MovieActors
+                .AsNoTracking()
+                .Where(link => chunkIds.Contains(link.ActorId))
+                .Select(link => link.MovieId)
+                .ToListAsync(ct));
+        }
+        return new ActorSyncScope(scopeActorIds, names, movieIds);
+    }
+
+    /// <summary>A <c>LIKE</c> "contains" pattern for <paramref name="term"/> that is at least as loose as the
+    /// matcher's <see cref="StringComparison.OrdinalIgnoreCase"/>. <see cref="DbText.Like"/> ignores only ASCII case on
+    /// SQLite (and on a PostgreSQL database with the C locale), so a non-ASCII letter that has another case ("é",
+    /// full-width "ｙ", Greek) becomes a one-character wildcard; no non-ASCII character equals an ASCII one under
+    /// OrdinalIgnoreCase, so ASCII letters stay as they are. A wildcard only lets in an extra candidate, which the
+    /// in-memory resolve then rules out. <c>%</c>, <c>_</c> and the escape character are otherwise taken literally.</summary>
+    internal static string CaseFoldingContainsPattern(string term)
+    {
+        var pattern = new StringBuilder("%", term.Length + 2);
+        foreach (var rune in term.EnumerateRunes())
+        {
+            if (rune.Value > 0x7F && (Rune.ToUpperInvariant(rune) != rune || Rune.ToLowerInvariant(rune) != rune))
+            {
+                pattern.Append('_');
+                continue;
+            }
+            var text = rune.ToString();
+            if (text is "%" or "_" || text == SqlLike.EscapeChar)
+            {
+                pattern.Append(SqlLike.EscapeChar);
+            }
+            pattern.Append(text);
+        }
+        return pattern.Append('%').ToString();
     }
 
     private sealed record MovieCastRow(int Id, string? MetaActresses, bool HasUnmatchedActors, string? UnmatchedActorNames);

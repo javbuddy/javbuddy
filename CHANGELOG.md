@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- **Editing an actor no longer re-links the whole library's cast (#278).** Renaming an actor, adding or removing an alias, merging, deleting, creating or importing one used to re-resolve the cast of every movie and load every cast link, so each click got slower as the library grew. It now looks only at the movies the actor is linked to or whose cast names one of the actor's names, and writes only the links that change; the result is the same as the full pass, which remains for library-wide actions such as the actor scan.
+
 ### Fixed
 
 - **The movie list no longer goes dead on opening in a large library.** With a few thousand studios and genres, or long Japanese titles and casts, the page showed the grid but nothing on it responded (filters, scrolling, clicks), with no error on screen: the data it handed over on opening was too big for the live connection, which then closed. Studios and genres now load once the page is live, and the rest is sent compressed, so it stays far below that limit, however many studios and genres the library has. Working out the genre filter's choices is also much quicker on PostgreSQL (about 6 ms instead of 350 ms with 2,000 genres across 30,000 movies), which makes the movie list open about a third of a second sooner there.
