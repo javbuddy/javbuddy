@@ -94,7 +94,8 @@ public class ScheduledTaskLauncherTests
     [Fact]
     public async Task QueueAndWaitUntilRecorded_ReturnsOnceTheQueuedRowExists_WhileTheTaskKeepsRunning()
     {
-        using var factory = new TestDbContextFactory();
+        // The job goes on to save the run's start while this reads the queued row, each on its own context.
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         var release = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var (launcher, runner) = CreateLauncher(factory, new FakeTask("Library Rescan", _ => release.Task));
 

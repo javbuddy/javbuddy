@@ -70,10 +70,31 @@ public sealed class TestDbContextFactory : IDbContextFactory<AppDbContext>, IDis
                 : builder.UseSqlite(_connection, sqliteOptions))
             .AddInterceptors(allInterceptors)
             .Options;
-        _create = () => new AppDbContext(options);
+        _create = connectionPerContext ? () => new AppDbContext(options) : () => CreateOnSharedConnection(options);
 
         using var context = _create();
         context.Database.EnsureCreated();
+    }
+
+    // EF's SQLite provider registers its user functions on the connection as soon as a context resolves its services.
+    // On the shared connection that fails while another context has a statement running, which only happens when the
+    // code under test uses contexts concurrently: done here, at creation, so it fails with a message saying what to do.
+    private static AppDbContext CreateOnSharedConnection(DbContextOptions<AppDbContext> options)
+    {
+        var context = new AppDbContext(options);
+        try
+        {
+            _ = context.Database.GetDbConnection();
+            return context;
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode == 5) // SQLITE_BUSY: "unable to delete/modify user-function due to active statements"
+        {
+            context.Dispose();
+            throw new InvalidOperationException(
+                "A context was created on TestDbContextFactory's shared connection while another context had a statement running: "
+                + "the code under test uses contexts concurrently, so use TestDbContextFactory.WithConnectionPerContext() "
+                + "(ForComponentsWithConnectionPerContext() in a bUnit test).", ex);
+        }
     }
 
     /// <summary>A factory whose contexts each open their own connection, for tests that use

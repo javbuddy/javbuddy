@@ -14,6 +14,9 @@ using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Tasks;
 
+// Import and promote read folders several at a time, each on its own context. On the default factory those
+// contexts share one SQLite connection, and creating one while another has a statement running fails with
+// "unable to delete/modify user-function due to active statements" — so these use a connection per context, as production does.
 public class LibraryRescanTaskTests
 {
     private static ILocalLibraryClient CreateLocalLibraryClient(
@@ -92,7 +95,7 @@ public class LibraryRescanTaskTests
     [InlineData("SAVR-1195", "SAVR-01195")]
     public async Task RunAsync_MissingMovieWhoseFolderHasAVideo_IsMarkedGotWithMediaInfo_AndNotImportedTwice(string code, string folderName)
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         using var library = new TempLibrary();
         library.AddFolder(folderName, folderName + ".mp4", folderName + ".nfo");
         var id = await AddMovieAsync(factory, new Movie { Code = code, Status = MovieStatus.Missing, MetaTitle = $"{code} Scraped guess", MetaRuntimeMinutes = 120 });
@@ -124,7 +127,7 @@ public class LibraryRescanTaskTests
     [InlineData]
     public async Task RunAsync_MissingMovieWhoseFolderHasNoVideo_StaysMissing(params string[] files)
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         using var library = new TempLibrary();
         library.AddFolder("ABC-123", files);
         await AddMovieAsync(factory, new Movie { Code = "ABC-123", Status = MovieStatus.Missing, MetaTitle = "Kept" });
@@ -142,7 +145,7 @@ public class LibraryRescanTaskTests
     [Fact]
     public async Task RunAsync_MissingMovieWithoutAFolder_IsNotLookedUp()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         await AddMovieAsync(factory, new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
         var client = CreateLocalLibraryClient(folderCodes: ["XYZ-999"]);
 
@@ -156,7 +159,7 @@ public class LibraryRescanTaskTests
     [InlineData("ABC-123", MovieContentType.Censored)]
     public async Task RunAsync_NewFolder_ImportsWithTheContentTypeItsCodeImplies(string code, MovieContentType expected)
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         var client = CreateLocalLibraryClient(
             folderCodes: [code],
             metadataLookup: c => new LocalLookupResult(true, "/media/" + c, new LocalMovieMetadata { Title = "T" }, null));
@@ -170,7 +173,7 @@ public class LibraryRescanTaskTests
     [Fact]
     public async Task RunAsync_NewFolder_MarksOnlyTheImportedMovieForArtwork_AndWakesTheWorker()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         await using (var db = await factory.CreateDbContextAsync())
         {
             db.Movies.Add(new Movie { Code = "OLD-001", Status = MovieStatus.Got });
@@ -194,7 +197,7 @@ public class LibraryRescanTaskTests
     [Fact]
     public async Task RunAsync_WakesTheArtworkWorker_OnlyAfterMediaInfoWasProbed()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         await using (var db = await factory.CreateDbContextAsync())
         {
             db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got });
@@ -222,7 +225,7 @@ public class LibraryRescanTaskTests
     [Fact]
     public async Task RunAsync_NewFolderNotTracked_ImportsAsGotAndAppliesLocalMetadata()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         var client = CreateLocalLibraryClient(
             folderCodes: ["ABC-123"],
             metadataLookup: code => new LocalLookupResult(true, "/media/" + code, new LocalMovieMetadata { Title = "Discovered Title" }, null));
@@ -241,7 +244,7 @@ public class LibraryRescanTaskTests
     [Fact]
     public async Task RunAsync_NewFolderPreviouslyDeleted_ClearsDeletionHistory()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         await using (var db = await factory.CreateDbContextAsync())
         {
             await DeletedMovieHistory.RecordAsync(db, new Movie { Code = "ABC-123", Status = MovieStatus.Got });
@@ -261,7 +264,7 @@ public class LibraryRescanTaskTests
     [Fact]
     public async Task RunAsync_FolderAlreadyTracked_IsNotReimported()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         await using (var db = await factory.CreateDbContextAsync())
         {
             db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
@@ -281,7 +284,7 @@ public class LibraryRescanTaskTests
     [Fact]
     public async Task RunAsync_GotMovieFolderNoLongerFound_RevertsToMissingAndClearsLocalFields()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         await using (var db = await factory.CreateDbContextAsync())
         {
             db.Movies.Add(new Movie
@@ -319,7 +322,7 @@ public class LibraryRescanTaskTests
     [Fact]
     public async Task RunAsync_GotMovieFolderStillPresent_IsNotReverted()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         await using (var db = await factory.CreateDbContextAsync())
         {
             db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got });
@@ -337,7 +340,7 @@ public class LibraryRescanTaskTests
     [Fact]
     public async Task RunAsync_GotMovieOrganizedAfterTheFolderListingWasTaken_IsNotReverted()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         await using (var db = await factory.CreateDbContextAsync())
         {
             db.Movies.AddRange(
@@ -366,7 +369,7 @@ public class LibraryRescanTaskTests
     [Fact]
     public async Task RunAsync_RevertOnlyTouchesTheMoviesItReverts_AndRemovesTheirVersionRows()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         await using (var db = await factory.CreateDbContextAsync())
         {
             var gone = new Movie { Code = "GONE-002", Status = MovieStatus.Got };
@@ -388,7 +391,7 @@ public class LibraryRescanTaskTests
     [Fact]
     public async Task RunAsync_ImportsAndPromotesMoreMoviesThanOneChunk_WithTheSameActorsAndTagsAsOneByOne()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         using var library = new TempLibrary();
         const int newFolders = 130;   // More than one chunk of 100.
         const int missingMovies = 120;
@@ -454,7 +457,7 @@ public class LibraryRescanTaskTests
     [InlineData(null, MovieStatus.Got)]           // root unknown: can't be judged while any root is offline
     public async Task RunAsync_OneRootOffline_OnlyRevertsMoviesItCouldHaveSeen(string? localRootPath, MovieStatus expected)
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         await using (var db = await factory.CreateDbContextAsync())
         {
             db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = localRootPath });
@@ -474,7 +477,7 @@ public class LibraryRescanTaskTests
     [InlineData(true, 1)]   // a root is offline: its versions stay
     public async Task RunAsync_GotMovieWhoseFolderIsGone_RemovesItsVersionRowsOnlyWhenJudgeable(bool anyRootOffline, int expectedRows)
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         await using (var db = await factory.CreateDbContextAsync())
         {
             var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got };
@@ -494,7 +497,7 @@ public class LibraryRescanTaskTests
     [Fact]
     public async Task RunAsync_MissingMovieWithNoRootButStaleVersionRows_RemovesThem()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         await using (var db = await factory.CreateDbContextAsync())
         {
             var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Missing };
@@ -513,7 +516,7 @@ public class LibraryRescanTaskTests
     [Fact]
     public async Task RunAsync_NoRootReachable_SkipsImportRevertAndEveryPerMoviePass()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         await using (var db = await factory.CreateDbContextAsync())
         {
             db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got });
@@ -541,7 +544,7 @@ public class LibraryRescanTaskTests
         // — not as a query-level filter here. The task's only job is: call these for every Got
         // movie, regardless of prior scan state, and never for a Missing movie (no local file to
         // check at all).
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         int gotId, missingId;
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -570,7 +573,7 @@ public class LibraryRescanTaskTests
         // subtitle detection existed (MediaScannedAt set, no error) was never getting its subtitle
         // flag rechecked, because that only ran inside RefreshMediaInfoOnlyAsync — which is gated to
         // movies still eligible for a MediaInfo retry. Subtitle syncing must not share that gate.
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         int alreadyScannedId, missingId;
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -597,7 +600,7 @@ public class LibraryRescanTaskTests
         // A folder that exists but is unreadable (a
         // permission-denied entry) throws UnauthorizedAccessException
         // out of RefreshMediaInfoOnlyAsync. That must not abort probing for the rest of the batch.
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         int brokenId, healthyId;
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -624,7 +627,7 @@ public class LibraryRescanTaskTests
     [Fact]
     public async Task RunAsync_WhenNfoSyncServiceProvided_DetectsConflicts()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         var client = CreateLocalLibraryClient(folderCodes: []);
         var nfoSync = Substitute.For<INfoSyncService>();
         nfoSync.DetectAllMovieConflictsAsync(Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
@@ -640,7 +643,7 @@ public class LibraryRescanTaskTests
     [Fact]
     public async Task RunAsync_WhenNewMoviesImported_NotifiesMovieChangeNotifier()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         var client = CreateLocalLibraryClient(
             folderCodes: ["NEW-001"],
             metadataLookup: code => new LocalLookupResult(true, "/media/" + code, new LocalMovieMetadata { Title = "Discovered Title" }, null));
@@ -658,7 +661,7 @@ public class LibraryRescanTaskTests
     [Fact]
     public async Task RunAsync_WhenMoviesReverted_NotifiesMovieChangeNotifier()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         await using (var db = await factory.CreateDbContextAsync())
         {
             db.Movies.Add(new Movie { Code = "GONE-001", Status = MovieStatus.Got });
@@ -679,7 +682,7 @@ public class LibraryRescanTaskTests
     [Fact]
     public async Task RunAsync_ThrottlesNotificationsDuringBatchImport()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         var codes = Enumerable.Range(1, 10).Select(i => $"CODE-{i:D3}").ToList();
         var client = CreateLocalLibraryClient(folderCodes: codes);
 
@@ -702,7 +705,7 @@ public class LibraryRescanTaskTests
     [Fact]
     public async Task RunAsync_OnCompletion_NotifiesMovieChangeNotifier()
     {
-        using var factory = new TestDbContextFactory();
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
         var client = CreateLocalLibraryClient(folderCodes: []);
 
         var notifier = new MovieChangeNotifier();
