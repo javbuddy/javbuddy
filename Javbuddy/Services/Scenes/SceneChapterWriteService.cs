@@ -45,7 +45,8 @@ public class SceneChapterWriteService(
     IFfmpegClient ffmpegClient,
     IVideoRepairJobTracker jobTracker,
     MovieChangeNotifier? movieChangeNotifier = null,
-    ILogger<SceneChapterWriteService>? logger = null) : ISceneChapterWriteService
+    ILogger<SceneChapterWriteService>? logger = null,
+    LibraryStagingJournal? stagingJournal = null) : ISceneChapterWriteService
 {
     private const double SameBoundaryToleranceSeconds = 0.05;
 
@@ -71,7 +72,7 @@ public class SceneChapterWriteService(
             movieFileId: null,
             file.Code,
             plan.FileName,
-            (progress, token) => WriteAsync(movieId, progress, token),
+            (services, progress, token) => ForJob(services).WriteAsync(movieId, progress, token),
             VideoFileJobKind.Chapters);
         if (job.Kind != VideoFileJobKind.Chapters)
         {
@@ -99,7 +100,8 @@ public class SceneChapterWriteService(
                 ? null
                 : $"The rewritten file has {probe.ChapterCount} chapters instead of {plan.Chapters.Count}; the original was kept.",
             logger,
-            ct);
+            ct,
+            stagingJournal);
         if (!result.Success)
         {
             return result;
@@ -177,4 +179,8 @@ public class SceneChapterWriteService(
             && Math.Abs(pair.First.EndSeconds - pair.Second.EndSeconds) <= SameBoundaryToleranceSeconds
             && string.Equals(pair.First.Title.TrimToNull(), pair.Second.Title.TrimToNull(), StringComparison.Ordinal));
 
+    /// <summary>This service as resolved from a background job's own DI scope, so the job never
+    /// uses the scoped services of the circuit that started it; this instance itself when the
+    /// scope doesn't provide one (a tracker run without the app's BackgroundJobRunner, in tests).</summary>
+    private SceneChapterWriteService ForJob(IServiceProvider services) => services.GetService(typeof(ISceneChapterWriteService)) as SceneChapterWriteService ?? this;
 }

@@ -1,8 +1,12 @@
 using Javbuddy.Services.Ffmpeg;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Metrics;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.VrMerge;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using NSubstitute;
 
 namespace Javbuddy.Tests.Services.VrMerge;
 
@@ -150,5 +154,37 @@ public class VrMergeJobTrackerTests
 
         Assert.NotSame(first, second);
         Assert.Equal("/b.mp4", (await second.Task!).MergedFilePath);
+    }
+
+    [Fact]
+    public async Task GetOrStart_ApplicationShutdown_CancelsTheMergeAndWaitsForItsCleanup()
+    {
+        using var metrics = new JavbuddyMetrics();
+        var provider = new ServiceCollection().BuildServiceProvider();
+        var runner = new BackgroundJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>());
+        var tracker = new VrMergeJobTracker(metrics, jobRunner: runner);
+        var started = new TaskCompletionSource();
+        var cleanedUp = false;
+
+        var job = tracker.GetOrStart(1, "DEVR-041", async (_, _, ct) =>
+        {
+            try
+            {
+                started.SetResult();
+                await Task.Delay(Timeout.Infinite, ct);
+                return VrMergeResult.Ok("/merged.mp4");
+            }
+            finally
+            {
+                await Task.Yield();
+                cleanedUp = true;
+            }
+        });
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await runner.StopAsync(CancellationToken.None);
+
+        Assert.True(cleanedUp);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => job.Task!);
     }
 }

@@ -8,8 +8,8 @@ using ModelContextProtocol.Server;
 
 namespace Javbuddy.Services.Mcp;
 
-/// <summary>The library tools that delete records: deleting a movie, an actor or a tag, and merging actors or tags
-/// (which deletes the merged ones). Each acts through the same shared operation as its REST route. None deletes a file
+/// <summary>The library tools that delete records: deleting a movie, an actor or a tag, ignoring tags, and merging
+/// actors or tags (which deletes the merged ones). Each acts through the same shared operation as its REST route. None deletes a file
 /// in the media library or writes an .nfo file: delete_movie always keeps the movie's folder, and merge_actors never rewrites .nfo files;
 /// both of those stay REST-only, so a person confirms them. Offered only with <c>Mcp__AllowDestructive=true</c>
 /// (<c>McpEndpoints.DestructiveToolTypes</c>).</summary>
@@ -52,11 +52,21 @@ public sealed class McpLibraryDestructiveTools(
 
     [McpServerTool(Name = "delete_tag", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpDeleted))]
-    [Description("Delete a tag, as Delete on the Tags page does: it comes off every movie and scene (their genres are updated in Javbuddy; no .nfo file is written). Metadata naming it can add it again; to stop that, ignore it with bulk_triage_tags instead. A tag with subtags is refused.")]
+    [Description("Delete a tag, as Delete on the Tags page does: it comes off every movie and scene (their genres are updated in Javbuddy; no .nfo file is written). Metadata naming it can add it again; to stop that, ignore it with ignore_tags instead. A tag with subtags is refused.")]
     public async Task<CallToolResult> DeleteTag(
         [Description("The tag's id.")] int id,
         CancellationToken ct = default) =>
         Deleted(await ApiTagOperations.DeleteAsync(id, tags, ct), "tag", id, label => $"Deleted the tag {label} (id {id}).");
+
+    [McpServerTool(Name = "ignore_tags", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(TagBulkResult))]
+    [Description("Ignore up to 500 tags at once, as the Tags page's Ignore does: each is deleted, taken off every movie and scene (their genres are updated in Javbuddy; no .nfo file is written), and metadata naming it no longer adds it. A tag with subtags is skipped and not counted, and every id must name a tag list_tags lists, or nothing is ignored. Returns how many were ignored.")]
+    public async Task<CallToolResult> IgnoreTags(
+        [Description("The tags' ids (1-500).")] int[] tagIds,
+        CancellationToken ct = default) =>
+        McpToolResults.From(
+            await ApiTagOperations.IgnoreManyAsync(tagIds, McpLibraryTools.MaxBulkTags, tags, ct),
+            r => $"{r.Updated} tags ignored.");
 
     [McpServerTool(Name = "merge_actors", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]

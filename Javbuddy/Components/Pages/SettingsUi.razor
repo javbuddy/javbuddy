@@ -4,6 +4,7 @@
 @using Javbuddy.Models
 @inject IJSRuntime JS
 @inject IApexPlaybackSettingsService ApexPlayback
+@inject ILogger<SettingsUi> Logger
 @rendermode InteractiveServer
 
 <PageTitle>UI · Javbuddy</PageTitle>
@@ -228,12 +229,15 @@
         }
         var edited = new ApexPlaybackSettings { Id = apexPlayback.Id, LeadInSeconds = apexPlayback.LeadInSeconds, TailSeconds = apexPlayback.TailSeconds };
         set(edited, seconds);
-        apexPlaybackError = await ApexPlayback.SaveAsync(edited);
-        if (apexPlaybackError is null)
+        await UiGuard.RunAsync(async () =>
         {
-            apexPlayback = edited;
-            apexWindow = await ApexPlayback.GetEffectiveAsync();
-        }
+            apexPlaybackError = await ApexPlayback.SaveAsync(edited);
+            if (apexPlaybackError is null)
+            {
+                apexPlayback = edited;
+                apexWindow = await ApexPlayback.GetEffectiveAsync();
+            }
+        }, Logger, e => apexPlaybackError = e, "Could not save the apex playback window");
     }
 
     private Task MoveActorDetailSectionAsync(int index, int direction) =>

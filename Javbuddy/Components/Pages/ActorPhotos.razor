@@ -5,6 +5,7 @@
 @inject IActorPhotoService ActorPhotoService
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject ILogger<ActorPhotos> Logger
 @rendermode InteractiveServer
 
 <PageTitle>Photos · Actors · Javbuddy</PageTitle>
@@ -506,7 +507,7 @@ else
         if (!animatedHoverBound && FilteredPhotos.Any(photo => photo.MediaKind != ActorPhotoMediaKind.Still))
         {
             animatedHoverBound = true;
-            await AnimatedPhotoOverlay.EnsureHoverBoundAsync(JS);
+            await AnimatedPhotoOverlay.EnsureHoverBoundAsync(JS, Logger);
         }
 
         if (gridChanged)
@@ -530,9 +531,9 @@ else
                 catch (JSDisconnectedException)
                 {
                 }
-                catch (Exception)
+                catch (JSException ex)
                 {
-                    // In test or non-browser environments, JS module import may not resolve
+                    Logger.LogWarning(ex, "Could not start the photo grid's lazy loading");
                 }
             }
             else
@@ -544,8 +545,9 @@ else
                 catch (JSDisconnectedException)
                 {
                 }
-                catch (Exception)
+                catch (JSException ex)
                 {
+                    Logger.LogDebug(ex, "Could not observe the photo grid's images");
                 }
             }
         }
@@ -560,8 +562,9 @@ else
             catch (JSDisconnectedException)
             {
             }
-            catch (Exception)
+            catch (JSException ex)
             {
+                Logger.LogDebug(ex, "Could not refresh the photo grid's load-more observer");
             }
         }
     }

@@ -4,6 +4,7 @@
 @inject ITagService TagService
 @inject MovieFilterNavigationState FilterNavigationState
 @inject NavigationManager Nav
+@inject ILogger<MovieGenresSection> Logger
 
 <DetailSection Title="Genres" ActionText="@(editingTags ? "Done" : "Edit Tags")" ActionClass="movie-detail-edit-tags-btn" OnAction="ToggleTagEdit">
     @if (tagEditError is not null)
@@ -106,18 +107,18 @@
         tagEditError = null;
     }
 
-    private async Task AddTagAsync(int tagId)
+    private Task AddTagAsync(int tagId) => UiGuard.RunAsync(async () =>
     {
         var result = await TagService.AddTagToMovieAsync(Movie.Id, tagId);
         tagEditError = result.Success ? null : result.ErrorMessage;
         await OnChanged.InvokeAsync();
-    }
+    }, Logger, e => tagEditError = e, "Could not add the tag");
 
     private TagChip? pendingImplied;
     private bool removing;
 
     // A tag only the clips carry needs a confirmation: removing it strips it from them too.
-    private async Task RequestRemoveTag(TagChip tag)
+    private Task RequestRemoveTag(TagChip tag) => UiGuard.RunAsync(async () =>
     {
         if (tag.IsImplicit)
         {
@@ -126,7 +127,7 @@
         }
         await TagService.RemoveTagFromMovieAsync(Movie.Id, tag.Id);
         await OnChanged.InvokeAsync();
-    }
+    }, Logger, e => tagEditError = e, "Could not remove the tag");
 
     private void CancelRemoveImplied() => pendingImplied = null;
 
@@ -134,16 +135,19 @@
     {
         if (pendingImplied is not { } tag) return;
         removing = true;
-        try
+        await UiGuard.RunAsync(async () =>
         {
-            var result = await TagService.RemoveTagFromMovieAndClipsAsync(Movie.Id, tag.Id);
-            tagEditError = result.Success ? null : result.ErrorMessage;
-        }
-        finally
-        {
-            removing = false;
-            pendingImplied = null;
-        }
-        await (OnClipsChanged.HasDelegate ? OnClipsChanged : OnChanged).InvokeAsync();
+            try
+            {
+                var result = await TagService.RemoveTagFromMovieAndClipsAsync(Movie.Id, tag.Id);
+                tagEditError = result.Success ? null : result.ErrorMessage;
+            }
+            finally
+            {
+                removing = false;
+                pendingImplied = null;
+            }
+            await (OnClipsChanged.HasDelegate ? OnClipsChanged : OnChanged).InvokeAsync();
+        }, Logger, e => tagEditError = e, "Could not remove the tag");
     }
 }

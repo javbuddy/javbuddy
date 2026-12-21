@@ -5,6 +5,7 @@
 @inject IR18DevReleaseBrowseService ReleaseBrowseService
 @implements IDisposable
 @inject NavigationManager Nav
+@inject ILogger<MovieAdd> Logger
 @rendermode InteractiveServer
 
 <PageTitle>Add a movie · Javbuddy</PageTitle>
@@ -116,11 +117,16 @@
         suggestDebouncer.Cancel();
         suggestions = new();
         adding = true;
-        addError = null;
 
-        var result = await MovieAddService.AddAsync(newMovie.Code!);
+        MovieAddResult? result = null;
+        if (!await UiGuard.RunAsync(async () => result = await MovieAddService.AddAsync(newMovie.Code!),
+            Logger, e => addError = e, "Could not add the movie"))
+        {
+            adding = false;
+            return;
+        }
 
-        if (!result.MetadataFound)
+        if (!result!.MetadataFound)
         {
             addError = $"Movie added, but no metadata found locally or via javinizer-go: {result.MetadataError}. You can retry from the movie's page.";
             adding = false;

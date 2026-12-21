@@ -291,11 +291,31 @@ public class SystemStatusTests : InteractiveBunitContext
         await cut.Find("button.btn-outline-danger").ClickAsync(new());
         var confirm = cut.Find("button.btn-danger");
 
-        await Record.ExceptionAsync(() => confirm.ClickAsync(new()));
+        await confirm.ClickAsync(new());
 
         var purge = cut.Find("button.btn-outline-danger");
         Assert.False(purge.HasAttribute("disabled"));
         Assert.Contains("Purge Cache", purge.TextContent);
+        Assert.Contains("Could not purge the image cache: disk gone", cut.Markup);
+    }
+
+    [Fact]
+    public void ImageCacheStatsThatThrow_ShowTheSectionsError_AndTheOtherSectionsStillLoad()
+    {
+        SetUpServices();
+        Services.GetRequiredService<IImageCacheMaintenanceService>().GetStatsAsync(Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<ImageCacheStats>(new IOException("cache unreadable")));
+        Services.GetRequiredService<IDiskSpaceService>().GetDiskSpaceAsync(Arg.Any<CancellationToken>())
+            .Returns([new DiskSpaceInfo("/data", 50L * 1024 * 1024 * 1024, 200L * 1024 * 1024 * 1024)]);
+
+        var cut = Render<SystemStatus>();
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("Could not read the image cache statistics: cache unreadable", cut.Markup);
+            Assert.Contains("/data", cut.Markup);
+        });
+        Assert.Empty(cut.FindAll(".about-table[aria-busy]"));
     }
 
     [Fact]

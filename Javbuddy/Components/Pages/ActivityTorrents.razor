@@ -8,6 +8,7 @@
 @inject TorrentChangeNotifier ChangeNotifier
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject ILogger<ActivityTorrents> Logger
 @rendermode InteractiveServer
 
 <PageTitle>Torrents · Javbuddy</PageTitle>
@@ -441,11 +442,11 @@ else
         }
     }
 
-    private void OnChangedElsewhere() => _ = InvokeAsync(async () =>
+    private void OnChangedElsewhere() => UiGuard.Dispatch(InvokeAsync, async () =>
     {
         await LoadAsync();
         StateHasChanged();
-    });
+    }, Logger, "Refreshing the torrents");
 
     private void StartPick(ClientTorrent item)
     {

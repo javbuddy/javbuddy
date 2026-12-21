@@ -37,6 +37,55 @@ public sealed class BackgroundJobRunner(IServiceScopeFactory scopeFactory, ILogg
         }
     }
 
+    /// <summary>Runs <paramref name="work"/> as a job of this runner and hands back its outcome, for a
+    /// tracker that keeps the job's own Task (result, exception or cancellation) for a page to await.
+    /// The work gets the job's DI scope and a token that fires on either <paramref name="jobToken"/>
+    /// (the user's Cancel) or application shutdown, so shutdown cancels it and waits for its cleanup.
+    /// If the application is already shutting down the job never runs and the Task is cancelled.
+    /// With no runner (unit tests constructing a tracker by hand) the work runs directly, with an
+    /// empty service provider and only <paramref name="jobToken"/>.</summary>
+    public static Task<T> RunTracked<T>(
+        BackgroundJobRunner? runner,
+        string jobName,
+        CancellationToken jobToken,
+        Func<IServiceProvider, CancellationToken, Task<T>> work)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        if (runner is null)
+        {
+            return work(EmptyServiceProvider.Instance, jobToken);
+        }
+
+        var outcome = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var queued = runner.Enqueue(jobName, async (services, stopping) =>
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(jobToken, stopping);
+            try
+            {
+                outcome.TrySetResult(await work(services, linked.Token));
+            }
+            catch (OperationCanceledException ex)
+            {
+                outcome.TrySetCanceled(ex.CancellationToken);
+            }
+            catch (Exception ex)
+            {
+                outcome.TrySetException(ex);
+            }
+        });
+
+        // Settled above before the job ends; this only fires for a job dropped at shutdown.
+        _ = queued.ContinueWith(_ => outcome.TrySetCanceled(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        return outcome.Task;
+    }
+
+    private sealed class EmptyServiceProvider : IServiceProvider
+    {
+        public static EmptyServiceProvider Instance { get; } = new();
+
+        public object? GetService(Type serviceType) => null;
+    }
+
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     public async Task StopAsync(CancellationToken cancellationToken)

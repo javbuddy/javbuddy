@@ -1,5 +1,7 @@
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.VideoRepair;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 
@@ -407,5 +409,63 @@ public class VideoRepairJobTrackerTests
             Assert.True(DateTime.UtcNow < deadline, $"Job for movie #{job.MovieId} was never retired.");
             await Task.Delay(10);
         }
+    }
+
+    private sealed class ScopedThing;
+
+    private static BackgroundJobRunner CreateRunner()
+    {
+        var services = new ServiceCollection();
+        services.AddScoped<ScopedThing>();
+        var provider = services.BuildServiceProvider();
+        return new BackgroundJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>());
+    }
+
+    [Fact]
+    public async Task GetOrStart_WithARunner_GivesTheJobItsOwnScope()
+    {
+        var tracker = new VideoRepairJobTracker(jobRunner: CreateRunner());
+        ScopedThing? resolved = null;
+
+        var job = tracker.GetOrStart(1, null, "TEST-101", "TEST-101.mp4", (services, _, _) =>
+        {
+            resolved = services.GetRequiredService<ScopedThing>();
+            return Task.FromResult(VideoRepairResult.Ok("/x.mp4"));
+        });
+
+        Assert.True((await job.Task!.WaitAsync(TimeSpan.FromSeconds(5))).Success);
+        Assert.NotNull(resolved);
+    }
+
+    [Fact]
+    public async Task GetOrStart_ApplicationShutdown_CancelsTheJobAndWaitsForItsCleanup()
+    {
+        var runner = CreateRunner();
+        var tracker = new VideoRepairJobTracker(jobRunner: runner);
+        var started = new TaskCompletionSource();
+        var restored = false;
+
+        var job = tracker.GetOrStart(1, null, "TEST-101", "TEST-101.mp4", async (_, ct) =>
+        {
+            try
+            {
+                started.SetResult();
+                await Task.Delay(Timeout.Infinite, ct);
+                return VideoRepairResult.Ok("/x.mp4");
+            }
+            finally
+            {
+                // Stands in for VideoFileReplacer killing ffmpeg and restoring the original.
+                await Task.Yield();
+                restored = true;
+            }
+        });
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await runner.StopAsync(CancellationToken.None);
+
+        Assert.True(restored);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => job.Task!);
+        Assert.False(tracker.IsRunning(1));
     }
 }

@@ -13,6 +13,7 @@
 @inject IHighlightTrickplayService HighlightTrickplay
 @inject TrickplayGenerationTracker TrickplayGeneration
 @inject IJSRuntime JS
+@inject ILogger<MovieScenesSection> Logger
 @implements IAsyncDisposable
 
 @* Movie Detail's Scenes section: a timeline of the movie's scenes with its highlights
@@ -339,7 +340,7 @@
     private void OnTrickplayGenerationChanged(TrickplayTarget target)
     {
         if (disposed || target.Clip is not null) return;
-        _ = InvokeAsync(async () =>
+        UiGuard.Dispatch(InvokeAsync, async () =>
         {
             if (disposed || target.MovieId != Movie.Id) return;
             var wasGenerating = generating is not null;
@@ -350,7 +351,7 @@
                 await LoadTrickplayAsync();
             }
             StateHasChanged();
-        });
+        }, Logger, "Refreshing the trickplay state");
     }
 
     // Raised on the queue's worker thread once a scene's, highlight's or apex's screenshot/preview was
@@ -358,7 +359,7 @@
     private void OnMediaGenerated(int movieId)
     {
         if (disposed) return;
-        _ = InvokeAsync(async () =>
+        UiGuard.Dispatch(InvokeAsync, async () =>
         {
             if (disposed || movieId != Movie.Id) return;
             // What was generated may be a highlight's trickplay set: load them again.
@@ -367,7 +368,7 @@
             await OnScenesChanged.InvokeAsync(clips.Scenes);
             await OnHighlightsChanged.InvokeAsync(clips.Highlights);
             await OnApexesChanged.InvokeAsync(clips.Apexes);
-        });
+        }, Logger, "Refreshing clips after media was generated");
     }
 
     protected override async Task OnParametersSetAsync()

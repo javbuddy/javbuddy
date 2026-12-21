@@ -20,6 +20,7 @@
 @inject INewMovieArtworkSettingsService NewMovieArtworkSettingsService
 @inject ScheduledTaskLauncher TaskLauncher
 @inject ActorBatchEnrichmentLauncher EnrichmentLauncher
+@inject ILogger<SettingsMetadata> Logger
 @rendermode InteractiveServer
 
 <PageTitle>Metadata · Javbuddy</PageTitle>
@@ -138,6 +139,10 @@
             {
                 <div class="alert alert-success mt-3 mb-0">Saved.</div>
             }
+            @if (r18DevError is not null)
+            {
+                <div class="alert alert-danger mt-3 mb-0" role="alert">@r18DevError</div>
+            }
         </EditForm>
     </SlideOverDrawer>
 }
@@ -166,6 +171,10 @@
             @if (discoverySaved)
             {
                 <div class="alert alert-success mt-3 mb-0">Saved.</div>
+            }
+            @if (discoveryError is not null)
+            {
+                <div class="alert alert-danger mt-3 mb-0" role="alert">@discoveryError</div>
             }
         </EditForm>
     </SlideOverDrawer>
@@ -236,6 +245,10 @@
             {
                 <div class="alert alert-success mt-3 mb-0">Saved.</div>
             }
+            @if (minnanoAvError is not null)
+            {
+                <div class="alert alert-danger mt-3 mb-0" role="alert">@minnanoAvError</div>
+            }
 
             @if (minnanoAvBatchEnrichMessage is not null)
             {
@@ -265,6 +278,9 @@
     private Dictionary<string, bool> discoveryEdits = new();
     private bool showDiscoveryModal;
     private bool discoverySaved;
+    private string? discoveryError;
+    private string? r18DevError;
+    private string? minnanoAvError;
 
     private MinnanoAvSettings? minnanoAvSettings;
 
@@ -353,9 +369,11 @@
 
     private async Task SaveDiscovery()
     {
-        await DiscoverySettingsService.SaveAsync(discoveryEdits);
-        discoverySources = await DiscoverySettingsService.GetSourcesAsync();
-        discoverySaved = true;
+        discoverySaved = await UiGuard.RunAsync(async () =>
+        {
+            await DiscoverySettingsService.SaveAsync(discoveryEdits);
+            discoverySources = await DiscoverySettingsService.GetSourcesAsync();
+        }, Logger, e => discoveryError = e, "Could not save the studio sources");
     }
 
     private async Task LoadLocalLibraryTileAsync()
@@ -387,44 +405,49 @@
 
     private void CloseModal() => showModal = false;
 
-    private async Task Save()
-    {
-        if (settings is null) return;
+    private Task Save() => TrySaveAsync();
 
-        await R18DevDumpService.SaveAsync(settings, wasEnabledOnOpen);
-        wasEnabledOnOpen = settings.Enabled;
-        r18DevEffective = await R18DevSettingsService.GetEffectiveAsync();
-        saved = true;
+    private async Task<bool> TrySaveAsync()
+    {
+        if (settings is null) return false;
+
+        return saved = await UiGuard.RunAsync(async () =>
+        {
+            await R18DevDumpService.SaveAsync(settings, wasEnabledOnOpen);
+            wasEnabledOnOpen = settings.Enabled;
+            r18DevEffective = await R18DevSettingsService.GetEffectiveAsync();
+        }, Logger, e => r18DevError = e, "Could not save the r18.dev settings");
     }
 
     private async Task DeleteDumpNow()
     {
         if (settings is null) return;
 
-        await R18DevDumpService.DeleteDumpAsync(settings);
-        wasEnabledOnOpen = settings.Enabled;
-        r18DevEffective = await R18DevSettingsService.GetEffectiveAsync();
-        saved = true;
+        saved = await UiGuard.RunAsync(async () =>
+        {
+            await R18DevDumpService.DeleteDumpAsync(settings);
+            wasEnabledOnOpen = settings.Enabled;
+            r18DevEffective = await R18DevSettingsService.GetEffectiveAsync();
+        }, Logger, e => r18DevError = e, "Could not delete the dump");
     }
 
     private async Task ImportNow()
     {
-        await Save();
+        if (!await TrySaveAsync()) return;
 
         importing = true;
         importMessage = null;
         StateHasChanged();
 
         var queued = false;
-        try
-        {
-            queued = await TaskLauncher.QueueAndWaitUntilRecordedAsync("r18.dev Dump Import");
-        }
-        finally
+        if (!await UiGuard.RunAsync(async () => queued = await TaskLauncher.QueueAndWaitUntilRecordedAsync("r18.dev Dump Import"),
+            Logger, e => r18DevError = e, "Could not queue the import"))
         {
             importing = false;
+            return;
         }
-        await LoadAsync();
+        importing = false;
+        await UiGuard.RunAsync(LoadAsync, Logger, e => r18DevError = e, "Could not reload the settings");
         importMessage = queued
             ? "Import queued — see System → Tasks for progress and the result."
             : "An import is already running — see System → Tasks for progress and the result.";
@@ -439,18 +462,20 @@
 
     private void CloseMinnanoAvModal() => showMinnanoAvModal = false;
 
-    private async Task SaveMinnanoAv()
-    {
-        if (minnanoAvSettings is null) return;
+    private Task SaveMinnanoAv() => TrySaveMinnanoAvAsync();
 
-        await MinnanoAvSettingsService.SaveAsync(minnanoAvSettings);
-        minnanoAvSaved = true;
+    private async Task<bool> TrySaveMinnanoAvAsync()
+    {
+        if (minnanoAvSettings is null) return false;
+
+        return minnanoAvSaved = await UiGuard.RunAsync(() => MinnanoAvSettingsService.SaveAsync(minnanoAvSettings),
+            Logger, e => minnanoAvError = e, "Could not save the minnano-av settings");
     }
 
     private async Task MinnanoAvBatchEnrichNow()
     {
         if (minnanoAvSettings is null) return;
-        await SaveMinnanoAv();
+        if (!await TrySaveMinnanoAvAsync()) return;
 
         minnanoAvBatchEnriching = true;
         minnanoAvBatchEnrichMessage = null;
@@ -462,7 +487,7 @@
         _ = EnrichmentLauncher.QueueMinnanoAv(minnanoAvSettings.OverwriteExisting);
 
         minnanoAvBatchEnriching = false;
-        await LoadAsync();
+        await UiGuard.RunAsync(LoadAsync, Logger, e => minnanoAvError = e, "Could not reload the settings");
         minnanoAvBatchEnrichMessage = "Enrichment queued — see the sidebar for progress.";
     }
 }

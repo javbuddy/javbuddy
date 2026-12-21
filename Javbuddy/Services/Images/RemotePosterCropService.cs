@@ -85,8 +85,8 @@ public class RemotePosterCropService(IHttpClientFactory httpClientFactory, ILoca
         Directory.CreateDirectory(Path.GetDirectoryName(destThumbPath)!);
         Directory.CreateDirectory(Path.GetDirectoryName(destFullPath)!);
 
-        await File.WriteAllBytesAsync(destThumbPath, thumbBytes, ct);
-        await File.WriteAllBytesAsync(destFullPath, fullBytes, ct);
+        await ILocalImageCache.WriteFileAtomicallyAsync(destThumbPath, thumbBytes, ct);
+        await ILocalImageCache.WriteFileAtomicallyAsync(destFullPath, fullBytes, ct);
 
         var updatedAt = DateTime.UtcNow;
         await db.UpsertCachedImagePairAsync(

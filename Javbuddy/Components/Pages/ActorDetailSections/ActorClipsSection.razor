@@ -5,6 +5,7 @@
 @inject IApexMediaService ApexMedia
 @inject SceneMediaQueue SceneMediaQueue
 @inject IJSRuntime JS
+@inject ILogger<ActorClipsSection> Logger
 @implements IAsyncDisposable
 
 @* One of Actor Detail's Scenes, Highlights and Apexes sections: the actor's clips as the
@@ -212,7 +213,7 @@
     {
         if (disposed) return;
         // The component state is read on the circuit, not on the generation thread.
-        _ = InvokeAsync(async () =>
+        UiGuard.Dispatch(InvokeAsync, async () =>
         {
             if (disposed) return;
             var shown = Kind switch
@@ -226,7 +227,7 @@
             {
                 StateHasChanged();
             }
-        });
+        }, Logger, "Refreshing clips after media was generated");
     }
 
     private string Noun => Kind switch

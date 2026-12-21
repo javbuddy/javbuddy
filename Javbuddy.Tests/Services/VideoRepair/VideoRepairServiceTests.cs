@@ -388,7 +388,7 @@ public class VideoRepairServiceTests : IDisposable
         using var _ = dbFactory;
         var running = new VideoRepairJob { MovieId = 1, MovieFileId = 10, MovieCode = "TWO-001", FileName = "TWO-001.mp4" };
         var jobTracker = Substitute.For<IVideoRepairJobTracker>();
-        jobTracker.GetOrStart(1, Arg.Any<int?>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Func<IProgress<FfmpegProgress>, CancellationToken, Task<VideoRepairResult>>>())
+        jobTracker.GetOrStart(1, Arg.Any<int?>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Func<IServiceProvider, IProgress<FfmpegProgress>, CancellationToken, Task<VideoRepairResult>>>())
             .Returns(running);
         var service = new VideoRepairService(dbFactory, localLibrary, ffmpegClient, jobTracker);
 

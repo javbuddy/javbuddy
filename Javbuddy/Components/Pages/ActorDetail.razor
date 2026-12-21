@@ -12,6 +12,7 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject IServiceProvider ServiceProvider
+@inject ILogger<ActorDetail> Logger
 @rendermode InteractiveServer
 
 <PageTitle>@(actor?.DisplayName ?? "Actor") · Javbuddy</PageTitle>
@@ -109,6 +110,10 @@ else
             Delete
         </button>
     </div>
+    @if (actionError is not null)
+    {
+        <div class="alert alert-danger mt-2" role="alert">@actionError</div>
+    }
 
     <ActorDetailHero Actor="actor"
                      MovieCount="movieCount"
@@ -207,6 +212,7 @@ else
     // The page's dialogs are mutually exclusive, so one value says which is open.
     private ActorDetailDialog openDialog;
     private bool deleting;
+    private string? actionError;
     private bool refreshing;
     private ActorImageUploadModal.InitialImageSource? galleryPortrait;
     private long imageVersion;
@@ -331,18 +337,15 @@ else
         if (actor is null) return;
         refreshing = true;
 
-        try
+        await UiGuard.RunAsync(async () =>
         {
             var result = await ActorService.RefreshMetadataAsync(actor.Id);
             if (result.Success)
             {
                 await LoadAsync();
             }
-        }
-        finally
-        {
-            refreshing = false;
-        }
+        }, Logger, e => actionError = e, "Could not refresh the metadata");
+        refreshing = false;
     }
 
     private async Task OnPhotoChanged()
@@ -371,7 +374,9 @@ else
     private async Task ToggleFavorite()
     {
         if (actor is null) return;
-        var newStatus = await ActorService.ToggleFavoriteAsync(actor.Id);
+        bool newStatus = false;
+        if (!await UiGuard.RunAsync(async () => newStatus = await ActorService.ToggleFavoriteAsync(actor.Id),
+            Logger, e => actionError = e, "Could not update the favorite")) return;
         actor.IsFavorite = newStatus;
         actor.FavoritedAt = newStatus ? DateTime.UtcNow : null;
 
@@ -398,15 +403,14 @@ else
         if (actor is null) return;
         deleting = true;
 
-        try
+        var deleted = await UiGuard.RunAsync(async () =>
         {
             await ActorService.DeleteAsync(actor.Id);
             Nav.NavigateTo("/actors");
-        }
-        finally
-        {
-            deleting = false;
-        }
+        }, Logger, e => actionError = e, "Could not delete the actor");
+        deleting = false;
+        // Close the dialog so the error under the toolbar shows.
+        if (!deleted) CloseDialog(ActorDetailDialog.DeleteConfirm);
     }
 
     private void OnActorMerged(Actor target)

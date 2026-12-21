@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Javbuddy.Services.Api;
@@ -9,7 +10,8 @@ namespace Javbuddy.Services.Mcp;
 /// <summary>Builds the tools' results: the contract record as structured content (serialized with the options the SDK
 /// derives each tool's output schema from, so the two agree) plus two text blocks: a one-line summary first, then the same compact JSON for clients that forward only
 /// <c>content</c> to the model (the MCP spec's fallback for structured content); or, for an
-/// <see cref="ApiError"/>, a tool error whose text says what went wrong, with no server path in it.</summary>
+/// <see cref="ApiError"/>, a tool error whose text says what went wrong, with no server path in it, and names what the
+/// error points at (the id a conflict names, the arguments that were invalid), also given as structured content.</summary>
 public static class McpToolResults
 {
     public static JsonSerializerOptions SerializerOptions => McpJsonUtilities.DefaultOptions;
@@ -32,13 +34,33 @@ public static class McpToolResults
         };
     }
 
-    public static CallToolResult Error(ApiError error) => Error($"{Label(error.Kind)}: {ApiMappers.RedactPaths(error.Message)}");
-
-    public static CallToolResult Error(string message) => new()
+    /// <summary>A tool error: "Kind: message", then what it points at in parentheses: each extension the REST problem
+    /// carries ("(albumId 12)") and the invalid arguments' names ("(arguments: take)"). Text only, with no
+    /// <c>structuredContent</c>: the tool's output schema describes its successful result, and the MCP spec asks
+    /// structured content to conform to it, which some clients check on an error result too.</summary>
+    public static CallToolResult Error(ApiError error)
     {
-        IsError = true,
-        Content = [new TextContentBlock { Text = message }],
-    };
+        var message = ApiMappers.RedactPaths(error.Message) ?? "";
+        var extensions = error.Extensions?
+            .Where(e => e.Value is not null)
+            .ToDictionary(e => e.Key, e => e.Value is string text ? (object?)ApiMappers.RedactPaths(text) : e.Value);
+        var fields = error.FieldErrors?.Keys.Where(k => !string.IsNullOrEmpty(k)).ToList();
+        var details = new List<string>();
+        if (extensions is { Count: > 0 })
+        {
+            details.Add(string.Join(", ", extensions.Select(e => $"{e.Key} {Convert.ToString(e.Value, CultureInfo.InvariantCulture)}")));
+        }
+        if (fields is { Count: > 0 })
+        {
+            details.Add($"arguments: {string.Join(", ", fields)}");
+        }
+        var text = $"{Label(error.Kind)}: {message}{(details.Count > 0 ? $" ({string.Join("; ", details)})" : "")}";
+        return new()
+        {
+            IsError = true,
+            Content = [new TextContentBlock { Text = text }],
+        };
+    }
 
     /// <summary>The value as <see cref="Ok{T}"/>, or the outcome's error.</summary>
     public static CallToolResult From<T>(ApiOutcome<T> outcome, Func<T, string> summary) =>

@@ -13,10 +13,15 @@ public static class MovieVersionParser
     /// ("MIDE-400.repairing.&lt;guid&gt;.mp4"); such files are never real movie versions.</summary>
     public const string RepairStagingMarker = ".repairing.";
 
+    /// <summary>Infix VrMergeService puts in its temporary merge output names
+    /// ("SIVR-059.merging.&lt;guid&gt;.mp4"; older versions used "SIVR-059.merging.mp4"); such
+    /// files are never real movie versions.</summary>
+    public const string MergeStagingMarker = ".merging.";
+
     private static readonly char[] TrimChars = ['-', '_', '.', ' ', '[', ']', '(', ')'];
 
     /// <summary>Discovers all video files in a movie's folder, excluding sidecar trailers and
-    /// in-progress video repair staging files.</summary>
+    /// in-progress video repair and VR merge staging files.</summary>
     public static List<string> FindVideoFiles(string folder)
     {
         try
@@ -24,7 +29,7 @@ public static class MovieVersionParser
             return Directory.EnumerateFiles(folder)
                 .Where(f => VideoExtensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase))
                 .Where(f => !Path.GetFileNameWithoutExtension(f).EndsWith("-trailer", StringComparison.OrdinalIgnoreCase))
-                .Where(f => !Path.GetFileName(f).Contains(RepairStagingMarker, StringComparison.OrdinalIgnoreCase))
+                .Where(f => !IsStagingFile(Path.GetFileName(f)))
                 .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
                 .ToList();
         }
@@ -37,6 +42,12 @@ public static class MovieVersionParser
             return [];
         }
     }
+
+    /// <summary>Whether a file name carries one of the app's own staging markers (a repair or VR merge
+    /// output that isn't finished, or was left behind by an interrupted run).</summary>
+    public static bool IsStagingFile(string fileName) =>
+        fileName.Contains(RepairStagingMarker, StringComparison.OrdinalIgnoreCase)
+        || fileName.Contains(MergeStagingMarker, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Extracts a clean version tag from a video file's name and its movie release code
     /// (e.g. "MIDE-400-RIFE-3.1.webm" -> "RIFE-3.1", "MIDE-400.mkv" -> "Original"). VR/3D format

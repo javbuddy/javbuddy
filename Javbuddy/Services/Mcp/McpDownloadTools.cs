@@ -26,11 +26,15 @@ public sealed class McpDownloadTools(
     ITorrentTakeoverService takeover,
     ApiHandoffCache handoffs)
 {
+    /// <summary>The most releases one search_releases call returns (and holds for a grab): the ones with the most
+    /// seeders.</summary>
+    public const int MaxReleases = 50;
+
     private string PathBase => http.HttpContext?.Request.PathBase.Value ?? "";
 
     [McpServerTool(Name = "search_releases", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true,
-        UseStructuredContent = true, OutputSchemaType = typeof(ReleaseSearch))]
-    [Description("Search Prowlarr for a tracked movie's releases, most seeders first. Each release has a releaseId that grabs it (grab_release, when enabled) for 30 minutes. Starts nothing.")]
+        UseStructuredContent = true, OutputSchemaType = typeof(McpReleaseSearch))]
+    [Description("Search Prowlarr for a tracked movie's releases: the 50 with the most seeders, most first, and total, how many Prowlarr found. Each release has a releaseId that grabs it (grab_release, when enabled) for 30 minutes. Starts nothing.")]
     public async Task<CallToolResult> SearchReleases(
         [Description("The movie's id. Send this or code.")] int? movieId = null,
         [Description("The movie's code, matched ignoring case, hyphens, zero-padding and distributor prefixes. Send this or movieId.")] string? code = null,
@@ -41,9 +45,15 @@ public sealed class McpDownloadTools(
         {
             return McpToolResults.Error(error);
         }
-        return McpToolResults.From(
-            await ApiDownloadOperations.SearchReleasesAsync(movie.Value!.Movie.Id, details, prowlarr, handoffs, ct),
-            search => $"{search.Releases.Count} releases for {search.Code} (movie id {search.MovieId}){(search.DisabledIndexers.Count > 0 ? $"; {search.DisabledIndexers.Count} indexers skipped" : "")}.");
+        var outcome = await ApiDownloadOperations.SearchReleasesAsync(movie.Value!.Movie.Id, MaxReleases, details, prowlarr, handoffs, ct);
+        if (outcome.Error is { } searchError)
+        {
+            return McpToolResults.Error(searchError);
+        }
+        var (search, total) = outcome.Value;
+        return McpToolResults.Ok(
+            new McpReleaseSearch(search.MovieId, search.Code, total, search.ExpiresAt, search.Releases, search.DisabledIndexers),
+            $"{search.Releases.Count} of {total} releases for {search.Code} (movie id {search.MovieId}){(search.DisabledIndexers.Count > 0 ? $"; {search.DisabledIndexers.Count} indexers skipped" : "")}.");
     }
 
     [McpServerTool(Name = "get_download_queue", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true,
@@ -70,29 +80,29 @@ public sealed class McpDownloadTools(
     public async Task<CallToolResult> GetDownloadHistory(
         [Description("Only downloads sorted or removed after this ISO-8601 time (UTC when it has no offset).")] string? since = null,
         [Description("How many to skip (default 0).")] int? skip = null,
-        [Description("How many to return (1-500, default 50).")] int? take = null,
+        [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
-        McpToolResults.FromPage(await ApiDownloadOperations.GetHistoryAsync(since, skip, take, history, PathBase, ct), "finished downloads");
+        await McpPaging.PageAsync(take, t => ApiDownloadOperations.GetHistoryAsync(since, skip, t, history, PathBase, ct), "finished downloads");
 
     [McpServerTool(Name = "get_deleted_movies", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<DeletedMovieItem>))]
     [Description("Movies removed from the library, newest first, with the status each had. Read-only.")]
     public async Task<CallToolResult> GetDeletedMovies(
         [Description("How many to skip (default 0).")] int? skip = null,
-        [Description("How many to return (1-500, default 50).")] int? take = null,
+        [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
-        McpToolResults.FromPage(await ApiDownloadOperations.GetDeletedAsync(skip, take, deleted, PathBase, ct), "deleted movies");
+        await McpPaging.PageAsync(take, t => ApiDownloadOperations.GetDeletedAsync(skip, t, deleted, PathBase, ct), "deleted movies");
 
     [McpServerTool(Name = "list_client_torrents", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<ClientTorrentItem>))]
     [Description("Every torrent in qBittorrent, whoever added it, newest first, each with the queue download following it (if any) and the code its name suggests.")]
     public async Task<CallToolResult> ListClientTorrents(
-        [Description("all (default), downloading, finished, paused or error.")] string? status = null,
+        [Description("all (default), downloading, finished, paused or error.")] McpTorrentStatus? status = null,
         [Description("true: only torrents a queue download follows; false: only the others.")] bool? tracked = null,
         [Description("How many to skip (default 0).")] int? skip = null,
-        [Description("How many to return (1-500, default 50).")] int? take = null,
+        [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
-        McpToolResults.FromPage(await ApiDownloadOperations.ListTorrentsAsync(status, tracked, skip, take, takeover, qBittorrent, ct), "torrents");
+        await McpPaging.PageAsync(take, t => ApiDownloadOperations.ListTorrentsAsync(McpResolvers.Name(status), tracked, skip, t, takeover, qBittorrent, ct), "torrents");
 
     [McpServerTool(Name = "take_over_torrent", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(QueueItem))]

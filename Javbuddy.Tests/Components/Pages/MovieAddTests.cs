@@ -75,4 +75,18 @@ public class MovieAddTests : BunitContext
 
         cut.WaitForAssertion(() => Assert.Contains("Searching for metadata", cut.Markup));
     }
+
+    [Fact]
+    public void Adding_WhenTheServiceThrows_ShowsTheErrorAndLetsTheUserRetry()
+    {
+        addService.AddAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<MovieAddResult>(new InvalidOperationException("database is locked")));
+        var cut = Render<MovieAdd>();
+
+        cut.Find("input.form-control").Change("IPX-535");
+        cut.Find("form").Submit();
+
+        cut.WaitForAssertion(() => Assert.Contains("Could not add the movie: database is locked", cut.Markup));
+        Assert.DoesNotContain("Searching for metadata", cut.Markup);
+    }
 }

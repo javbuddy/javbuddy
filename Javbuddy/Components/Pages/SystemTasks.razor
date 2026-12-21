@@ -18,6 +18,10 @@
 {
     <div class="alert alert-info">@alreadyRunningNotice</div>
 }
+@if (actionError is not null)
+{
+    <div class="alert alert-danger" role="alert">@actionError</div>
+}
 
 @if (scheduledRows is null)
 {
@@ -189,6 +193,7 @@ else
     private readonly HashSet<int> cancellingRunIds = new();
     private string? justQueued;
     private string? alreadyRunningNotice;
+    private string? actionError;
     private CancellationTokenSource? pollCts;
 
     private const int LoadingRowCount = 5;
@@ -227,23 +232,21 @@ else
         _ = PollLoopAsync(pollCts.Token);
     }
 
+    // A failed refresh is logged and retried on the next tick, so one transient error doesn't freeze the page on
+    // a stale "Running".
     private async Task PollLoopAsync(CancellationToken ct)
     {
         try
         {
-            while (!ct.IsCancellationRequested)
+            await UiGuard.PollAsync(TimeSpan.FromSeconds(2), async _ =>
             {
-                await Task.Delay(TimeSpan.FromSeconds(2), ct);
                 await InvokeAsync(async () =>
                 {
                     await LoadAsync();
                     StateHasChanged();
                 });
-                if (!IsAnyRunActive) break;
-            }
-        }
-        catch (OperationCanceledException)
-        {
+                return IsAnyRunActive;
+            }, Logger, "Polling task progress", ct);
         }
         finally
         {
@@ -344,17 +347,21 @@ else
         justQueued = taskName;
         StateHasChanged();
 
-        // Queued on application-owned background execution so the run keeps going (and gets
-        // recorded) even after this click handler returns — a full sync can take minutes.
-        var queued = await TaskLauncher.QueueAndWaitUntilRecordedAsync(taskName);
-        if (!queued) justQueued = null;
+        await UiGuard.RunAsync(async () =>
+        {
+            // Queued on application-owned background execution so the run keeps going (and gets
+            // recorded) even after this click handler returns — a full sync can take minutes.
+            var queued = await TaskLauncher.QueueAndWaitUntilRecordedAsync(taskName);
+            if (!queued) justQueued = null;
 
-        // The "queued" row exists now, so the refresh finds it.
+            // The "queued" row exists now, so the refresh finds it.
+            runningTasks.Remove(taskName);
+            await LoadAsync();
+            // After the load, which clears the notice: it stays until the next refresh, i.e. the running task's next update.
+            if (!queued) alreadyRunningNotice = $"{taskName} is already running.";
+            StartPollingIfNeeded();
+        }, Logger, e => actionError = e, $"Could not run {taskName}");
         runningTasks.Remove(taskName);
-        await LoadAsync();
-        // After the load, which clears the notice: it stays until the next refresh, i.e. the running task's next update.
-        if (!queued) alreadyRunningNotice = $"{taskName} is already running.";
-        StartPollingIfNeeded();
     }
 
     private static string OutcomeLabel(ScheduledTaskOutcome outcome) => outcome switch

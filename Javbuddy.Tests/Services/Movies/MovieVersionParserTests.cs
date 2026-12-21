@@ -113,4 +113,30 @@ public class MovieVersionParserTests
     [InlineData("SIVR-059-RIFE-3.1.3d.hsbs.webm", "RIFE-3.1")]
     public void ExtractVersionTag_LeavesOutVrFormatTokens(string fileName, string expected) =>
         Assert.Equal(expected, MovieVersionParser.ExtractVersionTag(fileName, "SIVR-059"));
+
+    [Fact]
+    public void FindVideoFiles_SkipsRepairAndMergeStagingFiles()
+    {
+        var folder = Directory.CreateTempSubdirectory("javbuddy-versions-").FullName;
+        try
+        {
+            string[] names =
+            [
+                "SIVR-059.mp4",
+                "SIVR-059.repairing.0123456789abcdef0123456789abcdef.mp4",
+                "SIVR-059.merging.0123456789abcdef0123456789abcdef.mp4",
+                "SIVR-059.merging.mp4", // the fixed name older versions used
+            ];
+            foreach (var name in names)
+            {
+                File.WriteAllText(Path.Combine(folder, name), "x");
+            }
+
+            Assert.Equal([Path.Combine(folder, "SIVR-059.mp4")], MovieVersionParser.FindVideoFiles(folder));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
 }

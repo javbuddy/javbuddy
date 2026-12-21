@@ -7,6 +7,7 @@
 @inject IDeoVrGroupService GroupService
 @inject IMovieGridQueryService GridQuery
 @inject NavigationManager Navigation
+@inject ILogger<SettingsDeoVr> Logger
 @rendermode InteractiveServer
 
 @* Settings > DeoVR: turns on the /deovr JSON routes DeoVR browses, and edits the
@@ -67,6 +68,10 @@ else
                 {
                     <div class="alert alert-success mt-3 mb-0">Saved.</div>
                 }
+                @if (settingsError is not null)
+                {
+                    <div class="alert alert-danger mt-3 mb-0" role="alert">@settingsError</div>
+                }
             </EditForm>
 
             @if (effective.Enabled)
@@ -88,6 +93,10 @@ else
                 below. Only Got movies with a local video file are listed; a Missing movie has nothing to play.
             </p>
 
+            @if (groupsError is not null)
+            {
+                <div class="alert alert-danger" role="alert">@groupsError</div>
+            }
             @if (groups.Count == 0)
             {
                 <div class="alert alert-warning deovr-no-groups">No groups: DeoVR has nothing to list. Add one, e.g. an "All movies" group without filters.</div>
@@ -165,6 +174,8 @@ else
     private DeoVrSettings? effective;
     private bool allFromEnv;
     private bool settingsSaved;
+    private string? settingsError;
+    private string? groupsError;
 
     private IReadOnlyList<DeoVrGroupDefinition> groups = [];
     private GroupEditor? editor;
@@ -225,10 +236,12 @@ else
     private async Task SaveSettingsAsync()
     {
         settingsSaved = false;
-        await SettingsService.SaveAsync(settings!);
-        settings = await SettingsService.GetStoredAsync();
-        effective = await SettingsService.GetEffectiveAsync();
-        settingsSaved = true;
+        settingsSaved = await UiGuard.RunAsync(async () =>
+        {
+            await SettingsService.SaveAsync(settings!);
+            settings = await SettingsService.GetStoredAsync();
+            effective = await SettingsService.GetEffectiveAsync();
+        }, Logger, e => settingsError = e, "Could not save the settings");
     }
 
     private Task AddAsync() => OpenEditorAsync(new GroupEditor());
@@ -288,52 +301,48 @@ else
         }
 
         busy = true;
-        try
+        await UiGuard.RunAsync(async () =>
         {
-            await GroupService.SaveAsync(editor.Id, editor.Name, editor.ToFilter(), editor.Filter.SortField, editor.Filter.SortDescending);
-            groups = await GroupService.ListAsync();
-            editor = null;
-            editorError = null;
-        }
-        catch (ArgumentException ex)
-        {
-            editorError = ex.Message;
-        }
-        finally
-        {
-            busy = false;
-        }
+            try
+            {
+                await GroupService.SaveAsync(editor.Id, editor.Name, editor.ToFilter(), editor.Filter.SortField, editor.Filter.SortDescending);
+                groups = await GroupService.ListAsync();
+                editor = null;
+                editorError = null;
+            }
+            catch (ArgumentException ex)
+            {
+                editorError = ex.Message;
+            }
+        }, Logger, e => editorError = e, "Could not save the group");
+        busy = false;
     }
 
     private async Task MoveAsync(int id, int direction)
     {
         busy = true;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             await GroupService.MoveAsync(id, direction);
             groups = await GroupService.ListAsync();
-        }
-        finally
-        {
-            busy = false;
-        }
+        }, Logger, e => groupsError = e, "Could not move the group");
+        busy = false;
     }
 
     private async Task DeleteAsync()
     {
         if (deleting is null) return;
         busy = true;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             await GroupService.DeleteAsync(deleting.Id);
             if (editor?.Id == deleting.Id) editor = null;
             groups = await GroupService.ListAsync();
             deleting = null;
-        }
-        finally
-        {
-            busy = false;
-        }
+        }, Logger, e => groupsError = e, "Could not delete the group");
+        busy = false;
+        // Also on a failure, so its error shows instead of the dialog.
+        deleting = null;
     }
 
     /// <summary>The group being added or edited. Its filter is the toolbar's own state, mapped to and from the saved

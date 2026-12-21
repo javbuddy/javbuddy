@@ -382,7 +382,7 @@ public class MovieCleanupService(
             return OperationResult.Fail("Movie not found.");
         }
 
-        if (await MovieFolderDeletion.DeleteAsync(localLibraryClient, movie.Code, ct) is { } error)
+        if (await MovieFolderDeletion.DeleteAsync(localLibraryClient, db, movieId, movie.Code, ct) is { } error)
         {
             return OperationResult.Fail(error);
         }

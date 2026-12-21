@@ -192,13 +192,11 @@ public sealed class McpResolversTests
         Assert.Equal(ApiErrorKind.Invalid, (await McpResolvers.ResolveTagAsync(4, "Drama", approvedOnly: false, tags, default)).Error!.Kind);
     }
 
-    [Theory]
-    [InlineData("got", ApiMovieStatus.Got)]
-    [InlineData(" wanted ", ApiMovieStatus.Wanted)]
-    [InlineData("missing", null)]
-    [InlineData("1", null)]
-    [InlineData("owned", null)]
-    [InlineData(null, null)]
-    public void ParseMovieStatus(string? text, ApiMovieStatus? expected) =>
-        Assert.Equal(expected, McpResolvers.ParseMovieStatus(text));
+    [Fact]
+    public void Name_IsTheArgumentsWireName_OrNullWhenLeftOut()
+    {
+        Assert.Equal("got", McpResolvers.Name<ApiMovieStatus>(ApiMovieStatus.Got));
+        Assert.Equal("most-used", McpResolvers.Name<McpTagSort>(McpTagSort.MostUsed));
+        Assert.Null(McpResolvers.Name<ApiMovieStatus>(null));
+    }
 }

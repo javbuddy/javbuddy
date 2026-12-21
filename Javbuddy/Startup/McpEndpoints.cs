@@ -23,7 +23,8 @@ public static class McpEndpoints
     ];
 
     /// <summary>The destructive tools, offered only with <c>Mcp__AllowDestructive=true</c>: grabbing a release (starts a
-    /// real download), removing a download from qBittorrent, deleting or merging movies, actors and tags in Javbuddy, and
+    /// real download), removing a download from qBittorrent, deleting or merging movies, actors and tags in Javbuddy, ignoring
+    /// tags (which deletes them and keeps metadata from adding them again), and
     /// deleting an actor's photos and albums or their uploaded portrait. Whatever lands here never deletes files in the
     /// media library or writes .nfo files: removing a download keeps its downloaded data, deleting a movie keeps its
     /// folder, and merging actors leaves their .nfo files alone.</summary>
@@ -52,6 +53,8 @@ public static class McpEndpoints
             // Stateless: every request stands alone, so nothing is kept between calls and any instance can answer.
             .WithHttpTransport(options => options.Stateless = true)
             .AddAuthorizationFilters()
+            // Closed-set arguments are checked against their schema's enum before a tool runs (McpEnumArgumentFilter).
+            .WithRequestFilters(filters => filters.AddCallToolFilter(McpEnumArgumentFilter.Apply))
             // Named, so it binds to the overload taking tool types, not WithTools<T>(T target) with the list as T.
             .WithTools(toolTypes: ToolTypes);
 
