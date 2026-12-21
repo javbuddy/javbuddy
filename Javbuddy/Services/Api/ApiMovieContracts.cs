@@ -69,8 +69,9 @@ public sealed record CodeStatus(
     CodeStatusVersion? Primary,
     int VersionCount);
 
-/// <summary>The main version's file name (never a path) and media details. <c>resolution</c> is "1920x1080".</summary>
-public sealed record CodeStatusVersion(string FileName, string? Resolution, string? VideoCodec, int? BitrateKbps, long SizeBytes, string? VrType);
+/// <summary>The main version's file name (never a path) and media details. <c>resolution</c> is "1920x1080", and
+/// <c>width</c> and <c>height</c> the same in pixels; all three are null when the video wasn't probed.</summary>
+public sealed record CodeStatusVersion(string FileName, string? Resolution, int? Width, int? Height, string? VideoCodec, int? BitrateKbps, long SizeBytes, string? VrType);
 
 /// <summary>GET /parse: the code found in a release or file name (null when there is none), its normalized form (upper
 /// case, no hyphen), and its library status as in /movies/status.</summary>
@@ -95,7 +96,8 @@ public sealed record MovieSummary(
 public sealed record MissingMovie(int Id, string Code, string? Title, string? Studio, DateOnly? ReleaseDate, string WebUrl);
 
 /// <summary>GET /movies/{id} and /movies/by-code/{code}. <c>genres</c> are its plain tags as genre filter values (the name,
-/// or "Parent##Name" for a subtag). <c>matchedCode</c> is the library code a by-code lookup resolved to (null from
+/// or "Parent##Name" for a subtag); <c>genreItems</c> are the same genres split into name and parent, each with that
+/// filter value. <c>matchedCode</c> is the library code a by-code lookup resolved to (null from
 /// /movies/{id}). <c>streamUrl</c> plays the main version, null when the movie has no local video;
 /// <c>jellyfinUrl</c> is null when it has no linked Jellyfin item. <c>nfoDrift</c> is the .nfo drift last recorded (see
 /// /movies/{id}/nfo for a fresh check). <c>review</c> is where it stands in the Cleanup review.</summary>
@@ -122,6 +124,7 @@ public sealed record MovieDetail(
     DateTime AddedAt,
     IReadOnlyList<MovieTagItem> Tags,
     IReadOnlyList<string> Genres,
+    IReadOnlyList<GenreItem> GenreItems,
     IReadOnlyList<CastMember> Cast,
     IReadOnlyList<MovieVersion> Versions,
     ApiNfoDrift NfoDrift,
@@ -131,6 +134,11 @@ public sealed record MovieDetail(
     string? StreamUrl,
     string? MatchedCode);
 
+/// <summary>A genre (a plain tag) as its parts: <c>name</c>, <c>parent</c> (the parent tag's name for a subtag, else
+/// null), and <c>value</c>, the form the <c>genre</c> filter of GET /movies and <c>filter.genres</c> of POST
+/// /movies/query take ("Parent##Name" for a subtag), to send as it is rather than build.</summary>
+public sealed record GenreItem(string Name, string? Parent, string Value);
+
 /// <summary>The movie's Cleanup review state, as the review actions (/movies/{id}/review/…) set it. <c>blacklisted</c>:
 /// left out of the Cleanup queue for good. <c>snoozedUntil</c>: left out until then; a past time is a snooze that has
 /// lapsed, and null means it was never snoozed. <c>lastReviewedAt</c>: when it was last stamped reviewed, null when
@@ -139,14 +147,15 @@ public sealed record MovieReviewState(bool Blacklisted, DateTime? SnoozedUntil, 
 
 /// <summary>One of the movie's tags. <c>label</c> is "Parent › Name" for a subtag. <c>isExplicit</c>: set on the movie
 /// itself (metadata or by hand); <c>fromClips</c>: carried by one of its scenes, highlights or apexes. Either or both.</summary>
-public sealed record MovieTagItem(int Id, string Name, string Label, int? ParentId, bool IsActorTag, bool IsExplicit, bool FromClips);
+public sealed record MovieTagItem(int Id, string Name, string Label, int? ParentTagId, bool IsActorTag, bool IsExplicit, bool FromClips);
 
 /// <summary>One name from the movie's cast, with the tracked actor it matched (null when none). <c>ageAtRelease</c> is
 /// that actor's age on the release date, when both are known. An unidentified performer has <c>isPlaceholder</c>.</summary>
 public sealed record CastMember(string Name, int? ActorId, string? ImageUrl, int? AgeAtRelease, bool IsPlaceholder);
 
 /// <summary>One version (video file) of a movie. <c>fileName</c> is the name only, never a path; <c>resolution</c> is
-/// "1920x1080"; <c>bitrateKbps</c> is the whole file's.</summary>
+/// "1920x1080", and <c>width</c> and <c>height</c> the same in pixels (null when the video wasn't probed);
+/// <c>bitrateKbps</c> is the whole file's.</summary>
 public sealed record MovieVersion(
     int FileId,
     string FileName,
@@ -154,6 +163,8 @@ public sealed record MovieVersion(
     bool IsPrimary,
     long SizeBytes,
     string? Resolution,
+    int? Width,
+    int? Height,
     string? VideoCodec,
     int? BitrateKbps,
     double? DurationSeconds,
@@ -210,13 +221,15 @@ public sealed record MovieLookup(
     string WebUrl);
 
 /// <summary>GET /movies/options: library totals and the values each filter offers, whatever is filtered. A
-/// <c>genres</c> entry for a subtag is "Parent##Name"; a bounds value is null when nothing has that value.</summary>
+/// <c>genres</c> entry for a subtag is "Parent##Name"; <c>genreItems</c> lists the same genres split into name and
+/// parent, with that value. A bounds value is null when nothing has that value.</summary>
 public sealed record MovieOptions(
     int FileCount,
     long TotalFileSizeBytes,
     IReadOnlyList<string> Codecs,
     IReadOnlyList<string> Studios,
     IReadOnlyList<string> Genres,
+    IReadOnlyList<GenreItem> GenreItems,
     IReadOnlyList<NamedOption> Actors,
     IReadOnlyList<NamedOption> ActorTags,
     ActorAttributeBounds ActorAttributes,
@@ -304,8 +317,8 @@ public enum TransgenderChoice
 }
 
 /// <summary>POST /movies/query. <c>sort</c> is one of added, title, code, size, bitrate, status, release, runtime,
-/// favorites, scenes, highlights, apexes, cast (default added); <c>desc</c> defaults to true when <c>sort</c> is left out
-/// (newest first) and to false otherwise.</summary>
+/// favorites, scenes, highlights, apexes, cast (default added). Left out, <c>desc</c> is false for title, code and
+/// status and true for every other sort, whether <c>sort</c> is sent or left out (so the default is newest first).</summary>
 public sealed record MovieQueryRequest(MovieQueryFilter? Filter = null, string? Sort = null, bool? Desc = null, int? Skip = null, int? Take = null);
 
 /// <summary>Every filter the Movies grid has; all of them apply together, and a left-out one doesn't filter. Studios,

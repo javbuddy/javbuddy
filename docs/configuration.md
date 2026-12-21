@@ -160,7 +160,7 @@ A JSON API under `/api/v1` for scripts and other tools, with its OpenAPI documen
 
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
-| `Api:Key` | `Api__Key` | *(none)* | The API key; setting it turns the API on. A caller sends it as the `X-Api-Key` header, as `Authorization: Bearer <key>`, or as the `?apikey=` query parameter. A missing or wrong key gets a 401. Prefer a header: a query parameter can end up in proxy and browser logs. |
+| `Api:Key` | `Api__Key` | *(none)* | The API key; setting it turns the API on. A caller sends it as the `X-Api-Key` header or as `Authorization: Bearer <key>`; a key in the query string (`?apikey=`) isn't accepted, so it can't end up in proxy and browser logs. A missing or wrong key gets a 401, and each wrong key is logged at Warning with the caller's address (never the key). |
 
 - The key allows everything the API does: besides reading, that's adding, editing, merging and deleting movies, actors and tags, managing an actor's photos, albums and portrait, running tasks, writing `.nfo` files, grabbing releases to qBittorrent and removing downloads from it (the downloaded files stay). The only media-library files it deletes are a movie's folder, and only when a delete asks for it with `deleteFiles=true`; deleting an actor also removes the pictures Javbuddy stored for them, as Delete on their page does. Treat it like a password.
 - Only `/api` and `/mcp` need the key. The web UI and the media and download routes (`/stream`, `/subtitles`, `/downloads`, `/image-cache`, `/deovr`) are as open as before.

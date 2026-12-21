@@ -38,7 +38,7 @@ public class VrViewerTests : BunitContext
         var cut = Render<VrViewer>(p => p.Add(x => x.VideoSelector, "video.cleanup-video"));
 
         var init = Assert.Single(module.Invocations, i => i.Identifier == "init");
-        Assert.Equal(2, init.Arguments.Count);
+        Assert.Equal(3, init.Arguments.Count);
         Assert.Equal("video.cleanup-video", init.Arguments[1]);
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".vr-viewer")));
     }
@@ -51,6 +51,11 @@ public class VrViewerTests : BunitContext
 
         await cut.Instance.DisposeAsync();
 
-        Assert.Single(module.Invocations, i => i.Identifier == "dispose");
+        // Keyed by a string, not the element: the element has left the DOM by the time this runs, where Blazor
+        // can't resolve it, so the render loop and window handlers would otherwise outlive the viewer.
+        var init = Assert.Single(module.Invocations, i => i.Identifier == "init");
+        var dispose = Assert.Single(module.Invocations, i => i.Identifier == "dispose");
+        Assert.IsType<string>(dispose.Arguments[0]);
+        Assert.Equal(init.Arguments[2], dispose.Arguments[0]);
     }
 }

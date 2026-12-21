@@ -127,9 +127,9 @@ public sealed class CatalogApiEndpointsTests : IClassFixture<FakeCatalogApiAppFa
     [InlineData("/api/v1/catalog/releases?yearFrom=2022&yearTo=2021")]
     [InlineData("/api/v1/catalog/releases?skip=5001")]
     [InlineData("/api/v1/catalog/releases?take=0")]
-    [InlineData("/api/v1/catalog/releases/ABC-1/related?limit=0")]
+    [InlineData("/api/v1/catalog/releases/ABC-1/related?take=0")]
     [InlineData("/api/v1/catalog/suggest")]
-    [InlineData("/api/v1/catalog/suggest?q=abc&limit=51")]
+    [InlineData("/api/v1/catalog/suggest?q=abc&take=51")]
     public async Task BadParameters_Are400ValidationProblem(string url)
     {
         await CatalogApiTestHelpers.AssertProblemAsync(await Client().GetAsync(url), HttpStatusCode.BadRequest);
@@ -183,7 +183,7 @@ public sealed class CatalogApiEndpointsTests : IClassFixture<FakeCatalogApiAppFa
         factory.Browse.GetRelatedAsync("CATS-001", 5, Arg.Any<CancellationToken>()).Returns(new R18DevRelatedReleases(
             new R18DevCatalogRef(7, "Series A"), null, [Row("CATS-002", "wanted", "/movies/CATS-002")], 12));
 
-        var json = await CatalogApiTestHelpers.JsonAsync(await Client().GetAsync("/api/v1/catalog/releases/CATS-001/related?limit=5"));
+        var json = await CatalogApiTestHelpers.JsonAsync(await Client().GetAsync("/api/v1/catalog/releases/CATS-001/related?take=5"));
 
         Assert.Equal("Series A", json.GetProperty("series").GetProperty("name").GetString());
         Assert.Equal(7, json.GetProperty("series").GetProperty("id").GetInt64());
@@ -197,7 +197,7 @@ public sealed class CatalogApiEndpointsTests : IClassFixture<FakeCatalogApiAppFa
     {
         factory.Browse.SuggestAsync("CATG", 3, Arg.Any<CancellationToken>()).Returns([Row("CATG-001", "deleted", "/movies/CATG-001")]);
 
-        var json = await CatalogApiTestHelpers.JsonAsync(await Client().GetAsync("/api/v1/catalog/suggest?q=CATG&limit=3"));
+        var json = await CatalogApiTestHelpers.JsonAsync(await Client().GetAsync("/api/v1/catalog/suggest?q=CATG&take=3"));
 
         var item = Assert.Single(json.EnumerateArray());
         Assert.Equal("CATG-001", item.GetProperty("code").GetString());

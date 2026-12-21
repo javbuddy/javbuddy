@@ -145,14 +145,14 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         var movie = await SeedAsync(new Movie { Code = "APIFAV-1" });
         var client = Client();
 
-        var favorite = await JsonAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/favorite", Body("""{"isFavorite":true}""")));
+        var favorite = await JsonAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/favorite", Body("""{"value":true}""")));
         var stamped = (await ReadMovieAsync(movie.Id)).FavoritedAt;
-        await JsonAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/favorite", Body("""{"isFavorite":true}""")));
+        await JsonAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/favorite", Body("""{"value":true}""")));
 
         Assert.True(favorite.GetProperty("isFavorite").GetBoolean());
         Assert.NotNull(stamped);
         Assert.Equal(stamped, (await ReadMovieAsync(movie.Id)).FavoritedAt);
-        Assert.False((await JsonAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/favorite", Body("""{"isFavorite":false}""")))).GetProperty("isFavorite").GetBoolean());
+        Assert.False((await JsonAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/favorite", Body("""{"value":false}""")))).GetProperty("isFavorite").GetBoolean());
         await ProblemAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/favorite", Body("{}")), HttpStatusCode.BadRequest);
     }
 
@@ -167,15 +167,33 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         await ProblemAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/broken-bframes", Body("{}")), HttpStatusCode.BadRequest);
     }
 
+    // API-4 (#279): every on/off setter takes the same body, {"value": bool}; the old {"isFavorite": …} field is a 400.
+    [Theory]
+    [InlineData("movies", "/favorite", "isFavorite")]
+    [InlineData("movies", "/broken-bframes", "hasBrokenBFrames")]
+    [InlineData("actors", "/favorite", "isFavorite")]
+    public async Task FlagSetters_TakeValue_AndRefuseTheOldFieldName(string area, string path, string property)
+    {
+        var id = area == "movies"
+            ? (await SeedAsync(new Movie { Code = $"APIFLAG-{Guid.NewGuid():N}"[..20] })).Id
+            : (await SeedAsync(new Actor { FirstName = "Flag", LastName = "Apiflag" + Guid.NewGuid().ToString("N")[..6] })).Id;
+        var client = Client();
+
+        var set = await JsonAsync(await client.PutAsync($"/api/v1/{area}/{id}{path}", Body("""{"value":true}""")));
+        var problem = await ProblemAsync(await client.PutAsync($"/api/v1/{area}/{id}{path}", Body("""{"isFavorite":false}""")), HttpStatusCode.BadRequest);
+
+        Assert.True(set.GetProperty(property).GetBoolean());
+        Assert.True(problem.GetProperty("errors").TryGetProperty("value", out _));
+    }
+
     [Theory]
     [InlineData("PUT", "/status", """{"status":"got"}""")]
-    [InlineData("PUT", "/favorite", """{"isFavorite":true}""")]
+    [InlineData("PUT", "/favorite", """{"value":true}""")]
     [InlineData("PUT", "/broken-bframes", """{"value":true}""")]
     [InlineData("PATCH", "/metadata", """{"title":"x"}""")]
     [InlineData("PATCH", "/files/1", """{"isPrimary":true}""")]
     [InlineData("POST", "/review/snooze", "")]
-    [InlineData("POST", "/review/blacklist", "")]
-    [InlineData("POST", "/review/unblacklist", "")]
+    [InlineData("PUT", "/review/blacklisted", """{"value":true}""")]
     [InlineData("POST", "/review/reviewed", "")]
     [InlineData("POST", "/actors", """{"actorId":1}""")]
     [InlineData("DELETE", "/actors/1", "")]
@@ -246,15 +264,18 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     }
 
     [Fact]
-    public async Task Bulk_UnknownTag_Is422_AndChangesNothing()
+    public async Task Bulk_UnknownTag_Is404_AndChangesNothing()
     {
         var movie = await SeedAsync(new Movie { Code = "APIBLK-3" });
 
-        var json = JsonSerializer.Serialize(new { movieIds = new[] { movie.Id }, status = "got", addTagIds = new[] { 987654 } });
-        var problem = await ProblemAsync(await Client().PostAsync("/api/v1/movies/bulk", Body(json)), HttpStatusCode.UnprocessableEntity);
+        foreach (var field in new[] { "addTagIds", "removeTagIds" })
+        {
+            var json = $$"""{"movieIds":[{{movie.Id}}],"status":"got","{{field}}":[987654]}""";
+            var problem = await ProblemAsync(await Client().PostAsync("/api/v1/movies/bulk", Body(json)), HttpStatusCode.NotFound);
 
-        Assert.Contains("987654", problem.GetProperty("detail").GetString());
-        Assert.Equal(MovieStatus.Missing, (await ReadMovieAsync(movie.Id)).Status);
+            Assert.Equal("No tag has the id 987654.", problem.GetProperty("detail").GetString());
+            Assert.Equal(MovieStatus.Missing, (await ReadMovieAsync(movie.Id)).Status);
+        }
     }
 
     // ---- PATCH /movies/{id}/metadata ----
@@ -344,15 +365,21 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         var client = Client();
 
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/movies/{movie.Id}/review/snooze", null)).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/movies/{movie.Id}/review/blacklist", null)).StatusCode);
+        var blacklisted = await JsonAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/review/blacklisted", Body("""{"value":true}""")));
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/movies/{movie.Id}/review/reviewed", null)).StatusCode);
         var flagged = await ReadMovieAsync(movie.Id);
         Assert.True(flagged.CleanupSnoozedUntil > DateTime.UtcNow.AddDays(89));
         Assert.True(flagged.CleanupBlacklisted);
+        Assert.True(blacklisted.GetProperty("review").GetProperty("blacklisted").GetBoolean());
         Assert.NotNull(flagged.LastReviewedAt);
 
-        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync($"/api/v1/movies/{movie.Id}/review/unblacklist", null)).StatusCode);
+        var cleared = await JsonAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/review/blacklisted", Body("""{"value":false}""")));
+        Assert.False(cleared.GetProperty("review").GetProperty("blacklisted").GetBoolean());
         Assert.False((await ReadMovieAsync(movie.Id)).CleanupBlacklisted);
+        await ProblemAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/review/blacklisted", Body("{}")), HttpStatusCode.BadRequest);
+        // API-4 (#279): the old verb pair is gone.
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync($"/api/v1/movies/{movie.Id}/review/blacklist", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync($"/api/v1/movies/{movie.Id}/review/unblacklist", null)).StatusCode);
     }
 
     [Fact]
@@ -362,7 +389,7 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         var client = Client();
 
         var before = (await JsonAsync(await client.GetAsync($"/api/v1/movies/{movie.Id}"))).GetProperty("review");
-        await client.PostAsync($"/api/v1/movies/{movie.Id}/review/blacklist", null);
+        await client.PutAsync($"/api/v1/movies/{movie.Id}/review/blacklisted", Body("""{"value":true}"""));
         await client.PostAsync($"/api/v1/movies/{movie.Id}/review/snooze", null);
         await client.PostAsync($"/api/v1/movies/{movie.Id}/review/reviewed", null);
         var after = (await JsonAsync(await client.GetAsync($"/api/v1/movies/{movie.Id}"))).GetProperty("review");
@@ -399,7 +426,7 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         Assert.Empty(cleared.GetProperty("cast").EnumerateArray());
         await ProblemAsync(await client.DeleteAsync($"/api/v1/movies/{movie.Id}/cast"), HttpStatusCode.BadRequest);
         await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/actors", Body("{}")), HttpStatusCode.BadRequest);
-        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/actors", Body("""{"actorId":999999}""")), HttpStatusCode.UnprocessableEntity);
+        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/actors", Body("""{"actorId":999999}""")), HttpStatusCode.NotFound);
     }
 
     // ---- tags ----
@@ -423,7 +450,26 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         var removedWithClips = await JsonAsync(await client.DeleteAsync($"/api/v1/movies/{movie.Id}/tags/{tag.Id}?includeClips=true"));
         Assert.DoesNotContain(removedWithClips.GetProperty("tags").EnumerateArray(), t => t.GetProperty("id").GetInt32() == tag.Id);
         await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/tags", Body("{}")), HttpStatusCode.BadRequest);
-        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/tags", Body("""{"tagId":999999}""")), HttpStatusCode.UnprocessableEntity);
+        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/tags", Body("""{"tagId":999999}""")), HttpStatusCode.NotFound);
+    }
+
+    // API-3 (#279): an unknown actor or tag id, in the path or the body, is a 404 naming it, checked before the
+    // write, not the service's 422 or a 200 no-op.
+    [Theory]
+    [InlineData("POST", "/actors", """{"actorId":999999}""", "actor")]
+    [InlineData("DELETE", "/actors/999999", "", "actor")]
+    [InlineData("POST", "/tags", """{"tagId":999999}""", "tag")]
+    [InlineData("DELETE", "/tags/999999", "", "tag")]
+    [InlineData("DELETE", "/tags/999999?includeClips=true", "", "tag")]
+    public async Task UnknownActorOrTag_OnAKnownMovie_Is404(string method, string path, string json, string kind)
+    {
+        var movie = await SeedAsync(new Movie { Code = $"API3-{Guid.NewGuid():N}"[..16] });
+        var request = new HttpRequestMessage(new HttpMethod(method), $"/api/v1/movies/{movie.Id}{path}");
+        if (json.Length > 0) request.Content = Body(json);
+
+        var problem = await ProblemAsync(await Client().SendAsync(request), HttpStatusCode.NotFound);
+
+        Assert.Equal($"No {kind} has the id 999999.", problem.GetProperty("detail").GetString());
     }
 
     // ---- rescan, Javinizer, .nfo ----

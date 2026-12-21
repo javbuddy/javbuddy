@@ -34,6 +34,7 @@ public static class ActorWriteApiEndpoints
 
         actors.MapPut("/{id:int}/favorite", SetFavoriteAsync)
             .WithSummary("Set whether the actor is a favorite")
+            .WithDescription("Favoriting a favorite keeps the time it was first favorited. An unidentified performer can't be a favorite (422).")
             .Produces<ActorDetail>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -125,8 +126,8 @@ public static class ActorWriteApiEndpoints
         return await ApiActorOperations.PatchAsync(current, body, actors, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
     }
 
-    public static Task<IResult> SetFavoriteAsync(HttpContext http, int id, ActorFavoriteRequest? request, IActorService actors, CancellationToken ct) =>
-        ApiActorOperations.SetFavoriteAsync(id, request?.IsFavorite, actors, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> SetFavoriteAsync(HttpContext http, int id, FlagRequest? request, IActorService actors, CancellationToken ct) =>
+        ApiActorOperations.SetFavoriteAsync(id, request?.Value, actors, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
 
     public static async Task<IResult> RefreshAsync(HttpContext http, int id, IActorService actors, CancellationToken ct)
     {

@@ -30,13 +30,13 @@ public class ApiKeyAuthenticationTests
     }
 
     [Fact]
-    public void ReadPresentedKey_ReadsTheQueryParameter()
+    public void ReadPresentedKey_IgnoresTheQueryString()
     {
-        Assert.Equal("k3", ApiKeyAuthentication.ReadPresentedKey(Request(query: "?apikey=k3")));
+        Assert.Null(ApiKeyAuthentication.ReadPresentedKey(Request(query: "?apikey=k3")));
     }
 
     [Fact]
-    public void ReadPresentedKey_PrefersTheHeaderThenBearerThenQuery()
+    public void ReadPresentedKey_PrefersTheHeaderThenBearer()
     {
         Assert.Equal("h", ApiKeyAuthentication.ReadPresentedKey(Request("h", "Bearer b", "?apikey=q")));
         Assert.Equal("b", ApiKeyAuthentication.ReadPresentedKey(Request(null, "Bearer b", "?apikey=q")));

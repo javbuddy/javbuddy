@@ -160,6 +160,9 @@ public sealed class ClipApiEndpointsTests(ApiAppFactory factory) : IClassFixture
 
         var favorites = await JsonAsync(await client.GetAsync($"/api/v1/clips?kind=highlight&movieId={seeded.MovieId}&favorite=true"));
         Assert.Equal(0, favorites.GetProperty("total").GetInt32());
+        // API-4 (#279): favorite=false is a filter, not a 400.
+        var others = await JsonAsync(await client.GetAsync($"/api/v1/clips?kind=highlight&movieId={seeded.MovieId}&favorite=false"));
+        Assert.Equal(seeded.HighlightId, Assert.Single(others.GetProperty("items").EnumerateArray()).GetProperty("id").GetInt32());
     }
 
     [Fact]
@@ -181,7 +184,6 @@ public sealed class ClipApiEndpointsTests(ApiAppFactory factory) : IClassFixture
     [Theory]
     [InlineData("/api/v1/clips")]
     [InlineData("/api/v1/clips?kind=clip")]
-    [InlineData("/api/v1/clips?kind=scene&favorite=false")]
     [InlineData("/api/v1/clips?kind=scene&sort=random")]
     [InlineData("/api/v1/clips?kind=scene&tagId=987654")]
     [InlineData("/api/v1/clips?kind=scene&take=0")]
