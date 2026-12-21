@@ -1,14 +1,19 @@
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Mcp;
 
 namespace Javbuddy.Startup;
 
 /// <summary>The MCP server at <c>/mcp</c>: a second adapter over the same services and contracts as the REST API, as
-/// task-shaped tools for an LLM client. Streamable HTTP, stateless, behind the same API key and policy as
-/// <c>/api/v1</c>. Registered and mapped only when <see cref="McpEnvConfig.IsEnabled"/>; otherwise <c>/mcp</c>
-/// answers 404.</summary>
+/// task-shaped tools for an LLM client. Streamable HTTP, stateless, behind its own key scheme and policy: it accepts
+/// <c>Mcp__Key</c> when that is set (and then only it), otherwise <c>Api__Key</c> (see
+/// <see cref="McpEnvConfig.GetEffectiveKey"/>). The REST API's policy never accepts <c>Mcp__Key</c>, so a client given
+/// only the MCP key can't reach the routes MCP withholds. Registered and mapped only when
+/// <see cref="McpEnvConfig.IsEnabled"/>; otherwise <c>/mcp</c> answers 404.</summary>
 public static class McpEndpoints
 {
     public const string Route = "/mcp";
+    public const string AuthenticationScheme = "McpKey";
+    public const string AuthorizationPolicy = "Mcp";
 
     /// <summary>The read tools and the reversible, non-destructive writes: always on while the server is.</summary>
     public static readonly IReadOnlyList<Type> ToolTypes =
@@ -42,6 +47,14 @@ public static class McpEndpoints
     {
         if (!McpEnvConfig.IsEnabled(configuration)) return services;
 
+        // Its own scheme, holding the one key /mcp accepts; the REST API's "Api" policy names only the ApiKey scheme.
+        services.AddAuthentication()
+            .AddApiKey(AuthenticationScheme, McpEnvConfig.GetEffectiveKey(configuration));
+        services.AddAuthorizationBuilder()
+            .AddPolicy(AuthorizationPolicy, policy => policy
+                .AddAuthenticationSchemes(AuthenticationScheme)
+                .RequireAuthenticatedUser());
+
         var mcp = services.AddMcpServer(options =>
             {
                 options.ServerInfo = new() { Name = "Javbuddy", Version = Services.Api.ApiSystemOperations.Version };
@@ -70,7 +83,7 @@ public static class McpEndpoints
         if (!McpEnvConfig.IsEnabled(app.Configuration)) return;
 
         app.MapMcp(Route)
-            .RequireAuthorization(ApiEndpoints.AuthorizationPolicy)
+            .RequireAuthorization(AuthorizationPolicy)
             .DisableAntiforgery();
     }
 }
