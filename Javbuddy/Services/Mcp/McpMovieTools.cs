@@ -75,7 +75,7 @@ public sealed class McpMovieTools(
         UseStructuredContent = true, OutputSchemaType = typeof(Page<MovieSummary>))]
     [Description("The library's movies matching the filters, one page at a time (as the Movies page lists them).")]
     public async Task<CallToolResult> ListMovies(
-        [Description("got or missing (wanted).")] string? status = null,
+        [Description("wanted or got.")] string? status = null,
         [Description("Text in the code or title.")] string? text = null,
         [Description("An exact studio name.")] string? studio = null,
         [Description("A genre: a tag name, or \"Parent##Name\" for a subtag; a parent also matches its subtags.")] string? genre = null,
@@ -195,8 +195,8 @@ public sealed class McpMovieTools(
         McpToolResults.FromPage(await ApiMovieOperations.GetMissingAsync(desc, skip, take, grid, PathBase, ct), "wanted movies");
 
     internal static string MovieSummaryLine(MovieDetail movie) =>
-        $"{movie.Code} (id {movie.Id}): {movie.Title ?? "(no title)"}, {movie.Status}{(movie.IsFavorite ? ", favorite" : "")}.";
+        $"{movie.Code} (id {movie.Id}): {movie.Title ?? "(no title)"}, {ApiEnum.Name(movie.Status)}{(movie.IsFavorite ? ", favorite" : "")}.";
 
     internal static string MovieSummaryLine(McpMovieState movie) =>
-        $"{movie.Code} (id {movie.Id}): {movie.Title ?? "(no title)"}, {movie.Status}{(movie.IsFavorite ? ", favorite" : "")}.";
+        $"{movie.Code} (id {movie.Id}): {movie.Title ?? "(no title)"}, {ApiEnum.Name(movie.Status)}{(movie.IsFavorite ? ", favorite" : "")}.";
 }

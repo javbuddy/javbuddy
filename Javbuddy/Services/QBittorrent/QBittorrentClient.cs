@@ -332,10 +332,20 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
         {
             await using var db = await DbFactory.CreateDbContextAsync(ct);
             var settings = await db.QBittorrentSettings.ReadSingleRowAsync(ct);
-            return string.IsNullOrWhiteSpace(settings?.BaseUrl)
-                || string.IsNullOrWhiteSpace(settings?.ApiKey)
-                ? null
-                : settings;
+            if (string.IsNullOrWhiteSpace(settings?.BaseUrl) || string.IsNullOrWhiteSpace(settings?.ApiKey))
+            {
+                return null;
+            }
+
+            // QBittorrent:Category wins over the saved row, as the Settings page's locked field promises.
+            var envCategory = QBittorrentEnvConfig.GetCategory(Configuration);
+            return new QBittorrentSettings
+            {
+                BaseUrl = settings.BaseUrl,
+                ExternalUrl = settings.ExternalUrl,
+                ApiKey = settings.ApiKey,
+                Category = string.IsNullOrWhiteSpace(envCategory) ? settings.Category : envCategory
+            };
         }
 
         // Connection is env-configured, but Category is independent — fall back to whatever

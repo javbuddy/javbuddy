@@ -195,10 +195,35 @@ Open <http://localhost:8080>.
 2. Open it and search Prowlarr from the movie page. Sending a result to qBittorrent marks the movie **Downloading**.
 3. When the download finishes, open it in **Activity** and use **Sort**. This runs the [Torrent sort wizard](library-guide.md#sorting-a-finished-download), which moves the files into your library. The movie becomes **Got**.
 
-## Updating
+## Upgrading
 
 ```bash
 docker compose pull && docker compose up -d
 ```
 
 Javbuddy keeps its database in `/data`, so keep that volume (back it up). Your library itself lives outside the container.
+
+Before you upgrade:
+
+1. **Read the [CHANGELOG](../CHANGELOG.md)** for every version between yours and the new one, especially the entries marked **Breaking:**, which say what you have to change yourself (a moved address, a renamed setting).
+2. **Make a backup** on **System → Backups** (*Backup Now*) and download it, or check that a recent automatic one is listed. The automatic backup can be up to a day old, and doesn't run at all with `Backup__Enabled=false`.
+
+Upgrades only go forward:
+
+- On its first start, a new version **migrates the database** to its schema. This is one-way: there is no downgrade.
+- You can upgrade from any earlier version straight to the latest; there's no need to step through the versions in between.
+- **Downgrading isn't supported.** An older version refuses to start on a database a newer one has migrated, and its log says so: `The database was made by a newer version of Javbuddy than this one`. This also happens when you roll the image tag back after an upgrade, or when `:latest` moved on to a newer build and you then pinned an older tag.
+- **Your backup is your rollback.** To go back to an older version, restore a backup made by that version (or an older one). A backup made by a newer version can't be restored into an older one.
+
+### Restoring by hand when Javbuddy won't start
+
+When Javbuddy refuses to start, *Restore* on System → Backups isn't reachable. Backups are zip files in `/data/backups` (or `Backup__Path`), each holding the database as `Javbuddy.db` and a `backup.json` that names the version that made it (`AppVersion`).
+
+**SQLite (the default):**
+
+1. Stop Javbuddy: `docker compose stop javbuddy`.
+2. Move the current `Javbuddy.db` in `/data` aside (keep it until the restore works), and delete `Javbuddy.db-wal` and `Javbuddy.db-shm` next to it, if they exist.
+3. Unzip `Javbuddy.db` from the backup into `/data`.
+4. Start the version you want to run (it must be the version that made the backup, or a newer one): `docker compose up -d`. It migrates an older backup up to its schema.
+
+**PostgreSQL:** stop Javbuddy, then drop and recreate its database (keep a dump of the old one until the restore works). Start the version you want to run; it creates the schema in the empty database. Then select the backup on **System → Backups** (the backup folder is still listed; use *Import* for a downloaded copy), *Restore* it and restart.

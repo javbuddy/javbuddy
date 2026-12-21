@@ -1,3 +1,8 @@
+using System.Reflection;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+using Javbuddy.Services.Api;
 using Javbuddy.Services.Infrastructure;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
@@ -21,6 +26,7 @@ public static class ApiDocsEndpoints
             options.ShouldInclude = description => description.RelativePath?.StartsWith(ApiEndpoints.Root[1..] + "/", StringComparison.Ordinal) == true;
             options.AddDocumentTransformer<ApiKeySecurityTransformer>();
             options.AddDocumentTransformer<ServerUrlTransformer>();
+            options.AddSchemaTransformer<ApiEnumSchemaTransformer>();
         });
 
     public static void MapApiDocsEndpoints(this WebApplication app)
@@ -89,5 +95,59 @@ public static class ApiDocsEndpoints
             }
             return Task.CompletedTask;
         }
+    }
+
+    /// <summary>Describes each API enum (one carrying <see cref="ApiEnumConverter{T}"/>) as a string schema with its
+    /// wire names, under the enum's own name in the components: the converter isn't the built-in string-enum one, so the
+    /// schema generator can't see the names, and leaves a nullable one or a list of them without a schema at all.</summary>
+    private sealed class ApiEnumSchemaTransformer : IOpenApiSchemaTransformer
+    {
+        private static readonly MethodInfo NamesMethod = typeof(ApiEnum).GetMethod(nameof(ApiEnum.Names))!;
+
+        public Task TransformAsync(OpenApiSchema schema, OpenApiSchemaTransformerContext context, CancellationToken cancellationToken)
+        {
+            var info = context.JsonTypeInfo;
+            if (ApiEnumOf(info.Type) is { } enumType)
+            {
+                if (Nullable.GetUnderlyingType(info.Type) is null || context.Document is not { } document)
+                {
+                    schema.Type = JsonSchemaType.String;
+                    schema.Enum = EnumValues(enumType);
+                }
+                else
+                {
+                    schema.Type = null;
+                    schema.Enum = null;
+                    schema.OneOf = [new OpenApiSchema { Type = JsonSchemaType.Null }, Reference(document, enumType)];
+                }
+            }
+            else if (info.Kind == JsonTypeInfoKind.Enumerable && info.ElementType is { } element && ApiEnumOf(element) is { } itemType)
+            {
+                schema.Items = context.Document is { } document
+                    ? Reference(document, itemType)
+                    : new OpenApiSchema { Type = JsonSchemaType.String, Enum = EnumValues(itemType) };
+            }
+            return Task.CompletedTask;
+        }
+
+        private static OpenApiSchemaReference Reference(OpenApiDocument document, Type enumType)
+        {
+            if (document.Components?.Schemas?.ContainsKey(enumType.Name) != true)
+            {
+                document.AddComponent(enumType.Name, new OpenApiSchema { Type = JsonSchemaType.String, Enum = EnumValues(enumType) });
+            }
+            return new OpenApiSchemaReference(enumType.Name, document);
+        }
+
+        private static Type? ApiEnumOf(Type type)
+        {
+            var enumType = Nullable.GetUnderlyingType(type) ?? type;
+            return enumType.IsEnum && enumType.GetCustomAttribute<JsonConverterAttribute>()?.ConverterType == typeof(ApiEnumConverter<>).MakeGenericType(enumType)
+                ? enumType
+                : null;
+        }
+
+        private static List<JsonNode> EnumValues(Type enumType) =>
+            [.. ((IReadOnlyList<string>)NamesMethod.MakeGenericMethod(enumType).Invoke(null, null)!).Select(n => (JsonNode)JsonValue.Create(n))];
     }
 }

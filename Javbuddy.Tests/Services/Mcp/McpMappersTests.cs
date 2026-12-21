@@ -38,14 +38,14 @@ public sealed class McpMappersTests
         Assert.Equal(4, state.Id);
         Assert.Equal("ABP-1", state.Code);
         Assert.Equal("Title", state.Title);
-        Assert.Equal(MovieStatus.Got, state.Status);
+        Assert.Equal(ApiMovieStatus.Got, state.Status);
         Assert.True(state.IsFavorite);
         Assert.True(state.HasBrokenBFrames);
         Assert.Equal([new McpMovieTag(8, "Hair › Short")], state.Tags);
         Assert.Equal([new McpCastName("Actress", 5), new McpCastName("Unknown", null)], state.Cast);
         Assert.Equal(detail.Review, state.Review);
         Assert.True(state.Review.Blacklisted);
-        Assert.Equal(NfoDriftKind.JavbuddyChanged, state.NfoDrift);
+        Assert.Equal(ApiNfoDrift.JavbuddyChanged, state.NfoDrift);
         Assert.Equal("/jb/movies/ABP-1", state.WebUrl);
     }
 
@@ -54,8 +54,8 @@ public sealed class McpMappersTests
     {
         var json = JsonSerializer.SerializeToElement(McpMappers.ToMovieState(Detail()), McpToolResults.SerializerOptions);
 
-        Assert.Equal("Got", json.GetProperty("status").GetString());
-        Assert.Equal("JavbuddyChanged", json.GetProperty("nfoDrift").GetString());
+        Assert.Equal("got", json.GetProperty("status").GetString());
+        Assert.Equal("javbuddyChanged", json.GetProperty("nfoDrift").GetString());
         Assert.EndsWith("Z", json.GetProperty("review").GetProperty("lastReviewedAt").GetString());
         foreach (var detailOnly in new[] { "description", "versions", "genres", "streamUrl", "jellyfinUrl" })
         {
@@ -89,7 +89,7 @@ public sealed class McpMappersTests
             ["cast"] = "A, B",
             ["genres"] = "Drama",
             ["cover"] = "https://cover",
-            ["contentType"] = "Uncensored",
+            ["contentType"] = "uncensored",
             ["series"] = null,
         }, values);
     }

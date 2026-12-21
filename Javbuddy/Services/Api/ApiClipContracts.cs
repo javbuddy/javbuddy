@@ -5,7 +5,7 @@ namespace Javbuddy.Services.Api;
 // The /api/v1 clip contracts: a movie's scenes, highlights and apexes, and the library-wide Scenes wall (see
 // ApiContracts.cs for the conventions). Read-only: clips are created and edited in the clip editor.
 
-[JsonConverter(typeof(JsonStringEnumConverter<ClipType>))]
+[JsonConverter(typeof(ApiEnumConverter<ClipType>))]
 public enum ClipType
 {
     [JsonStringEnumMemberName("scene")] Scene,
@@ -15,7 +15,7 @@ public enum ClipType
 
 /// <summary>Why a clip has a tag: <c>own</c>, set on the clip; <c>inherited</c>, passed down from the movie or a clip
 /// around it; <c>rolledUp</c>, carried by a highlight or apex inside it.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<ClipTagSource>))]
+[JsonConverter(typeof(ApiEnumConverter<ClipTagSource>))]
 public enum ClipTagSource
 {
     [JsonStringEnumMemberName("own")] Own,
@@ -25,7 +25,7 @@ public enum ClipTagSource
 
 /// <summary>Where a clip's actors come from: its <c>own</c>, else inherited from the <c>scene</c> or <c>highlight</c>
 /// around it, else the movie's <c>cast</c>.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<ClipActorSource>))]
+[JsonConverter(typeof(ApiEnumConverter<ClipActorSource>))]
 public enum ClipActorSource
 {
     [JsonStringEnumMemberName("own")] Own,

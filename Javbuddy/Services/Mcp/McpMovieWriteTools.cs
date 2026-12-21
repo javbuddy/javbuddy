@@ -76,15 +76,15 @@ public sealed class McpMovieWriteTools(
         var movie = McpMappers.ToMovieState(detail.Value!);
         return McpToolResults.Ok(
             new McpMovieAdd(added, added ? null : outcome.Existing!.Code, movie),
-            added ? $"Added {movie.Code} (id {movie.Id}) as wanted." : $"Already in the library: {movie.Code} (id {movie.Id}), {movie.Status}.");
+            added ? $"Added {movie.Code} (id {movie.Id}) as wanted." : $"Already in the library: {movie.Code} (id {movie.Id}), {ApiEnum.Name(movie.Status)}.");
     }
 
     [McpServerTool(Name = "set_movie_status", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]
-    [Description("Set a movie's status: Got (owned) or Missing (wanted).")]
+    [Description("Set a movie's status: got (owned) or wanted.")]
     public async Task<CallToolResult> SetMovieStatus(
         [Description("The movie's id.")] int id,
-        [Description("Got or Missing.")] string status,
+        [Description("wanted or got.")] string status,
         CancellationToken ct = default) =>
         Movie(await ApiMovieWriteOperations.SetStatusAsync(id, McpResolvers.ParseMovieStatus(status), movies, details, PathBase, ct));
 
@@ -183,7 +183,7 @@ public sealed class McpMovieWriteTools(
         [Description("The series.")] string? series = null,
         [Description("The director.")] string? director = null,
         [Description("The description.")] string? description = null,
-        [Description("The content type: Censored, Uncensored, Decensored, ... (can't be cleared).")] string? contentType = null,
+        [Description("The content type: censored, uncensored or decensored (can't be cleared).")] string? contentType = null,
         CancellationToken ct = default)
     {
         if (await details.GetByIdAsync(id, ct) is not { } current)
@@ -278,7 +278,7 @@ public sealed class McpMovieWriteTools(
     [Description("Apply one edit to up to 200 movies: status, favorite, tags to add (existing approved tags only) and tags to remove. Each part left out isn't changed. Returns a result per movie.")]
     public async Task<CallToolResult> BulkUpdateMovies(
         [Description("The movies' ids (1-200).")] int[] movieIds,
-        [Description("Got or Missing.")] string? status = null,
+        [Description("wanted or got.")] string? status = null,
         [Description("true to favorite, false to unfavorite.")] bool? isFavorite = null,
         [Description("Tag ids to give each movie.")] int[]? addTagIds = null,
         [Description("Tag ids to take off each movie.")] int[]? removeTagIds = null,
@@ -287,7 +287,7 @@ public sealed class McpMovieWriteTools(
         var parsedStatus = McpResolvers.ParseMovieStatus(status);
         if (status is not null && parsedStatus is null)
         {
-            return McpToolResults.Error(ApiError.Invalid("status", "status must be Got or Missing."));
+            return McpToolResults.Error(ApiError.Invalid("status", "status must be wanted or got."));
         }
         // The same approved-only rule as tag_movie, for every tag it would add.
         foreach (var tagId in addTagIds?.Distinct() ?? [])
@@ -311,7 +311,7 @@ public sealed class McpMovieWriteTools(
         [Description("true makes this the primary version.")] bool? isPrimary = null,
         [Description("A VR / 3D format (e.g. \"VR180 SBS\", \"3D SBS\"), or \"flat\" for flat video. Pinned so a rescan keeps it.")] string? vrType = null,
         [Description("true goes back to the detected VR format (not with vrType).")] bool? detectVr = null,
-        [Description("The content type: Censored, Uncensored, Decensored, ...")] string? contentType = null,
+        [Description("The content type: censored, uncensored or decensored.")] string? contentType = null,
         CancellationToken ct = default)
     {
         if (await details.GetByIdAsync(movieId, ct) is not { } movie)
