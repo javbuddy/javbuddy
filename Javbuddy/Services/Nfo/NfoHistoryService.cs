@@ -18,6 +18,13 @@ public interface INfoHistoryService
     /// Returns false if the .nfo couldn't be found or written.</summary>
     Task<bool> SaveAsync(int movieId, string content, NfoWriteTrigger trigger = NfoWriteTrigger.ManualEdit, CancellationToken ct = default);
 
+    /// <summary>The Edit .nfo modal's save: overwrites the movie's .nfo with <paramref name="content"/> only while
+    /// the file still holds <paramref name="expectedContent"/>, the text the editor was opened on (see
+    /// ILocalLibraryClient.SaveRawNfoIfUnchangedAsync), and keeps that replaced text as a generation. Returns
+    /// FileChanged, writing nothing, when something else rewrote the .nfo meanwhile, so a stale editor can't revert
+    /// it.</summary>
+    Task<ConditionalNfoSaveResult> SaveIfUnchangedAsync(int movieId, string expectedContent, string content, CancellationToken ct = default);
+
     /// <summary>Writes a stored generation back to the movie's .nfo; the content it replaces
     /// becomes a new generation itself, so a restore can be undone. Returns the restored content,
     /// or null if the generation or the .nfo wasn't found or couldn't be written.</summary>
@@ -86,6 +93,21 @@ public class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory, ILocal
         await AddGenerationAsync(db, movieId, previousContent, content, trigger, ct);
         await db.SaveChangesAsync(ct);
         return true;
+    }
+
+    public async Task<ConditionalNfoSaveResult> SaveIfUnchangedAsync(int movieId, string expectedContent, string content, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var code = await db.Movies.Where(m => m.Id == movieId).Select(m => m.Code).FirstOrDefaultAsync(ct);
+        if (string.IsNullOrWhiteSpace(code)) return ConditionalNfoSaveResult.NotFoundOrUnwritable;
+
+        var result = await localLibraryClient.SaveRawNfoIfUnchangedAsync(code, expectedContent, content, ct);
+        if (result is not ConditionalNfoSaveResult.Saved) return result;
+
+        // The write only happens while the file still matched expectedContent, so that's what it replaced.
+        await AddGenerationAsync(db, movieId, expectedContent, content, NfoWriteTrigger.ManualEdit, ct);
+        await db.SaveChangesAsync(ct);
+        return result;
     }
 
     public async Task<string?> RestoreAsync(int movieId, int generationId, CancellationToken ct = default)

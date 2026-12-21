@@ -184,6 +184,112 @@ public class NfoEditorTests : BunitContext
     }
 
     [Fact]
+    public void Reopening_ReadsTheNfoAgain_AndShowsWhatIsOnDiskNow()
+    {
+        localLibrary.GetRawNfoAsync("ABC-123", Arg.Any<CancellationToken>())
+            .Returns("<movie><title>First read</title></movie>", "<movie><title>Rewritten meanwhile</title></movie>");
+        var cut = Render<NfoEditor>(p => p.Add(x => x.Code, "ABC-123").Add(x => x.MovieId, 7));
+        cut.Render(p => p.Add(x => x.Show, true));
+        cut.WaitForAssertion(() => Assert.Equal("<movie><title>First read</title></movie>", EditorSeed(cut)));
+        cut.Render(p => p.Add(x => x.Show, false));
+
+        // An actor-name sync, a drift push or Jellyfin rewrote the file while the page stayed open.
+        cut.Render(p => p.Add(x => x.Show, true));
+
+        cut.WaitForAssertion(() => Assert.Equal("<movie><title>Rewritten meanwhile</title></movie>", EditorSeed(cut)));
+        _ = localLibrary.Received(2).GetRawNfoAsync("ABC-123", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Save_PassesTheContentItWasOpenedOn_AndRefusesWhenTheFileChangedMeanwhile()
+    {
+        const string edited = "<movie><title>Edited</title></movie>";
+        SetEditorValue(edited);
+        history.SaveIfUnchangedAsync(7, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(ConditionalNfoSaveResult.FileChanged);
+        var cut = Render<NfoEditor>(p => p.Add(x => x.Code, "ABC-123").Add(x => x.MovieId, 7));
+        cut.Render(p => p.Add(x => x.Show, true));
+        await TypeInEditorAsync(cut);
+
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("The on-disk .nfo changed since you opened it, so nothing was saved", cut.Find(".alert-danger").TextContent));
+        await history.Received(1).SaveIfUnchangedAsync(7, "<movie><title>On disk</title></movie>", edited, Arg.Any<CancellationToken>());
+        await history.DidNotReceiveWithAnyArgs().SaveAsync(default, default!, default, default);
+        Assert.DoesNotContain("Saved.", cut.Markup);
+        // The edits stay in the editor, still unsaved, so they can be copied out.
+        Assert.Single(cut.FindComponents<StandaloneCodeEditor>());
+        Assert.False(cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task Save_WhenTheFileIsUnchanged_SavesAndComparesTheNextSaveWithWhatItWrote()
+    {
+        const string edited = "<movie><title>Edited</title></movie>";
+        SetEditorValue(edited);
+        history.SaveIfUnchangedAsync(7, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(ConditionalNfoSaveResult.Saved);
+        var cut = Render<NfoEditor>(p => p.Add(x => x.Code, "ABC-123").Add(x => x.MovieId, 7));
+        cut.Render(p => p.Add(x => x.Show, true));
+
+        await TypeInEditorAsync(cut);
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click();
+        cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
+        await TypeInEditorAsync(cut);
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click();
+
+        await history.Received(1).SaveIfUnchangedAsync(7, "<movie><title>On disk</title></movie>", edited, Arg.Any<CancellationToken>());
+        await history.Received(1).SaveIfUnchangedAsync(7, edited, edited, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SaveAndClose_FromTheDiffView_RefusesWhenTheFileChangedMeanwhile()
+    {
+        const string edited = "<movie><title>Edited</title></movie>";
+        SetEditorValue(edited);
+        history.SaveIfUnchangedAsync(7, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(ConditionalNfoSaveResult.FileChanged);
+        var closeRequests = 0;
+        var cut = Render<NfoEditor>(p => p
+            .Add(x => x.Code, "ABC-123")
+            .Add(x => x.MovieId, 7)
+            .Add(x => x.OnClose, () => closeRequests++));
+        cut.Render(p => p.Add(x => x.Show, true));
+        await TypeInEditorAsync(cut);
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "View diff").Click();
+
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save & close").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("The on-disk .nfo changed since you opened it, so nothing was saved", cut.Find(".alert-danger").TextContent));
+        await history.Received(1).SaveIfUnchangedAsync(7, "<movie><title>On disk</title></movie>", edited, Arg.Any<CancellationToken>());
+        Assert.Equal(0, closeRequests);
+        Assert.NotEmpty(cut.FindAll(".modal-shell-backdrop"));
+    }
+
+    // What the code editor holds when the component reads it back, plus the model the XML-marker
+    // reset needs (BlazorMonaco dereferences it, so Loose mode's null default won't do).
+    private void SetEditorValue(string value)
+    {
+        JSInterop.Setup<string>("blazorMonaco.editor.getValue", _ => true).SetResult(value);
+        JSInterop.Setup<TextModel>("blazorMonaco.editor.getInstanceModel", _ => true).SetResult(new TextModel { Id = "model", Uri = "inmemory://model" });
+    }
+
+    // The text the code editor is created with (BlazorMonaco reads it from ConstructionOptions on init).
+    private static string? EditorSeed(IRenderedComponent<NfoEditor> cut)
+    {
+        var editor = cut.FindComponent<StandaloneCodeEditor>().Instance;
+        return editor.ConstructionOptions(editor).Value;
+    }
+
+    // Monaco's content-changed event, as typing in the editor raises it.
+    private static async Task TypeInEditorAsync(IRenderedComponent<NfoEditor> cut)
+    {
+        cut.WaitForAssertion(() => Assert.Single(cut.FindComponents<StandaloneCodeEditor>()));
+        var editor = cut.FindComponent<StandaloneCodeEditor>();
+        await cut.InvokeAsync(() => editor.Instance.OnDidChangeModelContent.InvokeAsync(new ModelContentChangedEvent()));
+    }
+
+    [Fact]
     public void Reopening_ShowsTheEditorAgain()
     {
         var cut = Render<NfoEditor>(p => p.Add(x => x.Code, "ABC-123").Add(x => x.MovieId, 7));
