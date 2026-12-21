@@ -189,6 +189,45 @@ public class TagNormalizationBatchTests
     }
 
     [Fact]
+    public async Task Session_ParentAndSubtagCreatedByAnEarlierMovie_AreDedupedLikeTheSingleMovieCall()
+    {
+        using var viaSession = new TestDbContextFactory();
+        using var viaSingle = new TestDbContextFactory();
+        // The first movie creates "Parent" and its subtag; the next lists both, and a parent is dropped for its subtag
+        // only once it has an id, which the single-movie call has given it by then.
+        var raw = new[] { "Parent##Child", "Parent, Parent##Child" };
+
+        foreach (var factory in new[] { viaSession, viaSingle })
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            db.Movies.AddRange(raw.Select((_, i) => new Movie { Code = $"DED-{i}" }));
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = await viaSession.CreateDbContextAsync())
+        {
+            var movies = await db.Movies.OrderBy(m => m.Code).ToListAsync();
+            using var session = await TagNormalization.TagNormalizationSession.StartAsync(db);
+            foreach (var (movie, i) in movies.Select((m, i) => (m, i)))
+            {
+                await session.ApplyAsync(movie, raw[i].Split(", "));
+            }
+            await db.SaveChangesAsync();
+        }
+
+        foreach (var i in Enumerable.Range(0, raw.Length))
+        {
+            await using var db = await viaSingle.CreateDbContextAsync();
+            var movie = await db.Movies.SingleAsync(m => m.Code == $"DED-{i}");
+            await TagNormalization.ApplyToMovieAsync(db, movie, raw[i].Split(", "));
+        }
+
+        Assert.Equal(await SnapshotAsync(viaSingle), await SnapshotAsync(viaSession));
+        await using var verifyDb = await viaSession.CreateDbContextAsync();
+        Assert.Equal("Parent##Child", await verifyDb.Movies.Where(m => m.Code == "DED-1").Select(m => m.MetaGenres).SingleAsync());
+    }
+
+    [Fact]
     public async Task Session_ReleasesTheNewTagLockWhenDisposed()
     {
         using var factory = new TestDbContextFactory();

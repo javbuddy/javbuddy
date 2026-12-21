@@ -51,7 +51,7 @@ public static class TagNormalization
             // edits): a single-movie call keeps it, since releasing the lock first would let a concurrent
             // caller miss a tag created here. A caller applying many movies uses a
             // <see cref="TagNormalizationSession"/> instead, which holds the lock across the whole batch
-            // and leaves the one save to the caller.
+            // and otherwise leaves the save to the caller.
             var context = await LoadContextAsync(db, ct);
             var normalized = rawGenres
                 .Select(v => v?.Trim())
@@ -104,8 +104,9 @@ public static class TagNormalization
         }
 
         /// <summary>Same result as <see cref="TagNormalization.ApplyToMovieAsync(AppDbContext, Movie, IEnumerable{string?}, CancellationToken)"/>,
-        /// except that nothing is saved unless a clip's opt-out has to be copied to a rule's target tag (that needs
-        /// the new links stored, so the pending changes are saved then, as the single-movie call always does).</summary>
+        /// except that the pending changes are saved only when this movie created a tag (so the next movie sees it with
+        /// its id) or a clip's opt-out has to be copied to a rule's target tag (that needs the new links stored), as the
+        /// single-movie call always does; otherwise the caller's one save covers it.</summary>
         public async Task ApplyAsync(Movie movie, IEnumerable<string?> rawGenres, CancellationToken ct = default)
         {
             var normalized = rawGenres
@@ -115,9 +116,15 @@ public static class TagNormalization
                 .ToList();
             var before = movie.Id != 0 ? await SnapshotRepointedExclusionsAsync(db, context, movie.Id, ct) : [];
             await TagNormalization.ApplyToMovieAsync(db, movie, normalized, context, existingLinks: null, ct);
-            if (before.Count > 0)
+            // A tag created for this movie is saved before the next movie, as the single-movie call does: the next
+            // movie's parent-for-subtag dedupe goes by tag id, which an unsaved tag doesn't have yet. New tags are
+            // rare once the catalog has them, so this costs a save only for the movies that bring one.
+            if (before.Count > 0 || context.KnownTags.Any(t => t.Id == 0))
             {
                 await db.SaveChangesAsync(ct);
+            }
+            if (before.Count > 0)
+            {
                 await CopyExclusionsToRuleTargetsAsync(db, context, before, ct);
             }
         }

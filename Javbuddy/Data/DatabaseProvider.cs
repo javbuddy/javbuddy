@@ -67,7 +67,9 @@ public static class JavbuddyDatabase
     /// <summary>The SQLite provider options, shared with the test factory so tests run with what production does. A
     /// <c>Contains</c> over a list is sent as one JSON parameter (<c>json_each</c>), not one bound variable per element,
     /// which SQLite caps at 32,766: a library-sized id list (every movie carrying a tag) would otherwise throw. Npgsql
-    /// already sends such a list as a single array.</summary>
+    /// already sends such a list as a single array. EF's compiled-query cache doesn't key on this mode (it does on the
+    /// splitting behaviour), so a SQLite context built with split queries but without this mode would share whichever
+    /// translation was compiled first: build every such context through this method.</summary>
     public static void ConfigureSqlite(SqliteDbContextOptionsBuilder sqlite) =>
         sqlite.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)
             .UseParameterizedCollectionMode(ParameterTranslationMode.Parameter);
