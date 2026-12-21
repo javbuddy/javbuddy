@@ -43,7 +43,7 @@ public sealed class DatabaseMaintenanceTask(IDbContextFactory<AppDbContext> dbFa
 
         if (new SqliteConnectionStringBuilder(db.Database.GetConnectionString()).DataSource is { Length: > 0 } dataSource
             && dataSource != ":memory:"
-            && FindDiskSpaceShortfall(sizeBefore - freeBytes, Path.GetFullPath(dataSource), Path.GetTempPath(), DiskSpaceGuard.VolumeOf) is { } shortfall)
+            && FindDiskSpaceShortfall(sizeBefore - freeBytes, Path.GetFullPath(dataSource), Path.GetFullPath(StartupTempFiles.SqliteTempPath()), DiskSpaceGuard.VolumeOf) is { } shortfall)
         {
             progress.Report(new TaskProgress(2, 2, "Vacuuming"));
             return $"optimized statistics, skipped vacuum: it needs {ByteSizeFormatter.Format(shortfall.Needed)} free on {shortfall.Root}, "

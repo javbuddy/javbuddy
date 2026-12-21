@@ -1,39 +1,48 @@
+# Patterns without a `**/` prefix only match at the context root, so nested copies need it.
+
 # Git
-.git/
-.gitignore
+**/.git/
+**/.gitignore
 
 # Build outputs
 **/bin/
 **/obj/
-publish/
-TestResults/
+**/publish/
+**/TestResults/
 
-# SQLite databases
-*.db
-*.db-shm
-*.db-wal
-
-# Local caches and test directories
-/cache/
-Javbuddy/cache/
+# Local databases, data and caches (the dev DB, the multi-GB r18.dev dump, the dev object store)
+**/*.db
+**/*.db-*
+**/*.db.*
+**/data/
+**/backups/
+**/cache/
 **/test-jav/
 **/test-jav-nfo/
 **/test-vr-nfo/
-r18.dev/
+**/r18.dev/
 
 # IDE and tooling
-.vs/
-.idea/
-*.user
-.claude/
+**/.vs/
+**/.idea/
+**/*.user
+**/.claude/
+**/.agents/
+**/.scratch/
+**/.playwright-browsers/
+**/.dotnet/
+.github/
 
 # Local secrets & machine-specific overrides
-appsettings.Development.json
-appsettings.*.local.json
-.env
+**/appsettings.Development.json
+**/appsettings.*.local.json
+**/.env
+**/.env.*
 docker-compose*.yml
 
-# Documentation
+# Not part of the image: other projects, docs and markdown
+Javbuddy.Tests/
+Javbuddy.E2ETests/
+Javbuddy.Benchmarks/
 docs/
-README.md
-CLAUDE.md
+**/*.md
