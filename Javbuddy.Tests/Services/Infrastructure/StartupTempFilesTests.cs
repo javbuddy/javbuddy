@@ -1,0 +1,78 @@
+using Javbuddy.Services.Infrastructure;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Javbuddy.Tests.Services.Infrastructure;
+
+public sealed class StartupTempFilesTests : IDisposable
+{
+    private readonly string root = Directory.CreateTempSubdirectory("startup-temp-").FullName;
+
+    public void Dispose() => Directory.Delete(root, recursive: true);
+
+    private static readonly DateTime Now = new(2026, 1, 10, 12, 0, 0, DateTimeKind.Utc);
+
+    private string Old(string name, bool dir = false, string? parent = null)
+    {
+        var path = Path.Combine(parent ?? root, name);
+        if (dir)
+        {
+            Directory.CreateDirectory(path);
+            File.WriteAllText(Path.Combine(path, "f"), "x");
+            Directory.SetLastWriteTimeUtc(path, Now.AddDays(-2));
+        }
+        else
+        {
+            File.WriteAllText(path, "x");
+            File.SetLastWriteTimeUtc(path, Now.AddDays(-2));
+        }
+
+        return path;
+    }
+
+    [Fact]
+    public void Prepare_CreatesMissingSqliteTmpDir()
+    {
+        var tmp = Path.Combine(root, "data", "tmp");
+
+        StartupTempFiles.Prepare(tmp, Path.Combine(root, "sys"), Now, NullLogger.Instance);
+
+        Assert.True(Directory.Exists(tmp));
+    }
+
+    [Fact]
+    public void Prepare_RemovesStaleJavbuddyEntriesOnly()
+    {
+        var staleDir = Old("javbuddy-trickplay", dir: true);
+        var staleFile = Old("javbuddy-vr-merge-1.concat.txt");
+        var other = Old("someone-else.tmp");
+        var fresh = Path.Combine(root, "javbuddy-fresh");
+        Directory.CreateDirectory(fresh);
+        Directory.SetLastWriteTimeUtc(fresh, Now.AddMinutes(-5));
+
+        var removed = StartupTempFiles.Prepare(null, root, Now, NullLogger.Instance);
+
+        Assert.Equal(2, removed);
+        Assert.False(Directory.Exists(staleDir));
+        Assert.False(File.Exists(staleFile));
+        Assert.True(File.Exists(other));
+        Assert.True(Directory.Exists(fresh));
+    }
+
+    [Fact]
+    public void Prepare_SweepsSqliteTmpDirLeftovers()
+    {
+        var tmp = Path.Combine(root, "sqlite");
+        Directory.CreateDirectory(tmp);
+        var temp = Old("etilqs_abc", parent: tmp);
+        var keep = Old("notes.txt", parent: tmp);
+
+        StartupTempFiles.Prepare(tmp, Path.Combine(root, "sys"), Now, NullLogger.Instance);
+
+        Assert.False(File.Exists(temp));
+        Assert.True(File.Exists(keep));
+    }
+
+    [Fact]
+    public void Prepare_MissingTempFolder_DoesNothing() =>
+        Assert.Equal(0, StartupTempFiles.Prepare(null, Path.Combine(root, "nope"), Now, NullLogger.Instance));
+}
