@@ -792,6 +792,33 @@ public sealed class SceneWallQueryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Playlists_ForAnActor_MatchTheClipsTheirPagesShow()
+    {
+        await SeedAsync();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            foreach (var movie in db.Movies) movie.LocalFileSizeBytes = 1;
+            await db.SaveChangesAsync();
+        }
+        await AddHighlightAsync(oldMovieId, 590, 610, "Crossing", actors: [aikaId]);
+        await AddHighlightAsync(newMovieId, 5, 9, "Other");
+        await AddApexAsync(oldMovieId, 100, actorIds: [aikaId]);
+        await AddApexAsync(newMovieId, 2);
+        var filter = new SceneWallFilter(ActorIds: [aikaId]);
+        const SceneWallSort sort = SceneWallSort.ReleaseDate;
+
+        var scenes = await wall.GetScenePlaylistAsync(filter, sort, 0);
+        var highlights = await wall.GetHighlightPlaylistAsync(filter, sort, 0);
+        var apexes = await wall.GetApexPlaylistAsync(filter, sort, 0);
+
+        Assert.Equal((await wall.GetPageAsync(filter, sort, 0, 0, 50)).Cards.Select(c => c.SceneId), scenes.Select(c => c.Id));
+        Assert.Equal((await wall.GetHighlightPageAsync(filter, sort, 0, 0, 50)).Cards.Select(c => c.HighlightId), highlights.Select(c => c.Id));
+        Assert.Equal((await wall.GetApexPageAsync(filter, sort, 0, 0, 50)).Cards.Select(c => c.ApexId), apexes.Select(c => c.Id));
+        Assert.Equal("Crossing", Assert.Single(highlights).DisplayTitle);
+        Assert.Single(apexes);
+    }
+
+    [Fact]
     public async Task Playlists_LeaveOutMoviesWithoutALocalVideo_AndFollowTheFilter()
     {
         await SeedAsync();

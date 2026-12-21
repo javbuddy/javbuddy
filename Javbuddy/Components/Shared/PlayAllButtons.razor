@@ -1,0 +1,25 @@
+@* The Play all / Shuffle pair on the Scenes wall's header and Actor Detail's clip sections. *@
+<div class="play-all" role="group" aria-label="Play">
+    <button type="button" class="btn btn-sm btn-outline-secondary play-all-btn" disabled="@Disabled" @onclick="() => OnPlay.InvokeAsync(false)"
+            title="Play every @Noun shown, in this order">
+        <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true" class="me-1">
+            <path d="m11.596 8.697-6.363 3.692c-.54.313-1.233-.066-1.233-.697V4.308c0-.63.692-1.01 1.233-.696l6.363 3.692a.802.802 0 0 1 0 1.393z" />
+        </svg>
+        Play all
+    </button>
+    <button type="button" class="btn btn-sm btn-outline-secondary play-all-btn" disabled="@Disabled" @onclick="() => OnPlay.InvokeAsync(true)"
+            title="Play every @Noun shown, in random order">
+        <ShuffleIcon Class="me-1" />
+        Shuffle
+    </button>
+</div>
+
+@code {
+    [Parameter] public bool Disabled { get; set; }
+
+    /// <summary>What a clip is called, singular, in the tooltips.</summary>
+    [Parameter] public string Noun { get; set; } = "clip";
+
+    /// <summary>Raised with true for Shuffle, false for Play all.</summary>
+    [Parameter] public EventCallback<bool> OnPlay { get; set; }
+}

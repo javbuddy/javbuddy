@@ -18,6 +18,7 @@
             <div class="card-body">
                 <div class="actor-clips-header">
                     <h2 class="card-title">@Title <span class="actor-clips-count">(@total)</span></h2>
+                    <PlayAllButtons Noun="@Noun" OnPlay="PlayAllAsync" />
                 </div>
                 <div class="actor-clips-grid">
                     @switch (Kind)
@@ -53,7 +54,13 @@
             </div>
         </section>
 
-        <ClipPlayerModal Clip="playingClip" OnEnded="ClosePlayer" OnClose="ClosePlayer" />
+        <ClipPlayerModal Clip="playingClip"
+                         Position="@(playlist?.Position)"
+                         Count="playlist?.Count"
+                         OnEnded="NextClip"
+                         OnNext="@(playlist is null ? default : EventCallback.Factory.Create(this, NextClip))"
+                         OnPrevious="@(playlist is null ? default : EventCallback.Factory.Create(this, PreviousClip))"
+                         OnClose="ClosePlayer" />
     }
 </div>
 
@@ -74,6 +81,8 @@
     private int generation;
     private (int ActorId, PlayerClipKind Kind)? loadedFor;
     private PlayerClip? playingClip;
+    // Play all / Shuffle's clips, fixed when started; null for a single card.
+    private Playlist<PlayerClip>? playlist;
     private ElementReference hostRef;
     private IJSObjectReference? clipCardModule;
     private IJSObjectReference? hoverPreviews;
@@ -107,6 +116,7 @@
         apexCards = [];
         total = 0;
         playingClip = null;
+        playlist = null;
         // The prerender shows the same cards but leaves queueing missing media to the circuit's pass, which
         // loads them again anyway: the per-movie checks would only hold up the first byte.
         await LoadAsync(0, PageSize, append: false, queueMissingMedia: RendererInfo.IsInteractive);
@@ -219,9 +229,55 @@
         });
     }
 
-    private void Play(PlayerClip clip) => playingClip = clip;
+    private string Noun => Kind switch
+    {
+        PlayerClipKind.Highlight => "highlight",
+        PlayerClipKind.Apex => "apex",
+        _ => "scene",
+    };
 
-    private void ClosePlayer() => playingClip = null;
+    private void Play(PlayerClip clip)
+    {
+        playlist = null;
+        playingClip = clip;
+    }
+
+    // Every clip of this actor's section, not just the loaded cards, in the cards' order (newest release first)
+    // or shuffled. Clips of movies without a local video file are left out, as on the wall.
+    private async Task PlayAllAsync(bool shuffle)
+    {
+        var generationAtStart = generation;
+        var clips = (Kind switch
+            {
+                PlayerClipKind.Highlight => await SceneWall.GetHighlightPlaylistAsync(Filter, SceneWallSort.ReleaseDate, 0),
+                PlayerClipKind.Apex => await SceneWall.GetApexPlaylistAsync(Filter, SceneWallSort.ReleaseDate, 0),
+                _ => await SceneWall.GetScenePlaylistAsync(Filter, SceneWallSort.ReleaseDate, 0),
+            })
+            .Select(c => PlayerClip.FromPlaylist(Kind, c))
+            .ToArray();
+        if (clips.Length == 0 || generationAtStart != generation) return;
+        if (shuffle) Random.Shared.Shuffle(clips);
+        playlist = new Playlist<PlayerClip>(clips);
+        playingClip = playlist.Current;
+    }
+
+    // A clip's end or Next: the playlist's next clip, or closing after the last.
+    private void NextClip()
+    {
+        if (playlist?.TryNext() == true) playingClip = playlist.Current;
+        else ClosePlayer();
+    }
+
+    private void PreviousClip()
+    {
+        if (playlist?.TryPrevious() == true) playingClip = playlist.Current;
+    }
+
+    private void ClosePlayer()
+    {
+        playingClip = null;
+        playlist = null;
+    }
 
     public async ValueTask DisposeAsync()
     {

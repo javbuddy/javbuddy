@@ -20,19 +20,6 @@
     font-size: 0.9rem;
 }
 
-/* Play all / Shuffle, pushed to the header's right edge. */
-.scene-wall-play {
-    display: flex;
-    gap: 0.4rem;
-    margin-left: auto;
-    align-self: center;
-}
-
-.scene-wall-play-btn {
-    display: inline-flex;
-    align-items: center;
-}
-
 .scene-wall-filters {
     display: flex;
     flex-wrap: wrap;

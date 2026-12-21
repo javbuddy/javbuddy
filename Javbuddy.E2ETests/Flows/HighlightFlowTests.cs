@@ -225,7 +225,7 @@ public class HighlightFlowTests
         await page.EvaluateAsync("() => localStorage.removeItem('javbuddy-clip-loop')");
         await page.Locator(".scene-wall-search").FillAsync(token);
         await Expect(page.Locator(".scene-wall-count")).ToHaveTextAsync("2 highlights");
-        await page.Locator(".scene-wall-play-btn", new() { HasText = "Play all" }).ClickAsync();
+        await page.Locator(".play-all-btn", new() { HasText = "Play all" }).ClickAsync();
         await Expect(page.Locator(".clip-player-position")).ToHaveTextAsync("1 / 2");
         await Expect(page.Locator(".clip-controls-time")).Not.ToBeEmptyAsync();
         return page;
