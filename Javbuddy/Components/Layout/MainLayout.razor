@@ -17,9 +17,13 @@
 
         <main>
             <article class="content px-4">
-                @* This layout renders statically (pages pick InteractiveServer themselves), so this boundary
-                   catches what fails while a page prerenders on the server; it can't see the interactive circuit,
-                   which UiGuard (handlers, notifier callbacks, poll loops) and IslandErrorBoundary guard instead. *@
+                @* This layout renders statically (Routes has no render mode; each page picks InteractiveServer
+                   itself, so each page is its own interactive root). This boundary therefore only catches what fails
+                   while a page prerenders on the server: the response is a 200 with the app shell and this notice
+                   instead of the /Error page, and ErrorBoundary logs the exception (Warning, with its stack). A
+                   NavigateTo during prerender still redirects; the framework doesn't let a boundary catch it. It can't
+                   see the interactive circuit, which UiGuard (handlers, notifier callbacks, poll loops) and
+                   IslandErrorBoundary guard instead. *@
                 <ErrorBoundary>
                     <ChildContent>
                         @Body

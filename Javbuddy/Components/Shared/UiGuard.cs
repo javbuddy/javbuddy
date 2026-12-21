@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Components;
+
 namespace Javbuddy.Components.Shared;
 
 /// <summary>
@@ -13,8 +15,9 @@ public static class UiGuard
     /// <paramref name="setError"/> as <c>"{failureMessage}: {exception message}"</c> rather than
     /// thrown, so the page keeps working. <paramref name="setError"/> is called with null first, to
     /// clear the previous failure. A cancellation (the page was left) is not a failure, except an
-    /// HTTP timeout, which is reported. Never throws, so a busy flag set before the call can simply
-    /// be reset after it.
+    /// HTTP timeout, which is reported. A <see cref="NavigationException"/> (a <c>NavigateTo</c> while
+    /// the page renders statically) is rethrown, since the framework turns it into the redirect.
+    /// Otherwise never throws, so a busy flag set before the call can simply be reset after it.
     /// </summary>
     /// <returns>True when the action completed.</returns>
     public static async Task<bool> RunAsync(Func<Task> action, ILogger logger, Action<string?> setError, string failureMessage)
@@ -29,7 +32,7 @@ public static class UiGuard
         {
             return false;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not NavigationException)
         {
             logger.LogError(ex, "{FailureMessage}", failureMessage);
             setError($"{failureMessage}: {ex.Message}");

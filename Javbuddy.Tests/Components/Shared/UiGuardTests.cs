@@ -1,4 +1,5 @@
 using Javbuddy.Components.Shared;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -42,6 +43,17 @@ public class UiGuardTests
 
         await UiGuard.RunAsync(() => throw new TaskCanceledException("timed out", new TimeoutException()), NullLogger.Instance, e => error = e, "Could not test the connection");
         Assert.Equal("Could not test the connection: timed out", error);
+    }
+
+    [Fact]
+    public async Task RunAsync_NavigationException_IsRethrownForTheFrameworkToRedirect()
+    {
+        string? error = null;
+
+        await Assert.ThrowsAsync<NavigationException>(() => UiGuard.RunAsync(() => throw new NavigationException("/actors"),
+            NullLogger.Instance, e => error = e, "Could not delete the actor"));
+
+        Assert.Null(error);
     }
 
     [Fact]
