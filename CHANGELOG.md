@@ -16,7 +16,7 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ### Changed
 
-- **The Tags page opens much faster in a large library.** It used to draw every tag at once, about 4 KB of page per tag (8.4 MB with 2,000 tags, and 2,000 rows for the browser and the server to keep in memory); it now draws only the rows on screen, plus a few either side, and loads more as you scroll. With 2,000 tags the page is 84 KB. The table looks and works the same. The tag list is also read from the database once instead of twice, and searching or changing the sort order now filters it on the spot instead of querying again. The Replacement Rules target tag is now picked with the same search box as elsewhere (type, then click a result) instead of a browser drop-down listing every tag name; tags waiting for review aren't offered there until you approve them.
+- **The Tags page opens much faster in a large library.** It used to draw every tag at once, about 4 KB of page per tag (8.4 MB with 2,000 tags, and 2,000 rows for the browser and the server to keep in memory); it now draws only the rows on screen, plus a few either side, and loads more as you scroll. With 2,000 tags the page is 84 KB. The table looks and works the same. The tag list is also read from the database once instead of twice, and searching or changing the sort order now filters it on the spot instead of querying again. The Replacement Rules target tag is now picked with the same search box as elsewhere (type, then click a result) instead of a browser drop-down listing every tag name.
 
 ## [0.16.1] - 2026-12-20
 

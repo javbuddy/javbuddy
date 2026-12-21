@@ -193,6 +193,11 @@
     }
 }
 
+/* See the markup: a sideways-scrolling box that Virtualize doesn't take for its scroll container. */
+.tags-table-scroll {
+    overflow-y: hidden;
+}
+
 /* Holds the row actions' icon definitions (<symbol>s) for <use>; it must take no room in the page. */
 .tags-icon-sprite {
     position: absolute;

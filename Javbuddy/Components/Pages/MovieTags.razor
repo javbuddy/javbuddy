@@ -132,9 +132,11 @@
             }
             else
             {
-                @* No table-responsive here: its overflow would make this wrapper Virtualize's scroll container, and it
-                   would then render every row. The page itself scrolls. *@
-                <div>
+                @* table-responsive scrolls a table wider than a narrow window sideways in its own box, as before.
+                   tags-table-scroll stops that box from also scrolling up and down (overflow-y: hidden): Virtualize
+                   would otherwise take it for its scroll container and, the box being as tall as the list, render
+                   every row. The page itself scrolls. *@
+                <div class="table-responsive tags-table-scroll">
                     <table class="table align-middle mb-0 movie-tags-table">
                         <thead>
                             <tr>
@@ -144,8 +146,10 @@
                                            @onchange="e => ToggleSelectAll((bool)(e.Value ?? false))" />
                                 </th>
                                 <th>Name</th>
-                                <th class="text-end movie-tags-usage">Usage</th>
-                                <th class="movie-tags-added">Added</th>
+                                @* Fixed widths: sized from their content, these columns would shift as different rows
+                                   scroll into the window. *@
+                                <th class="text-end movie-tags-usage" style="width: 4rem;">Usage</th>
+                                <th class="movie-tags-added" style="width: 5.75rem;">Added</th>
                                 <th class="movie-tags-actions" style="width: 220px;">Actions</th>
                             </tr>
                         </thead>
@@ -374,7 +378,7 @@
                                 }
                             </label>
                             <div class="tags-rule-target">
-                                <TagSearchAdd OnAddItem="PickRuleTarget" />
+                                <TagSearchAdd OnAddItem="PickRuleTarget" IncludeUnapproved="true" />
                             </div>
                         </div>
                         <div class="col-md-2">

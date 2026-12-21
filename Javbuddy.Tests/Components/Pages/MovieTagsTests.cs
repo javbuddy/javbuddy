@@ -204,6 +204,27 @@ public class MovieTagsTests : BunitContext
     }
 
     [Fact]
+    // As with the datalist it replaced, a tag still awaiting review can be a rule's target.
+    public void TheRulesTargetPicker_OffersTagsAwaitingReview()
+    {
+        var rules = Substitute.For<ITagRuleService>();
+        rules.AddReplacementRuleAsync(Arg.Any<string>(), Arg.Any<TagMatchMode>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(TagOperationResult.Ok(new Tag { Id = 2, Name = "x" }));
+        RegisterServices([Item(1, "Solo"), Item(2, "Solowork", review: true)], rules);
+        var cut = Render<MovieTags>();
+        cut.WaitForElement("tbody tr");
+        cut.FindAll(".tags-rail-item").First(b => b.TextContent.Contains("Replacement Rules")).Click();
+
+        cut.Find("input[placeholder='e.g. Solowork']").Input("Solo work");
+        cut.Find(".tag-search-input").Input("solow");
+        cut.WaitForElement(".tag-search-candidate");
+        cut.FindAll(".tag-search-candidate").First(c => c.TextContent.Trim() == "Solowork").Click();
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Add Rule").Click();
+
+        rules.Received(1).AddReplacementRuleAsync("Solo work", TagMatchMode.CaseInsensitive, 2, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public void AddingARuleWithoutPickingATarget_ShowsAnErrorAndAddsNothing()
     {
         var rules = Substitute.For<ITagRuleService>();
