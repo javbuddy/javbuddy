@@ -121,6 +121,7 @@
     private bool Playlist => OnNext.HasDelegate;
 
     private ElementReference root;
+    private readonly string key = Guid.NewGuid().ToString("N");
     private IJSObjectReference? jsModule;
     private DotNetObjectReference<ClipControls>? selfRef;
     private TrickplayLayout? sentTrickplay;
@@ -163,7 +164,7 @@
             else if (jsModule is not null && Trickplay != sentTrickplay)
             {
                 sentTrickplay = Trickplay;
-                await jsModule.InvokeVoidAsync("setTrickplay", root, Trickplay);
+                await jsModule.InvokeVoidAsync("setTrickplay", key, Trickplay);
             }
         }
         catch (JSDisconnectedException)
@@ -180,7 +181,7 @@
         sentKey = ClipKey;
         try
         {
-            loop = await jsModule!.InvokeAsync<bool>("init", root, selfRef, sentRange, newClip);
+            loop = await jsModule!.InvokeAsync<bool>("init", root, selfRef, sentRange, newClip, key);
         }
         catch (JSDisconnectedException)
         {
@@ -194,7 +195,7 @@
 
         try
         {
-            await jsModule.InvokeVoidAsync("setLoop", root, loop);
+            await jsModule.InvokeVoidAsync("setLoop", key, loop);
         }
         catch (JSDisconnectedException)
         {
@@ -216,7 +217,7 @@
         {
             try
             {
-                await jsModule.InvokeVoidAsync("dispose", root);
+                await jsModule.InvokeVoidAsync("dispose", key);
                 await jsModule.DisposeAsync();
             }
             catch (JSDisconnectedException)

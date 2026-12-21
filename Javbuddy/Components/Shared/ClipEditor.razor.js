@@ -162,10 +162,12 @@ export function disposeShortcuts(key) {
 // clip list scrolls. Taller than the panel, a pinned block would hide its own bottom (an
 // add form's Save), so it gets .clip-editor-top-unpinned and scrolls with the list until it fits again.
 // Only where it's sticky: Review mode's card never pins it.
-const topFitObservers = new WeakMap();
+// Keyed by a per-editor string: the editor is disposed after its element has left the DOM, where a lookup by
+// the element would find nothing and leave the observer on the (possibly surviving) scroll parent.
+const topFitObservers = new Map();
 
-export function watchTopFit(top) {
-    unwatchTopFit(top);
+export function watchTopFit(top, key) {
+    unwatchTopFit(key);
     if (!top || !('ResizeObserver' in window) || getComputedStyle(top).position !== 'sticky') return;
     const scroller = scrollParent(top);
     if (!scroller) return;
@@ -180,12 +182,12 @@ export function watchTopFit(top) {
     const observer = new ResizeObserver(check);
     observer.observe(top);
     observer.observe(scroller);
-    topFitObservers.set(top, observer);
+    topFitObservers.set(key, observer);
 }
 
-export function unwatchTopFit(top) {
-    topFitObservers.get(top)?.disconnect();
-    topFitObservers.delete(top);
+export function unwatchTopFit(key) {
+    topFitObservers.get(key)?.disconnect();
+    topFitObservers.delete(key);
 }
 
 function scrollParent(element) {
