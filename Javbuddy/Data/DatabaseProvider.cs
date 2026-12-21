@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Query;
 
 namespace Javbuddy.Data;
@@ -50,8 +51,7 @@ public static class JavbuddyDatabase
         switch (provider)
         {
             case DatabaseProvider.Sqlite:
-                options.UseSqlite(connectionString, sqlite =>
-                    sqlite.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery));
+                options.UseSqlite(connectionString, ConfigureSqlite);
                 break;
             case DatabaseProvider.Postgres:
                 options.UseNpgsql(connectionString, npgsql => npgsql
@@ -63,6 +63,14 @@ public static class JavbuddyDatabase
         }
         return options;
     }
+
+    /// <summary>The SQLite provider options, shared with the test factory so tests run with what production does. A
+    /// <c>Contains</c> over a list is sent as one JSON parameter (<c>json_each</c>), not one bound variable per element,
+    /// which SQLite caps at 32,766: a library-sized id list (every movie carrying a tag) would otherwise throw. Npgsql
+    /// already sends such a list as a single array.</summary>
+    public static void ConfigureSqlite(SqliteDbContextOptionsBuilder sqlite) =>
+        sqlite.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)
+            .UseParameterizedCollectionMode(ParameterTranslationMode.Parameter);
 
     /// <summary>Registers <c>IDbContextFactory&lt;AppDbContext&gt;</c> for the provider. <paramref name="configure"/> adds what
     /// every context needs beyond the connection (interceptors).</summary>

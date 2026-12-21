@@ -64,8 +64,7 @@ public sealed class TestDbContextFactory : IDbContextFactory<AppDbContext>, IDis
         _connection.Open();
 
         var builder = new DbContextOptionsBuilder<AppDbContext>();
-        Action<SqliteDbContextOptionsBuilder> sqliteOptions = o =>
-            o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery);
+        Action<SqliteDbContextOptionsBuilder> sqliteOptions = JavbuddyDatabase.ConfigureSqlite;
         var options = (connectionPerContext
                 ? builder.UseSqlite(connectionString, sqliteOptions)
                 : builder.UseSqlite(_connection, sqliteOptions))

@@ -13,8 +13,8 @@ namespace Javbuddy.Services.Tags;
 public static class TagNormalization
 {
     // Serializes "does this brand-new tag name already exist" across concurrent callers.
-    // LibraryRescanTask/ImportNewMoviesAsync imports up to MaxConcurrency movies in parallel,
-    // each on its own AppDbContext — without this, two imports discovering the same never-seen
+    // Library imports, refreshes and add-movie calls run concurrently, each on its own AppDbContext
+    // (an import applies a whole batch of movies under one hold, see TagNormalizationSession) — without this, two writers discovering the same never-seen
     // genre value at once could both decide to insert a new Tag with that Name and race on the
     // unique index, throwing a DbUpdateException that aborts the whole batch's Task.WhenAll.
     private static readonly SemaphoreSlim NewTagCreationLock = new(1, 1);
@@ -47,6 +47,11 @@ public static class TagNormalization
             // while holding the lock, then it's flushed before releasing — so the next caller's
             // own LoadContextAsync (which can't run until it acquires the lock) always sees
             // whatever this call just committed, instead of working from a stale snapshot.
+            // That flush also commits whatever else the caller has pending on db (its status and metadata
+            // edits): a single-movie call keeps it, since releasing the lock first would let a concurrent
+            // caller miss a tag created here. A caller applying many movies uses a
+            // <see cref="TagNormalizationSession"/> instead, which holds the lock across the whole batch
+            // and leaves the one save to the caller.
             var context = await LoadContextAsync(db, ct);
             var normalized = rawGenres
                 .Select(v => v?.Trim())
@@ -67,6 +72,63 @@ public static class TagNormalization
 
     private const int LibraryChunkSize = 500;
 
+    /// <summary>Many movies' tags applied in one pass: the tag catalog, rules and ignore list are loaded once,
+    /// and the process-wide new-tag lock is held until <see cref="Dispose"/>, so a tag created by one movie is
+    /// found by the next and no other writer can create the same name in between. The caller saves
+    /// <c>db</c> (one save for the whole batch, or per chunk) <b>before</b> disposing, so the new tags are
+    /// committed when the lock is released. Use one session per <c>db</c>: the catalog is tracked by it.</summary>
+    public sealed class TagNormalizationSession : IDisposable
+    {
+        private readonly AppDbContext db;
+        private readonly NormalizationContext context;
+        private SemaphoreSlim? held = NewTagCreationLock;
+
+        private TagNormalizationSession(AppDbContext db, NormalizationContext context)
+        {
+            this.db = db;
+            this.context = context;
+        }
+
+        public static async Task<TagNormalizationSession> StartAsync(AppDbContext db, CancellationToken ct = default)
+        {
+            await NewTagCreationLock.WaitAsync(ct);
+            try
+            {
+                return new TagNormalizationSession(db, await LoadContextAsync(db, ct));
+            }
+            catch
+            {
+                NewTagCreationLock.Release();
+                throw;
+            }
+        }
+
+        /// <summary>Same result as <see cref="TagNormalization.ApplyToMovieAsync(AppDbContext, Movie, IEnumerable{string?}, CancellationToken)"/>,
+        /// except that nothing is saved unless a clip's opt-out has to be copied to a rule's target tag (that needs
+        /// the new links stored, so the pending changes are saved then, as the single-movie call always does).</summary>
+        public async Task ApplyAsync(Movie movie, IEnumerable<string?> rawGenres, CancellationToken ct = default)
+        {
+            var normalized = rawGenres
+                .Select(v => v?.Trim())
+                .Where(v => !string.IsNullOrEmpty(v))
+                .Select(v => v!)
+                .ToList();
+            var before = movie.Id != 0 ? await SnapshotRepointedExclusionsAsync(db, context, movie.Id, ct) : [];
+            await TagNormalization.ApplyToMovieAsync(db, movie, normalized, context, existingLinks: null, ct);
+            if (before.Count > 0)
+            {
+                await db.SaveChangesAsync(ct);
+                await CopyExclusionsToRuleTargetsAsync(db, context, before, ct);
+            }
+        }
+
+        public void Dispose()
+        {
+            held?.Release();
+            held = null;
+        }
+    }
+
     /// <summary>Reprocesses every movie's current Movie.MetaGenres against the current rules/
     /// ignore list. Backs three distinct Tags-page actions that all reduce to the same
     /// operation: the initial library discovery/backfill pass, "Apply Rules to Library" (a newly
@@ -86,13 +148,6 @@ public static class TagNormalization
             .Select(m => new { m.Id, m.MetaGenres })
             .ToListAsync(ct);
 
-        // One query for every movie's current links instead of one query per movie — the same
-        // upfront-load-then-look-up-in-memory shape MovieActorAssociation.SynchronizeAllAsync
-        // uses, since this loop can run against the whole library at once.
-        var linksByMovie = (await db.MovieTags.ToListAsync(ct))
-            .GroupBy(link => link.MovieId)
-            .ToDictionary(group => group.Key, group => group.ToList());
-
         var exclusionsBefore = await SnapshotRepointedExclusionsAsync(db, context, movieId: null, ct);
 
         // Chunked, each chunk in its own short transaction, so other writers get in between chunks instead of
@@ -100,6 +155,13 @@ public static class TagNormalization
         foreach (var chunk in movies.Chunk(LibraryChunkSize))
         {
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
+
+            // Only this chunk's links are tracked, and they're detached once saved, so memory stays bounded by
+            // the chunk instead of growing with every link in the library. The tag catalog stays tracked.
+            var chunkIds = chunk.Select(row => row.Id).ToList();
+            var linksByMovie = (await db.MovieTags.Where(link => chunkIds.Contains(link.MovieId)).ToListAsync(ct))
+                .GroupBy(link => link.MovieId)
+                .ToDictionary(group => group.Key, group => group.ToList());
 
             var newGenres = new List<(int Id, string? MetaGenres)>();
             foreach (var row in chunk)
@@ -119,6 +181,7 @@ public static class TagNormalization
             }
 
             await transaction.CommitAsync(ct);
+            DetachEntries<MovieTag>(db);
         }
 
         await ApplyToSceneTagsAsync(db, context, ct);
@@ -506,40 +569,63 @@ public static class TagNormalization
     private static async Task ApplyToSceneTagsAsync(AppDbContext db, NormalizationContext context, CancellationToken ct)
     {
         var tagsById = context.KnownTags.Where(t => t.Id != 0).ToDictionary(t => t.Id);
-        var links = await db.SceneTags.ToListAsync(ct);
+        var sceneIds = await db.SceneTags.Select(link => link.SceneId).Distinct().OrderBy(id => id).ToListAsync(ct);
 
-        foreach (var sceneLinks in links.GroupBy(link => link.SceneId))
+        // Scenes in chunks, each chunk's links tracked only until saved (a scene's links are all in its chunk).
+        // One transaction around the pass, so it still lands or fails as a whole.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        foreach (var chunk in sceneIds.Chunk(LibraryChunkSize))
         {
-            var resolvedIds = new HashSet<int>();
-            // Resolved tags any of whose source links passed down: a repointed link keeps its toggle.
-            var passingIds = new HashSet<int>();
-            foreach (var link in sceneLinks)
+            var chunkIds = chunk.ToList();
+            var links = await db.SceneTags.Where(link => chunkIds.Contains(link.SceneId)).ToListAsync(ct);
+
+            foreach (var sceneLinks in links.GroupBy(link => link.SceneId))
             {
-                int resolvedId;
-                if (!tagsById.TryGetValue(link.TagId, out var tag))
+                var resolvedIds = new HashSet<int>();
+                // Resolved tags any of whose source links passed down: a repointed link keeps its toggle.
+                var passingIds = new HashSet<int>();
+                foreach (var link in sceneLinks)
                 {
-                    resolvedId = link.TagId;
+                    int resolvedId;
+                    if (!tagsById.TryGetValue(link.TagId, out var tag))
+                    {
+                        resolvedId = link.TagId;
+                    }
+                    else
+                    {
+                        var value = tag.ParentTag != null ? $"{tag.ParentTag.Name}{Tag.HierarchyDelimiter}{tag.Name}" : tag.Name;
+                        if (IsIgnored(value, context)) continue;
+                        resolvedId = FindRule(value, context.Rules)?.TargetTagId ?? link.TagId;
+                    }
+                    resolvedIds.Add(resolvedId);
+                    if (link.PropagatesDown) passingIds.Add(resolvedId);
                 }
-                else
+
+                var existingIds = sceneLinks.Select(link => link.TagId).ToHashSet();
+                db.SceneTags.RemoveRange(sceneLinks.Where(link => !resolvedIds.Contains(link.TagId)));
+                foreach (var link in sceneLinks.Where(link => passingIds.Contains(link.TagId) && !link.PropagatesDown))
                 {
-                    var value = tag.ParentTag != null ? $"{tag.ParentTag.Name}{Tag.HierarchyDelimiter}{tag.Name}" : tag.Name;
-                    if (IsIgnored(value, context)) continue;
-                    resolvedId = FindRule(value, context.Rules)?.TargetTagId ?? link.TagId;
+                    link.PropagatesDown = true;
                 }
-                resolvedIds.Add(resolvedId);
-                if (link.PropagatesDown) passingIds.Add(resolvedId);
+                foreach (var tagId in resolvedIds.Where(id => !existingIds.Contains(id)))
+                {
+                    db.SceneTags.Add(new SceneTag { SceneId = sceneLinks.Key, TagId = tagId, PropagatesDown = passingIds.Contains(tagId) });
+                }
             }
 
-            var existingIds = sceneLinks.Select(link => link.TagId).ToHashSet();
-            db.SceneTags.RemoveRange(sceneLinks.Where(link => !resolvedIds.Contains(link.TagId)));
-            foreach (var link in sceneLinks.Where(link => passingIds.Contains(link.TagId) && !link.PropagatesDown))
-            {
-                link.PropagatesDown = true;
-            }
-            foreach (var tagId in resolvedIds.Where(id => !existingIds.Contains(id)))
-            {
-                db.SceneTags.Add(new SceneTag { SceneId = sceneLinks.Key, TagId = tagId, PropagatesDown = passingIds.Contains(tagId) });
-            }
+            await db.SaveChangesAsync(ct);
+            DetachEntries<SceneTag>(db);
+        }
+        await transaction.CommitAsync(ct);
+    }
+
+    /// <summary>Stops tracking every <typeparamref name="TEntity"/> after a save, so a pass over the whole table holds
+    /// one chunk of it at a time. Only call it right after the save: a pending change would be lost.</summary>
+    private static void DetachEntries<TEntity>(AppDbContext db) where TEntity : class
+    {
+        foreach (var entry in db.ChangeTracker.Entries<TEntity>().ToList())
+        {
+            entry.State = EntityState.Detached;
         }
     }
 
