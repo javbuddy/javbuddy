@@ -143,6 +143,12 @@ public class ActorEnrichmentService(
         var updatedFields = new List<string>();
         var addedAliases = new List<string>();
 
+        // Overwriting can drop a name the actor answers to now, so what that name reaches is read before it goes.
+        var syncScopeBefore = options.OverwriteExisting && runCache is null
+            && (actor.JapaneseNameKanji is not null || actor.JapaneseNameKana is not null || actor.R18DevName is not null)
+            ? await MovieActorAssociation.CaptureScopeAsync(db, [actor.Id], ct)
+            : null;
+
         // JapaneseNameKanji
         if (!string.IsNullOrWhiteSpace(result.JapaneseNameKanji)
             && (options.OverwriteExisting || string.IsNullOrWhiteSpace(actor.JapaneseNameKanji))
@@ -300,7 +306,7 @@ public class ActorEnrichmentService(
             }
             else
             {
-                await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], ct: ct);
+                await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, ct);
                 await db.SaveChangesAsync(ct);
             }
         }

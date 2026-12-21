@@ -1,9 +1,11 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.ActorEnrichment;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Movies;
 
@@ -201,6 +203,88 @@ public class ScopedActorSyncTests
         await AssertScopedMatchesFullAsync(factory);
         await using var verify = await factory.CreateDbContextAsync();
         Assert.Equal("Julia", (await verify.Movies.SingleAsync(m => m.Code == "ABC-001")).MetaActresses);
+    }
+
+    /// <summary>Noa's alias "HatanoYui" is Yui's main name without its space, which makes that name ambiguous, so the
+    /// movie credited "Y-chan" (Yui's alias) keeps that wording and is linked to Yui only.</summary>
+    private static Task<(TestDbContextFactory Factory, Dictionary<string, int> ActorIds)> SeedSpacelessCollisionAsync(Actor noa)
+    {
+        var yui = new Actor { FirstName = "Yui", LastName = "Hatano" };
+        yui.Aliases.Add(new ActorAlias { Name = "Y-chan" });
+        return SeedAsync([yui, noa], "Y-chan", "Noise");
+    }
+
+    [Fact]
+    public async Task RemovingAnAliasThatMadeAnotherActorsNameAmbiguous_MatchesAFullSync()
+    {
+        var noa = new Actor { FirstName = "Noa", LastName = "Araki" };
+        var alias = new ActorAlias { Name = "HatanoYui" };
+        noa.Aliases.Add(alias);
+        var (factory, ids) = await SeedSpacelessCollisionAsync(noa);
+        using var _ = factory;
+        await using (var seeded = await factory.CreateDbContextAsync())
+        {
+            Assert.Equal("Y-chan", (await seeded.Movies.SingleAsync(m => m.Code == "ABC-001")).MetaActresses);
+        }
+
+        Assert.True((await new ActorService(factory).RemoveAliasAsync(ids["Noa"], alias.Id)).Success);
+
+        await AssertScopedMatchesFullAsync(factory);
+        await using var verify = await factory.CreateDbContextAsync();
+        Assert.Equal("Hatano Yui", (await verify.Movies.SingleAsync(m => m.Code == "ABC-001")).MetaActresses);
+    }
+
+    [Fact]
+    public async Task DeletingAnActorWhoseNameMadeAnotherActorsNameAmbiguous_MatchesAFullSync()
+    {
+        var (factory, ids) = await SeedSpacelessCollisionAsync(new Actor { FirstName = "Noa", JapaneseNameKanji = "HatanoYui" });
+        using var _ = factory;
+
+        await new ActorService(factory).DeleteAsync(ids["Noa"]);
+
+        await AssertScopedMatchesFullAsync(factory);
+        await using var verify = await factory.CreateDbContextAsync();
+        Assert.Equal("Hatano Yui", (await verify.Movies.SingleAsync(m => m.Code == "ABC-001")).MetaActresses);
+    }
+
+    [Fact]
+    public async Task EnrichmentOverwritingANameThatMadeAnotherActorsNameAmbiguous_MatchesAFullSync()
+    {
+        var (factory, ids) = await SeedSpacelessCollisionAsync(new Actor { FirstName = "Noa", JapaneseNameKanji = "HatanoYui" });
+        using var _ = factory;
+        var source = Substitute.For<IActorMetadataSource>();
+        source.SourceName.Returns("Local");
+        source.CanAutoEnrich.Returns(true);
+        source.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
+            .Returns(new ActorMetadataResult { SourceName = "Local", JapaneseNameKanji = "新井乃亜" });
+
+        var result = await new ActorEnrichmentService([source], factory)
+            .EnrichActorAsync(ids["Noa"], new ActorEnrichmentOptions { OverwriteExisting = true });
+
+        Assert.True(result.Success);
+        await AssertScopedMatchesFullAsync(factory);
+        await using var verify = await factory.CreateDbContextAsync();
+        Assert.Equal("Hatano Yui", (await verify.Movies.SingleAsync(m => m.Code == "ABC-001")).MetaActresses);
+    }
+
+    [Theory]
+    [InlineData("émilie noir", "Émilie Noir")]
+    [InlineData("ｙｕｉ", "ＹＵＩ")]
+    [InlineData("σοφία", "ΣΟΦΊΑ")]
+    public async Task AddingAnAlias_LinksMoviesCreditedUnderItInAnotherCaseOfANonAsciiLetter(string alias, string credit)
+    {
+        // The matcher ignores case for every letter; SQLite's LIKE only for ASCII ones.
+        var (factory, ids) = await SeedAsync(
+            [new Actor { FirstName = "Yui", LastName = "Hatano" }],
+            credit, "Noise");
+        using var _ = factory;
+
+        Assert.True((await new ActorService(factory).AddAliasAsync(ids["Yui"], alias)).Success);
+
+        await AssertScopedMatchesFullAsync(factory);
+        await using var verify = await factory.CreateDbContextAsync();
+        Assert.Equal(1, await verify.MovieActors.CountAsync(l => l.ActorId == ids["Yui"]));
     }
 
     [Theory]

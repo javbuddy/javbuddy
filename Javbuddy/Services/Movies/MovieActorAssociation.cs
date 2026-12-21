@@ -1,3 +1,4 @@
+using System.Text;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
@@ -154,7 +155,7 @@ public static class MovieActorAssociation
         }
         foreach (var compactName in names.Select(name => name.CompactName()).Where(name => name.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            var pattern = SqlLike.Contains(compactName);
+            var pattern = CaseFoldingContainsPattern(compactName);
             movieIds.UnionWith(await db.Movies
                 .Where(movie => movie.MetaActresses != null
                     && DbText.Like(movie.MetaActresses.Replace(" ", "").Replace("\u3000", ""), pattern, SqlLike.EscapeChar))
@@ -255,11 +256,18 @@ public static class MovieActorAssociation
         }
 
         // An actor answering to one of these names too makes it ambiguous, which changes how the movies
-        // linked to that actor resolve and are worded.
+        // linked to that actor resolve and are worded. So does one whose main name is one of these without
+        // its spaces: a cast name is only tidied to an actor's main name when that name resolves to them alone,
+        // and the main name is also looked up space-stripped against kanji, kana and aliases.
         var scopeActorIds = new HashSet<int>(actorIds);
+        var compactNames = names.Select(name => name.CompactName()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var name in names)
         {
             index.AddMatchingIds(name, scopeActorIds);
+        }
+        foreach (var lookup in lookups.Where(lookup => compactNames.Contains(lookup.DisplayName.CompactName())))
+        {
+            scopeActorIds.Add(lookup.Id);
         }
 
         var scopeIds = scopeActorIds.ToList();
@@ -274,6 +282,32 @@ public static class MovieActorAssociation
                 .ToListAsync(ct));
         }
         return new ActorSyncScope(scopeActorIds, names, movieIds);
+    }
+
+    /// <summary>A <c>LIKE</c> "contains" pattern for <paramref name="term"/> that is at least as loose as the
+    /// matcher's <see cref="StringComparison.OrdinalIgnoreCase"/>. <see cref="DbText.Like"/> ignores only ASCII case on
+    /// SQLite (and on a PostgreSQL database with the C locale), so a non-ASCII letter that has another case ("é",
+    /// full-width "ｙ", Greek) becomes a one-character wildcard; no non-ASCII character equals an ASCII one under
+    /// OrdinalIgnoreCase, so ASCII letters stay as they are. A wildcard only lets in an extra candidate, which the
+    /// in-memory resolve then rules out. <c>%</c>, <c>_</c> and the escape character are otherwise taken literally.</summary>
+    internal static string CaseFoldingContainsPattern(string term)
+    {
+        var pattern = new StringBuilder("%", term.Length + 2);
+        foreach (var rune in term.EnumerateRunes())
+        {
+            if (rune.Value > 0x7F && (Rune.ToUpperInvariant(rune) != rune || Rune.ToLowerInvariant(rune) != rune))
+            {
+                pattern.Append('_');
+                continue;
+            }
+            var text = rune.ToString();
+            if (text is "%" or "_" || text == SqlLike.EscapeChar)
+            {
+                pattern.Append(SqlLike.EscapeChar);
+            }
+            pattern.Append(text);
+        }
+        return pattern.Append('%').ToString();
     }
 
     private sealed record MovieCastRow(int Id, string? MetaActresses, bool HasUnmatchedActors, string? UnmatchedActorNames);

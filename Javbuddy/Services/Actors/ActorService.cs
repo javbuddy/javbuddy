@@ -663,13 +663,15 @@ public class ActorService(
             return ActorOperationResult.Fail("Alias not found.");
         }
 
-        // The movies linked through the alias are still linked to the actor until the sync below, so they are reached.
+        // Read while the actor still answers to the alias: another actor whose name the alias made ambiguous is
+        // only reached through it.
+        var syncScopeBefore = await MovieActorAssociation.CaptureScopeAsync(db, [actor.Id], ct);
         actor.Aliases.Remove(alias);
         db.ActorAliases.Remove(alias);
         await db.SaveChangesAsync(ct);
 
         // Synchronize movie associations so unlinked movies reflect the removed alias
-        await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], ct: ct);
+        await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, ct);
         await db.SaveChangesAsync(ct);
 
         return ActorOperationResult.Ok(actor);
