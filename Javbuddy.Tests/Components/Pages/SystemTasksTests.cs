@@ -278,4 +278,17 @@ public class SystemTasksTests : InteractiveBunitContext
             Assert.Null((await db.ScheduledTaskRuns.SingleAsync(r => r.Id == runId)).EndedAt);
         }
     }
+
+    [Fact]
+    public void TheHandedOverOverview_RoundTripsThroughJson()
+    {
+        var overview = new ScheduledTaskOverview(
+            [new ScheduledTaskRow("Backup", "Backs up the database", TimeSpan.FromDays(1), new DateTime(2026, 12, 20, 3, 0, 0), TimeSpan.FromSeconds(42), new DateTime(2026, 12, 21, 3, 0, 0))],
+            [new ScheduledTaskRun { Id = 7, TaskName = "Backup", QueuedAt = new DateTime(2026, 12, 20, 3, 0, 0), Success = true, ResultSummary = "1 backup" }]);
+
+        var back = HandoverJson.RoundTrip(overview);
+
+        Assert.Equal(overview.Rows, back.Rows);
+        Assert.Equal("1 backup", Assert.Single(back.History).ResultSummary);
+    }
 }

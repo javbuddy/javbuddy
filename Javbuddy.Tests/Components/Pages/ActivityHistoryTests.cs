@@ -99,8 +99,7 @@ public class ActivityHistoryTests : InteractiveBunitContext
         Assert.NotNull(row.RemovedFromClientAt);
         Assert.Null(row.SourceUrl);
         Assert.Null(row.ContentPath);
-        var json = System.Text.Json.JsonSerializer.Serialize(handedOver, System.Text.Json.JsonSerializerOptions.Web);
-        var back = System.Text.Json.JsonSerializer.Deserialize<ActivityHistory.HistoryFirstScreen>(json, System.Text.Json.JsonSerializerOptions.Web)!;
+        var back = HandoverJson.RoundTrip(handedOver);
         Assert.Equal(1, back.History!.TotalCount);
     }
 

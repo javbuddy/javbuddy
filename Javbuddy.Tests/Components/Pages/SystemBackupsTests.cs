@@ -62,8 +62,7 @@ public class SystemBackupsTests : InteractiveBunitContext
             new BackupSettings { RetentionDays = 4 }, new BackupSettings { FrequencyDays = 2 },
             [Entry("javbuddy-auto-20261102-040000.zip", BackupKind.Auto, 2)]);
 
-        var back = System.Text.Json.JsonSerializer.Deserialize<SystemBackups.BackupsFirstScreen>(
-            System.Text.Json.JsonSerializer.Serialize(screen, System.Text.Json.JsonSerializerOptions.Web), System.Text.Json.JsonSerializerOptions.Web)!;
+        var back = HandoverJson.RoundTrip(screen);
 
         Assert.Equal(4, back.Stored.RetentionDays);
         Assert.Equal(2, back.Effective.FrequencyDays);

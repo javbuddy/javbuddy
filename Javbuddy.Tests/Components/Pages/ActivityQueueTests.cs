@@ -256,4 +256,16 @@ public class ActivityQueueTests : InteractiveBunitContext
 
         Assert.Contains("didn't remove 1 of 1", cut.Find("div.alert-danger").TextContent);
     }
+
+    [Fact]
+    public void TheHandedOverFirstScreen_RoundTripsThroughJson()
+    {
+        var screen = new ActivityQueue.QueueFirstScreen("http://qbittorrent:8080",
+            [new TorrentDownload { Id = 4, MovieId = 5, MovieCode = "SSIS-001", ReleaseTitle = "SSIS-001 4K", Status = TorrentDownloadStatus.Queued, Progress = 0.5 }]);
+
+        var back = HandoverJson.RoundTrip(screen);
+
+        Assert.Equal("http://qbittorrent:8080", back.QBittorrentUrl);
+        Assert.Equal(("SSIS-001 4K", 0.5), (Assert.Single(back.Rows).ReleaseTitle, back.Rows[0].Progress));
+    }
 }

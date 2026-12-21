@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Components.Pages.MovieDetailSections;
@@ -2496,8 +2495,7 @@ public class MovieDetailTests : InteractiveBunitContext
             [new HighlightItem(4, 0, "Highlight", null, 10, 20, false, 0)],
             [new ApexItem(6, 0, 15, [new SceneTagItem(2, "Maid", "Cosplay")])]);
 
-        var json = JsonSerializer.Serialize(screen, JsonSerializerOptions.Web);
-        var back = JsonSerializer.Deserialize<MovieDetail.MovieDetailFirstScreen>(json, JsonSerializerOptions.Web)!;
+        var back = HandoverJson.RoundTrip(screen);
 
         Assert.Equal("A Title", back.Movie!.DisplayName);
         Assert.Equal("ABP-001.mkv", Assert.Single(back.Movie.MovieFiles).FileName);

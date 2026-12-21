@@ -417,4 +417,23 @@ public class SettingsMetadataTests : InteractiveBunitContext
         var rows = await db.DiscoverySourceSettings.ToDictionaryAsync(r => r.SourceName, r => r.Enabled);
         Assert.Equal(new Dictionary<string, bool> { ["S1"] = true, ["Moodyz"] = false }, rows);
     }
+
+    [Fact]
+    public void TheHandedOverFirstScreen_RoundTripsThroughJson()
+    {
+        var screen = new SettingsMetadata.MetadataFirstScreen(
+            new R18DevSettings { Enabled = true, LastImportSummary = "1,000 releases" }, new R18DevSettings { Enabled = true },
+            new MinnanoAvSettings { Enabled = true, RequestDelayMs = 900 }, [new DiscoverySourceStatus("javdb", null, true)],
+            new ConnectionStatus("library", true, false, "2 folders"), new MediaInfoSettings { Enabled = false },
+            new TrickplaySettings { KeyframeOnly = true }, new NewMovieArtworkSettings { GenerateExtraFanart = false });
+
+        var back = HandoverJson.RoundTrip(screen);
+
+        Assert.Equal("1,000 releases", back.R18Dev.LastImportSummary);
+        Assert.Equal(900, back.MinnanoAv.RequestDelayMs);
+        Assert.Equal(screen.DiscoverySources, back.DiscoverySources);
+        Assert.Equal(screen.LocalLibraryStatus, back.LocalLibraryStatus);
+        Assert.True(back.Trickplay.KeyframeOnly);
+        Assert.False(back.NewMovieArtwork.GenerateExtraFanart);
+    }
 }

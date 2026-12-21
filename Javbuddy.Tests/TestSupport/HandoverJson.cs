@@ -10,9 +10,18 @@ namespace Javbuddy.Tests.TestSupport;
 /// </summary>
 public static class HandoverJson
 {
-    /// <summary>Serializes the record and reads it back, the way [PersistentState] does between the two renders.</summary>
-    public static T RoundTrip<T>(T value) =>
-        JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, JsonSerializerOptions.Web), JsonSerializerOptions.Web)!;
+    /// <summary>
+    /// Serializes the record and reads it back, the way [PersistentState] does between the two renders, and asserts
+    /// nothing was lost: the copy serializes to the same JSON, so a member that's written but can't be read back (a
+    /// get-only collection without Populate, a private setter) fails here without a test naming it.
+    /// </summary>
+    public static T RoundTrip<T>(T value)
+    {
+        var json = JsonSerializer.Serialize(value, JsonSerializerOptions.Web);
+        var back = JsonSerializer.Deserialize<T>(json, JsonSerializerOptions.Web)!;
+        Assert.Equal(json, JsonSerializer.Serialize(back, JsonSerializerOptions.Web));
+        return back;
+    }
 
     /// <summary>An actor with every link the database fills in, each pointing back to it, including a movie cast link.</summary>
     public static Actor LinkedActor()

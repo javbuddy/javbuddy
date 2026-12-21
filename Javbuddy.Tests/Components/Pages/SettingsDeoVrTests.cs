@@ -75,8 +75,7 @@ public class SettingsDeoVrTests : InteractiveBunitContext
             new DeoVrSettings { Enabled = true }, new DeoVrSettings { Enabled = true },
             [new DeoVrGroupDefinition(1, "VR", filter, new MovieGridSort("added", true, 0))]);
 
-        var back = System.Text.Json.JsonSerializer.Deserialize<SettingsDeoVr.DeoVrFirstScreen>(
-            System.Text.Json.JsonSerializer.Serialize(screen, System.Text.Json.JsonSerializerOptions.Web), System.Text.Json.JsonSerializerOptions.Web)!;
+        var back = HandoverJson.RoundTrip(screen);
 
         var group = Assert.Single(back.Groups);
         Assert.True(back.Stored.Enabled);

@@ -169,8 +169,7 @@ public class SystemStatusTests : InteractiveBunitContext
 
         var cut = Render<SystemStatus>();
 
-        var json = System.Text.Json.JsonSerializer.Serialize(cut.Instance.PrerenderedHealth, System.Text.Json.JsonSerializerOptions.Web);
-        var back = System.Text.Json.JsonSerializer.Deserialize<SystemHealthReport>(json, System.Text.Json.JsonSerializerOptions.Web)!;
+        var back = HandoverJson.RoundTrip(cut.Instance.PrerenderedHealth!);
         Assert.Equal("3", back.MigrationVersion);
         Assert.Equal("Prowlarr is not configured", Assert.Single(back.Messages));
         Assert.Equal(configured, back.Configured);

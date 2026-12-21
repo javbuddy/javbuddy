@@ -45,4 +45,14 @@ public class SettingsConnectionsTests : InteractiveBunitContext
         var status = Assert.Single(cut.Instance.PrerenderedStatuses!);
         Assert.Equal(("prowlarr", "http://prowlarr:9696"), (status.Key, status.Summary));
     }
+
+    [Fact]
+    public void TheHandedOverStatuses_RoundTripThroughJson()
+    {
+        List<ConnectionStatus> statuses = [new("jellyfin", true, false, "http://jellyfin:8096"), new("prowlarr", false, true, "Not configured")];
+
+        var back = HandoverJson.RoundTrip(statuses);
+
+        Assert.Equal(statuses, back);
+    }
 }
