@@ -20,8 +20,11 @@ namespace Javbuddy.Data;
 /// run once per underlying SQLite handle rather than on every open.</summary>
 public sealed class SqlitePragmaInterceptor : DbConnectionInterceptor
 {
+    /// <summary>How long SQLite waits for a lock another connection holds before it gives up with "database is locked".</summary>
+    public const string BusyTimeout = "5000";
+
     public const string ConnectionPragmas =
-        "PRAGMA busy_timeout=5000; PRAGMA cache_size=-8000; PRAGMA journal_size_limit=67108864;";
+        "PRAGMA busy_timeout=" + BusyTimeout + "; PRAGMA cache_size=-8000; PRAGMA journal_size_limit=67108864;";
 
     private const string WalPragmas = "PRAGMA synchronous=NORMAL;";
 

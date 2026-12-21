@@ -58,7 +58,19 @@ public static class BackupDatabase
         using var to = new SqliteConnection(Standalone(destinationPath));
         from.Open();
         to.Open();
+        // The backup API reports SQLITE_BUSY at once instead of waiting, which the command timeout doesn't cover (it only
+        // retries commands). A live database can briefly refuse a new reader, e.g. while the last pooled connection
+        // closes and checkpoints the write-ahead log, or the app commits; wait the way the app's own connections do.
+        SetBusyTimeout(from);
+        SetBusyTimeout(to);
         from.BackupDatabase(to);
+    }
+
+    private static void SetBusyTimeout(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = $"PRAGMA busy_timeout={SqlitePragmaInterceptor.BusyTimeout};";
+        command.ExecuteNonQuery();
     }
 
     /// <summary>Migrates the backup at <paramref name="backupPath"/> to the current schema and throws, naming every
