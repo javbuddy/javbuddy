@@ -201,6 +201,47 @@ public class NfoEditorTests : BunitContext
     }
 
     [Fact]
+    public async Task Reopening_WhileTheEarlierReadIsStillRunning_IgnoresThatReadWhenItFinishesLate()
+    {
+        const string edited = "<movie><title>Edited</title></movie>";
+        SetEditorValue(edited);
+        history.SaveIfUnchangedAsync(7, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(ConditionalNfoSaveResult.Saved);
+        var slowFirstRead = new TaskCompletionSource<string?>();
+        localLibrary.GetRawNfoAsync("ABC-123", Arg.Any<CancellationToken>())
+            .Returns(slowFirstRead.Task, Task.FromResult<string?>("<movie><title>Rewritten meanwhile</title></movie>"));
+        var cut = Render<NfoEditor>(p => p.Add(x => x.Code, "ABC-123").Add(x => x.MovieId, 7));
+        // A first open loads Monaco, so the reopen below has it ready and mounts the editor as soon as content arrives.
+        cut.Render(p => p.Add(x => x.Show, true));
+        cut.Render(p => p.Add(x => x.Show, false));
+
+        cut.Render(p => p.Add(x => x.Show, true));
+        cut.WaitForAssertion(() => Assert.Equal("<movie><title>Rewritten meanwhile</title></movie>", EditorSeed(cut)));
+        // The first open's read of the file as it was before the rewrite only finishes now.
+        await cut.InvokeAsync(() => slowFirstRead.SetResult("<movie><title>Before the rewrite</title></movie>"));
+
+        Assert.Equal("<movie><title>Rewritten meanwhile</title></movie>", EditorSeed(cut));
+        await TypeInEditorAsync(cut);
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Save").Click();
+        await history.Received(1).SaveIfUnchangedAsync(7, "<movie><title>Rewritten meanwhile</title></movie>", edited, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ClosingWhileTheReadIsRunning_StillClearsTheLoadingStateWhenItFinishes()
+    {
+        var slowRead = new TaskCompletionSource<string?>();
+        localLibrary.GetRawNfoAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(slowRead.Task);
+        var loading = new List<bool>();
+        var cut = Render<NfoEditor>(p => p.Add(x => x.Code, "ABC-123").Add(x => x.MovieId, 7).Add(x => x.LoadingChanged, v => loading.Add(v)));
+        cut.Render(p => p.Add(x => x.Show, true));
+        cut.Render(p => p.Add(x => x.Show, false));
+
+        await cut.InvokeAsync(() => slowRead.SetResult("<movie><title>On disk</title></movie>"));
+
+        Assert.Equal([true, false], loading);
+    }
+
+    [Fact]
     public async Task Save_PassesTheContentItWasOpenedOn_AndRefusesWhenTheFileChangedMeanwhile()
     {
         const string edited = "<movie><title>Edited</title></movie>";

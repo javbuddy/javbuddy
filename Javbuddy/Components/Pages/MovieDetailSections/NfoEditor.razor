@@ -165,6 +165,11 @@
 
     private bool wasShown;
 
+    // Bumped on every open and close, so a read an earlier open started can tell it was overtaken: the
+    // page can close and reopen the editor while that read is still running, and its late result must
+    // neither seed the new editor nor become the content a save is compared against.
+    private int openVersion;
+
     private bool showRawNfo;
     private bool loadingRawNfo;
     private bool isConflictReview;
@@ -221,6 +226,7 @@
         else if (!Show && wasShown)
         {
             wasShown = false;
+            openVersion++;
             if (showRawNfo)
             {
                 await ReleaseEditorsAsync();
@@ -248,6 +254,7 @@
         rawNfoContent = null;
         diffModifiedSeed = null;
         monacoReady = false;
+        var version = ++openVersion;
 
         StateHasChanged();
 
@@ -257,19 +264,19 @@
             await SetLoadingAsync(true);
             try
             {
-                rawNfoContent = await LocalLibraryClient.GetRawNfoAsync(Code);
-                if (MovieId > 0)
-                {
-                    diffModifiedSeed = await NfoSyncService.GenerateProposedNfoAsync(MovieId);
-                }
-                diffModifiedSeed ??= rawNfoContent;
+                var raw = await LocalLibraryClient.GetRawNfoAsync(Code);
+                var proposed = MovieId > 0 ? await NfoSyncService.GenerateProposedNfoAsync(MovieId) : null;
+                if (version != openVersion) return;
+                rawNfoContent = raw;
+                diffModifiedSeed = proposed ?? raw;
             }
             finally
             {
-                await SetLoadingAsync(false);
+                // A reopen's own read owns the loading state; after a plain close it's cleared here.
+                if (version == openVersion || !wasShown) await SetLoadingAsync(false);
             }
 
-            if (!await monacoLoad) return;
+            if (!await monacoLoad || version != openVersion) return;
             monacoReady = true;
         }
         catch (JSDisconnectedException)
@@ -298,6 +305,7 @@
         // an actor-name sync, a drift push, the API or Jellyfin may have rewritten the file. Cleared first so the
         // editor doesn't mount on the earlier read while the new one loads.
         rawNfoContent = null;
+        var version = ++openVersion;
 
         // Rendered now so the modal shows while the .nfo and Monaco load below.
         StateHasChanged();
@@ -308,14 +316,17 @@
             await SetLoadingAsync(true);
             try
             {
-                rawNfoContent = await LocalLibraryClient.GetRawNfoAsync(Code);
+                var raw = await LocalLibraryClient.GetRawNfoAsync(Code);
+                if (version != openVersion) return;
+                rawNfoContent = raw;
             }
             finally
             {
-                await SetLoadingAsync(false);
+                // A reopen's own read owns the loading state; after a plain close it's cleared here.
+                if (version == openVersion || !wasShown) await SetLoadingAsync(false);
             }
 
-            if (!await monacoLoad) return;
+            if (!await monacoLoad || version != openVersion) return;
             monacoReady = true;
         }
         catch (JSDisconnectedException)
@@ -360,6 +371,7 @@
 
     private async Task Close()
     {
+        openVersion++;
         await ReleaseEditorsAsync();
         showRawNfo = false;
         await OnClose.InvokeAsync();
