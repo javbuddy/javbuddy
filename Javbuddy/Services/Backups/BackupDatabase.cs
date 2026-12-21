@@ -144,14 +144,12 @@ public static class BackupDatabase
             }
 
             await using var db = OpenContext(path);
-            var applied = await db.Database.GetAppliedMigrationsAsync(ct);
-            var known = db.Database.GetMigrations().ToHashSet();
-            if (!applied.Any())
+            if (!(await db.Database.GetAppliedMigrationsAsync(ct)).Any())
             {
                 return "The backup doesn't contain a Javbuddy database.";
             }
 
-            return applied.Any(m => !known.Contains(m))
+            return (await DatabaseMigrations.FindUnknownAppliedAsync(db.Database, ct)).Count > 0
                 ? "The backup was made by a newer version of Javbuddy than this one; update Javbuddy to restore it."
                 : null;
         }
