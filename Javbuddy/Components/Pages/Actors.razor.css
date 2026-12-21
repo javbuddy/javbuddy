@@ -83,6 +83,12 @@
         box-shadow: 0 4px 10px rgba(0, 0, 0, 0.25);
     }
 
+/* The avatar's frame while the actors load: the size and spacing of a real one, without its color. */
+.actor-avatar.actor-avatar-loading {
+    background: transparent;
+    color: inherit;
+}
+
 .actor-card-link {
     display: flex;
     flex-direction: column;

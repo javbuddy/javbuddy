@@ -18,6 +18,10 @@
     {
         <span class="activity-count-badge" title="Torrents in qBittorrent">@list.Torrents.Count</span>
     }
+    else if (list is null)
+    {
+        <span class="activity-count-badge"><Skeleton Width="1.5em" /></span>
+    }
     <InfoTip PageHeader="true" Text="Every torrent in qBittorrent, including ones Javbuddy didn't grab. Sort a finished one to link it to a movie and run it through the sort wizard." />
     <div class="activity-torrents-actions">
         <button type="button" class="activity-icon-btn" @onclick="LoadAsync" disabled="@loading"
@@ -35,7 +39,39 @@
 
 @if (list is null || restoring)
 {
-    <LoadingIndicator />
+    @* Listed from qBittorrent, which can hold any number of torrents, so nothing is handed over from the prerender: the
+       filters and the table's frame stand with slots until the list (and a saved view) is in (docs/ui-guidelines.md,
+       "Loading states"). *@
+    <div aria-busy="true">
+        <div class="activity-filters">
+            <Skeleton Width="40rem" Height="1.9rem" />
+        </div>
+        <div class="activity-table">
+            <div class="data-table-row data-table-stack data-table-header activity-row activity-header activity-row-torrents">
+                <span>Name</span>
+                <span>Size</span>
+                <span>Progress</span>
+                <span>Added</span>
+                <span>Completed</span>
+                <span>Category</span>
+                <span>Tags</span>
+                <span>Movie</span>
+            </div>
+            @for (var i = 0; i < LoadingRowCount; i++)
+            {
+                <div class="data-table-row data-table-stack activity-row activity-row-torrents">
+                    <span class="activity-torrent-name"><Skeleton Width="90%" /><Skeleton Width="60%" /></span>
+                    <span><Skeleton Width="4rem" /></span>
+                    <span><Skeleton Width="3rem" /></span>
+                    <span><Skeleton Width="8rem" /></span>
+                    <span><Skeleton Width="8rem" /></span>
+                    <span><Skeleton Width="4rem" /></span>
+                    <span><Skeleton Width="4rem" /></span>
+                    <span></span>
+                </div>
+            }
+        </div>
+    </div>
 }
 else if (!list.Success)
 {
@@ -170,6 +206,7 @@ else
 
 @code {
     private ClientTorrentList? list;
+    private const int LoadingRowCount = 6;
     private IReadOnlyList<string> categories = [];
     private IReadOnlyList<string> tags = [];
 

@@ -15,7 +15,17 @@
 }
 else if (actor is null)
 {
-    <LoadingIndicator />
+    @* Still loading (the prerender handed nothing over): the page's frame at once, the filmography's slots as the
+       actor arrives (docs/ui-guidelines.md, "Loading states"). *@
+    <div class="page-toolbar actor-toolbar">
+        <BackButton Href="@($"/actors/{Uri.EscapeDataString(RouteName)}")" CssClass="page-toolbar-btn"><Skeleton Width="8rem" /></BackButton>
+    </div>
+
+    <h1 class="data-page-title missing-title">Missing</h1>
+
+    <div class="missing-loading-state" aria-busy="true">
+        <PosterGridSkeleton />
+    </div>
 }
 else
 {
@@ -245,9 +255,46 @@ else
         }
     }
 
+    // A [PersistentState] value is supplied again with every parameter update, so clearing it doesn't stick: without
+    // this flag a later reload would take the prerender's (by then stale) data again. Taken once per instance.
+    private bool handoverTaken;
+
+    /// <summary>The actor and whether r18.dev is on, handed from the prerender to the interactive render, so an in-app
+    /// navigation keeps the toolbar and the filmography's frame instead of blanking while it loads them again. The
+    /// filmography itself is only ever loaded by the interactive render.</summary>
+    [PersistentState(AllowUpdates = true)]
+    public ActorMissingHeader? PrerenderedHeader { get; set; }
+
+    public sealed record ActorMissingHeader(string RouteName, Actor? Actor, bool R18DevEnabled);
+
     private async Task LoadActorAsync()
     {
-        actor = await ActorService.GetByRouteNameAsync(RouteName);
+        // The prerender's actor, when it is this one (the instance is reused from one actor to the next).
+        if (!handoverTaken && PrerenderedHeader is { } prerendered && prerendered.RouteName == RouteName)
+        {
+            handoverTaken = true;
+            ApplyHeader(prerendered);
+            return;
+        }
+
+        // Both before either is shown, so the page never says r18.dev is off while it's still asking.
+        var found = await ActorService.GetByRouteNameAsync(RouteName);
+        var enabled = found is not null && (await R18DevSettingsService.GetEffectiveAsync()).Enabled;
+        var header = new ActorMissingHeader(RouteName, found, enabled);
+        ApplyHeader(header);
+        if (!RendererInfo.IsInteractive) PrerenderedHeader = header;
+    }
+
+    private void ApplyHeader(ActorMissingHeader header)
+    {
+        actor = header.Actor;
+        r18DevEnabled = header.R18DevEnabled;
+        loadingFilmography = actor is not null && r18DevEnabled;
+        ResetForActor();
+    }
+
+    private void ResetForActor()
+    {
         loaded = true;
 
         // Reset per-actor state so a stale previous actor's filmography/status can never leak
@@ -259,17 +306,7 @@ else
         availableMakers = new();
         availableYears = new();
         dumpAvailable = false;
-
-        if (actor is null)
-        {
-            loadingFilmography = false;
-            return;
-        }
-
-        r18DevNameInput = actor.R18DevName;
-
-        r18DevEnabled = (await R18DevSettingsService.GetEffectiveAsync()).Enabled;
-        loadingFilmography = r18DevEnabled;
+        r18DevNameInput = actor?.R18DevName;
     }
 
     private async Task LoadFilmographyAsync()

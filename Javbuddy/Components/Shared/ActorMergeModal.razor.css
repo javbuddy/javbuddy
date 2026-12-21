@@ -115,6 +115,18 @@
     background-color: var(--jb-dark-surface);
 }
 
+/* While loading, the slot rows fill the list to its max-height (one more than fits), without a scrollbar. */
+.candidate-list.is-loading {
+    overflow-y: hidden;
+}
+
+/* A slot row while the list loads: nothing to pick yet. */
+.candidate-item-skeleton,
+.candidate-item-skeleton:hover {
+    cursor: default;
+    background-color: transparent;
+}
+
 .candidate-item.selected {
     background-color: #2b3a4a;
     border-left: 3px solid var(--jb-accent);

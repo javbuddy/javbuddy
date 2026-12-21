@@ -18,7 +18,9 @@
 
 @if (healthMessages is null)
 {
-    <LoadingIndicator />
+    <div class="health-table" aria-busy="true">
+        <div class="health-row"><Skeleton Width="28rem" /></div>
+    </div>
 }
 else if (healthMessages.Count == 0)
 {
@@ -49,7 +51,11 @@ else
 
 @if (subServiceHealth is null)
 {
-    <LoadingIndicator />
+    @* Checked after the page shows (each check is a network call): a slot until they answer
+       (docs/ui-guidelines.md, "Loading states"). *@
+    <div class="health-table" aria-busy="true">
+        <div class="health-row"><Skeleton Width="16rem" /></div>
+    </div>
 }
 else if (subServiceHealth.All(row => !row.Configured))
 {
@@ -142,41 +148,49 @@ else
     </div>
 </div>
 
-@if (imageCacheStats is null)
-{
-    <LoadingIndicator />
-}
-else
-{
-    <div class="about-table">
-        <div class="about-row">
-            <span class="about-label">Cached Files</span>
-            <span>@imageCacheStats.FileCount.ToString("N0") (@ByteSizeFormatter.Format(imageCacheStats.TotalBytes))</span>
-        </div>
-        <div class="about-row">
-            <span class="about-label">Still Images</span>
-            <span>@imageCacheStats.StillImageFileCount.ToString("N0") (@ByteSizeFormatter.Format(imageCacheStats.StillImageBytes))</span>
-        </div>
-        <div class="about-row">
-            <span class="about-label">WebM Previews</span>
-            <span>@imageCacheStats.PreviewFileCount.ToString("N0") (@ByteSizeFormatter.Format(imageCacheStats.PreviewBytes))</span>
-        </div>
-        <div class="about-row">
-            <span class="about-label">DeoVR Timelines</span>
-            <span>@imageCacheStats.TimelineFileCount.ToString("N0") (@ByteSizeFormatter.Format(imageCacheStats.TimelineBytes))</span>
-        </div>
-        <div class="about-row">
-            <span class="about-label">Movie Image Rows</span>
-            <span>@imageCacheStats.MovieImageRows.ToString("N0")</span>
-        </div>
+<div class="about-table" aria-busy="@(imageCacheStats is null ? "true" : null)">
+    <div class="about-row">
+        <span class="about-label">Cached Files</span>
+        <span>@CacheValue(s => $"{s.FileCount:N0} ({ByteSizeFormatter.Format(s.TotalBytes)})")</span>
     </div>
-}
+    <div class="about-row">
+        <span class="about-label">Still Images</span>
+        <span>@CacheValue(s => $"{s.StillImageFileCount:N0} ({ByteSizeFormatter.Format(s.StillImageBytes)})")</span>
+    </div>
+    <div class="about-row">
+        <span class="about-label">WebM Previews</span>
+        <span>@CacheValue(s => $"{s.PreviewFileCount:N0} ({ByteSizeFormatter.Format(s.PreviewBytes)})")</span>
+    </div>
+    <div class="about-row">
+        <span class="about-label">DeoVR Timelines</span>
+        <span>@CacheValue(s => $"{s.TimelineFileCount:N0} ({ByteSizeFormatter.Format(s.TimelineBytes)})")</span>
+    </div>
+    <div class="about-row">
+        <span class="about-label">Movie Image Rows</span>
+        <span>@CacheValue(s => s.MovieImageRows.ToString("N0"))</span>
+    </div>
+</div>
 
 <h2 class="data-page-title status-section-title">Disk Space</h2>
 
 @if (diskSpace is null)
 {
-    <LoadingIndicator />
+    <div class="disk-space-table" aria-busy="true">
+        <div class="data-table-row data-table-header disk-space-row disk-space-header">
+            <span>Location</span>
+            <span>Used Space</span>
+            <span>Free Space</span>
+            <span>Total Space</span>
+            <span></span>
+        </div>
+        <div class="data-table-row disk-space-row">
+            <span><Skeleton Width="60%" /></span>
+            <span><Skeleton Width="4rem" /></span>
+            <span><Skeleton Width="4rem" /></span>
+            <span><Skeleton Width="4rem" /></span>
+            <span></span>
+        </div>
+    </div>
 }
 else if (diskSpace.Count == 0)
 {
@@ -278,24 +292,43 @@ else
     private CancellationTokenSource? slowSectionsCts;
     private bool initialized;
 
+    /// <summary>The health report, handed from the prerender to the interactive render, so an in-app navigation keeps
+    /// the Health section instead of blanking while it checks again. The slow sections only ever load interactively.</summary>
+    [PersistentState(AllowUpdates = true)]
+    public SystemHealthReport? PrerenderedHealth { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
         processStartTime = Process.GetCurrentProcess().StartTime;
         databaseProvider = Configuration.GetValue("Database:Provider", "Sqlite") ?? "Sqlite";
         dataDirectory = Javbuddy.Services.Monitoring.DiskSpaceService.ResolveDataDirectory(Configuration, Env.ContentRootPath);
 
-        var report = await SystemStatusService.GetHealthReportAsync();
+        var report = PrerenderedHealth ?? await SystemStatusService.GetHealthReportAsync();
+        PrerenderedHealth = RendererInfo.IsInteractive ? null : report;
         migrationVersion = report.MigrationVersion;
         configuredFlags = report.Configured;
         healthMessages = report.Messages.ToList();
         initialized = true;
     }
 
+    // An image cache figure, or its slot until the stats are in.
+    private RenderFragment CacheValue(Func<ImageCacheStats, string> format) => __builder =>
+    {
+        if (imageCacheStats is { } stats)
+        {
+            <text>@format(stats)</text>
+        }
+        else
+        {
+            <Skeleton Width="7rem" />
+        }
+    };
+
     // Sub-service health (network calls to each integration) and the image cache file-count scan
     // are the slow parts of this page — started here, after the interactive circuit has actually
     // attached, rather than in OnInitializedAsync, so prerendering isn't blocked on them and the
     // rest of the page (Health, About) renders immediately with these sections still showing their
-    // own LoadingIndicator. Same pattern as ActivityQueue.razor's LivePollLoopAsync.
+    // own slots. Same pattern as ActivityQueue.razor's LivePollLoopAsync.
     //
     // The first render happens at OnInitializedAsync's first await, before configuredFlags is
     // loaded, so wait for `initialized` rather than firstRender; otherwise every integration looks

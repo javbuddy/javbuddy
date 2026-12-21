@@ -31,7 +31,7 @@ namespace Javbuddy.Tests.Components.Pages;
 /// <summary>Smoke coverage for MovieDetail.razor post-Phase 2 (MovieService extraction) — renders
 /// an existing movie and confirms the toolbar's status-toggle button drives the real MovieService
 /// end to end (click → service → DB → reload).</summary>
-public class MovieDetailTests : BunitContext
+public class MovieDetailTests : InteractiveBunitContext
 {
     private readonly ILocalLibraryClient localLibraryClient = Substitute.For<ILocalLibraryClient>();
     private readonly IMovieExtraFanartService extraFanartService = Substitute.For<IMovieExtraFanartService>();
@@ -2450,5 +2450,59 @@ public class MovieDetailTests : BunitContext
 
         cut.WaitForAssertion(() => Assert.Contains("Second movie", cut.Find("h1.movie-detail-title").TextContent));
         Assert.Empty(cut.FindAll(".modal-shell-backdrop"));
+    }
+
+    [Fact]
+    public void UntilTheMovieLoads_ShowsThePageFrame_NotNotFound()
+    {
+        using var factory = SetUpServices();
+        var query = Substitute.For<IMovieDetailQueryService>();
+        var pending = new TaskCompletionSource<Movie?>();
+        query.GetByCodeAsync("ABP-001", Arg.Any<CancellationToken>()).Returns(pending.Task);
+        query.GetCastAsync(Arg.Any<Movie>(), Arg.Any<CancellationToken>()).Returns(new List<MovieCastEntry>());
+        Services.AddSingleton(query);
+
+        var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABP-001"));
+
+        Assert.NotNull(cut.Find(".movie-detail-frame[aria-busy] h1.movie-detail-title .skeleton"));
+        Assert.Contains("All movies", cut.Find(".page-toolbar").TextContent);
+        Assert.DoesNotContain("Movie not found", cut.Markup);
+        Assert.DoesNotContain("Loading…", cut.Markup);
+
+        pending.SetResult(new Movie { Id = 1, Code = "ABP-001", MetaTitle = "A Title", Status = MovieStatus.Got });
+
+        cut.WaitForAssertion(() => Assert.Contains("A Title", cut.Find("h1.movie-detail-title").TextContent));
+        Assert.Empty(cut.FindAll("[aria-busy] .movie-detail-title"));
+    }
+
+    [Fact]
+    public void TheHandedOverFirstScreen_RoundTripsThroughJson_WithTheMoviesFilesTagsAndClips()
+    {
+        // What [PersistentState] does with it between the prerender and the interactive render: the back-references
+        // (a file's or tag link's movie, a parent tag's subtags) would otherwise make the graph cycle.
+        var parent = new Tag { Id = 1, Name = "Cosplay" };
+        var tag = new Tag { Id = 2, Name = "Maid", ParentTagId = 1, ParentTag = parent };
+        parent.Subtags.Add(tag);
+        var movie = new Movie { Id = 5, Code = "ABP-001", MetaTitle = "A Title", Status = MovieStatus.Got };
+        movie.MovieFiles.Add(new MovieFile { Id = 9, MovieId = 5, Movie = movie, FileName = "ABP-001.mkv" });
+        var link = new MovieTag { MovieId = 5, Movie = movie, TagId = 2, Tag = tag };
+        movie.MovieTags.Add(link);
+        tag.MovieTags.Add(link);
+        var screen = new MovieDetail.MovieDetailFirstScreen(
+            "ABP-001", movie, null, R18DevRelatedReleases.None, "v1", null, [new MovieCastEntry("Mikami Yua", 3, true)],
+            [new SceneItem(1, 0, "Scene 1", null, 0, 60, 60) { ExcludedTagIds = new HashSet<int> { 2 } }],
+            [new SceneActorItem(3, "Mikami Yua")],
+            [new HighlightItem(4, 0, "Highlight", null, 10, 20, false, 0)],
+            [new ApexItem(6, 0, 15, [new SceneTagItem(2, "Maid", "Cosplay")])]);
+
+        var back = HandoverJson.RoundTrip(screen);
+
+        Assert.Equal("A Title", back.Movie!.DisplayName);
+        Assert.Equal("ABP-001.mkv", Assert.Single(back.Movie.MovieFiles).FileName);
+        Assert.Equal("Cosplay", Assert.Single(back.Movie.MovieTags).Tag.ParentTag!.Name);
+        Assert.Equal("Mikami Yua", Assert.Single(back.Cast).Name);
+        Assert.Contains(2, Assert.Single(back.Scenes).ExcludedTagIds);
+        Assert.Equal("Highlight", Assert.Single(back.Highlights).DisplayTitle);
+        Assert.Equal("Maid", Assert.Single(Assert.Single(back.Apexes).Tags).Name);
     }
 }

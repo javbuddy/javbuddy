@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- **Pages no longer flash a "Loading…" line after you open them, which was most visible on PostgreSQL.** A page arrived complete from the server, then its live version started empty and loaded everything again, showing "Loading…" until it had. The actor page, its Missing and Edit pages, a movie's page, Activity > Queue and History, System > Status, Tasks and Backups, and Settings > Connections, Metadata and DeoVR now keep what they showed on screen from the start (a movie's page with its cast, tags and clips). The movie list, Missing, Scenes, Tags, Review, Discover and actor photo pages, Activity > Torrents, System > Statistics, the torrent sort wizard, the connection settings panels and the actor merge, tag merge, actor .nfo sync and "Write Javbuddy metadata to .nfo" dialogs show their layout at once. Sections that are still loading show shimmering placeholders the size of their content instead of "Loading…", a count of 0 or "no photos yet".
+
 ## [0.16.1] - 2026-12-20
 
 ### Fixed

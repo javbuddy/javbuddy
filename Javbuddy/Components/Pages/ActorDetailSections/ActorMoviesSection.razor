@@ -14,9 +14,13 @@
 <section class="actor-detail-movies card mb-4" data-scroll-restore-key="@ScrollStorageKey(RouteName)" data-scroll-restore-path="@($"/actors/{RouteName}")">
     <div class="card-body">
         <div class="actor-detail-movies-header">
-            <h2 class="card-title">Movies <span class="actor-detail-movies-count">(@Movies.Count)</span></h2>
+            <h2 class="card-title">Movies <span class="actor-detail-movies-count">@if (Loading) { <Skeleton Width="2.5em" /> } else { @($"({Movies.Count})") }</span></h2>
         </div>
-        @if (Movies.Count == 0)
+        @if (Loading)
+        {
+            <div aria-busy="true"><PosterGridSkeleton /></div>
+        }
+        else if (Movies.Count == 0)
         {
             <p class="text-muted mb-0">No movies in your library are matched to this actor yet.</p>
         }
@@ -61,6 +65,9 @@
     [Parameter, EditorRequired] public List<Movie> Movies { get; set; } = null!;
 
     [Parameter] public IReadOnlySet<string> DownloadingCodes { get; set; } = new HashSet<string>();
+
+    /// <summary>The page is still loading the movies: the section keeps its frame, without the "no movies" message.</summary>
+    [Parameter] public bool Loading { get; set; }
 
     /// <summary>The Movies page's poster options, so both grids show the same cards.</summary>
     [Parameter] public MoviePosterOptions PosterOptions { get; set; } = MoviePosterOptions.Default;

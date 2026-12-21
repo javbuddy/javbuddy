@@ -47,6 +47,27 @@ public class ActorPhotosTests : BunitContext
     }
 
     [Fact]
+    public void UntilThePhotosLoad_ShowsTheToolbarAndSlots_NotTheEmptyMessage()
+    {
+        var pending = new TaskCompletionSource<IReadOnlyList<ActorWithPhotoCountSummary>>();
+        photoService.GetActorsWithPhotosAsync(Arg.Any<CancellationToken>()).Returns(pending.Task);
+        ServePhotos(new List<GlobalActorPhotoItem>());
+
+        var cut = Render<ActorPhotos>();
+
+        Assert.NotNull(cut.Find("h1 .skeleton"));
+        Assert.True(cut.Find("input[type=search]").HasAttribute("disabled"));
+        Assert.NotNull(cut.Find(".actor-photos-timeline[aria-busy] .actor-photos-timeline-heading .skeleton"));
+        Assert.DoesNotContain("No actor photos uploaded yet", cut.Markup);
+        Assert.DoesNotContain("Loading…", cut.Markup);
+
+        pending.SetResult(new List<ActorWithPhotoCountSummary>());
+
+        cut.WaitForAssertion(() => Assert.Contains("No actor photos uploaded yet", cut.Markup));
+        Assert.Equal("Photos (0)", cut.Find("h1").TextContent.Trim());
+    }
+
+    [Fact]
     public void EmptyLibrary_ShowsNoPhotosMessage()
     {
         ServePhotos(new List<GlobalActorPhotoItem>());

@@ -37,6 +37,26 @@ public class ActorPhotoGalleryTests : BunitContext
     }
 
     [Fact]
+    public void UntilTheGalleryLoads_ShowsTheFrame_NotACountOfZeroOrTheEmptyMessage()
+    {
+        var service = Substitute.For<IActorPhotoService>();
+        var pending = new TaskCompletionSource<ActorPhotoGalleryData>();
+        service.GetGalleryAsync(7, Arg.Any<CancellationToken>()).Returns(pending.Task);
+        Services.AddSingleton(service);
+
+        var cut = Render<ActorPhotoGallery>(parameters => parameters
+            .Add(component => component.ActorId, 7)
+            .Add(component => component.ActorName, "Mikami Yua"));
+
+        Assert.NotNull(cut.Find(".actor-photo-count .skeleton"));
+        Assert.DoesNotContain("No photos in this selection yet.", cut.Markup);
+
+        pending.SetResult(new ActorPhotoGalleryData([], [new ActorPhotoSummary(1, null, DateTime.UtcNow)]));
+
+        cut.WaitForAssertion(() => Assert.Equal("(1)", cut.Find(".actor-photo-count").TextContent));
+    }
+
+    [Fact]
     public void SelectingAnAlbum_FiltersTheVisibleGalleryPhotos()
     {
         var service = Substitute.For<IActorPhotoService>();

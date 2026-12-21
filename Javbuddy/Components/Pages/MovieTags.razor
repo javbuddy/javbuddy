@@ -24,15 +24,15 @@
             <div class="tags-rail-label">Tags</div>
             <button type="button" class="tags-rail-item @(activeRail == RailItem.AllTags ? "active" : "")" @onclick="() => SwitchRailAsync(RailItem.AllTags)">
                 <span>All Tags</span>
-                <span class="tags-rail-count">@allTags.Count</span>
+                <span class="tags-rail-count">@RailCount(loaded ? allTags.Count : null)</span>
             </button>
             <button type="button" class="tags-rail-item @(activeRail == RailItem.NeedsReview ? "active" : "")" @onclick="() => SwitchRailAsync(RailItem.NeedsReview)">
                 <span>Needs Review</span>
-                <span class="tags-rail-count">@allTags.Count(t => t.NeedsReview)</span>
+                <span class="tags-rail-count">@RailCount(loaded ? allTags.Count(t => t.NeedsReview) : null)</span>
             </button>
             <button type="button" class="tags-rail-item @(activeRail == RailItem.ActorTags ? "active" : "")" @onclick="() => SwitchRailAsync(RailItem.ActorTags)">
                 <span>Actor Tags</span>
-                <span class="tags-rail-count">@actorTags.Count</span>
+                <span class="tags-rail-count">@RailCount(loaded ? actorTags.Count : null)</span>
             </button>
         </div>
 
@@ -42,11 +42,11 @@
             <div class="tags-rail-label">Automation</div>
             <button type="button" class="tags-rail-item @(activeRail == RailItem.Rules ? "active" : "")" @onclick="() => SwitchRailAsync(RailItem.Rules)">
                 <span>Replacement Rules</span>
-                <span class="tags-rail-count">@(rules?.Count ?? 0)</span>
+                <span class="tags-rail-count">@RailCount(rules?.Count)</span>
             </button>
             <button type="button" class="tags-rail-item @(activeRail == RailItem.Ignored ? "active" : "")" @onclick="() => SwitchRailAsync(RailItem.Ignored)">
                 <span>Ignored Tags</span>
-                <span class="tags-rail-count">@(ignoredTags?.Count ?? 0)</span>
+                <span class="tags-rail-count">@RailCount(ignoredTags?.Count)</span>
             </button>
         </div>
     </nav>
@@ -57,7 +57,14 @@
             <div class="tags-panel-header">
                 <h2 class="h5 mb-0">@(activeRail == RailItem.NeedsReview ? "Needs Review" : "All Tags")</h2>
                 <p class="text-muted small mb-0">
-                    @allTags.Count tag@(allTags.Count == 1 ? "" : "s") total, @allTags.Count(t => t.NeedsReview) needing review
+                    @if (loaded)
+                    {
+                        @($"{allTags.Count} tag{(allTags.Count == 1 ? "" : "s")} total, {allTags.Count(t => t.NeedsReview)} needing review")
+                    }
+                    else
+                    {
+                        <Skeleton Width="14rem" />
+                    }
                 </p>
             </div>
 
@@ -104,7 +111,7 @@
 
             @if (tags is null)
             {
-                <LoadingIndicator />
+                @LoadingRows
             }
             else if (tags.Count == 0)
             {
@@ -225,7 +232,7 @@
             <div class="tags-panel-header">
                 <h2 class="h5 mb-0">Actor Tags</h2>
                 <p class="text-muted small mb-0">
-                    @actorTags.Count actor tag@(actorTags.Count == 1 ? "" : "s") total. Tags for one actor within a movie or clip, like blonde or brunette, with one level of
+                    @if (loaded) { @($"{actorTags.Count} actor tag{(actorTags.Count == 1 ? "" : "s")} total.") } else { <Skeleton Width="7rem" /> } Tags for one actor within a movie or clip, like blonde or brunette, with one level of
                     parent and subtag (hair › long). They're added to actors in Movie Detail (Edit Cast) and the scene editor, never to a movie directly.
                 </p>
             </div>
@@ -244,7 +251,11 @@
                 </div>
             </div>
 
-            @if (VisibleActorTags.Count == 0)
+            @if (!loaded)
+            {
+                @LoadingRows
+            }
+            else if (VisibleActorTags.Count == 0)
             {
                 <p class="text-muted">No tags found.</p>
             }
@@ -365,7 +376,7 @@
 
             @if (rules is null)
             {
-                <LoadingIndicator />
+                @LoadingRows
             }
             else if (rules.Count == 0)
             {
@@ -434,7 +445,7 @@
 
             @if (ignoredTags is null)
             {
-                <LoadingIndicator />
+                @LoadingRows
             }
             else if (ignoredTags.Count == 0)
             {
@@ -521,7 +532,36 @@
         await LoadIgnoredAsync();
         actorTags = await ActorTagService.GetActorTagsAsync();
         autoIgnoreNonLatin = await TagRuleService.GetAutoIgnoreNonLatinAsync();
+        loaded = true;
     }
+
+    // Until the first load is done the counts and lists are slots, not 0 and "No tags found"
+    // (docs/ui-guidelines.md, "Loading states").
+    private bool loaded;
+
+    private const int LoadingRowCount = 8;
+
+    private static RenderFragment RailCount(int? count) => __builder =>
+    {
+        if (count is { } n)
+        {
+            <text>@n</text>
+        }
+        else
+        {
+            <Skeleton Width="1.5em" />
+        }
+    };
+
+    private static readonly RenderFragment LoadingRows = __builder =>
+    {
+        <div aria-busy="true">
+            @for (var i = 0; i < LoadingRowCount; i++)
+            {
+                <Skeleton Block="true" Height="2.6rem" CssClass="mb-1" />
+            }
+        </div>
+    };
 
     private async Task SwitchRailAsync(RailItem item)
     {
@@ -615,8 +655,8 @@
 
     private async Task LoadTagsAsync()
     {
-        var loaded = await TagService.GetTagsAsync(search, sort);
-        tags = activeRail == RailItem.NeedsReview ? loaded.Where(t => t.NeedsReview).ToList() : loaded;
+        var found = await TagService.GetTagsAsync(search, sort);
+        tags = activeRail == RailItem.NeedsReview ? found.Where(t => t.NeedsReview).ToList() : found;
     }
 
     // Rules/Ignored panels' target-tag picker (and the rail's own counts) need the full,

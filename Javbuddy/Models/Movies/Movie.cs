@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using System.Text.Json.Serialization;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.MediaInfo;
 
@@ -9,12 +10,20 @@ public class Movie : IMediaTechnicalInfo
 {
     public int Id { get; set; }
 
+    // JSON (Movie Detail handing its prerendered movie to the interactive render) carries the files and tags, filled
+    // into these read-only lists, but not the cast or the clips, which refer back to the movie.
+    [JsonIgnore]
     public ICollection<MovieActor> MovieActors { get; } = new List<MovieActor>();
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public ICollection<MovieFile> MovieFiles { get; } = new List<MovieFile>();
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public ICollection<MovieTag> MovieTags { get; } = new List<MovieTag>();
+    [JsonIgnore]
     public ICollection<Scene> Scenes { get; } = new List<Scene>();
+    [JsonIgnore]
     public ICollection<MovieHighlight> Highlights { get; } = new List<MovieHighlight>();
 
+    [JsonIgnore]
     public ICollection<MovieApex> Apexes { get; } = new List<MovieApex>();
 
     /// <summary>Number of local video files/versions tracked for this movie.</summary>

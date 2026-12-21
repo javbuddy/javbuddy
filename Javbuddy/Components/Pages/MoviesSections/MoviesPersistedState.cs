@@ -5,7 +5,7 @@ namespace Javbuddy.Components.Pages.MoviesSections;
 
 /// <summary>Bridges prerendering's already-fetched first window into the interactive circuit that
 /// reconnects right after it, so that reconnect doesn't have to re-query the DB (and briefly show
-/// LoadingIndicator again, flashing over the grid the user can already see) before it can render
+/// a loading placeholder again, flashing over the grid the user can already see) before it can render
 /// anything. Only ever travels from the prerendered response to that circuit, so its shape can
 /// change freely.
 ///

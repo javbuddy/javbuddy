@@ -1,0 +1,22 @@
+@* A sized, shimmering slot standing in for content that's still loading, so a page renders its layout at once and nothing
+   moves when the data arrives (docs/ui-guidelines.md, "Loading states"). It shimmers until the data replaces it. *@
+<span class="skeleton @(Block ? "skeleton-block" : null) @(Circle ? "skeleton-circle" : null) @CssClass"
+      style="@Style" aria-hidden="true"></span>
+
+@code {
+    /// <summary>CSS width, e.g. "8rem" or "60%". Defaults to the whole line.</summary>
+    [Parameter] public string Width { get; set; } = "100%";
+
+    /// <summary>CSS height. Defaults to one line of text.</summary>
+    [Parameter] public string Height { get; set; } = "1em";
+
+    /// <summary>A block on its own line (an image, a card) rather than a run of text.</summary>
+    [Parameter] public bool Block { get; set; }
+
+    /// <summary>A round slot, such as an avatar.</summary>
+    [Parameter] public bool Circle { get; set; }
+
+    [Parameter] public string? CssClass { get; set; }
+
+    private string Style => $"width:{Width};height:{Height}";
+}

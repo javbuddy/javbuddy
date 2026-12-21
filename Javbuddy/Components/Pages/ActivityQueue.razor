@@ -1,4 +1,5 @@
 @page "/activity/queue"
+@using System.Text.Json
 @using Javbuddy.Models
 @using Javbuddy.Services.QBittorrent
 @using Javbuddy.Services.Torrents
@@ -12,7 +13,7 @@
 <PageTitle>Queue · Javbuddy</PageTitle>
 
 <div class="activity-toolbar">
-    <button class="activity-toolbar-btn" @onclick="Refresh" disabled="@refreshing">
+    <button class="activity-toolbar-btn" @onclick="Refresh" disabled="@(refreshing || rows is null)">
         <svg viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2v1z" /><path d="M8 4.466V.534a.25.25 0 0 1 .41-.192l2.36 1.966c.12.1.12.284 0 .384L8.41 4.658A.25.25 0 0 1 8 4.466z" /></svg>
         @(refreshing ? "Refreshing…" : "Refresh")
     </button>
@@ -38,7 +39,40 @@
 
 @if (rows is null)
 {
-    <LoadingIndicator />
+    @* Still loading (the prerender handed nothing over): the table's frame, its rows as slots
+       (docs/ui-guidelines.md, "Loading states"). *@
+    <div class="activity-table" aria-busy="true">
+        <div class="data-table-row data-table-stack data-table-header activity-row activity-header activity-row-queue">
+            <span>
+                <label class="activity-select-all">
+                    <input type="checkbox" aria-label="Select all" disabled />
+                    <span class="activity-select-all-text">Select all</span>
+                </label>
+            </span>
+            <span>Movie</span>
+            <span>Release</span>
+            <span>Indexer</span>
+            <span>Size</span>
+            <span>Status</span>
+            <span>Speed</span>
+            <span>ETA</span>
+            <span></span>
+        </div>
+        @for (var i = 0; i < LoadingRowCount; i++)
+        {
+            <div class="data-table-row data-table-stack activity-row activity-row-queue">
+                <span></span>
+                <span><Skeleton Width="5rem" /></span>
+                <span><Skeleton Width="90%" /></span>
+                <span><Skeleton Width="5rem" /></span>
+                <span><Skeleton Width="4rem" /></span>
+                <span><Skeleton Width="5rem" /></span>
+                <span><Skeleton Width="3rem" /></span>
+                <span><Skeleton Width="3rem" /></span>
+                <span></span>
+            </div>
+        }
+    </div>
 }
 else if (rows.Count == 0)
 {
@@ -107,12 +141,60 @@ else
 
     private bool AllSelected => rows is not null && selected.AllSelected([.. rows.Select(r => r.Id)]);
 
+    private const int LoadingRowCount = 3;
+
+    /// <summary>The queue, handed from the prerender to the interactive render, so an in-app navigation keeps it instead
+    /// of blanking while it loads it again. The rows carry only what the table and the live poll use, and only when
+    /// small enough to hand over (a long queue loads again behind the slots instead).</summary>
+    [PersistentState(AllowUpdates = true)]
+    public QueueFirstScreen? PrerenderedFirstScreen { get; set; }
+
+    public sealed record QueueFirstScreen(string? QBittorrentUrl, List<TorrentDownload> Rows);
+
+    // Program.cs caps the circuit's start message at 128 KB, and the handed-over state reaches it encoded to about 1.8
+    // times its JSON.
+    private const int FirstScreenBudgetBytes = 40 * 1024;
+
     protected override async Task OnInitializedAsync()
     {
-        qbittorrentUrl = await QBittorrentClient.GetExternalUrlAsync();
         ChangeNotifier.Changed += OnChangedElsewhere;
+        if (PrerenderedFirstScreen is { } prerendered)
+        {
+            PrerenderedFirstScreen = null;
+            qbittorrentUrl = prerendered.QBittorrentUrl;
+            rows = prerendered.Rows;
+            return;
+        }
+
+        qbittorrentUrl = await QBittorrentClient.GetExternalUrlAsync();
         await LoadAsync();
+        if (!RendererInfo.IsInteractive)
+        {
+            var screen = new QueueFirstScreen(qbittorrentUrl, [.. rows!.Select(ForTable)]);
+            PrerenderedFirstScreen = JsonSerializer.SerializeToUtf8Bytes(screen, JsonSerializerOptions.Web).Length <= FirstScreenBudgetBytes
+                ? screen
+                : null;
+        }
     }
+
+    // A row with only what the table shows and the live poll matches on (hash, status, progress).
+    private static TorrentDownload ForTable(TorrentDownload row) => new()
+    {
+        Id = row.Id,
+        MovieId = row.MovieId,
+        MovieCode = row.MovieCode,
+        ReleaseTitle = row.ReleaseTitle,
+        Indexer = row.Indexer,
+        Size = row.Size,
+        Hash = row.Hash,
+        Status = row.Status,
+        Progress = row.Progress,
+        DownloadSpeedBytesPerSec = row.DownloadSpeedBytesPerSec,
+        EtaSeconds = row.EtaSeconds,
+        GrabbedAt = row.GrabbedAt,
+        CompletedAt = row.CompletedAt,
+        SortedAt = row.SortedAt,
+    };
 
     protected override void OnAfterRender(bool firstRender)
     {

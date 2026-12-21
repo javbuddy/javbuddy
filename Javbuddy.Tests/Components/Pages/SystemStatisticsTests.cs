@@ -14,7 +14,7 @@ public class SystemStatisticsTests : BunitContext
         [], [], [], [], [], []);
 
     [Fact]
-    public void ShowsLoadingIndicatorUntilStatisticsResolve_ThenRendersThem()
+    public void UntilTheStatisticsResolve_ThePagesFrameStandsWithSlots_ThenRendersThem()
     {
         var tcs = new TaskCompletionSource<LibraryStatistics>();
         var service = Substitute.For<ILibraryStatisticsService>();
@@ -23,12 +23,18 @@ public class SystemStatisticsTests : BunitContext
 
         var cut = Render<SystemStatistics>();
 
-        Assert.DoesNotContain("stats-tiles", cut.Markup);
-        Assert.Contains("loading", cut.Markup, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(["Overview", "Movies", "Actors & tags"], cut.FindAll(".stats-title").Select(t => t.TextContent));
+        Assert.Equal(8, cut.FindAll(".stats-tiles[aria-busy] .stats-tile-value .skeleton").Count);
+        Assert.Contains("Library size", cut.Markup);
+        Assert.Equal(7, cut.FindAll(".stats-card").Count);
+        Assert.DoesNotContain("No data.", cut.Markup);
+        Assert.DoesNotContain("Loading…", cut.Markup);
 
         tcs.SetResult(Stats());
 
-        cut.WaitForAssertion(() => Assert.Contains("stats-tiles", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Equal("7", cut.Find(".stats-tile-value").TextContent));
+        Assert.Empty(cut.FindAll(".skeleton"));
+        Assert.Empty(cut.FindAll("[aria-busy]"));
     }
 
     [Fact]

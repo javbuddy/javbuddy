@@ -2,13 +2,14 @@ using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages;
 
-public class ActorEditTests : BunitContext
+public class ActorEditTests : InteractiveBunitContext
 {
     [Fact]
     public void ActorEdit_ShowsNotFound_WhenActorDoesNotExist()
@@ -22,6 +23,28 @@ public class ActorEditTests : BunitContext
         var cut = Render<ActorEdit>(parameters => parameters.Add(p => p.RouteName, "Unknown"));
 
         Assert.Contains("Actor not found.", cut.Markup);
+    }
+
+    [Fact]
+    public void UntilTheActorLoads_ShowsThePagesFrame_NotNotFound()
+    {
+        var pending = new TaskCompletionSource<Actor?>();
+        var actorService = Substitute.For<IActorService>();
+        actorService.GetByRouteNameAsync("Yua Mikami", Arg.Any<CancellationToken>()).Returns(pending.Task);
+        Services.AddSingleton(actorService);
+        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
+
+        var cut = Render<ActorEdit>(parameters => parameters.Add(p => p.RouteName, "Yua Mikami"));
+
+        Assert.Equal("/actors/Yua%20Mikami", cut.Find(".page-toolbar a").GetAttribute("href"));
+        Assert.NotNull(cut.Find(".actor-edit-header[aria-busy] .skeleton"));
+        Assert.DoesNotContain("Actor not found.", cut.Markup);
+        Assert.DoesNotContain("Loading…", cut.Markup);
+
+        pending.SetResult(new Actor { Id = 42, FirstName = "Yua", LastName = "Mikami" });
+
+        cut.WaitForAssertion(() => Assert.Equal("Yua", cut.Find("#actor-first-name").GetAttribute("value")));
+        Assert.Empty(cut.FindAll("[aria-busy]"));
     }
 
     [Fact]
@@ -336,5 +359,16 @@ public class ActorEditTests : BunitContext
         actorService.Received(1).UpdateAsync(
             Arg.Is<ActorUpdateModel>(m => string.IsNullOrEmpty(m.CupSize)),
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void TheHandedOverHeader_RoundTripsThroughJson_WithTheActorsAliasesAndCupSizes()
+    {
+        var header = new ActorEdit.ActorEditHeader("Mikami Yua", HandoverJson.LinkedActor(), true, true);
+
+        var back = HandoverJson.RoundTrip(header);
+
+        HandoverJson.AssertActorSurvived(back.Actor);
+        Assert.Equal(header with { Actor = back.Actor }, back);
     }
 }

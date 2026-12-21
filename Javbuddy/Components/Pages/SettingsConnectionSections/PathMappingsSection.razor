@@ -24,7 +24,12 @@
 
         @if (drafts is null)
         {
-            <LoadingIndicator />
+            @* Loaded when the drawer opens: a slot for the saved mappings until they're in, never "No mappings"
+               (docs/ui-guidelines.md, "Loading states"). *@
+            <div class="path-mapping-card" aria-busy="true">
+                <div class="path-mapping-head"><Skeleton Width="6rem" /></div>
+                <Skeleton Block="true" Height="12rem" />
+            </div>
         }
         else
         {

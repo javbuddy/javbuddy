@@ -78,6 +78,28 @@ public class MovieScenesTests : BunitContext
         cut.FindAll("button").First(b => b.TextContent.Trim().StartsWith(textStart, StringComparison.Ordinal)).Click();
 
     [Fact]
+    public void UntilTheWallLoads_ShowsEmptyCardsAndACountSlot_NotTheEmptyText()
+    {
+        var pending = new TaskCompletionSource<SceneWallPage>();
+        wall.GetPageAsync(Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(pending.Task);
+
+        var cut = Render<MovieScenes>();
+
+        Assert.NotNull(cut.Find(".scene-wall-count .skeleton"));
+        Assert.NotEmpty(cut.FindAll(".scene-wall-grid[aria-busy] .scene-wall-loading-card"));
+        Assert.Empty(cut.FindAll(".scene-wall-empty"));
+        Assert.DoesNotContain("Loading…", cut.Markup);
+        Assert.All(cut.FindAll(".scene-wall-play-btn"), b => Assert.True(b.HasAttribute("disabled")));
+
+        pending.SetResult(new SceneWallPage([Card(1, "ABC-123")], 1));
+
+        cut.WaitForAssertion(() => Assert.Equal("1 scene", cut.Find(".scene-wall-count").TextContent));
+        Assert.Empty(cut.FindAll(".scene-wall-loading-card"));
+        Assert.Single(cut.FindAll(".scene-wall-card"));
+    }
+
+    [Fact]
     public void Cards_LinkToTheScene_AndShowTheirDetails()
     {
         wall.GetPageAsync(Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Is(0), Arg.Is(48), Arg.Any<CancellationToken>())

@@ -117,4 +117,32 @@ public class NfoDriftPushModalTests : BunitContext
 
         Assert.True(cut.Find("button.btn-primary").HasAttribute("disabled"));
     }
+
+    [Fact]
+    public void UntilTheCountsLoad_ShowsTheTextAndCheckboxesWithSlots_NotCountsOfZero()
+    {
+        var pending = new TaskCompletionSource<Dictionary<NfoDriftKind, int>>();
+        grid.GetNfoDriftCountsAsync(Filter, Arg.Any<CancellationToken>()).Returns(pending.Task);
+
+        var cut = Render<NfoDriftPushModal>(p => p.Add(x => x.Filter, Filter));
+
+        Assert.Contains("Writes Javbuddy's metadata", cut.Markup);
+        Assert.Equal("true", cut.Find(".nfo-push-modal-content").GetAttribute("aria-busy"));
+        Assert.NotNull(cut.Find("label[for=nfo-push-javbuddy] .skeleton"));
+        Assert.Equal(2, cut.FindAll("label[for=nfo-push-external] .skeleton").Count);
+        Assert.NotNull(cut.Find("button.btn-primary .skeleton"));
+        Assert.DoesNotContain("(0)", cut.Markup);
+        Assert.DoesNotContain("Write 0", cut.Markup);
+        Assert.True(cut.Find("#nfo-push-javbuddy").HasAttribute("disabled"));
+        Assert.True(cut.Find("#nfo-push-external").HasAttribute("disabled"));
+        Assert.True(cut.Find("button.btn-primary").HasAttribute("disabled"));
+
+        pending.SetResult(new Dictionary<NfoDriftKind, int> { [NfoDriftKind.JavbuddyChanged] = 5 });
+
+        cut.WaitForAssertion(() => Assert.Equal("Write 5 .nfo file(s)", cut.Find("button.btn-primary").TextContent.Trim()));
+        Assert.Empty(cut.FindAll(".skeleton"));
+        Assert.False(cut.Find("#nfo-push-javbuddy").HasAttribute("disabled"));
+        Assert.False(cut.Find("button.btn-primary").HasAttribute("disabled"));
+        Assert.Null(cut.Find(".nfo-push-modal-content").GetAttribute("aria-busy"));
+    }
 }

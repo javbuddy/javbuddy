@@ -30,6 +30,28 @@ public class MovieDiscoverTests : BunitContext
     }
 
     [Fact]
+    public void UntilTheCandidatesLoad_ShowsASectionFrame_AndScanNowWaits()
+    {
+        var pending = new TaskCompletionSource<IReadOnlyList<DiscoveredStudioSection>>();
+        var discoveryService = Substitute.For<IMovieDiscoveryService>();
+        discoveryService.GetCandidateSectionsAsync(Arg.Any<CancellationToken>()).Returns(pending.Task);
+        Services.AddSingleton(discoveryService);
+
+        var cut = Render<MovieDiscover>();
+
+        Assert.NotNull(cut.Find(".discover-studio-section[aria-busy] .discover-studio-name .skeleton"));
+        Assert.NotEmpty(cut.FindAll(".discover-studio-section[aria-busy] .skeleton-card"));
+        Assert.True(cut.Find(".discover-top-bar-actions button").HasAttribute("disabled"));
+        Assert.DoesNotContain("Nothing new right now", cut.Markup);
+        Assert.DoesNotContain("Loading…", cut.Markup);
+
+        pending.SetResult([]);
+
+        cut.WaitForAssertion(() => Assert.Contains("Nothing new right now", cut.Markup));
+        Assert.False(cut.Find(".discover-top-bar-actions button").HasAttribute("disabled"));
+    }
+
+    [Fact]
     public void MovieDiscover_DiscoveryOff_ShowsEnableNoticeAndDisablesScanNow()
     {
         Services.RemoveAll<IDiscoverySettingsService>();

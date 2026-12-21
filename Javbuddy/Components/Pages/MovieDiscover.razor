@@ -31,7 +31,7 @@
         }
     </div>
     <div class="discover-top-bar-actions">
-        <button class="btn btn-primary" @onclick="ScanAsync" disabled="@(scanning || !discoveryEnabled)">
+        <button class="btn btn-primary" @onclick="ScanAsync" disabled="@(scanning || !discoveryEnabled || sections is null)">
             @(scanning ? "Scanning…" : "Scan Now")
         </button>
         @if (scanning && activeProgress is not null)
@@ -82,7 +82,13 @@
 
 @if (sections is null)
 {
-    <LoadingIndicator />
+    @* Still loading: a studio section's frame with empty cards (docs/ui-guidelines.md, "Loading states"). *@
+    <div class="discover-studio-section" aria-busy="true">
+        <div class="discover-studio-header">
+            <h2 class="discover-studio-name"><Skeleton Width="10rem" /></h2>
+        </div>
+        <PosterGridSkeleton />
+    </div>
 }
 else if (sections.Count == 0)
 {

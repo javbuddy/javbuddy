@@ -238,7 +238,12 @@
         }
         else
         {
-            <div class="sme-hint">Loading…</div>
+            @* The first preview is asked for as the editor opens: slots for the folder and a file until it answers
+               (docs/ui-guidelines.md, "Loading states"). *@
+            <div aria-busy="true">
+                <div class="sme-preview-folder"><Skeleton Width="22rem" /></div>
+                <div class="sme-preview-file"><Skeleton Width="14rem" /></div>
+            </div>
         }
     </section>
 

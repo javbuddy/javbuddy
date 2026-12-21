@@ -19,7 +19,7 @@ namespace Javbuddy.Tests.Components.Pages;
 /// DropdownMenuButton extraction). Doesn't exercise the full r18.dev-filmography-loaded branch
 /// (would need seeding R18DevDumpStore's sidecar data) — sticks to the branches reachable with a
 /// plain DB seed, which already covers the extracted components' wiring.</summary>
-public class ActorMissingTests : BunitContext
+public class ActorMissingTests : InteractiveBunitContext
 {
     private TestDbContextFactory SetUpServices(IR18DevDumpStore? dumpStore = null)
     {
@@ -43,6 +43,29 @@ public class ActorMissingTests : BunitContext
         var cut = Render<ActorMissing>(p => p.Add(x => x.RouteName, "Nobody"));
 
         Assert.Contains("Actor not found", cut.Markup);
+    }
+
+    [Fact]
+    public void UntilTheActorLoads_ShowsThePagesFrame_NotTheDisabledMessage()
+    {
+        using var factory = SetUpServices();
+        var pending = new TaskCompletionSource<Actor?>();
+        var actorService = Substitute.For<IActorService>();
+        actorService.GetByRouteNameAsync("Yui Hatano", Arg.Any<CancellationToken>()).Returns(pending.Task);
+        Services.AddSingleton(actorService);
+
+        var cut = Render<ActorMissing>(p => p.Add(x => x.RouteName, "Yui Hatano"));
+
+        Assert.Equal("/actors/Yui%20Hatano", cut.Find(".page-toolbar a").GetAttribute("href"));
+        Assert.NotNull(cut.Find("h1.missing-title"));
+        Assert.NotEmpty(cut.FindAll(".missing-loading-state .skeleton-card"));
+        Assert.DoesNotContain("r18.dev metadata source is disabled", cut.Markup);
+        Assert.DoesNotContain("Loading…", cut.Markup);
+
+        pending.SetResult(new Actor { Id = 1, FirstName = "Hatano", LastName = "Yui" });
+
+        cut.WaitForAssertion(() => Assert.Contains("r18.dev metadata source is disabled", cut.Markup));
+        Assert.Empty(cut.FindAll(".missing-loading-state"));
     }
 
     [Fact]
@@ -106,7 +129,7 @@ public class ActorMissingTests : BunitContext
     }
 
     [Fact]
-    public void Prerendering_ShowsLoadingIndicatorImmediately()
+    public void Prerendering_ShowsTheSkeletonImmediately()
     {
         var dumpStore = Substitute.For<IR18DevDumpStore>();
         using var factory = SetUpServices(dumpStore);
@@ -186,5 +209,16 @@ public class ActorMissingTests : BunitContext
         cut.FindAll("button.sort-dropdown-item").Single(b => b.TextContent.Contains("Hide duplicates")).Click();
 
         Assert.Equal(3, cut.FindAll(".missing-poster-card").Count);
+    }
+
+    [Fact]
+    public void TheHandedOverHeader_RoundTripsThroughJson_WithTheActorsAliasesAndCupSizes()
+    {
+        var header = new ActorMissing.ActorMissingHeader("Mikami Yua", HandoverJson.LinkedActor(), true);
+
+        var back = HandoverJson.RoundTrip(header);
+
+        HandoverJson.AssertActorSurvived(back.Actor);
+        Assert.Equal(header with { Actor = back.Actor }, back);
     }
 }

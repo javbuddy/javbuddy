@@ -24,6 +24,31 @@ public class StatusTileTests : BunitContext
     }
 
     [Fact]
+    public void Loading_ShowsSlotsForTheBadgeAndSummary_AndDoesNotOpen()
+    {
+        var opened = false;
+        var cut = Render<StatusTile>(p =>
+        {
+            p.Add(x => x.Title, "Prowlarr");
+            p.Add(x => x.Description, "Searches indexers.");
+            p.Add(x => x.Loading, true);
+            p.Add(x => x.Summary, "http://localhost:9696");
+            p.Add(x => x.OnOpen, () => opened = true);
+        });
+
+        Assert.Equal("true", cut.Find(".status-tile").GetAttribute("aria-busy"));
+        Assert.Empty(cut.FindAll(".status-tile-badge"));
+        Assert.Empty(cut.FindAll(".status-tile-ok, .status-tile-off"));
+        Assert.NotNull(cut.Find(".status-tile-meta .skeleton"));
+        Assert.DoesNotContain("Not configured", cut.Markup);
+        Assert.DoesNotContain("http://localhost:9696", cut.Markup);
+        Assert.Contains("Searches indexers.", cut.Markup);
+
+        cut.Find(".status-tile").Click();
+        Assert.False(opened);
+    }
+
+    [Fact]
     public void NotConfigured_ShowsNotConfiguredBadge()
     {
         var cut = Render<StatusTile>(p =>

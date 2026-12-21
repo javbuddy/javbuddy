@@ -14,7 +14,25 @@
 }
 else if (!loaded)
 {
-    <LoadingIndicator />
+    @* Still loading (the prerender handed nothing over): the page's frame at once, the form as the actor arrives
+       (docs/ui-guidelines.md, "Loading states"). *@
+    <div class="page-toolbar actor-toolbar">
+        <BackButton Href="@($"/actors/{Uri.EscapeDataString(RouteName)}")" CssClass="page-toolbar-btn"><Skeleton Width="8rem" /></BackButton>
+    </div>
+
+    <div class="actor-edit-header" aria-busy="true">
+        <h1 class="actor-edit-title">Edit Actor</h1>
+        <p class="text-muted"><Skeleton Width="32rem" /></p>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header">
+            <h5 class="mb-0">Name & Identity</h5>
+        </div>
+        <div class="card-body">
+            <Skeleton Block="true" Height="12rem" />
+        </div>
+    </div>
 }
 else
 {
@@ -337,19 +355,44 @@ else
         await LoadAsync();
     }
 
+    // A [PersistentState] value is supplied again with every parameter update, so clearing it doesn't stick: without
+    // this flag a later reload would take the prerender's (by then stale) data again. Taken once per instance.
+    private bool handoverTaken;
+
+    /// <summary>The actor and its image flags, handed from the prerender to the interactive render, so an in-app
+    /// navigation keeps the form instead of blanking while it loads them again.</summary>
+    [PersistentState(AllowUpdates = true)]
+    public ActorEditHeader? PrerenderedHeader { get; set; }
+
+    public sealed record ActorEditHeader(string RouteName, Actor? Actor, bool HasCustomImage, bool HasImage);
+
     private async Task LoadAsync()
     {
-        actor = await ActorService.GetByRouteNameAsync(RouteName);
+        // The prerender's actor, when it is this one (the instance is reused from one actor to the next).
+        if (!handoverTaken && PrerenderedHeader is { } prerendered && prerendered.RouteName == RouteName)
+        {
+            handoverTaken = true;
+            ApplyHeader(prerendered);
+            return;
+        }
+
+        var found = await ActorService.GetByRouteNameAsync(RouteName);
+        var header = found is null
+            ? new ActorEditHeader(RouteName, null, false, false)
+            : new ActorEditHeader(RouteName, found,
+                await ActorImageCacheService.HasCustomImageAsync(found.Id), await ActorService.HasImageAsync(found.Id));
+        ApplyHeader(header);
+        if (!RendererInfo.IsInteractive) PrerenderedHeader = header;
+    }
+
+    private void ApplyHeader(ActorEditHeader header)
+    {
+        actor = header.Actor;
         loaded = true;
         errorMessage = null;
-
-        if (actor is not null)
-        {
-            model = ActorUpdateModel.From(actor);
-
-            hasCustomImage = await ActorImageCacheService.HasCustomImageAsync(actor.Id);
-            hasImage = await ActorService.HasImageAsync(actor.Id);
-        }
+        hasCustomImage = header.HasCustomImage;
+        hasImage = header.HasImage;
+        if (actor is not null) model = ActorUpdateModel.From(actor);
     }
 
     // From the 18th birthday of the birthdate being edited (none without one) to today.

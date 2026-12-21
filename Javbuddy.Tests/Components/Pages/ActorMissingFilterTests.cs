@@ -21,7 +21,7 @@ namespace Javbuddy.Tests.Components.Pages;
 /// drives the real component end to end: seed IR18DevDumpStore with a curated
 /// R18DevFilmographyEntry list (and, where relevant, local Movie rows), render, click/change the
 /// actual filter controls, and assert on the rendered PosterCard titles and summary counts.</summary>
-public class ActorMissingFilterTests : BunitContext
+public class ActorMissingFilterTests : InteractiveBunitContext
 {
     [Fact]
     public async Task PreviouslyDeleted_HasOwnCountAndCanBeHidden_ExcludedFromMissingAndLibraryFilters()

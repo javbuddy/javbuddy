@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace Javbuddy.Models;
 
@@ -6,8 +7,13 @@ public class Actor
 {
     public int Id { get; set; }
 
+    // JSON (a page handing its prerendered actor to the interactive render, see ActorDetail.razor) carries the aliases
+    // and cup size periods, filled into these read-only lists, but not the movies, whose cast refers back to the actor.
+    [JsonIgnore]
     public ICollection<MovieActor> MovieActors { get; } = new List<MovieActor>();
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public ICollection<ActorAlias> Aliases { get; } = new List<ActorAlias>();
+    [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public ICollection<ActorCupSizePeriod> CupSizePeriods { get; } = new List<ActorCupSizePeriod>();
 
     [Required]

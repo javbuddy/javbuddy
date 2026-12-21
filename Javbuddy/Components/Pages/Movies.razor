@@ -32,7 +32,14 @@
 
 @if (!initialLoadStarted)
 {
-    <LoadingIndicator />
+    @* Only before the first load starts when the prerender handed nothing over (it normally does, see
+       MoviesPersistedState): the toolbar's and the grid's frame, not their counts (docs/ui-guidelines.md, "Loading states"). *@
+    <div class="d-flex flex-wrap gap-2 mb-3" aria-busy="true">
+        <Skeleton Width="16rem" Height="31px" />
+        <Skeleton Width="14rem" Height="31px" />
+        <Skeleton Width="10rem" Height="31px" />
+    </div>
+    <PosterGridSkeleton />
 }
 else
 {
@@ -103,7 +110,7 @@ else
     }
 
     @* Only ever one of these, and neither while a *re*-filter still has the previous results on
-       screen — the old grid staying put until the new one lands beats a "Loading…" line pushing
+       screen — the old grid staying put until the new one lands beats placeholder cards pushing
        it down and straight back up again. *@
     @if (BrowseActive)
     {
@@ -116,7 +123,7 @@ else
     }
     else if (reloading && window.Visible.Count == 0)
     {
-        <p class="text-muted"><em>Loading…</em></p>
+        <div aria-busy="true"><PosterGridSkeleton /></div>
     }
     else if (!reloading && window.FilteredCount == 0)
     {
@@ -356,7 +363,7 @@ else
 
     // Captures exactly what the prerendered response already fetched, so the interactive circuit
     // that reconnects right after can restore it synchronously in OnInitializedAsync instead of
-    // re-running the same DB queries (and showing LoadingIndicator again in the meantime). Only
+    // re-running the same DB queries (and showing the loading frame again in the meantime). Only
     // ever registered when applicationState is non-null, so it's safe to assume that here.
     private Task PersistState()
     {

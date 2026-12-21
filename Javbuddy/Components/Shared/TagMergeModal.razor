@@ -38,10 +38,20 @@
                        @oninput="OnSearchInput"
                        disabled="@isMerging" />
 
-                <div class="tag-candidate-list">
-                    @if (isSearching)
+                <div class="tag-candidate-list @(CandidatesPending ? "is-loading" : null)">
+                    @if (CandidatesPending)
                     {
-                        <div class="p-3 text-center"><LoadingIndicator /></div>
+                        @* Slots shaped like candidate rows while the list loads (on open or for a new filter), never
+                           "No candidate tags found." (docs/ui-guidelines.md, "Loading states"). *@
+                        <div class="tag-candidate-list-loading" aria-busy="true">
+                            @for (var i = 0; i < 7; i++)
+                            {
+                                <div class="tag-candidate-item tag-candidate-item-skeleton">
+                                    <Skeleton Width="9rem" />
+                                    <div class="small"><Skeleton Width="4rem" /></div>
+                                </div>
+                            }
+                        </div>
                     }
                     else if (candidates.Count == 0)
                     {
@@ -123,12 +133,15 @@
     private IReadOnlyList<TagMergeCandidate> candidates = [];
     private TagMergeCandidate? selectedTarget;
     private bool isSearching;
+    private bool candidatesLoaded;
     private int loadVersion;
     private readonly Debouncer searchDebouncer = new();
     private bool isMerging;
     private bool createReplacementRule;
     private string? errorMessage;
     private List<int>? loadedForIds;
+
+    private bool CandidatesPending => isSearching || !candidatesLoaded;
 
     private IReadOnlyList<Tag> EffectiveSources =>
         SourceTags is { Count: > 0 } ? SourceTags : SourceTag is not null ? [SourceTag] : [];
@@ -146,6 +159,8 @@
             selectedTarget = null;
             errorMessage = null;
             createReplacementRule = false;
+            candidates = [];
+            candidatesLoaded = false;
             await LoadCandidatesAsync();
         }
         else if (!Show)
@@ -174,8 +189,12 @@
         }
         finally
         {
-            // Only the latest load owns the flag; a superseded one leaves it on for its successor.
-            if (version == loadVersion) isSearching = false;
+            // Only the latest load owns the flags; a superseded one leaves them for its successor.
+            if (version == loadVersion)
+            {
+                isSearching = false;
+                candidatesLoaded = true;
+            }
         }
     }
 

@@ -1,5 +1,6 @@
 @* The Movie Detail page's Images section: the movie folder's extrafanart, with adding and deleting
    images. Hidden when the movie has neither images nor a local folder to add them to. *@
+@using System.Text.Json
 @using Javbuddy.Models
 @using Javbuddy.Services.LocalLibrary
 @inject ILocalLibraryClient LocalLibraryClient
@@ -76,8 +77,37 @@
         var key = (Movie.Id, Movie.Code, RefreshToken);
         if (loadedFor == key) return;
         loadedFor = key;
+        if (!handoverTaken && PrerenderedListing is { } handed && handed.MovieId == Movie.Id)
+        {
+            handoverTaken = true;
+            extraFanartFiles = handed.Files;
+            hasLocalFolder = handed.HasLocalFolder;
+            return;
+        }
         await LoadExtraFanartAsync();
+        if (!RendererInfo.IsInteractive)
+        {
+            // Shares the page's persisted-state blob (and its 128 KB circuit cap) with Movie Detail's first screen, so
+            // a folder with a long gallery is listed again instead of handed over.
+            var listing = new MovieImagesListing(Movie.Id, extraFanartFiles, hasLocalFolder);
+            PrerenderedListing = JsonSerializer.SerializeToUtf8Bytes(listing, JsonSerializerOptions.Web).Length <= ListingBudgetBytes
+                ? listing
+                : null;
+        }
     }
+
+    // A [PersistentState] value is supplied again with every parameter update, so clearing it doesn't stick: without
+    // this flag a later reload would take the prerender's (by then stale) data again. Taken once per instance.
+    private bool handoverTaken;
+
+    /// <summary>The prerender's listing, handed to the interactive render so the section doesn't disappear while that
+    /// lists the folder again.</summary>
+    [PersistentState(AllowUpdates = true)]
+    public MovieImagesListing? PrerenderedListing { get; set; }
+
+    private const int ListingBudgetBytes = 4 * 1024;
+
+    public sealed record MovieImagesListing(int MovieId, List<string> Files, bool HasLocalFolder);
 
     // The endpoint is index-based, so adding or deleting an image shifts which file an index URL
     // means; versioning by file name keeps the browser's cached copy of the old file from showing

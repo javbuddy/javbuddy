@@ -3,7 +3,19 @@
 
 @* Actor Detail's hero: the photo (click for the large one, or the initials to upload), the name with its
    badges, the movie and image counts, the physical attributes, the Jellyfin and r18.dev badges and the
-   aliases. Display only; the page owns the data and what the clicks open. *@
+   aliases. Display only; the page owns the data and what the clicks open. Without an actor yet (still loading) it
+   renders the same frame with empty slots, so the page doesn't jump when the actor arrives. *@
+@if (Actor is null)
+{
+    <div class="actor-hero" aria-busy="true">
+        <Skeleton Circle="true" Width="var(--actor-hero-avatar-size)" Height="var(--actor-hero-avatar-size)" />
+        <div class="actor-hero-info">
+            <h1 class="actor-hero-title"><Skeleton Width="14rem" /></h1>
+            <p class="actor-hero-meta"><Skeleton Width="9rem" /></p>
+        </div>
+    </div>
+    return;
+}
 <div class="actor-hero">
     @if (HasImage)
     {
@@ -47,7 +59,16 @@
                 </span>
             }
         </h1>
-        <p class="actor-hero-meta">@MovieCount movie@(MovieCount == 1 ? "" : "s") · @ImageCount image@(ImageCount == 1 ? "" : "s")</p>
+        <p class="actor-hero-meta">
+            @if (MovieCount is int movies)
+            {
+                @($"{movies} movie{(movies == 1 ? "" : "s")} · {ImageCount} image{(ImageCount == 1 ? "" : "s")}")
+            }
+            else
+            {
+                <Skeleton Width="9rem" />
+            }
+        </p>
         @if (Actor.HasPhysicalAttributes)
         {
             <div class="actor-hero-attributes">
@@ -139,9 +160,11 @@
 </div>
 
 @code {
-    [Parameter, EditorRequired] public Actor Actor { get; set; } = null!;
+    /// <summary>The actor, or null while the page is still loading it.</summary>
+    [Parameter, EditorRequired] public Actor? Actor { get; set; }
 
-    [Parameter] public int MovieCount { get; set; }
+    /// <summary>How many movies the actor has, or null while the page is still counting them.</summary>
+    [Parameter] public int? MovieCount { get; set; }
 
     [Parameter] public int ImageCount { get; set; }
 
@@ -160,5 +183,5 @@
     private IReadOnlyList<CupSizeStep> cupSizeHistory = [];
 
     protected override void OnParametersSet() =>
-        cupSizeHistory = ActorPhysicalAttributesHelper.CupSizeHistory(Actor.CupSize, Actor.CupSizePeriods);
+        cupSizeHistory = Actor is null ? [] : ActorPhysicalAttributesHelper.CupSizeHistory(Actor.CupSize, Actor.CupSizePeriods);
 }

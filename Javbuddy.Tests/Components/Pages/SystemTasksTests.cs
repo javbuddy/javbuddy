@@ -14,7 +14,7 @@ using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages;
 
-public class SystemTasksTests : BunitContext
+public class SystemTasksTests : InteractiveBunitContext
 {
     private sealed class FakeScheduledTask(string name, string description, TimeSpan interval, bool showInTasksUi = true) : IScheduledTask
     {
@@ -61,6 +61,63 @@ public class SystemTasksTests : BunitContext
         }
 
         return (factory, notifier);
+    }
+
+    [Fact]
+    public void UntilTheOverviewLoads_BothTablesStandWithSlots_NotNoTaskRunsYet()
+    {
+        SetUpServices();
+        var pending = new TaskCompletionSource<ScheduledTaskOverview>();
+        var overview = Substitute.For<IScheduledTaskOverviewService>();
+        overview.GetOverviewAsync(Arg.Any<CancellationToken>()).Returns(pending.Task);
+        Services.AddSingleton(overview);
+
+        var cut = Render<SystemTasks>();
+
+        Assert.Equal(2, cut.FindAll(".tasks-table[aria-busy] .tasks-header").Count);
+        Assert.NotEmpty(cut.FindAll(".tasks-table[aria-busy] .skeleton"));
+        Assert.DoesNotContain("No task runs yet.", cut.Markup);
+        Assert.DoesNotContain("Loading…", cut.Markup);
+
+        pending.SetResult(new ScheduledTaskOverview(
+            [new ScheduledTaskRow("Image Cache", "Cache images", TimeSpan.FromHours(1), null, null, DateTime.UtcNow.AddHours(1))], []));
+
+        cut.WaitForAssertion(() => Assert.Contains("No task runs yet.", cut.Markup));
+        Assert.Contains("Image Cache", cut.Find(".tasks-row-scheduled:not(.tasks-header)").TextContent);
+        Assert.Empty(cut.FindAll(".skeleton"));
+    }
+
+    [Fact]
+    public async Task ThePrerender_HandsOverTheTables_WithoutTheRunsResultAndErrorText()
+    {
+        Interactive = false;
+        var (factory, _) = SetUpServices();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.ScheduledTaskRuns.Add(new ScheduledTaskRun
+            {
+                TaskName = "Image Cache",
+                QueuedAt = DateTime.UtcNow.AddMinutes(-5),
+                StartedAt = DateTime.UtcNow.AddMinutes(-4),
+                EndedAt = DateTime.UtcNow.AddMinutes(-3),
+                Success = false,
+                ResultSummary = "Did things",
+                ErrorMessage = "boom",
+                ProgressCurrent = 3,
+                ProgressTotal = 9,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var cut = Render<SystemTasks>();
+
+        var handedOver = cut.Instance.PrerenderedOverview;
+        Assert.NotNull(handedOver);
+        Assert.Equal("Image Cache", Assert.Single(handedOver.Rows).Name);
+        var run = Assert.Single(handedOver.History);
+        Assert.Equal((3, 9), (run.ProgressCurrent, run.ProgressTotal));
+        Assert.Null(run.ResultSummary);
+        Assert.Null(run.ErrorMessage);
     }
 
     [Fact]
@@ -220,5 +277,18 @@ public class SystemTasksTests : BunitContext
         {
             Assert.Null((await db.ScheduledTaskRuns.SingleAsync(r => r.Id == runId)).EndedAt);
         }
+    }
+
+    [Fact]
+    public void TheHandedOverOverview_RoundTripsThroughJson()
+    {
+        var overview = new ScheduledTaskOverview(
+            [new ScheduledTaskRow("Backup", "Backs up the database", TimeSpan.FromDays(1), new DateTime(2026, 12, 20, 3, 0, 0), TimeSpan.FromSeconds(42), new DateTime(2026, 12, 21, 3, 0, 0))],
+            [new ScheduledTaskRun { Id = 7, TaskName = "Backup", QueuedAt = new DateTime(2026, 12, 20, 3, 0, 0), Success = true, ResultSummary = "1 backup" }]);
+
+        var back = HandoverJson.RoundTrip(overview);
+
+        Assert.Equal(overview.Rows, back.Rows);
+        Assert.Equal("1 backup", Assert.Single(back.History).ResultSummary);
     }
 }

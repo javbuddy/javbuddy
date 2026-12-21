@@ -100,6 +100,23 @@ public class MoviesTests : BunitContext
     }
 
     [Fact]
+    public void BeforeTheFirstLoad_ShowsTheToolbarAndGridFrame_NotTheCountsOrTheEmptyState()
+    {
+        using var factory = SetUpServices();
+        var query = Substitute.For<IMovieGridQueryService>();
+        query.GetLibraryOptionsAsync(Arg.Any<CancellationToken>()).Returns(new TaskCompletionSource<MovieLibraryOptions>().Task);
+        Services.AddSingleton(query);
+
+        var cut = Render<Movies>();
+
+        Assert.NotEmpty(cut.FindAll("[aria-busy] .skeleton"));
+        Assert.NotEmpty(cut.FindAll(".skeleton-card"));
+        Assert.DoesNotContain("All (0)", cut.Markup);
+        Assert.DoesNotContain("No movies here yet.", cut.Markup);
+        Assert.DoesNotContain("Loading…", cut.Markup);
+    }
+
+    [Fact]
     public void EmptyLibrary_ShowsNoMoviesMessageAndZeroCounts()
     {
         using var factory = SetUpServices();

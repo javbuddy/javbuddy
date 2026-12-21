@@ -19,6 +19,33 @@ public class MovieTagsTests : BunitContext
             new TaskActivityTracker(new ScheduledTaskChangeNotifier(), TimeProvider.System));
 
     [Fact]
+    public void UntilTheTagsLoad_TheCountsAndListAreSlots_NotZeroOrNoTagsFound()
+    {
+        var pending = new TaskCompletionSource<IReadOnlyList<TagListItem>>();
+        var tagService = Substitute.For<ITagService>();
+        tagService.GetTagsAsync(Arg.Any<string?>(), Arg.Any<TagSortOrder>(), Arg.Any<CancellationToken>()).Returns(pending.Task);
+        Services.AddSingleton(tagService);
+        Services.AddSingleton(Substitute.For<ITagRuleService>());
+        Services.AddSingleton(NewPassLauncher());
+        Services.AddSingleton(Substitute.For<IActorTagService>());
+        Services.AddSingleton(new MovieFilterNavigationState());
+
+        var cut = Render<MovieTags>();
+
+        Assert.All(cut.FindAll(".tags-rail-count"), count => Assert.NotNull(count.QuerySelector(".skeleton")));
+        Assert.NotNull(cut.Find(".tags-panel-header .skeleton"));
+        Assert.NotEmpty(cut.FindAll(".tags-panel [aria-busy] .skeleton"));
+        Assert.DoesNotContain("No tags found.", cut.Markup);
+        Assert.DoesNotContain("Loading…", cut.Markup);
+
+        pending.SetResult([]);
+
+        cut.WaitForAssertion(() => Assert.Contains("No tags found.", cut.Markup));
+        Assert.Equal("0", cut.FindAll(".tags-rail-count")[0].TextContent);
+        Assert.Empty(cut.FindAll(".skeleton"));
+    }
+
+    [Fact]
     public async Task DeletingATagWithSubtags_ShowsAnErrorInsteadOfThrowing()
     {
         using var factory = TestDbContextFactory.ForComponents();

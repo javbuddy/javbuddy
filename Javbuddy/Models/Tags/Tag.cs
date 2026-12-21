@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace Javbuddy.Models;
 
@@ -15,8 +16,11 @@ public class Tag
 
     public Tag? ParentTag { get; set; }
 
+    // Not in JSON (a movie's tags handed to the interactive render, see Movie.MovieTags): both refer back to this tag.
+    [JsonIgnore]
     public ICollection<Tag> Subtags { get; } = new List<Tag>();
 
+    [JsonIgnore]
     public ICollection<MovieTag> MovieTags { get; } = new List<MovieTag>();
 
     [Required]

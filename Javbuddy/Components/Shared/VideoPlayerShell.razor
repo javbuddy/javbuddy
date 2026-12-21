@@ -78,9 +78,8 @@
             <div class="video-player-modal-body">
                 @if (loading)
                 {
-                    <div class="video-player-loading">
-                        <LoadingIndicator />
-                    </div>
+                    @* The stream is being resolved: the player's dark area, empty (docs/ui-guidelines.md, "Loading states"). *@
+                    <div class="video-player-loading" aria-busy="true"></div>
                 }
                 else if (errorMessage is not null || streamUrl is null)
                 {

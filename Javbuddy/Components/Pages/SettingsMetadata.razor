@@ -26,42 +26,40 @@
 
 <h1>Metadata</h1>
 
-@if (settings is null || mediaInfoSettings is null || minnanoAvSettings is null || localLibraryStatus is null || discoverySources is null)
-{
-    <LoadingIndicator />
+@{
+    // Until the settings are in (the prerender handed nothing over), each tile stands with slots for its status
+    // (docs/ui-guidelines.md, "Loading states").
+    var loading = settings is null || mediaInfoSettings is null || minnanoAvSettings is null || localLibraryStatus is null || discoverySources is null;
 }
-else
-{
-    <div class="metadata-sections">
-        <section class="metadata-section">
-            <h2 class="metadata-section-title">Movies</h2>
-            <div class="metadata-grid">
-                <StatusTile Title="Local Library" Description="Folder-based metadata source, checked before javinizer-go, plus MediaInfo, trickplay and artwork generation from the video files." Configured="localLibraryStatus.Configured" Summary="@LocalLibrarySummary" EnvConfigured="localLibraryStatus.EnvConfigured" OnOpen="OpenLocalLibraryModal" />
-            </div>
-        </section>
+<div class="metadata-sections">
+    <section class="metadata-section">
+        <h2 class="metadata-section-title">Movies</h2>
+        <div class="metadata-grid">
+            <StatusTile Title="Local Library" Description="Folder-based metadata source, checked before javinizer-go, plus MediaInfo, trickplay and artwork generation from the video files." Loading="loading" Configured="localLibraryStatus?.Configured == true" Summary="@LocalLibrarySummary" EnvConfigured="localLibraryStatus?.EnvConfigured == true" OnOpen="OpenLocalLibraryModal" />
+        </div>
+    </section>
 
-        <section class="metadata-section">
-            <h2 class="metadata-section-title">Actors</h2>
-            <div class="metadata-grid">
-                <StatusTile Title="minnano-av.com" Description="Search, match, and import actor metadata (measurements, cup size, height, birthdate, kana, aliases) from minnano-av.com." Configured="minnanoAvSettings.Enabled" ConfiguredLabel="Enabled" NotConfiguredLabel="Disabled" OnOpen="OpenMinnanoAvModal" />
-            </div>
-        </section>
+    <section class="metadata-section">
+        <h2 class="metadata-section-title">Actors</h2>
+        <div class="metadata-grid">
+            <StatusTile Title="minnano-av.com" Description="Search, match, and import actor metadata (measurements, cup size, height, birthdate, kana, aliases) from minnano-av.com." Loading="loading" Configured="minnanoAvSettings?.Enabled == true" ConfiguredLabel="Enabled" NotConfiguredLabel="Disabled" OnOpen="OpenMinnanoAvModal" />
+        </div>
+    </section>
 
-        <section class="metadata-section">
-            <h2 class="metadata-section-title">Discovery</h2>
-            <div class="metadata-grid">
-                <StatusTile Title="Studio sources" Description="The studio sites Movies &gt; Discover scans for new and upcoming releases." Configured="discoverySources.Any(x => x.Enabled)" ConfiguredLabel="Enabled" NotConfiguredLabel="Off" Summary="@DiscoverySummary" OnOpen="OpenDiscoveryModal" />
-            </div>
-        </section>
+    <section class="metadata-section">
+        <h2 class="metadata-section-title">Discovery</h2>
+        <div class="metadata-grid">
+            <StatusTile Title="Studio sources" Description="The studio sites Movies &gt; Discover scans for new and upcoming releases." Loading="loading" Configured="discoverySources?.Any(x => x.Enabled) == true" ConfiguredLabel="Enabled" NotConfiguredLabel="Off" Summary="@(loading ? null : DiscoverySummary)" OnOpen="OpenDiscoveryModal" />
+        </div>
+    </section>
 
-        <section class="metadata-section">
-            <h2 class="metadata-section-title">Sources</h2>
-            <div class="metadata-grid">
-                <StatusTile Title="r18.dev" Description="Imports r18.dev's public database dump: actor filmographies, the Missing pages and Movies &gt; All releases." Configured="r18DevEffective.Enabled" ConfiguredLabel="Enabled" NotConfiguredLabel="Disabled" OnOpen="OpenModal" />
-            </div>
-        </section>
-    </div>
-}
+    <section class="metadata-section">
+        <h2 class="metadata-section-title">Sources</h2>
+        <div class="metadata-grid">
+            <StatusTile Title="r18.dev" Description="Imports r18.dev's public database dump: actor filmographies, the Missing pages and Movies &gt; All releases." Loading="loading" Configured="r18DevEffective.Enabled" ConfiguredLabel="Enabled" NotConfiguredLabel="Disabled" OnOpen="OpenModal" />
+        </div>
+    </section>
+</div>
 
 <SlideOverDrawer Show="showLocalLibraryModal" Title="Local Library" OnClose="CloseLocalLibraryModal">
     @if (showLocalLibraryModal)
@@ -284,7 +282,40 @@ else
             ? parsed.ToString("MMM d, yyyy")
             : sourceDate ?? "unknown";
 
-    protected override async Task OnInitializedAsync() => await LoadAsync();
+    /// <summary>What the tiles and drawers show, handed from the prerender to the interactive render, so an in-app
+    /// navigation keeps the tiles instead of blanking while it loads them again. None of these settings holds a key or
+    /// password.</summary>
+    [PersistentState(AllowUpdates = true)]
+    public MetadataFirstScreen? PrerenderedFirstScreen { get; set; }
+
+    public sealed record MetadataFirstScreen(
+        R18DevSettings R18Dev, R18DevSettings R18DevEffective, MinnanoAvSettings MinnanoAv, List<DiscoverySourceStatus> DiscoverySources,
+        ConnectionStatus LocalLibraryStatus, MediaInfoSettings MediaInfo, TrickplaySettings Trickplay, NewMovieArtworkSettings NewMovieArtwork);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (PrerenderedFirstScreen is { } prerendered)
+        {
+            PrerenderedFirstScreen = null;
+            settings = prerendered.R18Dev;
+            r18DevEffective = prerendered.R18DevEffective;
+            minnanoAvSettings = prerendered.MinnanoAv;
+            discoverySources = prerendered.DiscoverySources;
+            localLibraryStatus = prerendered.LocalLibraryStatus;
+            mediaInfoSettings = prerendered.MediaInfo;
+            trickplaySettings = prerendered.Trickplay;
+            newMovieArtworkSettings = prerendered.NewMovieArtwork;
+            return;
+        }
+
+        await LoadAsync();
+        if (!RendererInfo.IsInteractive)
+        {
+            PrerenderedFirstScreen = new MetadataFirstScreen(
+                settings!, r18DevEffective, minnanoAvSettings!, [.. discoverySources!], localLibraryStatus!, mediaInfoSettings!,
+                trickplaySettings!, newMovieArtworkSettings!);
+        }
+    }
 
     private async Task LoadAsync()
     {

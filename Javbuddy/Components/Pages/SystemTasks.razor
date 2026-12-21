@@ -21,7 +21,29 @@
 
 @if (scheduledRows is null)
 {
-    <LoadingIndicator />
+    @* Still loading (the prerender handed nothing over): the table's frame, its rows as slots
+       (docs/ui-guidelines.md, "Loading states"). *@
+    <div class="tasks-table" aria-busy="true">
+        <div class="data-table-row data-table-header tasks-row tasks-header tasks-row-scheduled">
+            <span>Name</span>
+            <span>Interval</span>
+            <span>Last Execution</span>
+            <span>Last Duration</span>
+            <span>Next Execution</span>
+            <span></span>
+        </div>
+        @for (var i = 0; i < LoadingRowCount; i++)
+        {
+            <div class="data-table-row tasks-row tasks-row-scheduled">
+                <span><Skeleton Width="12rem" /></span>
+                <span><Skeleton Width="4rem" /></span>
+                <span><Skeleton Width="6rem" /></span>
+                <span><Skeleton Width="4rem" /></span>
+                <span><Skeleton Width="6rem" /></span>
+                <span></span>
+            </div>
+        }
+    </div>
 }
 else
 {
@@ -67,7 +89,29 @@ else
 
 @if (history is null)
 {
-    <LoadingIndicator />
+    <div class="tasks-table" aria-busy="true">
+        <div class="data-table-row data-table-header tasks-row tasks-header tasks-row-queue">
+            <span>Name</span>
+            <span>Queued</span>
+            <span>Started</span>
+            <span>Ended</span>
+            <span>Progress</span>
+            <span>Duration</span>
+            <span></span>
+        </div>
+        @for (var i = 0; i < LoadingRowCount; i++)
+        {
+            <div class="data-table-row tasks-row tasks-row-queue">
+                <span><Skeleton Width="12rem" /></span>
+                <span><Skeleton Width="6rem" /></span>
+                <span><Skeleton Width="6rem" /></span>
+                <span><Skeleton Width="6rem" /></span>
+                <span><Skeleton Width="4rem" /></span>
+                <span><Skeleton Width="4rem" /></span>
+                <span></span>
+            </div>
+        }
+    </div>
 }
 else if (history.Count == 0)
 {
@@ -139,10 +183,26 @@ else
     private string? alreadyRunningNotice;
     private CancellationTokenSource? pollCts;
 
+    private const int LoadingRowCount = 5;
+
+    /// <summary>The tables, handed from the prerender to the interactive render, so an in-app navigation keeps them
+    /// instead of blanking while it loads them again. The runs' result and error text, which this page doesn't show,
+    /// are left out: up to 2,000 characters each, they would make it too big to hand over.</summary>
+    [PersistentState(AllowUpdates = true)]
+    public ScheduledTaskOverview? PrerenderedOverview { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
         ScheduledTaskChangeNotifier.Changed += OnScheduledTasksChangedElsewhere;
-        await LoadAsync();
+        if (PrerenderedOverview is { } prerendered)
+        {
+            PrerenderedOverview = null;
+            ApplyOverview(prerendered);
+        }
+        else
+        {
+            await LoadAsync();
+        }
         StartPollingIfNeeded();
     }
 
@@ -241,6 +301,29 @@ else
     {
         alreadyRunningNotice = null;
         var overview = await Overview.GetOverviewAsync();
+        ApplyOverview(overview);
+        if (!RendererInfo.IsInteractive)
+        {
+            PrerenderedOverview = overview with
+            {
+                History = [.. overview.History.Select(run => new ScheduledTaskRun
+                {
+                    Id = run.Id,
+                    TaskName = run.TaskName,
+                    QueuedAt = run.QueuedAt,
+                    StartedAt = run.StartedAt,
+                    EndedAt = run.EndedAt,
+                    Success = run.Success,
+                    ProgressCurrent = run.ProgressCurrent,
+                    ProgressTotal = run.ProgressTotal,
+                    ProgressStage = run.ProgressStage,
+                })]
+            };
+        }
+    }
+
+    private void ApplyOverview(ScheduledTaskOverview overview)
+    {
         scheduledRows = overview.Rows.ToList();
         history = overview.History.ToList();
     }
