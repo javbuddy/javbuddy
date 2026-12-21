@@ -623,6 +623,16 @@ else
                     {
                         <div class="alert alert-success mb-0">Source cleaned up.</div>
                     }
+                    else if (!State.Cleanup.EligibilityChecked)
+                    {
+                        <p class="text-muted">Checking your library…</p>
+                    }
+                    else if (!State.Cleanup.CleanupAllowed)
+                    {
+                        <div class="alert alert-warning mb-0">
+                            Deleting the torrent's files isn't offered: @State.Cleanup.CleanupBlockedReason
+                        </div>
+                    }
                     else if (!State.Cleanup.CleanupPreviewActive)
                     {
                         <button class="btn btn-outline-danger" @onclick="() => State.Cleanup.StartCleanupPreviewAsync()">
@@ -718,6 +728,14 @@ else
 
     // Tells a download that isn't there apart from one still loading.
     private bool initialized;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (State.Step == WizardStep.Done && !State.Cleanup.EligibilityChecked)
+        {
+            await State.Cleanup.EnsureEligibilityCheckedAsync();
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {

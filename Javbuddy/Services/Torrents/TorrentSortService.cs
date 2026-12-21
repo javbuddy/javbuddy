@@ -73,6 +73,12 @@ public interface ITorrentSortService
     /// other torrents when this one has no dedicated subfolder. Also marks the row removed from
     /// the client, matching ActivityQueue's own Remove flow.</summary>
     Task<OperationResult> CleanupSourceAsync(int torrentDownloadId, CancellationToken ct = default);
+
+    /// <summary>Whether deleting the torrent's files is safe: the row must be sorted (<c>SortedAt</c>) and the
+    /// movie's library folder, re-resolved on disk, must hold a video file — otherwise the torrent's files may be
+    /// the only copy (javinizer-go left them in place, or the organize/refresh failed). Success means allowed;
+    /// otherwise <see cref="OperationResult.ErrorMessage"/> says why not.</summary>
+    Task<OperationResult> CheckCleanupAllowedAsync(int torrentDownloadId, CancellationToken ct = default);
 }
 
 /// <summary>Orchestrates the torrent sorting wizard (TorrentSort.razor) against javinizer-go's
@@ -143,7 +149,7 @@ public class TorrentSortService(
             return new JavinizerOrganizePreviewResult(false, null, "This torrent has no active sorting job.");
         }
 
-        var request = new OrganizePreviewRequestDto { Destination = destination };
+        var request = NewOrganizeRequest(destination);
         return await javinizerClient.PreviewOrganizeAsync(jobId, resultId, request, ct);
     }
 
@@ -155,9 +161,23 @@ public class TorrentSortService(
             return new JavinizerOrganizePreviewResult(false, null, "This torrent has no active sorting job.");
         }
 
-        var request = new OrganizePreviewRequestDto { Destination = destination, Movie = movie };
+        var request = NewOrganizeRequest(destination, movie);
         return await javinizerClient.PreviewOrganizeAsync(jobId, resultId, request, ct);
     }
+
+    /// <summary>Organize/preview body that doesn't depend on javinizer-go's server-side defaults: the configured
+    /// default operation mode may be in-place/metadata-artwork (video stays in the torrent folder) and a link mode
+    /// may be set (library entry points at the torrent's files) — both would make a later delete-with-files lose
+    /// the movie. Values per javinizer-go's operationmode and organizer.ParseLinkMode: <c>organize</c> / <c>none</c>,
+    /// with <c>copy_only</c> false meaning the files are moved.</summary>
+    private static OrganizePreviewRequestDto NewOrganizeRequest(string destination, MovieViewDto? movie = null) => new()
+    {
+        Destination = destination,
+        OperationMode = "organize",
+        CopyOnly = false,
+        LinkMode = "none",
+        Movie = movie
+    };
 
     public async Task<OperationResult> OrganizeAsync(int torrentDownloadId, string destination, CancellationToken ct = default)
     {
@@ -205,7 +225,7 @@ public class TorrentSortService(
             }
         }
 
-        var request = new OrganizePreviewRequestDto { Destination = destination };
+        var request = NewOrganizeRequest(destination);
         var organizeResult = await javinizerClient.OrganizeAsync(jobId, request, ct);
         if (!organizeResult.Success)
         {
@@ -424,6 +444,12 @@ public class TorrentSortService(
 
     public async Task<TorrentCleanupPreviewResult> PreviewCleanupAsync(int torrentDownloadId, CancellationToken ct = default)
     {
+        var allowed = await CheckCleanupAllowedAsync(torrentDownloadId, ct);
+        if (!allowed.Success)
+        {
+            return new TorrentCleanupPreviewResult(false, null, null, allowed.ErrorMessage);
+        }
+
         string? hash;
         string? savePath;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
@@ -475,6 +501,12 @@ public class TorrentSortService(
             return new OperationResult(false, "qBittorrent doesn't know this torrent's hash.");
         }
 
+        var allowed = await CheckCleanupAllowedAsync(torrentDownloadId, ct);
+        if (!allowed.Success)
+        {
+            return allowed;
+        }
+
         var deleted = await qBittorrentClient.DeleteTorrentAsync(row.Hash, deleteFiles: true, ct);
         if (!deleted)
         {
@@ -485,6 +517,36 @@ public class TorrentSortService(
         row.Status = TorrentDownloadStatus.Removed;
         await db.SaveChangesAsync(ct);
         changeNotifier.NotifyChanged();
+        return new OperationResult(true, null);
+    }
+
+    public async Task<OperationResult> CheckCleanupAllowedAsync(int torrentDownloadId, CancellationToken ct = default)
+    {
+        string? code;
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        {
+            var row = await db.TorrentDownloads.FindAsync(new object[] { torrentDownloadId }, ct);
+            if (row is null) return new OperationResult(false, "Torrent not found.");
+            if (row.SortedAt is null)
+            {
+                return new OperationResult(false, "This torrent hasn't been organized into your library yet, so its files are still the only copy.");
+            }
+
+            var movie = await db.Movies.FindAsync(new object[] { row.MovieId }, ct);
+            code = movie?.Code ?? row.MovieCode;
+        }
+
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            return new OperationResult(false, "Couldn't determine the movie's code to look for it in your library.");
+        }
+
+        var lookup = await localLibraryClient.TryGetMetadataAsync(code, ct, includeMediaInfo: false);
+        if (!lookup.Found || lookup.Metadata is null || lookup.Metadata.VideoFiles.Count == 0)
+        {
+            return new OperationResult(false, $"No video file for {code} was found in your library folder, so the torrent's files may be the only copy. Check that javinizer-go moved the video (operation mode \"organize\", not a link or in-place mode).");
+        }
+
         return new OperationResult(true, null);
     }
 

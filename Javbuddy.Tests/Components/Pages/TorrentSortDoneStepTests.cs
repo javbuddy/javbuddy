@@ -41,6 +41,7 @@ public class TorrentSortDoneStepTests : BunitContext
 
         var torrentSortService = Substitute.For<ITorrentSortService>();
         torrentSortService.GetJavinizerBaseUrlAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
+        torrentSortService.CheckCleanupAllowedAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new OperationResult(true, null));
 
         var pathMappingService = Substitute.For<IPathMappingService>();
         pathMappingService.TranslateAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
@@ -66,7 +67,9 @@ public class TorrentSortDoneStepTests : BunitContext
         await state.InitializeAsync(torrentDownloadId);
         state.Step = WizardStep.Done;
 
-        return Render<TorrentSort>(p => p.Add(x => x.TorrentDownloadId, torrentDownloadId));
+        var cut = Render<TorrentSort>(p => p.Add(x => x.TorrentDownloadId, torrentDownloadId));
+        cut.WaitForAssertion(() => Assert.True(state.Cleanup.EligibilityChecked));
+        return cut;
     }
 
     [Fact]
@@ -99,6 +102,20 @@ public class TorrentSortDoneStepTests : BunitContext
             Assert.Equal(label, a.TextContent.Trim());
             Assert.Equal(href, a.GetAttribute("href"));
         });
+    }
+
+    [Fact]
+    public async Task DoneStep_CleanupNotSafe_HidesDeleteButtonAndExplainsWhy()
+    {
+        var (factory, torrentDownloadId, sortService) = SetUpServices(hash: "abc123", contentPath: "/media/x");
+        using var f = factory;
+        sortService.CheckCleanupAllowedAsync(torrentDownloadId, Arg.Any<CancellationToken>())
+            .Returns(new OperationResult(false, "No video file for ABC-123 was found in your library folder."));
+
+        var cut = await RenderAtDoneStepAsync(torrentDownloadId);
+
+        cut.WaitForAssertion(() => Assert.Contains("No video file for ABC-123 was found", cut.Markup));
+        Assert.DoesNotContain("Delete via qBittorrent", cut.Markup);
     }
 
     [Fact]

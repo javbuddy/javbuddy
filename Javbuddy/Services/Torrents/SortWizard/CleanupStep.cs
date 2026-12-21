@@ -4,6 +4,36 @@ namespace Javbuddy.Services.Torrents.SortWizard;
 /// source download folder after a successful organize.</summary>
 public sealed class CleanupStep(WizardSession session, ITorrentSortService torrentSortService)
 {
+    /// <summary>Set once the Done step has asked the service whether deleting is safe.</summary>
+    public bool EligibilityChecked { get; private set; }
+
+    /// <summary>Why deleting the torrent's files isn't offered (not yet sorted / no video in the library folder);
+    /// null when it is allowed or not yet checked.</summary>
+    public string? CleanupBlockedReason { get; private set; }
+
+    public bool CleanupAllowed => EligibilityChecked && CleanupBlockedReason is null;
+
+    public async Task EnsureEligibilityCheckedAsync(CancellationToken ct = default)
+    {
+        if (EligibilityChecked || checking) return;
+        checking = true;
+        try
+        {
+            var result = await torrentSortService.CheckCleanupAllowedAsync(session.TorrentDownloadId, ct);
+            CleanupBlockedReason = result.Success ? null : result.ErrorMessage ?? "Deleting isn't safe yet.";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            CleanupBlockedReason = $"Couldn't verify the movie is in your library: {ex.Message}";
+        }
+
+        EligibilityChecked = true;
+        checking = false;
+        session.NotifyStateChanged();
+    }
+
+    private bool checking;
+
     public bool CleanupPreviewActive { get; private set; }
     public bool PreviewingCleanup { get; private set; }
     public string? CleanupPreviewError { get; private set; }
