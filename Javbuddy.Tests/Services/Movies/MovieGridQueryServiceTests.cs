@@ -749,6 +749,31 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetStudioAndGenreOptionsAsync_MatchTheSummaryLists()
+    {
+        using (var db = factory.CreateDbContext())
+        {
+            db.Movies.AddRange(
+                new Movie { Code = "ABC-001", MetaStudio = "S1" },
+                new Movie { Code = "ABC-002", MetaStudio = "Moodyz" },
+                new Movie { Code = "ABC-003", MetaStudio = "S1" },
+                new Movie { Code = "ABC-004", MetaStudio = "" });
+            AddMovie(db, "TAG-001", new Tag { Name = "Drama" }, new Tag { Name = "Cosplay" });
+            AddMovie(db, "TAG-002", new Tag { Name = "Blonde", IsActorTag = true });
+            db.SaveChanges();
+        }
+
+        var summary = await service.GetLibraryOptionsAsync();
+        var studios = await service.GetStudioOptionsAsync();
+        var genres = await service.GetGenreOptionsAsync();
+
+        Assert.Equal(["Moodyz", "S1"], studios);
+        Assert.Equal(summary.Studios, studios);
+        Assert.Equal(["Cosplay", "Drama"], genres);
+        Assert.Equal(summary.Genres, genres);
+    }
+
+    [Fact]
     public async Task Summary_OffersEveryActorLinkedToAMovie_ByName()
     {
         using (var db = factory.CreateDbContext())

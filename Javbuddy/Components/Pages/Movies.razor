@@ -202,6 +202,11 @@ else
     private bool initialized;
     private bool restoredFromPersistedState;
 
+    // The studio, genre, actor and actor-tag lists. A page restored from its prerendered state loads them after the
+    // circuit starts, and a filter change in the meantime must not take their emptiness for "the library has none"
+    // and drop the saved selections (see NormalizeFiltersToLibrary).
+    private bool libraryListsLoaded;
+
     // Resolved lazily via ServiceProvider rather than @inject: PersistentComponentState is only
     // registered by ASP.NET Core's real interactive-server hosting, not by every host that can
     // render this component (e.g. bUnit tests) — null here just means skip persist/restore and
@@ -345,11 +350,14 @@ else
         {
             persistingSubscription = applicationState.RegisterOnPersisting(PersistState);
 
-            if (applicationState.TryTakeFromJson<MoviesPersistedState>(MoviesPersistedState.Key, out var persisted) && persisted is not null)
+            if (TakePersistedState() is { } persisted)
             {
                 RestoreFromPersisted(persisted);
+                availableStudios = await GridQueries.GetStudioOptionsAsync();
+                availableGenres = await GridQueries.GetGenreOptionsAsync();
                 availableActors = await GridQueries.GetActorOptionsAsync();
                 availableActorTags = await GridQueries.GetActorTagOptionsAsync();
+                libraryListsLoaded = true;
                 restoredFromPersistedState = true;
                 return;
             }
@@ -361,6 +369,24 @@ else
         await LoadDownloadingCodesAsync();
     }
 
+    // Null, so the page loads normally, when there's no state or it can't be read: a page prerendered by an older
+    // build in a different format (the app restarted between the response and the circuit starting), say. The
+    // framework doesn't catch that, and an exception here would kill the circuit.
+    private MoviesPersistedState? TakePersistedState()
+    {
+        try
+        {
+            return applicationState!.TryTakeFromJson<byte[]>(MoviesPersistedState.Key, out var bytes) && bytes is not null
+                ? MoviesPersistedState.FromBytes(bytes)
+                : null;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException)
+        {
+            Logger.LogWarning(ex, "Ignoring unreadable prerendered Movies page state; loading the page instead.");
+            return null;
+        }
+    }
+
     // Captures exactly what the prerendered response already fetched, so the interactive circuit
     // that reconnects right after can restore it synchronously in OnInitializedAsync instead of
     // re-running the same DB queries (and showing the loading frame again in the meantime). Only
@@ -370,8 +396,8 @@ else
         applicationState!.PersistAsJson(MoviesPersistedState.Key, new MoviesPersistedState(
             window.Visible.Select(MoviesPersistedState.PersistedMovie.FromMovie).ToList(), window.Start, window.FilteredCount,
             totalCount, missingCount, gotCount, filesCount, totalFileSizeBytes, libraryNames, downloadingCodes.ToList(),
-            availableCodecs, availableStudios, availableGenres, actorAttributeOptions, countOptions,
-            ViewState, filters.RandomSortSeed, rangeOptions));
+            availableCodecs, actorAttributeOptions, countOptions,
+            ViewState, filters.RandomSortSeed, rangeOptions).ToBytes());
         return Task.CompletedTask;
     }
 
@@ -387,8 +413,6 @@ else
         libraryNames = state.LibraryNames;
         downloadingCodes = new HashSet<string>(state.DownloadingCodes, StringComparer.OrdinalIgnoreCase);
         availableCodecs = state.AvailableCodecs;
-        availableStudios = state.AvailableStudios;
-        availableGenres = state.AvailableGenres;
         actorAttributeOptions = state.ActorAttributeOptions;
         countOptions = state.CountOptions;
         rangeOptions = state.RangeOptions;
@@ -680,6 +704,7 @@ else
         rangeOptions = options.Ranges;
         availableActors = options.Actors;
         availableActorTags = options.ActorTags;
+        libraryListsLoaded = true;
     }
 
     // Status counts reflect whatever other filters are active (so "All (N)" matches what the grid is showing).
@@ -698,7 +723,7 @@ else
         var changed = false;
 
         // A remembered actor tag nothing carries any more.
-        if (filters.ActorTagIds.RemoveWhere(id => !availableActorTags.Any(t => t.Id == id))
+        if (libraryListsLoaded && filters.ActorTagIds.RemoveWhere(id => !availableActorTags.Any(t => t.Id == id))
             + filters.ExcludedActorTagIds.RemoveWhere(id => !availableActorTags.Any(t => t.Id == id)) > 0)
         {
             filters.DropLoneMatchAll();
@@ -706,7 +731,7 @@ else
         }
 
         // A remembered actor no longer linked to any movie (deleted, merged) would match nothing.
-        if (filters.ActorIds.RemoveWhere(id => !availableActors.Any(a => a.Id == id))
+        if (libraryListsLoaded && filters.ActorIds.RemoveWhere(id => !availableActors.Any(a => a.Id == id))
             + filters.ExcludedActorIds.RemoveWhere(id => !availableActors.Any(a => a.Id == id)) > 0)
         {
             changed = true;
@@ -714,7 +739,7 @@ else
 
         // Likewise a remembered excluded studio or genre no movie has any more: it would exclude nothing, yet still count as
         // an active filter that the menu no longer lists.
-        if (filters.ExcludedStudios.RemoveWhere(s => !availableStudios.Contains(s))
+        if (libraryListsLoaded && filters.ExcludedStudios.RemoveWhere(s => !availableStudios.Contains(s))
             + filters.ExcludedGenres.RemoveWhere(g => !availableGenres.Contains(g)) > 0)
         {
             changed = true;

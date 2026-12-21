@@ -1,3 +1,6 @@
+using System.IO.Compression;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
 
@@ -9,10 +12,13 @@ namespace Javbuddy.Components.Pages.MoviesSections;
 /// anything. Only ever travels from the prerendered response to that circuit, so its shape can
 /// change freely.
 ///
-/// The actor filter options aren't included: the actor list grows with the library, and the
-/// browser hands the persisted state back in a single SignalR message capped at
-/// MaximumReceiveMessageSize (Program.cs) — a few thousand actors pushed it over and killed every
-/// circuit.</summary>
+/// Only data that stays small belongs here: the browser hands the persisted state back in a single
+/// SignalR message capped at MaximumReceiveMessageSize (Program.cs), and a message over it kills
+/// the circuit before any component code runs, leaving the prerendered page dead with no visible
+/// error. So the filter options that grow with the library (studios, genres, actors, actor tags)
+/// are left out and loaded once the circuit starts: a few thousand actors pushed it over first,
+/// then a few thousand genres and studios (issue #275). MoviesPersistedStateTests guards the size
+/// and fails on any new list member, so each one's bound gets thought about.</summary>
 public sealed record MoviesPersistedState(
     List<MoviesPersistedState.PersistedMovie> Visible,
     int WindowStart,
@@ -25,8 +31,6 @@ public sealed record MoviesPersistedState(
     List<string> LibraryNames,
     List<string> DownloadingCodes,
     List<string> AvailableCodecs,
-    List<string> AvailableStudios,
-    List<string> AvailableGenres,
     ActorAttributeOptions ActorAttributeOptions,
     MovieCountOptions CountOptions,
     MoviesViewState Filters,
@@ -34,6 +38,34 @@ public sealed record MoviesPersistedState(
     MovieRangeOptions RangeOptions)
 {
     public const string Key = "movies-initial-state";
+
+    // Persisted as compressed bytes rather than through PersistAsJson's own serializer: that escapes every non-ASCII
+    // character as \uXXXX (six bytes for one Japanese character, against three as UTF-8) and repeats every property
+    // name per movie, and a first window of long Japanese titles and casts came to ~160KB, over the hub's 128KB, that way.
+    // Relaxed escaping is safe here: the JSON is only ever compressed, base64-encoded and data-protected into the
+    // page, never embedded in HTML or script as it is.
+    private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web)
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    /// <summary>The bytes to persist (PersistentComponentState.PersistAsJson of a byte[]).</summary>
+    public byte[] ToBytes()
+    {
+        using var output = new MemoryStream();
+        using (var brotli = new BrotliStream(output, CompressionLevel.Optimal))
+        {
+            JsonSerializer.Serialize(brotli, this, SerializerOptions);
+        }
+        return output.ToArray();
+    }
+
+    /// <summary>The state <see cref="ToBytes"/> wrote.</summary>
+    public static MoviesPersistedState? FromBytes(byte[] bytes)
+    {
+        using var brotli = new BrotliStream(new MemoryStream(bytes), CompressionMode.Decompress);
+        return JsonSerializer.Deserialize<MoviesPersistedState>(brotli, SerializerOptions);
+    }
 
     // A trimmed-down projection of just the fields the grid actually renders (see PosterCard's
     // usage in Movies.razor, MoviePosterOptions.MetaSubLines and MoviePosterText) — NOT the full

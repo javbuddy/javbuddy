@@ -103,6 +103,14 @@ public interface IMovieGridQueryService
     /// prerendered state, which carries the other options but not these.</summary>
     Task<List<MovieActorOption>> GetActorTagOptionsAsync(CancellationToken ct = default);
 
+    /// <summary>The studio filter's options (as in <see cref="MovieLibraryOptions.Studios"/>), for a page restored from its
+    /// prerendered state, which leaves out the lists that grow with the library.</summary>
+    Task<List<string>> GetStudioOptionsAsync(CancellationToken ct = default);
+
+    /// <summary>The genre filter's options (as in <see cref="MovieLibraryOptions.Genres"/>), for a page restored from its
+    /// prerendered state, which leaves out the lists that grow with the library.</summary>
+    Task<List<string>> GetGenreOptionsAsync(CancellationToken ct = default);
+
     /// <summary>The tracked actors linked to a movie GetWithFilesAsync can list, by name — the DeoVR
     /// group editor's actor-name filter.</summary>
     Task<List<MovieActorOption>> GetActorOptionsWithFilesAsync(CancellationToken ct = default);
@@ -176,12 +184,7 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
             .Distinct()
             .OrderBy(c => c)
             .ToListAsync(ct);
-        var studios = await db.Movies
-            .Where(m => m.MetaStudio != null && m.MetaStudio != "")
-            .Select(m => m.MetaStudio!)
-            .Distinct()
-            .OrderBy(s => s)
-            .ToListAsync(ct);
+        var studios = await LoadStudioOptionsAsync(db, ct);
 
         // Actress attribute options come from actors linked to a movie (an actor with no movies can't match
         // anything), and like the lists above ignore every active filter.
@@ -245,17 +248,25 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
                 || db.HighlightActorTags.Any(a => a.TagId == t.Id) || db.ApexActorTags.Any(a => a.TagId == t.Id))), ct))
             .Select(o => new MovieActorOption(o.Id, o.Label))];
 
+    private static Task<List<string>> LoadStudioOptionsAsync(AppDbContext db, CancellationToken ct) =>
+        db.Movies
+            .Where(m => m.MetaStudio != null && m.MetaStudio != "")
+            .Select(m => m.MetaStudio!)
+            .Distinct()
+            .OrderBy(s => s)
+            .ToListAsync(ct);
+
     /// <summary>Sourced from the canonical Tags/MovieTags relation, not MetaGenres's comma-joined
     /// cache string — a Tag name containing its own comma can't be told apart from two
-    /// separate genres once joined into that string. The SQL DISTINCT returns one row per
-    /// linked (tag, parent) pair, not one per movie.</summary>
+    /// separate genres once joined into that string. One row per tag linked to any movie, through
+    /// an EXISTS on MovieTags' TagId index: a DISTINCT over every (movie, tag) row instead took
+    /// ~430 ms on PostgreSQL at 225,000 links (sorting citext names), against ~5 ms.</summary>
     private static async Task<List<string>> LoadGenreOptionsAsync(AppDbContext db, CancellationToken ct)
     {
         // Actor tags (they reach every movie as plain tags) have their own "Actor tag" filter, as on the Scenes wall.
-        var linkedTags = await db.MovieTags
-            .Where(mt => !mt.Tag.IsActorTag)
-            .Select(mt => new { mt.Tag.Name, ParentName = mt.Tag.ParentTag != null ? mt.Tag.ParentTag.Name : null })
-            .Distinct()
+        var linkedTags = await db.Tags
+            .Where(t => !t.IsActorTag && db.MovieTags.Any(mt => mt.TagId == t.Id))
+            .Select(t => new { t.Name, ParentName = t.ParentTag != null ? t.ParentTag.Name : null })
             .ToListAsync(ct);
 
         return MovieFilterPredicates.BuildGenreOptions(linkedTags.Select(t => (t.Name, t.ParentName)));
@@ -381,6 +392,18 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         return await LoadActorTagOptionsAsync(db, ct);
+    }
+
+    public async Task<List<string>> GetStudioOptionsAsync(CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await LoadStudioOptionsAsync(db, ct);
+    }
+
+    public async Task<List<string>> GetGenreOptionsAsync(CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await LoadGenreOptionsAsync(db, ct);
     }
 
     public async Task<List<MovieActorOption>> GetActorOptionsAsync(CancellationToken ct = default)
