@@ -51,6 +51,7 @@ RUN dotnet publish Javbuddy/Javbuddy.csproj -c Release -r "$(cat /rid)" --self-c
 
 # License files that ship inside the NuGet packages of the native libraries (SkiaSharp's bundled
 # third-party notices, SQLite's public-domain statement) but not in the publish output.
+# hadolint ignore=DL4006
 RUN pkgs="$(dotnet nuget locals global-packages -l | sed 's/^global-packages: //')" \
     && mkdir -p /licenses/skiasharp /licenses/sqlite \
     && cp "$pkgs"/skiasharp.nativeassets.linux/*/LICENSE.txt "$pkgs"/skiasharp.nativeassets.linux/*/THIRD-PARTY-NOTICES.txt /licenses/skiasharp/ \
@@ -95,17 +96,16 @@ RUN set -eu; \
     mkdir -p /dirs/data /dirs/cache /dirs/objects
 
 # License notices for everything the loop above and the apt packages put into /rootfs (the chiseled
-# image's own copyright files don't cover them). Each distro package that owns a copied file, plus the
-# packages installed above by name, gets its Debian copyright file under /usr/share/licenses/<package>/.
-# /usr/share/common-licenses holds the GPL/LGPL texts those files refer to. The named packages must have
-# one (the build fails otherwise); a transitive one without a copyright file only warns.
+# image's own copyright files don't cover them). Each distro package that owns a copied file gets its
+# Debian copyright file under /usr/share/licenses/<package>/ (the apt names can differ from the installed
+# ones, e.g. libcurl3-gnutls is libcurl3t64-gnutls). /usr/share/common-licenses holds the GPL/LGPL texts
+# those files refer to. busybox-static's must exist (the build fails otherwise); a library package
+# without a copyright file only warns.
 # hadolint ignore=DL4006
 RUN set -eu; \
     lic=/rootfs/usr/share/licenses; mkdir -p "$lic"; \
     cp -a --parents /usr/share/common-licenses /rootfs; \
-    for p in libfontconfig1 libcurl3-gnutls libmms0 libwebp7 libsvtav1enc2 libdav1d7 busybox-static; do \
-        mkdir -p "$lic/$p"; cp -L "/usr/share/doc/$p/copyright" "$lic/$p/copyright"; \
-    done; \
+    mkdir -p "$lic/busybox-static"; cp -L /usr/share/doc/busybox-static/copyright "$lic/busybox-static/copyright"; \
     while read -r lib; do dpkg-query -S "$(readlink -f "$lib")" 2>/dev/null || true; done < /tmp/copied-libs \
         | cut -d: -f1 | sort -u | while read -r p; do \
             [ -d "$lic/$p" ] && continue; \
