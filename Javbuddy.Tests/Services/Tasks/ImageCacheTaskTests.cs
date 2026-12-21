@@ -652,6 +652,23 @@ public class ImageCacheTaskTests
     }
 
     [Fact]
+    public async Task RunAsync_SweepsAGeneratorTempFileLeftByAnInterruptedRun()
+    {
+        // ClipMediaGenerator writes <id>.tmp.webm and only moves it into place on success: a cancelled ffmpeg run or a
+        // killed process leaves it behind, and nothing but the sweep cleans it up.
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempCacheRoot();
+        ILocalImageCache imageCache = cache;
+        var leftover = ILocalImageCache.TempPath(imageCache.GetStoragePath(Guid.NewGuid(), "preview"));
+        Directory.CreateDirectory(Path.GetDirectoryName(leftover)!);
+        await File.WriteAllTextAsync(leftover, "half a video");
+
+        await CreateTask(factory, cache).RunAsync(CancellationToken.None, NoopProgress);
+
+        Assert.False(File.Exists(leftover));
+    }
+
+    [Fact]
     public async Task RunAsync_SweepsAnAnimatedWebpPreview_ButKeepsItsWebmVideo()
     {
         // A preview row now expects a .webm under its storage id, so the animated WebP

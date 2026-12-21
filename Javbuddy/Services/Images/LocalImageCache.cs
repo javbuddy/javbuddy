@@ -84,7 +84,9 @@ public interface ILocalImageCache
 {
     /// <summary>Every cached file under the root, in one walk of its shard folders. Only the cache's own layout is
     /// listed: a file in a two-hex shard folder directly under the root (<c>ab/</c>), named after a storage id in Guid
-    /// "N" form that starts with that shard (<c>ab….webp</c>), with a cache extension (.webp, .webm or .jpg). Anything
+    /// "N" form that starts with that shard (<c>ab….webp</c>), with a cache extension (.webp, .webm or .jpg), or the
+    /// <see cref="TempPath"/> a generator writes it through (<c>ab….tmp.webm</c>), which an interrupted run leaves behind
+    /// and the sweep has to clean up. Anything
     /// else under the root (another folder, such as <c>clip-exports/</c>, which its own sweeper looks after, or a file
     /// some other program put there) is never listed, so cache maintenance never deletes it. The FileInfos come
     /// straight from the enumeration, so reading Length or LastWriteTimeUtc needs no second look-up per file.</summary>
@@ -103,6 +105,14 @@ public interface ILocalImageCache
         return Path.Combine(rootPath, name[..2], name + ".webp");
     }
 
+    /// <summary>The suffix a cache file's temp stem carries; see <see cref="TempPath"/>.</summary>
+    const string TempStemSuffix = ".tmp";
+
+    /// <summary>The sibling temp file a cache file is written through before it's moved into place
+    /// (<c>ab….webm</c> → <c>ab….tmp.webm</c>). It keeps the cache layout, so a leftover is still listed (and swept).</summary>
+    static string TempPath(string storagePath) =>
+        Path.ChangeExtension(storagePath, TempStemSuffix + Path.GetExtension(storagePath));
+
     private static bool IsShardDirectoryName(string name) =>
         name.Length == 2 && name.All(char.IsAsciiHexDigitLower);
 
@@ -116,8 +126,10 @@ public interface ILocalImageCache
             return false;
         }
 
-        // Exactly the name GetStoragePath writes: lowercase Guid "N", in the folder named after its first two characters.
+        // Exactly the name GetStoragePath (or TempPath) writes: lowercase Guid "N", in the folder named after its first
+        // two characters.
         var stem = Path.GetFileNameWithoutExtension(fileName);
+        if (stem.EndsWith(TempStemSuffix, StringComparison.Ordinal)) stem = stem[..^TempStemSuffix.Length];
         return Guid.TryParseExact(stem, "N", out var storageId)
             && string.Equals(stem, storageId.ToString("N"), StringComparison.Ordinal)
             && stem.StartsWith(shard, StringComparison.Ordinal);

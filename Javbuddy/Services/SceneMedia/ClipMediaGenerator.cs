@@ -72,7 +72,7 @@ public sealed class ClipMediaGenerator(
             var storageId = rows.FirstOrDefault(r => r.Variant == variant)?.StorageId ?? Guid.NewGuid();
             var destination = imageCache.GetStoragePath(storageId, variant);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            var temp = Path.ChangeExtension(destination, ".tmp" + Path.GetExtension(destination));
+            var temp = ILocalImageCache.TempPath(destination);
 
             var result = variant == SceneMediaService.VariantThumb
                 ? await ffmpegClient.ExtractStillWebpAsync(file.Path, stillAt, leftEyeOnly, temp, ct)

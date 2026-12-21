@@ -18,11 +18,14 @@ public class ImageCacheEnumerationTests
             Write(timeline, 7);
             Write(Path.Combine(Path.GetDirectoryName(still)!, "notes.txt"), 11);
             Write(still + ".tmp", 13);
+            // A generator's temp file (an interrupted run leaves it behind) keeps the layout, so it's listed and swept.
+            var leftoverTemp = ILocalImageCache.TempPath(ILocalImageCache.ShardedPath(root.FullName, Guid.NewGuid()));
+            Write(leftoverTemp, 17);
 
             var files = ILocalImageCache.EnumerateFileInfos(root.FullName).ToList();
 
-            Assert.Equal(new[] { still, preview, timeline }.Order(), files.Select(f => f.FullName).Order());
-            Assert.Equal(15, files.Sum(f => f.Length));
+            Assert.Equal(new[] { still, preview, timeline, leftoverTemp }.Order(), files.Select(f => f.FullName).Order());
+            Assert.Equal(32, files.Sum(f => f.Length));
             Assert.Equal(files.Select(f => f.FullName).Order(), ILocalImageCache.EnumerateFiles(root.FullName).Order());
         }
         finally
@@ -51,6 +54,7 @@ public class ImageCacheEnumerationTests
                 Path.Combine(root.FullName, id[..2], id.ToUpperInvariant() + ".webp"), // not the lowercase form written
                 Path.Combine(root.FullName, otherShard, id + ".webp"), // Guid in the wrong shard
                 Path.Combine(root.FullName, id[..2], "nested", id + ".webp"), // deeper than the shard folder
+                Path.Combine(root.FullName, id[..2], "cover.tmp.webp"), // a temp name, but not a Guid's
             ];
             foreach (var path in outside) Write(path, 1);
 
