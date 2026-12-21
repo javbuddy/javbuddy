@@ -35,6 +35,46 @@ public class ImageCacheEnumerationTests
     }
 
     [Fact]
+    public async Task WriteFileAtomicallyAsync_ReplacesInOneStep_SoAnOpenReaderKeepsTheWholeOldFile()
+    {
+        var root = Directory.CreateTempSubdirectory("javbuddy-atomic-");
+        try
+        {
+            var path = ILocalImageCache.ShardedPath(root.FullName, Guid.NewGuid());
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var oldBytes = Enumerable.Repeat((byte)1, 64 * 1024).ToArray();
+            var newBytes = Enumerable.Repeat((byte)2, 32 * 1024).ToArray();
+            await File.WriteAllBytesAsync(path, oldBytes);
+
+            byte[] readByReader;
+            await using (var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                var head = new byte[1024];
+                await reader.ReadExactlyAsync(head);
+
+                // A reconversion of the same storage id while the image is being served.
+                await ILocalImageCache.WriteFileAtomicallyAsync(path, newBytes, CancellationToken.None);
+
+                using var rest = new MemoryStream();
+                await reader.CopyToAsync(rest);
+                readByReader = [.. head, .. rest.ToArray()];
+            }
+
+            if (!OperatingSystem.IsWindows())
+            {
+                // The open handle still sees the complete old file, never a truncated or mixed one.
+                Assert.Equal(oldBytes, readByReader);
+            }
+            Assert.Equal(newBytes, await File.ReadAllBytesAsync(path));
+            Assert.Equal([path], Directory.GetFiles(Path.GetDirectoryName(path)!));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void EnumerateFileInfos_IgnoresEverythingOutsideTheCacheLayout()
     {
         // Regression for #265: only <two-hex shard>/<lowercase Guid "N" starting with that shard>.<webp|webm|jpg> is a

@@ -169,8 +169,8 @@ public class LocalImageCacheService(ILocalLibraryClient localLibraryClient, ILoc
         Directory.CreateDirectory(Path.GetDirectoryName(destThumbPath)!);
         Directory.CreateDirectory(Path.GetDirectoryName(destFullPath)!);
 
-        await File.WriteAllBytesAsync(destThumbPath, thumbBytes, ct);
-        await File.WriteAllBytesAsync(destFullPath, fullBytes, ct);
+        await ILocalImageCache.WriteFileAtomicallyAsync(destThumbPath, thumbBytes, ct);
+        await ILocalImageCache.WriteFileAtomicallyAsync(destFullPath, fullBytes, ct);
         metrics.ImageCacheConversions.Add(1);
 
         var updatedAt = DateTime.UtcNow;

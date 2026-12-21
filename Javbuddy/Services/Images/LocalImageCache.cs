@@ -109,6 +109,29 @@ public interface ILocalImageCache
     static string TempPath(string storagePath) =>
         Path.ChangeExtension(storagePath, TempStemSuffix + Path.GetExtension(storagePath));
 
+    /// <summary>Writes a cache file without ever exposing a half-written one: the bytes go to a
+    /// sibling temp file with a fresh name (still in the cache layout, so a leftover from a crash is
+    /// listed and swept like any orphan), which then replaces <paramref name="storagePath"/> in one
+    /// rename. A reconversion that reuses a storage id therefore never truncates the file a
+    /// concurrent <c>/image-cache</c> request, or a browser range request, is reading.</summary>
+    static async Task WriteFileAtomicallyAsync(string storagePath, byte[] bytes, CancellationToken ct)
+    {
+        var shard = Path.GetFileName(Path.GetDirectoryName(storagePath)) ?? "";
+        var fresh = Guid.NewGuid().ToString("N");
+        var stem = shard.Length == 2 && IsShardDirectoryName(shard) ? shard + fresh[2..] : fresh;
+        var temp = Path.Combine(Path.GetDirectoryName(storagePath)!, stem + TempStemSuffix + Path.GetExtension(storagePath));
+        try
+        {
+            await File.WriteAllBytesAsync(temp, bytes, ct);
+            File.Move(temp, storagePath, overwrite: true);
+        }
+        catch
+        {
+            BestEffortFile.TryDeleteFile(temp);
+            throw;
+        }
+    }
+
     private static bool IsShardDirectoryName(string name) =>
         name.Length == 2 && name.All(char.IsAsciiHexDigitLower);
 
