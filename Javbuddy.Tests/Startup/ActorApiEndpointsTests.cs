@@ -96,6 +96,46 @@ public sealed class ActorApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     }
 
     [Fact]
+    public async Task List_PagesInSql_EveryActorOnceInNameOrder_WithTheSameTotalOnEveryPage()
+    {
+        var dbFactory = factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>();
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            // Two actors with the same display name ("Paged Bravo", one stored as a last and a first name, one as a single name): the id breaks the tie.
+            db.Actors.AddRange(
+                new Actor { FirstName = "Echo", LastName = "Paged" },
+                new Actor { FirstName = "Alpha", LastName = "Paged", IsFavorite = true },
+                new Actor { FirstName = "Delta", LastName = "Paged" },
+                new Actor { FirstName = "Bravo", LastName = "Paged" },
+                new Actor { FirstName = "Paged Bravo" },
+                new Actor { FirstName = "Charlie", LastName = "Paged" });
+            await db.SaveChangesAsync();
+        }
+        var client = Client();
+
+        var names = new List<string>();
+        var ids = new List<int>();
+        for (var skip = 0; skip < 8; skip += 2)
+        {
+            var page = await JsonAsync(await client.GetAsync($"/api/v1/actors?q=PAGED&skip={skip}&take=2"));
+            Assert.Equal(6, page.GetProperty("total").GetInt32());
+            foreach (var item in page.GetProperty("items").EnumerateArray())
+            {
+                names.Add(item.GetProperty("name").GetString()!);
+                ids.Add(item.GetProperty("id").GetInt32());
+            }
+        }
+
+        Assert.Equal(["Paged Alpha", "Paged Bravo", "Paged Bravo", "Paged Charlie", "Paged Delta", "Paged Echo"], names);
+        Assert.Equal(6, ids.Distinct().Count());
+        Assert.True(ids[1] < ids[2]);
+
+        var favorites = await JsonAsync(await client.GetAsync("/api/v1/actors?q=paged&favorite=true&skip=1"));
+        Assert.Equal(1, favorites.GetProperty("total").GetInt32());
+        Assert.Empty(favorites.GetProperty("items").EnumerateArray());
+    }
+
+    [Fact]
     public async Task ById_GivesTheProfile()
     {
         var (yuaId, _, _, _) = await SeedAsync("Actdetail");

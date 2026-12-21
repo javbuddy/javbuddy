@@ -1,6 +1,7 @@
 using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Services.Actors;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -18,11 +19,44 @@ public class ActorsTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
     }
 
+    private void ServeCards(IReadOnlyList<ActorCardModel> cards) => LegacyActorList.Serve(actorService, cards);
+
+    [Fact]
+    public void ListIsPagedByTheService_OnlyTheFirstWindowIsRequestedAndRendered()
+    {
+        var cards = Enumerable.Range(1, 200).Select(i => new ActorCardModel(i, $"Actor {i:000}", 1, false)).ToList();
+        ServeCards(cards);
+
+        var cut = Render<Actors>();
+
+        Assert.Equal(60, cut.FindAll(".actor-card").Count);
+        Assert.Equal("200", cut.Find(".virtualized-grid-spacer").GetAttribute("data-total-count"));
+        actorService.Received().GetActorListPageAsync(Arg.Any<ActorListQuery>(), Arg.Is(0), Arg.Is(60), Arg.Any<CancellationToken>());
+        actorService.DidNotReceive().GetActorCardsAsync(Arg.Any<CancellationToken>());
+        actorService.DidNotReceive().GetActorListPageAsync(Arg.Any<ActorListQuery>(), Arg.Any<int>(), Arg.Is<int>(take => take > 60), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void FilterChange_AsksTheServiceForTheFilteredPage()
+    {
+        ServeCards(
+        [
+            new(1, "Aoi", 1, true, IsFavorite: true),
+            new(2, "Mana", 5, true),
+            new(3, "Yui", 2, true),
+        ]);
+        var cut = Render<Actors>();
+
+        cut.Find("input[type='search']").Input("an");
+        cut.WaitForAssertion(() => Assert.Equal(["Mana"], cut.FindAll(".actor-card .actor-name").Select(n => n.TextContent.Trim())), TimeSpan.FromSeconds(2));
+
+        actorService.Received().GetActorListPageAsync(Arg.Is<ActorListQuery>(q => q.Text == "an"), Arg.Is(0), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public void EmptyLibrary_ShowsNoActorsMessage()
     {
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(new List<ActorCardModel>());
+        ServeCards(new List<ActorCardModel>());
 
         var cut = Render<Actors>();
 
@@ -33,8 +67,7 @@ public class ActorsTests : BunitContext
     [Fact]
     public void OnlyUnidentifiedPerformers_AreHidden_WithAHintToShowThem_AndTheFilterMenuStillThere()
     {
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(new List<ActorCardModel> { new(5, "Redhead (ABC-123)", 1, false, IsPlaceholder: true) });
+        ServeCards(new List<ActorCardModel> { new(5, "Redhead (ABC-123)", 1, false, IsPlaceholder: true) });
 
         var cut = Render<Actors>();
 
@@ -52,8 +85,7 @@ public class ActorsTests : BunitContext
             new(2, "Remu", 0, false),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
 
@@ -88,8 +120,7 @@ public class ActorsTests : BunitContext
             new(2, "Remu", 0, false, IsFavorite: false),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
 
@@ -124,8 +155,7 @@ public class ActorsTests : BunitContext
             new(2, "Remu", 0, false, IsFavorite: false),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
 
@@ -152,8 +182,7 @@ public class ActorsTests : BunitContext
             new(1, "Remu", 0, false, IsFavorite: false),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
         ToggleFilter(cut, "Favorites only");
@@ -174,8 +203,7 @@ public class ActorsTests : BunitContext
             new(2, "Remu", 0, false, HasJellyfin: false),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
 
@@ -200,8 +228,7 @@ public class ActorsTests : BunitContext
         actorService.IsJellyfinEnabledAsync(Arg.Any<CancellationToken>())
             .Returns(false);
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(new List<ActorCardModel> { new(1, "Mikami Yua", 5, true) });
+        ServeCards(new List<ActorCardModel> { new(1, "Mikami Yua", 5, true) });
 
         var cut = Render<Actors>();
 
@@ -219,8 +246,7 @@ public class ActorsTests : BunitContext
             new(3, "Remu", 0, false, IsFavorite: false),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
 
@@ -264,8 +290,7 @@ public class ActorsTests : BunitContext
             new(1, "Mikami Yua", 5, true, IsFavorite: false),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
         actorService.ToggleFavoriteAsync(1, Arg.Any<CancellationToken>())
             .Returns(true);
 
@@ -293,8 +318,7 @@ public class ActorsTests : BunitContext
             new(3, "Aoi Sora", 3, true),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
         var searchInput = cut.Find("input[type='search']");
@@ -347,8 +371,7 @@ public class ActorsTests : BunitContext
             new(2, "Remu", 0, false),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
 
@@ -381,8 +404,7 @@ public class ActorsTests : BunitContext
             new(2, "Remu", 0, false),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
 
@@ -415,8 +437,7 @@ public class ActorsTests : BunitContext
             new(2, "Remu", 0, false),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
 
@@ -447,8 +468,7 @@ public class ActorsTests : BunitContext
             new(3, "Aoi Sora", 0, false),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
         Assert.Equal(3, cut.FindAll(".actor-card").Count);
@@ -485,8 +505,7 @@ public class ActorsTests : BunitContext
             new(2, "Remu", 2, false),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
         var searchInput = cut.Find("input[type='search']");
@@ -515,8 +534,7 @@ public class ActorsTests : BunitContext
             new(3, "Remu", 5, false, CreatedAt: new DateTime(2025, 3, 1, 0, 0, 0, DateTimeKind.Utc), ImageCount: 0),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
         var sortDropdownBtn = cut.FindAll(".sort-dropdown-wrapper button")
@@ -589,8 +607,7 @@ public class ActorsTests : BunitContext
             new(3, "Remu", 1, true, HeightCm: null),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
         var sortDropdownBtn = cut.FindAll(".sort-dropdown-wrapper button")
@@ -628,8 +645,7 @@ public class ActorsTests : BunitContext
             new(4, "Someone Else", 1, true, CupSize: null),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
         var sortDropdownBtn = cut.FindAll(".sort-dropdown-wrapper button")
@@ -668,8 +684,7 @@ public class ActorsTests : BunitContext
             new(2, "Remu", 1, true, HeightCm: null),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
 
@@ -699,8 +714,7 @@ public class ActorsTests : BunitContext
             new(2, "Remu", 1, true, CupSize: null),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
 
@@ -725,8 +739,7 @@ public class ActorsTests : BunitContext
             .Select(i => new ActorCardModel(i + 1, $"Actor {i:D2}", 1, false))
             .ToList();
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
 
@@ -751,8 +764,7 @@ public class ActorsTests : BunitContext
             .Select(i => new ActorCardModel(i + 1, $"Actor {i:D2}", 1, false))
             .ToList();
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
 
@@ -776,8 +788,7 @@ public class ActorsTests : BunitContext
             .Select(i => new ActorCardModel(i + 1, $"Actor {i:D2}", i % 2 == 0 ? 5 : 0, false))
             .ToList();
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
 
@@ -807,8 +818,7 @@ public class ActorsTests : BunitContext
             .Select(i => new ActorCardModel(i + 1, $"Actor {i:D2}", 1, false))
             .ToList();
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
 
@@ -833,8 +843,7 @@ public class ActorsTests : BunitContext
             new(1, "Mikami Yua", 5, true, IsFavorite: true),
             new(2, "Remu", 0, false, IsFavorite: false),
         };
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
 
@@ -854,8 +863,7 @@ public class ActorsTests : BunitContext
             new(1, "Mikami Yua", 5, true, IsFavorite: true),
             new(2, "Remu", 0, false, IsFavorite: false),
         };
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
         ToggleFilter(cut, "Favorites only");
@@ -875,8 +883,7 @@ public class ActorsTests : BunitContext
             new(3, "Actor Unknown", 1, false, CupSize: null),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
 
@@ -934,8 +941,7 @@ public class ActorsTests : BunitContext
             new(3, "Actor Unknown", 1, false, HeightCm: null),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
 
@@ -978,8 +984,7 @@ public class ActorsTests : BunitContext
             new(2, "Actor B", 1, false),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
 
@@ -997,8 +1002,7 @@ public class ActorsTests : BunitContext
             new(2, "Retired Actor", 0, false, IsRetired: true),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
 
@@ -1034,8 +1038,7 @@ public class ActorsTests : BunitContext
             new(2, "Retired Actor", 3, false, IsRetired: true),
         };
 
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(items);
+        ServeCards(items);
 
         var cut = Render<Actors>();
 
@@ -1064,8 +1067,7 @@ public class ActorsTests : BunitContext
     [Fact]
     public void OptionsModal_CardSizeSlider_ResizesTheGrid_AndIsOnlyOfferedInGridView()
     {
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(new List<ActorCardModel> { new(1, "Mikami Yua", 1, true) });
+        ServeCards(new List<ActorCardModel> { new(1, "Mikami Yua", 1, true) });
 
         var cut = Render<Actors>();
         Assert.Empty(cut.FindAll("input[type=range]"));
@@ -1089,8 +1091,7 @@ public class ActorsTests : BunitContext
     [Fact]
     public void CardSizeSlider_WritesTheViewStateCookieOnlyWhenCommitted()
     {
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(new List<ActorCardModel> { new(1, "Mikami Yua", 1, true) });
+        ServeCards(new List<ActorCardModel> { new(1, "Mikami Yua", 1, true) });
 
         var cut = Render<Actors>();
         cut.FindAll("button").Single(b => b.TextContent == "Options").Click();
@@ -1112,8 +1113,7 @@ public class ActorsTests : BunitContext
     [Fact]
     public void TableView_HeaderAndEveryRowShareTheColumnTemplate()
     {
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>())
-            .Returns(new List<ActorCardModel> { new(1, "Mikami Yua", 5, true), new(2, "Remu", 0, false) });
+        ServeCards(new List<ActorCardModel> { new(1, "Mikami Yua", 5, true), new(2, "Remu", 0, false) });
         var cut = Render<Actors>();
 
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Table").Click();
@@ -1127,7 +1127,7 @@ public class ActorsTests : BunitContext
     [Fact]
     public void TheAttentionChipCounts_CountUnidentifiedPerformersOnlyWhileTheyAreShown()
     {
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>()).Returns(new List<ActorCardModel>
+        ServeCards(new List<ActorCardModel>
         {
             new(1, "Mikami Yua", 1, false),
             new(2, "Redhead (ABC-123)", 1, false, IsPlaceholder: true),
@@ -1147,7 +1147,7 @@ public class ActorsTests : BunitContext
     {
         var short1 = new ActorCardModel(1, "Short One", 1, false, HeightCm: 150);
         var tall = new ActorCardModel(2, "Tall One", 1, false, HeightCm: 180);
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>()).Returns(new List<ActorCardModel> { short1, tall });
+        ServeCards(new List<ActorCardModel> { short1, tall });
         var httpContextAccessor = Substitute.For<IHttpContextAccessor>();
         var httpContext = new DefaultHttpContext();
         httpContext.Request.Headers.Cookie = "javbuddy-actors-view=" + Uri.EscapeDataString("""{"HeightMin":170}""");
@@ -1162,7 +1162,7 @@ public class ActorsTests : BunitContext
     [Fact]
     public void TheTableViewHasNoFavoriteHeartForAnUnidentifiedPerformer()
     {
-        actorService.GetActorCardsAsync(Arg.Any<CancellationToken>()).Returns(new List<ActorCardModel>
+        ServeCards(new List<ActorCardModel>
         {
             new(1, "Mikami Yua", 1, false),
             new(2, "Redhead (ABC-123)", 1, false, IsPlaceholder: true),

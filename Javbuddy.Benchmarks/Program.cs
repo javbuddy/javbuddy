@@ -86,6 +86,8 @@ Log($"Library: {movieCount:N0} movies. Iterations per scenario: {options.Iterati
 Log("");
 
 var grid = new MovieGridQueryService(factory);
+// As in the app: the options are kept between calls (the uncached service above recomputes them every time).
+var cachedGrid = new MovieGridQueryService(factory, new MovieLibraryOptionsCache(TimeProvider.System));
 var search = new SearchService(factory);
 var detail = new MovieDetailQueryService(factory);
 var actors = new ActorService(factory);
@@ -104,11 +106,16 @@ var scenarios = new List<(string Name, Func<Task> Run)>
     ("Grid: code prefix \"SSIS\"", () => grid.GetRangeAsync(new MovieGridFilter(CodePrefix: "SSIS"), byAdded, 0, 60)),
     ("Grid: actor filter", () => grid.GetRangeAsync(new MovieGridFilter(ActorIds: [sampleActorId]), byAdded, 0, 60)),
     ("Grid: library options (facets)", () => grid.GetLibraryOptionsAsync()),
+    ("Grid: library options (facets), cached", () => cachedGrid.GetLibraryOptionsAsync()),
     ("Search box \"sum\"", () => search.SearchAsync("sum")),
     ("Movie detail by code (case-insensitive)", () => detail.GetByCodeAsync(sampleCode.ToLowerInvariant())),
     ("Actor by route name (NOCASE)", () => actors.GetByRouteNameAsync(sampleActorRoute.ToUpperInvariant())),
     ("Actor search \"name12\"", () => actors.SearchActorsAsync("name12")),
     ("Actor cards (all actors)", () => actors.GetActorCardsAsync()),
+    ("Actors API: first page of 100", () => actors.GetActorCardPageAsync(null, false, 0, 100)),
+    ("Actors API: search \"name12\", 100", () => actors.GetActorCardPageAsync("name12", false, 0, 100)),
+    ("Actors page: facets + first window of 60", async () => { await actors.GetActorListFacetsAsync(false); await actors.GetActorListPageAsync(new ActorListQuery(), 0, 60); }),
+    ("Actors page: window at 2,000, sorted by movies", () => actors.GetActorListPageAsync(new ActorListQuery { SortField = "movie_count", SortDescending = true }, 2_000, 60)),
     ("Tags list (with usage)", () => tags.GetTagsAsync()),
     ("Tag subtree ids", () => tags.GetTagSubtreeIdsAsync(sampleTagId)),
     ("Scene wall first page", () => scenes.GetPageAsync(new SceneWallFilter(), SceneWallSort.DateAdded, 0, 0, 60)),

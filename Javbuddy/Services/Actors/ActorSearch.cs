@@ -27,15 +27,4 @@ public static class ActorSearch
             || (a.R18DevName != null && DbText.Like(a.R18DevName, pattern, esc))
             || a.Aliases.Any(al => DbText.Like(al.Name, pattern, esc));
     }
-
-    /// <summary>The Actors list's text filter, over a loaded card: the display name, either Japanese name or an alias
-    /// contains <paramref name="term"/>, ignoring case.</summary>
-    public static bool MatchesCard(ActorCardModel actor, string term)
-    {
-        var search = term.Trim();
-        return actor.DisplayName.Contains(search, StringComparison.OrdinalIgnoreCase)
-            || (actor.JapaneseNameKanji != null && actor.JapaneseNameKanji.Contains(search, StringComparison.OrdinalIgnoreCase))
-            || (actor.JapaneseNameKana != null && actor.JapaneseNameKana.Contains(search, StringComparison.OrdinalIgnoreCase))
-            || (actor.Aliases != null && actor.Aliases.Any(al => al.Contains(search, StringComparison.OrdinalIgnoreCase)));
-    }
 }

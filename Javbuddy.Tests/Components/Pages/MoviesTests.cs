@@ -2040,6 +2040,47 @@ public class MoviesTests : BunitContext
         cut.WaitForAssertion(() => Assert.Equal(2, grid.Calls("GetLibraryOptionsAsync")), TimeSpan.FromSeconds(2));
     }
 
+    [Fact]
+    public void MovieChangeNotifier_Burst_ReadsTheLibraryOptionsOncePerInterval_ButKeepsTheCountsAndWindowFresh()
+    {
+        using var factory = SetUpServices();
+        using (var db = factory.CreateDbContext())
+        {
+            db.Movies.Add(new Movie { Code = "AAA-001", MetaStudio = "S1" });
+            db.SaveChanges();
+        }
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        Services.AddSingleton<TimeProvider>(time);
+        var grid = CountGridQueries(factory);
+        var notifier = Services.GetRequiredService<MovieChangeNotifier>();
+        var cut = Render<Movies>();
+        Assert.Equal(1, grid.Calls("GetLibraryOptionsAsync"));
+
+        // The first notification of a burst reads everything...
+        notifier.NotifyChanged();
+        cut.WaitForAssertion(() => Assert.Equal(2, grid.Calls("GetLibraryOptionsAsync")), TimeSpan.FromSeconds(2));
+
+        // ...the ones right after it only the counts and the window.
+        var statusBefore = grid.Calls("GetStatusCountsAsync");
+        using (var db = factory.CreateDbContext())
+        {
+            db.Movies.Add(new Movie { Code = "BBB-002", Status = MovieStatus.Got });
+            db.SaveChanges();
+        }
+        notifier.NotifyChanged();
+        notifier.NotifyChanged();
+        cut.WaitForAssertion(() =>
+        {
+            Assert.True(grid.Calls("GetStatusCountsAsync") > statusBefore);
+            Assert.Contains("All (2)", cut.Markup);
+        }, TimeSpan.FromSeconds(2));
+        Assert.Equal(2, grid.Calls("GetLibraryOptionsAsync"));
+
+        // Once the interval has passed, the options catch up without another notification.
+        time.Advance(TimeSpan.FromSeconds(8));
+        cut.WaitForAssertion(() => Assert.Equal(3, grid.Calls("GetLibraryOptionsAsync")), TimeSpan.FromSeconds(2));
+    }
+
     /// <summary>Replaces the grid query service with a pass-through that counts calls per method.</summary>
     private CountingGridQueries CountGridQueries(IDbContextFactory<AppDbContext> factory)
     {

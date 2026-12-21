@@ -135,7 +135,7 @@ public interface IMovieGridQueryService
     Task<List<int>> GetNfoDriftMovieIdsAsync(MovieGridFilter filter, IReadOnlyCollection<NfoDriftKind> kinds, CancellationToken ct = default);
 }
 
-public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFactory) : IMovieGridQueryService
+public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFactory, MovieLibraryOptionsCache? optionsCache = null) : IMovieGridQueryService
 {
     public async Task<int> CountAsync(MovieGridFilter filter, CancellationToken ct = default)
     {
@@ -156,7 +156,12 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         return new MovieStatusCounts(totalCount, missingCount, gotCount);
     }
 
-    public async Task<MovieLibraryOptions> GetLibraryOptionsAsync(CancellationToken ct = default)
+    /// <summary>Served from <see cref="MovieLibraryOptionsCache"/> when there is one: the lists are shared between callers,
+    /// so they must be treated as read-only.</summary>
+    public Task<MovieLibraryOptions> GetLibraryOptionsAsync(CancellationToken ct = default) =>
+        optionsCache is null ? LoadLibraryOptionsAsync(ct) : optionsCache.GetAsync(() => LoadLibraryOptionsAsync(default), ct);
+
+    private async Task<MovieLibraryOptions> LoadLibraryOptionsAsync(CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
@@ -388,26 +393,31 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
             .ToListAsync(ct);
     }
 
+    // The four single-list readers below serve the page restored from its prerendered state; they read the same cached options.
     public async Task<List<MovieActorOption>> GetActorTagOptionsAsync(CancellationToken ct = default)
     {
+        if (optionsCache is not null) return [.. (await GetLibraryOptionsAsync(ct)).ActorTags];
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         return await LoadActorTagOptionsAsync(db, ct);
     }
 
     public async Task<List<string>> GetStudioOptionsAsync(CancellationToken ct = default)
     {
+        if (optionsCache is not null) return [.. (await GetLibraryOptionsAsync(ct)).Studios];
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         return await LoadStudioOptionsAsync(db, ct);
     }
 
     public async Task<List<string>> GetGenreOptionsAsync(CancellationToken ct = default)
     {
+        if (optionsCache is not null) return [.. (await GetLibraryOptionsAsync(ct)).Genres];
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         return await LoadGenreOptionsAsync(db, ct);
     }
 
     public async Task<List<MovieActorOption>> GetActorOptionsAsync(CancellationToken ct = default)
     {
+        if (optionsCache is not null) return [.. (await GetLibraryOptionsAsync(ct)).Actors];
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         return await LoadLinkedActorOptionsAsync(db, ct);
     }

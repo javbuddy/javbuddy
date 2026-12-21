@@ -2,6 +2,7 @@ using Javbuddy.Components;
 using Javbuddy.Data;
 using Javbuddy.Services.Backups;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Startup;
@@ -96,6 +97,8 @@ builder.Services.AddAppDbContextFactory(provider, connectionString, (sp, options
         options.AddInterceptors(new SqlitePragmaInterceptor());
     // Keeps the stored effective actors' stale flag in step with every tracked write.
     options.AddInterceptors(sp.GetRequiredService<ClipActorStaleInterceptor>());
+    // Drops the Movies grid's cached library facets after a save that changes what they list.
+    options.AddInterceptors(sp.GetRequiredService<LibraryFacetsInvalidationInterceptor>());
 });
 
 builder.Services

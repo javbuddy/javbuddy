@@ -19,7 +19,7 @@
 
 @* While the actors load, the toolbar and chips render at once and the grid shows empty cards
    (docs/ui-guidelines.md, "Loading states"). *@
-@if (actors is { Count: 0 })
+@if (facets is { ActorCount: 0 })
 {
     <p class="text-muted">No actors yet. <a href="actors/add/new">Add one</a> or <a href="actors/add/import">import from your movies</a>.</p>
 }
@@ -133,13 +133,13 @@ else
 
     <div class="actor-attention-chips">
         <span class="text-muted small">Needs attention:</span>
-        <button type="button" class="actor-attention-chip @(filter.Photo == ActorPhotoFilter.MissingPhoto ? "active" : "")" @onclick="ToggleNoPhotoChip">No photo <b>@if (actors is null) { <Skeleton Width="1.2em" /> } else { @attentionCounts.NoPhoto }</b></button>
-        <button type="button" class="actor-attention-chip @(filter.NoMetadataOnly ? "active" : "")" @onclick="() => ApplyFilterAsync(() => filter.NoMetadataOnly = !filter.NoMetadataOnly)">No metadata <b>@if (actors is null) { <Skeleton Width="1.2em" /> } else { @attentionCounts.NoMetadata }</b></button>
-        <button type="button" class="actor-attention-chip @(filter.Movies == ActorMovieFilter.NoMovies ? "active" : "")" @onclick="ToggleNoMoviesChip">No movies <b>@if (actors is null) { <Skeleton Width="1.2em" /> } else { @attentionCounts.NoMovies }</b></button>
-        <button type="button" class="actor-attention-chip @(filter.MissingMoviesOnly ? "active" : "")" @onclick="() => ApplyFilterAsync(() => filter.MissingMoviesOnly = !filter.MissingMoviesOnly)">Missing movies <b>@if (actors is null) { <Skeleton Width="1.2em" /> } else { @attentionCounts.MissingMovies }</b></button>
+        <button type="button" class="actor-attention-chip @(filter.Photo == ActorPhotoFilter.MissingPhoto ? "active" : "")" @onclick="ToggleNoPhotoChip">No photo <b>@if (facets is null) { <Skeleton Width="1.2em" /> } else { @facets.NoPhoto }</b></button>
+        <button type="button" class="actor-attention-chip @(filter.NoMetadataOnly ? "active" : "")" @onclick="() => ApplyFilterAsync(() => filter.NoMetadataOnly = !filter.NoMetadataOnly)">No metadata <b>@if (facets is null) { <Skeleton Width="1.2em" /> } else { @facets.NoMetadata }</b></button>
+        <button type="button" class="actor-attention-chip @(filter.Movies == ActorMovieFilter.NoMovies ? "active" : "")" @onclick="ToggleNoMoviesChip">No movies <b>@if (facets is null) { <Skeleton Width="1.2em" /> } else { @facets.NoMovies }</b></button>
+        <button type="button" class="actor-attention-chip @(filter.MissingMoviesOnly ? "active" : "")" @onclick="() => ApplyFilterAsync(() => filter.MissingMoviesOnly = !filter.MissingMoviesOnly)">Missing movies <b>@if (facets is null) { <Skeleton Width="1.2em" /> } else { @facets.MissingMovies }</b></button>
     </div>
 
-    @if (actors is null)
+    @if (facets is null)
     {
         <div class="actor-grid @(viewMode == ActorViewMode.Table ? "actor-table" : $"size-{sizeStep}")" aria-busy="true">
             @for (var i = 0; i < LoadingCardCount; i++)
@@ -165,13 +165,13 @@ else
     }
     else
     {
-    @if (filteredActors.Count == 0)
+    @if (filteredCount == 0)
     {
         @if (filter.OnlyFavoritesFiltered)
         {
             <p class="text-muted">No favorite actors yet. Mark an actor with the heart icon to add them to your favorites.</p>
         }
-        else if (!filter.ShowUnidentified && !filter.HasActiveFilters && actors.All(a => a.IsPlaceholder))
+        else if (!filter.ShowUnidentified && !filter.HasActiveFilters && facets.IdentifiedCount == 0)
         {
             <p class="text-muted">No actors yet. The unidentified performers on your movies are hidden: tick <strong>Show unidentified</strong> in Filter to list them.</p>
         }
@@ -212,7 +212,7 @@ else
         <VirtualizedGrid @ref="grid"
                          WindowStart="EffectiveWindowStart"
                          WindowCount="visibleActors.Count"
-                         TotalCount="filteredActors.Count"
+                         TotalCount="filteredCount"
                          GridSelector=".actor-grid"
                          CardSelector=".actor-card, .actor-row"
                          ActivePath="/actors"
@@ -337,7 +337,8 @@ else
     private const int InitialWindowSize = 60;
     private const string WindowStartCookieName = "javbuddy-actors-window-start";
 
-    private List<ActorCardModel>? actors;
+    // The list's filter-independent counts; null while the page loads.
+    private ActorListFacets? facets;
     private bool jellyfinEnabled;
     private readonly ActorListFilter filter = new();
     private readonly Debouncer textFilterDebouncer = new();
@@ -348,7 +349,6 @@ else
     private int sizeStep = ActorsViewState.DefaultSizeStep;
     private bool showOptionsModal;
     private readonly HashSet<string> extraColumns = new(ActorCardText.DefaultTableColumns);
-    private (int NoPhoto, int NoMetadata, int NoMovies, int MissingMovies) attentionCounts;
     private IReadOnlyList<string> availableCupSizes = [];
 
     private int windowStart;
@@ -360,50 +360,56 @@ else
 
     private VirtualizedGrid? grid;
 
-    private List<ActorCardModel> filteredActors = [];
+    // Only the window the grid shows is loaded: the service filters, sorts and pages the list.
+    private int filteredCount;
     private List<ActorCardModel> visibleActors = [];
+    private int loadGeneration;
 
     private int AlignDown(int index) => columns > 1 ? index - (index % columns) : index;
 
-    private int EffectiveWindowStart => filteredActors.Count == 0 ? 0 : AlignDown(Math.Min(windowStart, Math.Max(0, filteredActors.Count - 1)));
+    private int EffectiveWindowStart => filteredCount == 0 ? 0 : AlignDown(Math.Min(windowStart, Math.Max(0, filteredCount - 1)));
 
-    private void UpdateVisibleActors()
+    // The latest request wins: the grid asks for a new window on every scroll step, and a slower, older answer must not
+    // replace a newer one.
+    private async Task LoadWindowAsync()
     {
-        if (filteredActors.Count == 0)
+        var generation = ++loadGeneration;
+        var query = filter.ToQuery();
+        var start = AlignDown(windowStart);
+        var page = await ActorService.GetActorListPageAsync(query, start, windowCount);
+        if (generation != loadGeneration) return;
+
+        filteredCount = page.TotalCount;
+        // The filter shrank under the saved window: show the last one the list still has.
+        if (EffectiveWindowStart != start)
         {
-            visibleActors = [];
-            return;
+            page = await ActorService.GetActorListPageAsync(query, EffectiveWindowStart, windowCount);
+            if (generation != loadGeneration) return;
         }
-        visibleActors = filteredActors.Skip(EffectiveWindowStart).Take(windowCount).ToList();
+        visibleActors = [.. page.Cards];
     }
 
     // What the attention chips and the height and cup filters offer comes from the actors the list can show: an
     // unidentified placeholder has no metadata or filmography to chase, so it only counts once it is shown.
     private bool? facetsShowUnidentified;
 
-    private void UpdateListFacets()
+    private async Task LoadFacetsAsync()
     {
-        var pool = actors is null ? [] : filter.ShowUnidentified ? actors : actors.Where(a => !a.IsPlaceholder).ToList();
-        attentionCounts = (
-            pool.Count(a => !a.HasImage),
-            pool.Count(a => !a.HasMetadata),
-            pool.Count(a => a.MovieCount == 0),
-            pool.Count(a => a.MissingCount > 0));
-        filter.HeightBounds = ActorCardText.HeightBounds(pool);
-        availableCupSizes = ActorCardText.AvailableCupSizes(pool);
+        facets = await ActorService.GetActorListFacetsAsync(filter.ShowUnidentified);
+        facetsShowUnidentified = filter.ShowUnidentified;
+        filter.HeightBounds = facets.HeightBounds;
+        availableCupSizes = facets.CupSizes;
     }
 
-    private void UpdateFilteredAndVisibleActors()
+    private async Task ReloadListAsync()
     {
         // The facets (height bounds above all) come first: a height range restored from the saved view only filters once
         // the bounds it is measured against are known.
         if (facetsShowUnidentified != filter.ShowUnidentified)
         {
-            facetsShowUnidentified = filter.ShowUnidentified;
-            UpdateListFacets();
+            await LoadFacetsAsync();
         }
-        filteredActors = actors is null ? [] : filter.Apply(actors).ToList();
-        UpdateVisibleActors();
+        await LoadWindowAsync();
     }
 
     protected override async Task OnInitializedAsync()
@@ -431,9 +437,7 @@ else
         }
 
         jellyfinEnabled = await ActorService.IsJellyfinEnabledAsync();
-        var items = await ActorService.GetActorCardsAsync();
-        actors = items.ToList();
-        UpdateFilteredAndVisibleActors();
+        await ReloadListAsync();
     }
 
     private const string PersistStateKey = "actors-view-state";
@@ -504,9 +508,8 @@ else
         return ValueTask.CompletedTask;
     }
 
-    /// <summary>VirtualizedGrid's LoadRange: moves the window to the range the viewport needs. The whole
-    /// filtered list is already in memory, so this only re-slices it.</summary>
-    public Task SetVisibleRange(int start, int count, int gridColumns)
+    /// <summary>VirtualizedGrid's LoadRange: moves the window to the range the viewport needs, loading just that page.</summary>
+    public async Task SetVisibleRange(int start, int count, int gridColumns)
     {
         columns = Math.Max(1, gridColumns);
         var clampedStart = AlignDown(Math.Max(0, start));
@@ -516,11 +519,9 @@ else
         {
             windowStart = clampedStart;
             windowCount = clampedCount;
-            UpdateVisibleActors();
+            await LoadWindowAsync();
             StateHasChanged();
         }
-
-        return Task.CompletedTask;
     }
 
     // The single hook point for persisting filter/sort selections: every mutator calls this to
@@ -533,7 +534,7 @@ else
     {
         windowStart = 0;
         scrollToTopPending = true;
-        UpdateFilteredAndVisibleActors();
+        await ReloadListAsync();
         await SaveViewStateAsync();
     }
 
@@ -617,21 +618,19 @@ else
     private async Task ToggleFavorite(ActorCardModel actor)
     {
         var newStatus = await ActorService.ToggleFavoriteAsync(actor.Id);
-        if (actors is not null)
+        var idx = visibleActors.FindIndex(a => a.Id == actor.Id);
+        if (idx >= 0)
         {
-            var idx = actors.FindIndex(a => a.Id == actor.Id);
-            if (idx >= 0)
-            {
-                actors[idx] = actors[idx] with { IsFavorite = newStatus };
-            }
+            visibleActors[idx] = visibleActors[idx] with { IsFavorite = newStatus };
         }
         if (filter.FavoritesOnly)
         {
             await ResetWindow();
         }
-        else
+        else if (filter.SortField == "favorites")
         {
-            UpdateFilteredAndVisibleActors();
+            // The sort moves the actor.
+            await LoadWindowAsync();
         }
     }
 

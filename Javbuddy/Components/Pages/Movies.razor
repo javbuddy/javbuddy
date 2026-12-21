@@ -18,6 +18,7 @@
 @inject NavigationManager Nav
 @inject IJSRuntime JS
 @inject ILogger<Movies> Logger
+@inject TimeProvider Time
 @inject IServiceProvider ServiceProvider
 @inject NfoDriftPushLauncher NfoPushLauncher
 @inject IR18DevReleaseBrowseService ReleaseBrowseService
@@ -501,6 +502,14 @@ else
     private bool libraryReloadRunning;
     private bool libraryReloadPending;
 
+    // How often a burst of notifications may re-read the library-wide options (the heaviest part of a reload: every
+    // studio, genre, actor...). An import raises one about every 2 s; in between, only the counts and the window refresh.
+    private static readonly TimeSpan OptionsReloadInterval = TimeSpan.FromSeconds(8);
+    private long lastOptionsReloadAt = -1;
+    private bool optionsReloadDue;
+    private bool optionsTimerRunning;
+    private readonly CancellationTokenSource disposed = new();
+
     // Raised by MovieChangeNotifier from whatever circuit (browser tab) actually added the
     // movie(s) — e.g. Add New or Library Import running in another tab — so this already-open
     // grid picks it up without the user needing to refresh. Runs off this component's own
@@ -516,33 +525,7 @@ else
                 // own dispatched reads/writes of its data version — see EnsureAsync's comment on why a
                 // racy, cross-thread bump could let a stale window-slide merge slip through.
                 window.MarkDataChanged();
-
-                // A burst of notifications (an import raises one about every 2 s) must not stack concurrent full
-                // reloads: while one runs, later ones only ask for one more pass after it.
-                if (libraryReloadRunning)
-                {
-                    libraryReloadPending = true;
-                    return;
-                }
-
-                libraryReloadRunning = true;
-                try
-                {
-                    do
-                    {
-                        libraryReloadPending = false;
-                        await LoadLibraryOptionsAsync();
-                        NormalizeFiltersToLibrary();
-                        await LoadStatusCountsAsync();
-                        await RefreshWindowInPlaceAsync();
-                        StateHasChanged();
-                    }
-                    while (libraryReloadPending);
-                }
-                finally
-                {
-                    libraryReloadRunning = false;
-                }
+                await RunLibraryReloadAsync();
             }
             catch (Exception ex)
             {
@@ -552,6 +535,76 @@ else
                 // reload, so a swallowed exception here reads as "auto-refresh only works once" —
                 // it silently stops working forever after the first failure with no visible error.
                 Logger.LogError(ex, "Failed to refresh the movie grid after a cross-tab change notification.");
+            }
+        });
+    }
+
+    private async Task RunLibraryReloadAsync()
+    {
+        // A burst of notifications (an import raises one about every 2 s) must not stack concurrent full
+        // reloads: while one runs, later ones only ask for one more pass after it.
+        if (libraryReloadRunning)
+        {
+            libraryReloadPending = true;
+            return;
+        }
+
+        libraryReloadRunning = true;
+        try
+        {
+            do
+            {
+                libraryReloadPending = false;
+                if (lastOptionsReloadAt < 0 || Time.GetElapsedTime(lastOptionsReloadAt) >= OptionsReloadInterval)
+                {
+                    lastOptionsReloadAt = Time.GetTimestamp();
+                    optionsReloadDue = false;
+                    await LoadLibraryOptionsAsync();
+                    NormalizeFiltersToLibrary();
+                }
+                else
+                {
+                    // Too soon after the last options read: leave them as they are and read them once the burst
+                    // has had its interval, so the lists still catch up when the notifications stop.
+                    optionsReloadDue = true;
+                    ScheduleOptionsReload();
+                }
+
+                await LoadStatusCountsAsync();
+                await RefreshWindowInPlaceAsync();
+                StateHasChanged();
+            }
+            while (libraryReloadPending);
+        }
+        finally
+        {
+            libraryReloadRunning = false;
+        }
+    }
+
+    // Always called on the circuit's synchronization context.
+    private void ScheduleOptionsReload()
+    {
+        if (optionsTimerRunning) return;
+        optionsTimerRunning = true;
+        var wait = OptionsReloadInterval - Time.GetElapsedTime(lastOptionsReloadAt);
+        _ = InvokeAsync(async () =>
+        {
+            try
+            {
+                await Task.Delay(wait > TimeSpan.Zero ? wait : TimeSpan.Zero, Time, disposed.Token);
+                // The delay may have ended just before the page was disposed: its continuation still runs after DisposeAsync.
+                disposed.Token.ThrowIfCancellationRequested();
+                optionsTimerRunning = false;
+                if (optionsReloadDue) await RunLibraryReloadAsync();
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch (Exception ex)
+            {
+                optionsTimerRunning = false;
+                Logger.LogError(ex, "Failed to refresh the movie library options after a change notification.");
             }
         });
     }
@@ -959,6 +1012,7 @@ else
     {
         MovieChangeNotifier.Changed -= OnMoviesChangedElsewhere;
         TorrentChangeNotifier.Changed -= OnTorrentsChangedElsewhere;
+        await disposed.CancelAsync();
         if (applicationState is not null)
         {
             persistingSubscription.Dispose();
