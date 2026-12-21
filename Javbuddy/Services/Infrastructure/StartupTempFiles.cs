@@ -13,6 +13,15 @@ public static class StartupTempFiles
     /// <summary>Entries younger than this are left alone.</summary>
     public static readonly TimeSpan MinAge = TimeSpan.FromHours(1);
 
+    /// <summary>The folder SQLite writes its temporary files (VACUUM's copy of the database) to: <c>SQLITE_TMPDIR</c>
+    /// when it names an existing folder, otherwise <paramref name="fallback"/> (the system temp folder).</summary>
+    public static string SqliteTempPath(string? sqliteTmpDir, string fallback) =>
+        !string.IsNullOrWhiteSpace(sqliteTmpDir) && Directory.Exists(sqliteTmpDir) ? sqliteTmpDir : fallback;
+
+    /// <summary><see cref="SqliteTempPath(string?, string)"/> for this process's environment.</summary>
+    public static string SqliteTempPath() =>
+        SqliteTempPath(Environment.GetEnvironmentVariable(SqliteTmpDirVariable), Path.GetTempPath());
+
     /// <summary>Creates <paramref name="sqliteTmpDir"/> when set and sweeps it and <paramref name="tempPath"/>.
     /// Returns how many stale entries were removed.</summary>
     public static int Prepare(string? sqliteTmpDir, string tempPath, DateTime utcNow, ILogger logger)
@@ -57,7 +66,10 @@ public static class StartupTempFiles
                 {
                     if (utcNow - entry.LastWriteTimeUtc < MinAge)
                         continue;
-                    if (entry is DirectoryInfo dir)
+                    // A symlink is unlinked, never followed: what it points at isn't ours to delete.
+                    if (entry.LinkTarget is not null)
+                        File.Delete(entry.FullName);
+                    else if (entry is DirectoryInfo dir)
                         dir.Delete(recursive: true);
                     else
                         entry.Delete();

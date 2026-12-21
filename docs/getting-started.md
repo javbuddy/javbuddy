@@ -96,7 +96,7 @@ Open its web UI, add your indexers (**Indexers → Add Indexer**), and copy the 
 
 ## Health check and read-only root filesystem
 
-The image has a health check that probes `/healthz/live`, so `docker ps` shows `healthy` or `unhealthy` and other services can wait with `depends_on: condition: service_healthy`. It allows a five-minute start period for a long startup restore or migration.
+The image has a health check that probes `/healthz/live`, so `docker ps` shows `healthy` or `unhealthy` and other services can wait with `depends_on: condition: service_healthy`. It allows a five-minute start period for a long startup restore or migration. The probe asks `http://127.0.0.1:8080` from inside the container, so if you change the listening port (`ASPNETCORE_HTTP_PORTS` or `ASPNETCORE_URLS`) or restrict `AllowedHosts`, override `healthcheck:` in your compose file to match.
 
 To harden the container further, run it with a read-only root filesystem. Javbuddy's three folders are volumes, and its scratch space needs a writable `/tmp` (uploads, trickplay and still frames, ffmpeg temp files), which a `tmpfs` provides. Give it an explicit size; it lives in RAM:
 

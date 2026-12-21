@@ -75,4 +75,39 @@ public sealed class StartupTempFilesTests : IDisposable
     [Fact]
     public void Prepare_MissingTempFolder_DoesNothing() =>
         Assert.Equal(0, StartupTempFiles.Prepare(null, Path.Combine(root, "nope"), Now, NullLogger.Instance));
+
+    [Fact]
+    public void Prepare_UnlinksAStaleSymlinkWithoutTouchingItsTarget()
+    {
+        var target = Path.Combine(root, "elsewhere");
+        Directory.CreateDirectory(target);
+        var precious = Path.Combine(target, "keep.txt");
+        File.WriteAllText(precious, "x");
+        var temp = Path.Combine(root, "sys");
+        Directory.CreateDirectory(temp);
+        var link = Directory.CreateSymbolicLink(Path.Combine(temp, "javbuddy-link"), target);
+
+        // The link's own timestamp is "now" and setting it would follow the link, so sweep from a day later instead.
+        var removed = StartupTempFiles.Prepare(null, temp, DateTime.UtcNow.AddDays(1), NullLogger.Instance);
+
+        Assert.Equal(1, removed);
+        Assert.False(Path.Exists(link.FullName));
+        Assert.True(File.Exists(precious));
+    }
+
+    [Fact]
+    public void SqliteTempPath_UsesAnExistingSqliteTmpDir()
+    {
+        var tmp = Directory.CreateDirectory(Path.Combine(root, "data", "tmp")).FullName;
+
+        Assert.Equal(tmp, StartupTempFiles.SqliteTempPath(tmp, "/fallback"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("missing")]
+    public void SqliteTempPath_FallsBackWhenUnsetOrMissing(string? sqliteTmpDir) =>
+        Assert.Equal("/fallback", StartupTempFiles.SqliteTempPath(
+            sqliteTmpDir is { Length: > 0 } ? Path.Combine(root, sqliteTmpDir) : sqliteTmpDir, "/fallback"));
 }
