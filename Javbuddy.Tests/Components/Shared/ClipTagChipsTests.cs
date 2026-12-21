@@ -100,8 +100,8 @@ public class ClipTagChipsTests : BunitContext
 
         AddByTyping(cut);
 
-        // The add runs on the thread pool: it grows the list, then raises OnChanged, then the chip row re-renders.
-        // Wait for all of that, or the remove click below can hit the pre-render DOM and be lost.
+        // The candidate click can queue behind the debounced search still finishing on the thread pool, so the add
+        // (grow the list, raise OnChanged, re-render the chips) may run there after Click returns: wait for all of it.
         cut.WaitForAssertion(() =>
         {
             Assert.Equal([1, 3], tags.Select(t => t.TagId));
@@ -109,6 +109,7 @@ public class ClipTagChipsTests : BunitContext
             Assert.Equal(2, cut.FindAll(".apex-editor-chip").Count);
         });
 
+        // bUnit's Click doesn't wait: if that thread still holds the renderer, the remove is queued and runs later.
         cut.Find(".apex-editor-chip-remove").Click();
 
         cut.WaitForAssertion(() =>
