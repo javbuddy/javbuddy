@@ -167,6 +167,127 @@ public sealed class VideoFileReplacerTests : IDisposable
         Assert.Equal(new[] { videoPath, usersBak }.Order(), Directory.GetFiles(folder).Order());
     }
 
+    // --- Rollback paths: whatever goes wrong, the user's original bytes stay at the original path,
+    // and neither the staging file nor the backup is left behind.
+
+    private Task<VideoRepairResult> ReplaceWithAsync(
+        Func<string, Task<FfmpegRunResult>> produce,
+        Func<FfprobeMediaInfo, string?>? verify = null,
+        CancellationToken ct = default) =>
+        VideoFileReplacer.ReplaceAsync(videoPath, ffmpeg, produce, verify ?? (_ => null), logger: null, ct);
+
+    [Fact]
+    public async Task ReplaceAsync_FfmpegFails_KeepsTheOriginalAndRemovesThePartialOutput()
+    {
+        var result = await ReplaceWithAsync(async staging =>
+        {
+            await File.WriteAllTextAsync(staging, "half");
+            return FfmpegRunResult.Failed("ffmpeg exited with code 1");
+        });
+
+        Assert.False(result.Success);
+        Assert.Equal("ffmpeg exited with code 1", result.ErrorMessage);
+        AssertOriginalKept();
+    }
+
+    [Fact]
+    public async Task ReplaceAsync_ProduceThrows_KeepsTheOriginalAndRemovesThePartialOutput()
+    {
+        var result = await ReplaceWithAsync(async staging =>
+        {
+            await File.WriteAllTextAsync(staging, "half");
+            throw new IOException("disk full");
+        });
+
+        Assert.False(result.Success);
+        Assert.Contains("disk full", result.ErrorMessage);
+        AssertOriginalKept();
+    }
+
+    [Fact]
+    public async Task ReplaceAsync_CancelledWhileProducing_RethrowsAndKeepsTheOriginal()
+    {
+        using var cts = new CancellationTokenSource();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ReplaceWithAsync(async staging =>
+        {
+            await File.WriteAllTextAsync(staging, "half");
+            await cts.CancelAsync();
+            cts.Token.ThrowIfCancellationRequested();
+            return FfmpegRunResult.Ok();
+        }, ct: cts.Token));
+
+        AssertOriginalKept();
+    }
+
+    [Fact]
+    public async Task ReplaceAsync_CancelledWhileVerifying_RethrowsAndKeepsTheOriginal()
+    {
+        using var cts = new CancellationTokenSource();
+        ffmpeg.ProbeAsync(Arg.Is<string>(p => p.Contains(MovieVersionParser.RepairStagingMarker)), Arg.Any<CancellationToken>())
+            .Returns<FfprobeMediaInfo?>(_ => throw new OperationCanceledException(cts.Token));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ReplaceWithAsync(async staging =>
+        {
+            await File.WriteAllTextAsync(staging, "rewritten");
+            return FfmpegRunResult.Ok();
+        }, ct: cts.Token));
+
+        AssertOriginalKept();
+    }
+
+    [Fact]
+    public async Task ReplaceAsync_EmptyOutput_KeepsTheOriginal()
+    {
+        var result = await ReplaceWithAsync(async staging =>
+        {
+            await File.WriteAllBytesAsync(staging, []);
+            return FfmpegRunResult.Ok();
+        });
+
+        Assert.False(result.Success);
+        Assert.Contains("empty output", result.ErrorMessage);
+        AssertOriginalKept();
+    }
+
+    [Fact]
+    public async Task ReplaceAsync_SwapFailsAfterTheOriginalWasMovedAside_RestoresTheOriginal()
+    {
+        // The caller's verify runs last before the rotation; deleting the staging file there makes
+        // the second rename (staging -> original) fail after the original was already moved to its
+        // backup name, which is exactly the window the restore exists for.
+        var result = await ReplaceWithAsync(
+            async staging =>
+            {
+                await File.WriteAllTextAsync(staging, "rewritten");
+                return FfmpegRunResult.Ok();
+            },
+            verify: _ =>
+            {
+                foreach (var staging in Directory.GetFiles(folder, "*" + MovieVersionParser.RepairStagingMarker + "*"))
+                {
+                    File.Delete(staging);
+                }
+                return null;
+            });
+
+        Assert.False(result.Success);
+        Assert.Contains("Replacing the video file failed", result.ErrorMessage);
+        AssertOriginalKept();
+    }
+
+    [Fact]
+    public async Task ReplaceAsync_MissingTarget_FailsWithoutProducing()
+    {
+        File.Delete(videoPath);
+
+        var result = await ReplaceAsync();
+
+        Assert.False(result.Success);
+        Assert.False(produced);
+        Assert.Empty(Directory.GetFiles(folder));
+    }
+
     [Theory]
     [InlineData(100, 101, true)]     // 1 s floor
     [InlineData(100, 98.9, false)]
