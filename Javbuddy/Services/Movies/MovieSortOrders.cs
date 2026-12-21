@@ -20,6 +20,12 @@ public static class MovieSortOrders
     /// <param name="dateAdded">The "added" key: the DateAdded column in SQL, its own expression in memory (EF.Property
     /// only works inside an EF query).</param>
     public static IQueryable<Movie> Apply(IQueryable<Movie> query, MovieGridSort sort, Expression<Func<Movie, DateTime>> dateAdded)
+        // The primary key ends every order: Code is nullable and most keys tie constantly (status is a boolean), and
+        // with a non-unique ORDER BY Postgres may order the rows differently per Skip/Take window, so a paged grid or
+        // API client would see duplicates and skip movies.
+        => ApplyKey(query, sort, dateAdded).ThenBy(m => m.Id);
+
+    private static IOrderedQueryable<Movie> ApplyKey(IQueryable<Movie> query, MovieGridSort sort, Expression<Func<Movie, DateTime>> dateAdded)
     {
         var descending = sort.Descending;
 

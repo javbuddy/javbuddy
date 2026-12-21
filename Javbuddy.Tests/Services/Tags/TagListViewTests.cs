@@ -49,6 +49,20 @@ public class TagListViewTests
         Assert.Equal(["Solo", "ram", "Outdoor", "cosplay"], TagListView.Sort(Catalog, TagSortOrder.DateAddedDesc).Select(t => t.Name));
     }
 
+    [Theory]
+    [InlineData(TagSortOrder.NameAsc)]
+    [InlineData(TagSortOrder.UsageDesc)]
+    [InlineData(TagSortOrder.UsageAsc)]
+    [InlineData(TagSortOrder.DateAddedDesc)]
+    public void Sort_BreaksTiesByIdWhateverOrderTheTagsArriveIn(TagSortOrder sort)
+    {
+        // Same name, usage and date: only the id can order them, so API pages agree across requests.
+        TagListItem[] tied = [Tag(7, "Solo", movies: 2), Tag(3, "Solo", movies: 2), Tag(5, "Solo", movies: 2)];
+
+        Assert.Equal([3, 5, 7], TagListView.Sort(tied, sort).Select(t => t.Id));
+        Assert.Equal([3, 5, 7], TagListView.Sort(tied.AsEnumerable().Reverse(), sort).Select(t => t.Id));
+    }
+
     [Fact]
     public void Apply_DoesNotChangeTheCatalog()
     {
