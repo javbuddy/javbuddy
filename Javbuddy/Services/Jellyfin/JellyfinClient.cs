@@ -29,66 +29,52 @@ public interface IJellyfinClient : IMediaServerClient
     Task<string?> GetServerIdAsync(CancellationToken ct = default);
 }
 
-/// <summary>Reads Jellyfin connection settings from environment variables /
-/// appsettings ("Jellyfin:BaseUrl", "Jellyfin:ExternalUrl", "Jellyfin:ApiKey" —
-/// standard .NET env form "Jellyfin__BaseUrl", "Jellyfin__ExternalUrl" etc.).</summary>
+/// <summary>Reads Jellyfin settings from environment variables / appsettings ("Jellyfin:Enabled", "Jellyfin:BaseUrl",
+/// "Jellyfin:ExternalUrl", "Jellyfin:ApiKey" — standard .NET env form "Jellyfin__BaseUrl" etc.), each overriding its own
+/// Settings field (see <see cref="EnvFieldSet{TSettings}"/>).</summary>
 public static class JellyfinEnvConfig
 {
+    public static readonly EnvFieldSet<JellyfinSettings> Fields = new EnvFieldSet<JellyfinSettings>()
+        .Switch(nameof(JellyfinSettings.Enabled), "Jellyfin:Enabled", s => s.Enabled, (s, v) => s.Enabled = v)
+        .Text(nameof(JellyfinSettings.BaseUrl), "Jellyfin:BaseUrl", s => s.BaseUrl, (s, v) => s.BaseUrl = v)
+        .Text(nameof(JellyfinSettings.ExternalUrl), "Jellyfin:ExternalUrl", s => s.ExternalUrl, (s, v) => s.ExternalUrl = v)
+        .Text(nameof(JellyfinSettings.ApiKey), "Jellyfin:ApiKey", s => s.ApiKey, (s, v) => s.ApiKey = v);
+
     public static bool? GetEnabled(IConfiguration configuration) => EnvConfig.GetBool(configuration, "Jellyfin:Enabled");
 
-    public static string? GetBaseUrl(IConfiguration configuration) => configuration["Jellyfin:BaseUrl"];
-    public static string? GetExternalUrl(IConfiguration configuration) => configuration["Jellyfin:ExternalUrl"];
-    public static string? GetApiKey(IConfiguration configuration) => configuration["Jellyfin:ApiKey"];
+    /// <summary>Whether a base URL and API key are both usable (enabled or not).</summary>
+    public static bool HasRequiredFields(JellyfinSettings settings) =>
+        !string.IsNullOrWhiteSpace(settings.BaseUrl) && !string.IsNullOrWhiteSpace(settings.ApiKey);
 
-    public static bool IsSet(IConfiguration configuration) => EnvConfig.AllSet(GetBaseUrl(configuration), GetApiKey(configuration));
+    /// <summary>Whether any field is set by the environment.</summary>
+    public static bool IsSet(IConfiguration configuration) => Fields.AnySet(configuration);
 }
 
-public class JellyfinClient : ApiClientBase<JellyfinSettings>, IJellyfinClient
+public class JellyfinClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
+    : ApiClientBase<JellyfinSettings>(httpClientFactory, dbFactory, configuration), IJellyfinClient
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
 
-    private readonly EffectiveSettingsResolver<JellyfinSettings> settingsResolver;
+    private readonly EffectiveSettingsResolver<JellyfinSettings> settingsResolver = new(
+        dbFactory,
+        configuration,
+        JellyfinEnvConfig.Fields,
+        (db, ct) => db.JellyfinSettings.ReadSingleRowAsync(ct),
+        JellyfinEnvConfig.HasRequiredFields);
+
     private string? cachedServerId;
     private string? cachedServerIdBaseUrl;
 
     protected override string ServiceName => "Jellyfin";
 
-    public JellyfinClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
-        : base(httpClientFactory, dbFactory, configuration)
-    {
-        settingsResolver = new EffectiveSettingsResolver<JellyfinSettings>(
-            dbFactory,
-            configuration,
-            config => new JellyfinSettings
-            {
-                Enabled = JellyfinEnvConfig.GetEnabled(config) ?? true,
-                BaseUrl = JellyfinEnvConfig.GetBaseUrl(config),
-                ExternalUrl = JellyfinEnvConfig.GetExternalUrl(config),
-                ApiKey = JellyfinEnvConfig.GetApiKey(config)
-            },
-            (db, ct) => db.JellyfinSettings.ReadSingleRowAsync(ct),
-            s => !string.IsNullOrWhiteSpace(s.BaseUrl) && !string.IsNullOrWhiteSpace(s.ApiKey));
-    }
-
     protected override Task<JellyfinSettings?> GetSettingsAsync(CancellationToken ct) => settingsResolver.ResolveAsync(ct);
 
     public async Task<bool> IsEnabledAsync(CancellationToken ct = default)
     {
-        var envEnabled = JellyfinEnvConfig.GetEnabled(Configuration);
-        if (envEnabled == false) return false;
+        if (JellyfinEnvConfig.GetEnabled(Configuration) == false) return false;
 
-        if (JellyfinEnvConfig.IsSet(Configuration))
-        {
-            return envEnabled ?? true;
-        }
-
-        await using var db = await DbFactory.CreateDbContextAsync(ct);
-        var settings = await db.JellyfinSettings.ReadSingleRowAsync(ct);
-        if (settings is null) return false;
-
-        var isConfigured = !string.IsNullOrWhiteSpace(settings.BaseUrl) && !string.IsNullOrWhiteSpace(settings.ApiKey);
-        var isEnabled = envEnabled ?? settings.Enabled;
-        return isEnabled && isConfigured;
+        var settings = await settingsResolver.ResolveMergedAsync(ct);
+        return settings.Enabled && JellyfinEnvConfig.HasRequiredFields(settings);
     }
 
     public async Task<MediaServerLookupResult> LookupMovieAsync(string query, CancellationToken ct = default)

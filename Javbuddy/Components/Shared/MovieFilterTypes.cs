@@ -4,59 +4,6 @@ using Javbuddy.Services.Nfo;
 
 namespace Javbuddy.Components.Shared;
 
-public enum MovieResolutionFilterOption
-{
-    Sd,
-    Hd,
-    FourK,
-    EightK,
-}
-
-public enum MovieScanTypeFilterOption
-{
-    Progressive,
-    Interlaced,
-}
-
-public enum MovieFeatureFilterOption
-{
-    HasSubtitles,
-    HasTrailers,
-    MultipleVersions,
-    // The former "NFO metadata conflict" / "NFO drift: any" option, superseded by the separate
-    // NFO drift filter group. Kept only so saved cookies keep their integer values — never
-    // offered or queried; MovieFilterOptions.MigrateLegacyNfoFeatures converts it on load.
-    LegacyNfoConflict,
-    UnmatchedActors,
-    MissingCast,
-    BrokenBFrames,
-    // Appended last, not listed first: the Movies view-state cookie stores these
-    // as their integer values, so inserting earlier would silently remap a saved selection.
-    // Display order is set by MovieFilterOptions.Features instead.
-    Favorites,
-    // Briefly-shipped drift direction options (the first cut), superseded by the NFO drift
-    // filter group; legacy for the same reason as LegacyNfoConflict.
-    LegacyNfoDriftJavbuddyChanged,
-    LegacyNfoDriftExternalEdit,
-    LegacyNfoDriftBothChanged,
-    //; appended for the same cookie reason as Favorites, shown right after it.
-    HasFavoriteScene,
-    //; appended for the same cookie reason. Superseded by the Scenes count range
-    // (MovieCountSelection); never offered, and MovieFilterOptions.MigrateLegacyHasScenes converts it on load.
-    HasScenes,
-    //; appended for the same cookie reason. A movie with any VR / 3D format (Movie.IsVr).
-    Vr,
-    //; appended for the same cookie reason. A linked actor who is a favorite / retired.
-    HasFavoriteActor,
-    HasRetiredActor,
-    //; appended for the same cookie reason. A movie whose folder has no .nfo (MetaSourceName "Generated").
-    MetadataIncomplete,
-    //; appended for the same cookie reason. A movie with an unidentified performer (Actor.PlaceholderMovieId).
-    HasUnidentifiedActor,
-    //; appended for the same cookie reason. A movie with generated trickplay (scrub-bar thumbnails).
-    HasTrickplay,
-}
-
 /// <summary>What <see cref="MovieFilterToolbar"/> offers to pick from: the library's names, codecs, studios, genres, the
 /// actors and actor tags to filter by, and the bounds of the count, range and actress-attribute sliders. A group or
 /// slider with nothing offered is hidden.</summary>
@@ -201,11 +148,8 @@ public static class MovieFilterOptions
 
     /// <summary>Moves a saved "Has scenes" feature (replaced by the Scenes count range) into that range as "at least 1",
     /// keeping a stricter minimum already set. Returns the selection to use.</summary>
-    public static MovieCountSelection MigrateLegacyHasScenes(ISet<MovieFeatureFilterOption> features, MovieCountSelection counts)
-    {
-        if (!features.Remove(MovieFeatureFilterOption.HasScenes)) return counts;
-        return counts with { Scenes = counts.Scenes with { Min = Math.Max(counts.Scenes.Min ?? 0, 1) } };
-    }
+    public static MovieCountSelection MigrateLegacyHasScenes(ISet<MovieFeatureFilterOption> features, MovieCountSelection counts) =>
+        MovieGridFilterMigrations.MigrateLegacyHasScenes(features, counts);
 
     /// <summary>The NFO drift filter group's options — every direction a movie can drift
     /// in, OR-combined within the group like Scan Type. Selecting all of them means "any drift".</summary>
@@ -256,8 +200,7 @@ public static class MovieFilterOptions
         _ => option.ToString(),
     };
 
-    public static readonly string[] SortFields =
-        ["added", "title", "code", "size", "bitrate", "status", "release", "runtime", "favorites", "scenes", "highlights", "apexes", "cast", "random"];
+    public static IReadOnlyList<string> SortFields => MovieGridSortFields.All;
 
     public static string SortFieldLabel(string field) => field switch
     {

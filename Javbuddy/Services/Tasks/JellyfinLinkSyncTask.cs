@@ -29,7 +29,10 @@ public class JellyfinLinkSyncTask(
     public string Description =>
         "Links movies and actors not yet matched to Jellyfin items so \"Open in Jellyfin\" works.";
 
-    public TimeSpan GetInterval() =>
+    public TimeSpan GetInterval() => ReadInterval(configuration);
+
+    /// <summary><c>Jellyfin:LinkSyncIntervalHours</c> as the task runs it (default 6 hours, at least 15 minutes).</summary>
+    public static TimeSpan ReadInterval(IConfiguration configuration) =>
         EnvConfig.GetInterval(configuration, "Jellyfin:LinkSyncIntervalHours", TimeSpan.FromHours, DefaultInterval, MinimumInterval);
 
     public async Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress)

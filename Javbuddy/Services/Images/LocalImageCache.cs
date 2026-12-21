@@ -1,5 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.DeoVr;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.SceneMedia;
 
 namespace Javbuddy.Services.Images;
@@ -22,17 +23,21 @@ public sealed record ImageCacheSettings(ImageCacheMode Mode, TimeSpan? Ttl, long
 
     public static ImageCacheSettings FromConfiguration(IConfiguration configuration)
     {
-        var mode = Enum.TryParse<ImageCacheMode>(configuration["ImageCache:Mode"], ignoreCase: true, out var configuredMode)
-            ? configuredMode
-            : Default.Mode;
-        var ttl = TryGetPositiveDouble(configuration["ImageCache:TtlHours"]) is { } ttlHours
-            ? (TimeSpan?)TimeSpan.FromHours(ttlHours)
-            : null;
-        var maxSizeBytes = TryGetPositiveDouble(configuration["ImageCache:MaxSizeMb"]) is { } maxSizeMb
-            ? ToMaxSizeBytes(maxSizeMb)
-            : null;
-        return new ImageCacheSettings(mode, ttl, maxSizeBytes);
+        var mode = EnvConfig.GetEnum<ImageCacheMode>(configuration, "ImageCache:Mode") ?? Default.Mode;
+        return new ImageCacheSettings(mode, GetTtl(configuration), GetMaxSizeBytes(configuration));
     }
+
+    /// <summary><c>ImageCache:TtlHours</c>, or null (no expiry) when unset or not a positive number.</summary>
+    public static TimeSpan? GetTtl(IConfiguration configuration)
+    {
+        if (EnvConfig.GetDouble(configuration, "ImageCache:TtlHours", positive: true) is not { } hours) return null;
+        // Beyond TimeSpan's range is as good as no expiry.
+        return hours < TimeSpan.MaxValue.TotalHours ? TimeSpan.FromHours(hours) : null;
+    }
+
+    /// <summary><c>ImageCache:MaxSizeMb</c> in bytes, or null (no limit) when unset or not a positive number.</summary>
+    public static long? GetMaxSizeBytes(IConfiguration configuration) =>
+        EnvConfig.GetDouble(configuration, "ImageCache:MaxSizeMb", positive: true) is { } maxSizeMb ? ToMaxSizeBytes(maxSizeMb) : null;
 
     public bool CachesLocalVariant(string variant) => Mode switch
     {
@@ -44,11 +49,6 @@ public sealed record ImageCacheSettings(ImageCacheMode Mode, TimeSpan? Ttl, long
     public bool CachesExternalImages => Mode == ImageCacheMode.AllMovies;
 
     public bool IsExpired(DateTime updatedAtUtc) => Ttl is { } ttl && updatedAtUtc < DateTime.UtcNow - ttl;
-
-    private static double? TryGetPositiveDouble(string? raw) =>
-        double.TryParse(raw, out var value) && value > 0 && !double.IsInfinity(value) && !double.IsNaN(value)
-            ? value
-            : null;
 
     // A configured MaxSizeMb large enough to overflow long once converted to bytes is invalid
     // input, not a real limit — fall back to unlimited rather than throwing at startup.
@@ -70,12 +70,8 @@ public static class LocalImageCacheEnvConfig
         return string.IsNullOrWhiteSpace(path) ? null : path;
     }
 
-    public static int GetQuality(IConfiguration configuration, string key, int defaultValue)
-    {
-        var raw = configuration[$"ImageCache:{key}"];
-        if (!int.TryParse(raw, out var value)) return defaultValue;
-        return Math.Clamp(value, 1, 100);
-    }
+    public static int GetQuality(IConfiguration configuration, string key, int defaultValue) =>
+        EnvConfig.GetInt(configuration, $"ImageCache:{key}") is { } value ? Math.Clamp(value, 1, 100) : defaultValue;
 }
 
 /// <summary>Maps a cached image opaque StorageId to its sharded WebP location (a WebM video for a

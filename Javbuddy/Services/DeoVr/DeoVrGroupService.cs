@@ -1,6 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
-using Javbuddy.Components.Shared;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
@@ -12,20 +12,38 @@ namespace Javbuddy.Services.DeoVr;
 /// already deserialized.</summary>
 public sealed record DeoVrGroupDefinition(int Id, string Name, MovieGridFilter Filter, MovieGridSort Sort);
 
-/// <summary>A group's MovieGridFilter stored as JSON, enums by name so reordering an enum can't
-/// silently change a saved group. Unreadable JSON reads as no filter.</summary>
+/// <summary>A group's MovieGridFilter stored as JSON: a <c>"v"</c> format version followed by the filter's
+/// properties under their C# names, enums by name so reordering an enum can't silently change a saved group.
+/// Version 1 is the record's shape as it was when the version was introduced, which is also what groups saved
+/// before it hold (without the <c>"v"</c>), so both read the same way. Renaming a property or an enum member of
+/// <see cref="MovieGridFilter"/> changes this stored format: bump <see cref="CurrentVersion"/> and convert the
+/// older shape in <see cref="Deserialize"/> (DeoVrGroupFilterTests pins the names). Unreadable JSON reads as no filter.</summary>
 public static class DeoVrGroupFilter
 {
+    public const int CurrentVersion = 1;
+    private const string VersionProperty = "v";
+
     private static readonly JsonSerializerOptions Options = new() { Converters = { new JsonStringEnumConverter() } };
 
-    public static string Serialize(MovieGridFilter filter) => JsonSerializer.Serialize(filter, Options);
+    public static string Serialize(MovieGridFilter filter)
+    {
+        var json = new JsonObject { [VersionProperty] = CurrentVersion };
+        foreach (var (name, value) in JsonSerializer.SerializeToNode(filter, Options)!.AsObject().ToList())
+        {
+            json[name] = value?.DeepClone();
+        }
+        return json.ToJsonString();
+    }
 
     public static MovieGridFilter Deserialize(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return new MovieGridFilter();
         try
         {
-            return MigrateLegacyHasScenes(JsonSerializer.Deserialize<MovieGridFilter>(json, Options) ?? new MovieGridFilter());
+            if (JsonNode.Parse(json) is not JsonObject stored) return new MovieGridFilter();
+            // No "v" is a group saved before the format was versioned: the same shape as version 1.
+            stored.Remove(VersionProperty);
+            return MigrateLegacyHasScenes(stored.Deserialize<MovieGridFilter>(Options) ?? new MovieGridFilter());
         }
         catch (JsonException)
         {
@@ -39,7 +57,7 @@ public static class DeoVrGroupFilter
     {
         if (filter.Features is not { } saved || !saved.Contains(MovieFeatureFilterOption.HasScenes)) return filter;
         var features = new HashSet<MovieFeatureFilterOption>(saved);
-        var counts = MovieFilterOptions.MigrateLegacyHasScenes(features, filter.Counts ?? MovieCountSelection.Empty);
+        var counts = MovieGridFilterMigrations.MigrateLegacyHasScenes(features, filter.Counts ?? MovieCountSelection.Empty);
         return filter with { Features = [.. features], Counts = counts };
     }
 }
@@ -112,6 +130,5 @@ public sealed class DeoVrGroupService(IDbContextFactory<AppDbContext> dbFactory)
         await db.SaveChangesAsync(ct);
     }
 
-    private static string NormalizeSortField(string? field) =>
-        MovieFilterOptions.SortFields.Contains(field) ? field! : MovieFilterOptions.SortFields[0];
+    private static string NormalizeSortField(string? field) => MovieGridSortFields.Normalize(field);
 }

@@ -6,10 +6,28 @@ Javbuddy uses standard .NET configuration (`IConfiguration`), supporting both `a
 
 1. **Environment Variables**: Highest priority. Overrides values from `appsettings.json`.
 2. **`appsettings.json`**: Baseline defaults for deployment-level settings (database connection, logging, static asset reloading).
-3. **Database (UI Settings)**: For integrations that support runtime UI configuration (e.g. Javinizer, Jellyfin, Prowlarr, qBittorrent, Path Mappings), database-stored values are used when the corresponding environment variables are not set. When environment variables are set, they lock the configuration and override the UI.
+3. **Database (UI Settings)**: For settings that also have a form in the UI, the value saved there is used when the setting's environment variable is unset.
+
+**One rule for every setting with a UI form: per field.** Each environment variable that is set overrides its own field and locks it in the form; every other field comes from what is saved in the UI. So you can keep a secret in the environment (`Prowlarr__ApiKey`) and enter the URL on **Settings > Connections**. An integration counts as configured when the merged result has its required fields (a base URL and an API key; the solver needs only its address). A variable set to an empty value, or to a value that doesn't parse (see [Value Formats](#value-formats)), counts as unset. Environment values are never written to the database: saving the form keeps the saved value of each locked field, so removing the variable later brings the saved value back.
+
+| Settings | Keys | How environment variables apply |
+|---|---|---|
+| javinizer-go, Prowlarr, Jellyfin, qBittorrent, challenge solver | `Javinizer__BaseUrl`/`ExternalUrl`/`ApiKey`, `Prowlarr__…`, `Jellyfin__Enabled`/`BaseUrl`/`ExternalUrl`/`ApiKey`, `QBittorrent__BaseUrl`/`ExternalUrl`/`ApiKey`/`Category`, `ChallengeSolver__BaseUrl`/`MaxTimeoutMs` | Per field |
+| Backups, DeoVR, trickplay, new-movie artwork, apex playback, r18.dev, minnano-av.com | `Backup__*`, `DeoVr__Enabled`, `Trickplay__*`, `NewMovieArtwork__*`, `ApexPlayback__*`, `R18Dev__Enabled`, `MinnanoAv__UseChallengeSolver` | Per field |
+| Local library roots | `LocalLibrary__RootPaths__0`, `__1`, … | The whole list: any entry set replaces the saved list |
+| Path mappings | `PathMapping__QBittorrentPrefix`/`JavinizerPrefix`/`AppPrefix` | As one mapping: once both prefixes are set, it replaces every mapping saved in the UI |
+| Everything else (database, storage paths, image cache and upload, intervals, `Api__Key`, `Mcp__*`, destination aliases, ffmpeg, tracing) | | Environment or `appsettings.json` only; no UI form |
 
 > [!WARNING]
 > In ASP.NET Core, declaring an optional configuration key as an empty string (e.g. `"Path": ""`) in `appsettings.json` assigns an empty string value rather than leaving it unset (`null`). Optional keys should be omitted from `appsettings.json` so the application can apply its built-in defaults.
+
+## Value Formats
+
+- **Switches** (`DeoVr__Enabled`, `Backup__Enabled`, `Mcp__AllowDestructive` and the like) take `true`/`false`, `1`/`0`, `yes`/`no` or `on`/`off`, in any case.
+- **Numbers** use a `.` as the decimal point (`ImageCache__TtlHours=1.5`) and no thousands separator, whatever the container's language or `LANG`.
+- **Choices** (`ImageCache__Mode`) take one of the listed names, in any case.
+
+A value that doesn't fit is ignored, and the setting's saved value or default applies instead. Javbuddy logs one warning per such variable at startup, naming it and what it accepts, e.g. `Ignoring ImageCache__Mode="localmovie": expected Disabled, Thumbnails, LocalMovies, AllMovies.`
 
 ## Environment Variable Syntax
 
@@ -90,7 +108,7 @@ Set on **System → Backups**; each setting here overrides its field there and l
 |---|---|---|---|
 | `Javinizer:BaseUrl` | `Javinizer__BaseUrl` | *(none)* | Base URL for internal communication with the `javinizer-go` backend (e.g. `http://javinizer:8080`). |
 | `Javinizer:ExternalUrl` | `Javinizer__ExternalUrl` | *(none)* | Optional browser-facing URL if different from `BaseUrl`. |
-| `Javinizer:ApiToken` | `Javinizer__ApiToken` | *(none)* | API token for `javinizer-go` authentication. |
+| `Javinizer:ApiKey` | `Javinizer__ApiKey` | *(none)* | API token for `javinizer-go` authentication. `Javinizer__ApiToken`, its former name, still works when `Javinizer__ApiKey` is unset (logging a deprecation warning at startup) but will be removed. |
 | `Javinizer:DestinationAliases` | `Javinizer__DestinationAliases__0__Name`, `Javinizer__DestinationAliases__0__Path` | `[]` | Named destinations offered in Torrent sort, one `Name`/`Path` pair per index (`__1__Name`, …). `Path` is the folder as javinizer-go sees it, and must be inside one of javinizer-go's `api.security.allowed_directories` (Javbuddy warns when it isn't). |
 
 #### Prowlarr (Torrent Indexer)
@@ -107,9 +125,11 @@ Optional. A service speaking FlareSolverr's `/v1` API that opens a real browser 
 
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
-| `FlareSolverr:BaseUrl` | `FlareSolverr__BaseUrl` | *(none)* | Address of the solver (e.g. `http://flaresolverr:8191`). Locks the form on **Settings > Connections**. |
-| `FlareSolverr:MaxTimeoutMs` | `FlareSolverr__MaxTimeoutMs` | `60000` | How long the solver may spend on one page, challenge included. |
+| `ChallengeSolver:BaseUrl` | `ChallengeSolver__BaseUrl` | *(none)* | Address of the solver (e.g. `http://flaresolverr:8191`). Locks the address on **Settings > Connections**. |
+| `ChallengeSolver:MaxTimeoutMs` | `ChallengeSolver__MaxTimeoutMs` | `60000` | How long the solver may spend on one page, challenge included. |
 | `MinnanoAv:UseChallengeSolver` | `MinnanoAv__UseChallengeSolver` | `true` | Whether minnano-av.com may be fetched through the solver on a challenge. Overrides, and locks, the checkbox on **Settings > Metadata**. |
+
+`FlareSolverr__BaseUrl` and `FlareSolverr__MaxTimeoutMs`, their former names, still work when the new name is unset (logging a deprecation warning at startup) but will be removed.
 
 Add either one next to Javbuddy in Compose (Trawl is a self-hosted alternative that answers the same API on the same port):
 
@@ -307,6 +327,44 @@ Database spans always follow the current OpenTelemetry database conventions (`db
 
 The once-a-minute scheduler check and the `/metrics` gauge refresh aren't traced. Time a trace can't account for is mostly first-request warm-up (query compilation, JIT) and Blazor rendering, which have no spans of their own.
 
+### Metrics (Prometheus)
+
+`/metrics` serves Prometheus metrics (text exposition format), unauthenticated, like the health probes: ASP.NET Core, HttpClient, .NET runtime and EF Core instrumentation from OpenTelemetry, plus Javbuddy's own series below. Its own series' names and labels are a stable contract from 1.0 on; a rename is a breaking change and is listed in the CHANGELOG. Only counters end in `_total`. A counter or histogram appears once it has recorded something, and a gauge marked *absent* has no sample until there is a value. Library counts (movies, actors, library composition, image cache size, last backup) are refreshed in the background while something scrapes, so they can lag a few minutes behind.
+
+| Series | Type | Labels | Meaning |
+|---|---|---|---|
+| `javbuddy_movies` | gauge | `status` (`Got`, `Missing`) | Tracked movies. |
+| `javbuddy_actors` | gauge | | Tracked actors. |
+| `javbuddy_library_video_files_by_codec` | gauge | `codec` | Library video files, by normalized video codec. |
+| `javbuddy_library_video_files_by_resolution` | gauge | `resolution_bucket` | Library video files, by resolution bucket (from frame width). |
+| `javbuddy_library_video_files_by_container` | gauge | `container` | Library video files, by normalized container. |
+| `javbuddy_image_cache_files` | gauge | | Files in the image cache. |
+| `javbuddy_image_cache_bytes` | gauge | | Total size of the image cache. |
+| `javbuddy_image_cache_conversions_total` | counter | | On-demand image cache conversions. |
+| `javbuddy_last_backup_age_seconds` | gauge | | Seconds since the newest database backup; absent when there is none. |
+| `javbuddy_scheduled_task_runs_total` | counter | `task`, `outcome` | Scheduled task runs. |
+| `javbuddy_scheduled_task_duration_seconds` | histogram | `task` | Scheduled task run time. |
+| `javbuddy_scheduled_task_last_success_timestamp_seconds` | gauge | `task` | Unix time of each task's last successful run; absent for a task that never succeeded. |
+| `javbuddy_torrent_grabs_total` | counter | `outcome` | Torrent grab attempts. |
+| `javbuddy_vr_merge_jobs_total` | counter | `outcome` | VR part-merge jobs. |
+| `javbuddy_vr_merge_active_jobs` | gauge | | VR part-merge jobs running now. |
+| `javbuddy_ffmpeg_runs_total` | counter | `operation`, `outcome` | ffmpeg/ffprobe runs (`success`, `failed`, `cancelled`). |
+| `javbuddy_ffmpeg_duration_seconds` | histogram | `operation` | ffmpeg/ffprobe run time, excluding time queued on a gate. |
+| `javbuddy_ffmpeg_gate_wait_seconds` | histogram | `gate` | Time spent waiting for a free ffmpeg slot. |
+| `javbuddy_ffmpeg_active_processes` | gauge | `gate` (`long`, `short`, `none`) | ffmpeg/ffprobe processes running now. |
+| `javbuddy_ffmpeg_gate_queue_depth` | gauge | `gate` | Callers waiting for a free ffmpeg slot; persistently above 0 means ffmpeg is the bottleneck. |
+| `javbuddy_ffmpeg_input_media_seconds_total` | counter | `operation` | Seconds of media covered by successful runs. |
+| `javbuddy_ffmpeg_input_bytes_total` | counter | `operation` | Input size of successful whole-file runs. |
+| `javbuddy_ffmpeg_output_bytes_total` | counter | `operation` | Bytes written by successful runs. |
+| `javbuddy_ffmpeg_speed_ratio` | histogram | `operation` | Media seconds per wall-clock second; low values point at slow disks or NAS mounts. |
+| `javbuddy_ffmpeg_failures_total` | counter | `operation`, `reason` | Failed runs, by reason from stderr (`invalid_data`, `no_such_file`, `moov_atom_missing`, `permission`, `other`). |
+| `javbuddy_ffmpeg_kills_total` | counter | `operation` | Process trees killed (a cancelled run). |
+| `javbuddy_ffmpeg_priority_downgrade_failures_total` | counter | | Processes that couldn't be lowered to below-normal priority. |
+| `javbuddy_ffmpeg_binary_available` | gauge | | 1 when both ffmpeg and ffprobe were found, else 0. |
+| `javbuddy_ffmpeg_binary_info` | gauge | `version` | Constant 1, labelled with the ffmpeg version; absent when it couldn't be read. |
+
+Every series also carries the exporter's `otel_scope_name="Javbuddy"` label, and `target_info` carries the service name (see `OTEL_SERVICE_NAME` above).
+
 ---
 
 ## Docker Compose Example
@@ -329,7 +387,7 @@ services:
       - ImageCache__MaxSizeMb=2048
       - ImageUpload__MaxSizeMb=20
       - Javinizer__BaseUrl=http://javinizer:8080
-      - Javinizer__ApiToken=your-token-here
+      - Javinizer__ApiKey=your-token-here
       - Jellyfin__BaseUrl=http://jellyfin:8096
       - Jellyfin__ApiKey=your-jellyfin-api-key
       - QBittorrent__BaseUrl=http://qbittorrent:8080
