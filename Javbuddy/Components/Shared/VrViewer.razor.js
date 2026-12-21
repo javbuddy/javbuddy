@@ -18,7 +18,10 @@ const DRAG_THRESHOLD_PX = 4;
 const CONTROLS_STRIP_PX = 56;
 const MAX_DEVICE_PIXEL_RATIO = 2;
 
-const instances = new WeakMap();
+// Keyed by a per-component string, not the root element: the component is disposed after its element has left
+// the DOM (e.g. enhanced navigation with the player open), where Blazor can no longer resolve the ElementReference,
+// so a lookup by root would find nothing and leave the window listener and the frame loop running.
+const instances = new Map();
 
 const VERTEX_SHADER = `
 attribute vec2 aPos;
@@ -65,8 +68,8 @@ void main() {
     gl_FragColor = texture2D(uVideo, vec2(0.25 + e.x * 0.25, 0.5 - e.y * 0.5));
 }`;
 
-export function init(root, videoSelector) {
-    dispose(root);
+export function init(root, videoSelector, key) {
+    dispose(key);
 
     const video = document.querySelector(videoSelector);
     const canvas = root?.querySelector('.vr-viewer-canvas');
@@ -168,6 +171,11 @@ export function init(root, videoSelector) {
 
     const render = () => {
         if (stopped) return;
+        // Its element left the DOM without dispose reaching us: stop rather than render forever.
+        if (!canvas.isConnected) {
+            dispose(key);
+            return;
+        }
         frameRequest = requestAnimationFrame(render);
 
         // Without requestVideoFrameCallback, re-upload every animation frame while playing.
@@ -303,7 +311,7 @@ export function init(root, videoSelector) {
 
     frameRequest = requestAnimationFrame(render);
 
-    instances.set(root, () => {
+    instances.set(key, () => {
         stop();
         resizeObserver.disconnect();
         video.removeEventListener('error', onVideoError);
@@ -326,11 +334,11 @@ export function init(root, videoSelector) {
     });
 }
 
-export function dispose(root) {
-    const teardown = root && instances.get(root);
+export function dispose(key) {
+    const teardown = instances.get(key);
     if (teardown) {
         teardown();
-        instances.delete(root);
+        instances.delete(key);
     }
 }
 

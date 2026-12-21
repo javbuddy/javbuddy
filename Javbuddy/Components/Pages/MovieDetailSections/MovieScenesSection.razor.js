@@ -5,7 +5,9 @@ export function scrollShelf(shelf, direction) {
     shelf?.scrollBy({ left: direction * shelf.clientWidth * 0.8, behavior: "smooth" });
 }
 
-const timelines = new WeakMap();
+// Keyed by a per-component string, not the root element: the section is disposed after its element has left
+// the DOM, where Blazor can no longer resolve the ElementReference, so the teardown would find nothing.
+const timelines = new Map();
 
 // Hovering the scenes timeline previews the movie at that moment: the bar previews the time under
 // the pointer; a highlight pin scrubs across the whole highlight. The frame only ever follows the
@@ -13,8 +15,8 @@ const timelines = new WeakMap();
 // `trickplay` is the movie's TrickplayLayout, or null (then only the time and name show);
 // `highlightTrickplay` maps a highlight's id to its own denser set. Clicking the bar outside any
 // scene asks `dotNetRef` to play from there.
-export function initTimeline(root, trickplay, highlightTrickplay, durationSeconds, dotNetRef) {
-    disposeTimeline(root);
+export function initTimeline(root, trickplay, highlightTrickplay, durationSeconds, dotNetRef, key) {
+    disposeTimeline(key);
     if (!root || !(durationSeconds > 0)) return;
 
     const bar = root.querySelector('.movie-scenes-timeline-bar');
@@ -137,7 +139,7 @@ export function initTimeline(root, trickplay, highlightTrickplay, durationSecond
         },
     });
 
-    timelines.set(root, () => {
+    timelines.set(key, () => {
         hide();
         root.removeEventListener('pointerenter', preloadSheets);
         root.removeEventListener('pointermove', onMove);
@@ -148,10 +150,10 @@ export function initTimeline(root, trickplay, highlightTrickplay, durationSecond
     });
 }
 
-export function disposeTimeline(root) {
-    const teardown = root && timelines.get(root);
+export function disposeTimeline(key) {
+    const teardown = timelines.get(key);
     if (teardown) {
         teardown();
-        timelines.delete(root);
+        timelines.delete(key);
     }
 }

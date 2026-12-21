@@ -248,6 +248,7 @@
     private object? pendingDelete;
     private IJSObjectReference? jsModule;
     private ElementReference topBlock;
+    private readonly string topFitKey = Guid.NewGuid().ToString("N");
     private PlayheadShortcuts<ClipEditor>? shortcuts;
     private static readonly Dictionary<string, string> ShortcutBindings = new()
     {
@@ -292,7 +293,7 @@
         {
             try
             {
-                await module.InvokeVoidAsync("watchTopFit", topBlock);
+                await module.InvokeVoidAsync("watchTopFit", topBlock, topFitKey);
                 // A hovered scene row plays its preview in the browser, so hovering costs no round trip.
                 hoverModule = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/ClipCard.razor.js");
                 hoverPreviews = await hoverModule.InvokeAsync<IJSObjectReference>("bindHoverPreviews", editorRef, ".scene-editor-item");
@@ -1366,7 +1367,7 @@
             if (hoverModule is not null) await hoverModule.DisposeAsync();
             if (jsModule is not null)
             {
-                await jsModule.InvokeVoidAsync("unwatchTopFit", topBlock);
+                await jsModule.InvokeVoidAsync("unwatchTopFit", topFitKey);
                 await jsModule.DisposeAsync();
             }
         }

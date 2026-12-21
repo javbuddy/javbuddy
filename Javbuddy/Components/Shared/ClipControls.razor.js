@@ -7,7 +7,10 @@
 import { bindFullscreen, bindTouchScrub, bindTransport, formatTime, placePreview, trickplayThumbnails } from './ScrubBar.razor.js';
 
 const LOOP_KEY = 'javbuddy-clip-loop';
-const instances = new WeakMap();
+// Keyed by a per-component string, not the root element: the component is disposed after its element has left
+// the DOM (e.g. enhanced navigation with the player open), where Blazor can no longer resolve the ElementReference,
+// so a lookup by root would find nothing and leave the window listeners (and any frame loop) running.
+const instances = new Map();
 
 function readLoop() {
     try {
@@ -43,8 +46,8 @@ function writeLoop(loop) {
 // `options`: { videoSelector, startSeconds, endSeconds (null = the video's end), trickplay,
 // playlist, hasPrevious }. `newClip`: another clip than the last init's (or the first), rather than the
 // same clip with a changed range or place. Returns the remembered Loop choice. Called again for each clip.
-export function init(root, dotnet, options, newClip) {
-    dispose(root);
+export function init(root, dotnet, options, newClip, key) {
+    dispose(key);
     // `done` once this clip hands over to .NET (its end, Next, Previous): the next clip loads into the
     // same <video> before .NET re-inits, and this clip's range mustn't pull it back meanwhile.
     const state = { loop: readLoop(), done: false, showThumbnail: null };
@@ -258,24 +261,24 @@ export function init(root, dotnet, options, newClip) {
         unbindFullscreen();
         if (frame) cancelAnimationFrame(frame);
     };
-    instances.set(root, state);
+    instances.set(key, state);
     return state.loop;
 }
 
-export function setLoop(root, loop) {
+export function setLoop(key, loop) {
     writeLoop(loop);
-    const state = instances.get(root);
+    const state = instances.get(key);
     if (state) state.loop = loop;
 }
 
-export function setTrickplay(root, config) {
-    instances.get(root)?.setTrickplay?.(config);
+export function setTrickplay(key, config) {
+    instances.get(key)?.setTrickplay?.(config);
 }
 
-export function dispose(root) {
-    const state = root && instances.get(root);
+export function dispose(key) {
+    const state = instances.get(key);
     if (state) {
         state.teardown?.();
-        instances.delete(root);
+        instances.delete(key);
     }
 }

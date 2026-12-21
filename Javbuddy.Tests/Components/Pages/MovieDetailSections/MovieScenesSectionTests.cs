@@ -291,6 +291,21 @@ public class MovieScenesSectionTests : BunitContext
     }
 
     [Fact]
+    public async Task LeavingThePage_DisposesTheTimelineByTheKeyItWasInitialisedWith()
+    {
+        var module = JSInterop.SetupModule("./Components/Pages/MovieDetailSections/MovieScenesSection.razor.js");
+        var cut = RenderSection();
+        cut.WaitForAssertion(() => Assert.NotEmpty(module.Invocations["initTimeline"]));
+
+        await cut.Instance.DisposeAsync();
+
+        // A string, not the element: the element has left the DOM by the time this runs, where Blazor can't
+        // resolve it, so the timeline's listeners would otherwise stay bound.
+        var key = Assert.IsType<string>(module.Invocations["initTimeline"].Last().Arguments[5]);
+        Assert.Equal(key, Assert.Single(module.Invocations["disposeTimeline"]).Arguments[0]);
+    }
+
+    [Fact]
     public void Timeline_HandsTheMoviesTrickplayToTheHoverPreview()
     {
         var layout = new TrickplayLayout(320, 180, 10, 10, 360, 10_000, 3600, "/trickplay/7/abc/{index}.webp");
