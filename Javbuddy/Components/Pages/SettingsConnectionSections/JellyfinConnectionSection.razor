@@ -113,7 +113,7 @@
     {
         saved = false;
         testResult = null;
-        saved = await form.SaveAsync(row => ConnectionSettingsSaveService.SaveJellyfinConnectionAsync(row));
+        saved = await form.SaveAsync(() => ConnectionSettingsSaveService.GetJellyfinAsync(), row => ConnectionSettingsSaveService.SaveJellyfinConnectionAsync(row));
         return saved;
     }
 

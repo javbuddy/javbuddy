@@ -43,7 +43,15 @@ public abstract class ApiClientBase<TSettings>(IHttpClientFactory httpClientFact
 
     protected HttpClient CreateClient() => HttpClientFactory.CreateClient(HttpClientName);
 
-    protected static string CombineUrl(string baseUrl, string path) => baseUrl.TrimEnd('/') + path;
+    /// <summary>Joins <paramref name="path"/> onto the base URL. A base URL that isn't an absolute http(s) address
+    /// (<c>192.168.1.5:9696</c>, <c>localhost:9696</c>) throws <see cref="InvalidBaseUrlException"/>, which
+    /// <see cref="ExecuteAsync{T}"/> reports as "Invalid base URL for X" instead of letting HttpClient fail on it.</summary>
+    protected static string CombineUrl(string baseUrl, string path) =>
+        !string.IsNullOrWhiteSpace(baseUrl) && ConnectionUrl.IsValidOrEmpty(baseUrl)
+            ? baseUrl.Trim().TrimEnd('/') + path
+            : throw new InvalidBaseUrlException();
+
+    private sealed class InvalidBaseUrlException : Exception;
 
     /// <summary>Runs <paramref name="action"/> against a fresh client under a CTS linked to
     /// <paramref name="ct"/> and canceled after <paramref name="timeout"/>. A timeout or
@@ -67,10 +75,8 @@ public abstract class ApiClientBase<TSettings>(IHttpClientFactory httpClientFact
         {
             return onFailure($"Request to {ServiceName} timed out.");
         }
-        catch (Exception ex) when (ex is InvalidOperationException or UriFormatException || ex is NotSupportedException && ex.Message.Contains("scheme", StringComparison.OrdinalIgnoreCase))
+        catch (InvalidBaseUrlException)
         {
-            // A base URL without an http(s) scheme is rejected by HttpClient: "192.168.1.5:9696" is a relative URI, and
-            // "localhost:9696" parses with the scheme "localhost" ("The 'localhost' scheme is not supported").
             return onFailure($"Invalid base URL for {ServiceName}.");
         }
         catch (HttpRequestException ex)

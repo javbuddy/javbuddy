@@ -69,7 +69,7 @@
     {
         saved = false;
         testResult = null;
-        saved = await form.SaveAsync(row => ConnectionSettingsSaveService.SaveQBittorrentAsync(row));
+        saved = await form.SaveAsync(() => ConnectionSettingsSaveService.GetQBittorrentAsync(), row => ConnectionSettingsSaveService.SaveQBittorrentAsync(row));
         return saved;
     }
 

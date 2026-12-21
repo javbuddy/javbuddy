@@ -67,7 +67,7 @@
     {
         saved = false;
         testResult = null;
-        saved = await form.SaveAsync(row => ConnectionSettingsSaveService.SaveJavinizerAsync(row));
+        saved = await form.SaveAsync(() => ConnectionSettingsSaveService.GetJavinizerAsync(), row => ConnectionSettingsSaveService.SaveJavinizerAsync(row));
         return saved;
     }
 

@@ -86,14 +86,18 @@ public sealed class EnvFieldForm<TSettings>(EnvFieldSet<TSettings> fields, IConf
         return toSave;
     }
 
-    /// <summary>Validates the editable URLs, then saves <see cref="ToSave"/> through <paramref name="save"/>. Returns
-    /// false (with <see cref="UrlError"/> set, nothing saved) when a URL isn't an absolute http(s) address.</summary>
-    public async Task<bool> SaveAsync(Func<TSettings, Task> save)
+    /// <summary>Validates the editable URLs, re-reads the saved row through <paramref name="reload"/>, then saves
+    /// <see cref="ToSave"/> through <paramref name="save"/>. Returns false (with <see cref="UrlError"/> set, nothing
+    /// saved) when a URL isn't an absolute http(s) address. The re-read means "keep" (a blank secret, a locked field)
+    /// keeps what is saved now, not what was saved when the form opened, so a key saved meanwhile from another tab
+    /// isn't silently reverted or wiped.</summary>
+    public async Task<bool> SaveAsync(Func<Task<TSettings>> reload, Func<TSettings, Task> save)
     {
         UrlError = FirstUrlError();
         if (UrlError is not null)
             return false;
 
+        stored = await reload();
         var row = ToSave();
         await save(row);
         stored = row;

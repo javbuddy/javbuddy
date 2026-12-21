@@ -110,6 +110,39 @@ public class ConnectionSecretsTests : BunitContext
     }
 
     [Fact]
+    public async Task EnvKey_IsNeverSaved_AndTheStoredKeyIsKept()
+    {
+        using var db = (await ArrangeProwlarrAsync(new() { ["Prowlarr:ApiKey"] = EnvSecret })).Db;
+
+        var cut = Render<ProwlarrConnectionSection>();
+        cut.FindAll("input.form-control")[1].Change("https://prowlarr.example.com");
+        cut.Find("form").Submit();
+
+        cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
+        Assert.Equal(StoredSecret, await StoredKeyAsync(db));
+    }
+
+    [Fact]
+    public async Task BlankSave_KeepsAKeySavedMeanwhileFromAnotherTab()
+    {
+        using var db = (await ArrangeProwlarrAsync(storedKey: null)).Db;
+
+        var cut = Render<ProwlarrConnectionSection>();
+        // Another tab saves a key after this form opened.
+        await using (var ctx = await db.CreateDbContextAsync())
+        {
+            (await ctx.ProwlarrSettings.SingleAsync()).ApiKey = "other-tab-key";
+            await ctx.SaveChangesAsync();
+        }
+        cut.FindAll("input.form-control")[1].Change("https://prowlarr.example.com");
+        cut.Find("form").Submit();
+
+        cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
+        Assert.Equal("other-tab-key", await StoredKeyAsync(db));
+        Assert.DoesNotContain("other-tab-key", cut.Markup);
+    }
+
+    [Fact]
     public async Task ClearSavedValue_RemovesTheStoredKeyOnSave()
     {
         using var db = (await ArrangeProwlarrAsync()).Db;

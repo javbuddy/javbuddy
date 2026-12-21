@@ -10,7 +10,7 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ### Security
 
-- **Settings › Connections no longer sends stored or environment API keys to the browser (#287).** The javinizer-go token and the Prowlarr, Jellyfin and qBittorrent keys used to be filled into their (masked) inputs, so they sat in the page and the live DOM for anyone who opened the page, and an env-set key was loaded the same way. Secrets are now write-only: the field starts empty and shows "(saved — leave blank to keep)" for a saved key or "Set via `Prowlarr__ApiKey`" for an environment one. Saving with the field blank keeps the saved key, typing a value replaces it, and a new **Clear saved value** link removes it. Test connection still uses the saved or environment key. The rule is in `docs/ui-guidelines.md` for future integrations.
+- **Settings › Connections no longer sends stored or environment API keys to the browser (#287).** The javinizer-go token and the Prowlarr, Jellyfin and qBittorrent keys used to be filled into their (masked) inputs, so they sat in the page and the live DOM for anyone who opened the page, and an env-set key was loaded the same way. Secrets are now write-only: the field starts empty and shows "(saved — leave blank to keep)" for a saved key or "Set via `Prowlarr__ApiKey`" for an environment one. Saving with the field blank keeps the saved key (including one saved meanwhile from another tab), typing a value replaces it, and a new **Clear saved value** link removes it. Test connection still uses the saved or environment key. The rule is in `docs/ui-guidelines.md` for future integrations.
 
 ### Changed
 

@@ -63,7 +63,7 @@
     {
         saved = false;
         testResult = null;
-        saved = await form.SaveAsync(row => ConnectionSettingsSaveService.SaveFlareSolverrAsync(row));
+        saved = await form.SaveAsync(() => ConnectionSettingsSaveService.GetFlareSolverrAsync(), row => ConnectionSettingsSaveService.SaveFlareSolverrAsync(row));
         return saved;
     }
 
