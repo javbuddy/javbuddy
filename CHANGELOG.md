@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ### Changed
 
+- **Breaking (API and MCP): the API key is no longer read from the `?apikey=` query string (#279).** `/api/v1` and `/mcp` accept it only in the `X-Api-Key` header or as `Authorization: Bearer <key>`; a key in the URL, even the right one, is now a 401, and the 401 no longer suggests sending it there. URLs end up in reverse-proxy access logs, browser history and shell history, and the key allows deleting library folders. Each wrong key is now logged at Warning with the caller's address and the path, never the key.
 - **Breaking (API and MCP): every enum in `/api/v1` now uses one spelling, camelCase names, and numbers are refused (#256).** A movie's status was `"Got"`/`"Missing"` in movie lists, details, search and the deleted-movie history but `"got"`/`"wanted"` in `/movies/status`, `/parse` and the catalog; it is now `wanted` or `got` everywhere: in responses, in request bodies (`PUT /movies/{id}/status` and `POST /movies/bulk` take `{"status":"wanted"}`), in the `status` query parameter of `GET /movies` (which took `got`/`missing`) and in the `/movies/query` filter. The value changes are:
   - movie status (`status`, `previousStatus`, the `/movies/query` filter's `status`): `Missing` → `wanted`, `Got` → `got`;
   - content type (`contentType`, also in the `/movies/{id}/metadata` and `/files/{fileId}` PATCH bodies): `Censored`/`Uncensored`/`Decensored` → `censored`/`uncensored`/`decensored`;

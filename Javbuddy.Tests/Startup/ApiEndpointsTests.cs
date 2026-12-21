@@ -64,21 +64,29 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
 
         await AssertProblemAsync(await client.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/v1/system/tasks") { Headers = { { "X-Api-Key", "wrong" } } }), HttpStatusCode.Unauthorized);
         await AssertProblemAsync(await client.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/v1/system/tasks") { Headers = { Authorization = new AuthenticationHeaderValue("Bearer", "wrong") } }), HttpStatusCode.Unauthorized);
-        await AssertProblemAsync(await client.GetAsync("/api/v1/system/tasks?apikey=wrong"), HttpStatusCode.Unauthorized);
     }
 
     [Fact]
-    public async Task CorrectKey_IsAcceptedAsHeaderBearerOrQuery()
+    public async Task CorrectKey_IsAcceptedAsHeaderOrBearer()
     {
         var client = Client(key: null);
 
         var header = await client.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/v1/system/tasks") { Headers = { { "X-Api-Key", ApiAppFactory.Key } } });
         var bearer = await client.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/v1/system/tasks") { Headers = { Authorization = new AuthenticationHeaderValue("Bearer", ApiAppFactory.Key) } });
-        var query = await client.GetAsync($"/api/v1/system/tasks?apikey={ApiAppFactory.Key}");
 
         Assert.Equal(HttpStatusCode.OK, header.StatusCode);
         Assert.Equal(HttpStatusCode.OK, bearer.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, query.StatusCode);
+    }
+
+    // API-2 (#279): the query-string key source was dropped before 1.0, so a key in the URL can't leak into proxy
+    // logs; even the correct key there is a 401, and the 401 no longer advertises it.
+    [Fact]
+    public async Task KeyInTheQueryString_IsNotAccepted()
+    {
+        var response = await Client(key: null).GetAsync($"/api/v1/system/tasks?apikey={ApiAppFactory.Key}");
+
+        await AssertProblemAsync(response, HttpStatusCode.Unauthorized);
+        Assert.DoesNotContain("apikey", await response.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
