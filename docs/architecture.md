@@ -4,12 +4,13 @@ Consolidates the layering rules already stated piecemeal in `AGENTS.md` — no n
 
 ## Solution layout
 
-`Javbuddy.slnx` covers three sibling project folders:
+`Javbuddy.slnx` covers four sibling project folders:
 - `Javbuddy/` — the Blazor Server app itself.
 - `Javbuddy.Tests/` — xUnit + bUnit (component rendering) + NSubstitute (mocking) unit/component tests.
 - `Javbuddy.E2ETests/` — xUnit + Playwright, driving a real headless Chromium browser against a real Kestrel instance.
+- `Javbuddy.Benchmarks/` — the benchmark harness, run by hand, not in CI.
 
-`dotnet build Javbuddy.slnx` builds all three; test projects are run separately (`dotnet test <project>.csproj`), not via `dotnet test Javbuddy.slnx`, since that would also run the slow E2E suite.
+`dotnet build Javbuddy.slnx` builds all four; test projects are run separately (`dotnet test <project>.csproj`), not via `dotnet test Javbuddy.slnx`, since that would also run the slow E2E suite.
 
 ## Blazor Server constraints
 
@@ -31,7 +32,7 @@ The same long-lived-circuit reasoning is why Blazor CSS isolation (`.razor.css`)
 - `BestEffortFile`, `DiskSpaceGuard`, `ScraperDefaults` — small shared helpers: cleanup-only deletes that never throw for routine IO failures, a free-space preflight, and the browser user agent the scrapers send.
 - `LinkRepointer` — moves a merged-away entity's join rows onto the survivor without duplicating links the target already has (tag and actor merges).
 - `RequestBaseUrl` — the absolute address a request came in on, for links a client follows back (DeoVR's JSON, the OpenAPI document's server). The scheme and host a reverse proxy forwards are already on the request: `Startup/ForwardedHeadersSetup` applies `X-Forwarded-*` from trusted proxies (private networks by default) with ASP.NET Core's forwarded-headers middleware, first in the pipeline.
-- `EnvConfig` — the typed reads (`GetBool`, `GetList`, `AllSet`) behind every integration's `*EnvConfig` class.
+- `EnvConfig` — the typed reads (`GetBool`, `GetList`, `GetInterval`, `AllSet`) behind every integration's `*EnvConfig` class.
 - `ApiKeyAuthentication` — a shared-key authentication handler (`X-Api-Key` header or `Authorization: Bearer`, never the query string; compared in constant time; a 401 ProblemDetails challenge; a wrong key is logged at Warning with the remote address). It's registered as a named scheme that only the public API's authorization policy uses, never as the default scheme, so it guards nothing else.
 - `IObjectStore` / `IObjectStoreProvider` (`ObjectStore.cs`) — durable storage addressed by string keys and streams, never paths. There's one store, under `ObjectStore:Path`; each `ObjectStoreArea` (actor images, trickplay) is a key prefix in it (`PrefixedObjectStore`), the way one S3 bucket would hold them, so a non-filesystem backend is one more `IObjectStore`. `FileSystemObjectStore` is the only implementation today: keys are relative paths, writes are atomic (temp file + rename). The domain wrappers (`ActorImageDataStore`, `TrickplayStore`) keep their layout and indexes (DB rows) on top; tools that need a real file (ffmpeg, upload staging) use local temp and write the result to the store. The disposable image cache is not an object store.
 - `BackgroundJobRunner` — application-owned execution for user-triggered work that must outlive the page that queued it (own DI scope per job, exceptions logged, cancelled and awaited on shutdown). Components queue work through a domain launcher (`ScheduledTaskLauncher`, `ActorBatchEnrichmentLauncher`) instead of a detached `Task.Run`, and pass immutable inputs so a job never retains the component. The video-file job trackers (`VideoRepairJobTracker` for repair, chapter writing and scene detection; `VrMergeJobTracker`) start their jobs on it too, through `BackgroundJobRunner.RunTracked`, which keeps the job's own Task for the page to await; the job resolves its services from the job's scope, not the circuit's.

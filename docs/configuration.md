@@ -19,7 +19,7 @@ Javbuddy uses standard .NET configuration (`IConfiguration`), supporting both `a
 | Everything else (database, storage paths, image cache and upload, intervals, `Api__Key`, `Mcp__*` including `Mcp__Key`, destination aliases, ffmpeg, tracing) | | Environment or `appsettings.json` only; no UI form |
 
 > [!WARNING]
-> In ASP.NET Core, declaring an optional configuration key as an empty string (e.g. `"Path": ""`) in `appsettings.json` assigns an empty string value rather than leaving it unset (`null`). Optional keys should be omitted from `appsettings.json` so the application can apply its built-in defaults.
+> In ASP.NET Core, declaring an optional configuration key as an empty string (e.g. `"Path": ""`) in `appsettings.json` assigns an empty string rather than leaving it unset (`null`). Javbuddy reads a blank value as unset, so it does no harm, but leave optional keys out of `appsettings.json` (the shipped file does) so the built-in default is plainly the one in effect.
 
 ## Value Formats
 
@@ -164,7 +164,35 @@ Add either one next to Javbuddy in Compose (Trawl is a self-hosted alternative t
 
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
-| `LocalLibrary:RootPaths` | `LocalLibrary__RootPaths__0` | `[]` | Array of filesystem paths containing existing organized JAV movie libraries. |
+| `LocalLibrary:RootPaths` | `LocalLibrary__RootPaths__0`, `__1`, … | `[]` | Filesystem paths containing existing organized JAV movie libraries, one per index. Any entry set replaces the list saved on **Settings > Connections**. |
+| | `LocalLibrary__RootPaths` | | The same list as one value instead of indexed entries: a JSON list (`["/media","/media2"]`), or paths separated by commas or newlines. Used only when no indexed entry is set. |
+
+### Trickplay
+
+Scrub-bar preview thumbnails. Each variable overrides, and locks, its field under **Trickplay** on **Settings > Metadata**.
+
+| Key | Environment Variable | Default | Description |
+|---|---|---|---|
+| `Trickplay:GenerateForNewFiles` | `Trickplay__GenerateForNewFiles` | `true` | Queue generation when a library refresh finds a new or changed main video file. |
+| `Trickplay:KeyframeOnly` | `Trickplay__KeyframeOnly` | `false` | Decode only keyframes: much faster, but a thumbnail can be off by up to the gap between keyframes. |
+
+### New movie artwork
+
+Artwork generated from the video for a movie a library rescan imports. Each variable overrides, and locks, its field under **New movie artwork** on **Settings > Metadata**. The generated files are written into the movie's folder, so they need a library mounted read/write (see [Folder permissions](getting-started.md#folder-permissions)).
+
+| Key | Environment Variable | Default | Description |
+|---|---|---|---|
+| `NewMovieArtwork:GenerateExtraFanart` | `NewMovieArtwork__GenerateExtraFanart` | `true` | Generate extrafanart stills for an imported movie that has none. |
+| `NewMovieArtwork:GeneratePosterAndFanart` | `NewMovieArtwork__GeneratePosterAndFanart` | `true` | Generate poster and fanart images for an imported movie that lacks them. |
+
+### Apex playback
+
+How long an apex plays by default. Each variable overrides, and locks, its field under **Apex playback** on **Settings > UI**; an apex's own lead-in and tail still win. A value outside its range counts as unset.
+
+| Key | Environment Variable | Default | Description |
+|---|---|---|---|
+| `ApexPlayback:LeadInSeconds` | `ApexPlayback__LeadInSeconds` | `5` | Seconds played before the apex, 0 to 300. |
+| `ApexPlayback:TailSeconds` | `ApexPlayback__TailSeconds` | `5` | Seconds played after the apex, 1 to 300. |
 
 ### DeoVR
 
@@ -184,6 +212,13 @@ Javbuddy is served from the root of a host only; there is no sub-path (URL base)
 | `ForwardedHeaders:KnownProxies` | `ForwardedHeaders__KnownProxies` (comma-separated) or `__0`, `__1`, … | *(none)* | IP addresses of the proxies to trust. When this or `KnownNetworks` is set, only what is listed is trusted. |
 | `ForwardedHeaders:KnownNetworks` | `ForwardedHeaders__KnownNetworks` (comma-separated) or `__0`, `__1`, … | loopback and private ranges (`127.0.0.0/8`, `::1/128`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`, `fe80::/10`) | CIDR ranges to trust, e.g. `172.18.0.0/16`. |
 
+### Endpoints
+
+Besides the web UI, Javbuddy serves two unauthenticated operational endpoints:
+
+- `/healthz/live` and `/healthz/ready`: health probes for Docker, Kubernetes and uptime monitors. They reveal only whether Javbuddy is up (`live`) and whether its database answers (`ready`). Details: [Health check](getting-started.md#health-check-and-read-only-root-filesystem) and [Operations](operations.md).
+- `/metrics`: the Prometheus scrape endpoint (see [Metrics](#metrics-prometheus)). It describes your library (counts, codecs, task history), so don't expose it publicly: restrict it by source address in the reverse proxy, or scrape the container directly (see [Reverse proxy](reverse-proxy.md)).
+
 ### Public API
 
 A JSON API under `/api/v1` for scripts and other tools, with its OpenAPI document at `/api/v1/openapi.json` and an interactive reference at `/api/docs`. It is off until a key is set: while `Api:Key` is unset or blank, everything under `/api` answers 404, the docs included. Behind a reverse proxy that terminates HTTPS, have it send `X-Forwarded-Proto` (most do by default; see [Reverse proxy](reverse-proxy.md)): the OpenAPI document points `/api/docs` at the address it was requested on, and without the header that's `http://`, which the browser blocks on an HTTPS page.
@@ -193,7 +228,7 @@ A JSON API under `/api/v1` for scripts and other tools, with its OpenAPI documen
 | `Api:Key` | `Api__Key` | *(none)* | The API key; setting it turns the API on. A caller sends it as the `X-Api-Key` header or as `Authorization: Bearer <key>`; a key in the query string (`?apikey=`) isn't accepted, so it can't end up in proxy and browser logs. A missing or wrong key gets a 401, and each wrong key is logged at Warning with the caller's address (never the key). |
 
 - The key allows everything the API does: besides reading, that's adding, editing, merging and deleting movies, actors and tags, managing an actor's photos, albums and portrait, running tasks, writing `.nfo` files, grabbing releases to qBittorrent and removing downloads from it (the downloaded files stay). The only media-library files it deletes are a movie's folder, and only when a delete asks for it with `deleteFiles=true`; deleting an actor also removes the pictures Javbuddy stored for them, as Delete on their page does. Treat it like a password.
-- Only `/api` and `/mcp` need a key (`/mcp` takes its own `Mcp__Key` instead when that's set, see [MCP server](#mcp-server)). The web UI and the media and download routes (`/stream`, `/subtitles`, `/downloads`, `/image-cache`, `/deovr`) are as open as before.
+- Only `/api` and `/mcp` need a key (`/mcp` takes its own `Mcp__Key` instead when that's set, see [MCP server](#mcp-server)). The web UI and the media and download routes (`/stream`, `/subtitles`, `/downloads`, `/image-cache`, `/trickplay`, `/scene-image`, `/highlight-image`, `/apex-image`, `/actor-image`, `/actor-photo`, `/deovr`), plus `/metrics` and `/healthz/*` (see [Endpoints](#endpoints)), are as open as before.
 - The two docs pages load without the key, since they describe the API rather than your library. Every call made from them still needs it: enter it under the reference's authentication settings.
 - The key is read only from the environment (or `appsettings.json`). It isn't saved in the database or in backups, and there's no Settings page for it.
 - **Rotating the key:** change `Api__Key` and restart Javbuddy. The old key stops working at once. Use a long random value, for example the output of `openssl rand -hex 32`.
@@ -220,7 +255,7 @@ An [MCP](https://modelcontextprotocol.io) server at `/mcp`, so an AI assistant s
 - It's a stateless streamable-HTTP MCP server: one endpoint, no session to keep.
 - Adding it to Claude Code: `claude mcp add --transport http javbuddy https://<host>/mcp --header "X-Api-Key: <Mcp__Key value>"`. Other MCP clients take the same address and header. Give the client `Mcp__Key`, not `Api__Key` (see the warning above).
 - Its tools read the library and make the same everyday changes as the JSON API, through the same services: add a movie (adding one you have gives you that one), set status and favorites, tag and untag with tags that already exist and are approved, link actors, edit metadata, fetch metadata from javinizer-go and then apply the fields you pick, rescan one movie, edit up to 200 movies at once, edit an actor's profile and aliases, list an actor's photos, add a photo from an image URL, add and rename albums, move a photo between albums, set an actor's portrait from an image URL or one of their photos, add, rename or move a tag, approve tags, run a task, add or dismiss a Discover release, and take a finished qBittorrent torrent over for a movie (which only reads qBittorrent). It also searches Prowlarr for a movie's releases and reads the download queue, its counts, the download and deleted-movie history and qBittorrent's torrents.
-- It deletes no file in the media library and writes no `.nfo` file: there's no tool to delete a movie's folder, to rename an actor in `.nfo` files when merging, or to sync or push `.nfo` files; those stay in the JSON API, for a person to confirm. That holds on the server only with `Mcp__Key` set: otherwise the assistant's key is `Api__Key`, which opens those routes too. Setting an actor's portrait (`set_actor_portrait`) is on by default and replaces any portrait uploaded before, so it's marked destructive. MCP can't send files, so a new photo or portrait always comes from a URL; uploading a file stays in the JSON API and the web UI (see [Uploading local photos](#uploading-local-photos-from-an-assistant)). Deleting a movie, actor or tag, ignoring tags, merging actors or tags, deleting an actor's photos or albums or their uploaded portrait, grabbing a release and removing a download are off unless `Mcp__AllowDestructive` is `true`; deleting a movie keeps its folder, and removing a download never deletes its files. A metadata edit made through it doesn't create an `.nfo` in a folder that has none, unlike the editor and the JSON API. Running a task runs it as **Run now** does, and some tasks tidy up after themselves (Database Backup removes automatic backups past their retention; Library Maintenance removes actor images nothing uses), but no task touches the media library. The `rescan_movie` tool does what the web UI's **Rescan** does, so it may crop a landscape `poster.jpg` in the movie's folder into portrait, in place (which is why it's marked destructive; it's on by default). It writes no `.nfo` and deletes nothing.
+- It deletes no file in the media library and writes no `.nfo` file: there's no tool to delete a movie's folder, to rename an actor in `.nfo` files when merging, or to sync or push `.nfo` files; those stay in the JSON API, for a person to confirm. That holds on the server only with `Mcp__Key` set: otherwise the assistant's key is `Api__Key`, which opens those routes too. Setting an actor's portrait (`set_actor_portrait`) is on by default and replaces any portrait uploaded before, so it's marked destructive. MCP can't send files, so a new photo or portrait always comes from a URL; uploading a file stays in the JSON API and the web UI (see [Uploading local photos](#uploading-local-photos-from-an-assistant)). Deleting a movie, actor or tag, ignoring tags, merging actors or tags, deleting an actor's photos or albums or their uploaded portrait, grabbing a release and removing a download are off unless `Mcp__AllowDestructive` is `true`; deleting a movie keeps its folder, and removing a download never deletes its files. A metadata edit made through it doesn't create an `.nfo` in a folder that has none, unlike the editor and the JSON API. Running a task runs it as **Run now** does, and some tasks do more than their name says: Database Backup removes automatic backups past their retention, Library Maintenance removes actor images nothing uses, and Library Rescan imports new movies and, with the New movie artwork settings on (the default), then generates their missing extrafanart, poster and fanart into the movie's folder. So `run_task` is not limited to Javbuddy's own data, and it isn't gated by `Mcp__AllowDestructive`. The `rescan_movie` tool does what the web UI's **Rescan** does, so it may crop a landscape `poster.jpg` in the movie's folder into portrait, in place (which is why it's marked destructive; it's on by default). It writes no `.nfo` and deletes nothing.
 - Its list tools return at most 100 items a call (25 unless `take` says otherwise), smaller pages than the JSON API's 500, so one result fits in the assistant's context; `get_actor_photos` pages an actor's photos the same way, and `search_releases` returns the 50 releases with the most seeders along with how many Prowlarr found.
 - An argument with a fixed set of values (a movie's status, a sort, a clip kind, a content type, ...) lists them as an `enum` in the tool's input schema, spelled as in the JSON API (`wanted`, `got`, `most-used`). The server also takes them in another case.
 - Errors come back to the assistant as tool errors with a plain message, with server paths removed. The message also names what the error points at, such as the id of the album or tag a name clashes with ("(albumId 12)") or the invalid arguments.
@@ -268,7 +303,7 @@ Javbuddy converts and caches cover posters, fanart, extrafanart, and actor image
 | `ImageCache:TtlHours` | `ImageCache__TtlHours` | *(none / unlimited)* | Number of hours before cached images are deemed stale and re-fetched/re-generated. |
 | `ImageCache:MaxSizeMb` | `ImageCache__MaxSizeMb` | *(none / unlimited)* | Maximum cache directory size in MB before evicting oldest cached files. |
 | `ImageCache:QualityFull` | `ImageCache__QualityFull` | `82` | WebP conversion quality for full-size images (1-100). |
-| `ImageCache:QualityThumb` | `ImageCache__QualityThumb` | `75` | WebP conversion quality for thumbnails (1-100). |
+| `ImageCache:QualityThumb` | `ImageCache__QualityThumb` | `85` | WebP conversion quality for thumbnails (1-100). |
 
 **`ImageCache:Path` must be a dedicated directory.** The cache is disposable: the Image Cache task's sweep, size-limit eviction and the Purge Cache button on System > Status delete files under it. Javbuddy refuses to start, and the error names both paths, when the object store (`ObjectStore:Path`), the data directory (the SQLite file's folder, or `Data:Path`), the backup folder (`Backup:Path`) or the app's content root is inside the cache directory or is the same directory. So `ImageCache__Path=/data` with `ObjectStore__Path=/data/objects` is refused; use sibling folders like `/cache` and `/objects` instead. The other way round is fine: the default `<ContentRoot>/cache` sits inside the content root. As a second safeguard, cache cleanup only deletes the cache's own files, `<2 hex>/<32-hex id>.webp|.webm|.jpg` (plus the `<32-hex id>.tmp.webp|.tmp.webm` temp files an interrupted scene or highlight still or preview leaves behind), and never touches anything else under the directory, including `clip-exports/`, which clip export cleans up on its own.
 
@@ -396,6 +431,8 @@ Settings of the Docker image itself, read by its entrypoint or by SQLite rather 
 | Environment Variable | Default | Description |
 |---|---|---|
 | `UMASK` | `022` | The umask the Javbuddy process runs with. The default gives new files `0644` and folders `0755`. Set `002` to create group-writable files (`0664`/`0775`) when you share the library through a group; see [Folder permissions](getting-started.md#folder-permissions). |
+| `TZ` | *(none; the container's own, usually UTC)* | The time zone for the times Javbuddy renders on the server (last run, fetched at, …), as an IANA name such as `Europe/Berlin`. The image ships the time zone database. |
+| `ASPNETCORE_HTTP_PORTS` | `8080` | The port Javbuddy listens on inside the container. Map it with `ports:` (`"5000:8080"`); if you change it, override the `healthcheck:` to match. |
 | `SQLITE_TMPDIR` | `/data/tmp` | Where SQLite puts its temporary files, such as the copy `VACUUM` builds. Javbuddy creates the folder at start. Keep it on the `/data` volume (not under `/cache`, whose cleanup would touch it). |
 
 The image also has a `HEALTHCHECK` against `/healthz/live`; see [Health check and read-only root filesystem](getting-started.md#health-check-and-read-only-root-filesystem).
@@ -404,44 +441,27 @@ The image also has a `HEALTHCHECK` against `/healthz/live`; see [Health check an
 
 ## Docker Compose Example
 
-```yaml
-version: "3.8"
+The full, working Compose file (Javbuddy with javinizer-go, qBittorrent and Prowlarr, the `/data`, `/cache` and `/objects` volumes, the library at `/media` and downloads at `/downloads`, both read/write, and `user: PUID:PGID`) is in [Getting started](getting-started.md#2-deploy-the-services); [`docker-compose.yml`](../docker-compose.yml) in the repository is the Javbuddy-only version. The image already sets the database, key ring, cache and object store paths to those volumes, so none of them needs an environment entry. Settings from this page go under the same service's `environment:`, for example:
 
+```yaml
 services:
   javbuddy:
-    image: javbuddy:latest
-    container_name: javbuddy
-    ports:
-      - "5000:8080"
     environment:
-      - ConnectionStrings__Default=Data Source=/config/Javbuddy.db
-      - DataProtection__KeysPath=/config/dataprotection
-      - ImageCache__Path=/cache
-      - ObjectStore__Path=/objects
-      - ImageCache__Mode=LocalMovies
-      - ImageCache__MaxSizeMb=2048
-      - ImageUpload__MaxSizeMb=20
-      - Javinizer__BaseUrl=http://javinizer:8080
-      - Javinizer__ApiKey=your-token-here
-      - Jellyfin__BaseUrl=http://jellyfin:8096
-      - Jellyfin__ApiKey=your-jellyfin-api-key
-      - QBittorrent__BaseUrl=http://qbittorrent:8080
-      - QBittorrent__ApiKey=your-qbittorrent-api-key
-      - QBittorrent__Category=jav
-      - PathMapping__QBittorrentPrefix=/downloads/complete
-      - PathMapping__JavinizerPrefix=/media/downloads
-      - PathMapping__AppPrefix=/data/downloads
-    volumes:
-      - /host/path/to/config:/config        # DB + DataProtection keys — needs reliable POSIX locking
-      - /host/path/to/cache:/cache          # Disposable WebP cache — fast local disk, safe to lose
-      - /host/path/to/objects:/objects      # Durable object store (actor photos, trickplay) — bulk capacity, can be NFS
-      - /host/path/to/media:/data:ro
-    restart: unless-stopped
+      LocalLibrary__RootPaths__0: /media
+      ImageCache__MaxSizeMb: "2048"
+      Javinizer__BaseUrl: http://javinizer:8765
+      Javinizer__ApiKey: your-token-here
+      QBittorrent__BaseUrl: http://qbittorrent:8080
+      QBittorrent__ApiKey: your-qbittorrent-api-key
+      QBittorrent__Category: jav
+      TZ: Europe/Berlin
 ```
+
+[Path mappings](library-guide.md#when-the-services-see-different-paths) are needed only when the services see the same folder at different paths. If, say, qBittorrent reports `/downloads/complete` while javinizer-go sees it at `/media/downloads` and Javbuddy at `/downloads` (mounted read/write, since VR merge writes there), set `PathMapping__QBittorrentPrefix=/downloads/complete`, `PathMapping__JavinizerPrefix=/media/downloads` and `PathMapping__AppPrefix=/downloads`.
 
 ## Kubernetes Example
 
-Illustrates the same three storage tiers as separate `PersistentVolumeClaim`s, each backed by a storage class suited to its access pattern:
+Illustrates the same three storage tiers as separate `PersistentVolumeClaim`s, each backed by a storage class suited to its access pattern. The library is mounted read/write (see [Folder permissions](getting-started.md#folder-permissions)); the example assumes an existing claim `jav-library`. `fsGroup: 1654` makes Kubernetes give the image's user (UID `1654`) write access to volumes that a provisioner created root-owned, which would otherwise crash the first start. The probes use the [health endpoints](#endpoints): the startup probe allows up to five minutes, since a Postgres restore or a migration runs before Javbuddy listens.
 
 ```yaml
 apiVersion: v1
@@ -489,24 +509,32 @@ spec:
     metadata:
       labels: { app: javbuddy }
     spec:
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 1654
       containers:
         - name: javbuddy
-          image: javbuddy:latest
+          image: ghcr.io/javbuddy/javbuddy:latest   # or pin a release, e.g. :1.0.0
           ports:
             - containerPort: 8080
           env:
-            - name: ConnectionStrings__Default
-              value: "Data Source=/data/Javbuddy.db"
-            - name: DataProtection__KeysPath
-              value: /data/dataprotection-keys
-            - name: ImageCache__Path
-              value: /cache
-            - name: ObjectStore__Path
-              value: /objects
+            - name: LocalLibrary__RootPaths__0
+              value: /media
+          startupProbe:
+            httpGet: { path: /healthz/live, port: 8080 }
+            periodSeconds: 10
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: /healthz/live, port: 8080 }
+            periodSeconds: 30
+          readinessProbe:
+            httpGet: { path: /healthz/ready, port: 8080 }
+            periodSeconds: 15
           volumeMounts:
             - { name: data, mountPath: /data }
             - { name: cache, mountPath: /cache }
             - { name: objects, mountPath: /objects }
+            - { name: library, mountPath: /media }
       volumes:
         - name: data
           persistentVolumeClaim: { claimName: javbuddy-data }
@@ -514,4 +542,6 @@ spec:
           persistentVolumeClaim: { claimName: javbuddy-cache }
         - name: objects
           persistentVolumeClaim: { claimName: javbuddy-objects }
+        - name: library
+          persistentVolumeClaim: { claimName: jav-library }
 ```
