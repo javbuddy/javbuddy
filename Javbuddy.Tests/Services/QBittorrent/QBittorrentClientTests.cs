@@ -253,6 +253,21 @@ public class QBittorrentClientTests
     }
 
     [Fact]
+    public async Task GetTorrentsAsync_DbConnectionWithEnvCategory_UsesTheEnvCategory()
+    {
+        using var factory = await SeededFactoryAsync(category: "saved");
+        var server = new FakeQBittorrent();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["QBittorrent:Category"] = "jav"
+        }).Build();
+
+        await CreateClient(server, factory, configuration).GetTorrentsAsync();
+
+        Assert.Equal("?category=jav", Assert.Single(server.Queries));
+    }
+
+    [Fact]
     public async Task GetTorrentsAsync_WithoutACategory_SendsNoCategoryParameter()
     {
         // An empty "category=" would mean "uncategorized" to qBittorrent, not "every category".
