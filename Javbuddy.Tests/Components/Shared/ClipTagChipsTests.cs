@@ -100,15 +100,23 @@ public class ClipTagChipsTests : BunitContext
 
         AddByTyping(cut);
 
-        cut.WaitForAssertion(() => Assert.Equal([1, 3], tags.Select(t => t.TagId)));
-        Assert.Equal(1, changes);
-        Assert.Equal(2, cut.FindAll(".apex-editor-chip").Count);
+        // The add runs on the thread pool: it grows the list, then raises OnChanged, then the chip row re-renders.
+        // Wait for all of that, or the remove click below can hit the pre-render DOM and be lost.
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal([1, 3], tags.Select(t => t.TagId));
+            Assert.Equal(1, changes);
+            Assert.Equal(2, cut.FindAll(".apex-editor-chip").Count);
+        });
 
         cut.Find(".apex-editor-chip-remove").Click();
 
-        Assert.Equal([3], tags.Select(t => t.TagId));
-        Assert.Equal(2, changes);
-        Assert.Single(cut.FindAll(".apex-editor-chip"));
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal([3], tags.Select(t => t.TagId));
+            Assert.Equal(2, changes);
+            Assert.Single(cut.FindAll(".apex-editor-chip"));
+        });
     }
 
     [Fact]
