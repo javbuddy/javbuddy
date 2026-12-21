@@ -11,6 +11,19 @@
 
 <PageTitle>Tags · Javbuddy</PageTitle>
 
+@* The row actions' icons, drawn once here and referenced by <use> in every row, instead of inlined in each. *@
+<svg class="tags-icon-sprite" width="0" height="0" aria-hidden="true" focusable="false">
+    <symbol id="tags-icon-approve" viewBox="0 0 16 16"><path d="M13.854 3.646a.5.5 0 0 1 0 .708l-7 7a.5.5 0 0 1-.708 0l-3.5-3.5a.5.5 0 1 1 .708-.708L6.5 10.293l6.646-6.647a.5.5 0 0 1 .708 0z" /></symbol>
+    <symbol id="tags-icon-filter" viewBox="0 0 16 16"><path d="M1.5 1.5A.5.5 0 0 1 2 1h12a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-.128.334L10 8.692V13.5a.5.5 0 0 1-.342.474l-3 1A.5.5 0 0 1 6 14.5V8.692L1.628 3.834A.5.5 0 0 1 1.5 3.5v-2zm1 .5v1.308l4.372 4.858A.5.5 0 0 1 7 8.5v5.306l2-.666V8.5a.5.5 0 0 1 .128-.334L13.5 3.308V2h-11z" /></symbol>
+    <symbol id="tags-icon-folder" viewBox="0 0 16 16"><path d="M1 3.5A1.5 1.5 0 0 1 2.5 2h2.764c.958 0 1.76.656 1.944 1.576.242 1.208 1.34 2.08 2.592 2.08H13.5A1.5 1.5 0 0 1 15 7.156v6.344a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 13.5V3.5z" /></symbol>
+    <symbol id="tags-icon-pencil" viewBox="0 0 16 16"><path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168l10-10zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207 11.207 2.5zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293l6.5-6.5zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325z" /></symbol>
+    <symbol id="tags-icon-merge" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M1 11.5a.5.5 0 0 0 .5.5h11.793l-3.147 3.146a.5.5 0 0 0 .708.708l4-4a.5.5 0 0 0 0-.708l-4-4a.5.5 0 0 0-.708.708L13.293 11H1.5a.5.5 0 0 0-.5.5zm14-7a.5.5 0 0 1-.5.5H2.707l3.147 3.146a.5.5 0 1 1-.708.708l-4-4a.5.5 0 0 1 0-.708l4-4a.5.5 0 1 1 .708.708L2.707 4H14.5a.5.5 0 0 1 .5.5z" /></symbol>
+    <symbol id="tags-icon-person" viewBox="0 0 16 16"><path d="M8 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm2-3a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm4 8c0 1-1 1-1 1H3s-1 0-1-1 1-4 6-4 6 3 6 4zm-1-.004c-.001-.246-.154-.986-.832-1.664C11.516 10.68 10.289 10 8 10c-2.29 0-3.516.68-4.168 1.332-.678.678-.83 1.418-.832 1.664h10z" /></symbol>
+    <symbol id="tags-icon-ban" viewBox="0 0 16 16"><path d="M15 8A7 7 0 1 1 1 8a7 7 0 0 1 14 0zM8 0a8 8 0 1 0 0 16A8 8 0 0 0 8 0zM2.5 8a5.5 5.5 0 0 1 8.594-4.55L3.45 11.094A5.478 5.478 0 0 1 2.5 8zm2.906 4.55L13.05 4.906A5.5 5.5 0 0 1 5.406 12.55z" /></symbol>
+    <symbol id="tags-icon-trash" viewBox="0 0 16 16"><path d="M5.5 5.5a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5zm2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5zm3.5.5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0V6z" /><path fill-rule="evenodd" d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1v1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4H4.118zM2.5 3h11V2h-11v1z" /></symbol>
+    <symbol id="tags-icon-tag" viewBox="0 0 16 16"><path d="M2 2h5.586a1 1 0 0 1 .707.293l6 6a1 1 0 0 1 0 1.414l-4.586 4.586a1 1 0 0 1-1.414 0l-6-6A1 1 0 0 1 2 7.586V2zm3 3a1 1 0 1 0 0-2 1 1 0 0 0 0 2z" /></symbol>
+</svg>
+
 <h1>Tags</h1>
 
 @if (statusMessage is not null)
@@ -94,7 +107,7 @@
                 <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
                     <input type="text" class="form-control" style="max-width: 280px;" placeholder="Search tags…"
                            value="@search" @oninput="OnSearchInput" />
-                    <select class="form-select" style="max-width: 220px;" @bind="sort" @bind:after="LoadTagsAsync">
+                    <select class="form-select" style="max-width: 220px;" @bind="sort" @bind:after="ApplyView">
                         <option value="@TagSortOrder.NameAsc">Name</option>
                         <option value="@TagSortOrder.UsageDesc">Usage (most)</option>
                         <option value="@TagSortOrder.UsageAsc">Usage (least)</option>
@@ -119,7 +132,9 @@
             }
             else
             {
-                <div class="table-responsive">
+                @* No table-responsive here: its overflow would make this wrapper Virtualize's scroll container, and it
+                   would then render every row. The page itself scrolls. *@
+                <div>
                     <table class="table align-middle mb-0 movie-tags-table">
                         <thead>
                             <tr>
@@ -135,8 +150,7 @@
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach (var tag in tags)
-                            {
+                            <Virtualize Items="tags" Context="tag" ItemSize="TagRowHeight" SpacerElement="tr">
                                 <tr @key="tag.Id">
                                     <td>
                                         <input type="checkbox" class="form-check-input" aria-label="Select @tag.Name"
@@ -190,38 +204,38 @@
                                                 @if (tag.NeedsReview)
                                                 {
                                                     <button type="button" class="btn btn-sm btn-outline-success" title="Approve" @onclick="() => ApproveAsync(tag.Id)">
-                                                        <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M13.854 3.646a.5.5 0 0 1 0 .708l-7 7a.5.5 0 0 1-.708 0l-3.5-3.5a.5.5 0 1 1 .708-.708L6.5 10.293l6.646-6.647a.5.5 0 0 1 .708 0z" /></svg>
+                                                        <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-approve" /></svg>
                                                     </button>
                                                 }
                                                 <button type="button" class="btn btn-sm btn-outline-secondary" title="Filter movies by this tag" @onclick="() => FilterByTag(tag.Name)">
-                                                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M1.5 1.5A.5.5 0 0 1 2 1h12a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-.128.334L10 8.692V13.5a.5.5 0 0 1-.342.474l-3 1A.5.5 0 0 1 6 14.5V8.692L1.628 3.834A.5.5 0 0 1 1.5 3.5v-2zm1 .5v1.308l4.372 4.858A.5.5 0 0 1 7 8.5v5.306l2-.666V8.5a.5.5 0 0 1 .128-.334L13.5 3.308V2h-11z" /></svg>
+                                                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-filter" /></svg>
                                                 </button>
                                                 <button type="button" class="btn btn-sm btn-outline-secondary" title="Set or change parent tag" @onclick="() => OpenParentModal(tag)">
-                                                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M1 3.5A1.5 1.5 0 0 1 2.5 2h2.764c.958 0 1.76.656 1.944 1.576.242 1.208 1.34 2.08 2.592 2.08H13.5A1.5 1.5 0 0 1 15 7.156v6.344a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 13.5V3.5z" /></svg>
+                                                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-folder" /></svg>
                                                 </button>
                                                 <button type="button" class="btn btn-sm btn-outline-secondary" title="Rename" @onclick="() => StartRename(tag)">
-                                                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168l10-10zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207 11.207 2.5zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293l6.5-6.5zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325z" /></svg>
+                                                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-pencil" /></svg>
                                                 </button>
                                                 <button type="button" class="btn btn-sm btn-outline-secondary" title="Merge into another tag" @onclick="() => OpenMergeModal(tag)">
-                                                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M1 11.5a.5.5 0 0 0 .5.5h11.793l-3.147 3.146a.5.5 0 0 0 .708.708l4-4a.5.5 0 0 0 0-.708l-4-4a.5.5 0 0 0-.708.708L13.293 11H1.5a.5.5 0 0 0-.5.5zm14-7a.5.5 0 0 1-.5.5H2.707l3.147 3.146a.5.5 0 1 1-.708.708l-4-4a.5.5 0 0 1 0-.708l4-4a.5.5 0 1 1 .708.708L2.707 4H14.5a.5.5 0 0 1 .5.5z" /></svg>
+                                                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-merge" /></svg>
                                                 </button>
                                                 @if (tag.ParentTagId is null && tag.SubtagCount == 0)
                                                 {
                                                     <button type="button" class="btn btn-sm btn-outline-secondary" title="Make an actor tag (removes it from its movies' genres)" @onclick="() => RequestMakeActorTag(tag)">
-                                                        <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm2-3a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm4 8c0 1-1 1-1 1H3s-1 0-1-1 1-4 6-4 6 3 6 4zm-1-.004c-.001-.246-.154-.986-.832-1.664C11.516 10.68 10.289 10 8 10c-2.29 0-3.516.68-4.168 1.332-.678.678-.83 1.418-.832 1.664h10z" /></svg>
+                                                        <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-person" /></svg>
                                                     </button>
                                                 }
                                                 <button type="button" class="btn btn-sm btn-outline-warning" title="Ignore" @onclick="() => RequestConfirm(tag.Id, tag.Name, PendingAction.Ignore)">
-                                                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M15 8A7 7 0 1 1 1 8a7 7 0 0 1 14 0zM8 0a8 8 0 1 0 0 16A8 8 0 0 0 8 0zM2.5 8a5.5 5.5 0 0 1 8.594-4.55L3.45 11.094A5.478 5.478 0 0 1 2.5 8zm2.906 4.55L13.05 4.906A5.5 5.5 0 0 1 5.406 12.55z" /></svg>
+                                                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-ban" /></svg>
                                                 </button>
                                                 <button type="button" class="btn btn-sm btn-outline-danger" title="Delete" @onclick="() => RequestConfirm(tag.Id, tag.Name, PendingAction.Delete)">
-                                                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M5.5 5.5a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5zm2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5zm3.5.5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0V6z" /><path fill-rule="evenodd" d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1v1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4H4.118zM2.5 3h11V2h-11v1z" /></svg>
+                                                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-trash" /></svg>
                                                 </button>
                                             </div>
                                         }
                                     </td>
                                 </tr>
-                            }
+                            </Virtualize>
                         </tbody>
                     </table>
                 </div>
@@ -310,19 +324,19 @@
                                         {
                                             <div class="d-flex flex-wrap gap-1">
                                                 <button type="button" class="btn btn-sm btn-outline-secondary" title="Filter movies by this tag" @onclick="() => FilterByActorTag(tag.Id)">
-                                                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M1.5 1.5A.5.5 0 0 1 2 1h12a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-.128.334L10 8.692V13.5a.5.5 0 0 1-.342.474l-3 1A.5.5 0 0 1 6 14.5V8.692L1.628 3.834A.5.5 0 0 1 1.5 3.5v-2zm1 .5v1.308l4.372 4.858A.5.5 0 0 1 7 8.5v5.306l2-.666V8.5a.5.5 0 0 1 .128-.334L13.5 3.308V2h-11z" /></svg>
+                                                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-filter" /></svg>
                                                 </button>
                                                 <button type="button" class="btn btn-sm btn-outline-secondary" title="Set or change parent tag" @onclick="() => OpenActorParentModal(tag)">
-                                                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M1 3.5A1.5 1.5 0 0 1 2.5 2h2.764c.958 0 1.76.656 1.944 1.576.242 1.208 1.34 2.08 2.592 2.08H13.5A1.5 1.5 0 0 1 15 7.156v6.344a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 13.5V3.5z" /></svg>
+                                                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-folder" /></svg>
                                                 </button>
                                                 <button type="button" class="btn btn-sm btn-outline-secondary" title="Rename" @onclick="() => StartRenameActorTag(tag)">
-                                                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168l10-10zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207 11.207 2.5zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293l6.5-6.5zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325z" /></svg>
+                                                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-pencil" /></svg>
                                                 </button>
                                                 <button type="button" class="btn btn-sm btn-outline-secondary" title="Make a plain tag again (only while nothing uses it)" @onclick="() => MakePlainAsync(tag.Id)">
-                                                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M2 2h5.586a1 1 0 0 1 .707.293l6 6a1 1 0 0 1 0 1.414l-4.586 4.586a1 1 0 0 1-1.414 0l-6-6A1 1 0 0 1 2 7.586V2zm3 3a1 1 0 1 0 0-2 1 1 0 0 0 0 2z" /></svg>
+                                                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-tag" /></svg>
                                                 </button>
                                                 <button type="button" class="btn btn-sm btn-outline-danger" title="Delete" @onclick="() => RequestConfirm(tag.Id, tag.Name, PendingAction.Delete)">
-                                                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M5.5 5.5a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5zm2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5zm3.5.5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0V6z" /><path fill-rule="evenodd" d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1v1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4H4.118zM2.5 3h11V2h-11v1z" /></svg>
+                                                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-trash" /></svg>
                                                 </button>
                                             </div>
                                         }
@@ -352,14 +366,16 @@
                             </select>
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label small text-muted mb-1">Target tag</label>
-                            <input type="text" class="form-control" list="tag-name-options" @bind="newRuleTargetName" @bind:event="oninput" placeholder="e.g. Solo" />
-                            <datalist id="tag-name-options">
-                                @foreach (var t in allTags)
+                            <label class="form-label small text-muted mb-1">
+                                <text>Target tag</text>
+                                @if (newRuleTarget is not null)
                                 {
-                                    <option value="@t.Name"></option>
+                                    <text>: <strong class="text-body">@TagLabel.Format(newRuleTarget.ParentTagName, newRuleTarget.Name)</strong></text>
                                 }
-                            </datalist>
+                            </label>
+                            <div class="tags-rule-target">
+                                <TagSearchAdd OnAddItem="PickRuleTarget" />
+                            </div>
                         </div>
                         <div class="col-md-2">
                             <button type="button" class="btn btn-primary w-100" @onclick="AddRuleAsync" disabled="@busy">Add Rule</button>
@@ -492,10 +508,16 @@
 
     private RailItem activeRail = RailItem.AllTags;
 
-    private IReadOnlyList<TagListItem>? tags;
+    // The tag catalog (every non-actor tag, with its counts), loaded once; `tags` is the part of it the
+    // search box, the sort and the Needs Review rail item show, derived in memory (ApplyView).
+    private List<TagListItem> allTags = new();
+    private List<TagListItem>? tags;
     private string search = "";
     private TagSortOrder sort = TagSortOrder.NameAsc;
-    private List<TagListItem> allTags = new();
+
+    // Virtualize's estimate for one row, in px (the buttons wrap onto two lines at desktop widths); it
+    // measures the rendered rows and takes over from there.
+    private const float TagRowHeight = 83;
 
     private readonly SelectionSet<int> selectedTagIds = new();
     private bool bulkIgnoreConfirming;
@@ -513,7 +535,7 @@
     private IReadOnlyList<TagReplacementRuleItem>? rules;
     private string newRuleSource = "";
     private TagMatchMode newRuleMatchMode = TagMatchMode.CaseInsensitive;
-    private string newRuleTargetName = "";
+    private TagListItem? newRuleTarget;
 
     private IReadOnlyList<IgnoredTagItem>? ignoredTags;
     private string newIgnoredValue = "";
@@ -526,7 +548,6 @@
 
     protected override async Task OnInitializedAsync()
     {
-        await LoadTagsAsync();
         await RefreshAllTagsAsync();
         await LoadRulesAsync();
         await LoadIgnoredAsync();
@@ -570,7 +591,7 @@
         ClearSelection();
         if (item == RailItem.AllTags || item == RailItem.NeedsReview)
         {
-            await LoadTagsAsync();
+            await RefreshAllTagsAsync();
         }
         else if (item == RailItem.ActorTags)
         {
@@ -653,28 +674,22 @@
         renameValue = tag.Name;
     }
 
-    private async Task LoadTagsAsync()
-    {
-        var found = await TagService.GetTagsAsync(search, sort);
-        tags = activeRail == RailItem.NeedsReview ? found.Where(t => t.NeedsReview).ToList() : found;
-    }
-
-    // Rules/Ignored panels' target-tag picker (and the rail's own counts) need the full,
-    // unfiltered catalog regardless of the tag table's own search box — kept as its own query,
-    // refreshed only when the tag catalog itself could have changed (not on every search
-    // keystroke, unlike LoadTagsAsync above).
+    // One query for the whole catalog, refreshed whenever it could have changed (a rename, merge, approve,
+    // create, discovery...). The tag table, the rail's counts and the bulk merge all read from it, and
+    // searching or re-sorting never comes back here.
     private async Task RefreshAllTagsAsync()
     {
-        allTags = (await TagService.GetTagsAsync(sort: sort)).ToList();
+        allTags = [.. await TagService.GetTagsAsync()];
+        ApplyView();
     }
 
-    private readonly Debouncer searchDebouncer = new();
+    private void ApplyView() =>
+        tags = TagListView.Apply(allTags, search, sort, needsReviewOnly: activeRail == RailItem.NeedsReview);
 
-    // Debounced: the tag table is reloaded from the database, which shouldn't happen per keystroke.
-    private async Task OnSearchInput(ChangeEventArgs e)
+    private void OnSearchInput(ChangeEventArgs e)
     {
         search = e.Value?.ToString() ?? "";
-        await searchDebouncer.RunAsync(_ => LoadTagsAsync());
+        ApplyView();
     }
 
     private bool disposed;
@@ -682,7 +697,6 @@
     public void Dispose()
     {
         disposed = true;
-        searchDebouncer.Dispose();
     }
 
     private async Task LoadRulesAsync() => rules = await TagRuleService.GetReplacementRulesAsync();
@@ -712,7 +726,6 @@
         var count = await TagService.ApproveManyAsync(selectedTagIds.ToList());
         SetStatus($"Approved {count} tag{(count == 1 ? "" : "s")}.", false);
         ClearSelection();
-        await LoadTagsAsync();
         await RefreshAllTagsAsync();
     }
 
@@ -721,7 +734,6 @@
         var count = await TagService.IgnoreManyAsync(selectedTagIds.ToList());
         SetStatus($"Ignored {count} tag{(count == 1 ? "" : "s")}.", false);
         ClearSelection();
-        await LoadTagsAsync();
         await RefreshAllTagsAsync();
         await LoadIgnoredAsync();
     }
@@ -750,7 +762,6 @@
         var result = await TagService.RenameAsync(tagId, renameValue);
         CancelRename();
         SetStatus(result.Success ? "Tag renamed." : result.ErrorMessage ?? "Failed to rename tag.", !result.Success);
-        await LoadTagsAsync();
         await RefreshAllTagsAsync();
         await LoadActorTagsAsync();
     }
@@ -759,7 +770,6 @@
     {
         var result = await TagService.ApproveAsync(tagId);
         SetStatus(result.Success ? "Tag approved." : result.ErrorMessage ?? "Failed to approve tag.", !result.Success);
-        await LoadTagsAsync();
         await RefreshAllTagsAsync();
     }
 
@@ -814,7 +824,6 @@
             await LoadIgnoredAsync();
         }
 
-        await LoadTagsAsync();
         await RefreshAllTagsAsync();
         await LoadActorTagsAsync();
     }
@@ -838,7 +847,6 @@
         CloseMergeModal();
         ClearSelection();
         SetStatus($"Merged into \"{target.Name}\".", false);
-        await LoadTagsAsync();
         await RefreshAllTagsAsync();
         await LoadRulesAsync();
     }
@@ -851,7 +859,6 @@
     {
         CloseCreateTagModal();
         SetStatus($"Tag \"{tag.Name}\" created.", false);
-        await LoadTagsAsync();
         await RefreshAllTagsAsync();
     }
 
@@ -874,7 +881,6 @@
     {
         CloseParentModal();
         SetStatus("Tag parent updated.", false);
-        await LoadTagsAsync();
         await RefreshAllTagsAsync();
     }
 
@@ -910,16 +916,14 @@
     {
         if (await RunPassAsync(TagLibraryPass.Discovery) is not { } count) return;
         SetStatus($"Discovery scanned {count} movie{(count == 1 ? "" : "s")}.", false);
-        await LoadTagsAsync();
         await RefreshAllTagsAsync();
     }
 
     private async Task AddRuleAsync()
     {
-        var targetTag = allTags.FirstOrDefault(t => string.Equals(t.Name, newRuleTargetName.Trim(), StringComparison.OrdinalIgnoreCase));
-        if (targetTag is null)
+        if (newRuleTarget is not { } targetTag)
         {
-            SetStatus($"No existing tag named \"{newRuleTargetName}\" — pick a tag from the list.", true);
+            SetStatus("Search for the tag the rule should replace with, and pick it from the results.", true);
             return;
         }
 
@@ -937,10 +941,12 @@
         if (result.Success)
         {
             newRuleSource = "";
-            newRuleTargetName = "";
+            newRuleTarget = null;
             await LoadRulesAsync();
         }
     }
+
+    private void PickRuleTarget(TagListItem tag) => newRuleTarget = tag;
 
     private async Task DeleteRuleAsync(int ruleId)
     {
