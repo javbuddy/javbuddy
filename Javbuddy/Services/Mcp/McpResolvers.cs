@@ -106,7 +106,7 @@ public static class McpResolvers
 
         if (approvedOnly && tag.NeedsReview)
         {
-            return ApiError.Unprocessable($"The tag \"{TagLabel.Format(tag.ParentTagName, tag.Name)}\" is awaiting review. Approve it first (bulk_triage_tags), or use an approved tag.");
+            return ApiError.Unprocessable($"The tag \"{TagLabel.Format(tag.ParentTagName, tag.Name)}\" is awaiting review. Approve it first (approve_tags), or use an approved tag.");
         }
         return ApiOutcome.Ok(tag);
     }
@@ -136,7 +136,7 @@ public static class McpResolvers
         return name;
     }
 
-    /// <summary>wanted or got, as the API names them.</summary>
-    public static ApiMovieStatus? ParseMovieStatus(string? status) =>
-        ApiEnum.TryParse<ApiMovieStatus>(status, out var parsed) ? parsed : null;
+    /// <summary>A closed-set argument's wire name, as the shared operation (and the REST route) takes it; null when
+    /// the argument was left out.</summary>
+    public static string? Name<T>(T? value) where T : struct, Enum => value is { } v ? ApiEnum.Name(v) : null;
 }

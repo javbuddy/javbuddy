@@ -23,7 +23,7 @@ public sealed class McpLibraryTools(
     IMovieDiscoveryService discovery,
     IMovieDetailQueryService details)
 {
-    /// <summary>The most tags one bulk_triage_tags call may approve or ignore, as for the REST route.</summary>
+    /// <summary>The most tags one approve_tags or ignore_tags call may take, as for the REST bulk route.</summary>
     public const int MaxBulkTags = 500;
 
     private string PathBase => http.HttpContext?.Request.PathBase.Value ?? "";
@@ -35,10 +35,10 @@ public sealed class McpLibraryTools(
         [Description("Text in the name, Japanese name or an alias.")] string? query = null,
         [Description("true for favorites only.")] bool? favoriteOnly = null,
         [Description("How many to skip (default 0).")] int? skip = null,
-        [Description("How many to return (1-500, default 50).")] int? take = null,
+        [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
-        McpToolResults.FromPage(
-            await ApiActorOperations.ListAsync(query, favoriteOnly == true ? true : null, skip, take, actors, PathBase, ct), "actors");
+        await McpPaging.PageAsync(
+            take, t => ApiActorOperations.ListAsync(query, favoriteOnly == true ? true : null, skip, t, actors, PathBase, ct), "actors");
 
     [McpServerTool(Name = "get_actor", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
@@ -61,45 +61,31 @@ public sealed class McpLibraryTools(
     public async Task<CallToolResult> GetActorMissingReleases(
         [Description("The actor's id.")] int actorId,
         [Description("How many to skip (default 0).")] int? skip = null,
-        [Description("How many to return (1-500, default 50).")] int? take = null,
+        [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
-        McpToolResults.FromPage(
-            await ApiCatalogOperations.GetActorMissingReleasesAsync(actorId, skip, take, actors, filmography, PathBase, ct), "missing releases");
+        await McpPaging.PageAsync(
+            take, t => ApiCatalogOperations.GetActorMissingReleasesAsync(actorId, skip, t, actors, filmography, PathBase, ct), "missing releases");
 
     [McpServerTool(Name = "list_tags", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<TagItem>))]
     [Description("The library's tags (not actor tags) with how many movies and scenes carry each, and whether each is awaiting review, one page at a time.")]
     public async Task<CallToolResult> ListTags(
         [Description("Text in the tag's name or its parent's.")] string? query = null,
-        [Description("name (A-Z, default), most-used, least-used or newest.")] string? sort = null,
+        [Description("name (A-Z, default), most-used, least-used or newest.")] McpTagSort? sort = null,
         [Description("How many to skip (default 0).")] int? skip = null,
-        [Description("How many to return (1-500, default 50).")] int? take = null,
+        [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
-        McpToolResults.FromPage(await ApiTagOperations.ListAsync(query, sort, skip, take, tags, ct), "tags");
+        await McpPaging.PageAsync(take, t => ApiTagOperations.ListAsync(query, McpResolvers.Name(sort), skip, t, tags, ct), "tags");
 
-    // Destructive: ignoring deletes the tag and takes it off every movie and scene. On by default, as triage.
-    [McpServerTool(Name = "bulk_triage_tags", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
+    [McpServerTool(Name = "approve_tags", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(TagBulkResult))]
-    [Description("Triage up to 500 tags at once. approve: they're no longer awaiting review (counts only those that were). ignore: as the Tags page's Ignore, each is deleted, taken off every movie and scene, and metadata naming it no longer adds it; a tag with subtags is skipped and not counted, and every id must name a tag list_tags lists, or nothing is ignored.")]
-    public async Task<CallToolResult> BulkTriageTags(
-        [Description("The tags' ids.")] int[] tagIds,
-        [Description("approve or ignore.")] string action,
-        CancellationToken ct = default)
-    {
-        switch (action?.Trim().ToLowerInvariant())
-        {
-            case "approve":
-                return McpToolResults.From(
-                    await ApiTagOperations.ApproveManyAsync(tagIds, MaxBulkTags, tags, ct),
-                    r => $"{r.Updated} tags approved.");
-            case "ignore":
-                return McpToolResults.From(
-                    await ApiTagOperations.IgnoreManyAsync(tagIds, MaxBulkTags, tags, ct),
-                    r => $"{r.Updated} tags ignored.");
-            default:
-                return McpToolResults.Error(ApiError.Invalid("action", "action must be approve or ignore."));
-        }
-    }
+    [Description("Approve up to 500 tags at once, so they're no longer awaiting review. Counts only those that were; an id that names no tag isn't counted. (Ignoring tags is ignore_tags, offered only when destructive tools are allowed.)")]
+    public async Task<CallToolResult> ApproveTags(
+        [Description("The tags' ids (1-500).")] int[] tagIds,
+        CancellationToken ct = default) =>
+        McpToolResults.From(
+            await ApiTagOperations.ApproveManyAsync(tagIds, MaxBulkTags, tags, ct),
+            r => $"{r.Updated} tags approved.");
 
     [McpServerTool(Name = "browse_catalog", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<CatalogRelease>))]
@@ -111,19 +97,21 @@ public sealed class McpLibraryTools(
         [Description("An r18.dev category name.")] string? genre = null,
         [Description("The earliest release year.")] int? yearFrom = null,
         [Description("The latest release year.")] int? yearTo = null,
-        [Description("all (default), untracked, wanted or got.")] string? status = null,
-        [Description("any (default), only or exclude.")] string? vr = null,
-        [Description("any (default), only or exclude.")] string? compilation = null,
+        [Description("all (default), untracked, wanted or got.")] McpCatalogStatus? status = null,
+        [Description("VR releases: any (default), only or exclude.")] McpCatalogFlag? vr = null,
+        [Description("Compilations: any (default), only or exclude.")] McpCatalogFlag? compilation = null,
         [Description("Also list releases matching a movie that was deleted from the library (default false).")] bool? includeDeleted = null,
         [Description("How many to skip (0-5000, default 0).")] int? skip = null,
-        [Description("How many to return (1-500, default 50).")] int? take = null,
+        [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
-        McpToolResults.FromPage(
-            await ApiCatalogOperations.BrowseAsync(
-                new CatalogBrowseQuery(query, codePrefix, studio, genre, yearFrom, yearTo, status, vr, compilation, includeDeleted, skip, take),
+        await McpPaging.PageAsync(
+            take,
+            t => ApiCatalogOperations.BrowseAsync(
+                new CatalogBrowseQuery(query, codePrefix, studio, genre, yearFrom, yearTo, McpResolvers.Name(status), McpResolvers.Name(vr), McpResolvers.Name(compilation), includeDeleted, skip, t),
                 browse,
                 PathBase,
-                ct), "releases");
+                ct),
+            "releases");
 
     [McpServerTool(Name = "get_catalog_release", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(CatalogReleaseDetail))]
@@ -141,9 +129,9 @@ public sealed class McpLibraryTools(
     public async Task<CallToolResult> ListDiscoveryCandidates(
         [Description("One studio's releases: its name as the releases give it (e.g. S1 NO.1 STYLE) or its source's name (e.g. S1), case ignored.")] string? studio = null,
         [Description("How many to skip (default 0).")] int? skip = null,
-        [Description("How many to return (1-500, default 50).")] int? take = null,
+        [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
-        McpToolResults.FromPage(await ApiDiscoveryOperations.ListAsync(studio, skip, take, discovery, PathBase, ct), "releases");
+        await McpPaging.PageAsync(take, t => ApiDiscoveryOperations.ListAsync(studio, skip, t, discovery, PathBase, ct), "releases");
 
     [McpServerTool(Name = "get_discovery_candidate", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(DiscoverCandidate))]
