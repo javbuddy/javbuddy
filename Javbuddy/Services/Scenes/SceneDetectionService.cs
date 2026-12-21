@@ -63,7 +63,7 @@ public class SceneDetectionService(
             movieFileId: null,
             file.Code,
             Path.GetFileName(file.Path),
-            (progress, token) => ScanAsync(movieId, file, progress, token),
+            (services, progress, token) => ForJob(services).ScanAsync(movieId, file, progress, token),
             VideoFileJobKind.Detection);
         if (job.Kind != VideoFileJobKind.Detection)
         {
@@ -234,4 +234,9 @@ public class SceneDetectionService(
         await db.SceneSuggestions.Where(s => s.Id == suggestionId)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Dismissed, true), ct);
     }
+
+    /// <summary>This service as resolved from a background job's own DI scope, so the job never
+    /// uses the scoped services of the circuit that started it; this instance itself when the
+    /// scope doesn't provide one (a tracker run without the app's BackgroundJobRunner, in tests).</summary>
+    private SceneDetectionService ForJob(IServiceProvider services) => services.GetService(typeof(ISceneDetectionService)) as SceneDetectionService ?? this;
 }

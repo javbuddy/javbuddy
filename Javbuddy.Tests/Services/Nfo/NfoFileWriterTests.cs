@@ -167,4 +167,92 @@ public sealed class NfoFileWriterTests : IDisposable
             Encoding.UTF8.GetString(bytes));
         Assert.Equal(original, result.PreviousContent);
     }
+
+    // Big enough that each write spans many buffer flushes, so writers really overlap in time.
+    private static string LargeContent(int writer) => $"<movie>{new string((char)('a' + writer), 256 * 1024)}</movie>";
+
+    [Fact]
+    public async Task WriteTextAsync_ConcurrentWriters_EachSwapInTheirOwnCompleteContent()
+    {
+        const int writers = 12;
+        var path = CreateNfo("<movie>original</movie>");
+        var contents = Enumerable.Range(0, writers).Select(LargeContent).ToList();
+        using var start = new ManualResetEventSlim();
+
+        var tasks = contents.Select(content => Task.Run(async () =>
+        {
+            start.Wait();
+            return await NfoFileWriter.WriteTextAsync(path, content, expectedContent: null, CancellationToken.None);
+        })).ToList();
+        start.Set();
+        var results = await Task.WhenAll(tasks);
+
+        Assert.All(results, r => Assert.Equal(NfoWriteStatus.Saved, r.Status));
+        var final = File.ReadAllText(path);
+        Assert.Contains(final, contents);
+
+        // Serialized writes form one chain: every write replaced exactly one complete earlier
+        // version (the original or another writer's), and the last write is what's on disk.
+        var previous = results.Select(r => r.PreviousContent!).ToList();
+        Assert.Equal(writers, previous.Distinct().Count());
+        Assert.Contains("<movie>original</movie>", previous);
+        Assert.All(previous, p => Assert.True(p == "<movie>original</movie>" || contents.Contains(p), "a write replaced a partial file"));
+        Assert.DoesNotContain(final, previous);
+        Assert.Equal(["ABC-123.nfo"], Directory.EnumerateFiles(dir).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task WriteTextAsync_ConcurrentWritersExpectingTheSameContent_OnlyOneSaves()
+    {
+        const int writers = 8;
+        var path = CreateNfo("<movie>original</movie>");
+        using var start = new ManualResetEventSlim();
+
+        var tasks = Enumerable.Range(0, writers).Select(i => Task.Run(async () =>
+        {
+            start.Wait();
+            return await NfoFileWriter.WriteTextAsync(path, LargeContent(i), expectedContent: "<movie>original</movie>", CancellationToken.None);
+        })).ToList();
+        start.Set();
+        var results = await Task.WhenAll(tasks);
+
+        var saved = Assert.Single(results, r => r.Status == NfoWriteStatus.Saved);
+        Assert.Equal(writers - 1, results.Count(r => r.Status == NfoWriteStatus.FileChanged));
+        Assert.Equal("<movie>original</movie>", saved.PreviousContent);
+        Assert.Equal(["ABC-123.nfo"], Directory.EnumerateFiles(dir).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task CreateTextAsync_ConcurrentCreators_ExactlyOneWinsWithItsCompleteContent()
+    {
+        const int writers = 8;
+        var path = Path.Combine(dir, "ABC-123.nfo");
+        using var start = new ManualResetEventSlim();
+
+        var tasks = Enumerable.Range(0, writers).Select(i => Task.Run(async () =>
+        {
+            start.Wait();
+            return (Index: i, Created: await NfoFileWriter.CreateTextAsync(path, LargeContent(i), CancellationToken.None));
+        })).ToList();
+        start.Set();
+        var results = await Task.WhenAll(tasks);
+
+        var winner = Assert.Single(results, r => r.Created);
+        Assert.Equal(LargeContent(winner.Index), File.ReadAllText(path));
+        Assert.Equal(["ABC-123.nfo"], Directory.EnumerateFiles(dir).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task WriteTextAsync_LeavesAnUnrelatedTmpFileAlone()
+    {
+        var path = CreateNfo("<movie>old</movie>");
+        var foreign = path + ".tmp";
+        File.WriteAllText(foreign, "not ours");
+
+        var result = await NfoFileWriter.WriteTextAsync(path, "<movie>new</movie>", null, CancellationToken.None);
+
+        Assert.Equal(NfoWriteStatus.Saved, result.Status);
+        Assert.Equal("<movie>new</movie>", File.ReadAllText(path));
+        Assert.Equal("not ours", File.ReadAllText(foreign));
+    }
 }

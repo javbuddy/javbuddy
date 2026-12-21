@@ -136,4 +136,92 @@ public class BackgroundJobRunnerTests
 
         Assert.False(ran);
     }
+
+    [Fact]
+    public async Task RunTracked_ReturnsTheWorksResult_FromItsOwnScope()
+    {
+        var (runner, _) = CreateRunner();
+        ScopedProbe? probe = null;
+
+        var result = await BackgroundJobRunner.RunTracked(runner, "tracked", CancellationToken.None, (services, _) =>
+        {
+            probe = services.GetRequiredService<ScopedProbe>();
+            return Task.FromResult(42);
+        });
+
+        Assert.Equal(42, result);
+        Assert.NotNull(probe);
+    }
+
+    [Fact]
+    public async Task RunTracked_Shutdown_CancelsTheWorkAndWaitsForItsCleanup()
+    {
+        var (runner, _) = CreateRunner();
+        var started = new TaskCompletionSource();
+        var cleanedUp = false;
+
+        var tracked = BackgroundJobRunner.RunTracked(runner, "long rewrite", CancellationToken.None, async (_, ct) =>
+        {
+            try
+            {
+                started.SetResult();
+                await Task.Delay(Timeout.Infinite, ct);
+                return 0;
+            }
+            finally
+            {
+                await Task.Yield();
+                cleanedUp = true;
+            }
+        });
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await runner.StopAsync(CancellationToken.None);
+
+        Assert.True(cleanedUp);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => tracked);
+    }
+
+    [Fact]
+    public async Task RunTracked_JobToken_CancelsTheWork()
+    {
+        var (runner, _) = CreateRunner();
+        using var cts = new CancellationTokenSource();
+        var started = new TaskCompletionSource();
+
+        var tracked = BackgroundJobRunner.RunTracked(runner, "cancel me", cts.Token, async (_, ct) =>
+        {
+            started.SetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        });
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await cts.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => tracked.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task RunTracked_WorkThrows_TheTrackedTaskFaultsWithIt()
+    {
+        var (runner, _) = CreateRunner();
+
+        var tracked = BackgroundJobRunner.RunTracked<int>(runner, "broken", CancellationToken.None, (_, _) => throw new InvalidOperationException("boom"));
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => tracked.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal("boom", ex.Message);
+    }
+
+    [Fact]
+    public async Task RunTracked_AfterShutdownBegan_NeverRunsAndIsCancelled()
+    {
+        var (runner, _) = CreateRunner();
+        await runner.StopAsync(CancellationToken.None);
+        var ran = false;
+
+        var tracked = BackgroundJobRunner.RunTracked(runner, "late", CancellationToken.None, (_, _) => { ran = true; return Task.FromResult(1); });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => tracked.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.False(ran);
+    }
 }
