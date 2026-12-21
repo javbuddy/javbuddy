@@ -82,7 +82,7 @@ public static class VideoFileReplacer
         var stagingPath = Path.Combine(dir, $"{nameWithoutExt}{MovieVersionParser.RepairStagingMarker}{Guid.NewGuid():N}{ext}");
         var bakPath = BackupPath(targetPath);
 
-        IDisposable? journalEntry;
+        LibraryStagingRecord? journalEntry;
         try
         {
             journalEntry = journal?.Begin(new LibraryStagingEntry(targetPath, stagingPath, bakPath));
@@ -111,6 +111,11 @@ public static class VideoFileReplacer
                 return VideoRepairResult.Failed("FFmpeg reported success but produced an empty output file.");
             }
 
+            // On disk before anything is verified or swapped, so a power cut after the swap can't
+            // leave an empty or partial file where the original was.
+            FlushToDisk(stagingPath);
+            var stagingLength = new FileInfo(stagingPath).Length;
+
             var verifyProbe = await ffmpegClient.ProbeAsync(stagingPath, ct);
             var verifyError = verifyProbe is null || verifyProbe.DurationSeconds <= 0
                 ? "The new video file failed its verification probe."
@@ -120,6 +125,10 @@ public static class VideoFileReplacer
                 BestEffortFile.TryDeleteFile(stagingPath);
                 return VideoRepairResult.Failed(verifyError);
             }
+
+            // The verified length goes in the journal before the original is moved aside: it is the
+            // proof recovery needs before it would ever delete a parked original.
+            journalEntry?.Commit(stagingLength);
 
             // Rotation. The backup name is new, so nothing already there is overwritten or deleted.
             File.Move(targetPath, bakPath);
@@ -173,6 +182,12 @@ public static class VideoFileReplacer
         {
             mismatch.Add($"{replacement} {kind} stream{(replacement == 1 ? "" : "s")} instead of {original}");
         }
+    }
+
+    private static void FlushToDisk(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+        stream.Flush(flushToDisk: true);
     }
 
     private static void RestoreBackup(string targetPath, string bakPath)

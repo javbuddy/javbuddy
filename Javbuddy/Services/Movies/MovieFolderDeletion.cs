@@ -15,7 +15,11 @@ public static class MovieFolderDeletion
     /// folder lookup is fuzzy: it also matches an embedded code or a different zero-padding), and no
     /// other tracked movie claims it — either because that movie's code is in the folder's name
     /// ("ABC-123 + ABC-124") or because that movie's own lookup resolves to the same folder (a
-    /// Missing "ABC-1" and a Got "ABC-001" share one zero-padding-tolerant key).</summary>
+    /// Missing "ABC-1" and a Got "ABC-001" share one zero-padding-tolerant key). A folder named
+    /// exactly this movie's code (once normalized) is this movie's even if another movie's lookup
+    /// only lands on it through zero-padding: deleting Got "ABC-001" removes "ABC-001/", while
+    /// deleting Missing "ABC-1" is refused. A folder that is itself a symbolic link is refused too:
+    /// the delete would remove only the link while the preview listed the target's files.</summary>
     public static async Task<(string? Folder, string? Error)> ResolveAsync(
         ILocalLibraryClient localLibraryClient, AppDbContext db, int movieId, string? code, CancellationToken ct = default)
     {
@@ -36,13 +40,19 @@ public static class MovieFolderDeletion
             return (null, $"Refusing to delete \"{folder}\": it isn't a folder directly inside a configured local library root.");
         }
 
+        if (new DirectoryInfo(fullFolder).LinkTarget is not null)
+        {
+            return (null, $"Refusing to delete \"{folder}\": it's a symbolic link, so its files live somewhere else; remove it by hand.");
+        }
+
         var folderName = Path.GetFileName(fullFolder);
         if (!FolderNameMatchesCode(folderName, code))
         {
             return (null, $"Refusing to delete \"{folder}\": its name doesn't match {code}, so it may not be this movie's folder.");
         }
 
-        if (await FindOtherClaimantAsync(localLibraryClient, db, movieId, folderName, fullFolder, ct) is { } claimant)
+        var exact = FolderNameIsExactly(folderName, code);
+        if (await FindOtherClaimantAsync(localLibraryClient, db, movieId, folderName, fullFolder, exact, ct) is { } claimant)
         {
             return (null, $"Refusing to delete \"{folder}\": it also belongs to {claimant}, which is tracked as a separate movie.");
         }
@@ -89,6 +99,17 @@ public static class MovieFolderDeletion
         return false;
     }
 
+    /// <summary>Whether a folder name is <paramref name="code"/> itself, not just a zero-padding
+    /// variant of it: the name, or the code extracted from it, equals the code once normalized
+    /// (case, hyphens).</summary>
+    public static bool FolderNameIsExactly(string folderName, string code)
+    {
+        var normalized = CodeNormalization.Normalize(code);
+        if (normalized.Length == 0) return false;
+        return CodeNormalization.Normalize(folderName) == normalized
+            || CodeNormalization.Normalize(CodeNormalization.ExtractMovieCode(folderName)) == normalized;
+    }
+
     /// <summary>Whether <paramref name="code"/> appears in <paramref name="folderName"/> as a whole
     /// token (case-insensitive, not directly preceded or followed by a letter or digit), so
     /// "ABC-12" isn't found in "ABC-123" but "ABC-124" is found in "ABC-123 + ABC-124".</summary>
@@ -116,7 +137,7 @@ public static class MovieFolderDeletion
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
     private static async Task<string?> FindOtherClaimantAsync(
-        ILocalLibraryClient localLibraryClient, AppDbContext db, int movieId, string folderName, string fullFolder, CancellationToken ct)
+        ILocalLibraryClient localLibraryClient, AppDbContext db, int movieId, string folderName, string fullFolder, bool exact, CancellationToken ct)
     {
         var otherCodes = await db.Movies.AsNoTracking()
             .Where(m => m.Id != movieId)
@@ -130,6 +151,9 @@ public static class MovieFolderDeletion
             // Only a code that could match this folder's name can resolve to it; checking just those
             // keeps this to a handful of lookups rather than one per tracked movie.
             if (!FolderNameMatchesCode(folderName, other)) continue;
+            // The folder is named exactly this movie's code; another movie that only matches it
+            // through zero-padding reaches it by the fuzzy lookup, not because it's that movie's.
+            if (exact && !FolderNameIsExactly(folderName, other)) continue;
             var otherFolder = await localLibraryClient.ResolveMovieFolderPathAsync(other, ct);
             if (otherFolder is not null
                 && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(otherFolder)), fullFolder, PathComparison))

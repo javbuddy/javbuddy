@@ -518,8 +518,10 @@ public class MovieServiceTests
     }
 
     [Fact]
-    public async Task DeleteAsync_WithDeleteFiles_RefusesAFolderAnotherTrackedMovieAlsoResolvesTo()
+    public async Task DeleteAsync_WithDeleteFiles_DeletesItsExactlyNamedFolderThatAnotherMovieOnlyReachesByZeroPadding()
     {
+        // "ABC-1"'s lookup lands on "ABC-001/" only through the zero-padding-tolerant key; the
+        // folder is named exactly ABC-001, so it is that movie's to delete.
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
         var folder = root.AddMovieFolder("ABC-001");
@@ -529,9 +531,33 @@ public class MovieServiceTests
 
         var result = await CreateServiceWithLocalLibrary(factory, root.Path).DeleteAsync(gotId, deleteFiles: true);
 
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.False(Directory.Exists(folder));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WithDeleteFiles_RefusesASymlinkedMovieFolder()
+    {
+        if (OperatingSystem.IsWindows()) return; // creating symlinks there needs elevation
+
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        using var elsewhere = new TempRoot();
+        var real = elsewhere.AddMovieFolder("real");
+        File.WriteAllText(Path.Combine(real, "ABC-123.mp4"), "video");
+        var link = Path.Combine(root.Path, "ABC-123");
+        Directory.CreateSymbolicLink(link, real);
+        var movieId = await AddMovieAsync(factory, "ABC-123");
+        var service = CreateServiceWithLocalLibrary(factory, root.Path);
+
+        var preview = await service.GetFolderDeletePreviewAsync(movieId);
+        var result = await service.DeleteAsync(movieId, deleteFiles: true);
+
+        Assert.Null(preview.FolderPath);
+        Assert.Contains("symbolic link", preview.ErrorMessage);
         Assert.False(result.Success);
-        Assert.Contains("ABC-1", result.ErrorMessage);
-        Assert.True(File.Exists(Path.Combine(folder, "ABC-001.mp4")));
+        Assert.True(Directory.Exists(link));
+        Assert.True(File.Exists(Path.Combine(real, "ABC-123.mp4")));
     }
 
     [Fact]

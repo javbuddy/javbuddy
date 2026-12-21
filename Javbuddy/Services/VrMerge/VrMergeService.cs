@@ -138,7 +138,17 @@ public class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJournal? s
         // exception from ffmpeg or the probe), the staging file is removed.
         // Recorded before the staging file exists, so a merge the process didn't survive is
         // cleaned up on the next start (see LibraryStagingJournal).
-        using var journalEntry = stagingJournal?.Begin(new LibraryStagingEntry(outputPath, mergingPath, BackupPath: null));
+        LibraryStagingRecord? journalEntry;
+        try
+        {
+            journalEntry = stagingJournal?.Begin(new LibraryStagingEntry(outputPath, mergingPath, BackupPath: null));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return VrMergeResult.Failed($"Couldn't record the merge in Javbuddy's data folder, so nothing was written: {ex.Message}");
+        }
+
+        using var journalScope = journalEntry;
         var moved = false;
         try
         {

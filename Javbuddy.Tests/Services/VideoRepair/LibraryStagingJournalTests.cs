@@ -67,18 +67,115 @@ public sealed class LibraryStagingJournalTests : IDisposable
         Assert.Empty(JournalEntries());
     }
 
+    /// <summary>Records an entry, commits it with <paramref name="committedLength"/> (as a run does
+    /// right before parking the original), then "crashes".</summary>
+    private void InterruptedAfterCommit(LibraryStagingEntry entry, long committedLength) =>
+        new LibraryStagingJournal(journalDir).Begin(entry).Commit(committedLength);
+
     [Fact]
     public async Task Recover_KilledAfterTheSwapCompleted_DeletesTheParkedOriginal()
     {
         var backup = VideoFileReplacer.BackupPath(target);
-        Interrupted(new LibraryStagingEntry(target, Staging(), backup));
+        InterruptedAfterCommit(new LibraryStagingEntry(target, Staging(), backup), "rewritten".Length);
         Write(target, "rewritten");
         Write(backup, "original");
 
-        await RecoverOnNextStartAsync();
+        Assert.Equal(1, await RecoverOnNextStartAsync());
 
         Assert.Equal("rewritten", File.ReadAllText(target));
         Assert.Equal([target], Directory.GetFiles(library));
+        Assert.Empty(JournalEntries());
+    }
+
+    [Fact]
+    public async Task Recover_TargetAndBackupBothThereWithoutACommit_KeepsBoth()
+    {
+        // Nothing proves the file at the target is the finished new one (the run never committed).
+        var backup = VideoFileReplacer.BackupPath(target);
+        Interrupted(new LibraryStagingEntry(target, Staging(), backup));
+        Write(target, "something");
+        Write(backup, "original");
+
+        Assert.Equal(0, await RecoverOnNextStartAsync());
+
+        Assert.Equal("original", File.ReadAllText(backup));
+        Assert.Equal("something", File.ReadAllText(target));
+        Assert.Single(JournalEntries());
+    }
+
+    [Fact]
+    public async Task Recover_TargetLengthDiffersFromTheCommittedOne_KeepsTheParkedOriginal()
+    {
+        // E.g. a power cut after the rename left the new file empty or short.
+        var backup = VideoFileReplacer.BackupPath(target);
+        InterruptedAfterCommit(new LibraryStagingEntry(target, Staging(), backup), "rewritten".Length);
+        Write(target, "");
+        Write(backup, "original");
+
+        Assert.Equal(0, await RecoverOnNextStartAsync());
+
+        Assert.Equal("original", File.ReadAllText(backup));
+        Assert.Single(JournalEntries());
+    }
+
+    [Fact]
+    public async Task Recover_StagingStillThereNextToTargetAndBackup_KeepsTheParkedOriginal()
+    {
+        // The staging file would have become the target; with it still there, the target isn't it.
+        var backup = VideoFileReplacer.BackupPath(target);
+        var staging = Staging();
+        InterruptedAfterCommit(new LibraryStagingEntry(target, staging, backup), "rewritten".Length);
+        Write(target, "rewritten");
+        Write(backup, "original");
+        Write(staging, "rewritten");
+
+        Assert.Equal(0, await RecoverOnNextStartAsync());
+
+        Assert.Equal("original", File.ReadAllText(backup));
+        Assert.True(File.Exists(staging));
+    }
+
+    [Fact]
+    public async Task Recover_FolderUnreachable_TouchesNothingAndKeepsTheEntry_ThenRestoresOnceItsBack()
+    {
+        // Simulates an unmounted share: the movie's folder isn't there at the first start.
+        var backup = VideoFileReplacer.BackupPath(target);
+        var staging = Staging();
+        Interrupted(new LibraryStagingEntry(target, staging, backup));
+        var parked = Path.Combine(root, "parked");
+        Directory.Move(library, parked);
+
+        Assert.Equal(0, await RecoverOnNextStartAsync());
+        Assert.Single(JournalEntries());
+
+        Directory.Move(parked, library);
+        Write(backup, "original");
+        Assert.Equal(1, await RecoverOnNextStartAsync());
+
+        Assert.Equal("original", File.ReadAllText(target));
+        Assert.Empty(JournalEntries());
+    }
+
+    [Fact]
+    public async Task Recover_NothingVisible_KeepsTheEntryForALaterStart()
+    {
+        // The folder exists (say an empty mount point) but none of the run's files can be seen.
+        Interrupted(new LibraryStagingEntry(target, Staging(), VideoFileReplacer.BackupPath(target)));
+
+        Assert.Equal(0, await RecoverOnNextStartAsync());
+
+        Assert.Single(JournalEntries());
+    }
+
+    [Fact]
+    public async Task Recover_NothingVisibleForLongerThanTheRetention_DropsTheEntry()
+    {
+        Interrupted(new LibraryStagingEntry(target, Staging(), VideoFileReplacer.BackupPath(target)));
+        File.SetLastWriteTimeUtc(Assert.Single(JournalEntries()), DateTime.UtcNow - LibraryStagingJournal.NothingVisibleRetention - TimeSpan.FromDays(1));
+
+        Assert.Equal(1, await RecoverOnNextStartAsync());
+
+        Assert.Empty(JournalEntries());
     }
 
     [Fact]
@@ -216,6 +313,52 @@ public sealed class LibraryStagingJournalTests : IDisposable
         Assert.Single(duringRun);
         Assert.Empty(JournalEntries());
         Assert.Equal([target], Directory.GetFiles(library));
+    }
+
+    [Fact]
+    public async Task VideoFileReplacer_CommitsOnlyAfterTheNewFileIsVerified()
+    {
+        // Until verification passes the record carries no committed length, so a crash then can
+        // never lead recovery to delete a parked original.
+        Write(target, "original");
+        var journal = new LibraryStagingJournal(journalDir);
+        var ffmpeg = Substitute.For<IFfmpegClient>();
+        ffmpeg.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new FfprobeMediaInfo { DurationSeconds = 100, VideoStreamCount = 1, AudioStreamCount = 1 });
+        LibraryStagingEntry? beforeCommit = null;
+
+        var result = await VideoFileReplacer.ReplaceAsync(
+            target,
+            ffmpeg,
+            async staging =>
+            {
+                await File.WriteAllTextAsync(staging, "rewritten!");
+                return FfmpegRunResult.Ok();
+            },
+            _ =>
+            {
+                beforeCommit = System.Text.Json.JsonSerializer.Deserialize<LibraryStagingEntry>(File.ReadAllText(Assert.Single(JournalEntries())));
+                return null;
+            },
+            logger: null,
+            CancellationToken.None,
+            journal);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Null(beforeCommit!.CommittedLength);
+        Assert.Empty(JournalEntries());
+    }
+
+    [Fact]
+    public void Commit_RecordsTheLengthInTheEntry()
+    {
+        var record = new LibraryStagingJournal(journalDir).Begin(new LibraryStagingEntry(target, Staging(), VideoFileReplacer.BackupPath(target)));
+
+        record.Commit(10);
+
+        var stored = System.Text.Json.JsonSerializer.Deserialize<LibraryStagingEntry>(File.ReadAllText(Assert.Single(JournalEntries())));
+        Assert.Equal(10, stored!.CommittedLength);
+        Assert.Equal(target, stored.TargetPath);
     }
 
     [Fact]

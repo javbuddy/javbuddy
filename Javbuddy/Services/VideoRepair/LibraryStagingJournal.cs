@@ -9,8 +9,11 @@ namespace Javbuddy.Services.VideoRepair;
 /// <summary>One in-flight rewrite next to a user's video: the file being produced or replaced
 /// (<see cref="TargetPath"/>), the staging file ffmpeg writes (<see cref="StagingPath"/>) and,
 /// for an in-place replace, the name the original is parked under while it's swapped
-/// (<see cref="BackupPath"/>).</summary>
-public sealed record LibraryStagingEntry(string TargetPath, string StagingPath, string? BackupPath);
+/// (<see cref="BackupPath"/>).
+/// <see cref="CommittedLength"/> is set (see <see cref="LibraryStagingRecord.Commit"/>) once the
+/// new file is verified and flushed, just before the original is parked: it is what proves, at
+/// recovery, that a file at the target is the finished new one and the parked original may go.</summary>
+public sealed record LibraryStagingEntry(string TargetPath, string StagingPath, string? BackupPath, long? CommittedLength = null);
 
 /// <summary>A small journal, in the data folder (not the library), of the staging and backup files
 /// VideoFileReplacer (repair, chapter writing) and VrMergeService create next to a user's videos.
@@ -20,10 +23,19 @@ public sealed record LibraryStagingEntry(string TargetPath, string StagingPath, 
 /// <see cref="RecoverAsync"/> finishes the cleanup for exactly the paths it recorded — it never
 /// searches the library and never touches a file whose name isn't one Javbuddy gives its own
 /// staging or backup files: a parked original whose video is missing is moved back, and leftover
-/// staging files and backups of finished swaps are deleted.</summary>
+/// staging files and backups of finished swaps are deleted. A backup is only deleted when the
+/// entry's commit record proves the file now at the target is the verified new one (same length,
+/// staging file gone); anything ambiguous is left alone and logged. An entry whose folder can't be
+/// seen at all (an unmounted share, a library root that isn't there yet) is kept untouched for a
+/// later start, never read as "the video is gone".</summary>
 public sealed class LibraryStagingJournal(string directory, ILogger<LibraryStagingJournal>? logger = null)
 {
     private const string EntryExtension = ".json";
+
+    /// <summary>How long an entry none of whose files can be seen is kept before it's dropped:
+    /// long enough to outlast a share that's unmounted for a while, so its parked original is
+    /// still restored once it's back.</summary>
+    public static readonly TimeSpan NothingVisibleRetention = TimeSpan.FromDays(30);
 
     private readonly ConcurrentDictionary<string, byte> live = new();
     private readonly ILogger<LibraryStagingJournal>? logger = logger;
@@ -38,7 +50,7 @@ public sealed class LibraryStagingJournal(string directory, ILogger<LibraryStagi
     /// disposed, removes the record — unless the staging or backup file still exists, in which case
     /// it's kept for the next start's recovery. Throws if the record can't be written, so the caller
     /// fails before creating anything in the library.</summary>
-    public IDisposable Begin(LibraryStagingEntry entry)
+    public LibraryStagingRecord Begin(LibraryStagingEntry entry)
     {
         System.IO.Directory.CreateDirectory(Directory);
         var id = Guid.NewGuid().ToString("N");
@@ -57,7 +69,7 @@ public sealed class LibraryStagingJournal(string directory, ILogger<LibraryStagi
             throw;
         }
 
-        return new Handle(this, id, path, entry);
+        return new LibraryStagingRecord(this, id, path, entry);
     }
 
     /// <summary>Finishes the cleanup of every run recorded by an earlier process (entries of runs
@@ -94,7 +106,7 @@ public sealed class LibraryStagingJournal(string directory, ILogger<LibraryStagi
                 continue;
             }
 
-            if (RecoverEntry(entry))
+            if (RecoverEntry(entry, path))
             {
                 BestEffortFile.TryDeleteFile(path);
                 resolved++;
@@ -105,30 +117,62 @@ public sealed class LibraryStagingJournal(string directory, ILogger<LibraryStagi
     }
 
     /// <summary>Returns true when nothing of the run is left to clean up.</summary>
-    private bool RecoverEntry(LibraryStagingEntry entry)
+    private bool RecoverEntry(LibraryStagingEntry entry, string entryPath)
     {
         var (target, staging, backup) = (entry.TargetPath, entry.StagingPath, entry.BackupPath);
         try
         {
-            if (backup is not null && File.Exists(backup))
+            // The movie's folder isn't there at all: most likely an unmounted share or a library
+            // root that isn't available yet, not a deleted movie. Nothing about the run can be told
+            // from that, so the entry is kept as it is for a start that can see the files.
+            var dir = Path.GetDirectoryName(target);
+            if (dir is null || !System.IO.Directory.Exists(dir))
             {
-                if (!File.Exists(target))
+                logger?.LogInformation("Keeping the file-operation journal entry for {Target}: its folder isn't reachable right now", target);
+                return false;
+            }
+
+            var targetExists = File.Exists(target);
+            var backupExists = backup is not null && File.Exists(backup);
+            var stagingExists = File.Exists(staging);
+
+            if (!targetExists && !backupExists && !stagingExists)
+            {
+                // Either the run had already cleaned up (and the movie was removed since) or the
+                // folder is a mount point whose share is missing. Nothing is touched either way; the
+                // entry is kept for a while in case the files come back.
+                return DateTime.UtcNow - File.GetLastWriteTimeUtc(entryPath) > NothingVisibleRetention;
+            }
+
+            if (backupExists)
+            {
+                if (!targetExists)
                 {
                     // Killed between parking the original and moving the new file in: put it back.
-                    File.Move(backup, target);
+                    File.Move(backup!, target);
+                    targetExists = true;
                     logger?.LogWarning("Restored {Target} from {Backup}, left by an interrupted video rewrite", target, backup);
+                }
+                else if (!stagingExists && entry.CommittedLength is { } committed && new FileInfo(target).Length == committed)
+                {
+                    // Killed after the verified new file was moved in, before the parked original
+                    // was deleted: the file at the target is the committed one, the staging file is
+                    // gone because it became the target.
+                    File.Delete(backup!);
+                    logger?.LogInformation("Deleted {Backup}, the original of {Target} left by an interrupted video rewrite that had already completed", backup, target);
                 }
                 else
                 {
-                    // Killed after the verified new file was moved in, before the parked original was deleted.
-                    File.Delete(backup);
-                    logger?.LogInformation("Deleted {Backup}, the original of {Target} left by an interrupted video rewrite that had already completed", backup, target);
+                    // Both a file at the target and the parked original, but nothing proves the
+                    // target is the finished new file. Keep both for a person to sort out.
+                    logger?.LogWarning("Keeping {Backup} and {Target}: an interrupted video rewrite left both and it can't be told which is the good copy", backup, target);
+                    return false;
                 }
             }
 
-            if (File.Exists(staging))
+            if (stagingExists)
             {
-                if (backup is not null && !File.Exists(target))
+                if (backup is not null && !targetExists)
                 {
                     // Neither the original nor its parked copy is there; the staging file may be the
                     // only copy of the video left, so it's kept for a person to look at.
@@ -146,6 +190,28 @@ public sealed class LibraryStagingJournal(string directory, ILogger<LibraryStagi
         {
             logger?.LogWarning(ex, "Could not clean up after an interrupted video rewrite of {Target}; will retry on the next start", target);
             return false;
+        }
+    }
+
+    /// <summary>Rewrites an entry's record in place (temp file, flushed, then renamed over it), so a
+    /// crash mid-write leaves either the old record or the new one, never a torn one.</summary>
+    private void Rewrite(string path, LibraryStagingEntry entry)
+    {
+        var temp = Path.ChangeExtension(path, ".tmp");
+        try
+        {
+            using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(stream, entry);
+                stream.Flush(flushToDisk: true);
+            }
+
+            File.Move(temp, path, overwrite: true);
+        }
+        catch
+        {
+            BestEffortFile.TryDeleteFile(temp);
+            throw;
         }
     }
 
@@ -174,26 +240,46 @@ public sealed class LibraryStagingJournal(string directory, ILogger<LibraryStagi
         return true;
     }
 
-    private sealed class Handle(LibraryStagingJournal journal, string id, string path, LibraryStagingEntry entry) : IDisposable
+    internal void Remove(string id, string path, LibraryStagingEntry entry)
     {
-        private int disposed;
-
-        public void Dispose()
+        var leftover = File.Exists(entry.StagingPath) || (entry.BackupPath is { } backup && File.Exists(backup));
+        if (leftover)
         {
-            if (Interlocked.Exchange(ref disposed, 1) != 0) return;
-
-            var leftover = File.Exists(entry.StagingPath) || (entry.BackupPath is { } backup && File.Exists(backup));
-            if (leftover)
-            {
-                journal.logger?.LogWarning("A staging or backup file for {Target} couldn't be removed; it will be cleaned up on the next start", entry.TargetPath);
-            }
-            else
-            {
-                BestEffortFile.TryDeleteFile(path);
-            }
-
-            journal.live.TryRemove(id, out _);
+            logger?.LogWarning("A staging or backup file for {Target} couldn't be removed; it will be cleaned up on the next start", entry.TargetPath);
         }
+        else
+        {
+            BestEffortFile.TryDeleteFile(path);
+        }
+
+        live.TryRemove(id, out _);
+    }
+
+    internal void Commit(string path, LibraryStagingEntry entry) => Rewrite(path, entry);
+}
+
+/// <summary>One run's record in a <see cref="LibraryStagingJournal"/>. Disposing it removes the
+/// record, unless a staging or backup file is still there (then it's left for the next start).</summary>
+public sealed class LibraryStagingRecord(LibraryStagingJournal journal, string id, string path, LibraryStagingEntry entry) : IDisposable
+{
+    private LibraryStagingEntry entry = entry;
+    private int disposed;
+
+    /// <summary>Records, flushed to disk, that the staging file is verified and <paramref
+    /// name="stagingLength"/> bytes long and the swap is about to start. Call it before parking the
+    /// original: recovery only deletes a parked original when the file at the target has this
+    /// length. Throws if it can't be written, so the caller can stop before touching the original.</summary>
+    public void Commit(long stagingLength)
+    {
+        var committed = entry with { CommittedLength = stagingLength };
+        journal.Commit(path, committed);
+        entry = committed;
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        journal.Remove(id, path, entry);
     }
 }
 
