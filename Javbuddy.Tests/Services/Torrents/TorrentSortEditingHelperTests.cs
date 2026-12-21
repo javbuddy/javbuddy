@@ -47,6 +47,18 @@ public class TorrentSortEditingHelperTests
     }
 
     [Fact]
+    public void CopyMediaFields_TakesUndeclaredMembersFromTheLiveResult()
+    {
+        var live = System.Text.Json.JsonSerializer.Deserialize<MovieViewDto>("""{"original_cropped_poster_url":"new.jpg"}""")!;
+        var buffer = TorrentSortEditingHelper.Clone(System.Text.Json.JsonSerializer.Deserialize<MovieViewDto>("""{"original_cropped_poster_url":"old.jpg"}""")!);
+
+        TorrentSortEditingHelper.CopyMediaFields(live, buffer);
+
+        Assert.Equal("new.jpg", buffer.Extra!["original_cropped_poster_url"].GetString());
+        Assert.NotSame(live.Extra, buffer.Extra);
+    }
+
+    [Fact]
     public void Clone_NullLists_BecomeEmptyLists()
     {
         var original = new MovieViewDto { Actresses = null, Genres = null, ScreenshotUrls = null };
