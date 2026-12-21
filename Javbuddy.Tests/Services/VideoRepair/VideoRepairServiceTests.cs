@@ -219,6 +219,8 @@ public class VideoRepairServiceTests : IDisposable
             Arg.Any<IProgress<FfmpegProgress>>(),
             Arg.Any<CancellationToken>())
             .Returns(FfmpegRunResult.Failed("Bitstream filter error"));
+        ffmpegClient.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new FfprobeMediaInfo { DurationSeconds = 60, VideoCodec = "h264" });
 
         var jobTracker = Substitute.For<IVideoRepairJobTracker>();
         var service = new VideoRepairService(dbFactory, localLibrary, ffmpegClient, jobTracker);
