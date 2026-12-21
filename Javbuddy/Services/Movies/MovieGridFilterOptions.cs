@@ -1,0 +1,83 @@
+namespace Javbuddy.Services.Movies;
+
+// The filter option enums of MovieGridFilter. They are part of two stored formats, so a member is never renamed,
+// removed or reordered: the Movies view-state cookie keeps them as integers, and a DeoVR group's FilterJson (and the
+// public API) by name (see DeoVrGroupFilter and its pinned round-trip test).
+
+/// <summary>The Movies grid's Resolution filter options.</summary>
+public enum MovieResolutionFilterOption
+{
+    Sd,
+    Hd,
+    FourK,
+    EightK,
+}
+
+/// <summary>The Movies grid's Scan Type filter options.</summary>
+public enum MovieScanTypeFilterOption
+{
+    Progressive,
+    Interlaced,
+}
+
+/// <summary>The Movies grid's Features filter options.</summary>
+public enum MovieFeatureFilterOption
+{
+    HasSubtitles,
+    HasTrailers,
+    MultipleVersions,
+    // The former "NFO metadata conflict" / "NFO drift: any" option, superseded by the separate
+    // NFO drift filter group. Kept only so saved cookies keep their integer values — never
+    // offered or queried; MovieFilterOptions.MigrateLegacyNfoFeatures converts it on load.
+    LegacyNfoConflict,
+    UnmatchedActors,
+    MissingCast,
+    BrokenBFrames,
+    // Appended last, not listed first: the Movies view-state cookie stores these
+    // as their integer values, so inserting earlier would silently remap a saved selection.
+    // Display order is set by MovieFilterOptions.Features instead.
+    Favorites,
+    // Briefly-shipped drift direction options (the first cut), superseded by the NFO drift
+    // filter group; legacy for the same reason as LegacyNfoConflict.
+    LegacyNfoDriftJavbuddyChanged,
+    LegacyNfoDriftExternalEdit,
+    LegacyNfoDriftBothChanged,
+    // Appended for the same cookie reason as Favorites; shown right after it.
+    HasFavoriteScene,
+    // Appended for the same cookie reason. Superseded by the Scenes count range
+    // (MovieCountSelection); never offered, and MovieGridFilterMigrations.MigrateLegacyHasScenes converts it on load.
+    HasScenes,
+    // Appended for the same cookie reason. A movie with any VR / 3D format (Movie.IsVr).
+    Vr,
+    // Appended for the same cookie reason. A linked actor who is a favorite / retired.
+    HasFavoriteActor,
+    HasRetiredActor,
+    // Appended for the same cookie reason. A movie whose folder has no .nfo (MetaSourceName "Generated").
+    MetadataIncomplete,
+    // Appended for the same cookie reason. A movie with an unidentified performer (Actor.PlaceholderMovieId).
+    HasUnidentifiedActor,
+    // Appended for the same cookie reason. A movie with generated trickplay (scrub-bar thumbnails).
+    HasTrickplay,
+}
+
+/// <summary>The sort fields <see cref="MovieGridSort.Field"/> takes, in the order the sort menu offers them; the first is the default.</summary>
+public static class MovieGridSortFields
+{
+    public static readonly IReadOnlyList<string> All =
+        ["added", "title", "code", "size", "bitrate", "status", "release", "runtime", "favorites", "scenes", "highlights", "apexes", "cast", "random"];
+
+    /// <summary><paramref name="field"/> when it is a known sort field, else the default.</summary>
+    public static string Normalize(string? field) => field is not null && All.Contains(field) ? field : All[0];
+}
+
+/// <summary>Converts filter options an earlier version saved into what replaced them.</summary>
+public static class MovieGridFilterMigrations
+{
+    /// <summary>Moves a saved "Has scenes" feature (replaced by the Scenes count range) into that range as "at least 1",
+    /// keeping a stricter minimum already set. Returns the selection to use.</summary>
+    public static MovieCountSelection MigrateLegacyHasScenes(ISet<MovieFeatureFilterOption> features, MovieCountSelection counts)
+    {
+        if (!features.Remove(MovieFeatureFilterOption.HasScenes)) return counts;
+        return counts with { Scenes = counts.Scenes with { Min = Math.Max(counts.Scenes.Min ?? 0, 1) } };
+    }
+}
