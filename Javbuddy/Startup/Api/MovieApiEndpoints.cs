@@ -122,7 +122,6 @@ public static class MovieApiEndpoints
         request ??= new MovieQueryRequest();
         ApiPaging.TryResolve(request.Skip, request.Take, out var skip, out var take, out var errors);
         ApiMovieOperations.ResolveSort(request.Sort, request.Desc, errors, out var sort);
-        ApiMovieOperations.ValidateFilter(request.Filter, errors);
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);

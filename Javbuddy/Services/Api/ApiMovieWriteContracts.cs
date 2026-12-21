@@ -4,8 +4,8 @@ namespace Javbuddy.Services.Api;
 
 // The /api/v1 movie write contracts: request bodies and what the write routes answer (see ApiContracts.cs for the
 // conventions). A request field the route needs is nullable here so that leaving it out is a 400 ValidationProblem
-// rather than a silent default. Enum fields take their camelCase names ("wanted", "got"); a number is refused. The PATCH
-// bodies are read field by field and take the same names.
+// rather than a silent default. Enum fields take their exact camelCase names ("wanted", "got"); a number is refused. The
+// PATCH bodies are read field by field and take the same names in any case, as the MCP tools that send them do.
 
 /// <summary>POST /movies: the code to add, as typed (any case, with or without a hyphen).</summary>
 public sealed record MovieAddRequest(string? Code);

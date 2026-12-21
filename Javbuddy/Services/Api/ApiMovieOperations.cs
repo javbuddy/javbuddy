@@ -121,30 +121,6 @@ public static class ApiMovieOperations
         resolved = new MovieGridSort(field, desc ?? string.IsNullOrWhiteSpace(sort), RandomSeed: 1);
     }
 
-    /// <summary>Checks a /movies/query filter's enums. Numbers are refused when the body is read, but the string-enum
-    /// converter still reads comma-joined names ("only, exclude") as one OR-ed value, so one that names no value is
-    /// caught here rather than reaching the query.</summary>
-    public static void ValidateFilter(MovieQueryFilter? filter, Dictionary<string, string[]> errors)
-    {
-        if (filter is null) return;
-        CheckDefined<StatusFilter>(errors, "filter.status", filter.Status is { } s ? [s] : null);
-        CheckDefined(errors, "filter.resolutions", filter.Resolutions);
-        CheckDefined(errors, "filter.scanTypes", filter.ScanTypes);
-        CheckDefined(errors, "filter.features", filter.Features);
-        CheckDefined(errors, "filter.contentTypes", filter.ContentTypes);
-        CheckDefined(errors, "filter.excludedContentTypes", filter.ExcludedContentTypes);
-        CheckDefined(errors, "filter.nfoDrift", filter.NfoDrift);
-        CheckDefined<TransgenderChoice>(errors, "filter.actorAttributes.transgender", filter.ActorAttributes is { } a ? [a.Transgender] : null);
-    }
-
-    private static void CheckDefined<T>(Dictionary<string, string[]> errors, string key, IEnumerable<T>? values) where T : struct, Enum
-    {
-        if (values is not null && values.Any(v => !Enum.IsDefined(v)))
-        {
-            errors[key] = [$"Each value must be one of {string.Join(", ", ApiEnum.Names<T>())}."];
-        }
-    }
-
     /// <summary>One page of the wanted movies by release date (oldest first unless <paramref name="desc"/>).</summary>
     public static async Task<ApiOutcome<Page<MissingMovie>>> GetMissingAsync(bool? desc, int? skip, int? take, IMovieGridQueryService grid, string pathBase, CancellationToken ct)
     {

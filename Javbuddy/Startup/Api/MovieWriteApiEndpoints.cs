@@ -313,7 +313,6 @@ public static class MovieWriteApiEndpoints
         {
             errors["movieIds"] = [$"movieIds must hold between 1 and {MaxBulkMovies} ids; use filter for more."];
         }
-        ApiMovieOperations.ValidateFilter(request?.Filter, errors);
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);

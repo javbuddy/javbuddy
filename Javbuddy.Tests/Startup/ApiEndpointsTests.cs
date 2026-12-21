@@ -564,6 +564,23 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
 
         Assert.Equal(expected, values);
     }
+
+    /// <summary>A list of an API enum still says what its items are (the enum's names, under its own schema).</summary>
+    [Theory]
+    [InlineData("MovieQueryFilter", "features", "FeatureFilter")]
+    [InlineData("MovieQueryFilter", "resolutions", "ResolutionFilter")]
+    [InlineData("JavinizerApplyRequest", "fields", "JavinizerField")]
+    public async Task OpenApiDocument_ListsOfEnums_KeepTheirItemSchema(string schema, string property, string itemSchema)
+    {
+        var schemas = (await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"))).GetProperty("components").GetProperty("schemas");
+
+        var items = schemas.GetProperty(schema).GetProperty("properties").GetProperty(property).GetProperty("items");
+        var resolved = items.TryGetProperty("$ref", out var reference) ? schemas.GetProperty(reference.GetString()!.Split('/')[^1]) : items;
+
+        Assert.Equal(
+            schemas.GetProperty(itemSchema).GetProperty("enum").EnumerateArray().Select(v => v.GetString()),
+            resolved.GetProperty("enum").EnumerateArray().Select(v => v.GetString()));
+    }
 }
 
 /// <summary>With no API key configured the whole API answers 404, docs included, whatever key a caller sends.</summary>

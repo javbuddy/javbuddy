@@ -110,15 +110,49 @@ public class ApiEnumContractTests
     [InlineData("""{"status":"1"}""")]
     [InlineData("""{"status":"Missing"}""")]
     [InlineData("""{"status":"Got"}""")]
-    public void Requests_RefuseNumbersAndOldNames(string body) =>
-        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<MovieStatusRequest>(body, WebJson));
+    [InlineData("""{"status":"GOT"}""")]
+    [InlineData("""{"status":" got"}""")]
+    [InlineData("""{"status":"wanted,got"}""")]
+    [InlineData("""{"status":"got, got"}""")]
+    [InlineData("""{"status":null}""", false)]
+    public void Requests_RefuseNumbersAndOldNames(string body, bool refused = true)
+    {
+        if (refused)
+        {
+            Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<MovieStatusRequest>(body, WebJson));
+        }
+        else
+        {
+            Assert.Null(JsonSerializer.Deserialize<MovieStatusRequest>(body, WebJson)!.Status);
+        }
+    }
 
     [Theory]
     [InlineData("""{"filter":{"features":[0]}}""")]
     [InlineData("""{"filter":{"resolutions":["2"]}}""")]
     [InlineData("""{"filter":{"actorAttributes":{"transgender":1}}}""")]
-    public void QueryFilter_RefusesNumbers(string body) =>
+    // Comma-joined names would be OR-ed into one value by the built-in converter: "sd, hd" read as hd.
+    [InlineData("""{"filter":{"resolutions":["sd, hd"]}}""")]
+    [InlineData("""{"filter":{"features":["hasSubtitles,hasTrailers"]}}""")]
+    [InlineData("""{"filter":{"actorAttributes":{"transgender":"only, exclude"}}}""")]
+    [InlineData("""{"filter":{"status":"Wanted"}}""")]
+    public void QueryFilter_RefusesNumbersAndJoinedNames(string body) =>
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<MovieQueryRequest>(body, WebJson));
+
+    [Fact]
+    public void QueryFilter_ReadsEachName()
+    {
+        var request = JsonSerializer.Deserialize<MovieQueryRequest>(
+            """{"filter":{"status":"wanted","resolutions":["sd","fourK"],"actorAttributes":{"transgender":"exclude"}}}""", WebJson)!;
+
+        Assert.Equal(StatusFilter.Wanted, request.Filter!.Status);
+        Assert.Equal([ResolutionFilter.Sd, ResolutionFilter.FourK], request.Filter.Resolutions);
+        Assert.Equal(TransgenderChoice.Exclude, request.Filter.ActorAttributes!.Transgender);
+    }
+
+    [Fact]
+    public void Write_RefusesAnUndefinedValue() =>
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Serialize((ApiMovieStatus)7, WebJson));
 
     [Theory]
     [InlineData("wanted", true, ApiMovieStatus.Wanted)]
@@ -135,4 +169,11 @@ public class ApiEnumContractTests
         Assert.Equal(ok, ApiEnum.TryParse<ApiMovieStatus>(text, out var parsed));
         Assert.Equal(expected, parsed);
     }
+
+    [Theory]
+    [InlineData("got", true)]
+    [InlineData("Got", false)]
+    [InlineData(" got", false)]
+    public void TryParseExact_ReadsTheExactNameOnly(string text, bool ok) =>
+        Assert.Equal(ok, ApiEnum.TryParseExact<ApiMovieStatus>(text, out _));
 }

@@ -5,9 +5,9 @@ namespace Javbuddy.Services.Api;
 // The public API's response records (/api/v1): its stable contract, built from entities and view models by ApiMappers
 // and never an EF entity itself. Properties serialize camelCase (the minimal-API default). Every enum on the wire is
 // API-owned (never one of the app's own enums, which ApiMappers maps explicitly) and carries ApiEnumConverter on its
-// type: camelCase names ("wanted", "succeeded"), numbers refused. So the API and its OpenAPI schema show names while
-// the app's global JSON options (used by Blazor and DeoVR) stay as they are. Dates are UTC and serialize as ISO-8601 with a "Z". A breaking change goes to
-// /api/v2; additive changes stay on v1.
+// type: camelCase names ("wanted", "succeeded"), and only the exact name is read. So the API and its OpenAPI schema
+// show names while the app's global JSON options (used by Blazor and DeoVR) stay as they are. Dates are UTC and
+// serialize as ISO-8601 with a "Z". A breaking change goes to /api/v2; additive changes stay on v1.
 
 /// <summary>One page of a list: <c>items</c> from <c>skip</c>, at most <c>take</c> of them, out of <c>total</c>.</summary>
 public sealed record Page<T>(IReadOnlyList<T> Items, int Total, int Skip, int Take);

@@ -248,6 +248,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     [InlineData("""{"filter":{"status":1}}""")]
     [InlineData("""{"filter":{"status":"Missing"}}""")]
     [InlineData("""{"filter":{"actorAttributes":{"transgender":"only, exclude"}}}""")]
+    [InlineData("""{"filter":{"resolutions":["sd, hd"]}}""")]
     [InlineData("""{"filter":{"features":["LegacyNfoConflict"]}}""")]
     [InlineData("""{"filter":""")]
     public async Task Query_BadBody_Is400(string json)

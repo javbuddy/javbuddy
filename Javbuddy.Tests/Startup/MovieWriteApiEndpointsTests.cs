@@ -230,6 +230,7 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     [InlineData("""{"movieIds":[1]}""")]
     [InlineData("""{"movieIds":[1],"status":"Owned"}""")]
     [InlineData("""{"movieIds":[1],"status":3}""")]
+    [InlineData("""{"movieIds":[1],"status":"wanted,got"}""")]
     [InlineData("""{"movieIds":[1],"addTagIds":[5],"removeTagIds":[5]}""")]
     public async Task Bulk_BadBody_Is400(string json)
     {
