@@ -1,5 +1,6 @@
 using Javbuddy.Data;
 using Javbuddy.Services.Common;
+using Javbuddy.Services.Infrastructure;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -42,7 +43,7 @@ public sealed class DatabaseMaintenanceTask(IDbContextFactory<AppDbContext> dbFa
 
         if (new SqliteConnectionStringBuilder(db.Database.GetConnectionString()).DataSource is { Length: > 0 } dataSource
             && dataSource != ":memory:"
-            && FindDiskSpaceShortfall(sizeBefore - freeBytes, Path.GetFullPath(dataSource), Path.GetTempPath(), AvailableSpace) is { } shortfall)
+            && FindDiskSpaceShortfall(sizeBefore - freeBytes, Path.GetFullPath(dataSource), Path.GetTempPath(), DiskSpaceGuard.VolumeOf) is { } shortfall)
         {
             progress.Report(new TaskProgress(2, 2, "Vacuuming"));
             return $"optimized statistics, skipped vacuum: it needs {ByteSizeFormatter.Format(shortfall.Needed)} free on {shortfall.Root}, "
@@ -81,15 +82,5 @@ public sealed class DatabaseMaintenanceTask(IDbContextFactory<AppDbContext> dbFa
             .Where(v => v.Available < v.Needed)
             .Select(v => ((string, long, long)?)v)
             .FirstOrDefault();
-    }
-
-    // The mounted volume holding the path: the drive whose root is the longest prefix of it.
-    private static (string Root, long Available) AvailableSpace(string path)
-    {
-        var drive = DriveInfo.GetDrives()
-            .Where(d => d.IsReady && path.StartsWith(d.RootDirectory.FullName,
-                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
-            .MaxBy(d => d.RootDirectory.FullName.Length);
-        return drive is null ? (path, long.MaxValue) : (drive.RootDirectory.FullName, drive.AvailableFreeSpace);
     }
 }

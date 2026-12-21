@@ -20,7 +20,7 @@
 @if (restorePending)
 {
     <div class="alert alert-warning backups-banner" role="status">
-        A restore is staged and applies when Javbuddy next starts. The current database is kept as a pre-restore backup.
+        A restore is staged and applies when Javbuddy next starts. The current database is kept as a pre-restore backup (on PostgreSQL, as the pre-upgrade backup instead when a new version of Javbuddy starts then).
         <button type="button" class="btn btn-warning btn-sm ms-2" @onclick="RestartAsync">Restart now</button>
         <div class="form-text">Restart now stops Javbuddy; it only comes back up if it runs under a restart policy (for example Docker's <code>restart: unless-stopped</code>).</div>
     </div>

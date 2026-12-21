@@ -1,5 +1,7 @@
 using System.Reflection;
 using Javbuddy.Data;
+using Javbuddy.Services.Common;
+using Javbuddy.Services.Infrastructure;
 using Microsoft.Data.Sqlite;
 
 namespace Javbuddy.Services.Backups;
@@ -117,8 +119,34 @@ public static class BackupRestoreApplier
     /// SQLite, a plain copy of its files in a <c>pre-upgrade-files-*</c> folder if it can't be snapshotted). Written
     /// whether or not automatic backups are on. Returns where it was kept; throws when nothing could be kept, and then
     /// the database must not be migrated.</summary>
-    public static Task<string> KeepPreUpgradeBackupAsync(BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct = default) =>
-        KeepBackupAsync(BackupKind.PreUpgrade, location, time, logger, ct);
+    public static Task<string> KeepPreUpgradeBackupAsync(BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct = default)
+    {
+        ThrowIfNoRoomForSqliteBackup(location, DiskSpaceGuard.VolumeOf);
+        return KeepBackupAsync(BackupKind.PreUpgrade, location, time, logger, ct);
+    }
+
+    /// <summary>Throws, saying how much is needed where, when the backup folder's volume has less free space than the
+    /// SQLite database's files take, the least a snapshot of them needs; rather than filling the disk partway through it.
+    /// A Postgres database's size says little about its SQLite snapshot's, so it isn't checked.
+    /// <paramref name="volumeOf"/> maps a path to its volume's root and free bytes.</summary>
+    public static void ThrowIfNoRoomForSqliteBackup(BackupLocation location, Func<string, (string Root, long Available)> volumeOf)
+    {
+        if (location.Provider != DatabaseProvider.Sqlite)
+        {
+            return;
+        }
+        var needed = new[] { "", "-wal" }
+            .Select(suffix => new FileInfo(location.DatabasePath + suffix))
+            .Where(file => file.Exists)
+            .Sum(file => file.Length);
+        var (root, available) = volumeOf(Path.GetFullPath(location.Folder));
+        if (available < needed)
+        {
+            throw new IOException(
+                $"Not enough free disk space for the backup: it needs at least {ByteSizeFormatter.Format(needed)} free on {root} "
+                + $"(the volume holding {location.Folder}), which has {ByteSizeFormatter.Format(available)}.");
+        }
+    }
 
     private static async Task<string> KeepBackupAsync(BackupKind kind, BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct)
     {

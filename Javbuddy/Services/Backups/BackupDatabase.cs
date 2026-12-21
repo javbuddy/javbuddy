@@ -25,7 +25,9 @@ public static class BackupDatabase
     /// <summary>Writes the live database to <paramref name="destinationPath"/> as one consistent SQLite snapshot while the
     /// app keeps reading and writing. SQLite: SQLite's online backup API, including whatever is still in the write-ahead
     /// log. Postgres: every row copied out of one repeatable-read (snapshot) transaction into a new SQLite file migrated
-    /// to the current schema, so the archive is the same either way and restores on either provider.</summary>
+    /// to the current schema, so the archive is the same either way and restores on either provider. A Postgres database
+    /// still at an older migration (the pre-upgrade backup, taken before migrating) is read as the schema it has: see
+    /// <see cref="CopyIntoSnapshotAsync"/>.</summary>
     public static async Task SnapshotAsync(BackupLocation location, string destinationPath, CancellationToken ct)
     {
         if (location.Provider == DatabaseProvider.Sqlite)
@@ -35,9 +37,30 @@ public static class BackupDatabase
             return;
         }
 
-        await using var target = OpenContext(destinationPath);
-        await target.Database.MigrateAsync(ct);
-        await using var source = OpenPostgres(location.ConnectionString);
+        await CopyIntoSnapshotAsync(schema => schema.OpenPostgres(location.ConnectionString), destinationPath, ct);
+    }
+
+    /// <summary>Copies every row of the database <paramref name="openSource"/> opens, out of one repeatable-read
+    /// transaction, into a new SQLite file at <paramref name="destinationPath"/> migrated to the current schema. When the
+    /// source is at an older migration, both sides leave out the tables and columns it doesn't have yet
+    /// (<see cref="OlderSchema"/>): those stay as the current schema's migrations left them (empty tables, column
+    /// defaults), which is what restoring an older SQLite backup gives too, except for any data fix-up a migration does.
+    /// <paramref name="openSource"/> gets <see cref="OlderSchema.Current"/> first, to find the source's schema.</summary>
+    public static async Task CopyIntoSnapshotAsync(Func<OlderSchema, AppDbContext> openSource, string destinationPath, CancellationToken ct)
+    {
+        OlderSchema schema;
+        await using (var probe = openSource(OlderSchema.Current))
+        {
+            schema = await OlderSchema.OfAsync(probe, ct);
+        }
+
+        // Migrated through the full model: a trimmed one differs from the migrations' on purpose, which EF refuses.
+        await using (var migrate = OpenContext(destinationPath))
+        {
+            await migrate.Database.MigrateAsync(ct);
+        }
+        await using var target = schema.OpenSqlite(Standalone(destinationPath));
+        await using var source = openSource(schema);
         await using var read = await source.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         await using (var write = await target.Database.BeginTransactionAsync(ct))
         {

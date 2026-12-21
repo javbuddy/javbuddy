@@ -29,4 +29,16 @@ public static class DiskSpaceGuard
 
         return null;
     }
+
+    /// <summary>The mounted volume holding <paramref name="path"/> (the drive whose root is the longest prefix of it,
+    /// so a Docker volume mounted below <c>/</c> counts as its own) and its free bytes; the path itself and
+    /// <see cref="long.MaxValue"/> when no drive matches.</summary>
+    public static (string Root, long Available) VolumeOf(string path)
+    {
+        var drive = DriveInfo.GetDrives()
+            .Where(d => d.IsReady && path.StartsWith(d.RootDirectory.FullName,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            .MaxBy(d => d.RootDirectory.FullName.Length);
+        return drive is null ? (path, long.MaxValue) : (drive.RootDirectory.FullName, drive.AvailableFreeSpace);
+    }
 }
