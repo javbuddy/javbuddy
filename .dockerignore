@@ -46,3 +46,4 @@ Javbuddy.E2ETests/
 Javbuddy.Benchmarks/
 docs/
 **/*.md
+!THIRD-PARTY-NOTICES.md

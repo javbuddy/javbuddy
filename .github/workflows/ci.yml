@@ -160,6 +160,10 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ghcr.io/javbuddy/javbuddy
+          # The image holds more than Javbuddy's MIT code (FFmpeg LGPL, BusyBox GPL, ...):
+          # point at the notices instead of the repo license metadata-action would use.
+          labels: |
+            org.opencontainers.image.licenses=MIT AND LicenseRef-Third-Party-Notices
       - id: build
         uses: docker/build-push-action@v7
         with:

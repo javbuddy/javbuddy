@@ -29,7 +29,9 @@ RUN ./configure --prefix=/out --disable-doc --disable-debug --disable-ffplay --d
         --disable-shared --enable-static \
     && make -j"$(nproc)" \
     && make install \
-    && strip /out/bin/ffmpeg /out/bin/ffprobe
+    && strip /out/bin/ffmpeg /out/bin/ffprobe \
+    && mkdir -p /out/licenses \
+    && cp LICENSE.md COPYING.LGPLv2.1 COPYING.LGPLv3 /out/licenses/
 
 
 FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute AS build
@@ -47,6 +49,13 @@ RUN case "$TARGETARCH" in amd64) rid=linux-x64 ;; arm64) rid=linux-arm64 ;; *) e
 COPY . .
 RUN dotnet publish Javbuddy/Javbuddy.csproj -c Release -r "$(cat /rid)" --self-contained false -o /app/publish
 
+# License files that ship inside the NuGet packages of the native libraries (SkiaSharp's bundled
+# third-party notices, SQLite's public-domain statement) but not in the publish output.
+RUN pkgs="$(dotnet nuget locals global-packages -l | sed 's/^global-packages: //')" \
+    && mkdir -p /licenses/skiasharp /licenses/sqlite \
+    && cp "$pkgs"/skiasharp.nativeassets.linux/*/LICENSE.txt "$pkgs"/skiasharp.nativeassets.linux/*/THIRD-PARTY-NOTICES.txt /licenses/skiasharp/ \
+    && cp "$pkgs"/sqlite/*/LICENSE.txt /licenses/sqlite/
+
 
 # Collects everything the chiseled runtime image can't install itself (it has no shell or apt):
 # the native libraries Javbuddy needs plus their shared-library dependencies, as a ready-to-copy
@@ -63,6 +72,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=ffmpeg /out/bin/ffmpeg /out/bin/ffprobe /rootfs/usr/local/bin/
+COPY --from=ffmpeg /out/licenses/ /rootfs/usr/share/licenses/ffmpeg/
 COPY --from=build /app/publish/libSkiaSharp.so /app/publish/libmediainfo.so /app/publish/libzen.so.0 /tmp/
 
 # Copy each binary's resolved shared-library closure into /rootfs at the same paths, minus the
@@ -77,12 +87,31 @@ RUN set -eu; \
     for bin in /rootfs/usr/local/bin/ffmpeg /rootfs/usr/local/bin/ffprobe /tmp/libSkiaSharp.so /tmp/libmediainfo.so; do \
         LD_LIBRARY_PATH=/tmp ldd "$bin" | grep -q "not found" && { LD_LIBRARY_PATH=/tmp ldd "$bin"; exit 1; }; \
         LD_LIBRARY_PATH=/tmp ldd "$bin" | awk '$3 ~ /^\// {print $3}' | grep -Ev '^/tmp/|/(libc|libm|libdl|libpthread|librt|libgcc_s|libstdc\+\+|libz)\.so' \
-            | while read -r lib; do cp -L --parents "$lib" /rootfs; done; \
+            | while read -r lib; do cp -L --parents "$lib" /rootfs; echo "$lib" >> /tmp/copied-libs; done; \
     done; \
     libdir="/rootfs/usr/lib/$(uname -m)-linux-gnu"; mkdir -p "$libdir"; cp /tmp/libzen.so.0 "$libdir/"; \
     cp -a --parents /etc/fonts /usr/share/fontconfig /rootfs; \
     mkdir -p /rootfs/usr/bin && cp /bin/busybox /rootfs/usr/bin/busybox && for a in $(/rootfs/usr/bin/busybox --list); do [ "$a" = busybox ] || ln -sf busybox "/rootfs/usr/bin/$a"; done; \
     mkdir -p /dirs/data /dirs/cache /dirs/objects
+
+# License notices for everything the loop above and the apt packages put into /rootfs (the chiseled
+# image's own copyright files don't cover them). Each distro package that owns a copied file, plus the
+# packages installed above by name, gets its Debian copyright file under /usr/share/licenses/<package>/.
+# /usr/share/common-licenses holds the GPL/LGPL texts those files refer to. The named packages must have
+# one (the build fails otherwise); a transitive one without a copyright file only warns.
+# hadolint ignore=DL4006
+RUN set -eu; \
+    lic=/rootfs/usr/share/licenses; mkdir -p "$lic"; \
+    cp -a --parents /usr/share/common-licenses /rootfs; \
+    for p in libfontconfig1 libcurl3-gnutls libmms0 libwebp7 libsvtav1enc2 libdav1d7 busybox-static; do \
+        mkdir -p "$lic/$p"; cp -L "/usr/share/doc/$p/copyright" "$lic/$p/copyright"; \
+    done; \
+    while read -r lib; do dpkg-query -S "$(readlink -f "$lib")" 2>/dev/null || true; done < /tmp/copied-libs \
+        | cut -d: -f1 | sort -u | while read -r p; do \
+            [ -d "$lic/$p" ] && continue; \
+            if [ -f "/usr/share/doc/$p/copyright" ]; then mkdir -p "$lic/$p"; cp -L "/usr/share/doc/$p/copyright" "$lic/$p/copyright"; \
+            else echo "warning: no copyright file for $p" >&2; fi; \
+        done
 
 # chiseled-extra: distroless (no shell, apt or root-owned writable dirs) with ICU and tzdata, so
 # culture handling and TZ keep working.
@@ -100,6 +129,11 @@ COPY --from=native-libs --chown=$APP_UID:$APP_UID /dirs/objects /app
 COPY --from=build --chmod=755 /src/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 WORKDIR /app
 COPY --from=build --chown=$APP_UID:$APP_UID /app/publish .
+
+# Javbuddy's own license, the third-party notices and the license files NuGet packages carry for the
+# native libraries bundled in the image (see THIRD-PARTY-NOTICES.md for the full list and sources).
+COPY LICENSE THIRD-PARTY-NOTICES.md /usr/share/licenses/javbuddy/
+COPY --from=build /licenses/ /usr/share/licenses/
 
 # Image conversion allocates large native bitmaps (decoding is already scaled via SKCodec, but
 # poster crops and 2560px full variants are still tens of MB); with glibc's default dynamic mmap

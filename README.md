@@ -148,6 +148,7 @@ Javbuddy also has an MCP server at `/mcp`, so an AI assistant such as Claude Cod
 - [Compatibility and versioning](docs/compatibility.md) — what SemVer protects from 1.0 on (API, MCP, settings, addresses, files) and what it doesn't
 - [Screenshots](docs/screenshots.md) — the main pages, shown with a fictional demo library
 - [Credits & inspirations](docs/credits.md) — the projects and data sources Javbuddy builds on
+- [Third-party notices](THIRD-PARTY-NOTICES.md) — licenses and source locations for FFmpeg, BusyBox and the other components in the Docker image
 
 For contributors (see also [CONTRIBUTING](CONTRIBUTING.md) and the [security policy](SECURITY.md)):
 
@@ -161,6 +162,6 @@ For contributors (see also [CONTRIBUTING](CONTRIBUTING.md) and the [security pol
 
 ## License
 
-Javbuddy is released under the [MIT License](LICENSE).
+Javbuddy is released under the [MIT License](LICENSE). The Docker image also contains FFmpeg (LGPL-2.1+), BusyBox (GPL-2.0) and other third-party components under their own licenses; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md), which is also in the image at `/usr/share/licenses/javbuddy/`.
 
 The studio logos in `Javbuddy/wwwroot/studio-logos/` are trademarks of their respective owners. They are included only to identify studios in the UI and are not covered by the MIT License.

@@ -14,7 +14,7 @@ Javbuddy stands on other projects' work, borrowing their ideas, designs and data
 | [qBittorrent](https://www.qbittorrent.org/) | Downloading torrents |
 | [Jellyfin](https://jellyfin.org/) | "Open in Jellyfin" links |
 | [DeoVRDeeplink](https://github.com/Toastyice/DeoVRDeeplink) | DeoVR support |
-| [FFmpeg](https://ffmpeg.org/) | All the media work: trickplay, previews, merging. The goat |
+| [FFmpeg](https://ffmpeg.org/) | All the media work: trickplay, previews, merging. The goat (LGPL-2.1+, see the [third-party notices](../THIRD-PARTY-NOTICES.md)) |
 | [MediaInfo](https://mediaarea.net/en/MediaInfo) | The technical details shown for each video file |
 | WebGL | The VR viewer |
 | [Nextcloud](https://nextcloud.com/) | The image grid layout |
