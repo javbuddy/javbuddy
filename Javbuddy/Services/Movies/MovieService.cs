@@ -313,7 +313,7 @@ public class MovieService(
         if (deleteFiles)
         {
             if (localLibraryClient is null) return OperationResult.Fail(LocalLibraryUnavailable);
-            if (await MovieFolderDeletion.DeleteAsync(localLibraryClient, tracked.Code, ct) is { } error) return OperationResult.Fail(error);
+            if (await MovieFolderDeletion.DeleteAsync(localLibraryClient, db, movieId, tracked.Code, ct) is { } error) return OperationResult.Fail(error);
         }
 
         await DeletedMovieHistory.RecordAsync(db, tracked, ct);
@@ -329,13 +329,15 @@ public class MovieService(
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var code = await db.Movies.Where(m => m.Id == movieId).Select(m => m.Code).FirstOrDefaultAsync(ct);
         if (localLibraryClient is null) return new MovieFolderDeletePreview(null, [], 0, LocalLibraryUnavailable);
-        var (folder, error) = await MovieFolderDeletion.ResolveAsync(localLibraryClient, code, ct);
+        var (folder, error) = await MovieFolderDeletion.ResolveAsync(localLibraryClient, db, movieId, code, ct);
         if (error is not null || folder is null) return new MovieFolderDeletePreview(null, [], 0, error);
 
         try
         {
-            // AttributesToSkip = None: hidden dotfiles (.actors/, a lingering .nfsXXXX) go too, so list them.
-            var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.None };
+            // Hidden dotfiles (.actors/, a lingering .nfsXXXX) go too, so list them. A symlinked
+            // subfolder is skipped: the recursive delete removes only the link, never what it points
+            // at, so listing its target's files would claim they're deleted when they aren't.
+            var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
             var files = new DirectoryInfo(folder).EnumerateFiles("*", options)
                 .Select(f => new MovieFolderFile(Path.GetRelativePath(folder, f.FullName), f.Length))
                 .OrderBy(f => f.RelativePath, StringComparer.OrdinalIgnoreCase)
