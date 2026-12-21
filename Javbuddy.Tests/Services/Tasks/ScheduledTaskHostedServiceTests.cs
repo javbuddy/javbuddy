@@ -184,6 +184,34 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task ARunInterruptedAgainAfterARetry_IsNotRetriedRightAfterTheNextRestart()
+    {
+        // The retry of an interrupted run was cut off too (the task takes the app down with it): back off instead.
+        var now = DateTime.UtcNow;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.ScheduledTaskRuns.AddRange(
+                new ScheduledTaskRun { TaskName = "Crashy", QueuedAt = now.AddHours(-26), StartedAt = now.AddHours(-26), EndedAt = now.AddHours(-25), Success = true, Outcome = ScheduledTaskOutcome.Succeeded },
+                new ScheduledTaskRun { TaskName = "Crashy", QueuedAt = now.AddMinutes(-20), StartedAt = now.AddMinutes(-20), EndedAt = now.AddMinutes(-11), Outcome = ScheduledTaskOutcome.Interrupted, ErrorMessage = ScheduledTaskOutcomes.InterruptedMessage },
+                new ScheduledTaskRun { TaskName = "Crashy", QueuedAt = now.AddMinutes(-10), StartedAt = now.AddMinutes(-10) });
+            await db.SaveChangesAsync();
+        }
+        var runner = new ScheduledTaskRunner(factory, metrics, new ScheduledTaskChangeNotifier(), new ScheduledTaskCancellationRegistry(), tracker, NullLogger<ScheduledTaskRunner>.Instance);
+        Assert.Equal(1, await runner.CleanUpOrphanedRunsAsync());
+
+        var crashy = new CountingTask("Crashy", TimeSpan.FromDays(1), runImmediately: false);
+        var probe = new CountingTask("Probe", Minute);
+        await StartAsync(crashy, probe);
+
+        await time.AdvanceWhenWaitingAsync(Minute);
+        await probe.WaitForRunAsync();
+        await time.WaitForTimerAsync(); // the tick has decided about every task
+
+        Assert.Equal(0, crashy.Runs);
+        Assert.False(tracker.IsRunning("Crashy"));
+    }
+
+    [Fact]
     public async Task ARecentlyFailedRun_IsNotRetriedBeforeTheBackoff()
     {
         var now = DateTime.UtcNow;

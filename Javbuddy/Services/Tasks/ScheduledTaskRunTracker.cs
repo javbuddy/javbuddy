@@ -61,12 +61,19 @@ public sealed class ScheduledTaskRunTracker
 
     /// <summary>The task's last runs from persisted history, brought up to date with what this process saw: a run
     /// that ended here after the newest one in the history (its final row update failed, or the task keeps no
-    /// history) is the newer one.</summary>
+    /// history) is the newer one, and the history's latest run then the one before it.</summary>
     public ScheduledTaskLastRuns Merge(string taskName, ScheduledTaskLastRuns persisted)
     {
         var lastFinished = persisted.LastFinished;
+        var previousOutcome = persisted.PreviousFinishedOutcome;
         if (GetLastCompletion(taskName) is { } local && (lastFinished is null || local.EndedUtc > lastFinished.EndedUtc))
         {
+            // On Postgres the stored end of the same run can trail the in-memory one by less than a microsecond; that
+            // row isn't the run before this one.
+            if (lastFinished is not null && local.EndedUtc - lastFinished.EndedUtc >= TimeSpan.FromMicroseconds(1))
+            {
+                previousOutcome = lastFinished.Outcome;
+            }
             lastFinished = local;
         }
 
@@ -76,6 +83,6 @@ public sealed class ScheduledTaskRunTracker
             lastSuccessUtc = localSuccess;
         }
 
-        return new ScheduledTaskLastRuns(lastSuccessUtc, lastFinished);
+        return new ScheduledTaskLastRuns(lastSuccessUtc, lastFinished, previousOutcome);
     }
 }

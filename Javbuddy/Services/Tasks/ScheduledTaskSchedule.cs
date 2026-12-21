@@ -4,9 +4,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Tasks;
 
-/// <summary>What a task's next due time is worked out from: when its latest successful run ended, and how its latest
-/// finished run (of any outcome) went.</summary>
-public sealed record ScheduledTaskLastRuns(DateTime? LastSuccessEndedUtc, ScheduledTaskCompletion? LastFinished)
+/// <summary>What a task's next due time is worked out from: when its latest successful run ended, how its latest
+/// finished run (of any outcome) went, and how the finished run before that one ended (null when there was none).</summary>
+public sealed record ScheduledTaskLastRuns(DateTime? LastSuccessEndedUtc, ScheduledTaskCompletion? LastFinished, ScheduledTaskOutcome? PreviousFinishedOutcome = null)
 {
     public static readonly ScheduledTaskLastRuns None = new(null, null);
 }
@@ -22,7 +22,9 @@ public static class ScheduledTaskSchedule
     /// interval after it was first seen (<paramref name="firstSeenUtc"/>), or at once when
     /// <paramref name="runImmediatelyWhenNeverRun"/>. A run that ended without succeeding after that:
     /// <list type="bullet">
-    /// <item>interrupted (the app stopped under it) changes nothing, so it is retried as soon as it's due;</item>
+    /// <item>interrupted (the app stopped under it) changes nothing, so it is retried as soon as it's due, unless the
+    /// run before it was interrupted too: a task that keeps getting cut off (it crashes the app, or gets it killed for
+    /// running out of memory) then backs off like a failure rather than rerunning right after every restart;</item>
     /// <item>failed holds the next try back by <see cref="FailureRetryDelay"/> from when it started;</item>
     /// <item>cancelled from System &gt; Tasks counts like a run, holding the next one back a full interval.</item>
     /// </list></summary>
@@ -41,6 +43,8 @@ public static class ScheduledTaskSchedule
         {
             ScheduledTaskOutcome.Succeeded or ScheduledTaskOutcome.Cancelled => last.EndedUtc + interval,
             ScheduledTaskOutcome.Failed => last.StartedUtc + (interval < FailureRetryDelay ? interval : FailureRetryDelay),
+            ScheduledTaskOutcome.Interrupted when runs.PreviousFinishedOutcome == ScheduledTaskOutcome.Interrupted =>
+                last.StartedUtc + (interval < FailureRetryDelay ? interval : FailureRetryDelay),
             _ => DateTime.MinValue,
         };
         return heldUntil > due ? heldUntil : due;
@@ -49,20 +53,24 @@ public static class ScheduledTaskSchedule
     public static bool IsDue(ScheduledTaskLastRuns runs, DateTime nowUtc, DateTime firstSeenUtc, TimeSpan interval, bool runImmediatelyWhenNeverRun) =>
         nowUtc >= NextDueUtc(runs, firstSeenUtc, interval, runImmediatelyWhenNeverRun);
 
-    /// <summary>The task's latest finished run row (null when none) and its last runs read from it, from the
-    /// persisted history. Only looks up the latest success separately when the latest finished run isn't one.</summary>
+    /// <summary>The task's latest finished run row (null when none) and its last runs read from it (and the run before
+    /// it), from the persisted history. Only looks up the latest success separately when neither is one.</summary>
     public static async Task<(ScheduledTaskRun? LastFinishedRun, ScheduledTaskLastRuns LastRuns)> LoadLastRunsAsync(AppDbContext db, string taskName, CancellationToken ct)
     {
-        var lastFinished = await db.ScheduledTaskRuns
+        var latest = await db.ScheduledTaskRuns
             .AsNoTracking()
             .Where(r => r.TaskName == taskName && r.EndedAt != null)
             .OrderByDescending(r => r.EndedAt)
-            .FirstOrDefaultAsync(ct);
-        if (lastFinished is null) return (null, ScheduledTaskLastRuns.None);
+            .ThenByDescending(r => r.Id)
+            .Take(2)
+            .ToListAsync(ct);
+        if (latest.Count == 0) return (null, ScheduledTaskLastRuns.None);
 
+        var lastFinished = latest[0];
         var outcome = ScheduledTaskOutcomes.Of(lastFinished)!.Value;
-        var lastSuccess = outcome == ScheduledTaskOutcome.Succeeded
-            ? lastFinished.EndedAt
+        var previousOutcome = latest.Count > 1 ? ScheduledTaskOutcomes.Of(latest[1]) : null;
+        var lastSuccess = outcome == ScheduledTaskOutcome.Succeeded ? lastFinished.EndedAt
+            : previousOutcome == ScheduledTaskOutcome.Succeeded ? latest[1].EndedAt
             : await db.ScheduledTaskRuns
                 .Where(r => r.TaskName == taskName && r.EndedAt != null && r.Success)
                 .OrderByDescending(r => r.EndedAt)
@@ -70,7 +78,7 @@ public static class ScheduledTaskSchedule
                 .FirstOrDefaultAsync(ct);
 
         var completion = new ScheduledTaskCompletion(lastFinished.StartedAt ?? lastFinished.QueuedAt, lastFinished.EndedAt!.Value, outcome);
-        return (lastFinished, new ScheduledTaskLastRuns(lastSuccess, completion));
+        return (lastFinished, new ScheduledTaskLastRuns(lastSuccess, completion, previousOutcome));
     }
 
     /// <summary>Every stored first-seen time, by task name.</summary>

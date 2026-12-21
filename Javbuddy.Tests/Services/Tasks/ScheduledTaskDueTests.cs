@@ -62,6 +62,23 @@ public class ScheduledTaskDueTests
     }
 
     [Fact]
+    public void ARunInterruptedTwiceInARow_BacksOffLikeAFailure()
+    {
+        // A task that keeps getting cut off (it crashes the app, say) mustn't rerun right after every restart.
+        var lastSuccess = Succeeded(Now - TimeSpan.FromDays(2));
+        var interrupted = Then(lastSuccess, ScheduledTaskOutcome.Interrupted, Now - TimeSpan.FromMinutes(10), Now - TimeSpan.FromMinutes(1));
+        var again = interrupted with { PreviousFinishedOutcome = ScheduledTaskOutcome.Interrupted };
+
+        Assert.False(IsDue(again, LongAgo, Day));
+        Assert.Equal(Now + TimeSpan.FromMinutes(50), ScheduledTaskSchedule.NextDueUtc(again, LongAgo, Day, false));
+        Assert.True(IsDue(again, LongAgo, TimeSpan.FromMinutes(5))); // capped by the interval
+
+        // After a failed or successful run, one interruption is still retried at once.
+        Assert.True(IsDue(again with { PreviousFinishedOutcome = ScheduledTaskOutcome.Failed }, LongAgo, Day));
+        Assert.True(IsDue(again with { PreviousFinishedOutcome = ScheduledTaskOutcome.Succeeded }, LongAgo, Day));
+    }
+
+    [Fact]
     public void AFailedRun_IsRetriedAfterTheFailureBackoff_NotAFullInterval()
     {
         var lastSuccess = Succeeded(Now - TimeSpan.FromDays(2));

@@ -69,6 +69,21 @@ public class ScheduledTaskRunTrackerTests
     }
 
     [Fact]
+    public void Merge_ANewerRunFromThisProcess_MakesTheHistorysLatestRunThePreviousOne()
+    {
+        var tracker = new ScheduledTaskRunTracker();
+        var t0 = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+        var persisted = new ScheduledTaskLastRuns(null, Ran(t0, ScheduledTaskOutcome.Interrupted), ScheduledTaskOutcome.Failed);
+
+        tracker.End("a", Ran(t0.AddHours(1), ScheduledTaskOutcome.Interrupted));
+        Assert.Equal(ScheduledTaskOutcome.Interrupted, tracker.Merge("a", persisted).PreviousFinishedOutcome);
+
+        // The same run, stored on Postgres a fraction of a microsecond earlier, isn't the run before itself.
+        var stored = new ScheduledTaskLastRuns(null, Ran(t0.AddHours(1).AddTicks(-5), ScheduledTaskOutcome.Interrupted), ScheduledTaskOutcome.Failed);
+        Assert.Equal(ScheduledTaskOutcome.Failed, tracker.Merge("a", stored).PreviousFinishedOutcome);
+    }
+
+    [Fact]
     public async Task WaitUntilIdleAsync_ReturnsOnceTheTaskEnds()
     {
         var tracker = new ScheduledTaskRunTracker();
