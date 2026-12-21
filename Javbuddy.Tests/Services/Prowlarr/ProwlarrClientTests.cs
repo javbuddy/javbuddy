@@ -215,4 +215,23 @@ public class ProwlarrClientTests
 
         Assert.Empty(await client.GetDisabledIndexersAsync());
     }
+
+    [Fact]
+    public async Task TestConnectionAsync_ReportsAnInvalidBaseUrl_InsteadOfThrowing()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.ProwlarrSettings.Add(new ProwlarrSettings { BaseUrl = "192.168.1.5:9696", ApiKey = "testkey" });
+            await db.SaveChangesAsync();
+        }
+
+        var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, "{}");
+        var client = new ProwlarrClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+
+        var result = await client.TestConnectionAsync();
+
+        Assert.False(result.Success);
+        Assert.Contains("Invalid base URL for Prowlarr", result.Message);
+    }
 }

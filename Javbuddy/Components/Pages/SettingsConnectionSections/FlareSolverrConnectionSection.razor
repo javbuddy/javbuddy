@@ -15,7 +15,8 @@
                          OnTest="TestConnection"
                          Testing="testing"
                          TestResult="TestResultTuple"
-                         Saved="saved">
+                         Saved="saved"
+                         Error="@form.UrlError">
     <TestResultDetails>
         @if (!string.IsNullOrWhiteSpace(testResult?.Version))
         {
@@ -54,16 +55,16 @@
 
     protected override async Task OnInitializedAsync()
     {
-        form = new EnvFieldForm<FlareSolverrSettings>(ChallengeSolverEnvConfig.Fields, Configuration);
+        form = new EnvFieldForm<FlareSolverrSettings>(ChallengeSolverEnvConfig.Fields, Configuration, null, [new UrlField<FlareSolverrSettings>(nameof(FlareSolverrSettings.BaseUrl), "Base URL", x => x.BaseUrl)]);
         form.Load(await ConnectionSettingsSaveService.GetFlareSolverrAsync());
     }
 
-    private async Task Save()
+    private async Task<bool> Save()
     {
         saved = false;
         testResult = null;
-        await ConnectionSettingsSaveService.SaveFlareSolverrAsync(form.ToSave());
-        saved = true;
+        saved = await form.SaveAsync(row => ConnectionSettingsSaveService.SaveFlareSolverrAsync(row));
+        return saved;
     }
 
     private async Task TestConnection()
@@ -73,9 +74,9 @@
         try
         {
             // Save what's editable first; environment values are never written to the database.
-            if (!form.AllLocked)
+            if (!form.AllLocked && !await Save())
             {
-                await Save();
+                return;
             }
             testResult = await ChallengeSolver.TestConnectionAsync();
         }

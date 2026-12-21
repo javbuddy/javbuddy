@@ -67,6 +67,12 @@ public abstract class ApiClientBase<TSettings>(IHttpClientFactory httpClientFact
         {
             return onFailure($"Request to {ServiceName} timed out.");
         }
+        catch (Exception ex) when (ex is InvalidOperationException or UriFormatException || ex is NotSupportedException && ex.Message.Contains("scheme", StringComparison.OrdinalIgnoreCase))
+        {
+            // A base URL without an http(s) scheme is rejected by HttpClient: "192.168.1.5:9696" is a relative URI, and
+            // "localhost:9696" parses with the scheme "localhost" ("The 'localhost' scheme is not supported").
+            return onFailure($"Invalid base URL for {ServiceName}.");
+        }
         catch (HttpRequestException ex)
         {
             return onFailure($"Could not reach {ServiceName}: {ex.Message}");

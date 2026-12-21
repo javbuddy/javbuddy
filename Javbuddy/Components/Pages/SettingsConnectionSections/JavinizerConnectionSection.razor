@@ -16,6 +16,7 @@
                          Testing="testing"
                          TestResult="TestResultTuple"
                          Saved="saved"
+                         Error="@form.UrlError"
                          IsFirst="true">
     <TestResultDetails>
         @if (!string.IsNullOrWhiteSpace(testResult?.Version))
@@ -44,10 +45,7 @@
             <InputText class="form-control" @bind-Value="form.Settings!.ExternalUrl" placeholder="https://javinizer.yourdomain.com" disabled="@form.IsLocked(nameof(JavinizerSettings.ExternalUrl))" />
             <div class="form-text">Public browser URL for links (falls back to Base URL if empty).</div>
         </div>
-        <div class="mb-3">
-            <label class="form-label">API token</label>
-            <InputText class="form-control" type="password" @bind-Value="form.Settings!.ApiToken" placeholder="jvz_…" disabled="@form.IsLocked(nameof(JavinizerSettings.ApiToken))" />
-        </div>
+        <SecretInput TSettings="JavinizerSettings" Form="form" Id="javinizer-api-token" Label="API token" Placeholder="jvz_…" />
     </FormFields>
 </ConnectionSettingsCard>
 
@@ -61,16 +59,16 @@
 
     protected override async Task OnInitializedAsync()
     {
-        form = new EnvFieldForm<JavinizerSettings>(JavinizerEnvConfig.Fields, Configuration);
+        form = new EnvFieldForm<JavinizerSettings>(JavinizerEnvConfig.Fields, Configuration, new SecretField<JavinizerSettings>(nameof(JavinizerSettings.ApiToken), x => x.ApiToken, (x, v) => x.ApiToken = v), [new UrlField<JavinizerSettings>(nameof(JavinizerSettings.BaseUrl), "Base URL", x => x.BaseUrl), new UrlField<JavinizerSettings>(nameof(JavinizerSettings.ExternalUrl), "External URL", x => x.ExternalUrl)]);
         form.Load(await ConnectionSettingsSaveService.GetJavinizerAsync());
     }
 
-    private async Task Save()
+    private async Task<bool> Save()
     {
         saved = false;
         testResult = null;
-        await ConnectionSettingsSaveService.SaveJavinizerAsync(form.ToSave());
-        saved = true;
+        saved = await form.SaveAsync(row => ConnectionSettingsSaveService.SaveJavinizerAsync(row));
+        return saved;
     }
 
     private async Task TestConnection()
@@ -80,9 +78,9 @@
         try
         {
             // Save what's editable first; environment values are never written to the database.
-            if (!form.AllLocked)
+            if (!form.AllLocked && !await Save())
             {
-                await Save();
+                return;
             }
             testResult = await JavinizerClient.TestConnectionAsync();
         }

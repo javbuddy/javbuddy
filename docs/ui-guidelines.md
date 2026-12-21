@@ -143,6 +143,10 @@ A grey within about three RGB units of a token (`#35394a` is `--jb-dark-border`,
 | `MovieActorsEditor.razor` / `MovieTagsEditor.razor` | The movie's cast and its movie-level tags as collapsed sections of the `ClipEditor` panel, edited while watching | Used by `VideoPlayerModal`; `MovieTagsEditor` also by `MovieCleanup.razor`. Themed by `--scene-editor-*`. |
 | `ActorTagHover.razor` (+ `ActorTagPillStyle.cs`) | Wraps an actor's name or chip: hover or focus opens a top-layer popover with where an inherited actor comes from and their actor tags | Placed by `ActorTagHover.razor.js`, which `App.razor` loads once. |
 
+## Secrets are write-only
+
+An API key, token or password is never put into the page: not as an input's `value`, not disabled, not for an env-set one. Use `SecretInput` (`Components/Shared/`) with an `EnvFieldForm` given a `SecretField`: `EnvFieldForm` keeps the secret out of `Settings`, so the field starts empty, shows "(saved — leave blank to keep)" for a saved value or "Set via `X__ApiKey`" for an env-set one, a blank save keeps the saved secret, a typed value replaces it, and "Clear saved value" removes it. "Test connection" and every client resolve the secret server-side (saved row or environment), so the blank field still works. A new integration with a secret field does the same; its bUnit test asserts the secret string is absent from `cut.Markup`. The same goes for a Base/External URL: give the form `UrlField`s so a save with a scheme-less address shows an inline error instead of storing it.
+
 ## Loading states
 
 A page or component never swaps its layout for a "Loading…" line. A routed page is prerendered on the server with its data, then its interactive instance starts on the circuit with none and loads it again: on SQLite that second load usually finishes before the browser paints, but on PostgreSQL each query is a network round trip, so an in-app navigation showed the page, then the placeholder, then the page again. So, in order of preference:

@@ -15,7 +15,8 @@
                          OnTest="TestConnection"
                          Testing="testing"
                          TestResult="TestResultTuple"
-                         Saved="saved">
+                         Saved="saved"
+                         Error="@form.UrlError">
     <TestResultDetails>
         @if (!string.IsNullOrWhiteSpace(testResult?.Version))
         {
@@ -39,10 +40,7 @@
             <InputText class="form-control" @bind-Value="form.Settings!.ExternalUrl" placeholder="https://prowlarr.yourdomain.com" disabled="@form.IsLocked(nameof(ProwlarrSettings.ExternalUrl))" />
             <div class="form-text">Public browser URL for links (falls back to Base URL if empty).</div>
         </div>
-        <div class="mb-3">
-            <label class="form-label">API key</label>
-            <InputText class="form-control" type="password" @bind-Value="form.Settings!.ApiKey" placeholder="…" disabled="@form.IsLocked(nameof(ProwlarrSettings.ApiKey))" />
-        </div>
+        <SecretInput TSettings="ProwlarrSettings" Form="form" Id="prowlarr-api-key" Label="API key" Placeholder="…" />
     </FormFields>
 </ConnectionSettingsCard>
 
@@ -56,16 +54,16 @@
 
     protected override async Task OnInitializedAsync()
     {
-        form = new EnvFieldForm<ProwlarrSettings>(ProwlarrEnvConfig.Fields, Configuration);
+        form = new EnvFieldForm<ProwlarrSettings>(ProwlarrEnvConfig.Fields, Configuration, new SecretField<ProwlarrSettings>(nameof(ProwlarrSettings.ApiKey), x => x.ApiKey, (x, v) => x.ApiKey = v), [new UrlField<ProwlarrSettings>(nameof(ProwlarrSettings.BaseUrl), "Base URL", x => x.BaseUrl), new UrlField<ProwlarrSettings>(nameof(ProwlarrSettings.ExternalUrl), "External URL", x => x.ExternalUrl)]);
         form.Load(await ConnectionSettingsSaveService.GetProwlarrAsync());
     }
 
-    private async Task Save()
+    private async Task<bool> Save()
     {
         saved = false;
         testResult = null;
-        await ConnectionSettingsSaveService.SaveProwlarrAsync(form.ToSave());
-        saved = true;
+        saved = await form.SaveAsync(row => ConnectionSettingsSaveService.SaveProwlarrAsync(row));
+        return saved;
     }
 
     private async Task TestConnection()
@@ -75,9 +73,9 @@
         try
         {
             // Save what's editable first; environment values are never written to the database.
-            if (!form.AllLocked)
+            if (!form.AllLocked && !await Save())
             {
-                await Save();
+                return;
             }
             testResult = await ProwlarrClient.TestConnectionAsync();
         }
