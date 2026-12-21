@@ -185,7 +185,7 @@ public class MovieSceneServiceTests
 
         var grid = new MovieGridQueryService(factory);
         var result = await grid.GetRangeAsync(
-            new MovieGridFilter(Features: [Javbuddy.Components.Shared.MovieFeatureFilterOption.HasFavoriteScene]),
+            new MovieGridFilter(Features: [MovieFeatureFilterOption.HasFavoriteScene]),
             new MovieGridSort("title", false, 1), 0, 10);
 
         Assert.Equal(["FAV-001"], result.Select(m => m.Code));

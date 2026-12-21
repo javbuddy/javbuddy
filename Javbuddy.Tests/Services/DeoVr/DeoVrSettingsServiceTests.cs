@@ -42,5 +42,5 @@ public class DeoVrSettingsServiceTests : IDisposable
 
     [Fact]
     public void AnEnabledValueThatIsNotABool_DoesNotCountAsSet() =>
-        Assert.False(Service(new() { ["DeoVr:Enabled"] = "yes" }).IsSetByEnvironment(nameof(DeoVrSettings.Enabled)));
+        Assert.False(Service(new() { ["DeoVr:Enabled"] = "maybe" }).IsSetByEnvironment(nameof(DeoVrSettings.Enabled)));
 }

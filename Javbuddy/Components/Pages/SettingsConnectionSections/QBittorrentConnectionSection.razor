@@ -6,8 +6,10 @@
 
 <ConnectionSettingsCard TSettings="QBittorrentSettings"
                          Title="qBittorrent"
-                         EnvConfigured="envConfigured"
-                         Settings="settings"
+                         EnvConfigured="form.AnyLocked"
+                         EnvVariables="form.EnvVariables"
+                         AllFieldsLocked="form.AllLocked"
+                         Settings="form.Settings"
                          FormName="qbittorrent-settings"
                          ShowValidator="false"
                          OnSave="Save"
@@ -19,24 +21,20 @@
         Download client used to grab releases found via Prowlarr search, and tracked on the
         Activity &gt; Queue/History pages.
     </Description>
-    <EnvBanner>
-        Configured via environment variables (<code>QBittorrent__BaseUrl</code> / <code>QBittorrent__ApiKey</code>).
-        These take precedence over the form below.
-    </EnvBanner>
     <FormFields>
         <div class="mb-3">
             <label class="form-label">Base URL (internal API)</label>
-            <InputText class="form-control" @bind-Value="settings!.BaseUrl" placeholder="http://localhost:8080" disabled="@envConfigured" />
+            <InputText class="form-control" @bind-Value="form.Settings!.BaseUrl" placeholder="http://localhost:8080" disabled="@form.IsLocked(nameof(QBittorrentSettings.BaseUrl))" />
             <div class="form-text">Internal address used by this server to talk to qBittorrent WebUI API.</div>
         </div>
         <div class="mb-3">
             <label class="form-label">External URL (optional)</label>
-            <InputText class="form-control" @bind-Value="settings!.ExternalUrl" placeholder="https://torrent.yourdomain.com" disabled="@envConfigured" />
+            <InputText class="form-control" @bind-Value="form.Settings!.ExternalUrl" placeholder="https://torrent.yourdomain.com" disabled="@form.IsLocked(nameof(QBittorrentSettings.ExternalUrl))" />
             <div class="form-text">Public browser URL for opening qBittorrent (falls back to Base URL if empty).</div>
         </div>
         <div class="mb-3">
             <label class="form-label">API key</label>
-            <InputText class="form-control" type="password" @bind-Value="settings!.ApiKey" placeholder="…" disabled="@envConfigured" />
+            <InputText class="form-control" type="password" @bind-Value="form.Settings!.ApiKey" placeholder="…" disabled="@form.IsLocked(nameof(QBittorrentSettings.ApiKey))" />
             <div class="form-text">
                 Requires qBittorrent 5.2.0 or later. Generate one in qBittorrent under
                 <strong>Options → Web UI → API Key</strong>.
@@ -44,86 +42,35 @@
         </div>
         <div class="mb-3">
             <label class="form-label">Category</label>
-            <InputText class="form-control" @bind-Value="settings!.Category" placeholder="Javbuddy" disabled="@categoryEnvConfigured" />
+            <InputText class="form-control" @bind-Value="form.Settings!.Category" placeholder="Javbuddy" disabled="@form.IsLocked(nameof(QBittorrentSettings.Category))" />
             <div class="form-text">
                 Optional. Applied to every torrent this app adds, so they're kept separate from
                 other torrents in the same qBittorrent instance. Can also be set via
-                <code>QBittorrent__Category</code>, independently of the fields above.
+                <code>QBittorrent__Category</code>.
             </div>
         </div>
     </FormFields>
 </ConnectionSettingsCard>
 
 @code {
-    private QBittorrentSettings? settings;
+    private EnvFieldForm<QBittorrentSettings> form = null!;
     private QBittorrentTestResult? testResult;
     private bool testing;
     private bool saved;
-    private bool envConfigured;
-    private bool categoryEnvConfigured;
-    private string? savedCategory;
 
     private (bool Success, string Message)? TestResultTuple => testResult is null ? null : (testResult.Success, testResult.Message);
 
     protected override async Task OnInitializedAsync()
     {
-        envConfigured = QBittorrentEnvConfig.IsSet(Configuration);
-        if (envConfigured)
-        {
-            // Category is independent of the connection fields above — fall back to whatever
-            // is saved on the DB row when there's no QBittorrent:Category env override, so it
-            // can still be managed from this page even while the rest is env-configured.
-            var envCategory = QBittorrentEnvConfig.GetCategory(Configuration);
-            string? category = envCategory;
-            if (string.IsNullOrWhiteSpace(category))
-            {
-                category = (await ConnectionSettingsSaveService.GetQBittorrentAsync()).Category;
-            }
-
-            settings = new QBittorrentSettings
-            {
-                BaseUrl = QBittorrentEnvConfig.GetBaseUrl(Configuration),
-                ExternalUrl = QBittorrentEnvConfig.GetExternalUrl(Configuration),
-                ApiKey = QBittorrentEnvConfig.GetApiKey(Configuration),
-                Category = category
-            };
-            categoryEnvConfigured = !string.IsNullOrWhiteSpace(envCategory);
-        }
-        else
-        {
-            settings = await ConnectionSettingsSaveService.GetQBittorrentAsync();
-            var envCategory = QBittorrentEnvConfig.GetCategory(Configuration);
-            categoryEnvConfigured = !string.IsNullOrWhiteSpace(envCategory);
-            if (categoryEnvConfigured)
-            {
-                // Show the effective (env) category in the locked field, but keep the saved one
-                // so Save doesn't write the env value into the database row.
-                savedCategory = settings.Category;
-                settings.Category = envCategory;
-            }
-        }
+        form = new EnvFieldForm<QBittorrentSettings>(QBittorrentEnvConfig.Fields, Configuration);
+        form.Load(await ConnectionSettingsSaveService.GetQBittorrentAsync());
     }
 
     private async Task Save()
     {
         saved = false;
         testResult = null;
-        if (categoryEnvConfigured)
-        {
-            // The locked field shows the env value; persist the row's own category instead.
-            var toSave = new QBittorrentSettings
-            {
-                BaseUrl = settings!.BaseUrl,
-                ExternalUrl = settings.ExternalUrl,
-                ApiKey = settings.ApiKey,
-                Category = savedCategory
-            };
-            await ConnectionSettingsSaveService.SaveQBittorrentAsync(toSave);
-        }
-        else
-        {
-            await ConnectionSettingsSaveService.SaveQBittorrentAsync(settings!);
-        }
+        await ConnectionSettingsSaveService.SaveQBittorrentAsync(form.ToSave());
         saved = true;
     }
 
@@ -133,8 +80,8 @@
         testResult = null;
         try
         {
-            // Env-configured settings aren't editable and must not be written to the database.
-            if (!envConfigured)
+            // Save what's editable first; environment values are never written to the database.
+            if (!form.AllLocked)
             {
                 await Save();
             }

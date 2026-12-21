@@ -113,6 +113,9 @@ builder.Services
 
 var app = builder.Build();
 
+// A malformed setting falls back to its saved value or default; say so once, rather than leave it silently ignored.
+ConfigurationDiagnostics.LogProblems(app.Configuration, app.Logger);
+
 // Apply pending migrations and clean up any orphaned task runs from prior shutdowns/crashes at startup.
 using (var scope = app.Services.CreateScope())
 {
