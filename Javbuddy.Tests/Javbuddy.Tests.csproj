@@ -26,6 +26,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The shipped appsettings.json, under its own name so it can't collide with the one the web project's
+         reference already copies: AppSettingsTests loads it to prove it sets no optional integration key. -->
+    <Content Include="..\Javbuddy\appsettings.json" Link="Shipped.appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Javbuddy\Javbuddy.csproj" />
   </ItemGroup>
 
