@@ -16,7 +16,12 @@ namespace Javbuddy.Services.Metrics;
 /// service owns that state; DB-/filesystem-backed counts (image cache stats, library size) are
 /// too expensive to compute on every scrape, so MetricsGaugeRefreshService updates them on a timer
 /// instead and the gauge callbacks just read the latest cached value. A gauge with no value to report (no backup
-/// exists yet) yields no measurement at all rather than a placeholder number.</summary>
+/// exists yet) yields no measurement at all rather than a placeholder number.
+///
+/// The instrument names (and their labels) are a public contract: users build dashboards and alerts on them, and
+/// docs/configuration.md's "Metrics" section lists them. Only counters end in <c>_total</c>, as Prometheus and
+/// OpenMetrics reserve it; the exporter appends a unit suffix (<c>_seconds</c>, <c>_bytes</c>) a name doesn't already
+/// end in. PrometheusMetricsEndpointTests pins the names /metrics actually exposes.</summary>
 public class JavbuddyMetrics : IDisposable
 {
     public const string MeterName = "Javbuddy";
@@ -116,11 +121,11 @@ public class JavbuddyMetrics : IDisposable
             description: "1 when both ffmpeg and ffprobe were found, else 0.");
         meter.CreateObservableGauge("javbuddy_ffmpeg_binary_info", ObserveFfmpegBinaryInfo,
             description: "Constant 1, labelled with the ffmpeg version. Independent of ffprobe. Absent when ffmpeg is missing or its version could not be read.");
-        meter.CreateObservableGauge("javbuddy_library_video_codec_total", () => ObserveComposition(() => libraryCodecs, "codec"),
+        meter.CreateObservableGauge("javbuddy_library_video_files_by_codec", () => ObserveComposition(() => libraryCodecs, "codec"),
             description: "Library video files, by normalized video codec.");
-        meter.CreateObservableGauge("javbuddy_library_video_resolution_total", () => ObserveComposition(() => libraryResolutions, "resolution_bucket"),
+        meter.CreateObservableGauge("javbuddy_library_video_files_by_resolution", () => ObserveComposition(() => libraryResolutions, "resolution_bucket"),
             description: "Library video files, by resolution bucket (from frame width).");
-        meter.CreateObservableGauge("javbuddy_library_video_container_total", () => ObserveComposition(() => libraryContainers, "container"),
+        meter.CreateObservableGauge("javbuddy_library_video_files_by_container", () => ObserveComposition(() => libraryContainers, "container"),
             description: "Library video files, by normalized container.");
 
         meter.CreateObservableGauge("javbuddy_ffmpeg_active_processes", () => ObserveFfmpegGates(g => Volatile.Read(ref g.Active)),
@@ -138,8 +143,8 @@ public class JavbuddyMetrics : IDisposable
             () => { MarkObserved(); return Volatile.Read(ref imageCacheFiles); }, description: "Files in the local image cache.");
         meter.CreateObservableGauge("javbuddy_image_cache_bytes",
             () => { MarkObserved(); return Volatile.Read(ref imageCacheBytes); }, unit: "By", description: "Total size of the local image cache.");
-        meter.CreateObservableGauge("javbuddy_movies_total", ObserveMoviesTotal, description: "Tracked movies, by status.");
-        meter.CreateObservableGauge("javbuddy_actors_total",
+        meter.CreateObservableGauge("javbuddy_movies", ObserveMovies, description: "Tracked movies, by status.");
+        meter.CreateObservableGauge("javbuddy_actors",
             () => { MarkObserved(); return Volatile.Read(ref actorsTotal); }, description: "Tracked actors.");
     }
 
@@ -243,7 +248,7 @@ public class JavbuddyMetrics : IDisposable
             scrapedAfterIdle.Release();
     }
 
-    private IEnumerable<Measurement<int>> ObserveMoviesTotal()
+    private IEnumerable<Measurement<int>> ObserveMovies()
     {
         MarkObserved();
         yield return new Measurement<int>(Volatile.Read(ref moviesGot), new KeyValuePair<string, object?>("status", "Got"));

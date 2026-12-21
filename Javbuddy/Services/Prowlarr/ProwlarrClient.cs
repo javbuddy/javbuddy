@@ -29,42 +29,36 @@ public interface IProwlarrClient
     Task<IReadOnlyList<ProwlarrDisabledIndexer>> GetDisabledIndexersAsync(CancellationToken ct = default);
 }
 
-/// <summary>Reads Prowlarr connection settings from environment variables /
-/// appsettings ("Prowlarr:BaseUrl", "Prowlarr:ExternalUrl", "Prowlarr:ApiKey" —
-/// standard .NET env form "Prowlarr__BaseUrl", "Prowlarr__ExternalUrl" etc.), which take precedence over the
-/// Settings page when set.</summary>
+/// <summary>Reads Prowlarr connection settings from environment variables / appsettings ("Prowlarr:BaseUrl",
+/// "Prowlarr:ExternalUrl", "Prowlarr:ApiKey" — standard .NET env form "Prowlarr__BaseUrl" etc.), each overriding its own
+/// Settings field (see <see cref="EnvFieldSet{TSettings}"/>).</summary>
 public static class ProwlarrEnvConfig
 {
-    public static string? GetBaseUrl(IConfiguration configuration) => configuration["Prowlarr:BaseUrl"];
-    public static string? GetExternalUrl(IConfiguration configuration) => configuration["Prowlarr:ExternalUrl"];
-    public static string? GetApiKey(IConfiguration configuration) => configuration["Prowlarr:ApiKey"];
+    public static readonly EnvFieldSet<ProwlarrSettings> Fields = new EnvFieldSet<ProwlarrSettings>()
+        .Text(nameof(ProwlarrSettings.BaseUrl), "Prowlarr:BaseUrl", s => s.BaseUrl, (s, v) => s.BaseUrl = v)
+        .Text(nameof(ProwlarrSettings.ExternalUrl), "Prowlarr:ExternalUrl", s => s.ExternalUrl, (s, v) => s.ExternalUrl = v)
+        .Text(nameof(ProwlarrSettings.ApiKey), "Prowlarr:ApiKey", s => s.ApiKey, (s, v) => s.ApiKey = v);
 
-    public static bool IsSet(IConfiguration configuration) => EnvConfig.AllSet(GetBaseUrl(configuration), GetApiKey(configuration));
+    public static bool HasRequiredFields(ProwlarrSettings settings) =>
+        !string.IsNullOrWhiteSpace(settings.BaseUrl) && !string.IsNullOrWhiteSpace(settings.ApiKey);
+
+    /// <summary>Whether any connection field is set by the environment.</summary>
+    public static bool IsSet(IConfiguration configuration) => Fields.AnySet(configuration);
 }
 
-public class ProwlarrClient : ApiClientBase<ProwlarrSettings>, IProwlarrClient
+public class ProwlarrClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
+    : ApiClientBase<ProwlarrSettings>(httpClientFactory, dbFactory, configuration), IProwlarrClient
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
 
-    private readonly EffectiveSettingsResolver<ProwlarrSettings> settingsResolver;
+    private readonly EffectiveSettingsResolver<ProwlarrSettings> settingsResolver = new(
+        dbFactory,
+        configuration,
+        ProwlarrEnvConfig.Fields,
+        (db, ct) => db.ProwlarrSettings.ReadSingleRowAsync(ct),
+        ProwlarrEnvConfig.HasRequiredFields);
 
     protected override string ServiceName => "Prowlarr";
-
-    public ProwlarrClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
-        : base(httpClientFactory, dbFactory, configuration)
-    {
-        settingsResolver = new EffectiveSettingsResolver<ProwlarrSettings>(
-            dbFactory,
-            configuration,
-            config => new ProwlarrSettings
-            {
-                BaseUrl = ProwlarrEnvConfig.GetBaseUrl(config),
-                ExternalUrl = ProwlarrEnvConfig.GetExternalUrl(config),
-                ApiKey = ProwlarrEnvConfig.GetApiKey(config)
-            },
-            (db, ct) => db.ProwlarrSettings.ReadSingleRowAsync(ct),
-            s => !string.IsNullOrWhiteSpace(s.BaseUrl) && !string.IsNullOrWhiteSpace(s.ApiKey));
-    }
 
     protected override Task<ProwlarrSettings?> GetSettingsAsync(CancellationToken ct) => settingsResolver.ResolveAsync(ct);
 

@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Javbuddy.Components.Pages.MoviesSections;
-using Javbuddy.Components.Shared;
 using Javbuddy.Models;
+using Javbuddy.Services.Movies;
 
 namespace Javbuddy.Tests.Components.Pages.MoviesSections;
 

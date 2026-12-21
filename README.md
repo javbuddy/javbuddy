@@ -90,6 +90,8 @@ services:
 docker compose up -d
 ```
 
+`:latest` is the newest published release. To pin a version, use `:X.Y.Z` (or `:X.Y` for the newest patch of a minor); `:edge` is the unreleased `main` build, for testing only, and it may carry database migrations that no release has yet. `:sha-<short>` pins one `main` build.
+
 Open <http://localhost:8080>. Javbuddy needs javinizer-go, and Prowlarr and qBittorrent for downloads. **[docs/getting-started.md](docs/getting-started.md)** walks through deploying them and the first run end to end.
 
 Javbuddy stores its data in a SQLite file under `/data` by default. To use PostgreSQL 18 or later instead (PgBouncer in transaction mode works), set `Database__Provider=Postgres` and `ConnectionStrings__Default`; see [PostgreSQL](docs/configuration.md#postgresql).

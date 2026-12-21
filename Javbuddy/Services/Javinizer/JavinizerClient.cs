@@ -30,15 +30,21 @@ public record JavinizerBytesResult(bool Success, byte[]? Bytes, string? ContentT
 /// e.g. Name "jav", Path "/media/jav" (as javinizer-go sees it).</summary>
 public record DestinationAlias(string Name, string Path);
 
-/// <summary>Reads javinizer-go connection settings from environment variables /
-/// appsettings ("Javinizer:BaseUrl", "Javinizer:ExternalUrl", "Javinizer:ApiToken", "Javinizer:DestinationAliases" —
-/// standard .NET env form "Javinizer__BaseUrl", "Javinizer__ExternalUrl", "Javinizer__DestinationAliases__0__Name" etc.),
-/// which take precedence over the Settings page when set.</summary>
+/// <summary>Reads javinizer-go connection settings from environment variables / appsettings
+/// ("Javinizer:BaseUrl", "Javinizer:ExternalUrl", "Javinizer:ApiKey", "Javinizer:DestinationAliases" — standard .NET env
+/// form "Javinizer__BaseUrl", "Javinizer__DestinationAliases__0__Name" etc.). Each connection variable overrides its own
+/// Settings field (see <see cref="EnvFieldSet{TSettings}"/>). "Javinizer:ApiToken" is the deprecated name of
+/// "Javinizer:ApiKey", still read when the new one is unset.</summary>
 public static class JavinizerEnvConfig
 {
-    public static string? GetBaseUrl(IConfiguration configuration) => configuration["Javinizer:BaseUrl"];
-    public static string? GetExternalUrl(IConfiguration configuration) => configuration["Javinizer:ExternalUrl"];
-    public static string? GetApiToken(IConfiguration configuration) => configuration["Javinizer:ApiToken"];
+    public static readonly EnvFieldSet<JavinizerSettings> Fields = new EnvFieldSet<JavinizerSettings>()
+        .Text(nameof(JavinizerSettings.BaseUrl), "Javinizer:BaseUrl", s => s.BaseUrl, (s, v) => s.BaseUrl = v)
+        .Text(nameof(JavinizerSettings.ExternalUrl), "Javinizer:ExternalUrl", s => s.ExternalUrl, (s, v) => s.ExternalUrl = v)
+        .Text(nameof(JavinizerSettings.ApiToken), "Javinizer:ApiKey", s => s.ApiToken, (s, v) => s.ApiToken = v, deprecatedKey: "Javinizer:ApiToken");
+
+    /// <summary>Whether a base URL and API key are both usable.</summary>
+    public static bool HasRequiredFields(JavinizerSettings settings) =>
+        !string.IsNullOrWhiteSpace(settings.BaseUrl) && !string.IsNullOrWhiteSpace(settings.ApiToken);
 
     public static List<DestinationAlias> GetDestinationAliases(IConfiguration configuration) =>
         configuration.GetSection("Javinizer:DestinationAliases").Get<List<DestinationAlias>>()?
@@ -46,7 +52,8 @@ public static class JavinizerEnvConfig
             .ToList()
         ?? [];
 
-    public static bool IsSet(IConfiguration configuration) => EnvConfig.AllSet(GetBaseUrl(configuration), GetApiToken(configuration));
+    /// <summary>Whether any connection field is set by the environment.</summary>
+    public static bool IsSet(IConfiguration configuration) => Fields.AnySet(configuration);
 }
 
 public interface IJavinizerClient
@@ -79,29 +86,19 @@ public interface IJavinizerClient
     Task<JavinizerSecurityConfigResult> UpdateSecurityConfigAsync(JavinizerSecurityConfigDto security, CancellationToken ct = default);
 }
 
-public class JavinizerClient : ApiClientBase<JavinizerSettings>, IJavinizerClient
+public class JavinizerClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
+    : ApiClientBase<JavinizerSettings>(httpClientFactory, dbFactory, configuration), IJavinizerClient
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(60);
 
-    private readonly EffectiveSettingsResolver<JavinizerSettings> settingsResolver;
+    private readonly EffectiveSettingsResolver<JavinizerSettings> settingsResolver = new(
+        dbFactory,
+        configuration,
+        JavinizerEnvConfig.Fields,
+        (db, ct) => db.JavinizerSettings.ReadSingleRowAsync(ct),
+        JavinizerEnvConfig.HasRequiredFields);
 
     protected override string ServiceName => "javinizer-go";
-
-    public JavinizerClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
-        : base(httpClientFactory, dbFactory, configuration)
-    {
-        settingsResolver = new EffectiveSettingsResolver<JavinizerSettings>(
-            dbFactory,
-            configuration,
-            config => new JavinizerSettings
-            {
-                BaseUrl = JavinizerEnvConfig.GetBaseUrl(config),
-                ExternalUrl = JavinizerEnvConfig.GetExternalUrl(config),
-                ApiToken = JavinizerEnvConfig.GetApiToken(config)
-            },
-            (db, ct) => db.JavinizerSettings.ReadSingleRowAsync(ct),
-            s => !string.IsNullOrWhiteSpace(s.BaseUrl) && !string.IsNullOrWhiteSpace(s.ApiToken));
-    }
 
     protected override Task<JavinizerSettings?> GetSettingsAsync(CancellationToken ct) => settingsResolver.ResolveAsync(ct);
 

@@ -13,7 +13,7 @@ public static class BackupEnvConfig
         EnvConfig.GetBool(configuration, $"Backup:{field}");
 
     public static int? GetDays(IConfiguration configuration, string field) =>
-        int.TryParse(configuration[$"Backup:{field}"], out var days) && days >= 1 ? Math.Min(days, BackupSettings.MaxDays) : null;
+        EnvConfig.GetInt(configuration, $"Backup:{field}", minimum: 1) is { } days ? Math.Min(days, BackupSettings.MaxDays) : null;
 }
 
 public interface IBackupSettingsService

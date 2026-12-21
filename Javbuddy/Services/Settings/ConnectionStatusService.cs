@@ -27,7 +27,7 @@ public interface IConnectionStatusService
 }
 
 /// <summary>Backs the Settings &gt; Connections status grid: one read-only status per
-/// integration tile, reusing each integration's existing XxxEnvConfig.IsSet/GetXxx accessors
+/// integration tile, reusing each integration's XxxEnvConfig field set and required-fields check
 /// rather than re-deriving "is this configured" logic.</summary>
 public class ConnectionStatusService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration, IPathMappingService pathMappingService) : IConnectionStatusService
 {
@@ -53,37 +53,28 @@ public class ConnectionStatusService(IDbContextFactory<AppDbContext> dbFactory, 
         ];
     }
 
-    private ConnectionStatus BuildJavinizerStatus(JavinizerSettings? db)
-    {
-        var envConfigured = JavinizerEnvConfig.IsSet(configuration);
-        var baseUrl = envConfigured ? JavinizerEnvConfig.GetBaseUrl(configuration) : db?.BaseUrl;
-        var configured = envConfigured || !string.IsNullOrWhiteSpace(db?.BaseUrl) && !string.IsNullOrWhiteSpace(db?.ApiToken);
-        return new ConnectionStatus("javinizer", configured, envConfigured, configured ? baseUrl ?? "Configured" : "Not configured");
-    }
+    // Each integration's settings in effect, per field (environment variable over saved row), as its client sees them.
+    // EnvConfigured is set when any field comes from the environment.
+    private ConnectionStatus BuildJavinizerStatus(JavinizerSettings? db) =>
+        BuildStatus("javinizer", JavinizerEnvConfig.Fields.Merge(configuration, db), JavinizerEnvConfig.IsSet(configuration), JavinizerEnvConfig.HasRequiredFields);
 
-    private ConnectionStatus BuildProwlarrStatus(ProwlarrSettings? db)
-    {
-        var envConfigured = ProwlarrEnvConfig.IsSet(configuration);
-        var baseUrl = envConfigured ? ProwlarrEnvConfig.GetBaseUrl(configuration) : db?.BaseUrl;
-        var configured = envConfigured || !string.IsNullOrWhiteSpace(db?.BaseUrl) && !string.IsNullOrWhiteSpace(db?.ApiKey);
-        return new ConnectionStatus("prowlarr", configured, envConfigured, configured ? baseUrl ?? "Configured" : "Not configured");
-    }
+    private ConnectionStatus BuildProwlarrStatus(ProwlarrSettings? db) =>
+        BuildStatus("prowlarr", ProwlarrEnvConfig.Fields.Merge(configuration, db), ProwlarrEnvConfig.IsSet(configuration), ProwlarrEnvConfig.HasRequiredFields);
 
     private ConnectionStatus BuildJellyfinStatus(JellyfinSettings? db)
     {
+        var settings = JellyfinEnvConfig.Fields.Merge(configuration, db);
         var envConfigured = JellyfinEnvConfig.IsSet(configuration);
-        var envEnabled = JellyfinEnvConfig.GetEnabled(configuration);
-        var isEnabled = envEnabled ?? (db?.Enabled ?? true);
+        return settings.Enabled
+            ? BuildStatus("jellyfin", settings, envConfigured, JellyfinEnvConfig.HasRequiredFields)
+            : new ConnectionStatus("jellyfin", false, envConfigured, "Disabled");
+    }
 
-        if (!isEnabled)
-        {
-            return new ConnectionStatus("jellyfin", false, envEnabled.HasValue, "Disabled");
-        }
-
-        var baseUrl = envConfigured ? JellyfinEnvConfig.GetBaseUrl(configuration) : db?.BaseUrl;
-        var configured = envConfigured || !string.IsNullOrWhiteSpace(db?.BaseUrl) && !string.IsNullOrWhiteSpace(db?.ApiKey);
-
-        return new ConnectionStatus("jellyfin", configured, envConfigured, configured ? baseUrl ?? "Configured" : "Not configured");
+    private static ConnectionStatus BuildStatus<TSettings>(string key, TSettings settings, bool envConfigured, Func<TSettings, bool> hasRequiredFields)
+        where TSettings : IHasConnectionUrls
+    {
+        var configured = hasRequiredFields(settings);
+        return new ConnectionStatus(key, configured, envConfigured, configured ? settings.BaseUrl ?? "Configured" : "Not configured");
     }
 
     public async Task<ConnectionStatus> GetLocalLibraryStatusAsync(CancellationToken ct = default)
@@ -103,21 +94,11 @@ public class ConnectionStatusService(IDbContextFactory<AppDbContext> dbFactory, 
         return new ConnectionStatus("locallibrary", configured, envConfigured, configured ? $"{rootPathCount} root path{(rootPathCount == 1 ? "" : "s")} configured" : "Not configured");
     }
 
-    private ConnectionStatus BuildQBittorrentStatus(QBittorrentSettings? db)
-    {
-        var envConfigured = QBittorrentEnvConfig.IsSet(configuration);
-        var baseUrl = envConfigured ? QBittorrentEnvConfig.GetBaseUrl(configuration) : db?.BaseUrl;
-        var configured = envConfigured || !string.IsNullOrWhiteSpace(db?.BaseUrl) && !string.IsNullOrWhiteSpace(db?.ApiKey);
-        return new ConnectionStatus("qbittorrent", configured, envConfigured, configured ? baseUrl ?? "Configured" : "Not configured");
-    }
+    private ConnectionStatus BuildQBittorrentStatus(QBittorrentSettings? db) =>
+        BuildStatus("qbittorrent", QBittorrentEnvConfig.Fields.Merge(configuration, db), QBittorrentEnvConfig.IsSet(configuration), QBittorrentEnvConfig.HasRequiredFields);
 
-    private ConnectionStatus BuildFlareSolverrStatus(FlareSolverrSettings? db)
-    {
-        var envConfigured = FlareSolverrEnvConfig.IsSet(configuration);
-        var baseUrl = envConfigured ? FlareSolverrEnvConfig.GetBaseUrl(configuration) : db?.BaseUrl;
-        var configured = !string.IsNullOrWhiteSpace(baseUrl);
-        return new ConnectionStatus("flaresolverr", configured, envConfigured, configured ? baseUrl! : "Not configured");
-    }
+    private ConnectionStatus BuildFlareSolverrStatus(FlareSolverrSettings? db) =>
+        BuildStatus("flaresolverr", ChallengeSolverEnvConfig.Fields.Merge(configuration, db), ChallengeSolverEnvConfig.IsSet(configuration), ChallengeSolverEnvConfig.HasRequiredFields);
 
     private static ConnectionStatus BuildPathMappingsStatus(List<PathMapping> pathMappings)
     {

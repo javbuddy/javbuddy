@@ -165,14 +165,16 @@ public class QBittorrentClientTests
     }
 
     [Fact]
-    public void EnvConfig_BaseUrlWithoutApiKey_IsNotSet()
+    public void EnvConfig_BaseUrlWithoutApiKey_LocksOnlyTheBaseUrl()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["QBittorrent:BaseUrl"] = "http://qbittorrent:8080",
         }).Build();
 
-        Assert.False(QBittorrentEnvConfig.IsSet(configuration));
+        Assert.True(QBittorrentEnvConfig.IsSet(configuration));
+        Assert.True(QBittorrentEnvConfig.Fields.IsSet(configuration, nameof(QBittorrentSettings.BaseUrl)));
+        Assert.False(QBittorrentEnvConfig.Fields.IsSet(configuration, nameof(QBittorrentSettings.ApiKey)));
     }
 
     [Fact]
@@ -265,6 +267,36 @@ public class QBittorrentClientTests
         await CreateClient(server, factory, configuration).GetTorrentsAsync();
 
         Assert.Equal("?category=jav", Assert.Single(server.Queries));
+    }
+
+    [Fact]
+    public async Task EnvConnectionWithASavedCategory_UsesTheSavedCategory()
+    {
+        using var factory = await SeededFactoryAsync(apiKey: null, category: "saved");
+        var server = new FakeQBittorrent();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["QBittorrent:BaseUrl"] = "http://qbittorrent:8080",
+            ["QBittorrent:ApiKey"] = ApiKey,
+        }).Build();
+
+        await CreateClient(server, factory, configuration).GetTorrentsAsync();
+
+        Assert.Equal("?category=saved", Assert.Single(server.Queries));
+    }
+
+    [Fact]
+    public async Task ALoneEnvApiKey_CompletesTheSavedUrl()
+    {
+        using var factory = await SeededFactoryAsync(apiKey: null);
+        var server = new FakeQBittorrent();
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["QBittorrent:ApiKey"] = ApiKey,
+        }).Build();
+
+        Assert.True((await CreateClient(server, factory, configuration).TestConnectionAsync()).Success);
+        Assert.Equal($"Bearer {ApiKey}", Assert.Single(server.Requests).Authorization);
     }
 
     [Fact]

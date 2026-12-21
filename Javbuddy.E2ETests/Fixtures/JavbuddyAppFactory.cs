@@ -35,6 +35,7 @@ public sealed class JavbuddyAppFactory : WebApplicationFactory<Program>
     {
         ["Javinizer:BaseUrl"] = "",
         ["Javinizer:ExternalUrl"] = "",
+        ["Javinizer:ApiKey"] = "",
         ["Javinizer:ApiToken"] = "",
         ["Prowlarr:BaseUrl"] = "",
         ["Prowlarr:ExternalUrl"] = "",
