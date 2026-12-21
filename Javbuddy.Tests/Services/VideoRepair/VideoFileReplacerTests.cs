@@ -153,6 +153,20 @@ public sealed class VideoFileReplacerTests : IDisposable
         AssertOriginalKept();
     }
 
+    [Fact]
+    public async Task ReplaceAsync_LeavesAUsersOwnBakFileAlone()
+    {
+        var usersBak = videoPath + ".bak";
+        File.WriteAllText(usersBak, "user's own backup");
+
+        var result = await ReplaceAsync();
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal("rewritten", File.ReadAllText(videoPath));
+        Assert.Equal("user's own backup", File.ReadAllText(usersBak));
+        Assert.Equal(new[] { videoPath, usersBak }.Order(), Directory.GetFiles(folder).Order());
+    }
+
     [Theory]
     [InlineData(100, 101, true)]     // 1 s floor
     [InlineData(100, 98.9, false)]

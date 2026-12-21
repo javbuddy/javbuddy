@@ -8,8 +8,10 @@ namespace Javbuddy.Services.VideoRepair;
 /// <summary>Replaces a video file with an ffmpeg-produced copy of itself, safely: free-space check,
 /// write to a staging file next to the original (named with MovieVersionParser.RepairStagingMarker so
 /// library scans ignore it), probe-verify the result against a probe of the original taken
-/// beforehand (CompareWithOriginal), then rotate original → .bak, staging → original, delete .bak —
-/// restoring the original if anything fails or is cancelled. Shared by the lossless B-frame repair
+/// beforehand (CompareWithOriginal), then rotate original → a backup name of its own
+/// ("&lt;file&gt;.javbuddy-&lt;guid&gt;.bak", see BackupPath), staging → original, delete the backup —
+/// restoring the original if anything fails or is cancelled. A file the app didn't create (say a
+/// user's own "&lt;file&gt;.bak") is never touched. Shared by the lossless B-frame repair
 /// and writing scene chapters.</summary>
 public static class VideoFileReplacer
 {
@@ -19,6 +21,16 @@ public static class VideoFileReplacer
 
     /// <summary>Relative duration tolerance, used instead when larger than DurationToleranceSeconds.</summary>
     public const double DurationToleranceFraction = 0.005;
+
+    /// <summary>Infix of the backup name the original is rotated to while it's replaced
+    /// ("MIDE-400.mp4.javbuddy-&lt;guid&gt;.bak"); unique per replace, so it can never collide with
+    /// (and delete) a file the app didn't create.</summary>
+    public const string BackupInfix = ".javbuddy-";
+
+    public const string BackupSuffix = ".bak";
+
+    /// <summary>A fresh backup name for <paramref name="targetPath"/>: "&lt;file&gt;.javbuddy-&lt;guid&gt;.bak".</summary>
+    public static string BackupPath(string targetPath) => $"{targetPath}{BackupInfix}{Guid.NewGuid():N}{BackupSuffix}";
 
     /// <param name="produce">Writes the new file to the given staging path. It must keep every
     /// video, audio and subtitle stream of the original (ffmpeg -map 0): ReplaceAsync rejects a
@@ -65,7 +77,7 @@ public static class VideoFileReplacer
         var nameWithoutExt = Path.GetFileNameWithoutExtension(targetPath);
         var ext = Path.GetExtension(targetPath);
         var stagingPath = Path.Combine(dir, $"{nameWithoutExt}{MovieVersionParser.RepairStagingMarker}{Guid.NewGuid():N}{ext}");
-        var bakPath = targetPath + ".bak";
+        var bakPath = BackupPath(targetPath);
 
         try
         {
@@ -93,8 +105,7 @@ public static class VideoFileReplacer
                 return VideoRepairResult.Failed(verifyError);
             }
 
-            // Atomic rotation
-            BestEffortFile.TryDeleteFile(bakPath);
+            // Rotation. The backup name is new, so nothing already there is overwritten or deleted.
             File.Move(targetPath, bakPath);
             File.Move(stagingPath, targetPath);
             BestEffortFile.TryDeleteFile(bakPath);
