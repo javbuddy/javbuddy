@@ -306,12 +306,13 @@ public static class ServiceRegistration
 
     /// <summary>The public API (/api/v1): its API-key scheme and the policy its route group requires, the task slugs
     /// and the OpenAPI document. The scheme is not the default one, so it authenticates only the API's own routes;
-    /// Blazor pages and the media routes stay anonymous. Without Api:Key set nothing is mapped (see ApiEndpoints).</summary>
+    /// Blazor pages and the media routes stay anonymous. Without Api:Key set nothing is mapped (see ApiEndpoints). The
+    /// MCP server registers its own key scheme and policy (McpEndpoints.AddJavbuddyMcp).</summary>
     public static IServiceCollection AddJavbuddyApi(this IServiceCollection services, IConfiguration configuration)
     {
         // ASP.NET Core makes a lone registered scheme the default one, which would run the API-key handler on every
-        // request (pages, media, DeoVR). This documented switch turns that off, so only the "Api" policy, which names
-        // the scheme, ever runs it.
+        // request (pages, media, DeoVR). This documented switch turns that off, so only the policies that name a
+        // scheme ("Api" here, "Mcp" in AddJavbuddyMcp) ever run one.
         AppContext.SetSwitch("Microsoft.AspNetCore.Authentication.SuppressAutoDefaultScheme", true);
         services.AddAuthentication()
             .AddApiKey(ApiEndpoints.AuthenticationScheme, ApiEnvConfig.GetKey(configuration));

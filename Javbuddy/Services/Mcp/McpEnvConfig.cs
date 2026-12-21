@@ -3,18 +3,44 @@ using Javbuddy.Services.Infrastructure;
 
 namespace Javbuddy.Services.Mcp;
 
-/// <summary>Reads the MCP server's switches, environment only like the API key: <c>Mcp:Enabled</c> (env
-/// <c>Mcp__Enabled</c>, default true) and <c>Mcp:AllowDestructive</c> (env <c>Mcp__AllowDestructive</c>, default
-/// false). A value that isn't true or false counts as unset. The server needs the API key too: without
-/// <c>Api__Key</c> it is off whatever <c>Mcp__Enabled</c> says.</summary>
+/// <summary>Reads the MCP server's settings, environment only like the API key: <c>Mcp:Key</c> (env <c>Mcp__Key</c>),
+/// <c>Mcp:Enabled</c> (env <c>Mcp__Enabled</c>, default true) and <c>Mcp:AllowDestructive</c> (env
+/// <c>Mcp__AllowDestructive</c>, default false). A switch value that isn't true or false counts as unset. The server
+/// needs a key: <c>Mcp__Key</c> when set (then <c>/mcp</c> accepts only it, and <c>/api/v1</c> never does), otherwise
+/// <c>Api__Key</c>; with neither it is off whatever <c>Mcp__Enabled</c> says.</summary>
 public static class McpEnvConfig
 {
-    /// <summary>Whether <c>/mcp</c> is served: an API key is set and <c>Mcp:Enabled</c> isn't false.</summary>
-    public static bool IsEnabled(IConfiguration configuration) =>
-        ApiEnvConfig.GetKey(configuration) is not null && (EnvConfig.GetBool(configuration, "Mcp:Enabled") ?? true);
+    /// <summary>The MCP-only key from <c>Mcp:Key</c>, trimmed; null when unset or blank.</summary>
+    public static string? GetKey(IConfiguration configuration)
+    {
+        var key = configuration["Mcp:Key"];
+        return string.IsNullOrWhiteSpace(key) ? null : key.Trim();
+    }
 
-    /// <summary>Whether the tools that act on qBittorrent (grab_release, remove_download) are offered; the
-    /// registration reads this so they can only ever be added behind it.</summary>
+    /// <summary>The one key <c>/mcp</c> accepts: <c>Mcp:Key</c> when set, otherwise the REST API's <c>Api:Key</c>
+    /// (which then also grants the whole JSON API); null when neither is set.</summary>
+    public static string? GetEffectiveKey(IConfiguration configuration) =>
+        GetKey(configuration) ?? ApiEnvConfig.GetKey(configuration);
+
+    /// <summary>Whether <c>/mcp</c> is served: a key for it is set (<c>Mcp:Key</c> or <c>Api:Key</c>) and
+    /// <c>Mcp:Enabled</c> isn't false.</summary>
+    public static bool IsEnabled(IConfiguration configuration) =>
+        GetEffectiveKey(configuration) is not null && (EnvConfig.GetBool(configuration, "Mcp:Enabled") ?? true);
+
+    /// <summary>Whether the destructive tools (McpEndpoints.DestructiveToolTypes) are offered; the registration reads
+    /// this so they can only ever be added behind it.</summary>
     public static bool AllowDestructive(IConfiguration configuration) =>
         EnvConfig.GetBool(configuration, "Mcp:AllowDestructive") ?? false;
+
+    /// <summary>Startup warnings about the MCP key: one when <c>Mcp:Key</c> is the same as <c>Api:Key</c>, since
+    /// then the MCP client's key also opens the whole JSON API and the separate key protects nothing. Never contains
+    /// either key.</summary>
+    public static IReadOnlyList<string> FindKeyProblems(IConfiguration configuration)
+    {
+        var mcpKey = GetKey(configuration);
+        var apiKey = ApiEnvConfig.GetKey(configuration);
+        return mcpKey is not null && apiKey is not null && ApiKeyAuthentication.KeysMatch(mcpKey, apiKey)
+            ? ["Mcp__Key is the same as Api__Key, so the MCP client's key also opens the whole JSON API (including deleting a movie's folder), and Mcp__AllowDestructive=false doesn't stop it. Set Mcp__Key to a different value."]
+            : [];
+    }
 }

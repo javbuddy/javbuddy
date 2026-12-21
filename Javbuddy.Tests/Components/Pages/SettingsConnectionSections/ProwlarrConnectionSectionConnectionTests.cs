@@ -124,7 +124,7 @@ public class ProwlarrConnectionSectionConnectionTests : BunitContext
         var cut = Render<ProwlarrConnectionSection>();
         var inputs = cut.FindAll("input.form-control");
         Assert.Equal([false, false, true], inputs.Select(i => i.HasAttribute("disabled")));
-        Assert.Equal("env-secret", inputs[2].GetAttribute("value"));
+        Assert.DoesNotContain("env-secret", cut.Markup);
         cut.FindAll("input.form-control")[0].Change("http://prowlarr:9696");
         cut.Find("form").Submit();
 

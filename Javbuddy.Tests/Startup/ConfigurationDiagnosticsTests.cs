@@ -87,6 +87,28 @@ public class ConfigurationDiagnosticsTests
         Assert.Empty(logger.Messages);
     }
 
+    [Fact]
+    public void LogProblems_WarnsWhenTheMcpKeyIsTheApiKey()
+    {
+        var logger = new ListLogger();
+
+        ConfigurationDiagnostics.LogProblems(Config(("Api:Key", "shared-secret"), ("Mcp:Key", "shared-secret")), logger);
+
+        var warning = Assert.Single(logger.Messages);
+        Assert.Contains("Mcp__Key is the same as Api__Key", warning, StringComparison.Ordinal);
+        Assert.DoesNotContain("shared-secret", warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LogProblems_IsSilent_WithDifferentApiAndMcpKeys()
+    {
+        var logger = new ListLogger();
+
+        ConfigurationDiagnostics.LogProblems(Config(("Api:Key", "api-secret"), ("Mcp:Key", "mcp-secret")), logger);
+
+        Assert.Empty(logger.Messages);
+    }
+
     private sealed class ListLogger : ILogger
     {
         public List<string> Messages { get; } = [];
