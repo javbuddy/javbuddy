@@ -300,7 +300,7 @@ public class ActorEnrichmentService(
             }
             else
             {
-                await MovieActorAssociation.SynchronizeAllAsync(db, ct);
+                await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], ct: ct);
                 await db.SaveChangesAsync(ct);
             }
         }

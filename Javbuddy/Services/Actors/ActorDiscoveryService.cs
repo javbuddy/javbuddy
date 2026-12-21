@@ -427,7 +427,7 @@ public class ActorDiscoveryService(
             {
                 ct.ThrowIfCancellationRequested();
                 progress?.Report(new TaskProgress(0, null, "Linking movies to actors"));
-                await MovieActorAssociation.SynchronizeAllAsync(db, ct);
+                await MovieActorAssociation.SynchronizeActorsAsync(db, addedActorIds, ct: ct);
                 await db.SaveChangesAsync(ct);
             }
 
@@ -483,7 +483,7 @@ public class ActorDiscoveryService(
                 try
                 {
                     await using var cleanupDb = await dbFactory.CreateDbContextAsync(CancellationToken.None);
-                    await MovieActorAssociation.SynchronizeAllAsync(cleanupDb, CancellationToken.None);
+                    await MovieActorAssociation.SynchronizeActorsAsync(cleanupDb, addedActorIds, ct: CancellationToken.None);
                     await cleanupDb.SaveChangesAsync(CancellationToken.None);
                 }
                 catch (Exception ex)
