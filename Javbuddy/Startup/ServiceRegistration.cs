@@ -317,6 +317,9 @@ public static class ServiceRegistration
         services.AddSingleton<ApiHandoffCache>();
         // Lets the API branch's status-code pages and exception handler (Program.cs) write ProblemDetails.
         services.AddProblemDetails();
+        // A minimal-API binding failure throws, so the API branch (ApiBindingErrors) can answer it as a field-level
+        // ValidationProblem; Program.cs keeps it a bare 400 elsewhere.
+        services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
         services.AddApiDocs();
         services.AddJavbuddyMcp(configuration);
 

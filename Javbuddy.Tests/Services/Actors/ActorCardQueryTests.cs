@@ -111,8 +111,8 @@ public sealed class ActorCardQueryTests : IDisposable
     {
         await SeedAsync();
 
-        var all = await Service.GetActorCardPageAsync(null, false, 0, 50);
-        var second = await Service.GetActorCardPageAsync(null, false, 1, 1);
+        var all = await Service.GetActorCardPageAsync(null, null, 0, 50);
+        var second = await Service.GetActorCardPageAsync(null, null, 1, 1);
 
         Assert.Equal(["Aika", "Mikami Yua", "Suzumori Remu"], all.Cards.Select(c => c.DisplayName));
         Assert.Equal(3, all.TotalCount);
@@ -129,7 +129,7 @@ public sealed class ActorCardQueryTests : IDisposable
     {
         await SeedAsync();
 
-        var page = await Service.GetActorCardPageAsync(search, false, 0, 50);
+        var page = await Service.GetActorCardPageAsync(search, null, 0, 50);
 
         Assert.Equal([expected], page.Cards.Select(c => c.DisplayName));
     }
@@ -143,5 +143,17 @@ public sealed class ActorCardQueryTests : IDisposable
 
         Assert.Equal(["Mikami Yua"], page.Cards.Select(c => c.DisplayName));
         Assert.Equal(1, page.TotalCount);
+    }
+
+    [Fact]
+    public async Task GetActorCardPageAsync_FavoriteFalse_KeepsOnlyTheOthers()
+    {
+        await SeedAsync();
+
+        var all = await Service.GetActorCardPageAsync(null, null, 0, 50);
+        var others = await Service.GetActorCardPageAsync(null, false, 0, 50);
+
+        Assert.DoesNotContain("Mikami Yua", others.Cards.Select(c => c.DisplayName));
+        Assert.Equal(all.TotalCount - 1, others.TotalCount);
     }
 }

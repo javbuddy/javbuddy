@@ -107,3 +107,14 @@ public sealed class NoApiKeyAppFactory : ApiAppFactory
 {
     protected override string ConfiguredKey => "";
 }
+
+/// <summary><see cref="ApiAppFactory"/> in the Production environment, where the pipeline differs from Development's
+/// (the exception handlers, and minimal APIs don't throw on a bad request unless told to).</summary>
+public sealed class ProductionApiAppFactory : ApiAppFactory
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.UseEnvironment("Production");
+    }
+}

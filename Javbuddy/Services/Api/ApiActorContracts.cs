@@ -58,13 +58,13 @@ public sealed record TagItem(
     int Id,
     string Name,
     string Label,
-    int? ParentId,
+    int? ParentTagId,
     string? ParentName,
     int MovieCount,
     int SceneCount,
     int SubtagCount,
     bool NeedsReview,
-    DateTime CreatedAt);
+    DateTime AddedAt);
 
 /// <summary>GET /tags/tree: a top-level tag with its subtags (tags nest one level). <c>movieCount</c> counts the
 /// movies carrying the tag itself, <c>totalMovieCount</c> those carrying it or any of its subtags, each once. A
@@ -75,5 +75,5 @@ public sealed record TagTreeItem(
     int MovieCount,
     int TotalMovieCount,
     bool NeedsReview,
-    DateTime CreatedAt,
+    DateTime AddedAt,
     IReadOnlyList<TagTreeItem> Subtags);

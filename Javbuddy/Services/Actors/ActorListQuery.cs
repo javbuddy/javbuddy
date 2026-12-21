@@ -37,6 +37,9 @@ public sealed record ActorListQuery
 
     public bool JellyfinLinkedOnly { get; init; }
     public bool FavoritesOnly { get; init; }
+
+    /// <summary>Keeps only actors who aren't favorites (the API's <c>favorite=false</c>).</summary>
+    public bool NonFavoritesOnly { get; init; }
     public bool NoMetadataOnly { get; init; }
     public bool MissingMoviesOnly { get; init; }
 
@@ -212,6 +215,7 @@ public static class ActorListQueries
         // A superset (the database's trim only drops spaces); ExactFilter applies IsNullOrWhiteSpace.
         if (q.JellyfinLinkedOnly) rows = rows.Where(r => r.JellyfinPersonId != null && r.JellyfinPersonId.Trim() != "");
         if (q.FavoritesOnly) rows = rows.Where(r => r.IsFavorite);
+        if (q.NonFavoritesOnly) rows = rows.Where(r => !r.IsFavorite);
 
         if (q.Status == ActorStatusFilter.ActiveOnly) rows = rows.Where(r => !r.IsRetired);
         else if (q.Status == ActorStatusFilter.RetiredOnly) rows = rows.Where(r => r.IsRetired);

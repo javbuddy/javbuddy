@@ -12,6 +12,11 @@ namespace Javbuddy.Services.Api;
 /// <summary>One page of a list: <c>items</c> from <c>skip</c>, at most <c>take</c> of them, out of <c>total</c>.</summary>
 public sealed record Page<T>(IReadOnlyList<T> Items, int Total, int Skip, int Take);
 
+/// <summary>The body of every route that sets one on/off flag (PUT /movies/{id}/favorite, /broken-bframes,
+/// /review/blacklisted, PUT /actors/{id}/favorite): <c>{"value": true}</c> or <c>false</c>. Leaving it out is a 400.
+/// Setting the value a flag already has changes nothing.</summary>
+public sealed record FlagRequest(bool? Value);
+
 /// <summary>GET /system/status.</summary>
 public sealed record SystemStatus(
     string Version,

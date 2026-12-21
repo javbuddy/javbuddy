@@ -72,7 +72,7 @@ public static partial class ApiMappers
             string.IsNullOrEmpty(pageCode) ? null : MovieWebUrl(pathBase, pageCode),
             status.JellyfinUrl,
             status.PrimaryFile is { } file
-                ? new CodeStatusVersion(file.FileName, Resolution(file.Width, file.Height), file.VideoCodec, file.OverallBitRateKbps, file.FileSizeBytes, file.VrType)
+                ? new CodeStatusVersion(file.FileName, Resolution(file.Width, file.Height), file.Width, file.Height, file.VideoCodec, file.OverallBitRateKbps, file.FileSizeBytes, file.VrType)
                 : null,
             status.VersionCount);
     }
@@ -132,6 +132,7 @@ public static partial class ApiMappers
             .OrderBy(t => TagLabel.Format(t.Tag.ParentTag?.Name, t.Tag.Name), StringComparer.OrdinalIgnoreCase)
             .Select(ToMovieTagItem)],
         GenresOf(movie.MovieTags),
+        [.. GenresOf(movie.MovieTags).Select(ToGenreItem)],
         [.. cast.Select(c => ToCastMember(c, pathBase))],
         ToMovieVersions(movie.MovieFiles),
         ToApiNfoDrift(movie.NfoDriftKind),
@@ -152,6 +153,15 @@ public static partial class ApiMappers
             .Select(l => l.Tag.ParentTag is { } parent ? $"{parent.Name}{Tag.HierarchyDelimiter}{l.Tag.Name}" : l.Tag.Name)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Order(StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>A genre filter value ("Name", or "Parent##Name" for a subtag) as its parts.</summary>
+    public static GenreItem ToGenreItem(string value)
+    {
+        var split = value.IndexOf(Tag.HierarchyDelimiter, StringComparison.Ordinal);
+        return split < 0
+            ? new GenreItem(value, null, value)
+            : new GenreItem(value[(split + Tag.HierarchyDelimiter.Length)..], value[..split], value);
+    }
 
     public static MovieTagItem ToMovieTagItem(MovieTag link) => new(
         link.TagId,
@@ -180,6 +190,8 @@ public static partial class ApiMappers
         file.IsPrimary,
         file.FileSizeBytes,
         Resolution(file.Width, file.Height),
+        file.Width,
+        file.Height,
         file.VideoCodec,
         file.OverallBitRateKbps,
         file.DurationSeconds,
@@ -238,6 +250,7 @@ public static partial class ApiMappers
         options.Codecs,
         options.Studios,
         options.Genres,
+        [.. options.Genres.Select(ToGenreItem)],
         [.. options.Actors.Select(a => new NamedOption(a.Id, a.Name))],
         [.. options.ActorTags.Select(a => new NamedOption(a.Id, a.Name))],
         new ActorAttributeBounds(

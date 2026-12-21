@@ -32,7 +32,7 @@ public static class ActivityApiEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
-        queue.MapDelete("", RemoveManyAsync)
+        queue.MapPost("/remove", RemoveManyAsync)
             .WithSummary("Remove up to 500 downloads from the queue and from qBittorrent, keeping their downloaded files")
             .WithDescription("Every id must be in the queue, or nothing is removed (404 naming the others).")
             .Produces<QueueRemoval>()

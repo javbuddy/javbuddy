@@ -146,6 +146,10 @@ public sealed class McpMovieWriteTools(
         {
             return McpToolResults.Error(ApiError.MovieNotFound(id));
         }
+        if (await tags.GetByIdAsync(tagId, ct) is null)
+        {
+            return McpToolResults.Error(ApiError.TagNotFound(tagId));
+        }
         return movie.MovieTags.Any(t => t.TagId == tagId)
             ? Movie(await ApiMovieWriteOperations.RemoveTagAsync(id, tagId, includeClips: false, tags, details, PathBase, ct))
             : Movie(await ApiMovieOperations.GetDetailAsync(id, details, PathBase, ct));
@@ -158,7 +162,7 @@ public sealed class McpMovieWriteTools(
         [Description("The movie's id.")] int movieId,
         [Description("The tracked actor's id.")] int actorId,
         CancellationToken ct = default) =>
-        Movie(await ApiMovieWriteOperations.AddActorAsync(movieId, actorId, movies, details, PathBase, ct));
+        Movie(await ApiMovieWriteOperations.AddActorAsync(movieId, actorId, movies, actors, details, PathBase, ct));
 
     [McpServerTool(Name = "unlink_actor", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]
@@ -167,7 +171,7 @@ public sealed class McpMovieWriteTools(
         [Description("The movie's id.")] int movieId,
         [Description("The tracked actor's id.")] int actorId,
         CancellationToken ct = default) =>
-        Movie(await ApiMovieWriteOperations.RemoveActorAsync(movieId, actorId, movies, details, PathBase, ct));
+        Movie(await ApiMovieWriteOperations.RemoveActorAsync(movieId, actorId, movies, actors, details, PathBase, ct));
 
     [McpServerTool(Name = "update_movie_metadata", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieMetadataResult))]
@@ -238,9 +242,9 @@ public sealed class McpMovieWriteTools(
         var parsed = new List<JavinizerField>();
         foreach (var name in fields ?? [])
         {
-            if (!ApiMappers.TryParseJavinizerField(name, out var field))
+            if (!ApiEnum.TryParse<JavinizerField>(name, out var field))
             {
-                return McpToolResults.Error(ApiError.Invalid("fields", $"\"{name}\" isn't a field. The fields are {string.Join(", ", ApiMappers.JavinizerFieldNames)}."));
+                return McpToolResults.Error(ApiError.Invalid("fields", $"\"{name}\" isn't a field. The fields are {string.Join(", ", ApiEnum.Names<JavinizerField>())}."));
             }
             parsed.Add(field);
         }
@@ -257,7 +261,7 @@ public sealed class McpMovieWriteTools(
         }
         return await MetadataResultAsync(
             outcome.Value!,
-            parsed.Distinct().Select(f => JsonNamingPolicy.CamelCase.ConvertName(f.ToString())),
+            parsed.Distinct().Select(ApiEnum.Name),
             null,
             $"Applied {parsed.Distinct().Count()} fields to {outcome.Value!.Code}.",
             ct);
@@ -298,7 +302,7 @@ public sealed class McpMovieWriteTools(
             }
         }
         return McpToolResults.From(
-            await ApiMovieWriteOperations.BulkEditAsync(new MovieBulkEditRequest(movieIds, parsedStatus, isFavorite, addTagIds, removeTagIds), MaxBulkMovies, bulk, ct),
+            await ApiMovieWriteOperations.BulkEditAsync(new MovieBulkEditRequest(movieIds, parsedStatus, isFavorite, addTagIds, removeTagIds), MaxBulkMovies, bulk, tags, ct),
             r => $"{r.Items.Count(i => i.Success)} of {r.Items.Count} movies updated.");
     }
 

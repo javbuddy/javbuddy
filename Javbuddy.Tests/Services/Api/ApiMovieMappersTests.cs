@@ -22,7 +22,7 @@ public class ApiMovieMappersTests
 
         Assert.Equal(CodeLibraryStatus.Got, mapped.Status);
         Assert.Equal("/jb/movies/ABP-1", mapped.WebUrl);
-        Assert.Equal(new CodeStatusVersion("ABP-1.mp4", "1920x1080", "HEVC", 5200, 99, null), mapped.Primary);
+        Assert.Equal(new CodeStatusVersion("ABP-1.mp4", "1920x1080", 1920, 1080, "HEVC", 5200, 99, null), mapped.Primary);
         Assert.Equal(2, mapped.VersionCount);
     }
 
@@ -99,6 +99,27 @@ public class ApiMovieMappersTests
         Assert.Equal(3600, version.DurationSeconds);
     }
 
+    // API-4 (#279): width and height come as numbers next to the "1920x1080" string, so clients needn't parse it.
+    [Fact]
+    public void ToMovieVersion_GivesWidthAndHeight_NextToTheResolution()
+    {
+        var version = ApiMappers.ToMovieVersion(new MovieFile { Id = 9, FileName = "a.mp4", Width = 3840, Height = 2160 });
+        var json = JsonSerializer.Serialize(version, WebJson);
+
+        Assert.Equal("3840x2160", version.Resolution);
+        Assert.Contains("\"width\":3840", json);
+        Assert.Contains("\"height\":2160", json);
+    }
+
+    // API-4 (#279): a genre is also given as its parts, with the filter value to send as it is.
+    [Theory]
+    [InlineData("Drama", "Drama", null)]
+    [InlineData("Hair##Short", "Short", "Hair")]
+    public void ToGenreItem_SplitsTheFilterValue(string value, string name, string? parent)
+    {
+        Assert.Equal(new GenreItem(name, parent, value), ApiMappers.ToGenreItem(value));
+    }
+
     [Fact]
     public void ToMovieVersions_PrimaryFirst()
     {
@@ -126,6 +147,7 @@ public class ApiMovieMappersTests
         Assert.Equal(new MovieTagItem(8, "Short", "Hair › Short", 7, false, false, true), detail.Tags.Single(t => t.Id == 8));
         Assert.True(detail.Tags.Single(t => t.Id == 9).IsActorTag);
         Assert.Equal(["Hair##Short"], detail.Genres);
+        Assert.Equal([new GenreItem("Short", "Hair", "Hair##Short")], detail.GenreItems);
         Assert.Equal(new CastMember("Actress", 5, "/jb/actor-image/5/thumb", 25, false), Assert.Single(detail.Cast));
         Assert.Null(detail.PosterUrl);
     }

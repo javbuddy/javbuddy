@@ -86,12 +86,12 @@ public static class MovieApiEndpoints
     /// <param name="status">wanted or got.</param>
     /// <param name="q">Text in the code or title.</param>
     /// <param name="studio">An exact studio name (see /movies/options).</param>
-    /// <param name="genre">A tag name, or "Parent##Name" for a subtag (send "##" as %23%23); a parent also matches its subtags.</param>
+    /// <param name="genre">A tag name, or "Parent##Name" for a subtag (send "##" as %23%23; the value of a genreItems entry in /movies/options or a movie is ready to send); a parent also matches its subtags. tagId filters by the tag's id instead.</param>
     /// <param name="actorId">A tracked actor in the cast.</param>
     /// <param name="tagId">A tag the movie has, by id (a parent tag also matches its subtags).</param>
-    /// <param name="favorite">true for favorites only. Leave it out for all movies.</param>
+    /// <param name="favorite">true for favorites only, false for the others. Leave it out for all movies.</param>
     /// <param name="sort">added, title, code, size, bitrate, status, release, runtime, favorites, scenes, highlights, apexes or cast (default added).</param>
-    /// <param name="desc">Descending; defaults to true when sort is left out (newest first), else false.</param>
+    /// <param name="desc">Descending. Left out, title, code and status sort ascending (A–Z, wanted first) and every other sort descending (newest, largest or most first), whether sort is sent or left out.</param>
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> ListAsync(
