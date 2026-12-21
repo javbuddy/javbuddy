@@ -24,7 +24,8 @@ public sealed class McpEnvConfigTests
     [InlineData("true", true)]
     [InlineData("TRUE", true)]
     [InlineData("false", false)]
-    [InlineData("yes", false)]
+    [InlineData("yes", true)]
+    [InlineData("maybe", false)]
     public void AllowDestructive_DefaultsOff(string? value, bool expected) =>
         Assert.Equal(expected, McpEnvConfig.AllowDestructive(Config(("Mcp:AllowDestructive", value))));
 }

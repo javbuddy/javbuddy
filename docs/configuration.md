@@ -11,6 +11,14 @@ Javbuddy uses standard .NET configuration (`IConfiguration`), supporting both `a
 > [!WARNING]
 > In ASP.NET Core, declaring an optional configuration key as an empty string (e.g. `"Path": ""`) in `appsettings.json` assigns an empty string value rather than leaving it unset (`null`). Optional keys should be omitted from `appsettings.json` so the application can apply its built-in defaults.
 
+## Value Formats
+
+- **Switches** (`DeoVr__Enabled`, `Backup__Enabled`, `Mcp__AllowDestructive` and the like) take `true`/`false`, `1`/`0`, `yes`/`no` or `on`/`off`, in any case.
+- **Numbers** use a `.` as the decimal point (`ImageCache__TtlHours=1.5`) and no thousands separator, whatever the container's language or `LANG`.
+- **Choices** (`ImageCache__Mode`) take one of the listed names, in any case.
+
+A value that doesn't fit is ignored, and the setting's saved value or default applies instead. Javbuddy logs one warning per such variable at startup, naming it and what it accepts, e.g. `Ignoring ImageCache__Mode="localmovie": expected Disabled, Thumbnails, LocalMovies, AllMovies.`
+
 ## Environment Variable Syntax
 
 In Linux, Docker, and shell environments, nested JSON configuration keys use double underscores (`__`) as delimiters:

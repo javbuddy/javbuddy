@@ -48,7 +48,7 @@ public static class FlareSolverrEnvConfig
     public static string? GetBaseUrl(IConfiguration configuration) => configuration["FlareSolverr:BaseUrl"];
 
     public static int? GetMaxTimeoutMs(IConfiguration configuration) =>
-        int.TryParse(configuration["FlareSolverr:MaxTimeoutMs"], out var value) && value > 0 ? value : null;
+        EnvConfig.GetInt(configuration, "FlareSolverr:MaxTimeoutMs", minimum: 1);
 
     public static bool IsSet(IConfiguration configuration) => EnvConfig.AllSet(GetBaseUrl(configuration));
 }

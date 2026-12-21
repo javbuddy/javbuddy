@@ -1,6 +1,7 @@
 @using Javbuddy.Models
 @using Javbuddy.Services.Jellyfin
 @using Javbuddy.Services.MediaServer
+@using Javbuddy.Services.Tasks
 @inject IJellyfinClient JellyfinClient
 @inject IConnectionSettingsSaveService ConnectionSettingsSaveService
 @inject IConfiguration Configuration
@@ -126,11 +127,7 @@
             }
         }
 
-        var configuredIntervalHours = Configuration["Jellyfin:LinkSyncIntervalHours"];
-        if (double.TryParse(configuredIntervalHours, out var hours) && hours > 0)
-        {
-            linkSyncIntervalHours = Math.Max(hours, 0.25);
-        }
+        linkSyncIntervalHours = JellyfinLinkSyncTask.ReadInterval(Configuration).TotalHours;
 
         var syncStats = await ConnectionSettingsSaveService.GetJellyfinAsync();
         lastLinkSyncAt = syncStats.LastLinkSyncAt;
