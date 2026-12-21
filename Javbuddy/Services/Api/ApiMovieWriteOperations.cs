@@ -237,13 +237,11 @@ public static class ApiMovieWriteOperations
     }
 
     /// <summary>The first of <paramref name="ids"/> that names no tag at all, or null. Actor tags exist, so they pass:
-    /// the service refuses those with its own reason.</summary>
+    /// the service refuses those with its own reason. One primary-key read per distinct id: a bulk edit names a few
+    /// tags, and listing every tag would count each one's movies and scenes.</summary>
     public static async Task<int?> FirstUnknownTagAsync(IReadOnlyCollection<int> ids, ITagService tags, CancellationToken ct)
     {
-        if (ids.Count == 0) return null;
-        // One read for the movie tags; only an id outside it (an actor tag, or a typo) is looked up on its own.
-        var known = (await tags.GetTagsAsync(ct: ct)).Select(t => t.Id).ToHashSet();
-        foreach (var id in ids.Distinct().Where(id => !known.Contains(id)))
+        foreach (var id in ids.Distinct())
         {
             if (await tags.GetByIdAsync(id, ct) is null) return id;
         }

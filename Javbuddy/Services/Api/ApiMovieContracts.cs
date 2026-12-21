@@ -317,8 +317,8 @@ public enum TransgenderChoice
 }
 
 /// <summary>POST /movies/query. <c>sort</c> is one of added, title, code, size, bitrate, status, release, runtime,
-/// favorites, scenes, highlights, apexes, cast (default added); <c>desc</c> defaults to true whether or not <c>sort</c>
-/// is sent (newest first for added).</summary>
+/// favorites, scenes, highlights, apexes, cast (default added). Left out, <c>desc</c> is false for title, code and
+/// status and true for every other sort, whether <c>sort</c> is sent or left out (so the default is newest first).</summary>
 public sealed record MovieQueryRequest(MovieQueryFilter? Filter = null, string? Sort = null, bool? Desc = null, int? Skip = null, int? Take = null);
 
 /// <summary>Every filter the Movies grid has; all of them apply together, and a left-out one doesn't filter. Studios,

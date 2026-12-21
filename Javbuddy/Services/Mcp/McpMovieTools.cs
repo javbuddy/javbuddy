@@ -35,10 +35,10 @@ public sealed class McpMovieTools(
     [Description("Search the library as the header search box does: movies by code or title and actors by name, prefix matches first.")]
     public async Task<CallToolResult> SearchLibrary(
         [Description("The text to look for.")] string query,
-        [Description("The most movies, and the most actors, to return (1-50, default 10).")] int? limit = null,
+        [Description("The most movies, and the most actors, to return (1-50, default 10).")] int? take = null,
         CancellationToken ct = default) =>
         McpToolResults.From(
-            await ApiSystemOperations.SearchAsync(query, limit, search, PathBase, ct),
+            await ApiSystemOperations.SearchAsync(query, take, search, PathBase, ct),
             r => $"{r.Movies.Count} movies and {r.Actors.Count} actors match \"{query.Trim()}\".");
 
     [McpServerTool(Name = "check_codes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -85,7 +85,7 @@ public sealed class McpMovieTools(
         [Description("Only movies with this tag, by exact name (instead of tagId).")] string? tagName = null,
         [Description("true for favorites only, false for the others; leave out for all movies.")] bool? favorite = null,
         [Description("added (default), title, code, size, bitrate, status, release, runtime, favorites, scenes, highlights, apexes or cast.")] string? sort = null,
-        [Description("Descending (default true, whether or not sort is sent: newest first for added).")] bool? desc = null,
+        [Description("Descending. Left out, title, code and status sort ascending (A-Z, wanted first) and every other sort descending (newest, largest or most first), whether sort is sent or left out.")] bool? desc = null,
         [Description("How many to skip (default 0).")] int? skip = null,
         [Description("How many to return (1-500, default 50).")] int? take = null,
         CancellationToken ct = default)

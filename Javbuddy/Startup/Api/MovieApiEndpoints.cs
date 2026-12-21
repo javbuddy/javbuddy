@@ -91,7 +91,7 @@ public static class MovieApiEndpoints
     /// <param name="tagId">A tag the movie has, by id (a parent tag also matches its subtags).</param>
     /// <param name="favorite">true for favorites only, false for the others. Leave it out for all movies.</param>
     /// <param name="sort">added, title, code, size, bitrate, status, release, runtime, favorites, scenes, highlights, apexes or cast (default added).</param>
-    /// <param name="desc">Descending (default true, whether or not sort is sent: newest first for added).</param>
+    /// <param name="desc">Descending. Left out, title, code and status sort ascending (A–Z, wanted first) and every other sort descending (newest, largest or most first), whether sort is sent or left out.</param>
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> ListAsync(

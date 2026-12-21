@@ -106,9 +106,9 @@ public static class ApiMovieOperations
         return new Page<MovieSummary>([.. movies.Select(m => ApiMappers.ToMovieSummary(m, pathBase))], total, skip, take);
     }
 
-    /// <summary>The grid sort for <paramref name="sort"/> (default <see cref="DefaultSort"/>), descending unless
-    /// <paramref name="desc"/> is false, whether or not a sort was sent, adding an error for one that isn't in
-    /// <see cref="SortFields"/>.</summary>
+    /// <summary>The grid sort for <paramref name="sort"/> (default <see cref="DefaultSort"/>), adding an error for one
+    /// that isn't in <see cref="SortFields"/>. Without <paramref name="desc"/> it goes the field's natural way
+    /// (<see cref="MovieSortOrders.DefaultDescending"/>), whether the field was sent or defaulted.</summary>
     public static void ResolveSort(string? sort, bool? desc, Dictionary<string, string[]> errors, out MovieGridSort resolved)
     {
         var field = string.IsNullOrWhiteSpace(sort) ? DefaultSort : sort.Trim().ToLowerInvariant();
@@ -116,7 +116,7 @@ public static class ApiMovieOperations
         {
             errors["sort"] = [$"sort must be one of {string.Join(", ", SortFields)}."];
         }
-        resolved = new MovieGridSort(field, desc ?? true, RandomSeed: 1);
+        resolved = new MovieGridSort(field, desc ?? MovieSortOrders.DefaultDescending(field), RandomSeed: 1);
     }
 
     /// <summary>One page of the wanted movies by release date (oldest first unless <paramref name="desc"/>).</summary>

@@ -200,24 +200,42 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     // API-4 (#279): favorite=false is a filter (the movies that aren't favorites), not a 400; and desc defaults to
     // true whether or not sort is sent, so an explicit sort=added sorts the same as the default.
     [Fact]
-    public async Task List_FavoriteFalseFilters_AndDescDefaultsTheSameWithOrWithoutSort()
+    public async Task List_FavoriteFalseFilters()
     {
         await SeedAsync(db => db.Movies.AddRange(
             new Movie { Code = "APIFF-001", IsFavorite = true },
             new Movie { Code = "APIFF-002" },
             new Movie { Code = "APIFF-003" }));
-        var client = Client();
 
-        static IEnumerable<string?> Codes(JsonElement page) => page.GetProperty("items").EnumerateArray().Select(m => m.GetProperty("code").GetString());
-        var others = await JsonAsync(await client.GetAsync("/api/v1/movies?q=APIFF&favorite=false&sort=code&desc=false"));
-        var byDefault = await JsonAsync(await client.GetAsync("/api/v1/movies?q=APIFF"));
-        var byAdded = await JsonAsync(await client.GetAsync("/api/v1/movies?q=APIFF&sort=added"));
-        var byCode = await JsonAsync(await client.GetAsync("/api/v1/movies?q=APIFF&sort=code"));
+        var others = await JsonAsync(await Client().GetAsync("/api/v1/movies?q=APIFF&favorite=false&sort=code"));
 
         Assert.Equal(["APIFF-002", "APIFF-003"], Codes(others));
-        Assert.Equal(Codes(byDefault), Codes(byAdded));
-        Assert.Equal(["APIFF-003", "APIFF-002", "APIFF-001"], Codes(byCode));
     }
+
+    [Fact]
+    public async Task List_DescDefaultsToTheSortsNaturalDirection_WhetherOrNotSortIsSent()
+    {
+        var now = DateTime.UtcNow;
+        await SeedAsync(db => db.Movies.AddRange(
+            new Movie { Code = "APIDD-002", FileAddedAt = now.AddDays(-3), LocalFileSizeBytes = 300 },
+            new Movie { Code = "APIDD-001", FileAddedAt = now.AddDays(-1), LocalFileSizeBytes = 100 },
+            new Movie { Code = "APIDD-003", FileAddedAt = now.AddDays(-2), LocalFileSizeBytes = 200 }));
+        var client = Client();
+        async Task<IEnumerable<string?>> CodesAsync(string query) => Codes(await JsonAsync(await client.GetAsync($"/api/v1/movies?q=APIDD{query}")));
+
+        // The default sort (added) and an explicit sort=added both go newest first.
+        Assert.Equal(["APIDD-001", "APIDD-003", "APIDD-002"], await CodesAsync(""));
+        Assert.Equal(await CodesAsync(""), await CodesAsync("&sort=added"));
+        // A text sort goes A–Z, a size sort largest first, and an explicit desc wins either way.
+        Assert.Equal(["APIDD-001", "APIDD-002", "APIDD-003"], await CodesAsync("&sort=title"));
+        Assert.Equal(["APIDD-001", "APIDD-002", "APIDD-003"], await CodesAsync("&sort=code"));
+        Assert.Equal(["APIDD-003", "APIDD-002", "APIDD-001"], await CodesAsync("&sort=code&desc=true"));
+        Assert.Equal(["APIDD-002", "APIDD-003", "APIDD-001"], await CodesAsync("&sort=size"));
+        Assert.Equal(["APIDD-002", "APIDD-003", "APIDD-001"], await CodesAsync("&sort=added&desc=false"));
+    }
+
+    private static IEnumerable<string?> Codes(JsonElement page) =>
+        page.GetProperty("items").EnumerateArray().Select(m => m.GetProperty("code").GetString()).ToList();
 
     [Theory]
     [InlineData("/api/v1/movies?sort=random")]
