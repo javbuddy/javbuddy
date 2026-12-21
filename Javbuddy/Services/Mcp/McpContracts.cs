@@ -1,4 +1,3 @@
-using System.Text.Json.Serialization;
 using Javbuddy.Services.Api;
 
 namespace Javbuddy.Services.Mcp;
@@ -49,16 +48,6 @@ public sealed record McpCastName(string Name, int? ActorId);
 /// now, as text (a date as "2024-05-01", the runtime in minutes, cast and genres as the movie stores them); null is an
 /// empty field. <c>warning</c> is set when the edits were saved but something around them wasn't done.</summary>
 public sealed record McpMovieMetadataResult(McpMovieState Movie, IReadOnlyDictionary<string, string?> Fields, string? Warning);
-
-/// <summary>A tool error's structured content: its <c>kind</c> (invalid, notFound, conflict, gone, unprocessable,
-/// badGateway or unavailable, as the REST status it maps to), the <c>message</c> its text gives, the names of the
-/// invalid <c>arguments</c> (an invalid one only), and what the error points at (<c>details</c>: e.g. the
-/// <c>albumId</c> or <c>tagId</c> a name conflict names), as the REST problem's extension members carry it.</summary>
-public sealed record McpError(
-    string Kind,
-    string Message,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Arguments,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, object?>? Details);
 
 /// <summary>search_releases: the movie's releases with the most seeders, most first (at most
 /// <see cref="McpDownloadTools.MaxReleases"/>), and <c>total</c>, how many Prowlarr found. Each <c>releaseId</c> grabs

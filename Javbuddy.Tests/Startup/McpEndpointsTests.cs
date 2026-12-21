@@ -419,9 +419,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.True(result.IsError);
         Assert.Equal("Not found: No movie has the id 987654.", Text(result));
         Assert.Single(result.Content);
-        var error = Assert.IsType<JsonElement>(result.StructuredContent);
-        Assert.Equal("notFound", error.GetProperty("kind").GetString());
-        Assert.Equal("No movie has the id 987654.", error.GetProperty("message").GetString());
+        Assert.Null(result.StructuredContent);
     }
 
     [Fact]
@@ -769,7 +767,6 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
 
         Assert.False(created.GetProperty("needsReview").GetBoolean());
         Assert.Equal($"Conflict: A tag named \"Mcptag New\" already exists. (tagId {id})", Text(duplicate));
-        Assert.Equal(id, Assert.IsType<JsonElement>(duplicate.StructuredContent).GetProperty("details").GetProperty("tagId").GetInt32());
         Assert.Equal("Mcptag Renamed", nested.GetProperty("name").GetString());
         Assert.Equal(parent.Id, nested.GetProperty("parentTagId").GetInt32());
         Assert.Equal(JsonValueKind.Null, topLevel.GetProperty("parentTagId").ValueKind);
@@ -807,9 +804,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var unknownActor = await CallAsync(client, "get_actor_photos", new() { ["actorId"] = 987654 });
 
         Assert.Equal($"Conflict: The actor already has an album with this name. (albumId {albumId})", Text(duplicate));
-        var duplicateError = Assert.IsType<JsonElement>(duplicate.StructuredContent);
-        Assert.Equal("conflict", duplicateError.GetProperty("kind").GetString());
-        Assert.Equal(albumId, duplicateError.GetProperty("details").GetProperty("albumId").GetInt32());
+        Assert.Null(duplicate.StructuredContent);
         Assert.Equal("Mcp renamed", renamed.GetProperty("name").GetString());
         Assert.Equal(albumId, moved.GetProperty("albumId").GetInt32());
         Assert.Equal(1, Assert.Single(gallery.GetProperty("albums").EnumerateArray()).GetProperty("photoCount").GetInt32());

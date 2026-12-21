@@ -35,9 +35,9 @@ public static class McpToolResults
     }
 
     /// <summary>A tool error: "Kind: message", then what it points at in parentheses: each extension the REST problem
-    /// carries ("(albumId 12)") and the invalid arguments' names ("(arguments: take)"). The same comes as
-    /// <c>structuredContent</c> (<see cref="McpError"/>), so a client can read the id without parsing the text. The
-    /// tool's output schema describes its successful result only; clients don't hold an error result to it.</summary>
+    /// carries ("(albumId 12)") and the invalid arguments' names ("(arguments: take)"). Text only, with no
+    /// <c>structuredContent</c>: the tool's output schema describes its successful result, and the MCP spec asks
+    /// structured content to conform to it, which some clients check on an error result too.</summary>
     public static CallToolResult Error(ApiError error)
     {
         var message = ApiMappers.RedactPaths(error.Message) ?? "";
@@ -55,16 +55,10 @@ public static class McpToolResults
             details.Add($"arguments: {string.Join(", ", fields)}");
         }
         var text = $"{Label(error.Kind)}: {message}{(details.Count > 0 ? $" ({string.Join("; ", details)})" : "")}";
-        var structured = new McpError(
-            KindName(error.Kind),
-            message,
-            fields is { Count: > 0 } ? fields : null,
-            extensions is { Count: > 0 } ? extensions : null);
         return new()
         {
             IsError = true,
             Content = [new TextContentBlock { Text = text }],
-            StructuredContent = JsonSerializer.SerializeToElement(structured, TextOptions),
         };
     }
 
@@ -75,19 +69,6 @@ public static class McpToolResults
     /// <summary>A page as <see cref="Ok{T}"/>, summarized as "n of total <paramref name="what"/>".</summary>
     public static CallToolResult FromPage<T>(ApiOutcome<Page<T>> outcome, string what) =>
         From(outcome, page => $"{page.Items.Count} of {page.Total} {what} (from {page.Skip}).");
-
-    /// <summary>The <see cref="McpError.Kind"/> of an error of <paramref name="kind"/>.</summary>
-    public static string KindName(ApiErrorKind kind) => kind switch
-    {
-        ApiErrorKind.Invalid => "invalid",
-        ApiErrorKind.NotFound => "notFound",
-        ApiErrorKind.Conflict => "conflict",
-        ApiErrorKind.Gone => "gone",
-        ApiErrorKind.Unprocessable => "unprocessable",
-        ApiErrorKind.BadGateway => "badGateway",
-        ApiErrorKind.Unavailable => "unavailable",
-        _ => "error",
-    };
 
     public static string Label(ApiErrorKind kind) => kind switch
     {

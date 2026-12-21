@@ -46,26 +46,19 @@ public sealed class McpToolResultsTests
         var text = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
         Assert.StartsWith("Refused: ", text);
         Assert.DoesNotContain("/library/ABP-5", text);
-        var structured = Assert.IsType<JsonElement>(result.StructuredContent);
-        Assert.Equal("unprocessable", structured.GetProperty("kind").GetString());
-        Assert.Equal(text["Refused: ".Length..], structured.GetProperty("message").GetString());
-        Assert.False(structured.TryGetProperty("arguments", out _));
-        Assert.False(structured.TryGetProperty("details", out _));
+        // No structured content: the tool's output schema describes its successful result only.
+        Assert.Null(result.StructuredContent);
     }
 
     [Fact]
-    public void Error_NamesTheIdAConflictPointsAt_InTheTextAndAsStructuredContent()
+    public void Error_NamesTheIdAConflictPointsAt_InTheText()
     {
         var result = McpToolResults.Error(ApiError.Conflict(
             "The actor already has an album with this name.",
             new Dictionary<string, object?> { ["albumId"] = 12, ["matchedCode"] = "ABP-123", ["none"] = null }));
 
         Assert.Equal("Conflict: The actor already has an album with this name. (albumId 12, matchedCode ABP-123)", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
-        var structured = Assert.IsType<JsonElement>(result.StructuredContent);
-        Assert.Equal("conflict", structured.GetProperty("kind").GetString());
-        Assert.Equal(12, structured.GetProperty("details").GetProperty("albumId").GetInt32());
-        Assert.Equal("ABP-123", structured.GetProperty("details").GetProperty("matchedCode").GetString());
-        Assert.False(structured.GetProperty("details").TryGetProperty("none", out _));
+        Assert.Null(result.StructuredContent);
     }
 
     [Fact]
@@ -81,9 +74,6 @@ public sealed class McpToolResultsTests
         Assert.Equal(
             "Invalid arguments: skip must be 0 or more. take must be between 1 and 100. Send either id or code. (arguments: skip, take)",
             Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
-        var structured = Assert.IsType<JsonElement>(result.StructuredContent);
-        Assert.Equal("invalid", structured.GetProperty("kind").GetString());
-        Assert.Equal(["skip", "take"], structured.GetProperty("arguments").EnumerateArray().Select(a => a.GetString()));
     }
 
     [Fact]
@@ -93,11 +83,6 @@ public sealed class McpToolResultsTests
 
         Assert.Equal("Invalid arguments: Send either id or code, not both.", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
     }
-
-    [Theory]
-    [MemberData(nameof(Kinds))]
-    public void EveryErrorKindHasAStructuredKind(ApiErrorKind kind) =>
-        Assert.NotEqual("error", McpToolResults.KindName(kind));
 
     [Fact]
     public void From_ErrorOutcome_IsAToolError()
