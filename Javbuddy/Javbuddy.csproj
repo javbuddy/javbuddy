@@ -22,9 +22,9 @@
   <ItemGroup>
     <PackageReference Include="BlazorMonaco" />
     <!-- Managed wrapper around MediaInfoLib (see Services/MediaInfo) — pulls in MediaInfo.Core.Native
-         transitively, which bundles the native libmediainfo binary for win-x64 (dev). The Docker
-         image doesn't use it: `-r linux-x64` skips the distro-specific RIDs, and the Dockerfile
-         installs libmediainfo0v5 from apt instead. -->
+         transitively, which bundles the native libmediainfo/libzen binaries per RID. The Docker image
+         ships the package's linux libmediainfo.so and libzen.so.0 (the Dockerfile only adds their
+         apt dependencies), so they are listed in THIRD-PARTY-NOTICES.md. -->
     <PackageReference Include="MediaInfo.Wrapper.Core" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

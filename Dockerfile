@@ -29,7 +29,9 @@ RUN ./configure --prefix=/out --disable-doc --disable-debug --disable-ffplay --d
         --disable-shared --enable-static \
     && make -j"$(nproc)" \
     && make install \
-    && strip /out/bin/ffmpeg /out/bin/ffprobe
+    && strip /out/bin/ffmpeg /out/bin/ffprobe \
+    && mkdir -p /out/licenses \
+    && cp LICENSE.md COPYING.LGPLv2.1 COPYING.LGPLv3 /out/licenses/
 
 
 FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute AS build
@@ -44,6 +46,15 @@ RUN case "$TARGETARCH" in amd64) rid=linux-x64 ;; arm64) rid=linux-arm64 ;; *) e
     && echo "$rid" > /rid \
     && dotnet restore Javbuddy/Javbuddy.csproj -r "$rid"
 
+# License files that ship inside the NuGet packages of the native libraries (SkiaSharp's bundled
+# third-party notices, SQLite's public-domain statement) but not in the publish output. Taken right
+# after the restore, so a source change doesn't redo it; a missing file fails the build.
+# hadolint ignore=DL4006
+RUN pkgs="$(dotnet nuget locals global-packages -l | sed 's/^global-packages: //')" \
+    && mkdir -p /licenses/skiasharp /licenses/sqlite \
+    && cp "$pkgs"/skiasharp.nativeassets.linux/*/LICENSE.txt "$pkgs"/skiasharp.nativeassets.linux/*/THIRD-PARTY-NOTICES.txt /licenses/skiasharp/ \
+    && cp "$pkgs"/sqlite/*/LICENSE.txt /licenses/sqlite/
+
 COPY . .
 RUN dotnet publish Javbuddy/Javbuddy.csproj -c Release -r "$(cat /rid)" --self-contained false -o /app/publish
 
@@ -54,7 +65,9 @@ RUN dotnet publish Javbuddy/Javbuddy.csproj -c Release -r "$(cat /rid)" --self-c
 FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute AS native-libs
 # libfontconfig1: SkiaSharp. libwebp7, libsvtav1enc2, libdav1d7: shared libraries the ffmpeg build links
 # against. libcurl3-gnutls, libmms0: shared libraries the NuGet package's libmediainfo.so links against.
-# busybox-static: a ~3 MB shell and basic tools, so `docker exec <container> sh` works.
+# busybox-static: a ~3 MB shell and basic tools. Required, not optional: docker-entrypoint.sh runs on
+# its sh and the HEALTHCHECK uses its wget; it also makes `docker exec <container> sh` work. It is
+# GPL-2.0 (see THIRD-PARTY-NOTICES.md; its copyright file is shipped below).
 # Unpinned apt packages: the base image tag floats, and exact distro versions disappear from the archive.
 # hadolint ignore=DL3008
 RUN apt-get update \
@@ -63,6 +76,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=ffmpeg /out/bin/ffmpeg /out/bin/ffprobe /rootfs/usr/local/bin/
+COPY --from=ffmpeg /out/licenses/ /rootfs/usr/share/licenses/ffmpeg/
 COPY --from=build /app/publish/libSkiaSharp.so /app/publish/libmediainfo.so /app/publish/libzen.so.0 /tmp/
 
 # Copy each binary's resolved shared-library closure into /rootfs at the same paths, minus the
@@ -77,12 +91,37 @@ RUN set -eu; \
     for bin in /rootfs/usr/local/bin/ffmpeg /rootfs/usr/local/bin/ffprobe /tmp/libSkiaSharp.so /tmp/libmediainfo.so; do \
         LD_LIBRARY_PATH=/tmp ldd "$bin" | grep -q "not found" && { LD_LIBRARY_PATH=/tmp ldd "$bin"; exit 1; }; \
         LD_LIBRARY_PATH=/tmp ldd "$bin" | awk '$3 ~ /^\// {print $3}' | grep -Ev '^/tmp/|/(libc|libm|libdl|libpthread|librt|libgcc_s|libstdc\+\+|libz)\.so' \
-            | while read -r lib; do cp -L --parents "$lib" /rootfs; done; \
+            | while read -r lib; do cp -L --parents "$lib" /rootfs; echo "$lib" >> /tmp/copied-libs; done; \
     done; \
     libdir="/rootfs/usr/lib/$(uname -m)-linux-gnu"; mkdir -p "$libdir"; cp /tmp/libzen.so.0 "$libdir/"; \
     cp -a --parents /etc/fonts /usr/share/fontconfig /rootfs; \
     mkdir -p /rootfs/usr/bin && cp /bin/busybox /rootfs/usr/bin/busybox && for a in $(/rootfs/usr/bin/busybox --list); do [ "$a" = busybox ] || ln -sf busybox "/rootfs/usr/bin/$a"; done; \
     mkdir -p /dirs/data /dirs/cache /dirs/objects
+
+# License notices for everything the loop above and the apt packages put into /rootfs (the chiseled
+# image's own copyright files don't cover them). Each distro package that owns a copied library (or
+# fontconfig's configuration) gets its Debian copyright file under /usr/share/licenses/<package>/.
+# Packages are found by the files they own rather than by name, so an Ubuntu rename (libcurl3-gnutls is
+# installed as libcurl3t64-gnutls) needs no change here; the lookup tries the resolved path, the path ldd
+# printed (for packages still registered under /lib) and the file name. /usr/share/common-licenses
+# (~300 KB) holds the GPL/LGPL texts those files refer to. busybox-static's copyright file must exist
+# (the build fails otherwise); an unowned library or a package without a copyright file only warns.
+# The final `ls` lists the packages in the build log.
+# hadolint ignore=DL4006
+RUN set -eu; \
+    lic=/rootfs/usr/share/licenses; mkdir -p "$lic"; \
+    cp -a --parents /usr/share/common-licenses /rootfs; \
+    mkdir -p "$lic/busybox-static"; cp -L /usr/share/doc/busybox-static/copyright "$lic/busybox-static/copyright"; \
+    { cat /tmp/copied-libs; echo /etc/fonts/fonts.conf; } | sort -u | while read -r f; do \
+        real="$(readlink -f "$f")"; \
+        dpkg-query -S "$real" 2>/dev/null || dpkg-query -S "$f" 2>/dev/null || dpkg-query -S "*/${real##*/}" 2>/dev/null \
+            || echo "warning: no package owns $f" >&2; \
+    done | grep -v 'diversion' | sed 's|: /.*$||' | tr ',' '\n' | sed 's/^ *//; s/:.*//' | sort -u | while read -r p; do \
+            [ -d "$lic/$p" ] && continue; \
+            if [ -f "/usr/share/doc/$p/copyright" ]; then mkdir -p "$lic/$p"; cp -L "/usr/share/doc/$p/copyright" "$lic/$p/copyright"; \
+            else echo "warning: no copyright file for $p" >&2; fi; \
+        done; \
+    ls "$lic"
 
 # chiseled-extra: distroless (no shell, apt or root-owned writable dirs) with ICU and tzdata, so
 # culture handling and TZ keep working.
@@ -100,6 +139,11 @@ COPY --from=native-libs --chown=$APP_UID:$APP_UID /dirs/objects /app
 COPY --from=build --chmod=755 /src/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 WORKDIR /app
 COPY --from=build --chown=$APP_UID:$APP_UID /app/publish .
+
+# Javbuddy's own license, the third-party notices and the license files NuGet packages carry for the
+# native libraries bundled in the image (see THIRD-PARTY-NOTICES.md for the full list and sources).
+COPY LICENSE THIRD-PARTY-NOTICES.md /usr/share/licenses/javbuddy/
+COPY --from=build /licenses/ /usr/share/licenses/
 
 # Image conversion allocates large native bitmaps (decoding is already scaled via SKCodec, but
 # poster crops and 2560px full variants are still tens of MB); with glibc's default dynamic mmap
