@@ -137,7 +137,7 @@ If `/media` is empty or missing inside the container, the mount itself is wrong 
 
 Pick one. Don't use `chmod 777`, which lets every user and process on the host change your library.
 
-- **Give the folder to the container user.** Simplest when only Javbuddy writes to the folder. Use your `PUID:PGID` (`1654:1654` if you removed `user:`).
+- **Give the folder to the container user.** Simplest when only Javbuddy writes to the folder. Use your `PUID:PGID` (the example assumes the default `1000:1000`; use `1654:1654` if you removed `user:`).
 
   ```bash
   sudo chown -R 1000:1000 /srv/jav/library javbuddy/data javbuddy/cache javbuddy/objects
@@ -171,7 +171,7 @@ Pick one. Don't use `chmod 777`, which lets every user and process on the host c
 | Library Import or the rescan finds no folders, or a library folder shows as missing | The container user can't read the folder (no read or execute bit on a parent folder), or the mount path is wrong. |
 | `SQLite Error 14: 'unable to open database file'` or `attempt to write a readonly database` at startup | `/data` isn't writable by the container user (often a root-owned bind mount). |
 | The app can't write `dataprotection-keys`, or sessions reset on every restart | The same: `/data` is not writable. |
-| It worked as root or in a test, but not in the container | The path is accessible to you but not to UID `1654`. Compare `ls -ldn` on the host with `docker exec ... id`. |
+| It worked as root or in a test, but not in the container | The path is accessible to you but not to the container's user (`PUID:PGID`, or UID `1654` without `user:`). Compare `ls -ldn` on the host with `docker exec ... id`. |
 
 ## 3. First run in Javbuddy
 
