@@ -21,7 +21,7 @@ public static class McpMappers
             ["series"] = m => m.MetaSeries,
             ["director"] = m => m.MetaDirector,
             ["description"] = m => m.MetaDescription,
-            ["contentType"] = m => m.ContentType.ToString(),
+            ["contentType"] = m => ApiEnum.Name(ApiMappers.ToApiContentType(m.ContentType)),
             ["runtime"] = m => m.MetaRuntimeMinutes?.ToString(CultureInfo.InvariantCulture),
             ["cast"] = m => m.MetaActresses,
             ["genres"] = m => m.MetaGenres,

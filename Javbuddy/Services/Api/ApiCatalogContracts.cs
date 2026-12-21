@@ -1,5 +1,4 @@
 using System.Text.Json.Serialization;
-using Javbuddy.Models;
 
 namespace Javbuddy.Services.Api;
 
@@ -71,8 +70,18 @@ public sealed record DiscoverCandidateItem(
 /// <summary>A credited actress, with the tracked actor she matched (null when none).</summary>
 public sealed record DiscoverActressName(string Name, int? ActorId);
 
+/// <summary>Where a discovered release stands: <c>new</c> awaiting a decision, <c>dismissed</c>, or <c>added</c> to the
+/// library.</summary>
+[JsonConverter(typeof(ApiEnumConverter<ApiDiscoverStatus>))]
+public enum ApiDiscoverStatus
+{
+    [JsonStringEnumMemberName("new")] New,
+    [JsonStringEnumMemberName("dismissed")] Dismissed,
+    [JsonStringEnumMemberName("added")] Added,
+}
+
 /// <summary>GET /discover/{candidateId}: everything known about one discovered release, whatever its status
-/// (<c>New</c> awaiting a decision, <c>Dismissed</c> or <c>Added</c>). <c>releaseDate</c> is null for a pre-order
+/// (<c>new</c> awaiting a decision, <c>dismissed</c> or <c>added</c>). <c>releaseDate</c> is null for a pre-order
 /// listing without one; <c>coverUrl</c> and <c>galleryUrls</c> are the studio site's images. <c>webUrl</c> is the
 /// Javbuddy page that previews the code.</summary>
 public sealed record DiscoverCandidate(
@@ -82,7 +91,7 @@ public sealed record DiscoverCandidate(
     string Studio,
     DateOnly? ReleaseDate,
     bool IsUpcoming,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<DiscoveredMovieStatus>))] DiscoveredMovieStatus Status,
+    ApiDiscoverStatus Status,
     string? CoverUrl,
     IReadOnlyList<string> GalleryUrls,
     IReadOnlyList<DiscoverActress> Actresses,

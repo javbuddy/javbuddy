@@ -193,11 +193,12 @@ public sealed class McpResolversTests
     }
 
     [Theory]
-    [InlineData("Got", MovieStatus.Got)]
-    [InlineData(" missing ", MovieStatus.Missing)]
+    [InlineData("got", ApiMovieStatus.Got)]
+    [InlineData(" wanted ", ApiMovieStatus.Wanted)]
+    [InlineData("missing", null)]
     [InlineData("1", null)]
     [InlineData("owned", null)]
     [InlineData(null, null)]
-    public void ParseMovieStatus(string? text, MovieStatus? expected) =>
+    public void ParseMovieStatus(string? text, ApiMovieStatus? expected) =>
         Assert.Equal(expected, McpResolvers.ParseMovieStatus(text));
 }

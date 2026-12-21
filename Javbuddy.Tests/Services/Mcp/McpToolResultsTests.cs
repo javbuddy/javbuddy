@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Javbuddy.Models;
 using Javbuddy.Services.Api;
 using Javbuddy.Services.Mcp;
 using ModelContextProtocol.Protocol;
@@ -11,13 +10,13 @@ public sealed class McpToolResultsTests
     [Fact]
     public void Ok_IsTheContractAsCamelCaseStructuredContent_WithEnumNames_AndTheSummaryAsText()
     {
-        var result = McpToolResults.Ok(new SearchMovie(5, "ABP-5", "Title", MovieStatus.Got, true, null, "/movies/ABP-5"), "one line");
+        var result = McpToolResults.Ok(new SearchMovie(5, "ABP-5", "Title", ApiMovieStatus.Got, true, null, "/movies/ABP-5"), "one line");
 
         Assert.NotEqual(true, result.IsError);
         Assert.Equal("one line", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
         var content = Assert.IsType<JsonElement>(result.StructuredContent);
         Assert.Equal("ABP-5", content.GetProperty("code").GetString());
-        Assert.Equal("Got", content.GetProperty("status").GetString());
+        Assert.Equal("got", content.GetProperty("status").GetString());
         Assert.True(content.GetProperty("isFavorite").GetBoolean());
     }
 

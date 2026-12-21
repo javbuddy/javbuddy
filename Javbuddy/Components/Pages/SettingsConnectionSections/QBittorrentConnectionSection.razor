@@ -61,6 +61,7 @@
     private bool saved;
     private bool envConfigured;
     private bool categoryEnvConfigured;
+    private string? savedCategory;
 
     private (bool Success, string Message)? TestResultTuple => testResult is null ? null : (testResult.Success, testResult.Message);
 
@@ -91,7 +92,15 @@
         else
         {
             settings = await ConnectionSettingsSaveService.GetQBittorrentAsync();
-            categoryEnvConfigured = !string.IsNullOrWhiteSpace(QBittorrentEnvConfig.GetCategory(Configuration));
+            var envCategory = QBittorrentEnvConfig.GetCategory(Configuration);
+            categoryEnvConfigured = !string.IsNullOrWhiteSpace(envCategory);
+            if (categoryEnvConfigured)
+            {
+                // Show the effective (env) category in the locked field, but keep the saved one
+                // so Save doesn't write the env value into the database row.
+                savedCategory = settings.Category;
+                settings.Category = envCategory;
+            }
         }
     }
 
@@ -99,7 +108,22 @@
     {
         saved = false;
         testResult = null;
-        await ConnectionSettingsSaveService.SaveQBittorrentAsync(settings!);
+        if (categoryEnvConfigured)
+        {
+            // The locked field shows the env value; persist the row's own category instead.
+            var toSave = new QBittorrentSettings
+            {
+                BaseUrl = settings!.BaseUrl,
+                ExternalUrl = settings.ExternalUrl,
+                ApiKey = settings.ApiKey,
+                Category = savedCategory
+            };
+            await ConnectionSettingsSaveService.SaveQBittorrentAsync(toSave);
+        }
+        else
+        {
+            await ConnectionSettingsSaveService.SaveQBittorrentAsync(settings!);
+        }
         saved = true;
     }
 

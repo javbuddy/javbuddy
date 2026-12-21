@@ -1,5 +1,4 @@
 using System.Text.Json.Serialization;
-using Javbuddy.Models;
 
 namespace Javbuddy.Services.Api;
 
@@ -11,7 +10,7 @@ namespace Javbuddy.Services.Api;
 /// <summary>Where a download stands: <c>queued</c> (sent to qBittorrent, not yet seen there), <c>downloading</c>,
 /// <c>seeding</c> (finished and uploading), <c>completed</c> (finished and stopped), <c>error</c>, or <c>removed</c>
 /// (taken out of qBittorrent, in the history only).</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<DownloadStatus>))]
+[JsonConverter(typeof(ApiEnumConverter<DownloadStatus>))]
 public enum DownloadStatus
 {
     [JsonStringEnumMemberName("queued")] Queued,
@@ -25,7 +24,7 @@ public enum DownloadStatus
 /// <summary>A qBittorrent torrent's state, grouped as Activity &gt; Torrents filters it: <c>downloading</c>,
 /// <c>finished</c> (seeding or stopped after finishing), <c>paused</c> (stopped before finishing), <c>error</c>, or
 /// <c>other</c> for a passing state (moving, checking).</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<ClientTorrentState>))]
+[JsonConverter(typeof(ApiEnumConverter<ClientTorrentState>))]
 public enum ClientTorrentState
 {
     [JsonStringEnumMemberName("downloading")] Downloading,
@@ -132,7 +131,7 @@ public sealed record DeletedMovieItem(
     int Id,
     string Code,
     string? Title,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<MovieStatus>))] MovieStatus PreviousStatus,
+    ApiMovieStatus PreviousStatus,
     DateTime DeletedAt,
     string WebUrl);
 

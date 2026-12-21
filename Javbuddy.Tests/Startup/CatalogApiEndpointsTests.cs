@@ -350,7 +350,7 @@ public sealed class CatalogUnavailableApiTests(ApiAppFactory factory) : IClassFi
         var json = await CatalogApiTestHelpers.JsonAsync(await client.GetAsync($"/api/v1/discover/{candidateId}"));
 
         Assert.Equal("DISCREAD-1", json.GetProperty("code").GetString());
-        Assert.Equal("Dismissed", json.GetProperty("status").GetString());
+        Assert.Equal("dismissed", json.GetProperty("status").GetString());
         Assert.Equal(["https://studio.example/a.jpg"], json.GetProperty("galleryUrls").EnumerateArray().Select(u => u.GetString()));
         Assert.EndsWith("Z", json.GetProperty("firstSeenAt").GetString());
         var actress = Assert.Single(json.GetProperty("actresses").EnumerateArray());
