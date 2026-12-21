@@ -82,19 +82,46 @@ public static class LocalImageCacheEnvConfig
 /// scene/highlight hover preview, a JPEG for a DeoVR timeline mosaic).</summary>
 public interface ILocalImageCache
 {
-    /// <summary>Every cached file under the root, in one directory walk. The FileInfos come straight from the
-    /// enumeration, so reading Length or LastWriteTimeUtc needs no second look-up per file.</summary>
+    /// <summary>Every cached file under the root, in one walk of its shard folders. Only the cache's own layout is
+    /// listed: a file in a two-hex shard folder directly under the root (<c>ab/</c>), named after a storage id in Guid
+    /// "N" form that starts with that shard (<c>ab….webp</c>), with a cache extension (.webp, .webm or .jpg). Anything
+    /// else under the root (another folder, such as <c>clip-exports/</c>, which its own sweeper looks after, or a file
+    /// some other program put there) is never listed, so cache maintenance never deletes it. The FileInfos come
+    /// straight from the enumeration, so reading Length or LastWriteTimeUtc needs no second look-up per file.</summary>
     static IEnumerable<FileInfo> EnumerateFileInfos(string rootPath) =>
-        new DirectoryInfo(rootPath).EnumerateFiles("*", SearchOption.AllDirectories)
-            .Where(file => IsCacheFile(file.Name));
+        new DirectoryInfo(rootPath).EnumerateDirectories()
+            .Where(directory => IsShardDirectoryName(directory.Name))
+            .SelectMany(directory => directory.EnumerateFiles().Where(file => IsCacheFile(directory.Name, file.Name)));
 
     static IEnumerable<string> EnumerateFiles(string rootPath) =>
         EnumerateFileInfos(rootPath).Select(file => file.FullName);
 
-    private static bool IsCacheFile(string fileName) =>
-        fileName.EndsWith(".webp", StringComparison.OrdinalIgnoreCase)
-        || fileName.EndsWith(".webm", StringComparison.OrdinalIgnoreCase)
-        || fileName.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase);
+    /// <summary>A storage id's sharded path under the root: <c>&lt;root&gt;/ab/ab….webp</c>.</summary>
+    static string ShardedPath(string rootPath, Guid storageId)
+    {
+        var name = storageId.ToString("N");
+        return Path.Combine(rootPath, name[..2], name + ".webp");
+    }
+
+    private static bool IsShardDirectoryName(string name) =>
+        name.Length == 2 && name.All(char.IsAsciiHexDigitLower);
+
+    private static bool IsCacheFile(string shard, string fileName)
+    {
+        var extension = Path.GetExtension(fileName);
+        if (!extension.Equals(".webp", StringComparison.OrdinalIgnoreCase)
+            && !extension.Equals(".webm", StringComparison.OrdinalIgnoreCase)
+            && !extension.Equals(".jpg", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        // Exactly the name GetStoragePath writes: lowercase Guid "N", in the folder named after its first two characters.
+        var stem = Path.GetFileNameWithoutExtension(fileName);
+        return Guid.TryParseExact(stem, "N", out var storageId)
+            && string.Equals(stem, storageId.ToString("N"), StringComparison.Ordinal)
+            && stem.StartsWith(shard, StringComparison.Ordinal);
+    }
 
     static string FileExtension(string variant) => variant switch
     {
@@ -127,8 +154,11 @@ public interface ILocalImageCache
 
 public class LocalImageCache(IConfiguration configuration, IWebHostEnvironment env) : ILocalImageCache
 {
-    public string RootPath { get; } = LocalImageCacheEnvConfig.GetPath(configuration)
-            ?? Path.Combine(env.ContentRootPath, "cache");
+    public string RootPath { get; } = ResolveRootPath(configuration, env.ContentRootPath);
+
+    /// <summary>The cache root: <c>ImageCache:Path</c>, else <c>&lt;content root&gt;/cache</c>.</summary>
+    public static string ResolveRootPath(IConfiguration configuration, string contentRootPath) =>
+        LocalImageCacheEnvConfig.GetPath(configuration) ?? Path.Combine(contentRootPath, "cache");
 
     public int QualityFull { get; } = LocalImageCacheEnvConfig.GetQuality(configuration, "QualityFull", ImageConverter.WebPQualityFull);
 
@@ -136,9 +166,5 @@ public class LocalImageCache(IConfiguration configuration, IWebHostEnvironment e
 
     public ImageCacheSettings Settings { get; } = ImageCacheSettings.FromConfiguration(configuration);
 
-    public string GetStoragePath(Guid storageId)
-    {
-        var name = storageId.ToString("N");
-        return Path.Combine(RootPath, name[..2], name + ".webp");
-    }
+    public string GetStoragePath(Guid storageId) => ILocalImageCache.ShardedPath(RootPath, storageId);
 }

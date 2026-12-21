@@ -5,21 +5,23 @@ namespace Javbuddy.Tests.Services.Images;
 public class ImageCacheEnumerationTests
 {
     [Fact]
-    public void EnumerateFileInfos_ReturnsOnlyCacheFiles_FromNestedShardsInOnePass()
+    public void EnumerateFileInfos_ReturnsOnlyCacheFiles_FromShardFoldersInOnePass()
     {
         var root = Directory.CreateTempSubdirectory("javbuddy-enum-");
         try
         {
-            Directory.CreateDirectory(Path.Combine(root.FullName, "ab", "cd"));
-            File.WriteAllBytes(Path.Combine(root.FullName, "a.webp"), new byte[3]);
-            File.WriteAllBytes(Path.Combine(root.FullName, "ab", "b.WEBM"), new byte[5]);
-            File.WriteAllBytes(Path.Combine(root.FullName, "ab", "cd", "c.jpg"), new byte[7]);
-            File.WriteAllBytes(Path.Combine(root.FullName, "ab", "notes.txt"), new byte[11]);
-            File.WriteAllBytes(Path.Combine(root.FullName, "d.webp.tmp"), new byte[13]);
+            var still = ILocalImageCache.ShardedPath(root.FullName, Guid.NewGuid());
+            var preview = Path.ChangeExtension(ILocalImageCache.ShardedPath(root.FullName, Guid.NewGuid()), ".WEBM");
+            var timeline = Path.ChangeExtension(ILocalImageCache.ShardedPath(root.FullName, Guid.NewGuid()), ".jpg");
+            Write(still, 3);
+            Write(preview, 5);
+            Write(timeline, 7);
+            Write(Path.Combine(Path.GetDirectoryName(still)!, "notes.txt"), 11);
+            Write(still + ".tmp", 13);
 
             var files = ILocalImageCache.EnumerateFileInfos(root.FullName).ToList();
 
-            Assert.Equal(["a.webp", "b.WEBM", "c.jpg"], files.Select(f => f.Name).Order(StringComparer.OrdinalIgnoreCase));
+            Assert.Equal(new[] { still, preview, timeline }.Order(), files.Select(f => f.FullName).Order());
             Assert.Equal(15, files.Sum(f => f.Length));
             Assert.Equal(files.Select(f => f.FullName).Order(), ILocalImageCache.EnumerateFiles(root.FullName).Order());
         }
@@ -27,5 +29,42 @@ public class ImageCacheEnumerationTests
         {
             root.Delete(recursive: true);
         }
+    }
+
+    [Fact]
+    public void EnumerateFileInfos_IgnoresEverythingOutsideTheCacheLayout()
+    {
+        // Regression for #265: only <two-hex shard>/<lowercase Guid "N" starting with that shard>.<webp|webm|jpg> is a
+        // cache file. A durable file that happens to have a media extension is never listed, so never deleted.
+        var root = Directory.CreateTempSubdirectory("javbuddy-enum-");
+        try
+        {
+            var id = Guid.NewGuid().ToString("N");
+            var otherShard = id[..2] == "00" ? "ff" : "00";
+            string[] outside =
+            [
+                Path.Combine(root.FullName, id + ".webp"), // a Guid name, but not in a shard folder
+                Path.Combine(root.FullName, "objects", "actor-images", id[..2], id + ".jpg"), // object store layout
+                Path.Combine(root.FullName, "trickplay", "ABC-123", "main", "0.webp"), // trickplay sheet
+                Path.Combine(root.FullName, "clip-exports", id + ".webm"), // clip-exports belongs to its own sweeper
+                Path.Combine(root.FullName, id[..2], "cover.jpg"), // shard folder, non-Guid name
+                Path.Combine(root.FullName, id[..2], id.ToUpperInvariant() + ".webp"), // not the lowercase form written
+                Path.Combine(root.FullName, otherShard, id + ".webp"), // Guid in the wrong shard
+                Path.Combine(root.FullName, id[..2], "nested", id + ".webp"), // deeper than the shard folder
+            ];
+            foreach (var path in outside) Write(path, 1);
+
+            Assert.Empty(ILocalImageCache.EnumerateFileInfos(root.FullName));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    private static void Write(string path, int length)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, new byte[length]);
     }
 }

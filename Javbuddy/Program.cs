@@ -1,6 +1,7 @@
 using Javbuddy.Components;
 using Javbuddy.Data;
 using Javbuddy.Services.Backups;
+using Javbuddy.Services.Images;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Startup;
@@ -18,6 +19,10 @@ using Microsoft.EntityFrameworkCore;
 ThreadPool.SetMinThreads(Math.Max(Environment.ProcessorCount * 4, 32), Environment.ProcessorCount);
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Cache maintenance deletes files under the image cache root, so refuse to start, before anything writes a file, when
+// that root holds (or is) the object store, data directory, backup folder or content root.
+ImageCachePathGuard.Validate(builder.Configuration, builder.Environment.ContentRootPath);
 
 // Add services to the container.
 //

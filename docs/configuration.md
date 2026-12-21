@@ -221,12 +221,14 @@ Javbuddy converts and caches cover posters, fanart, extrafanart, and actor image
 
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
-| `ImageCache:Path` | `ImageCache__Path` | `<ContentRoot>/cache` | Filesystem directory for sharded on-disk WebP cache files. |
+| `ImageCache:Path` | `ImageCache__Path` | `<ContentRoot>/cache` | Filesystem directory for sharded on-disk WebP cache files. Must be a dedicated directory (see below). |
 | `ImageCache:Mode` | `ImageCache__Mode` | `LocalMovies` | Caching policy. Options: `Disabled`, `Thumbnails`, `LocalMovies`, `AllMovies`. |
 | `ImageCache:TtlHours` | `ImageCache__TtlHours` | *(none / unlimited)* | Number of hours before cached images are deemed stale and re-fetched/re-generated. |
 | `ImageCache:MaxSizeMb` | `ImageCache__MaxSizeMb` | *(none / unlimited)* | Maximum cache directory size in MB before evicting oldest cached files. |
 | `ImageCache:QualityFull` | `ImageCache__QualityFull` | `82` | WebP conversion quality for full-size images (1-100). |
 | `ImageCache:QualityThumb` | `ImageCache__QualityThumb` | `75` | WebP conversion quality for thumbnails (1-100). |
+
+**`ImageCache:Path` must be a dedicated directory.** The cache is disposable: the Image Cache task's sweep, size-limit eviction and the Purge Cache button on System > Status delete files under it. Javbuddy refuses to start, and the error names both paths, when the object store (`ObjectStore:Path`), the data directory (the SQLite file's folder, or `Data:Path`), the backup folder (`Backup:Path`) or the app's content root is inside the cache directory or is the same directory. So `ImageCache__Path=/data` with `ObjectStore__Path=/data/objects` is refused; use sibling folders like `/cache` and `/objects` instead. The other way round is fine: the default `<ContentRoot>/cache` sits inside the content root. As a second safeguard, cache cleanup only deletes the cache's own files, `<2 hex>/<32-hex id>.webp|.webm|.jpg`, and never touches anything else under the directory, including `clip-exports/`, which clip export cleans up on its own.
 
 ### Image Upload
 
