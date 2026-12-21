@@ -26,8 +26,11 @@ public static class DatabaseMigrations
         + "database, or restore a backup made by this version (see \"Upgrading\" in docs/getting-started.md).";
 
     /// <summary>Applies this build's pending migrations, unless the database was migrated by a newer build: then logs why
-    /// and returns false without touching the database, and the app must not start.</summary>
-    public static async Task<bool> MigrateAtStartupAsync(DatabaseFacade database, ILogger logger, CancellationToken ct = default)
+    /// and returns false without touching the database, and the app must not start. When migrations are pending on a
+    /// database that already has some applied (not a fresh install), <paramref name="backupBeforeMigrating"/> runs first;
+    /// if it throws, nothing is migrated and this returns false too, since an upgrade must not run without a backup.</summary>
+    public static async Task<bool> MigrateAtStartupAsync(
+        DatabaseFacade database, ILogger logger, Func<CancellationToken, Task>? backupBeforeMigrating = null, CancellationToken ct = default)
     {
         var unknown = await FindUnknownAppliedAsync(database, ct);
         if (unknown.Count > 0)
@@ -36,9 +39,31 @@ public static class DatabaseMigrations
             return false;
         }
 
-        // Anything that must happen before the schema changes (such as a backup) goes here, once the database is known
-        // to be one this build can upgrade.
+        if (backupBeforeMigrating is not null
+            && (await database.GetPendingMigrationsAsync(ct)).ToList() is { Count: > 0 } pending
+            && (await database.GetAppliedMigrationsAsync(ct)).Any())
+        {
+            logger.LogInformation("Backing up the database before applying {Count} pending migrations ({Migrations}).",
+                pending.Count, string.Join(", ", pending));
+            try
+            {
+                await backupBeforeMigrating(ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogCritical(ex, "Refusing to start. {Reason}", BackupFailedMessage);
+                return false;
+            }
+        }
+
         await database.MigrateAsync(ct);
         return true;
     }
+
+    /// <summary>Why the app won't start when the backup before an upgrade failed.</summary>
+    public const string BackupFailedMessage =
+        "This version of Javbuddy needs to upgrade the database, but backing it up first failed, so the database was left "
+        + "as it was and nothing was migrated. Fix the cause in the error below (for example free disk space, or make the "
+        + "backup folder, /data/backups or Backup__Path, writable) and start again, or go back to the version you ran "
+        + "before, which still works on this database (see \"Upgrading\" in docs/getting-started.md).";
 }

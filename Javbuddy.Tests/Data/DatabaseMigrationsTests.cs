@@ -56,11 +56,45 @@ public sealed class DatabaseMigrationsTests : IDisposable
         {
             all = [.. db.Database.GetMigrations()];
             Assert.Empty(await DatabaseMigrations.FindUnknownAppliedAsync(db.Database));
-            Assert.True(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, NullLogger.Instance));
+            Assert.True(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, NullLogger.Instance, NoBackupExpected));
         }
 
         Assert.Equal(all, await AppliedAsync());
     }
+
+    /// <summary>The backup runs before anything is migrated; when it fails, the app refuses to start and the database
+    /// keeps the schema the previous build left.</summary>
+    [Fact]
+    public async Task MigrateAtStartupAsync_PendingMigrationsAndTheBackupFails_RefusesWithoutMigrating()
+    {
+        var pending = await RecordHistoryAsync(leaveLastPending: true);
+        var backedUp = 0;
+
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            Assert.False(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, NullLogger.Instance, async _ =>
+            {
+                backedUp++;
+                Assert.DoesNotContain(pending, await AppliedAsync());
+                throw new IOException("No space left on device");
+            }));
+        }
+
+        Assert.Equal(1, backedUp);
+        Assert.DoesNotContain(pending, await AppliedAsync());
+    }
+
+    [Fact]
+    public async Task MigrateAtStartupAsync_DatabaseMigratedByANewerBuild_DoesNotBackUp()
+    {
+        await RecordHistoryAsync(leaveLastPending: true, FutureMigration);
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.False(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, NullLogger.Instance, NoBackupExpected));
+    }
+
+    private static Task NoBackupExpected(CancellationToken ct) =>
+        throw new Xunit.Sdk.XunitException("No backup was expected: there is nothing to upgrade.");
 
     [Fact]
     public async Task MigrateAtStartupAsync_DatabaseMigratedByANewerBuild_RefusesWithoutMigrating()
@@ -91,7 +125,8 @@ public sealed class DatabaseMigrationsTests : IDisposable
         {
             await using var db = OpenEmpty(postgres, sqlite);
             Assert.Empty(await DatabaseMigrations.FindUnknownAppliedAsync(db.Database));
-            Assert.True(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, NullLogger.Instance));
+            // A fresh install has nothing to back up.
+            Assert.True(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, NullLogger.Instance, NoBackupExpected));
             Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync());
         }
         finally
@@ -113,7 +148,7 @@ public sealed class DatabaseMigrationsTests : IDisposable
         {
             await using var db = OpenEmpty(connectionString, sqlite: null);
             Assert.Empty(await DatabaseMigrations.FindUnknownAppliedAsync(db.Database));
-            Assert.True(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, NullLogger.Instance));
+            Assert.True(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, NullLogger.Instance, NoBackupExpected));
             Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync());
         }
         finally

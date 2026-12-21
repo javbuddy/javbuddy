@@ -8,10 +8,11 @@ public static class FfmpegFailureClassifier
     public const string NoSuchFile = "no_such_file";
     public const string Permission = "permission";
     public const string InvalidData = "invalid_data";
+    public const string Timeout = "timeout";
     public const string Other = "other";
 
     // Most specific first: a truncated MP4 prints "moov atom not found" and then also "Invalid data found when processing input".
-    private static readonly string[] Priority = [MoovAtomMissing, NoSuchFile, Permission, InvalidData, Other];
+    private static readonly string[] Priority = [Timeout, MoovAtomMissing, NoSuchFile, Permission, InvalidData, Other];
 
     /// <summary>The most specific reason found in <paramref name="text"/> (one line or a whole stderr), or <see cref="Other"/>.</summary>
     public static string Classify(string? text)

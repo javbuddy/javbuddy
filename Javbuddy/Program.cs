@@ -119,38 +119,17 @@ ConfigurationDiagnostics.LogProblems(app.Configuration, app.Logger);
 // Apply pending migrations and clean up any orphaned task runs from prior shutdowns/crashes at startup.
 using (var scope = app.Services.CreateScope())
 {
-    // A restore staged on System > Backups replaces the database file here, before anything opens it, and the
-    // migrations below then bring an older backup up to date.
-    if (provider == DatabaseProvider.Sqlite)
-    {
-        await BackupRestoreApplier.ApplyPendingAsync(
-            BackupLocation.Resolve(app.Configuration), TimeProvider.System, app.Logger);
-    }
-
-    var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
-    bool migrated;
-    using (var db = factory.CreateDbContext())
-    {
-        // Refuses a database migrated by a newer build (after rolling back an image tag, say) rather than running
-        // against a schema this build doesn't know.
-        migrated = await DatabaseMigrations.MigrateAtStartupAsync(db.Database, app.Logger);
-        if (migrated && db.Database.IsSqlite())
-            SqlitePragmaInterceptor.EnableWal(db.Database, app.Logger);
-    }
-
-    if (!migrated)
+    // Applies a restore staged on System > Backups, keeps a pre-upgrade backup when there are migrations to apply to an
+    // existing database, then migrates; refuses to start on a database from a newer build or when that backup failed.
+    var ready = await DatabaseStartup.PrepareAsync(
+        scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>(),
+        BackupLocation.Resolve(app.Configuration), TimeProvider.System, app.Logger);
+    if (!ready)
     {
         // Disposing the app flushes the logged reason before the process exits with an error.
         scope.Dispose();
         await app.DisposeAsync();
         return 1;
-    }
-
-    if (provider == DatabaseProvider.Postgres)
-    {
-        // Postgres restores into the migrated schema, row by row, before anything else reads the database.
-        await BackupRestoreApplier.ApplyPendingToPostgresAsync(
-            BackupLocation.Resolve(app.Configuration), TimeProvider.System, app.Logger);
     }
 
     var runner = scope.ServiceProvider.GetRequiredService<ScheduledTaskRunner>();

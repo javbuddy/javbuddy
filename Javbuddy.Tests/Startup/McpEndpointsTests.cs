@@ -187,12 +187,29 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     private static async Task<CallToolResult> CallAsync(McpClient client, string tool, Dictionary<string, object?> args) =>
         await client.CallToolAsync(tool, args, cancellationToken: CancellationToken.None);
 
-    private static string Text(CallToolResult result) => Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+    private static string Text(CallToolResult result) => Assert.IsType<TextContentBlock>(result.Content[0]).Text;
 
     private static JsonElement Structured(CallToolResult result)
     {
         Assert.True(result.IsError is not true, Text(result));
         return Assert.IsType<JsonElement>(result.StructuredContent);
+    }
+
+    [Theory]
+    [InlineData("list_movies")]
+    [InlineData("get_movie")]
+    public async Task ToolResult_HasSummaryThenJsonText_EqualToStructuredContent(string tool)
+    {
+        await SeedAsync(new Movie { Code = $"MCPJSON-{tool.Length}", Status = MovieStatus.Missing });
+        await using var client = await ConnectAsync(factory);
+        var args = tool == "get_movie" ? new Dictionary<string, object?> { ["code"] = $"MCPJSON-{tool.Length}" } : [];
+
+        var result = await CallAsync(client, tool, args);
+
+        Assert.Equal(2, result.Content.Count);
+        var json = Assert.IsType<TextContentBlock>(result.Content[1]).Text;
+        using var parsed = JsonDocument.Parse(json);
+        Assert.Equal(Structured(result).GetRawText(), parsed.RootElement.GetRawText());
     }
 
     // ---- tools/list ----
@@ -1059,7 +1076,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         return await read(db);
     }
 
-    private static string Text(CallToolResult result) => Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
+    private static string Text(CallToolResult result) => Assert.IsType<TextContentBlock>(result.Content[0]).Text;
 
     private static JsonElement Structured(CallToolResult result)
     {

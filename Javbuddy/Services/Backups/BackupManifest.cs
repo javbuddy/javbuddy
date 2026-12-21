@@ -16,6 +16,10 @@ public enum BackupKind
     Auto,
     Manual,
     PreRestore,
+
+    /// <summary>The database as it was just before this build applied its pending migrations at startup. Like
+    /// pre-restore backups, never deleted by retention.</summary>
+    PreUpgrade,
 }
 
 public sealed record BackupEntry(string FileName, BackupKind Kind, long SizeBytes, BackupManifest Manifest);

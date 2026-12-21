@@ -85,6 +85,22 @@ public class SystemBackupsTests : InteractiveBunitContext
     }
 
     [Fact]
+    public void LabelsTheBackupsKeptBeforeARestoreOrAnUpgrade()
+    {
+        backups.ListAsync(Arg.Any<CancellationToken>()).Returns([
+            Entry("javbuddy-pre-upgrade-20261104-040000.zip", BackupKind.PreUpgrade, 4),
+            Entry("javbuddy-pre-restore-20261103-040000.zip", BackupKind.PreRestore, 3),
+        ]);
+
+        var cut = Render<SystemBackups>();
+
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".backups-row").Count));
+        var rows = cut.FindAll(".backups-row");
+        Assert.Contains("Pre-upgrade", rows[0].TextContent);
+        Assert.Contains("Pre-restore", rows[1].TextContent);
+    }
+
+    [Fact]
     public void ShowsTheStoredSettings_AndSavesEdits()
     {
         var cut = Render<SystemBackups>();

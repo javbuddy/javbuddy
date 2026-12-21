@@ -3,6 +3,8 @@ using Javbuddy.Models;
 using Javbuddy.Services.Backups;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -15,7 +17,8 @@ public sealed class BackupTestEnvironment : IDisposable
 {
     private readonly DirectoryInfo root = Directory.CreateTempSubdirectory("javbuddy-backup-");
 
-    public BackupTestEnvironment(Dictionary<string, string?>? settings = null)
+    /// <param name="migrateTo">Leaves the database at this migration, as an older build left it; null for the current schema.</param>
+    public BackupTestEnvironment(Dictionary<string, string?>? settings = null, string? migrateTo = null)
     {
         Location = BackupLocation.Resolve(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -26,7 +29,14 @@ public sealed class BackupTestEnvironment : IDisposable
         Configuration = new ConfigurationBuilder().AddInMemoryCollection(settings ?? []).Build();
         Factory = new FileDbFactory(Location.ConnectionString);
         using var db = Factory.CreateDbContext();
-        db.Database.Migrate();
+        if (migrateTo is null)
+        {
+            db.Database.Migrate();
+        }
+        else
+        {
+            db.GetService<IMigrator>().Migrate(migrateTo);
+        }
         SqlitePragmaInterceptor.EnableWal(db.Database, NullLogger.Instance);
 
         Time = new FakeTimeProvider(new DateTimeOffset(2026, 11, 1, 4, 0, 0, TimeSpan.Zero));

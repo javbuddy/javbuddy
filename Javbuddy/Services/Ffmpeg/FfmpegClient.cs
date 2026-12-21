@@ -7,6 +7,7 @@ using Javbuddy.Services.Common;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Metrics;
 using Javbuddy.Services.Scenes;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.Services.Ffmpeg;
 
@@ -67,8 +68,11 @@ public interface IFfmpegClient
 /// <c>Process.Start</c> failure after that counts as a failed run with reason "other". So does any failure before the process
 /// exists, such as an IOException writing the concat or chapter temp files; the run's duration and active-process time include
 /// those temp-file writes.</summary>
-public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGate? longGate = null, FfmpegGate? shortGate = null, JavbuddyMetrics? metrics = null) : IFfmpegClient
+public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGate? longGate = null, FfmpegGate? shortGate = null, JavbuddyMetrics? metrics = null, FfmpegTimeouts? timeouts = null, ILogger<FfmpegClient>? logger = null) : IFfmpegClient
 {
+    private readonly FfmpegTimeouts timeouts = timeouts ?? new FfmpegTimeouts();
+    private readonly ILogger logger = (ILogger?)logger ?? NullLogger.Instance;
+
     private readonly FfmpegGate longGate = longGate ?? FfmpegGate.Long;
     private readonly FfmpegGate shortGate = shortGate ?? FfmpegGate.Short;
 
@@ -82,7 +86,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
         if (binaryResolver.FfprobePath is not { } ffprobePath) return null;
 
         // ffprobe is cheap and not gated, so scanning keeps going while a long decode holds the lane.
-        return await RunInstrumentedAsync("probe", null, TimeSpan.Zero, RunIo.None, ct, scope => ProbeCoreAsync(scope, ffprobePath, path, ct), r => r is not null);
+        return await RunInstrumentedAsync("probe", null, TimeSpan.Zero, RunIo.None, ct, scope => ProbeCoreAsync(scope, ffprobePath, path, scope.Token), r => r is not null, timeouts.Probe, path, () => null);
     }
 
     private static async Task<FfprobeMediaInfo?> ProbeCoreAsync(FfmpegRunScope scope, string ffprobePath, string path, CancellationToken ct)
@@ -247,10 +251,10 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
     }
 
     public Task<FfmpegRunResult> ExtractStillWebpAsync(string inputPath, double seconds, bool leftEyeOnly, string outputPath, CancellationToken ct = default) =>
-        RunAsync("still", outputPath, BuildStillArguments(inputPath, seconds, leftEyeOnly, outputPath), ct);
+        RunAsync("still", inputPath, outputPath, BuildStillArguments(inputPath, seconds, leftEyeOnly, outputPath), ct);
 
     public Task<FfmpegRunResult> ExtractFrameWebpAsync(string inputPath, double seconds, bool leftEyeOnly, string outputPath, CancellationToken ct = default) =>
-        RunAsync("still", outputPath, BuildFrameWebpArguments(inputPath, seconds, leftEyeOnly, outputPath), ct);
+        RunAsync("still", inputPath, outputPath, BuildFrameWebpArguments(inputPath, seconds, leftEyeOnly, outputPath), ct);
 
     public static List<string> BuildFrameWebpArguments(string inputPath, double seconds, bool leftEyeOnly, string outputPath) =>
     [
@@ -265,7 +269,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
     ];
 
     public Task<FfmpegRunResult> ExtractPreviewVideoAsync(string inputPath, double seconds, double durationSeconds, bool leftEyeOnly, string outputPath, CancellationToken ct = default) =>
-        RunAsync("preview", outputPath, BuildPreviewVideoArguments(inputPath, seconds, durationSeconds, leftEyeOnly, outputPath), ct);
+        RunAsync("preview", inputPath, outputPath, BuildPreviewVideoArguments(inputPath, seconds, durationSeconds, leftEyeOnly, outputPath), ct);
 
     public async Task<FfmpegRunResult> ExportClipCopyAsync(string inputPath, double startSeconds, double durationSeconds, string muxer, string outputPath, CancellationToken ct = default)
     {
@@ -531,7 +535,10 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
         var gate = request.StartSeconds is null ? longGate : shortGate;
         // A clip only covers LengthSeconds of the video, so that is the media it processes.
         var inputDuration = request.LengthSeconds is { } length ? TimeSpan.FromSeconds(length) : totalDuration;
-        return await RunInstrumentedAsync("trickplay", gate, inputDuration, new RunIo(request.StartSeconds is null ? [inputPath] : [], OutputDirectory: outputDirectory), ct, scope => GenerateTrickplayCoreAsync(scope, ffmpegPath, inputPath, request, outputDirectory, totalDuration, progress, ct), r => r.Success);
+        return await RunInstrumentedAsync("trickplay", gate, inputDuration, new RunIo(request.StartSeconds is null ? [inputPath] : [], OutputDirectory: outputDirectory), ct, scope => GenerateTrickplayCoreAsync(scope, ffmpegPath, inputPath, request, outputDirectory, totalDuration, progress, scope.Token), r => r.Success,
+            // A highlight clip (short lane) gets a deadline scaled to its length (a full decode of up to 15 minutes of video); the
+            // full-file sheet generation is a long decode and is left unbounded.
+            request.StartSeconds is null ? null : timeouts.ForClip(request.LengthSeconds ?? 0), inputPath, TimedOutResult);
     }
 
     private static async Task<FfmpegRunResult> GenerateTrickplayCoreAsync(FfmpegRunScope scope, string ffmpegPath, string inputPath, FfmpegTrickplayRequest request, string outputDirectory, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct)
@@ -633,7 +640,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
     private static string FormatSeconds(double seconds) =>
         Math.Max(seconds, 0).ToString("0.###", CultureInfo.InvariantCulture);
 
-    private async Task<FfmpegRunResult> RunAsync(string operation, string outputPath, IReadOnlyList<string> arguments, CancellationToken ct)
+    private async Task<FfmpegRunResult> RunAsync(string operation, string inputPath, string outputPath, IReadOnlyList<string> arguments, CancellationToken ct)
     {
         if (binaryResolver.FfmpegPath is not { } ffmpegPath)
         {
@@ -642,8 +649,10 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
 
         // Only stills and hover previews come through here: the short lane. No input duration is known, so they add no media seconds,
         // and they read only a few MB of a large file, so they declare no inputs for the input-bytes counter either.
-        return await RunInstrumentedAsync(operation, shortGate, TimeSpan.Zero, new RunIo([], outputPath), ct, scope => RunCoreAsync(scope, ffmpegPath, arguments, ct), r => r.Success);
+        return await RunInstrumentedAsync(operation, shortGate, TimeSpan.Zero, new RunIo([], outputPath), ct, scope => RunCoreAsync(scope, ffmpegPath, arguments, scope.Token), r => r.Success, timeouts.Short, inputPath, TimedOutResult);
     }
+
+    private static FfmpegRunResult TimedOutResult() => FfmpegRunResult.Failed("ffmpeg timed out and was killed.");
 
     private static async Task<FfmpegRunResult> RunCoreAsync(FfmpegRunScope scope, string ffmpegPath, IReadOnlyList<string> arguments, CancellationToken ct)
     {
@@ -700,7 +709,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
     /// On success rather than incrementally from progress: progress is only parsed when a caller asks for it, and a failed
     /// or cancelled run would otherwise count media it never finished. Input and output bytes are also measured on success
     /// only (best effort: a missing or unreadable file adds nothing and never fails the run).</summary>
-    private async Task<T> RunInstrumentedAsync<T>(string operation, FfmpegGate? gate, TimeSpan inputDuration, RunIo io, CancellationToken ct, Func<FfmpegRunScope, Task<T>> body, Func<T, bool> succeeded)
+    private async Task<T> RunInstrumentedAsync<T>(string operation, FfmpegGate? gate, TimeSpan inputDuration, RunIo io, CancellationToken ct, Func<FfmpegRunScope, Task<T>> body, Func<T, bool> succeeded, TimeSpan? timeout = null, string? subject = null, Func<T>? onTimeout = null)
     {
         var gateName = gate?.Name ?? FfmpegGate.UngatedName;
         // One span per run; the wait for a gate slot is its own child, so queueing behind other ffmpeg work
@@ -740,6 +749,11 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
             if (gate is not null) metrics?.FfmpegGateWaitSeconds.Record(waited.Elapsed.TotalSeconds, new KeyValuePair<string, object?>("gate", gateName));
             var outcome = "failed";
             var scope = new FfmpegRunScope(operation, metrics);
+            // The deadline covers the run itself, not the wait for a gate slot. A hung decode (stale network mount, a spinning file)
+            // would otherwise hold its slot until shutdown; cancelling the linked token makes the body kill the process tree.
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            if (timeout is { } limit && onTimeout is not null) timeoutCts.CancelAfter(limit);
+            scope.Token = timeoutCts.Token;
             var ran = Stopwatch.StartNew();
             metrics?.FfmpegProcessStarted(gateName);
             try
@@ -747,6 +761,13 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
                 var result = await body(scope);
                 if (succeeded(result)) outcome = "success";
                 return result;
+            }
+            catch (OperationCanceledException) when (onTimeout is not null && timeoutCts.IsCancellationRequested && !ct.IsCancellationRequested)
+            {
+                // Our deadline, not the caller's cancellation: a failed run, so the caller sees a failure rather than a shutdown.
+                scope.MarkTimedOut();
+                logger.LogWarning("{Operation} timed out after {Timeout} and was killed: {Path}", operation, timeout, subject);
+                return onTimeout();
             }
             catch (OperationCanceledException)
             {
