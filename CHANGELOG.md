@@ -10,6 +10,7 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ### Changed
 
+- **Breaking (Docker): `:latest` now follows releases, not every push to `main` (#258).** The image used to be republished as `:latest` on every merge to `main`, so a compose file on `:latest` ran unreleased code, including database migrations that can't be undone. `:latest`, `:X.Y.Z`, `:X.Y` and `:X` are now published only when a release is published, and a pre-release gets only its full version tag. Builds of `main` are published as `:edge` and `:sha-<short>`. If you want the old behaviour, change your image to `ghcr.io/javbuddy/javbuddy:edge`; otherwise keep `:latest` or pin `:X.Y.Z`. The README, `docker-compose.yml` and the Upgrading guide describe both channels.
 - **Breaking (API and MCP): one naming sweep across `/api/v1` before 1.0 (#279).** Routes, fields and parameters that did the same thing in different ways now do it one way (the conventions are listed in `docs/architecture.md`). Every wire change:
   - `DELETE /queue` with a JSON body → `POST /queue/remove` with the same body (`{"ids": […]}`). `DELETE /queue/{id}` stays.
   - `PUT /movies/{id}/favorite` and `PUT /actors/{id}/favorite` take `{"value": true|false}` instead of `{"isFavorite": …}`, as `PUT /movies/{id}/broken-bframes` already did (schema `FlagRequest`, replacing `MovieFavoriteRequest`, `ActorFavoriteRequest` and `BrokenBFramesRequest`). A missing `value` is a 400 on `value`.

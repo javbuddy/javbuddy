@@ -201,6 +201,12 @@ Open <http://localhost:8080>.
 docker compose pull && docker compose up -d
 ```
 
+The image tag decides what `pull` fetches:
+
+- `:latest` (the default in the examples) is the newest published release. Pin `:X.Y.Z` (or `:X.Y`) to stay on a version until you choose to move.
+- `:edge` is built from every merge to `main`, before any release or changelog entry exists, and may include database migrations a release later reworks. Use it only to test unreleased changes, never on a library you can't restore.
+- Versions before the `:edge` channel existed published `:latest` from `main`; it now moves only on releases.
+
 Javbuddy keeps its database in `/data`, so keep that volume (back it up). Your library itself lives outside the container.
 
 Before you upgrade:
@@ -214,7 +220,7 @@ Upgrades only go forward:
 - You can upgrade from any earlier version straight to the latest; there's no need to step through the versions in between.
 - **Before migrating, it backs the database up.** When the new version has migrations to apply to your existing database, it first writes a *pre-upgrade* backup: `javbuddy-pre-upgrade-<date>-<time>.zip` in `/data/backups` (or `Backup__Path`), listed as **Pre-upgrade** on System → Backups. This happens even with `Backup__Enabled=false`, and only when there is something to migrate (not on a fresh install, nor on a restart without an upgrade). Like pre-restore backups, retention never deletes them; delete old ones yourself once the upgrade has proven fine. On SQLite it holds the database as the previous version left it, so the previous version can restore it; on PostgreSQL it is stored at the new version's schema, so it can only be restored by the new version or a later one (to go back to an older version there, use a backup that version made).
 - **If that backup fails, the upgrade doesn't happen.** Javbuddy then refuses to start, leaves the database exactly as it was, and logs `backing it up first failed, so the database was left as it was and nothing was migrated` with the cause (usually a full disk or a backup folder it can't write to). Fix the cause and start again, or go back to the version you ran before: it still works on the untouched database.
-- **Downgrading isn't supported.** An older version refuses to start on a database a newer one has migrated, and its log says so: `The database was made by a newer version of Javbuddy than this one`. This also happens when you roll the image tag back after an upgrade, or when `:latest` moved on to a newer build and you then pinned an older tag.
+- **Downgrading isn't supported.** An older version refuses to start on a database a newer one has migrated, and its log says so: `The database was made by a newer version of Javbuddy than this one`. This also happens when you roll the image tag back after an upgrade, or when you ran `:edge` (or a newer release's `:latest`) and then pinned an older tag.
 - **Your backup is your rollback.** To go back to an older version, restore a backup made by that version (or an older one). A backup made by a newer version can't be restored into an older one.
 
 ### Restoring by hand when Javbuddy won't start
