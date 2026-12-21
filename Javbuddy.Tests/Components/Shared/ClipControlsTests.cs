@@ -183,7 +183,24 @@ public class ClipControlsTests : BunitContext
         cut.Find(".clip-controls-loop").Click();
 
         Assert.Equal("true", cut.Find(".clip-controls-loop").GetAttribute("aria-pressed"));
-        Assert.Equal(true, Assert.Single(module.Invocations, i => i.Identifier == "setLoop").Arguments[1]);
+        var setLoop = Assert.Single(module.Invocations, i => i.Identifier == "setLoop");
+        Assert.Equal(true, setLoop.Arguments[1]);
+        Assert.Equal(Assert.Single(module.Invocations, i => i.Identifier == "init").Arguments[4], setLoop.Arguments[0]);
+    }
+
+    [Fact]
+    public async Task Dispose_UsesTheSameStringKeyAsInit()
+    {
+        var cut = RenderControls();
+
+        await cut.Instance.DisposeAsync();
+
+        // Keyed by a string, not the element: the element has left the DOM by the time this runs, where Blazor
+        // can't resolve it, so the window Space/F/N/P handlers would stay bound to the old video.
+        var init = Assert.Single(module.Invocations, i => i.Identifier == "init");
+        var dispose = Assert.Single(module.Invocations, i => i.Identifier == "dispose");
+        Assert.IsType<string>(dispose.Arguments[0]);
+        Assert.Equal(init.Arguments[4], dispose.Arguments[0]);
     }
 
     [Fact]

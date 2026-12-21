@@ -28,6 +28,7 @@
     [Parameter] public string? Projection { get; set; }
 
     private ElementReference root;
+    private readonly string key = Guid.NewGuid().ToString("N");
     private IJSObjectReference? jsModule;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -37,7 +38,7 @@
         try
         {
             jsModule = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/VrViewer.razor.js");
-            await jsModule.InvokeVoidAsync("init", root, VideoSelector);
+            await jsModule.InvokeVoidAsync("init", root, VideoSelector, key);
         }
         catch (JSDisconnectedException)
         {
@@ -50,7 +51,7 @@
 
         try
         {
-            await jsModule.InvokeVoidAsync("dispose", root);
+            await jsModule.InvokeVoidAsync("dispose", key);
             await jsModule.DisposeAsync();
         }
         catch (JSDisconnectedException)

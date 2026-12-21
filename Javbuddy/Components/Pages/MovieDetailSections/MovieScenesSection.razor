@@ -296,6 +296,7 @@
 
     private ElementReference shelfRef;
     private ElementReference timelineRef;
+    private readonly string timelineKey = Guid.NewGuid().ToString("N");
     private IJSObjectReference? module;
     private DotNetObjectReference<MovieScenesSection>? selfRef;
     private TrickplayLayout? trickplay;
@@ -483,7 +484,7 @@
         {
             module ??= await JS.InvokeAsync<IJSObjectReference>("import", ModulePath);
             selfRef ??= DotNetObjectReference.Create(this);
-            await module.InvokeVoidAsync("initTimeline", timeline, layout, highlightLayouts, duration, selfRef);
+            await module.InvokeVoidAsync("initTimeline", timeline, layout, highlightLayouts, duration, selfRef, timelineKey);
         }
         catch (JSDisconnectedException)
         {
@@ -662,7 +663,7 @@
         if (module is null) return;
         try
         {
-            if (timelineInitialisedWith is not null) await module.InvokeVoidAsync("disposeTimeline", timelineRef);
+            if (timelineInitialisedWith is not null) await module.InvokeVoidAsync("disposeTimeline", timelineKey);
             await module.DisposeAsync();
         }
         catch (JSDisconnectedException)
