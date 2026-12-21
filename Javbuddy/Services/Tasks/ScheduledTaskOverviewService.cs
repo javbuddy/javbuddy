@@ -4,8 +4,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Tasks;
 
+/// <summary><paramref name="LastExecution"/> is when the task's latest finished run ended, however it ended:
+/// <paramref name="LastOutcome"/> says how (null when it has never run).</summary>
 public sealed record ScheduledTaskRow(
-    string Name, string Description, TimeSpan Interval, DateTime? LastExecution, TimeSpan? LastDuration, DateTime NextExecution);
+    string Name, string Description, TimeSpan Interval, DateTime? LastExecution, TimeSpan? LastDuration, DateTime NextExecution,
+    ScheduledTaskOutcome? LastOutcome = null);
 
 public sealed record ScheduledTaskOverview(IReadOnlyList<ScheduledTaskRow> Rows, IReadOnlyList<ScheduledTaskRun> History);
 
@@ -22,8 +25,8 @@ public interface IScheduledTaskOverviewService
     Task<ScheduledTaskRunState> GetRunStateAsync(string taskName, CancellationToken ct = default);
 }
 
-/// <summary>System &gt; Tasks' read model: each task shown in the UI with its last finished run and
-/// next due time, plus the 30 most recently queued runs of those tasks.</summary>
+/// <summary>System &gt; Tasks' read model: each task shown in the UI with its last finished run (and how it ended)
+/// and next due time, plus the 30 most recently queued runs of those tasks.</summary>
 public class ScheduledTaskOverviewService(
     IDbContextFactory<AppDbContext> dbFactory,
     IEnumerable<IScheduledTask> scheduledTasks,
@@ -36,29 +39,39 @@ public class ScheduledTaskOverviewService(
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
         var visibleTasks = scheduledTasks.Where(t => t.ShowInTasksUi).ToList();
+        // The scheduler stores these on its first tick; until then a never-run task counts from this process's start.
+        var baselines = await ScheduledTaskSchedule.LoadBaselinesAsync(db, ct);
 
         var rows = new List<ScheduledTaskRow>();
         foreach (var task in visibleTasks)
         {
-            var lastRun = await db.ScheduledTaskRuns
-                .AsNoTracking()
-                .Where(r => r.TaskName == task.Name && r.EndedAt != null)
-                .OrderByDescending(r => r.EndedAt)
-                .FirstOrDefaultAsync(ct);
+            var (lastRun, persisted) = task.RecordRunHistory
+                ? await ScheduledTaskSchedule.LoadLastRunsAsync(db, task.Name, ct)
+                : (null, ScheduledTaskLastRuns.None);
+            var lastRuns = tracker.Merge(task.Name, persisted);
 
             var interval = task.GetInterval();
-            // A task that keeps history reports its own rows (the in-memory completion trails the row's EndedAt by a few
-            // ms, which would never match the row for the duration); one without history has only the in-memory time.
-            var lastExecution = task.RecordRunHistory ? lastRun?.EndedAt : tracker.GetLastCompletion(task.Name);
-            var lastDuration = lastRun is { StartedAt: not null, EndedAt: not null } && lastRun.EndedAt == lastExecution
-                ? lastRun.EndedAt!.Value - lastRun.StartedAt!.Value
-                : (TimeSpan?)null;
-            // A never-run task is first due an interval after this process started (or at once), as the scheduler decides.
-            var nextExecution = lastExecution is { } last ? last + interval
-                : task.RunImmediatelyWhenNeverRun ? DateTime.UtcNow
-                : tracker.StartedUtc + interval;
+            // A task that keeps history reports its own row (on Postgres the in-memory time can differ from the stored one
+            // below a microsecond); one without history has only the in-memory run.
+            DateTime? lastExecution;
+            ScheduledTaskOutcome? lastOutcome;
+            TimeSpan? lastDuration = null;
+            if (task.RecordRunHistory)
+            {
+                lastExecution = lastRun?.EndedAt;
+                lastOutcome = lastRun is null ? null : ScheduledTaskOutcomes.Of(lastRun);
+                if (lastRun is { StartedAt: { } started, EndedAt: { } ended }) lastDuration = ended - started;
+            }
+            else
+            {
+                lastExecution = lastRuns.LastFinished?.EndedUtc;
+                lastOutcome = lastRuns.LastFinished?.Outcome;
+            }
 
-            rows.Add(new ScheduledTaskRow(task.Name, task.Description, interval, lastExecution, lastDuration, nextExecution));
+            var firstSeen = baselines.TryGetValue(task.Name, out var stored) ? stored : tracker.StartedUtc;
+            var nextExecution = ScheduledTaskSchedule.NextDueUtc(lastRuns, firstSeen, interval, task.RunImmediatelyWhenNeverRun);
+
+            rows.Add(new ScheduledTaskRow(task.Name, task.Description, interval, lastExecution, lastDuration, nextExecution, lastOutcome));
         }
 
         var visibleTaskNames = visibleTasks.Select(t => t.Name).ToList();

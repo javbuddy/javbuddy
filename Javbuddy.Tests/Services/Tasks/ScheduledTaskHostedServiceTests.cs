@@ -1,4 +1,5 @@
 using Javbuddy.Data;
+using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Metrics;
 using Javbuddy.Services.Monitoring;
@@ -112,7 +113,7 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task ANeverRunTaskWithoutRunImmediately_WaitsAnIntervalFromProcessStart()
+    public async Task ANeverRunTaskWithoutRunImmediately_WaitsAnIntervalFromWhenItWasFirstSeen()
     {
         var waiting = new CountingTask("Waiting", TimeSpan.FromHours(6), runImmediately: false);
         var probe = new CountingTask("Probe", Minute);
@@ -126,6 +127,81 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
         Assert.Equal(0, waiting.Runs);
         Assert.False(tracker.IsRunning("Waiting"));
         Assert.Null(tracker.GetLastCompletion("Waiting"));
+
+        // The first tick stored when it first saw each task, for the next process to measure from.
+        await using var db = await factory.CreateDbContextAsync();
+        var baselines = await db.ScheduledTaskBaselines.OrderBy(b => b.TaskName).ToListAsync();
+        Assert.Equal(["Probe", "Waiting"], baselines.Select(b => b.TaskName));
+        Assert.All(baselines, b => Assert.True((b.FirstSeenAt - time.GetUtcNow().UtcDateTime).Duration() <= Minute));
+    }
+
+    [Fact]
+    public async Task ANeverRunTask_FirstSeenByAnEarlierProcess_RunsOnceItsIntervalHasPassedSinceThen()
+    {
+        // #272: measured from this process's start, a task never ran in an app restarted more often than its interval.
+        var firstSeen = time.GetUtcNow().UtcDateTime - TimeSpan.FromHours(7);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.ScheduledTaskBaselines.Add(new ScheduledTaskBaseline { TaskName = "Weekly", FirstSeenAt = firstSeen });
+            await db.SaveChangesAsync();
+        }
+        var weekly = new CountingTask("Weekly", TimeSpan.FromHours(6), runImmediately: false);
+        await StartAsync(weekly);
+
+        await time.AdvanceWhenWaitingAsync(Minute);
+        await weekly.WaitForRunAsync();
+
+        Assert.Equal(1, weekly.Runs);
+        await using var check = await factory.CreateDbContextAsync();
+        Assert.Equal(firstSeen, (await check.ScheduledTaskBaselines.SingleAsync()).FirstSeenAt, TimeSpan.FromMicroseconds(1));
+    }
+
+    [Fact]
+    public async Task ARunInterruptedByARestart_IsRetriedRightAfterTheRestart_NotAFullIntervalLater()
+    {
+        // #272: the orphan's cleanup time used to count as the last run, deferring the task another full interval.
+        var now = DateTime.UtcNow;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.ScheduledTaskRuns.AddRange(
+                new ScheduledTaskRun { TaskName = "Rescan", QueuedAt = now.AddHours(-26), StartedAt = now.AddHours(-26), EndedAt = now.AddHours(-25), Success = true, Outcome = ScheduledTaskOutcome.Succeeded },
+                new ScheduledTaskRun { TaskName = "Rescan", QueuedAt = now.AddHours(-1), StartedAt = now.AddHours(-1) });
+            await db.SaveChangesAsync();
+        }
+        var runner = new ScheduledTaskRunner(factory, metrics, new ScheduledTaskChangeNotifier(), new ScheduledTaskCancellationRegistry(), tracker, NullLogger<ScheduledTaskRunner>.Instance);
+        Assert.Equal(1, await runner.CleanUpOrphanedRunsAsync()); // what startup does
+
+        var rescan = new CountingTask("Rescan", TimeSpan.FromDays(1), runImmediately: false);
+        await StartAsync(rescan);
+        await time.AdvanceWhenWaitingAsync(Minute);
+        await rescan.WaitForRunAsync();
+        await tracker.WaitUntilIdleAsync("Rescan");
+
+        Assert.Equal(1, rescan.Runs);
+        await using var check = await factory.CreateDbContextAsync();
+        var outcomes = await check.ScheduledTaskRuns.OrderBy(r => r.Id).Select(r => r.Outcome).ToListAsync();
+        Assert.Equal([ScheduledTaskOutcome.Succeeded, ScheduledTaskOutcome.Interrupted, ScheduledTaskOutcome.Succeeded], outcomes);
+    }
+
+    [Fact]
+    public async Task ARecentlyFailedRun_IsNotRetriedBeforeTheBackoff()
+    {
+        var now = DateTime.UtcNow;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.ScheduledTaskRuns.Add(new ScheduledTaskRun { TaskName = "Failing", QueuedAt = now.AddMinutes(-10), StartedAt = now.AddMinutes(-10), EndedAt = now.AddMinutes(-9), Outcome = ScheduledTaskOutcome.Failed, ErrorMessage = "boom" });
+            await db.SaveChangesAsync();
+        }
+        var failing = new CountingTask("Failing", TimeSpan.FromDays(1));
+        var probe = new CountingTask("Probe", Minute);
+        await StartAsync(failing, probe);
+
+        await time.AdvanceWhenWaitingAsync(Minute);
+        await probe.WaitForRunAsync();
+        await time.WaitForTimerAsync(); // the tick has decided about every task
+
+        Assert.Equal(0, failing.Runs);
+        Assert.False(tracker.IsRunning("Failing"));
     }
 
     [Fact]
