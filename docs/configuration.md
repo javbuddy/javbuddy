@@ -181,8 +181,8 @@ Javbuddy is served from the root of a host only; there is no sub-path (URL base)
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
 | `ForwardedHeaders:Enabled` | `ForwardedHeaders__Enabled` | `true` | `false` ignores the forwarded headers from every address. |
-| `ForwardedHeaders:KnownProxies` | `ForwardedHeaders__KnownProxies__0`, `__1`, … | *(none)* | IP addresses of the proxies to trust. When this or `KnownNetworks` is set, only what is listed is trusted. |
-| `ForwardedHeaders:KnownNetworks` | `ForwardedHeaders__KnownNetworks__0`, `__1`, … | loopback and private ranges (`127.0.0.0/8`, `::1/128`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`, `fe80::/10`) | CIDR ranges to trust, e.g. `172.18.0.0/16`. |
+| `ForwardedHeaders:KnownProxies` | `ForwardedHeaders__KnownProxies` (comma-separated) or `__0`, `__1`, … | *(none)* | IP addresses of the proxies to trust. When this or `KnownNetworks` is set, only what is listed is trusted. |
+| `ForwardedHeaders:KnownNetworks` | `ForwardedHeaders__KnownNetworks` (comma-separated) or `__0`, `__1`, … | loopback and private ranges (`127.0.0.0/8`, `::1/128`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`, `fe80::/10`) | CIDR ranges to trust, e.g. `172.18.0.0/16`. |
 
 ### Public API
 

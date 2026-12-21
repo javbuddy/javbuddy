@@ -4,9 +4,9 @@ Running Javbuddy day to day: what it needs, where its logs and data are, how to 
 
 ## Resources
 
-- **Memory and CPU.** Javbuddy itself is a single .NET process. The heavy work is ffmpeg, run for hover previews, scene stills, trickplay and scene detection, and for merging and repairing video. Whole-file jobs (full trickplay, scene detection) share one slot, and the short jobs (previews, scene stills, highlight-clip trickplay) another, so at most one of each runs at a time; the stream-copy jobs (VR merge, clip export, repair, chapter writing) run outside those slots. AV1 hover previews (SVT-AV1) took about 125 MB more memory per encode in the CHANGELOG's measurement, on top of the app's own memory. On a small NAS box that is the thing to watch: leave headroom for ffmpeg, and if the container is killed for memory (`docker inspect javbuddy --format '{{.State.OOMKilled}}'` says `true`), give it a higher limit.
-- **Large libraries.** The Movies grid, the actor and tag lists are virtualized or paged, so a library of 10,000+ movies doesn't load into the page at once. The first scan or import of a big library, and generating trickplay or previews for all of it, is the slow part; both run in the background as scheduled tasks (**System → Tasks**) and can take hours. Use PostgreSQL if you want the database on its own host (see [PostgreSQL](configuration.md#postgresql)). I haven't published RAM figures per library size; the `/metrics` process and .NET memory series show what yours uses.
-- **Disk.** The database and backups under `/data` (SQLite needs a local disk with proper file locking, never NFS), the disposable image cache under `/cache` (capped by `ImageCache__MaxSizeMb`), and the durable object store under `/objects` (actor photos and trickplay, which grows with the library).
+- **Memory and CPU.** Javbuddy itself is a single .NET process. The heavy work is ffmpeg, run for hover previews, scene stills, trickplay and scene detection, and for merging and repairing video. Whole-file jobs (full trickplay, scene detection) share one slot, and the short jobs (previews, scene stills, highlight-clip trickplay) another, so at most one of each runs at a time; the stream-copy jobs (VR merge, clip export, repair, chapter writing) run outside those slots. AV1 hover previews (SVT-AV1) used about 125 MB more memory per encode than the VP9 ones they replaced (as measured for 0.15.0, see the CHANGELOG), on top of the app's own memory. On a small NAS box that is the thing to watch: leave headroom for ffmpeg, and if the container is killed for memory (`docker inspect javbuddy --format '{{.State.OOMKilled}}'` says `true`), give it a higher limit.
+- **Large libraries.** The Movies grid, the actor and tag lists are virtualized or paged, so a library of 10,000+ movies doesn't load into the page at once. The first scan or import of a big library, and generating trickplay or previews for all of it, is the slow part; both run in the background as scheduled tasks (**System → Tasks**) and can take hours. Use PostgreSQL if you want the database on its own host (see [PostgreSQL](configuration.md#postgresql)). There are no measured RAM figures per library size; the process and .NET runtime memory series on `/metrics` show what yours uses.
+- **Disk.** The database and backups under `/data` (SQLite needs a local disk with proper file locking, never NFS), the disposable image cache under `/cache` (unbounded unless you set `ImageCache__MaxSizeMb`), and the durable object store under `/objects` (actor photos and trickplay, which grows with the library).
 
 ## Logs
 
@@ -46,12 +46,12 @@ In the official image (the paths are the defaults of the volumes in the Compose 
 
 | Path | What it holds | Lose it and… |
 |---|---|---|
-| `/data` | The SQLite database `Javbuddy.db` (your library records, settings and saved connection keys), `backups/`, and `dataprotection-keys/` | The library's records and settings go; the backups in it with them, so copy backups elsewhere. |
+| `/data` | The SQLite database `Javbuddy.db` (your library records, settings and saved connection keys), `backups/`, `dataprotection-keys/`, and the imported r18.dev reference database `Javbuddy.r18dev.db` when r18.dev is on | The library's records and settings go; the backups in it with them, so copy backups elsewhere. (The r18.dev database can be imported again.) |
 | `/objects` | Uploaded actor photos and trickplay sheets | The photos are gone; trickplay regenerates. |
 | `/cache` | The WebP image cache | Nothing: it rebuilds on demand. |
 | your media folders (`/media`, `/downloads`) | The movies, their images and `.nfo` files | They are your library; Javbuddy only stores records about them. |
 
-With PostgreSQL the database lives in the Postgres server instead of `/data/Javbuddy.db`; `/data` still holds backups and the keys.
+With PostgreSQL the database lives in the Postgres server instead of `/data/Javbuddy.db`; `/data` still holds backups, the keys and the r18.dev database.
 
 ## Uninstalling
 

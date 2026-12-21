@@ -15,12 +15,12 @@ Javbuddy has no login of its own. A reverse proxy is how you give it HTTPS, a ho
 Javbuddy reads `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` with ASP.NET Core's forwarded-headers middleware, so `Request.Scheme`, `Request.Host` and HTTPS detection (HSTS) are right everywhere, not just in the links above. It only believes the headers from a **trusted proxy**:
 
 - **By default**, a proxy connecting from a loopback or private address: `127.0.0.0/8`, `::1`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7` and `fe80::/10`. That covers a proxy on the same host, in the same Docker network or on your LAN, which is where it sits in a self-hosted setup, so a typical deployment needs no configuration. Headers from a public address are ignored.
-- **To trust exactly the proxies you name**, set `ForwardedHeaders__KnownProxies__0` (IP addresses) and/or `ForwardedHeaders__KnownNetworks__0` (CIDR ranges, e.g. `172.18.0.0/16`). Once either is set, the private-network default no longer applies, only what you listed.
+- **To trust exactly the proxies you name**, set `ForwardedHeaders__KnownProxies` (IP addresses) and/or `ForwardedHeaders__KnownNetworks` (CIDR ranges, e.g. `172.18.0.0/16`), either as one comma-separated value or one entry per key (`ForwardedHeaders__KnownProxies__0`, `__1`, …). Once either is set, the private-network default no longer applies, only what you listed. An entry that doesn't parse is skipped with a warning at startup; if none parses, the default applies, never "trust everyone".
 - `ForwardedHeaders__Enabled=false` turns the middleware off.
 
-Only the nearest proxy's values are used (one hop). Don't set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`: it trusts forwarded headers from every address, and Javbuddy doesn't need it.
+Only the nearest proxy's values are used (one hop). `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`, which other ASP.NET Core apps need, isn't needed. If it's set anyway, it changes nothing: the same trust rules apply and the headers are still read once. (Only together with `ForwardedHeaders__Enabled=false` would it take over, and then it trusts every address, so don't combine the two.)
 
-One thing to know about Docker: when you publish a port (`ports: "8080:8080"`), connections from outside the host often arrive from the Docker bridge's address, which is a private one, so a client that reaches Javbuddy's port directly can also be believed. The only effect is the scheme and host in the links Javbuddy builds for that request, which is the same trust you already give anyone who can reach it (Javbuddy has no login). To be strict, don't publish the port, keep Javbuddy on a Docker network shared with the proxy, and set `ForwardedHeaders__KnownNetworks__0` to that network's range.
+One thing to know about Docker: when you publish a port (`ports: "8080:8080"`), connections from outside the host often arrive from the Docker bridge's address, which is a private one, so a client that reaches Javbuddy's port directly can also be believed. The only effect is the scheme and host in the links Javbuddy builds for that request, which is the same trust you already give anyone who can reach it (Javbuddy has no login). To be strict, don't publish the port, keep Javbuddy on a Docker network shared with the proxy, and set `ForwardedHeaders__KnownNetworks` to that network's range.
 
 ## nginx
 
@@ -47,7 +47,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Host $http_host;
 
         # Blazor Server's WebSocket
         proxy_set_header Upgrade $http_upgrade;
@@ -106,7 +106,7 @@ Or as Docker labels on the Javbuddy container:
       - traefik.http.services.javbuddy.loadbalancer.server.port=8080
 ```
 
-Traefik upgrades WebSockets and sends `X-Forwarded-*` by default. Its entry points have no read timeout by default, but if you've set `transport.respondingTimeouts.readTimeout` or `writeTimeout` on the entry point, raise or remove them: they cut off long streams and the WebSocket. Traefik also sets no request body limit unless you add the `buffering` middleware.
+Traefik upgrades WebSockets and sends `X-Forwarded-*` by default. Since Traefik v3 an entry point's `transport.respondingTimeouts.readTimeout` defaults to 60 seconds, which cuts off an API photo upload that takes longer to send; raise it (e.g. `--entryPoints.websecure.transport.respondingTimeouts.readTimeout=1h`, or `0` for none) if you upload large batches through the API. If you've set a `writeTimeout` there, raise or remove it too: it cuts off long video streams. Traefik sets no request body limit unless you add the `buffering` middleware.
 
 ## Behind an authenticating proxy
 
@@ -115,19 +115,19 @@ Javbuddy's own routes are open (Javbuddy has no login of its own); an auth proxy
 | Path | Who calls it | Authenticated by |
 |---|---|---|
 | `/deovr` | The DeoVR player, which can't answer a login page. Only served when DeoVR is enabled. | Nothing: anyone who can reach it can list and stream the library. Exempt it only if you accept that, or expose it on a network you trust. |
-| `/mcp` | AI assistants (MCP clients). | Javbuddy's API key (`Api__Key`), as `X-Api-Key` or a bearer token. |
+| `/mcp` | AI assistants (MCP clients). | `Mcp__Key` when it's set, otherwise `Api__Key`, as `X-Api-Key` or a bearer token (see [MCP server](configuration.md#mcp-server)). |
 | `/api/v1` and `/api/docs` | Scripts and other tools. | The API key (the docs pages need none). Exempt it only if your tools can't use the proxy's login. |
 | `/healthz/live`, `/healthz/ready` | Container, Kubernetes and uptime probes. | Nothing (they reveal only whether Javbuddy is up). |
 | `/metrics` | A Prometheus scraper. | Nothing: reachable by anyone who can reach this path, so restrict it by source address, or keep it off the public proxy and scrape the container directly. |
 
-Everything else is used by the browser pages themselves (`/stream`, `/subtitles`, `/image-cache`, `/thumb`, `/trickplay`, `/downloads`, the Blazor WebSocket at `/_blazor`), so a login that sets a cookie or sends basic-auth credentials with each request works for them. Leave them behind the proxy's login.
+Everything else is used by the browser pages themselves: the video, subtitle and image routes (`/stream`, `/subtitles`, `/image-cache`, `/actor-image`, `/actor-photo`, `/scene-image`, `/highlight-image`, `/apex-image`, `/trickplay`), backup and clip downloads (`/downloads`), the static assets and the Blazor WebSocket at `/_blazor`. A login that sets a cookie or sends basic-auth credentials with each request works for them, so leave them behind the proxy's login.
 
-With `Api__Key` unset, `/api` and `/mcp` answer 404, so there's nothing to exempt for them.
+With `Api__Key` unset, `/api` answers 404, and with both `Api__Key` and `Mcp__Key` unset (or `Mcp__Enabled=false`) so does `/mcp`, so there's nothing to exempt for them.
 
 ## Troubleshooting
 
 - **The page loads, then "Attempting to reconnect…" or nothing responds to clicks**: the WebSocket isn't getting through. Check the upgrade headers (nginx) and the timeouts above. In the browser's developer tools, `/_blazor` should show a `101 Switching Protocols` WebSocket request.
-- **`/api/docs` or DeoVR show `http://` links, or the browser blocks them as mixed content**: Javbuddy isn't getting `X-Forwarded-Proto` from a proxy it trusts. Check that the proxy sends it, and that the proxy connects from a private address, or list it in `ForwardedHeaders__KnownProxies__0`.
+- **`/api/docs` or DeoVR show `http://` links, or the browser blocks them as mixed content**: Javbuddy isn't getting `X-Forwarded-Proto` from a proxy it trusts. Check that the proxy sends it, and that the proxy connects from a private address, or list it in `ForwardedHeaders__KnownProxies`.
 - **A 413 on a photo upload through the API**: the proxy's body limit (`client_max_body_size` in nginx).
 - **A video stops partway or seeking fails**: a proxy read/send timeout, or buffering of the response.
 - **Assets and images 404 under `/javbuddy/`**: sub-path hosting isn't supported; use a subdomain.

@@ -21,7 +21,18 @@ public static class ForwardedHeadersSetup
     public static readonly IReadOnlyList<string> DefaultNetworks =
         ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7", "fe80::/10"];
 
+    /// <summary>The key behind the ASP.NET Core image's <c>ASPNETCORE_FORWARDEDHEADERS_ENABLED</c>.</summary>
+    public const string FrameworkEnabledKey = "ForwardedHeaders_Enabled";
+
     public static bool IsEnabled(IConfiguration configuration) => EnvConfig.GetBool(configuration, EnabledKey) ?? true;
+
+    /// <summary>Whether <c>ASPNETCORE_FORWARDEDHEADERS_ENABLED=true</c> already has the framework add its own
+    /// forwarded-headers middleware (a startup filter, ahead of the whole pipeline). It reads the same
+    /// <see cref="ForwardedHeadersOptions"/>, so with <see cref="Configure"/> applied it trusts what Javbuddy trusts;
+    /// Program.cs then adds no second one, which would apply the headers twice (a client on a private address could
+    /// then have its own <c>X-Forwarded-For</c> entry believed on the second pass).</summary>
+    public static bool IsAddedByFramework(IConfiguration configuration) =>
+        string.Equals(configuration[FrameworkEnabledKey], "true", StringComparison.OrdinalIgnoreCase);
 
     public static void Configure(ForwardedHeadersOptions options, IConfiguration configuration, ILogger? logger = null)
     {

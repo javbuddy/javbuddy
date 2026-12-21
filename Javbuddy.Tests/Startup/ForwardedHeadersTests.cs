@@ -101,13 +101,16 @@ public sealed class ForwardedHeadersTests
         Assert.Equal(expected, ForwardedHeadersSetup.IsEnabled(value is null ? Config() : Config(("ForwardedHeaders:Enabled", value))));
 
     /// <summary>The app wired for real, with the connection's remote address taken from a test header (TestServer has none).</summary>
-    private sealed class ProxiedAppFactory(string? knownProxies = null) : ApiAppFactory
+    private sealed class ProxiedAppFactory(string? knownProxies = null, bool frameworkFlag = false) : ApiAppFactory
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             base.ConfigureWebHost(builder);
             if (knownProxies is not null) builder.UseSetting("ForwardedHeaders:KnownProxies", knownProxies);
-            builder.ConfigureServices(services => services.AddTransient<IStartupFilter, RemoteAddressFilter>());
+            // What ASPNETCORE_FORWARDEDHEADERS_ENABLED=true sets.
+            if (frameworkFlag) builder.UseSetting(ForwardedHeadersSetup.FrameworkEnabledKey, "true");
+            // First, so the address is in place before the framework's own forwarded-headers startup filter runs.
+            builder.ConfigureServices(services => services.Insert(0, ServiceDescriptor.Transient<IStartupFilter, RemoteAddressFilter>()));
         }
     }
 
@@ -125,12 +128,14 @@ public sealed class ForwardedHeadersTests
         };
     }
 
-    private static async Task<string?> ServerUrlAsync(ApiAppFactory factory, string remote, string proto)
+    private static async Task<string?> ServerUrlAsync(
+        ApiAppFactory factory, string remote, string proto, string forwardedHost = "jav.example.com", string? forwardedFor = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/openapi.json");
         request.Headers.Add("X-Test-Remote", remote);
         request.Headers.Add("X-Forwarded-Proto", proto);
-        request.Headers.Add("X-Forwarded-Host", "jav.example.com");
+        request.Headers.Add("X-Forwarded-Host", forwardedHost);
+        if (forwardedFor is not null) request.Headers.Add("X-Forwarded-For", forwardedFor);
         using var response = await factory.CreateClient().SendAsync(request);
         using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         return document.RootElement.GetProperty("servers")[0].GetProperty("url").GetString();
@@ -159,5 +164,28 @@ public sealed class ForwardedHeadersTests
 
         Assert.Equal("https://jav.example.com", await ServerUrlAsync(factory, "10.9.9.9", "https"));
         Assert.Equal("http://localhost", await ServerUrlAsync(factory, "172.18.0.2", "https"));
+    }
+
+    [Fact]
+    public async Task WithTheFrameworkFlag_JavbuddysTrustStillApplies_AndTheHeadersAreAppliedOnce()
+    {
+        await using var factory = new ProxiedAppFactory(frameworkFlag: true);
+
+        // The flag alone would trust every address; Javbuddy's options replace that.
+        Assert.Equal("http://localhost", await ServerUrlAsync(factory, "8.8.8.8", "https"));
+        Assert.Equal("https://jav.example.com", await ServerUrlAsync(factory, "172.18.0.2", "https"));
+        // A LAN client's own X-Forwarded-* entries, which the proxy appended to: only the proxy's hop is applied. A
+        // second middleware would believe the client's entries too, since the client's address is private as well.
+        Assert.Equal("https://jav.example.com", await ServerUrlAsync(
+            factory, "172.18.0.2", "http, https", forwardedHost: "spoof.example, jav.example.com", forwardedFor: "8.8.4.4, 192.168.1.5"));
+    }
+
+    [Fact]
+    public async Task ConfiguredProxies_BindFromIndexedEnvironmentKeys()
+    {
+        var config = Config(("ForwardedHeaders:KnownProxies:0", "10.0.0.9"), ("ForwardedHeaders:KnownProxies:1", "10.0.0.10"));
+
+        Assert.Equal("https", (await RunAsync(config, "10.0.0.10", "https")).Scheme);
+        Assert.Equal("http", (await RunAsync(config, "192.168.1.1", "https")).Scheme);
     }
 }

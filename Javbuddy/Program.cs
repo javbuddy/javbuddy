@@ -152,7 +152,8 @@ using (var scope = app.Services.CreateScope())
 
 // Configure the HTTP request pipeline.
 // First, so the scheme and host a TLS-terminating proxy forwards are in place before HSTS, redirects and link building.
-if (ForwardedHeadersSetup.IsEnabled(app.Configuration))
+// With ASPNETCORE_FORWARDEDHEADERS_ENABLED=true the framework has already added it, with the same options.
+if (ForwardedHeadersSetup.IsEnabled(app.Configuration) && !ForwardedHeadersSetup.IsAddedByFramework(app.Configuration))
 {
     app.UseForwardedHeaders();
 }
