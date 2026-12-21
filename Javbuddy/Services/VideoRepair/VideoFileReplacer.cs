@@ -50,9 +50,16 @@ public static class VideoFileReplacer
 
         // Probed before producing, so the new file is checked against what the user actually has.
         var originalProbe = await ffmpegClient.ProbeAsync(targetPath, ct);
-        if (originalProbe is null || originalProbe.DurationSeconds <= 0)
+        if (originalProbe is null)
         {
             return VideoRepairResult.Failed($"\"{Path.GetFileName(targetPath)}\" couldn't be probed, so a rewritten copy couldn't be verified against it; the file was left unchanged.");
+        }
+
+        // E.g. a Matroska recording written without a Duration element (streamed or interrupted):
+        // ffprobe reads it fine but reports no length, so there is nothing to check truncation against.
+        if (originalProbe.DurationSeconds <= 0)
+        {
+            return VideoRepairResult.Failed($"\"{Path.GetFileName(targetPath)}\" doesn't record its duration, so a rewritten copy couldn't be checked for truncation against it; the file was left unchanged.");
         }
 
         var nameWithoutExt = Path.GetFileNameWithoutExtension(targetPath);

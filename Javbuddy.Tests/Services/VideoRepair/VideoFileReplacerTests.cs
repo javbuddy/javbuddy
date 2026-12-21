@@ -111,7 +111,35 @@ public sealed class VideoFileReplacerTests : IDisposable
         var result = await ReplaceAsync();
 
         Assert.False(result.Success);
+        Assert.Contains("couldn't be probed", result.ErrorMessage);
         Assert.False(produced);
+        AssertOriginalKept();
+    }
+
+    [Fact]
+    public async Task ReplaceAsync_OriginalHasNoDuration_FailsWithoutProducing()
+    {
+        // ffprobe prints "duration": "N/A" for a Matroska file written without a Duration element
+        // (checked against a real non-seekable mux), which ParseProbeOutput maps to 0.
+        originalProbe = Original with { DurationSeconds = 0 };
+
+        var result = await ReplaceAsync();
+
+        Assert.False(result.Success);
+        Assert.Contains("doesn't record its duration", result.ErrorMessage);
+        Assert.False(produced);
+        AssertOriginalKept();
+    }
+
+    [Fact]
+    public async Task ReplaceAsync_NewFileCantBeProbed_KeepsTheOriginal()
+    {
+        stagingProbe = Original with { DurationSeconds = 0 };
+
+        var result = await ReplaceAsync();
+
+        Assert.False(result.Success);
+        Assert.True(produced);
         AssertOriginalKept();
     }
 
