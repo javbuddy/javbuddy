@@ -2,6 +2,7 @@
 @using Javbuddy.Models
 @inject IServiceProvider ServiceProvider
 @inject IJSRuntime JS
+@inject ILogger<ActorPhotoGallery> Logger
 @implements IAsyncDisposable
 
 @if (photoService is not null)
@@ -437,7 +438,7 @@
         if (!animatedHoverBound && filteredPhotos.Any(photo => photo.MediaKind != ActorPhotoMediaKind.Still))
         {
             animatedHoverBound = true;
-            await AnimatedPhotoOverlay.EnsureHoverBoundAsync(JS);
+            await AnimatedPhotoOverlay.EnsureHoverBoundAsync(JS, Logger);
         }
 
         if (filteredPhotos.Count > 0)
@@ -455,10 +456,11 @@
                 catch (JSDisconnectedException)
                 {
                 }
-                catch (Exception)
+                catch (JSException ex)
                 {
-                    // The module failed to load (or, in tests, doesn't resolve): without it nothing would
-                    // ever load the next batch, so offer the button.
+                    Logger.LogWarning(ex, "Could not start the photo gallery's lazy loading");
+                    // The module failed to load: without it nothing would ever load the next batch, so offer
+                    // the button.
                     // Only once: a failing import is retried by every render, so an unconditional
                     // StateHasChanged here would render forever.
                     if (!needsLoadMoreButton)
@@ -477,8 +479,9 @@
                 catch (JSDisconnectedException)
                 {
                 }
-                catch (Exception)
+                catch (JSException ex)
                 {
+                    Logger.LogDebug(ex, "Could not observe the photo gallery's images");
                 }
             }
         }

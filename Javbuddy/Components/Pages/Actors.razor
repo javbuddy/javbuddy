@@ -7,6 +7,7 @@
 @implements IAsyncDisposable
 @inject IActorService ActorService
 @inject IJSRuntime JS
+@inject ILogger<Actors> Logger
 @inject IServiceProvider ServiceProvider
 @rendermode InteractiveServer
 
@@ -492,9 +493,9 @@ else
         catch (JSDisconnectedException)
         {
         }
-        catch (Exception)
+        catch (JSException ex)
         {
-            // In test or non-browser environments, JS module import may not resolve
+            Logger.LogWarning(ex, "Could not scroll the actor grid back to the top");
         }
     }
 
