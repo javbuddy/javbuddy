@@ -2,13 +2,14 @@ using Javbuddy.Models;
 using Javbuddy.Services.Backups;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Scenes;
 
 namespace Javbuddy.Startup;
 
-/// <summary>Startup warnings for configuration that would otherwise be ignored without a trace: a typed setting
-/// (switch, number, choice) whose value doesn't parse, so its saved value or default applies instead. Logged once
-/// per key at startup, naming the environment variable and what it accepts.</summary>
+/// <summary>Startup warnings about configuration: a typed setting (switch, number, choice) whose value doesn't parse,
+/// so its saved value or default applies instead (one warning per key, naming the environment variable and what it
+/// accepts), and deprecated names still in use (one warning naming each old name and its replacement).</summary>
 public static class ConfigurationDiagnostics
 {
     /// <summary>A typed setting: its key, what it accepts (for the warning), and whether the value present is one
@@ -49,7 +50,8 @@ public static class ConfigurationDiagnostics
             c => ApexPlaybackEnvConfig.GetSeconds(c, nameof(ApexPlaybackSettings.LeadInSeconds)) is not null),
         new("ApexPlayback:TailSeconds", "a number of seconds the apex window allows, with a '.' as the decimal point",
             c => ApexPlaybackEnvConfig.GetSeconds(c, nameof(ApexPlaybackSettings.TailSeconds)) is not null),
-        new("FlareSolverr:MaxTimeoutMs", PositiveWholeNumber + " of milliseconds", c => FlareSolverrEnvConfig.GetMaxTimeoutMs(c) is not null),
+        new("ChallengeSolver:MaxTimeoutMs", PositiveWholeNumber + " of milliseconds", c => EnvConfig.GetInt(c, "ChallengeSolver:MaxTimeoutMs", minimum: 1) is not null),
+        new("FlareSolverr:MaxTimeoutMs", PositiveWholeNumber + " of milliseconds", c => EnvConfig.GetInt(c, "FlareSolverr:MaxTimeoutMs", minimum: 1) is not null),
     ];
 
     private static TypedSetting Bool(string key) =>
@@ -62,11 +64,25 @@ public static class ConfigurationDiagnostics
             .Select(s => $"Ignoring {EnvVarName(s.Key)}=\"{configuration[s.Key]}\": expected {s.Accepted}. The saved setting or the default applies instead.")
             .ToList();
 
+    /// <summary>Old name → new name of each deprecated key set, e.g. "FlareSolverr__BaseUrl → ChallengeSolver__BaseUrl".</summary>
+    public static IReadOnlyList<string> FindDeprecatedNames(IConfiguration configuration) =>
+        JavinizerEnvConfig.Fields.DeprecatedKeysInUse(configuration)
+            .Concat(ChallengeSolverEnvConfig.Fields.DeprecatedKeysInUse(configuration))
+            .Select(k => $"{EnvVarName(k.Deprecated)} → {EnvVarName(k.Replacement)}")
+            .ToList();
+
     public static void LogProblems(IConfiguration configuration, ILogger logger)
     {
         foreach (var problem in FindProblems(configuration))
         {
             logger.LogWarning("Configuration: {Problem}", problem);
+        }
+
+        if (FindDeprecatedNames(configuration) is { Count: > 0 } renamed)
+        {
+            logger.LogWarning(
+                "Configuration: deprecated setting names in use: {Renames}. They still work for now (the new name wins when both are set), but will be removed in a future release; rename them.",
+                string.Join(", ", renamed));
         }
     }
 

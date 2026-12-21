@@ -205,7 +205,7 @@ public class MovieCoverCropService(
                 ct,
                 configureRequest: request =>
                 {
-                    request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Javbuddy", "1.0"));
+                    request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Javbuddy", AppUserAgent.ProductVersion));
                     request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("image/jpeg"));
                     request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("image/png"));
                     request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("image/webp"));

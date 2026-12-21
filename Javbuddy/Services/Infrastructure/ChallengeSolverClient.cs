@@ -41,55 +41,44 @@ public interface IChallengeSolverClient
     Task<string?> GetExternalUrlAsync(CancellationToken ct = default);
 }
 
-/// <summary>Reads the challenge solver address from environment variables / appsettings
-/// ("FlareSolverr:BaseUrl", env form "FlareSolverr__BaseUrl"), which take precedence over the Settings page.</summary>
-public static class FlareSolverrEnvConfig
+/// <summary>Reads the challenge solver settings from environment variables / appsettings ("ChallengeSolver:BaseUrl",
+/// "ChallengeSolver:MaxTimeoutMs", env form "ChallengeSolver__BaseUrl" etc.), each overriding its own Settings field
+/// (see <see cref="EnvFieldSet{TSettings}"/>). "FlareSolverr:*" are the deprecated names, still read when the new
+/// one is unset.</summary>
+public static class ChallengeSolverEnvConfig
 {
-    public static string? GetBaseUrl(IConfiguration configuration) => configuration["FlareSolverr:BaseUrl"];
+    public static readonly EnvFieldSet<FlareSolverrSettings> Fields = new EnvFieldSet<FlareSolverrSettings>()
+        .Text(nameof(FlareSolverrSettings.BaseUrl), "ChallengeSolver:BaseUrl", s => s.BaseUrl, (s, v) => s.BaseUrl = v,
+            deprecatedKey: "FlareSolverr:BaseUrl")
+        .Number(nameof(FlareSolverrSettings.MaxTimeoutMs), "ChallengeSolver:MaxTimeoutMs", s => s.MaxTimeoutMs, (s, v) => s.MaxTimeoutMs = v,
+            minimum: 1, deprecatedKey: "FlareSolverr:MaxTimeoutMs");
 
-    public static int? GetMaxTimeoutMs(IConfiguration configuration) =>
-        EnvConfig.GetInt(configuration, "FlareSolverr:MaxTimeoutMs", minimum: 1);
+    public static bool HasRequiredFields(FlareSolverrSettings settings) => !string.IsNullOrWhiteSpace(settings.BaseUrl);
 
-    public static bool IsSet(IConfiguration configuration) => EnvConfig.AllSet(GetBaseUrl(configuration));
+    /// <summary>Whether any field is set by the environment.</summary>
+    public static bool IsSet(IConfiguration configuration) => Fields.AnySet(configuration);
 }
 
 /// <summary>Speaks the FlareSolverr <c>/v1</c> protocol, which Trawl and other compatible services
 /// also implement, so a user picks a solver by pointing the address at it.</summary>
-public class FlareSolverrClient : ApiClientBase<FlareSolverrSettings>, IChallengeSolverClient
+public class FlareSolverrClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
+    : ApiClientBase<FlareSolverrSettings>(httpClientFactory, dbFactory, configuration), IChallengeSolverClient
 {
     private const string SessionPrefix = "javbuddy-";
 
     // The solver may take up to MaxTimeoutMs of its own; this is the margin on top for the HTTP round trip.
     private static readonly TimeSpan TimeoutMargin = TimeSpan.FromSeconds(15);
 
-    private readonly EffectiveSettingsResolver<FlareSolverrSettings> settingsResolver;
+    private readonly EffectiveSettingsResolver<FlareSolverrSettings> settingsResolver = new(
+        dbFactory,
+        configuration,
+        ChallengeSolverEnvConfig.Fields,
+        (db, ct) => db.FlareSolverrSettings.ReadSingleRowAsync(ct),
+        ChallengeSolverEnvConfig.HasRequiredFields);
 
     protected override string ServiceName => "the challenge solver";
 
-    public FlareSolverrClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
-        : base(httpClientFactory, dbFactory, configuration)
-    {
-        settingsResolver = new EffectiveSettingsResolver<FlareSolverrSettings>(
-            dbFactory,
-            configuration,
-            config => new FlareSolverrSettings
-            {
-                BaseUrl = FlareSolverrEnvConfig.GetBaseUrl(config),
-                MaxTimeoutMs = FlareSolverrEnvConfig.GetMaxTimeoutMs(config) ?? FlareSolverrSettings.DefaultMaxTimeoutMs
-            },
-            (db, ct) => db.FlareSolverrSettings.ReadSingleRowAsync(ct),
-            s => !string.IsNullOrWhiteSpace(s.BaseUrl));
-    }
-
-    /// <summary>The effective settings: the env address wins over the saved row as a whole, but
-    /// <c>FlareSolverr__MaxTimeoutMs</c> also overrides the timeout of a saved address on its own.</summary>
-    protected override async Task<FlareSolverrSettings?> GetSettingsAsync(CancellationToken ct)
-    {
-        var settings = await settingsResolver.ResolveAsync(ct);
-        return settings is not null && FlareSolverrEnvConfig.GetMaxTimeoutMs(Configuration) is { } timeout
-            ? new FlareSolverrSettings { BaseUrl = settings.BaseUrl, MaxTimeoutMs = timeout }
-            : settings;
-    }
+    protected override Task<FlareSolverrSettings?> GetSettingsAsync(CancellationToken ct) => settingsResolver.ResolveAsync(ct);
 
     public async Task<bool> IsConfiguredAsync(CancellationToken ct = default) => await GetSettingsAsync(ct) is not null;
 

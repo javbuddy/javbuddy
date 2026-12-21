@@ -6,7 +6,17 @@ Javbuddy uses standard .NET configuration (`IConfiguration`), supporting both `a
 
 1. **Environment Variables**: Highest priority. Overrides values from `appsettings.json`.
 2. **`appsettings.json`**: Baseline defaults for deployment-level settings (database connection, logging, static asset reloading).
-3. **Database (UI Settings)**: For integrations that support runtime UI configuration (e.g. Javinizer, Jellyfin, Prowlarr, qBittorrent, Path Mappings), database-stored values are used when the corresponding environment variables are not set. When environment variables are set, they lock the configuration and override the UI.
+3. **Database (UI Settings)**: For settings that also have a form in the UI, the value saved there is used when the setting's environment variable is unset.
+
+**One rule for every setting with a UI form: per field.** Each environment variable that is set overrides its own field and locks it in the form; every other field comes from what is saved in the UI. So you can keep a secret in the environment (`Prowlarr__ApiKey`) and enter the URL on **Settings > Connections**. An integration counts as configured when the merged result has its required fields (a base URL and an API key; the solver needs only its address). A variable set to an empty value, or to a value that doesn't parse (see [Value Formats](#value-formats)), counts as unset. Environment values are never written to the database: saving the form keeps the saved value of each locked field, so removing the variable later brings the saved value back.
+
+| Settings | Keys | How environment variables apply |
+|---|---|---|
+| javinizer-go, Prowlarr, Jellyfin, qBittorrent, challenge solver | `Javinizer__BaseUrl`/`ExternalUrl`/`ApiKey`, `Prowlarr__…`, `Jellyfin__Enabled`/`BaseUrl`/`ExternalUrl`/`ApiKey`, `QBittorrent__BaseUrl`/`ExternalUrl`/`ApiKey`/`Category`, `ChallengeSolver__BaseUrl`/`MaxTimeoutMs` | Per field |
+| Backups, DeoVR, trickplay, new-movie artwork, apex playback, r18.dev, minnano-av.com | `Backup__*`, `DeoVr__Enabled`, `Trickplay__*`, `NewMovieArtwork__*`, `ApexPlayback__*`, `R18Dev__Enabled`, `MinnanoAv__UseChallengeSolver` | Per field |
+| Local library roots | `LocalLibrary__RootPaths__0`, `__1`, … | The whole list: any entry set replaces the saved list |
+| Path mappings | `PathMapping__QBittorrentPrefix`/`JavinizerPrefix`/`AppPrefix` | As one mapping: once both prefixes are set, it replaces every mapping saved in the UI |
+| Everything else (database, storage paths, image cache and upload, intervals, `Api__Key`, `Mcp__*`, destination aliases, ffmpeg, tracing) | | Environment or `appsettings.json` only; no UI form |
 
 > [!WARNING]
 > In ASP.NET Core, declaring an optional configuration key as an empty string (e.g. `"Path": ""`) in `appsettings.json` assigns an empty string value rather than leaving it unset (`null`). Optional keys should be omitted from `appsettings.json` so the application can apply its built-in defaults.
@@ -98,7 +108,7 @@ Set on **System → Backups**; each setting here overrides its field there and l
 |---|---|---|---|
 | `Javinizer:BaseUrl` | `Javinizer__BaseUrl` | *(none)* | Base URL for internal communication with the `javinizer-go` backend (e.g. `http://javinizer:8080`). |
 | `Javinizer:ExternalUrl` | `Javinizer__ExternalUrl` | *(none)* | Optional browser-facing URL if different from `BaseUrl`. |
-| `Javinizer:ApiToken` | `Javinizer__ApiToken` | *(none)* | API token for `javinizer-go` authentication. |
+| `Javinizer:ApiKey` | `Javinizer__ApiKey` | *(none)* | API token for `javinizer-go` authentication. `Javinizer__ApiToken`, its former name, still works when `Javinizer__ApiKey` is unset (logging a deprecation warning at startup) but will be removed. |
 | `Javinizer:DestinationAliases` | `Javinizer__DestinationAliases__0__Name`, `Javinizer__DestinationAliases__0__Path` | `[]` | Named destinations offered in Torrent sort, one `Name`/`Path` pair per index (`__1__Name`, …). `Path` is the folder as javinizer-go sees it, and must be inside one of javinizer-go's `api.security.allowed_directories` (Javbuddy warns when it isn't). |
 
 #### Prowlarr (Torrent Indexer)
@@ -115,9 +125,11 @@ Optional. A service speaking FlareSolverr's `/v1` API that opens a real browser 
 
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
-| `FlareSolverr:BaseUrl` | `FlareSolverr__BaseUrl` | *(none)* | Address of the solver (e.g. `http://flaresolverr:8191`). Locks the form on **Settings > Connections**. |
-| `FlareSolverr:MaxTimeoutMs` | `FlareSolverr__MaxTimeoutMs` | `60000` | How long the solver may spend on one page, challenge included. |
+| `ChallengeSolver:BaseUrl` | `ChallengeSolver__BaseUrl` | *(none)* | Address of the solver (e.g. `http://flaresolverr:8191`). Locks the address on **Settings > Connections**. |
+| `ChallengeSolver:MaxTimeoutMs` | `ChallengeSolver__MaxTimeoutMs` | `60000` | How long the solver may spend on one page, challenge included. |
 | `MinnanoAv:UseChallengeSolver` | `MinnanoAv__UseChallengeSolver` | `true` | Whether minnano-av.com may be fetched through the solver on a challenge. Overrides, and locks, the checkbox on **Settings > Metadata**. |
+
+`FlareSolverr__BaseUrl` and `FlareSolverr__MaxTimeoutMs`, their former names, still work when the new name is unset (logging a deprecation warning at startup) but will be removed.
 
 Add either one next to Javbuddy in Compose (Trawl is a self-hosted alternative that answers the same API on the same port):
 
@@ -375,7 +387,7 @@ services:
       - ImageCache__MaxSizeMb=2048
       - ImageUpload__MaxSizeMb=20
       - Javinizer__BaseUrl=http://javinizer:8080
-      - Javinizer__ApiToken=your-token-here
+      - Javinizer__ApiKey=your-token-here
       - Jellyfin__BaseUrl=http://jellyfin:8096
       - Jellyfin__ApiKey=your-jellyfin-api-key
       - QBittorrent__BaseUrl=http://qbittorrent:8080

@@ -3,35 +3,39 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Infrastructure;
 
-/// <summary>Collapses the "environment variables override the Settings page, else fall back to
-/// the single-row DB settings table (or null if required fields are blank)" pattern that was
-/// otherwise reimplemented per integration. <paramref name="buildFromEnv"/> and
-/// <paramref name="hasRequiredFields"/> use the same field set: if the env-built settings already
-/// satisfy <paramref name="hasRequiredFields"/>, env wins outright; otherwise the DB row is used,
-/// subject to the same required-fields check.</summary>
+/// <summary>An integration's settings in effect, per field: each environment variable in <paramref name="envFields"/>
+/// that is set overrides its own field, every other field comes from the single-row DB settings table, and the
+/// required-fields check runs on the merged result (null when it fails). So a secret can come from the environment
+/// while the rest is saved on the Settings page. The DB isn't queried when the environment sets every field.</summary>
 public sealed class EffectiveSettingsResolver<TSettings>(
     IDbContextFactory<AppDbContext> dbFactory,
     IConfiguration configuration,
-    Func<IConfiguration, TSettings> buildFromEnv,
+    EnvFieldSet<TSettings> envFields,
     Func<AppDbContext, CancellationToken, Task<TSettings?>> queryDb,
-    Func<TSettings, bool> hasRequiredFields) where TSettings : class
+    Func<TSettings, bool> hasRequiredFields) where TSettings : class, new()
 {
     private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
     private readonly IConfiguration configuration = configuration;
-    private readonly Func<IConfiguration, TSettings> buildFromEnv = buildFromEnv;
+    private readonly EnvFieldSet<TSettings> envFields = envFields;
     private readonly Func<AppDbContext, CancellationToken, Task<TSettings?>> queryDb = queryDb;
     private readonly Func<TSettings, bool> hasRequiredFields = hasRequiredFields;
 
+    /// <summary>The merged settings, or null when they lack a required field.</summary>
     public async Task<TSettings?> ResolveAsync(CancellationToken ct)
     {
-        var envSettings = buildFromEnv(configuration);
-        if (hasRequiredFields(envSettings))
-        {
-            return envSettings;
-        }
+        var merged = await ResolveMergedAsync(ct);
+        return hasRequiredFields(merged) ? merged : null;
+    }
 
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var settings = await queryDb(db, ct);
-        return settings is not null && hasRequiredFields(settings) ? settings : null;
+    /// <summary>The merged settings whether or not they are complete.</summary>
+    public async Task<TSettings> ResolveMergedAsync(CancellationToken ct)
+    {
+        TSettings? stored = null;
+        if (!envFields.AllSet(configuration))
+        {
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
+            stored = await queryDb(db, ct);
+        }
+        return envFields.Merge(configuration, stored);
     }
 }

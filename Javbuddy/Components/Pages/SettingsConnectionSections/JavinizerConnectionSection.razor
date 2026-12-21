@@ -6,8 +6,10 @@
 
 <ConnectionSettingsCard TSettings="JavinizerSettings"
                          Title="javinizer-go"
-                         EnvConfigured="envConfigured"
-                         Settings="settings"
+                         EnvConfigured="form.AnyLocked"
+                         EnvVariables="form.EnvVariables"
+                         AllFieldsLocked="form.AllLocked"
+                         Settings="form.Settings"
                          FormName="javinizer-settings"
                          OnSave="Save"
                          OnTest="TestConnection"
@@ -31,60 +33,43 @@
         Used to fetch metadata for movies by their release code. Create an API token in your
         javinizer-go instance's web UI (or via <code>POST /api/v1/tokens</code>) and paste it here.
     </Description>
-    <EnvBanner>
-        Configured via environment variables (<code>Javinizer__BaseUrl</code> / <code>Javinizer__ApiToken</code>).
-        These take precedence over the form below.
-    </EnvBanner>
     <FormFields>
         <div class="mb-3">
             <label class="form-label">Base URL (internal API)</label>
-            <InputText class="form-control" @bind-Value="settings!.BaseUrl" placeholder="http://localhost:8765" disabled="@envConfigured" />
+            <InputText class="form-control" @bind-Value="form.Settings!.BaseUrl" placeholder="http://localhost:8765" disabled="@form.IsLocked(nameof(JavinizerSettings.BaseUrl))" />
             <div class="form-text">Internal address used by this server to talk to javinizer-go API.</div>
         </div>
         <div class="mb-3">
             <label class="form-label">External URL (optional)</label>
-            <InputText class="form-control" @bind-Value="settings!.ExternalUrl" placeholder="https://javinizer.yourdomain.com" disabled="@envConfigured" />
+            <InputText class="form-control" @bind-Value="form.Settings!.ExternalUrl" placeholder="https://javinizer.yourdomain.com" disabled="@form.IsLocked(nameof(JavinizerSettings.ExternalUrl))" />
             <div class="form-text">Public browser URL for links (falls back to Base URL if empty).</div>
         </div>
         <div class="mb-3">
             <label class="form-label">API token</label>
-            <InputText class="form-control" type="password" @bind-Value="settings!.ApiToken" placeholder="jvz_…" disabled="@envConfigured" />
+            <InputText class="form-control" type="password" @bind-Value="form.Settings!.ApiToken" placeholder="jvz_…" disabled="@form.IsLocked(nameof(JavinizerSettings.ApiToken))" />
         </div>
     </FormFields>
 </ConnectionSettingsCard>
 
 @code {
-    private JavinizerSettings? settings;
+    private EnvFieldForm<JavinizerSettings> form = null!;
     private JavinizerTestResult? testResult;
     private bool testing;
     private bool saved;
-    private bool envConfigured;
 
     private (bool Success, string Message)? TestResultTuple => testResult is null ? null : (testResult.Success, testResult.Message);
 
     protected override async Task OnInitializedAsync()
     {
-        envConfigured = JavinizerEnvConfig.IsSet(Configuration);
-        if (envConfigured)
-        {
-            settings = new JavinizerSettings
-            {
-                BaseUrl = JavinizerEnvConfig.GetBaseUrl(Configuration),
-                ExternalUrl = JavinizerEnvConfig.GetExternalUrl(Configuration),
-                ApiToken = JavinizerEnvConfig.GetApiToken(Configuration)
-            };
-        }
-        else
-        {
-            settings = await ConnectionSettingsSaveService.GetJavinizerAsync();
-        }
+        form = new EnvFieldForm<JavinizerSettings>(JavinizerEnvConfig.Fields, Configuration);
+        form.Load(await ConnectionSettingsSaveService.GetJavinizerAsync());
     }
 
     private async Task Save()
     {
         saved = false;
         testResult = null;
-        await ConnectionSettingsSaveService.SaveJavinizerAsync(settings!);
+        await ConnectionSettingsSaveService.SaveJavinizerAsync(form.ToSave());
         saved = true;
     }
 
@@ -94,8 +79,8 @@
         testResult = null;
         try
         {
-            // Env-configured settings aren't editable and must not be written to the database.
-            if (!envConfigured)
+            // Save what's editable first; environment values are never written to the database.
+            if (!form.AllLocked)
             {
                 await Save();
             }

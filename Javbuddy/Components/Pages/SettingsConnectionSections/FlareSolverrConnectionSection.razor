@@ -6,8 +6,10 @@
 
 <ConnectionSettingsCard TSettings="FlareSolverrSettings"
                          Title="Challenge solver"
-                         EnvConfigured="envConfigured"
-                         Settings="settings"
+                         EnvConfigured="form.AnyLocked"
+                         EnvVariables="form.EnvVariables"
+                         AllFieldsLocked="form.AllLocked"
+                         Settings="form.Settings"
                          FormName="flaresolverr-settings"
                          OnSave="Save"
                          OnTest="TestConnection"
@@ -28,63 +30,39 @@
         source uses it only when the site actually serves a challenge, and can be switched off
         under Settings → Metadata. Keep it on your private network; never expose it to the internet.
     </Description>
-    <EnvBanner>
-        Configured via environment variables (<code>FlareSolverr__BaseUrl</code> / <code>FlareSolverr__MaxTimeoutMs</code>).
-        These take precedence over the form below.
-    </EnvBanner>
     <FormFields>
         <div class="mb-3">
             <label class="form-label">Base URL</label>
-            <InputText class="form-control" @bind-Value="settings!.BaseUrl" placeholder="http://flaresolverr:8191" disabled="@envConfigured" />
+            <InputText class="form-control" @bind-Value="form.Settings!.BaseUrl" placeholder="http://flaresolverr:8191" disabled="@form.IsLocked(nameof(FlareSolverrSettings.BaseUrl))" />
             <div class="form-text">Address of the solver's <code>/v1</code> API.</div>
         </div>
         <div class="mb-3">
             <label class="form-label">Timeout per request (ms)</label>
-            <InputNumber class="form-control" @bind-Value="settings!.MaxTimeoutMs" min="5000" max="300000" disabled="@(envConfigured || envTimeout)" />
+            <InputNumber class="form-control" @bind-Value="form.Settings!.MaxTimeoutMs" min="5000" max="300000" disabled="@form.IsLocked(nameof(FlareSolverrSettings.MaxTimeoutMs))" />
             <div class="form-text">How long the solver may spend on one page, solving the challenge included (default: 60000).</div>
         </div>
     </FormFields>
 </ConnectionSettingsCard>
 
 @code {
-    private FlareSolverrSettings? settings;
+    private EnvFieldForm<FlareSolverrSettings> form = null!;
     private SolverTestResult? testResult;
     private bool testing;
     private bool saved;
-    private bool envConfigured;
-    private bool envTimeout;
 
     private (bool Success, string Message)? TestResultTuple => testResult is null ? null : (testResult.Success, testResult.Message);
 
     protected override async Task OnInitializedAsync()
     {
-        envConfigured = FlareSolverrEnvConfig.IsSet(Configuration);
-        if (envConfigured)
-        {
-            settings = new FlareSolverrSettings
-            {
-                BaseUrl = FlareSolverrEnvConfig.GetBaseUrl(Configuration),
-                MaxTimeoutMs = FlareSolverrEnvConfig.GetMaxTimeoutMs(Configuration) ?? FlareSolverrSettings.DefaultMaxTimeoutMs
-            };
-        }
-        else
-        {
-            settings = await ConnectionSettingsSaveService.GetFlareSolverrAsync();
-        }
-
-        // FlareSolverr__MaxTimeoutMs overrides the timeout even when the address is saved in the form.
-        if (FlareSolverrEnvConfig.GetMaxTimeoutMs(Configuration) is { } timeout)
-        {
-            envTimeout = true;
-            settings.MaxTimeoutMs = timeout;
-        }
+        form = new EnvFieldForm<FlareSolverrSettings>(ChallengeSolverEnvConfig.Fields, Configuration);
+        form.Load(await ConnectionSettingsSaveService.GetFlareSolverrAsync());
     }
 
     private async Task Save()
     {
         saved = false;
         testResult = null;
-        await ConnectionSettingsSaveService.SaveFlareSolverrAsync(settings!);
+        await ConnectionSettingsSaveService.SaveFlareSolverrAsync(form.ToSave());
         saved = true;
     }
 
@@ -94,8 +72,8 @@
         testResult = null;
         try
         {
-            // Env-configured settings aren't editable and must not be written to the database.
-            if (!envConfigured)
+            // Save what's editable first; environment values are never written to the database.
+            if (!form.AllLocked)
             {
                 await Save();
             }

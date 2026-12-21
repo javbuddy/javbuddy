@@ -23,7 +23,7 @@ The same long-lived-circuit reasoning is why Blazor CSS isolation (`.razor.css`)
 
 `Services/Infrastructure/` holds generic, reusable infrastructure with **no** app-domain knowledge:
 - `ApiClientBase<TSettings>` — shared HTTP timeout/error handling for integration clients.
-- `EffectiveSettingsResolver<TSettings>` — env-var-or-DB settings resolution.
+- `EffectiveSettingsResolver<TSettings>` — an integration's settings in effect: per field, the environment variable (declared in an `EnvFieldSet<TSettings>`) over the saved DB row, with the required-fields check on the merged result. The Settings forms use the same field set (`Components/Shared/EnvFieldForm`) to lock each env-set field and never save env values.
 - `SingleRowSettingsRepository<TSettings>` — persistence for the single-row settings pattern.
 - `IHasConnectionUrls` — a small contract those settings types implement.
 - `ThrottledScrapeClientBase<TSettings>` / `EnrichmentSourceSettingsService<TSettings>` — the shared client plumbing (settings, per-instance request throttle, configured `HttpClient`, connection test) and settings persistence for the scraped actor-metadata sources (minnano-av.com); `TSettings` implements `IEnrichmentSourceSettings`.

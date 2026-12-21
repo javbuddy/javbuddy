@@ -52,32 +52,32 @@ public static class ServiceRegistration
         // fills in the default for requests that didn't set one). Identifying the app is both good
         // practice (most of the APIs we talk to log/rate-limit by User-Agent) and needed outright by
         // APIs that reject the bare, blank default HttpClient sends when nothing is set.
-        const string DefaultUserAgent = "Javbuddy/1.0 (+https://github.com/javbuddy/javbuddy)";
+        var defaultUserAgent = AppUserAgent.Value;
 
         // AddHttpClient(string.Empty), not the parameterless AddHttpClient() — the parameterless overload
         // only registers the factory infrastructure and returns IServiceCollection, not a builder; "" is
         // the actual name IHttpClientFactory uses for CreateClient() calls made with no name.
         services.AddHttpClient(string.Empty)
-            .ConfigureHttpClient(client => client.DefaultRequestHeaders.UserAgent.ParseAdd(DefaultUserAgent));
+            .ConfigureHttpClient(client => client.DefaultRequestHeaders.UserAgent.ParseAdd(defaultUserAgent));
         // .NET's default HttpClient tries to auto-follow redirects to non-http(s) targets and throws
         // deep inside SocketsHttpHandler when it can't parse one as a host (e.g. a magnet: URI) rather
         // than just returning the 3xx response — used by TorrentGrabService to resolve a release's
         // download URL itself, manually following hops so it can stop at a magnet: redirect.
         services.AddHttpClient("NoRedirect")
-            .ConfigureHttpClient(client => client.DefaultRequestHeaders.UserAgent.ParseAdd(DefaultUserAgent))
+            .ConfigureHttpClient(client => client.DefaultRequestHeaders.UserAgent.ParseAdd(defaultUserAgent))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         // QBittorrentClient authenticates every request with its API key (Authorization: Bearer) and needs no
         // cookies. UseCookies = false keeps the pooled handler, which IHttpClientFactory shares across
         // CreateClient() calls, from storing a cookie qBittorrent sets and replaying it on later requests.
         services.AddHttpClient("QBittorrent")
-            .ConfigureHttpClient(client => client.DefaultRequestHeaders.UserAgent.ParseAdd(DefaultUserAgent))
+            .ConfigureHttpClient(client => client.DefaultRequestHeaders.UserAgent.ParseAdd(defaultUserAgent))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false });
         // "Import image from URL" (actor portrait, movie cover, movie extrafanart) fetches a URL the user
         // pasted, and provider image downloads fetch URLs scraped or read from a local .nfo; its handler
         // refuses local and private addresses so neither can be used to reach the server itself or its
         // network (see PublicAddressGuard).
         services.AddHttpClient(RemoteImageDownloader.ImportClientName)
-            .ConfigureHttpClient(client => client.DefaultRequestHeaders.UserAgent.ParseAdd(DefaultUserAgent))
+            .ConfigureHttpClient(client => client.DefaultRequestHeaders.UserAgent.ParseAdd(defaultUserAgent))
             .ConfigurePrimaryHttpMessageHandler(PublicAddressGuard.CreateHandler);
         // Backs LocalLibraryClient's short-lived cache of each library root's top-level folder listing —
         // see GetRootFolderIndex for why a poster request must not enumerate a network share.

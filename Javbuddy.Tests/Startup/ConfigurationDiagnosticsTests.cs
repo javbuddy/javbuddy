@@ -1,5 +1,6 @@
 using Javbuddy.Startup;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace Javbuddy.Tests.Startup;
 
@@ -52,4 +53,49 @@ public class ConfigurationDiagnosticsTests
         Assert.Equal(
             ConfigurationDiagnostics.TypedSettings.Count,
             ConfigurationDiagnostics.TypedSettings.Select(s => s.Key).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+
+    [Fact]
+    public void DeprecatedNames_AreListedOldToNew()
+    {
+        var renamed = ConfigurationDiagnostics.FindDeprecatedNames(Config(
+            ("Javinizer:ApiToken", "jvz_old"),
+            ("FlareSolverr:BaseUrl", "http://flaresolverr:8191"),
+            ("FlareSolverr:MaxTimeoutMs", "")));
+
+        Assert.Equal(["Javinizer__ApiToken → Javinizer__ApiKey", "FlareSolverr__BaseUrl → ChallengeSolver__BaseUrl"], renamed);
+    }
+
+    [Fact]
+    public void LogProblems_LogsOneDeprecationWarning_ForEveryOldNameTogether()
+    {
+        var logger = new ListLogger();
+
+        ConfigurationDiagnostics.LogProblems(Config(("Javinizer:ApiToken", "jvz_old"), ("FlareSolverr:BaseUrl", "http://flaresolverr:8191")), logger);
+
+        var warning = Assert.Single(logger.Messages);
+        Assert.Contains("Javinizer__ApiToken → Javinizer__ApiKey", warning, StringComparison.Ordinal);
+        Assert.Contains("FlareSolverr__BaseUrl → ChallengeSolver__BaseUrl", warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LogProblems_IsSilent_WithTheCurrentNames()
+    {
+        var logger = new ListLogger();
+
+        ConfigurationDiagnostics.LogProblems(Config(("Javinizer:ApiKey", "jvz_new"), ("ChallengeSolver:BaseUrl", "http://solver:8191")), logger);
+
+        Assert.Empty(logger.Messages);
+    }
+
+    private sealed class ListLogger : ILogger
+    {
+        public List<string> Messages { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Messages.Add(formatter(state, exception));
+    }
 }
