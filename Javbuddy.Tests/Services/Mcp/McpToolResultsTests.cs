@@ -25,6 +25,19 @@ public sealed class McpToolResultsTests
     }
 
     [Fact]
+    public void Ok_JsonText_KeepsJapaneseReadable_AndMatchesStructuredContent()
+    {
+        var result = McpToolResults.Ok(new SearchMovie(5, "ABP-5", "人妻の秘密 & <more>", ApiMovieStatus.Got, false, null, "/movies/ABP-5"), "one line");
+
+        var json = Assert.IsType<TextContentBlock>(result.Content[1]).Text;
+        Assert.Contains("人妻の秘密 & <more>", json);
+        Assert.DoesNotContain("\\u", json);
+        var content = Assert.IsType<JsonElement>(result.StructuredContent);
+        Assert.Equal("人妻の秘密 & <more>", content.GetProperty("title").GetString());
+        Assert.Equal(json, content.GetRawText());
+    }
+
+    [Fact]
     public void Error_IsAToolError_LabelledByKind_WithPathsRedacted()
     {
         var result = McpToolResults.Error(ApiError.Unprocessable("Couldn't write /library/ABP-5/ABP-5.mp4"));

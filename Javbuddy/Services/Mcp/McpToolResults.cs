@@ -1,3 +1,4 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using Javbuddy.Services.Api;
 using ModelContextProtocol;
@@ -13,9 +14,17 @@ public static class McpToolResults
 {
     public static JsonSerializerOptions SerializerOptions => McpJsonUtilities.DefaultOptions;
 
+    /// <summary><see cref="SerializerOptions"/> without escaping non-ASCII text, so the JSON text block keeps Japanese
+    /// titles and names readable (and short) instead of turning every character into a <c>\uXXXX</c> escape. The text
+    /// is never embedded in HTML, so the relaxed encoder is safe here.</summary>
+    private static readonly JsonSerializerOptions TextOptions = new(McpJsonUtilities.DefaultOptions)
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
     public static CallToolResult Ok<T>(T value, string summary)
     {
-        var structured = JsonSerializer.SerializeToElement(value, SerializerOptions);
+        var structured = JsonSerializer.SerializeToElement(value, TextOptions);
         return new()
         {
             Content = [new TextContentBlock { Text = summary }, new TextContentBlock { Text = structured.GetRawText() }],
