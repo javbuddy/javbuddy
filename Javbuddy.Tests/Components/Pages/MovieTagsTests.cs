@@ -92,6 +92,9 @@ public class MovieTagsTests : BunitContext
         return tagService;
     }
 
+    private static string RuleTargetLabel(IRenderedComponent<MovieTags> cut) =>
+        Regex.Replace(cut.Find(".tags-rule-target").ParentElement!.QuerySelector("label")!.TextContent, @"\s+", " ");
+
     private static IEnumerable<string> RowNames(IRenderedComponent<MovieTags> cut) =>
         cut.FindAll("tbody tr input[type=checkbox]").Select(c => c.GetAttribute("aria-label")!.Substring("Select ".Length));
 
@@ -197,10 +200,13 @@ public class MovieTagsTests : BunitContext
         cut.Find(".tag-search-input").Input("sol");
         cut.WaitForElement(".tag-search-candidate");
         cut.FindAll(".tag-search-candidate").First(c => c.TextContent.Contains("Solo")).Click();
-        Assert.Contains("Target tag: Solo", Regex.Replace(cut.Find(".tags-rule-target").ParentElement!.QuerySelector("label")!.TextContent, @"\s+", " "));
+        // Picking a candidate and clicking Add Rule can each finish after the call returns, so wait
+        // for their effects rather than checking at once.
+        cut.WaitForAssertion(() => Assert.Contains("Target tag: Solo", RuleTargetLabel(cut)));
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Add Rule").Click();
 
-        rules.Received(1).AddReplacementRuleAsync("Solowork", TagMatchMode.CaseInsensitive, 1, Arg.Any<CancellationToken>());
+        cut.WaitForAssertion(() =>
+            rules.Received(1).AddReplacementRuleAsync("Solowork", TagMatchMode.CaseInsensitive, 1, Arg.Any<CancellationToken>()));
     }
 
     [Fact]
@@ -219,9 +225,11 @@ public class MovieTagsTests : BunitContext
         cut.Find(".tag-search-input").Input("solow");
         cut.WaitForElement(".tag-search-candidate");
         cut.FindAll(".tag-search-candidate").First(c => c.TextContent.Trim() == "Solowork").Click();
+        cut.WaitForAssertion(() => Assert.Contains("Target tag: Solowork", RuleTargetLabel(cut)));
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Add Rule").Click();
 
-        rules.Received(1).AddReplacementRuleAsync("Solo work", TagMatchMode.CaseInsensitive, 2, Arg.Any<CancellationToken>());
+        cut.WaitForAssertion(() =>
+            rules.Received(1).AddReplacementRuleAsync("Solo work", TagMatchMode.CaseInsensitive, 2, Arg.Any<CancellationToken>()));
     }
 
     [Fact]
