@@ -112,6 +112,12 @@ public static class ServiceRegistration
         services.AddSingleton<IVrMergeJobTracker, VrMergeJobTracker>();
         services.AddScoped<IVideoRepairService, VideoRepairService>();
         services.AddSingleton<IVideoRepairJobTracker, VideoRepairJobTracker>();
+        // Journal of staging/backup files next to users' videos, so a run the process didn't survive
+        // is cleaned up (original restored) on the next start.
+        services.AddSingleton(sp => new LibraryStagingJournal(
+            LibraryStagingJournal.ResolveDirectory(sp.GetRequiredService<IConfiguration>(), sp.GetRequiredService<IWebHostEnvironment>().ContentRootPath),
+            sp.GetRequiredService<ILogger<LibraryStagingJournal>>()));
+        services.AddHostedService<LibraryStagingRecoveryService>();
         services.AddScoped<IMovieAddService, MovieAddService>();
         services.AddScoped<IMovieService, MovieService>();
         services.AddScoped<IMovieBulkEditService, MovieBulkEditService>();

@@ -37,13 +37,16 @@ public static class VideoFileReplacer
     /// file whose stream counts differ.</param>
     /// <param name="verify">Caller-specific check of the probed staging file, run after the
     /// comparison with the original; returns an error message, or null when it's good.</param>
+    /// <param name="journal">Records the staging and backup names before either exists, so a run
+    /// the process didn't survive is cleaned up (original restored) on the next start.</param>
     public static async Task<VideoRepairResult> ReplaceAsync(
         string targetPath,
         IFfmpegClient ffmpegClient,
         Func<string, Task<FfmpegRunResult>> produce,
         Func<FfprobeMediaInfo, string?> verify,
         ILogger? logger,
-        CancellationToken ct)
+        CancellationToken ct,
+        LibraryStagingJournal? journal = null)
     {
         if (!File.Exists(targetPath))
         {
@@ -79,6 +82,19 @@ public static class VideoFileReplacer
         var stagingPath = Path.Combine(dir, $"{nameWithoutExt}{MovieVersionParser.RepairStagingMarker}{Guid.NewGuid():N}{ext}");
         var bakPath = BackupPath(targetPath);
 
+        IDisposable? journalEntry;
+        try
+        {
+            journalEntry = journal?.Begin(new LibraryStagingEntry(targetPath, stagingPath, bakPath));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger?.LogError(ex, "Could not record the rewrite of {TargetPath} in the file-operation journal", targetPath);
+            return VideoRepairResult.Failed($"Couldn't record the rewrite in Javbuddy's data folder, so the file was left unchanged: {ex.Message}");
+        }
+
+        // Disposed after every cleanup below has run (it keeps the record if a file is left over).
+        using var journalScope = journalEntry;
         try
         {
             logger?.LogInformation("Writing ffmpeg output for {TargetPath} to {StagingPath}", targetPath, stagingPath);

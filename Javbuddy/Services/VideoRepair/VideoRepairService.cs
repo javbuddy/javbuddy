@@ -32,7 +32,8 @@ public class VideoRepairService(
     IFfmpegClient ffmpegClient,
     IVideoRepairJobTracker jobTracker,
     MovieChangeNotifier? movieChangeNotifier = null,
-    ILogger<VideoRepairService>? logger = null) : IVideoRepairService
+    ILogger<VideoRepairService>? logger = null,
+    LibraryStagingJournal? stagingJournal = null) : IVideoRepairService
 {
     public async Task<IReadOnlyList<VideoRepairCandidate>> GetRepairCandidatesAsync(int movieId, CancellationToken ct = default)
     {
@@ -247,7 +248,8 @@ public class VideoRepairService(
             stagingPath => ffmpegClient.RemuxDts2PtsAsync(targetPath, stagingPath, totalDuration, progress, ct),
             verify: _ => null,
             logger,
-            ct);
+            ct,
+            stagingJournal);
     }
 
     /// <summary>Refreshes stored size/media info once files were swapped on disk. A failure here
@@ -314,7 +316,7 @@ public class VideoRepairService(
             movieFileId,
             movieCode,
             fileName,
-            (prog, token) => RepairAsync(movieId, movieFileId, prog, token));
+            (services, prog, token) => ForJob(services).RepairAsync(movieId, movieFileId, prog, token));
 
         if (job.Kind != VideoFileJobKind.Repair)
         {
@@ -358,4 +360,9 @@ public class VideoRepairService(
         public void Report(FfmpegProgress value) =>
             inner.Report(value with { PercentComplete = (index * 100.0 + value.PercentComplete) / count });
     }
+
+    /// <summary>This service as resolved from a background job's own DI scope, so the job never
+    /// uses the scoped services of the circuit that started it; this instance itself when the
+    /// scope doesn't provide one (a tracker run without the app's BackgroundJobRunner, in tests).</summary>
+    private VideoRepairService ForJob(IServiceProvider services) => services.GetService(typeof(IVideoRepairService)) as VideoRepairService ?? this;
 }

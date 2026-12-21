@@ -12,6 +12,20 @@ public interface IVideoRepairJobTracker
 
     IReadOnlyList<VideoRepairJob> GetActiveJobs();
 
+    /// <summary>Returns the movie's running job, or starts <paramref name="runRepair"/> as a new one
+    /// on the app's BackgroundJobRunner: it gets services from a fresh DI scope of its own (not the
+    /// circuit that asked, which may be gone long before a multi-GB rewrite ends) and a token that
+    /// fires on Cancel or on application shutdown, which waits for the job's cleanup (killing ffmpeg,
+    /// restoring the original) before the process exits.</summary>
+    VideoRepairJob GetOrStart(
+        int movieId,
+        int? movieFileId,
+        string movieCode,
+        string fileName,
+        Func<IServiceProvider, IProgress<FfmpegProgress>, CancellationToken, Task<VideoRepairResult>> runRepair,
+        VideoFileJobKind kind = VideoFileJobKind.Repair);
+
+    /// <summary>As above, for work that needs no services of its own.</summary>
     VideoRepairJob GetOrStart(
         int movieId,
         int? movieFileId,
@@ -25,7 +39,8 @@ public interface IVideoRepairJobTracker
 
 public class VideoRepairJobTracker(
     TaskActivityTracker? activities = null,
-    ILogger<VideoRepairJobTracker>? logger = null) : IVideoRepairJobTracker
+    ILogger<VideoRepairJobTracker>? logger = null,
+    BackgroundJobRunner? jobRunner = null) : IVideoRepairJobTracker
 {
     private readonly Dictionary<int, VideoRepairJob> jobs = [];
     private readonly Lock gate = new();
@@ -66,6 +81,15 @@ public class VideoRepairJobTracker(
         string movieCode,
         string fileName,
         Func<IProgress<FfmpegProgress>, CancellationToken, Task<VideoRepairResult>> runRepair,
+        VideoFileJobKind kind = VideoFileJobKind.Repair) =>
+        GetOrStart(movieId, movieFileId, movieCode, fileName, (_, progress, ct) => runRepair(progress, ct), kind);
+
+    public VideoRepairJob GetOrStart(
+        int movieId,
+        int? movieFileId,
+        string movieCode,
+        string fileName,
+        Func<IServiceProvider, IProgress<FfmpegProgress>, CancellationToken, Task<VideoRepairResult>> runRepair,
         VideoFileJobKind kind = VideoFileJobKind.Repair)
     {
         lock (gate)
@@ -85,7 +109,11 @@ public class VideoRepairJobTracker(
             };
 
             var progress = new ImmediateProgress<FfmpegProgress>(p => job.LatestProgress = p);
-            job.Task = RunAndRecordAsync(job, runRepair, progress, job.Cts.Token);
+            job.Task = BackgroundJobRunner.RunTracked(
+                jobRunner,
+                $"{VideoFileJobs.Describe(kind)} ({movieCode})",
+                job.Cts.Token,
+                (services, ct) => RunAndRecordAsync(job, (p, token) => runRepair(services, p, token), progress, ct));
             jobs[movieId] = job;
             // Nothing reads a finished job back out of the tracker (the modal only reattaches to a
             // running one and awaits the Task it already holds), so retire it as soon as it ends

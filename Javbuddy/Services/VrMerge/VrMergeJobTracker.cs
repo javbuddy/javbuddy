@@ -29,10 +29,15 @@ public interface IVrMergeJobTracker
 
     VrMergeJob GetOrStart(int torrentDownloadId, string movieCode, Func<IProgress<FfmpegProgress>, CancellationToken, Task<VrMergeResult>> runMerge);
 
+    /// <summary>Starts the merge on the app's BackgroundJobRunner: runMerge gets services from a
+    /// fresh DI scope of its own (not the circuit that asked) and a token that fires on Cancel or on
+    /// application shutdown, which waits for the merge's cleanup before the process exits.</summary>
+    VrMergeJob GetOrStart(int torrentDownloadId, string movieCode, Func<IServiceProvider, IProgress<FfmpegProgress>, CancellationToken, Task<VrMergeResult>> runMerge);
+
     void Cancel(int torrentDownloadId);
 }
 
-public class VrMergeJobTracker(JavbuddyMetrics metrics, TaskActivityTracker? activities = null) : IVrMergeJobTracker
+public class VrMergeJobTracker(JavbuddyMetrics metrics, TaskActivityTracker? activities = null, BackgroundJobRunner? jobRunner = null) : IVrMergeJobTracker
 {
     private readonly JavbuddyMetrics metrics = metrics;
     private readonly Dictionary<int, VrMergeJob> jobs = [];
@@ -50,6 +55,9 @@ public class VrMergeJobTracker(JavbuddyMetrics metrics, TaskActivityTracker? act
         => GetOrStart(torrentDownloadId, "movie sort", runMerge);
 
     public VrMergeJob GetOrStart(int torrentDownloadId, string movieCode, Func<IProgress<FfmpegProgress>, CancellationToken, Task<VrMergeResult>> runMerge)
+        => GetOrStart(torrentDownloadId, movieCode, (_, progress, ct) => runMerge(progress, ct));
+
+    public VrMergeJob GetOrStart(int torrentDownloadId, string movieCode, Func<IServiceProvider, IProgress<FfmpegProgress>, CancellationToken, Task<VrMergeResult>> runMerge)
     {
         lock (gate)
         {
@@ -62,7 +70,11 @@ public class VrMergeJobTracker(JavbuddyMetrics metrics, TaskActivityTracker? act
             var progress = new ImmediateProgress<FfmpegProgress>(p => job.LatestProgress = p);
             var activityId = activities?.Start($"Sorting · {movieCode}", "Merging VR video parts…");
             metrics.VrMergeJobStarted();
-            job.Task = RunAndRecordAsync(runMerge, progress, job.Cts.Token, activityId);
+            job.Task = BackgroundJobRunner.RunTracked(
+                jobRunner,
+                $"VR merge ({movieCode})",
+                job.Cts.Token,
+                (services, ct) => RunAndRecordAsync((p, token) => runMerge(services, p, token), progress, ct, activityId));
             jobs[torrentDownloadId] = job;
             // The wizard only reattaches to a running merge and awaits the Task it already holds, so a
             // finished job is retired as soon as it ends instead of being kept for every download ever

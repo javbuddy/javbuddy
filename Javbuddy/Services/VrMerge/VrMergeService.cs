@@ -1,6 +1,7 @@
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.VideoRepair;
 
 namespace Javbuddy.Services.VrMerge;
 
@@ -18,7 +19,7 @@ public interface IVrMergeService
     Task<VrMergeResult> MergeAsync(VrMergeRequest request, IProgress<FfmpegProgress>? progress, CancellationToken ct = default);
 }
 
-public class VrMergeService(IFfmpegClient ffmpegClient) : IVrMergeService
+public class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJournal? stagingJournal = null) : IVrMergeService
 {
     public async Task<VrMergeCandidate?> DetectAsync(string folderPath, CancellationToken ct = default)
     {
@@ -135,6 +136,9 @@ public class VrMergeService(IFfmpegClient ffmpegClient) : IVrMergeService
 
         // Whatever ends the run short of the final rename (a failed result, cancellation, an
         // exception from ffmpeg or the probe), the staging file is removed.
+        // Recorded before the staging file exists, so a merge the process didn't survive is
+        // cleaned up on the next start (see LibraryStagingJournal).
+        using var journalEntry = stagingJournal?.Begin(new LibraryStagingEntry(outputPath, mergingPath, BackupPath: null));
         var moved = false;
         try
         {
