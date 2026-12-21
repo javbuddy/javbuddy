@@ -97,6 +97,7 @@ COPY --from=native-libs --chown=$APP_UID:$APP_UID /dirs/data /data
 COPY --from=native-libs --chown=$APP_UID:$APP_UID /dirs/cache /cache
 COPY --from=native-libs --chown=$APP_UID:$APP_UID /dirs/objects /objects
 COPY --from=native-libs --chown=$APP_UID:$APP_UID /dirs/objects /app
+COPY --from=build --chmod=755 /src/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 WORKDIR /app
 COPY --from=build --chown=$APP_UID:$APP_UID /app/publish .
 
@@ -110,6 +111,17 @@ ENV MALLOC_TRIM_THRESHOLD_=131072
 
 ENV ASPNETCORE_HTTP_PORTS=8080
 EXPOSE 8080
+
+# Temp files (SQLite's VACUUM copy of the database, which can be as large as the database itself) go
+# to /data/tmp, on the volume the maintenance task already checks for free space, not to the
+# container's writable layer or a RAM-backed /tmp. Javbuddy creates the folder at startup and removes
+# stale leftovers from it. Don't point TMPDIR under /cache: the cache sweep matches its files.
+ENV SQLITE_TMPDIR=/data/tmp
+
+# /healthz/live answers as soon as the web server is up and doesn't touch the database, so a slow
+# SQLite lock can't flap it. start-period covers a long startup restore or migration.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5m --retries=3 \
+    CMD ["/usr/bin/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz/live"]
 
 # Three storage tiers, each its own volume so they can sit on different storage classes:
 # - /data: SQLite DB + DataProtection keys. Needs strong POSIX locking; never NFS. With Postgres
@@ -127,4 +139,5 @@ VOLUME ["/data", "/cache", "/objects"]
 # hadolint ignore=DL3066
 USER $APP_UID
 
-ENTRYPOINT ["dotnet", "Javbuddy.dll"]
+# A tiny busybox sh script applies UMASK, then execs dotnet (see docker-entrypoint.sh).
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

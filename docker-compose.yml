@@ -14,4 +14,11 @@ services:
       - ./cache:/cache      # Regenerable image cache — fast disk, safe to lose
       - ./objects:/objects  # Actor photos and trickplay — bulk storage, NFS is fine
       - /path/to/your/library:/media
+    # Same probe as the image's HEALTHCHECK; shown here so `depends_on: condition: service_healthy` works from other services.
+    healthcheck:
+      test: ["CMD", "/usr/bin/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz/live"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5m
     restart: unless-stopped

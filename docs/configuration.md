@@ -369,6 +369,19 @@ Every series also carries the exporter's `otel_scope_name="Javbuddy"` label, and
 
 ---
 
+## Container
+
+Settings of the Docker image itself, read by its entrypoint or by SQLite rather than by Javbuddy's configuration.
+
+| Environment Variable | Default | Description |
+|---|---|---|
+| `UMASK` | `022` | The umask the Javbuddy process runs with. The default gives new files `0644` and folders `0755`. Set `002` to create group-writable files (`0664`/`0775`) when you share the library through a group; see [Folder permissions](getting-started.md#folder-permissions). |
+| `SQLITE_TMPDIR` | `/data/tmp` | Where SQLite puts its temporary files, such as the copy `VACUUM` builds. Javbuddy creates the folder at start. Keep it on the `/data` volume (not under `/cache`, whose cleanup would touch it). |
+
+The image also has a `HEALTHCHECK` against `/healthz/live`; see [Health check and read-only root filesystem](getting-started.md#health-check-and-read-only-root-filesystem).
+
+---
+
 ## Docker Compose Example
 
 ```yaml
