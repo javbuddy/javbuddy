@@ -150,3 +150,38 @@ Example `EFGH-456.nfo` (classic javinizer dialect) — note the flat `<rating>`/
 ```
 
 Many fields are present-but-empty here (`<rating>`, `<votes>`, `<plot>`, `<originaltitle>`, `<set>`, `<tag>`, the actor's `<thumb>`) — `ParseNfoAsync`'s `El()` helper treats a whitespace-only element the same as a missing one, so these correctly come through as `null`/unset rather than empty strings.
+
+## What Javbuddy writes
+
+Javbuddy writes `.nfo` files in three ways, all through `Services/Nfo/NfoFileWriter.cs`: as UTF-8 without a BOM, through a temporary file in the same folder that is swapped into place, so a media server scanning the folder sees the old file or the new one, never half of one. A file marked read-only is never written. Before replacing an existing `.nfo`, Javbuddy keeps the version it replaces in its database (the history on the movie's `.nfo` panel), not as a file in the media folder. Which elements it writes is part of the [compatibility contract](compatibility.md#files-javbuddy-writes): within a major version, elements may be added but not renamed, removed or given another format.
+
+**Creating an `.nfo`** (*Create .nfo* on a movie whose folder has none; `Services/Nfo/MovieNfoBuilder.cs`) writes `{CODE}.nfo` in the movie's folder, never over an existing file, indented with four spaces and ending in a newline, with these elements in this order, leaving out each one Javbuddy has no value for:
+
+| Element | Value |
+|---|---|
+| `<?xml version="1.0" encoding="utf-8" standalone="yes"?>` | Declaration, always written. |
+| `<movie>` | Root element. |
+| `<title>` | The metadata title, else the movie's title, else its code. |
+| `<originaltitle>` | The original (Japanese) title. |
+| `<id>` | The movie code, e.g. `ABCD-123`. |
+| `<plot>` | The description. |
+| `<releasedate>` | Release date as `yyyy-MM-dd`. |
+| `<year>` | The release date's year (written with `<releasedate>`). |
+| `<runtime>` | Whole minutes: the metadata runtime, else the video file's duration rounded to a minute. |
+| `<director>` | Director. |
+| `<studio>` | Studio (maker). |
+| `<label>` | Label. |
+| `<set><name>…</name></set>` | Series, nested as javinizer-go writes it. |
+| `<genre>` | One per tag linked to the movie itself, sorted alphabetically; a subtag gives two, its parent and `Parent##Child`. A movie with no linked tags gets the scraped genres instead. |
+| `<actor><name>…</name></actor>` | One per linked actor, with the actor's display name, else the scraped cast names. Only `<name>`: no `<thumb>`, `<role>` or alias elements. |
+
+**Pushing metadata into an existing `.nfo`** (resolving a drift conflict in the database's favour on the movie's `.nfo` panel, or a bulk push; `Services/Nfo/NfoFieldSync.cs` and `NfoSyncService.cs`) edits the file in place and keeps everything else in it (other elements, attributes, comments, its indentation and whether it has an XML declaration):
+
+- `<title>`, `<originaltitle>`, `<plot>`, `<director>`, `<label>`: the element's text is replaced; a missing or empty one is created next to related elements.
+- Studio goes into whichever of `<studio>` or `<maker>` the file fills (`<studio>` when neither); release date into `<releasedate>` or `<premiered>` (as `yyyy-MM-dd`); runtime into `<runtime>`. A value that already reads the same (a `<year>`-only date matching, `120.0` minutes) isn't rewritten.
+- Series goes into `<set><name>` when the file nests it, or `<set>`'s own text when the file has a flat `<set>`; a file with no `<set>` gets the nested form.
+- Genres: the `<genre>` elements are replaced by the movie's tags (as above, but never the scraped fallback: a movie with no tags leaves them alone), at the position of the first existing one (before the first `<actor>` in a file that has none).
+- Actors: each linked actor's `<actor>` entry has its `<name>` set to the actor's display name, duplicate entries for the same actor are merged into one (keeping their `<thumb>`, `<role>` and other children), and an actor with no entry gets `<actor><name>…</name></actor>` appended. Entries for people not linked in Javbuddy are left alone.
+- A field Javbuddy has no value for is never touched or emptied.
+
+**Editing the raw `.nfo`** on the movie's `.nfo` panel writes exactly the text you saved.

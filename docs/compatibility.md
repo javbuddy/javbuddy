@@ -1,0 +1,95 @@
+# Compatibility and versioning
+
+Javbuddy follows [Semantic Versioning](https://semver.org/). From 1.0.0 on, this page is the contract: everything under [What SemVer protects](#what-semver-protects) changes only in backward-compatible ways within a major version, and breaking it takes a new major version (2.0.0), listed in the [CHANGELOG](../CHANGELOG.md). Anything under [What it doesn't protect](#what-it-doesnt-protect) can change in any release.
+
+- **Patch** (`1.2.3` → `1.2.4`): fixes only. Nothing you rely on below changes, except to do what this page or the reference docs already said it does.
+- **Minor** (`1.2` → `1.3`): new features, added in a backward-compatible way: new routes, fields, optional parameters, MCP tools, settings, metrics.
+- **Major** (`1` → `2`): may break something below, and the CHANGELOG says what and how to adapt.
+
+Before 1.0.0, a breaking change may land in a minor release (`0.15` → `0.16`); the CHANGELOG marks each one **Breaking**.
+
+A fix that makes Javbuddy do what its documentation already says (refusing a value the docs said was refused, say) isn't a breaking change, even when a script depended on the old behaviour. It is still listed in the CHANGELOG.
+
+## What SemVer protects
+
+### The JSON API (`/api/v1`)
+
+The routes, parameters, request bodies, response shapes and status codes of `/api/v1`, as documented in its interactive reference at `/api/docs` (the OpenAPI document at `/api/v1/openapi.json`) and the conventions in [Architecture › Public API](architecture.md#public-api-adapter-layer). Within `/api/v1` only additive changes are made:
+
+- **Allowed in a minor release:** a new route; a new field in a response; a new optional parameter or optional request-body field, whose absence keeps the old behaviour; a new value in an enum the API *accepts* (a new `sort`, a new filter value); raising a limit (a larger maximum `take`).
+- **Breaking, so not in `/api/v1`:** removing or renaming a route, field or parameter; making an optional parameter or field required; changing a field's type or meaning; changing a default (such as the direction `desc` defaults to); removing or renaming an enum value; lowering a limit; answering a status code the route didn't document for a request it used to accept. Such a change goes to a new `/api/v2`, and `/api/v1` keeps working alongside it for at least the rest of that major version.
+
+**Enum values in responses may grow.** A response field with a fixed set of values (a movie's `status`, a drift kind, a torrent state) can gain a new value in a minor release when Javbuddy gains the thing it describes. A client must tolerate a value it doesn't know (treat it as "other", or skip the item) rather than fail. An existing value is never renamed or removed within `/api/v1`. Enum values are always the camelCase names the reference lists, never numbers.
+
+**Errors** keep their status codes and the RFC 7807 ProblemDetails shape, including the field a 400 names. The human-readable `title` and `detail` text isn't covered: match on the status and the field, not on the message.
+
+**Authentication**: the key in the `X-Api-Key` header or as `Authorization: Bearer <key>` (see [Public API](configuration.md#public-api)).
+
+The OpenAPI document describes the contract; its formatting (property order, schema names of anonymous types, descriptions, examples) isn't part of it, only what it says about the wire.
+
+### The MCP server (`/mcp`)
+
+MCP has no version segment in its address, so its surface is covered directly. Saved assistant setups and prompts that name tools keep working within a major version:
+
+- **Tool names.** A tool is never renamed or removed within a major version. New tools may be added in a minor release.
+- **Arguments.** Argument names and which ones are required. A new optional argument may be added; a new required one, or making an optional one required, is breaking. Limits (`take` 1-100) are not lowered.
+- **Argument enum values.** The values an argument lists in its input schema's `enum` (spelled as in the REST API). New values may be added; existing ones are not renamed or removed.
+- **Result shapes.** A successful result's `structuredContent` (and the JSON text block that repeats it) follows the tool's output schema and grows only additively, as `/api/v1` responses do, with the same rule for enum values in results.
+- **Gating.** A tool that's offered with the default settings isn't moved behind `Mcp__AllowDestructive=true` within a major version, nor the other way round.
+
+Not covered: the one-line summary text block, tool and argument descriptions, and the text of tool errors.
+
+### Configuration (environment variables)
+
+The names of the settings in the [configuration reference](configuration.md), the values each accepts, and what they do. Renaming a setting keeps the old name working, with a warning at startup naming the old name and its replacement, as `Javinizer__ApiToken` → `Javinizer__ApiKey` and `FlareSolverr__*` → `ChallengeSolver__*` do. A deprecated name is removed only in a major release. Changing a default in a way that changes what an existing install does is a breaking change.
+
+The precedence rules (an environment variable overrides and locks its own field in the UI, see [Precedence & Behavior](configuration.md#precedence--behavior)) are covered too.
+
+### Media, download and image addresses
+
+The addresses users save outside Javbuddy (in players, scripts, bookmarks and reverse-proxy rules) and that the API and DeoVR hand out:
+
+- `/stream/movies/{movieId}` (with `?fileId=`), `/subtitles/movies/{movieId}/{index}`
+- `/downloads/backups/{fileName}`
+- `/deovr`, `/deovr/movies/{movieId}` and the stream, subtitle, timeline and thumbnail addresses its JSON links to
+- `/image-cache/{code}/{role}/{variant}`, `/image-cache/{code}/extrafanart/{index}/{variant}`, `/actor-image/{actorId}/{variant}`, `/actor-photo/{photoId}/{variant}`, `/scene-image/…`, `/highlight-image/…`, `/apex-image/…` and `/trickplay/…`
+
+The shape of each address is covered. The values inside one (a `variant`, a trickplay `identity`, the `?v=` cache buster) are only covered as the API or DeoVR give them out: build these URLs from what the API returns rather than putting them together yourself. `/downloads/clips/{token}` links are one-time and expire, so they're not covered.
+
+Javbuddy is served at a host's root (its own port or subdomain). Sub-path hosting (`https://example.com/javbuddy/`) is not supported in 1.0; see [Reverse proxy](reverse-proxy.md).
+
+### Health and metrics
+
+- `/healthz/live` and `/healthz/ready`, unauthenticated, for container and Kubernetes probes: `live` answers `200` while the process is up, `ready` answers `200` once the database is reachable and `503` while it isn't. A ready check may be added in a minor release.
+- `/metrics`: the names, types and label names of Javbuddy's own series, as listed in the [Metrics table](configuration.md#metrics-prometheus), which is the contract. A label with a documented closed set of values (`status`, `outcome`, `gate`, the ffmpeg failure `reason`) keeps those values; a new value may be added. Labels whose values come from your library or the build (`codec`, `container`, `resolution_bucket`, `task`, `operation`, `version`) can gain values in any release. A series may be added in a minor release. The ASP.NET Core, HttpClient, .NET runtime and EF Core series come from OpenTelemetry instrumentation and follow its conventions, not this page.
+
+### Files Javbuddy writes
+
+- **`.nfo` files.** The elements Javbuddy writes when it creates an `.nfo` or pushes its metadata into one, listed in [Local library format › What Javbuddy writes](local-library-format.md#what-javbuddy-writes). New elements may be added in a minor release; an element isn't renamed, removed or given a different format within a major version. What Javbuddy *reads* (the dialects in the same doc) only grows.
+- **The library folder layout** Javbuddy reads and organizes into, as in [Local library format](local-library-format.md).
+- **The object store** (`ObjectStore__Path`): the `actor-images/<2 hex>/<guid>.<ext>` and `trickplay/<CODE>/<identity>/<n>.webp` key prefixes described in [Application Data](configuration.md#application-data). An existing store is always read by a newer version; a change of layout ships with a migration that moves the files, and a new prefix may be added. The image cache (`ImageCache__Path`) is disposable and not covered.
+- **Backup archives.** A backup made by any earlier version (backups exist since 0.3.10) can be restored or imported by any later one: it's migrated to the current schema on restore. A backup made by a newer version than the one running is refused, with a message saying to update Javbuddy, both when its database has migrations this build doesn't know and when its `backup.json` declares a `FormatVersion` higher than this build reads (currently `1`; backups from before the field existed count as `1`). The archive is a zip with exactly `Javbuddy.db` (a SQLite file, whichever database provider made it) and `backup.json`.
+
+### Upgrades and Docker image tags
+
+- **Upgrade from any earlier version straight to the latest**, from any 0.x at or after 0.1.0 (SQLite) or 0.16.0 (PostgreSQL), with no need to step through the versions in between. Released migrations are never squashed, so this keeps holding (see [Database workflow](database-workflow.md#ef-core-migrations)). Downgrading isn't supported: an older version refuses to start on a database a newer one migrated, and your rollback is a backup (see [Upgrading](getting-started.md#upgrading)).
+- **Image tags** on `ghcr.io/javbuddy/javbuddy`: `:latest`, `:X`, `:X.Y` and `:X.Y.Z` are published only by a release. `:X.Y.Z` never moves; `:X.Y` follows that minor line's patches; `:X` follows releases within that major version, so it never pulls a breaking change; `:latest` follows the newest release, including a new major version. A pre-release gets only its full `:X.Y.Z-…` tag. `:edge` and `:sha-<short>` are builds of `main` and carry no guarantee at all.
+
+## What it doesn't protect
+
+- **The database schema.** Tables, columns and their meaning change with any release that ships a migration. Don't write to Javbuddy's database from outside it, and don't build on reading it directly; use `/api/v1` or MCP. The same goes for the r18.dev reference database and the files under `file-operations/` in the data folder.
+- **The web UI.** Page layout, wording, and the UI's own routes: `/movies/…`, `/settings/…`, and the actor pages, which are addressed by the actor's display name (`/actors/{name}`), so a bookmark to one breaks when the actor is renamed. Link to things through the API's ids instead.
+- **Log messages**, their wording and levels, and the text of error messages anywhere.
+- **Internal code**: the services, components and classes inside the app. Javbuddy isn't a library.
+- **The OpenAPI document's formatting** beyond what it says about the wire (see above).
+- **Integrations' own contracts** (javinizer-go, Prowlarr, qBittorrent, Jellyfin, FlareSolverr/Trawl): Javbuddy supports the versions its docs name and may raise the minimum in a minor release when an integration requires it, listed in the CHANGELOG.
+- **Unreleased builds**: anything only on `:edge` or a `:sha-…` image can change or disappear before it's released.
+
+## Deprecations and the CHANGELOG
+
+When something covered above has to change:
+
+1. Within a major version, the old form keeps working next to the new one: an old setting name with a startup warning, an old API field kept alongside its replacement, an old route answering as before. The CHANGELOG entry that adds the replacement says the old form is deprecated.
+2. The old form is removed only in the next major version.
+
+Every user-facing change has a CHANGELOG entry under its release. A change that requires you to do something (edit a setting, update a script, a bookmark or a reverse-proxy rule) starts with **Breaking:**, or **Breaking (API)**, **Breaking (MCP)**, **Breaking (Docker)** and the like for one surface, and says exactly what to change. After 1.0.0 such entries only appear in a major release. Read the entries for every version between yours and the new one before upgrading.

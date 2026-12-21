@@ -52,6 +52,7 @@ A .NET Blazor Server app for tracking wanted/owned JAV movies, modeled on Sonarr
 - Javbuddy follows Semantic Versioning (`MAJOR.MINOR.PATCH`); the current version is shared by all projects through `<Version>` in `Directory.Build.props`.
 - `CHANGELOG.md` (Keep a Changelog format) is the source of truth for shipped history. Every user-facing change adds an entry under `## [Unreleased]` as part of the same change, not a follow-up step — see `docs/feature-workflow.md` step 6.
 - For releases before `1.0.0`, breaking changes may increment the minor version, as stated in `CHANGELOG.md`. After `1.0.0`, use a major increment for breaking changes, a minor increment for backward-compatible features, and a patch increment for backward-compatible fixes.
+- What SemVer protects (and what it doesn't) is defined in **docs/compatibility.md**; a change to anything it covers follows its rules (additive-only within a major version, deprecate before removing, `Breaking:` CHANGELOG entry).
 - A release bump = move `[Unreleased]`'s entries under a new dated `## [x.y.z]` heading, and update `<Version>` in `Directory.Build.props` to match.
 
 ## Git hygiene

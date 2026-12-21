@@ -53,7 +53,7 @@ In Linux, Docker, and shell environments, nested JSON configuration keys use dou
 |---|---|---|---|
 | `Database:Provider` | `Database__Provider` | `Sqlite` | Database provider: `Sqlite` or `Postgres` (see [PostgreSQL](#postgresql)). |
 | `ConnectionStrings:Default` | `ConnectionStrings__Default` | `Data Source=Javbuddy.db` | SQLite connection string or database file path; with `Postgres`, an Npgsql connection string (required, no default). |
-| `Data:Path` | `Data__Path` | the working directory (`/data` in Docker) | With `Postgres` only: the folder for the files that otherwise sit next to the SQLite database (`backups/` and the r18.dev reference database). Ignored with SQLite. |
+| `Data:Path` | `Data__Path` | the working directory (`/data` in Docker) | The data folder when the database is `Postgres`, which has no file to sit next to. With SQLite (the default) it has no effect, even when set: the data folder is always the folder of the database file in `ConnectionStrings__Default`. The data folder holds the default backup folder (`backups/`, unless `Backup__Path` is set), the r18.dev reference database (`Javbuddy.r18dev.db`) and `file-operations/`, the journal that lets Javbuddy clean up after a video rewrite or VR merge interrupted mid-run (restoring the original) at the next start. The Docker image sets it to `/data`, the same folder as its SQLite file, so both providers keep these files in `/data`. |
 | `DataProtection:KeysPath` | `DataProtection__KeysPath` | *(system default)* | Directory for ASP.NET Data Protection XML keyring (persists auth cookies across container restarts). |
 
 #### PostgreSQL
