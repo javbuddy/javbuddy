@@ -80,20 +80,27 @@
         }
     </div>
 
+    @if (pageError is not null)
+    {
+        <p class="cleanup-action-error" role="alert">@pageError</p>
+    }
     @if (queue is null)
     {
-        @* Still building the queue: the card's frame, an empty player and details (docs/ui-guidelines.md, "Loading states"). *@
-        <div class="cleanup-card" aria-busy="true">
-            <div class="cleanup-loading-player"></div>
-            <div class="cleanup-info">
-                <div class="cleanup-details">
-                    <Skeleton Block="true" Height="12rem" />
-                    <div class="cleanup-code"><Skeleton Width="7rem" /></div>
-                    <div class="cleanup-title"><Skeleton Width="90%" /></div>
-                    <Skeleton Width="60%" />
+        @if (pageError is null)
+        {
+            @* Still building the queue: the card's frame, an empty player and details (docs/ui-guidelines.md, "Loading states"). *@
+            <div class="cleanup-card" aria-busy="true">
+                <div class="cleanup-loading-player"></div>
+                <div class="cleanup-info">
+                    <div class="cleanup-details">
+                        <Skeleton Block="true" Height="12rem" />
+                        <div class="cleanup-code"><Skeleton Width="7rem" /></div>
+                        <div class="cleanup-title"><Skeleton Width="90%" /></div>
+                        <Skeleton Width="60%" />
+                    </div>
                 </div>
             </div>
-        </div>
+        }
     }
     else if (sessionEnded)
     {
@@ -348,6 +355,8 @@
     private IJSObjectReference? jsModule;
     private bool acting;
     private string? actionError;
+    // A failure outside the card (building the queue, starting a batch repair), shown above it.
+    private string? pageError;
     private List<CleanupActorItem> currentActors = [];
     private List<CleanupTagItem> currentTags = [];
     // Bumped whenever a card comes up, so the cast/tags editor starts over (not editing, no error).
@@ -388,6 +397,11 @@
         unreviewedOnly = (mode == CleanupMode.Review);
         Nav.LocationChanged += OnLocationChanged;
 
+        await UiGuard.RunAsync(ResumeOrStartSessionAsync, Logger, e => pageError = e, "Could not load the queue");
+    }
+
+    private async Task ResumeOrStartSessionAsync()
+    {
         var resumed = await CleanupService.ResumeSessionAsync();
 
         // A persisted session belongs to the mode it was started in — the other mode's queue has
@@ -480,8 +494,11 @@
     {
         CleanupService.DiscardSession();
         scopeActorId = null;
-        await LoadScopeAsync();
-        await ReloadQueueAsync();
+        await UiGuard.RunAsync(async () =>
+        {
+            await LoadScopeAsync();
+            await ReloadQueueAsync();
+        }, Logger, e => pageError = e, "Could not load the queue");
         Nav.NavigateTo(ModeUrl(mode), replace: true);
     }
 
@@ -552,19 +569,19 @@
     private async Task RestartSessionAsync()
     {
         CleanupService.DiscardSession();
-        await ReloadQueueAsync();
+        await UiGuard.RunAsync(ReloadQueueAsync, Logger, e => pageError = e, "Could not load the queue");
     }
 
     private async Task OnOrderChangedAsync()
     {
         CleanupService.DiscardSession();
-        await ReloadQueueAsync();
+        await UiGuard.RunAsync(ReloadQueueAsync, Logger, e => pageError = e, "Could not load the queue");
     }
 
     private async Task OnUnreviewedOnlyChangedAsync()
     {
         CleanupService.DiscardSession();
-        await ReloadQueueAsync();
+        await UiGuard.RunAsync(ReloadQueueAsync, Logger, e => pageError = e, "Could not load the queue");
     }
 
     private void RequestDelete() => showDeleteConfirm = true;
@@ -575,8 +592,7 @@
     {
         if (currentMovie is null) return;
         acting = true;
-        actionError = null;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             await ReleasePlayerAsync();
             var result = await CleanupService.DeleteAsync(currentMovie.Id);
@@ -587,11 +603,8 @@
                 return;
             }
             await AdvanceAsync(CleanupOutcome.Deleted);
-        }
-        finally
-        {
-            acting = false;
-        }
+        }, Logger, e => actionError = e, "Could not delete the movie");
+        acting = false;
     }
 
     /// <summary>Stops the card's video and ends its stream so the file is closed before
@@ -623,8 +636,7 @@
     {
         if (currentMovie is null) return;
         acting = true;
-        actionError = null;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             var result = await CleanupService.SnoozeAsync(currentMovie.Id);
             if (!result.Success)
@@ -633,19 +645,15 @@
                 return;
             }
             await AdvanceAsync(CleanupOutcome.Snoozed);
-        }
-        finally
-        {
-            acting = false;
-        }
+        }, Logger, e => actionError = e, "Could not snooze the movie");
+        acting = false;
     }
 
     private async Task BlacklistAsync()
     {
         if (currentMovie is null) return;
         acting = true;
-        actionError = null;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             var result = await CleanupService.BlacklistAsync(currentMovie.Id);
             if (!result.Success)
@@ -654,19 +662,15 @@
                 return;
             }
             await AdvanceAsync(CleanupOutcome.Blacklisted);
-        }
-        finally
-        {
-            acting = false;
-        }
+        }, Logger, e => actionError = e, "Could not blacklist the movie");
+        acting = false;
     }
 
     private async Task ToggleBrokenBFrameAsync()
     {
         if (currentMovie is null) return;
         acting = true;
-        actionError = null;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             var movieId = currentMovie.Id;
             var isMarked = currentMovie.HasBrokenBFrames;
@@ -682,38 +686,29 @@
 
             currentMovie.HasBrokenBFrames = !isMarked;
             brokenBFrameCount = await CleanupService.GetBrokenBFrameCountAsync();
-        }
-        finally
-        {
-            acting = false;
-        }
+        }, Logger, e => actionError = e, "Could not update the broken B-frame flag");
+        acting = false;
     }
 
     private async Task BatchRepairBrokenBFramesAsync()
     {
         batchRepairing = true;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             var ids = await CleanupService.GetBrokenBFrameMovieIdsAsync();
             await RepairService.StartBatchRepairAsync(ids);
-        }
-        finally
-        {
-            batchRepairing = false;
-        }
+        }, Logger, e => pageError = e, "Could not start the batch repair");
+        batchRepairing = false;
     }
 
     private async Task Skip()
     {
         acting = true;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             await AdvanceAsync(CleanupOutcome.Kept);
-        }
-        finally
-        {
-            acting = false;
-        }
+        }, Logger, e => actionError = e, "Could not load the next movie");
+        acting = false;
     }
 
     // Review mode's advance: stamps LastReviewedAt before advancing.
@@ -721,8 +716,7 @@
     {
         if (currentMovie is null) return;
         acting = true;
-        actionError = null;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             var result = await CleanupService.StampReviewedAsync(currentMovie.Id);
             if (!result.Success)
@@ -731,11 +725,8 @@
                 return;
             }
             await AdvanceAsync(CleanupOutcome.Kept);
-        }
-        finally
-        {
-            acting = false;
-        }
+        }, Logger, e => actionError = e, "Could not mark the movie reviewed");
+        acting = false;
     }
 
     private void Stop() => EndSession();
@@ -749,7 +740,7 @@
     private async Task StartNewSessionAsync()
     {
         CleanupService.DiscardSession();
-        await ReloadQueueAsync();
+        await UiGuard.RunAsync(ReloadQueueAsync, Logger, e => pageError = e, "Could not load the queue");
     }
 
     private void EndSession()

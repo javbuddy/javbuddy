@@ -189,6 +189,26 @@ public class MovieCleanupTests : BunitContext
     }
 
     [Fact]
+    public void ClickingSnooze_WhenTheServiceThrows_ShowsTheErrorAndKeepsTheCard()
+    {
+        var cleanupService = Substitute.For<IMovieCleanupService>();
+        cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
+        Queued([
+            new Movie { Id = 1, Code = "SNZ-1", Status = MovieStatus.Got },
+            new Movie { Id = 2, Code = "SNZ-2", Status = MovieStatus.Got },
+        ]));
+        cleanupService.SnoozeAsync(1, Arg.Any<CancellationToken>()).Returns(Task.FromException<OperationResult>(new InvalidOperationException("database is locked")));
+        using var factory = SetUpServices(cleanupService);
+
+        var cut = Render<MovieCleanup>();
+        cut.Find(".cleanup-snooze-btn").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("Could not snooze the movie: database is locked", cut.Find(".cleanup-action-error").TextContent));
+        Assert.Contains("SNZ-1", cut.Find(".cleanup-code").TextContent);
+        Assert.False(cut.Find(".cleanup-snooze-btn").HasAttribute("disabled"));
+    }
+
+    [Fact]
     public void ClickingBlacklist_CallsServiceAndAdvancesToTheNextCard()
     {
         var cleanupService = Substitute.For<IMovieCleanupService>();

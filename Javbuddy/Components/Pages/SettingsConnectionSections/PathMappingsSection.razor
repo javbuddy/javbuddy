@@ -4,6 +4,7 @@
 @using Microsoft.EntityFrameworkCore
 @inject IPathMappingService PathMappingService
 @inject IConfiguration Configuration
+@inject ILogger<PathMappingsSection> Logger
 
 <div class="card mt-4" style="max-width: 640px;">
     <div class="card-body">
@@ -148,7 +149,7 @@
             .ToList();
     }
 
-    private async Task AddPathMapping()
+    private Task AddPathMapping() => UiGuard.RunAsync(async () =>
     {
         newDraft.Error = null;
         if (!newDraft.IsComplete) return;
@@ -165,9 +166,9 @@
 
         newDraft = new MappingDraft(null);
         await ReloadAsync();
-    }
+    }, Logger, e => newDraft.Error = e, "Could not add the mapping");
 
-    private async Task SavePathMapping(MappingDraft draft)
+    private Task SavePathMapping(MappingDraft draft) => UiGuard.RunAsync(async () =>
     {
         draft.Error = null;
         draft.Saved = false;
@@ -184,13 +185,13 @@
         }
 
         await ReloadAsync(draft.Original.Id);
-    }
+    }, Logger, e => draft.Error = e, "Could not save the mapping");
 
-    private async Task DeletePathMapping(MappingDraft draft)
+    private Task DeletePathMapping(MappingDraft draft) => UiGuard.RunAsync(async () =>
     {
         if (draft.Original is null) return;
 
         await PathMappingService.DeleteAsync(draft.Original.Id);
         await ReloadAsync();
-    }
+    }, Logger, e => draft.Error = e, "Could not delete the mapping");
 }
