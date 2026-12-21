@@ -89,6 +89,38 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.DoesNotContain("apikey", await response.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
     }
 
+    // API-11 (#279): a body or parameter minimal-API binding refuses (malformed JSON, an enum name the contract
+    // doesn't have, a number that isn't one) is the documented 400 ValidationProblem naming the field, not a bare 400 or
+    // the developer exception page.
+    [Theory]
+    [InlineData("PUT", "/api/v1/movies/1/status", """{"status":"owned"}""", "status")]
+    [InlineData("PUT", "/api/v1/movies/1/status", """{"status":""", "")]
+    [InlineData("PUT", "/api/v1/movies/1/favorite", """{"value":"yes"}""", "value")]
+    [InlineData("POST", "/api/v1/movies/bulk", """{"movieIds":[1,"x"],"status":"got"}""", "movieIds[1]")]
+    [InlineData("GET", "/api/v1/movies?take=abc", "", "take")]
+    [InlineData("GET", "/api/v1/movies?favorite=maybe", "", "favorite")]
+    public async Task BindingFailures_AreValidationProblems_NamingTheField(string method, string url, string json, string field)
+    {
+        var request = new HttpRequestMessage(new HttpMethod(method), url);
+        if (json.Length > 0) request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+
+        var response = await Client().SendAsync(request);
+
+        await AssertProblemAsync(response, HttpStatusCode.BadRequest);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var errors = problem.RootElement.GetProperty("errors");
+        Assert.True(errors.TryGetProperty(field, out var messages), errors.GetRawText());
+        Assert.DoesNotContain("System.", messages[0].GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ABodyThatIsntJson_Is415ProblemDetails()
+    {
+        var response = await Client().PutAsync("/api/v1/movies/1/status", new StringContent("status=got", System.Text.Encoding.UTF8, "text/plain"));
+
+        await AssertProblemAsync(response, HttpStatusCode.UnsupportedMediaType);
+    }
+
     [Fact]
     public async Task Docs_LoadWithoutAKey()
     {
