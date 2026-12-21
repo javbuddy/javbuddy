@@ -16,7 +16,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221102641_IndexCachedImageRoleIndex";
+    public override string LastMigrationId => "20261221175017_AddScheduledTaskOutcomeAndBaselines";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2137,6 +2137,29 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("SceneTagExclusions");
             });
 
+        modelBuilder.Entity("Javbuddy.Models.ScheduledTaskBaseline", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<DateTime>("FirstSeenAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("TaskName")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TaskName")
+                    .IsUnique();
+
+                b.ToTable("ScheduledTaskBaselines");
+            });
+
         modelBuilder.Entity("Javbuddy.Models.ScheduledTaskRun", b =>
             {
                 var id = b.Property<int>("Id")
@@ -2149,6 +2172,9 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("ErrorMessage")
+                    .HasColumnType("text");
+
+                b.Property<string>("Outcome")
                     .HasColumnType("text");
 
                 b.Property<int?>("ProgressCurrent")

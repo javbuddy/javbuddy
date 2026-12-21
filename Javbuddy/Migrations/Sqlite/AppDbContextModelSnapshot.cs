@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221102614_IndexCachedImageRoleIndex";
+    public override string LastMigrationId => "20261221174952_AddScheduledTaskOutcomeAndBaselines";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2154,6 +2154,28 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("SceneTagExclusions");
             });
 
+        modelBuilder.Entity("Javbuddy.Models.ScheduledTaskBaseline", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<DateTime>("FirstSeenAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("TaskName")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TaskName")
+                    .IsUnique();
+
+                b.ToTable("ScheduledTaskBaselines");
+            });
+
         modelBuilder.Entity("Javbuddy.Models.ScheduledTaskRun", b =>
             {
                 b.Property<int>("Id")
@@ -2165,6 +2187,10 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("ErrorMessage")
                     .HasMaxLength(2000)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Outcome")
+                    .HasMaxLength(20)
                     .HasColumnType("TEXT");
 
                 b.Property<int?>("ProgressCurrent")

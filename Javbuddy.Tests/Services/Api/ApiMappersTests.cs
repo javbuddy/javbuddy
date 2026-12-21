@@ -78,6 +78,37 @@ public class ApiMappersTests
     }
 
     [Fact]
+    public void ToTaskRun_GivesHowAFinishedRunEnded_AsAnOutcomeName()
+    {
+        var now = DateTime.UtcNow;
+        var interrupted = ApiMappers.ToTaskRun(new ScheduledTaskRun { TaskName = "Library Rescan", QueuedAt = now, StartedAt = now, EndedAt = now, Outcome = ScheduledTaskOutcome.Interrupted });
+        var running = ApiMappers.ToTaskRun(new ScheduledTaskRun { TaskName = "Library Rescan", QueuedAt = now, StartedAt = now });
+        // A row restored without an outcome is read from its error message.
+        var restored = ApiMappers.ToTaskRun(new ScheduledTaskRun { TaskName = "Library Rescan", QueuedAt = now, EndedAt = now, ErrorMessage = ScheduledTaskOutcomes.InterruptedMessage });
+
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(interrupted, WebJson));
+
+        Assert.Equal("failed", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal("interrupted", json.RootElement.GetProperty("outcome").GetString());
+        Assert.Null(running.Outcome);
+        Assert.Equal(TaskRunOutcome.Interrupted, restored.Outcome);
+        Assert.Equal(TaskRunOutcome.Cancelled, ApiMappers.ToTaskRunOutcome(ScheduledTaskOutcome.Cancelled));
+        Assert.Equal(TaskRunOutcome.Succeeded, ApiMappers.ToTaskRunOutcome(ScheduledTaskOutcome.Succeeded));
+        Assert.Equal(TaskRunOutcome.Failed, ApiMappers.ToTaskRunOutcome(ScheduledTaskOutcome.Failed));
+    }
+
+    [Fact]
+    public void ToTaskItem_GivesTheLastRunsOutcome()
+    {
+        var lastRun = new DateTime(2026, 12, 15, 10, 0, 0, DateTimeKind.Utc);
+        var row = new ScheduledTaskRow("Library Rescan", "Syncs.", TimeSpan.FromHours(24), lastRun, null, lastRun, ScheduledTaskOutcome.Interrupted);
+
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(ApiMappers.ToTaskItem(row), WebJson));
+
+        Assert.Equal("interrupted", json.RootElement.GetProperty("lastOutcome").GetString());
+    }
+
+    [Fact]
     public void ToTaskRun_RedactsServerPathsFromTheErrorAndTheSummary()
     {
         var run = ApiMappers.ToTaskRun(new ScheduledTaskRun

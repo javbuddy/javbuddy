@@ -283,12 +283,66 @@ public class SystemTasksTests : InteractiveBunitContext
     public void TheHandedOverOverview_RoundTripsThroughJson()
     {
         var overview = new ScheduledTaskOverview(
-            [new ScheduledTaskRow("Backup", "Backs up the database", TimeSpan.FromDays(1), new DateTime(2026, 12, 20, 3, 0, 0), TimeSpan.FromSeconds(42), new DateTime(2026, 12, 21, 3, 0, 0))],
-            [new ScheduledTaskRun { Id = 7, TaskName = "Backup", QueuedAt = new DateTime(2026, 12, 20, 3, 0, 0), Success = true, ResultSummary = "1 backup" }]);
+            [new ScheduledTaskRow("Backup", "Backs up the database", TimeSpan.FromDays(1), new DateTime(2026, 12, 20, 3, 0, 0), TimeSpan.FromSeconds(42), new DateTime(2026, 12, 21, 3, 0, 0), ScheduledTaskOutcome.Interrupted)],
+            [new ScheduledTaskRun { Id = 7, TaskName = "Backup", QueuedAt = new DateTime(2026, 12, 20, 3, 0, 0), Success = true, Outcome = ScheduledTaskOutcome.Succeeded, ResultSummary = "1 backup" }]);
 
         var back = HandoverJson.RoundTrip(overview);
 
         Assert.Equal(overview.Rows, back.Rows);
         Assert.Equal("1 backup", Assert.Single(back.History).ResultSummary);
+        Assert.Equal(ScheduledTaskOutcome.Succeeded, back.History[0].Outcome);
+    }
+
+    [Fact]
+    public async Task ALastRunCutOffByARestart_IsShownAsInterrupted_NotAsANormalCompletion()
+    {
+        var (factory, _) = SetUpServices();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.ScheduledTaskRuns.Add(new ScheduledTaskRun
+            {
+                TaskName = "Image Cache",
+                QueuedAt = DateTime.UtcNow.AddMinutes(-5),
+                StartedAt = DateTime.UtcNow.AddMinutes(-5),
+                EndedAt = DateTime.UtcNow.AddMinutes(-2),
+                Outcome = ScheduledTaskOutcome.Interrupted,
+                ErrorMessage = ScheduledTaskOutcomes.InterruptedMessage,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var cut = Render<SystemTasks>();
+
+        cut.WaitForAssertion(() =>
+        {
+            var lastExecution = cut.Find(".tasks-row-scheduled:not(.tasks-header) [data-label='Last Execution']");
+            Assert.Contains("2 minutes ago", lastExecution.TextContent);
+            Assert.Equal("Interrupted", lastExecution.QuerySelector(".tasks-outcome")?.TextContent);
+            Assert.Equal("Interrupted", cut.Find(".tasks-queue-name .status-icon-warning").GetAttribute("title"));
+        });
+    }
+
+    [Fact]
+    public async Task ASucceededLastRun_ShowsNoOutcomeLabel()
+    {
+        var (factory, _) = SetUpServices();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.ScheduledTaskRuns.Add(new ScheduledTaskRun
+            {
+                TaskName = "Image Cache",
+                QueuedAt = DateTime.UtcNow.AddMinutes(-5),
+                StartedAt = DateTime.UtcNow.AddMinutes(-5),
+                EndedAt = DateTime.UtcNow.AddMinutes(-2),
+                Success = true,
+                Outcome = ScheduledTaskOutcome.Succeeded,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var cut = Render<SystemTasks>();
+
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".tasks-queue-name .status-icon-ok")));
+        Assert.Empty(cut.FindAll(".tasks-outcome"));
     }
 }
