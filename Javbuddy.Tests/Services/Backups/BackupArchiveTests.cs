@@ -39,6 +39,55 @@ public sealed class BackupArchiveTests : IDisposable
     }
 
     [Fact]
+    public async Task CreateAsync_WritesTheCurrentFormatVersion()
+    {
+        var database = Path.Combine(dir.FullName, "src.db");
+        await File.WriteAllTextAsync(database, "x");
+        var zip = Path.Combine(dir.FullName, "out.zip");
+
+        await BackupArchive.CreateAsync(zip, database, Manifest, CancellationToken.None);
+
+        using var archive = ZipFile.OpenRead(zip);
+        using var json = System.Text.Json.JsonDocument.Parse(archive.GetEntry(BackupArchive.ManifestEntryName)!.Open());
+        Assert.Equal(BackupManifest.CurrentFormatVersion, json.RootElement.GetProperty("FormatVersion").GetInt32());
+        Assert.Equal(1, BackupManifest.CurrentFormatVersion);
+    }
+
+    [Fact]
+    public void ReadManifest_ReadsABackupWithoutFormatVersionAsVersion1()
+    {
+        // backup.json as written before FormatVersion existed (0.x).
+        const string json = """
+            { "AppVersion": "0.16.1", "CreatedUtc": "2026-11-01T04:00:00Z", "MigrationId": "2026_Init",
+              "Movies": 5, "Actors": 4, "Tags": 3, "Scenes": 2 }
+            """;
+
+        var manifest = BackupArchive.ReadManifest(ZipWith((BackupArchive.ManifestEntryName, json), (BackupArchive.DatabaseEntryName, "x")));
+
+        Assert.NotNull(manifest);
+        Assert.Equal(1, manifest.FormatVersion);
+        Assert.Equal("0.16.1", manifest.AppVersion);
+    }
+
+    [Fact]
+    public void ReadManifest_KeepsANewerFormatVersion_SoRestoreCanRefuseIt()
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(Manifest with { FormatVersion = 2 });
+
+        var manifest = BackupArchive.ReadManifest(ZipWith((BackupArchive.ManifestEntryName, json), (BackupArchive.DatabaseEntryName, "x")));
+
+        Assert.Equal(2, manifest?.FormatVersion);
+    }
+
+    [Fact]
+    public void ReadManifest_RejectsAFormatVersionBelow1()
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(Manifest with { FormatVersion = 0 });
+
+        Assert.Null(BackupArchive.ReadManifest(ZipWith((BackupArchive.ManifestEntryName, json), (BackupArchive.DatabaseEntryName, "x"))));
+    }
+
+    [Fact]
     public void ReadManifest_RejectsAnArchiveWithAnyOtherEntries()
     {
         var json = System.Text.Json.JsonSerializer.Serialize(Manifest);

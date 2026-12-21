@@ -79,7 +79,7 @@ public static class BackupArchive
 
             using var stream = zip.GetEntry(ManifestEntryName)!.Open();
             var manifest = JsonSerializer.Deserialize<BackupManifest>(stream);
-            return manifest is { AppVersion: not null, MigrationId: not null } ? manifest : null;
+            return manifest is { AppVersion: not null, MigrationId: not null, FormatVersion: >= 1 } ? manifest : null;
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or JsonException or NotSupportedException)
         {
