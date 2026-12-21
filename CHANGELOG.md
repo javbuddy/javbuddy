@@ -5,9 +5,9 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 Conventions:
 
 - Each release lists its changes under `### Added`, `### Changed`, `### Deprecated`, `### Removed`, `### Fixed` and `### Security`, in that order, leaving out an empty one.
-- A change that needs something from you (editing a setting, a script, a bookmark or a reverse-proxy rule) is a bullet under `### Changed` that starts with **Breaking:**, or **Breaking (API)**, **Breaking (MCP)**, **Breaking (Docker)** and the like for one surface, and says exactly what to change. To find what to do when upgrading over several versions, search this file for "Breaking".
+- A change that needs something from you (editing a setting, a script, a bookmark or a reverse-proxy rule) is a bullet (normally under `### Changed`) that starts with **Breaking:**, or **Breaking (API)**, **Breaking (MCP)**, **Breaking (Docker)** and the like for one surface, and says exactly what to change. To find what to do when upgrading over several versions, search this file for "Breaking".
 - Each bullet starts with a bold one-line summary and names its issue or pull request in parentheses, e.g. `(#255)`, when there is one.
-- Each version heading links to its comparison on GitHub; the links are at the end of the file.
+- Each version heading links to its comparison on GitHub; the links are at the end of the file. A release's tag `vX.Y.Z` must equal `<Version>` in `Directory.Build.props`; the release workflow checks it before publishing the image.
 
 ## [Unreleased]
 
