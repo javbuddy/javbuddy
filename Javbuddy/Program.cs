@@ -124,14 +124,30 @@ using (var scope = app.Services.CreateScope())
     }
 
     var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
-    using var db = factory.CreateDbContext();
-    db.Database.Migrate();
-    if (db.Database.IsSqlite())
-        SqlitePragmaInterceptor.EnableWal(db.Database, app.Logger);
-    else
+    bool migrated;
+    using (var db = factory.CreateDbContext())
+    {
+        // Refuses a database migrated by a newer build (after rolling back an image tag, say) rather than running
+        // against a schema this build doesn't know.
+        migrated = await DatabaseMigrations.MigrateAtStartupAsync(db.Database, app.Logger);
+        if (migrated && db.Database.IsSqlite())
+            SqlitePragmaInterceptor.EnableWal(db.Database, app.Logger);
+    }
+
+    if (!migrated)
+    {
+        // Disposing the app flushes the logged reason before the process exits with an error.
+        scope.Dispose();
+        await app.DisposeAsync();
+        return 1;
+    }
+
+    if (provider == DatabaseProvider.Postgres)
+    {
         // Postgres restores into the migrated schema, row by row, before anything else reads the database.
         await BackupRestoreApplier.ApplyPendingToPostgresAsync(
             BackupLocation.Resolve(app.Configuration), TimeProvider.System, app.Logger);
+    }
 
     var runner = scope.ServiceProvider.GetRequiredService<ScheduledTaskRunner>();
     await runner.CleanUpOrphanedRunsAsync();
@@ -194,3 +210,4 @@ app.MapApiEndpoints();
 app.MapMcpEndpoints();
 
 app.Run();
+return 0;

@@ -22,6 +22,7 @@ Neither needs a database (design-time factories: `Data/DesignTimeDbContextFactor
 - Always inspect each freshly generated migration for spurious column renames before treating it as done — EF Core's migration diff can misread an add+drop as a rename when column order/type shifts, which silently loses data.
 - A data fix-up a schema change needs (`migrationBuilder.Sql`) is written per provider, in that provider's SQL.
 - To squash a set again, delete every file in its folder (the model snapshot too, or EF generates an empty migration), run `dotnet ef migrations add Baseline` for that context, and compare its schema with a database built by the old migrations.
+- The app applies pending migrations at startup (`Data/DatabaseMigrations.cs`, called from `Program.cs`), but first refuses to start when the database has applied a migration this build doesn't know, i.e. a newer build migrated it: EF Core's `Migrate` would silently ignore it. Restoring a backup runs the same check (`BackupDatabase.ValidateAsync`). Migrations are one-way; there is no downgrade path.
 - Backups are SQLite files whichever provider made them (see below), so a SQLite migration must still upgrade an older backup's data even when only Postgres users run the new version.
 
 ## Writing provider-neutral queries
