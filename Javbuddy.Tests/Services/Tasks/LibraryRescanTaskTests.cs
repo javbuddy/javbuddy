@@ -334,6 +334,119 @@ public class LibraryRescanTaskTests
         Assert.Equal(MovieStatus.Got, (await verifyDb.Movies.SingleAsync()).Status);
     }
 
+    [Fact]
+    public async Task RunAsync_GotMovieOrganizedAfterTheFolderListingWasTaken_IsNotReverted()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Movies.AddRange(
+                new Movie { Code = "NEW-001", Status = MovieStatus.Got, MetaTitle = "Organized mid-run", LocalFileSizeBytes = 1_000 },
+                new Movie { Code = "GONE-001", Status = MovieStatus.Got, LocalFileSizeBytes = 1_000 });
+            await db.SaveChangesAsync();
+        }
+
+        // The listing is taken first and lacks NEW-001, whose folder the torrent sorter creates while the
+        // run is still importing; the lookup at revert time does find it. GONE-001's folder is gone for real.
+        var client = CreateLocalLibraryClient(folderCodes: []);
+        client.ResolveMovieFolderPathAsync("NEW-001", Arg.Any<CancellationToken>()).Returns("/library/NEW-001");
+        client.ResolveMovieFolderPathAsync("GONE-001", Arg.Any<CancellationToken>()).Returns((string?)null);
+        var task = new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance);
+
+        var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
+
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        var movies = await verifyDb.Movies.ToDictionaryAsync(m => m.Code!);
+        Assert.Equal(MovieStatus.Got, movies["NEW-001"].Status);
+        Assert.Equal(1_000, movies["NEW-001"].LocalFileSizeBytes);
+        Assert.Equal(MovieStatus.Missing, movies["GONE-001"].Status);
+        Assert.Contains("1 movie(s) reverted to Missing", summary);
+    }
+
+    [Fact]
+    public async Task RunAsync_RevertOnlyTouchesTheMoviesItReverts_AndRemovesTheirVersionRows()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var gone = new Movie { Code = "GONE-002", Status = MovieStatus.Got };
+            gone.MovieFiles.Add(new MovieFile { FileName = "a.mp4" });
+            var kept = new Movie { Code = "KEEP-002", Status = MovieStatus.Got };
+            kept.MovieFiles.Add(new MovieFile { FileName = "b.mp4" });
+            db.Movies.AddRange(gone, kept);
+            await db.SaveChangesAsync();
+        }
+
+        var client = CreateLocalLibraryClient(folderCodes: ["KEEP-002"]);
+        await new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
+
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        Assert.Equal(["b.mp4"], await verifyDb.MovieFiles.Select(f => f.FileName).ToListAsync());
+        Assert.Equal(MovieStatus.Missing, (await verifyDb.Movies.SingleAsync(m => m.Code == "GONE-002")).Status);
+    }
+
+    [Fact]
+    public async Task RunAsync_ImportsAndPromotesMoreMoviesThanOneChunk_WithTheSameActorsAndTagsAsOneByOne()
+    {
+        using var factory = new TestDbContextFactory();
+        using var library = new TempLibrary();
+        const int newFolders = 130;   // More than one chunk of 100.
+        const int missingMovies = 120;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var actor = new Actor { FirstName = "Aoi", LastName = "Sora" };
+            actor.Aliases.Add(new ActorAlias { Name = "Sora Aoi Alias" });
+            db.Actors.Add(actor);
+            db.Tags.Add(new Tag { Name = "Known" });
+            db.Movies.AddRange(Enumerable.Range(0, missingMovies).Select(i => new Movie { Code = $"MIS-{i:000}", Status = MovieStatus.Missing }));
+            await db.SaveChangesAsync();
+        }
+
+        foreach (var code in Enumerable.Range(0, newFolders).Select(i => $"IMP-{i:000}").Concat(Enumerable.Range(0, missingMovies).Select(i => $"MIS-{i:000}")))
+        {
+            var folder = library.AddFolder(code, code + ".mp4");
+            var cast = code.EndsWith('0') ? "<actor><name>Sora Aoi Alias</name></actor><actor><name>Unknown Person</name></actor>" : "<actor><name>Aoi Sora</name></actor>";
+            File.WriteAllText(Path.Combine(folder, code + ".nfo"),
+                $"<?xml version=\"1.0\" encoding=\"utf-8\"?><movie><title>{code}</title><genre>Known</genre><genre>Fresh</genre><genre>Junk</genre>{cast}</movie>");
+        }
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.IgnoredTags.Add(new IgnoredTag { Value = "Junk", MatchMode = TagMatchMode.CaseInsensitive });
+            await db.SaveChangesAsync();
+        }
+
+        var summary = await new LibraryRescanTask(factory, CreateRealClient(factory, library), NullLogger<LibraryRescanTask>.Instance)
+            .RunAsync(CancellationToken.None, NoopProgress);
+
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        Assert.Contains($"{missingMovies} Missing movie(s) found and marked Got, {newFolders} new movie(s) imported", summary);
+        var movies = await verifyDb.Movies.ToListAsync();
+        Assert.Equal(newFolders + missingMovies, movies.Count);
+        Assert.All(movies, m => Assert.Equal(MovieStatus.Got, m.Status));
+        // Each new tag is created once however many movies of the batch carry it; the ignored one never.
+        Assert.Equal(["Fresh", "Known"], await verifyDb.Tags.OrderBy(t => t.Name).Select(t => t.Name).ToListAsync());
+        Assert.All(movies, m => Assert.Equal("Fresh, Known", m.MetaGenres));
+        Assert.Equal(movies.Count * 2, await verifyDb.MovieTags.CountAsync());
+        // The alias and the reversed name resolve to the tracked actor and are worded as their main name; the stranger stays unmatched.
+        var actorId = await verifyDb.Actors.Select(a => a.Id).SingleAsync();
+        Assert.Equal(movies.Count, await verifyDb.MovieActors.Where(link => link.ActorId == actorId).CountAsync());
+        Assert.Equal(movies.Count, await verifyDb.MovieActors.CountAsync());
+        foreach (var movie in movies)
+        {
+            if (movie.Code!.EndsWith('0'))
+            {
+                Assert.Equal("Sora Aoi, Unknown Person", movie.MetaActresses);
+                Assert.True(movie.HasUnmatchedActors);
+                Assert.Equal("Unknown Person", movie.UnmatchedActorNames);
+            }
+            else
+            {
+                Assert.Equal("Sora Aoi", movie.MetaActresses);
+                Assert.False(movie.HasUnmatchedActors);
+            }
+        }
+    }
+
     [Theory]
     [InlineData("/offline", MovieStatus.Got)]     // on the offline root: left alone
     [InlineData("/online", MovieStatus.Missing)]  // on the reachable root: genuinely gone

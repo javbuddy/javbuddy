@@ -146,24 +146,34 @@ public class LibraryRescanTask(
 
         var promoted = new List<(int Id, bool NfoIsGenerated)>();
         var processed = 0;
-        foreach (var (id, code) in candidates)
+        foreach (var chunk in candidates.Chunk(ApplyChunkSize))
         {
-            ct.ThrowIfCancellationRequested();
-            try
+            // The folders are read first, then the chunk is applied in one go, on one context, with the actor
+            // and tag catalogs loaded once for it instead of once per movie.
+            var found = new List<(int Id, LocalMovieMetadata Metadata)>();
+            foreach (var (id, code) in chunk)
             {
-                if (await PromoteOneAsync(id, code, ct) is { } nfoIsGenerated)
+                ct.ThrowIfCancellationRequested();
+                try
                 {
-                    promoted.Add((id, nfoIsGenerated));
+                    var local = await localLibraryClient.TryGetMetadataAsync(code, ct, includeMediaInfo: false);
+                    // Only a video file makes the movie Got: an .nfo or artwork on its own isn't the movie.
+                    if (local.Found && local.Metadata is { VideoFiles.Count: > 0 } metadata)
+                    {
+                        found.Add((id, metadata));
+                    }
                 }
+                // As in import: one folder's I/O trouble leaves that movie Missing until the next run.
+                catch (IOException)
+                {
+                }
+                catch (UnauthorizedAccessException)
+                {
+                }
+                progress.Report(new TaskProgress(++processed, candidates.Count, "Finding Missing movies whose files arrived"));
             }
-            // As in import: one folder's I/O trouble leaves that movie Missing until the next run.
-            catch (IOException)
-            {
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
-            progress.Report(new TaskProgress(++processed, candidates.Count, "Finding Missing movies whose files arrived"));
+
+            promoted.AddRange(await PromoteChunkAsync(found, ct));
         }
 
         if (promoted.Count > 0)
@@ -173,29 +183,40 @@ public class LibraryRescanTask(
         return promoted;
     }
 
-    /// <summary>Promotes one movie; returns whether its folder's metadata was generated (no .nfo), or null
-    /// when it stays Missing.</summary>
-    private async Task<bool?> PromoteOneAsync(int movieId, string code, CancellationToken ct)
+    /// <summary>How many movies are applied on one context (and under one hold of the tag lock) at a time.</summary>
+    private const int ApplyChunkSize = 100;
+
+    /// <summary>Marks the chunk's movies Got and applies their folders' metadata; returns each promoted movie with
+    /// whether its folder's metadata was generated (no .nfo). A movie that is no longer Missing is left alone.</summary>
+    private async Task<List<(int Id, bool NfoIsGenerated)>> PromoteChunkAsync(List<(int Id, LocalMovieMetadata Metadata)> found, CancellationToken ct)
     {
-        // Media info is probed by ProbeMediaInfoAsync later in this run, so not here as well.
-        var local = await localLibraryClient.TryGetMetadataAsync(code, ct, includeMediaInfo: false);
-        // Only a video file makes the movie Got: an .nfo or artwork on its own isn't the movie.
-        if (!local.Found || local.Metadata is not { VideoFiles.Count: > 0 } metadata) return null;
+        var promoted = new List<(int Id, bool NfoIsGenerated)>();
+        if (found.Count == 0) return promoted;
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var movie = await db.Movies.FindAsync([movieId], ct);
-        if (movie is null || movie.Status != MovieStatus.Missing) return null;
+        var ids = found.Select(f => f.Id).ToList();
+        var movies = (await db.Movies.Where(m => ids.Contains(m.Id)).ToListAsync(ct)).ToDictionary(m => m.Id);
+        var actors = await MovieActorAssociation.LoadActorIndexAsync(db, ct);
+        // Held until the chunk is saved, so a tag created here is committed before another writer can look for it.
+        using var tags = await TagNormalization.TagNormalizationSession.StartAsync(db, ct);
 
-        movie.Status = MovieStatus.Got;
-        LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, metadata);
-        await MovieActorAssociation.SynchronizeAsync(db, movie, ct);
-        if (!metadata.IsGenerated)
+        foreach (var (id, metadata) in found)
         {
-            await TagNormalization.ApplyToMovieAsync(db, movie, metadata.Genres, ct);
+            if (!movies.TryGetValue(id, out var movie) || movie.Status != MovieStatus.Missing) continue;
+
+            movie.Status = MovieStatus.Got;
+            LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, metadata);
+            await MovieActorAssociation.SynchronizeAsync(db, movie, actors, ct);
+            if (!metadata.IsGenerated)
+            {
+                await tags.ApplyAsync(movie, metadata.Genres, ct);
+            }
+            promoted.Add((id, metadata.IsGenerated));
+            logger.LogDebug("Local video file found for Missing movie {Code} — marked Got", movie.Code);
         }
+
         await db.SaveChangesAsync(ct);
-        logger.LogDebug("Local video file found for Missing movie {Code} — marked Got", code);
-        return metadata.IsGenerated;
+        return promoted;
     }
 
     /// <summary>Applying a promoted movie's .nfo blanks a runtime it lacks, so once ProbeMediaInfoAsync has
@@ -232,53 +253,48 @@ public class LibraryRescanTask(
         var imported = 0;
         var processed = 0;
         var lastMovieChangeNotifyAt = DateTime.UtcNow;
-        var notifyLock = new object();
         using var semaphore = new SemaphoreSlim(MaxConcurrency);
 
-        var tasks = newCodes.Select(async code =>
+        foreach (var chunk in newCodes.Chunk(ApplyChunkSize))
         {
-            await semaphore.WaitAsync(ct);
-            try
+            // Create the rows and read the folders concurrently (that's the slow part), then apply the chunk's
+            // metadata on one context with the actor and tag catalogs loaded once for it.
+            var read = await Task.WhenAll(chunk.Select(async code =>
             {
-                await ImportOneAsync(code, ct);
-                Interlocked.Increment(ref imported);
-
-                if (movieChangeNotifier is not null)
+                await semaphore.WaitAsync(ct);
+                try
                 {
-                    var now = DateTime.UtcNow;
-                    var shouldNotify = false;
-                    lock (notifyLock)
-                    {
-                        if (now - lastMovieChangeNotifyAt >= notifyThrottle)
-                        {
-                            lastMovieChangeNotifyAt = now;
-                            shouldNotify = true;
-                        }
-                    }
-                    if (shouldNotify)
-                    {
-                        movieChangeNotifier.NotifyChanged();
-                    }
+                    return await CreateAndReadAsync(code, ct);
                 }
-            }
-            // One folder's I/O trouble (permission-denied, a corrupt/inaccessible entry — see
-            // ProbeMediaInfoAsync's comment below) must not take out the whole batch via
-            // Task.WhenAll; just leave that code untracked for this run and retry it next time.
-            catch (IOException)
-            {
-            }
-            catch (UnauthorizedAccessException)
-            {
-            }
-            finally
-            {
-                var done = Interlocked.Increment(ref processed);
-                progress.Report(new TaskProgress(done, newCodes.Count, "Importing new movies"));
-                semaphore.Release();
-            }
-        });
+                // One folder's I/O trouble (permission-denied, a corrupt/inaccessible entry — see
+                // ProbeMediaInfoAsync's comment below) must not take out the whole batch via
+                // Task.WhenAll; just leave that code untracked for this run and retry it next time.
+                catch (IOException)
+                {
+                    return null;
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    return null;
+                }
+                finally
+                {
+                    var done = Interlocked.Increment(ref processed);
+                    progress.Report(new TaskProgress(done, newCodes.Count, "Importing new movies"));
+                    semaphore.Release();
+                }
+            }));
 
-        await Task.WhenAll(tasks);
+            var rows = read.OfType<ImportedRow>().ToList();
+            await ApplyImportedChunkAsync(rows.Where(r => r.Metadata is not null).ToList(), ct);
+            imported += rows.Count;
+
+            if (movieChangeNotifier is not null && DateTime.UtcNow - lastMovieChangeNotifyAt >= notifyThrottle)
+            {
+                lastMovieChangeNotifyAt = DateTime.UtcNow;
+                movieChangeNotifier.NotifyChanged();
+            }
+        }
 
         if (imported > 0)
         {
@@ -288,7 +304,10 @@ public class LibraryRescanTask(
         return imported;
     }
 
-    private async Task ImportOneAsync(string code, CancellationToken ct)
+    private sealed record ImportedRow(int MovieId, LocalMovieMetadata? Metadata);
+
+    /// <summary>Saves the new Got row for a folder and reads its folder; the metadata is null when it has none.</summary>
+    private async Task<ImportedRow> CreateAndReadAsync(string code, CancellationToken ct)
     {
         var movie = new Movie { Code = code, Status = MovieStatus.Got, ContentType = MovieAddService.ContentTypeFor(code), NewArtworkPending = true };
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
@@ -299,20 +318,35 @@ public class LibraryRescanTask(
         }
 
         var local = await localLibraryClient.TryGetMetadataAsync(code, ct);
-        if (!local.Found || local.Metadata is null) return;
+        return new ImportedRow(movie.Id, local.Found ? local.Metadata : null);
+    }
 
-        await using var trackedDb = await dbFactory.CreateDbContextAsync(ct);
-        var tracked = await trackedDb.Movies.FindAsync(new object[] { movie.Id }, ct);
-        if (tracked is null) return;
+    private async Task ApplyImportedChunkAsync(List<ImportedRow> rows, CancellationToken ct)
+    {
+        if (rows.Count == 0) return;
 
-        LocalLibraryMetadataMapper.Apply(tracked, local.Metadata);
-        LocalLibraryMetadataMapper.FillMissingRuntimeFromMedia(tracked, local.Metadata);
-        await MovieActorAssociation.SynchronizeAsync(trackedDb, tracked, ct);
-        if (!local.Metadata.IsGenerated)
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var ids = rows.Select(r => r.MovieId).ToList();
+        var movies = (await db.Movies.Where(m => ids.Contains(m.Id)).ToListAsync(ct)).ToDictionary(m => m.Id);
+        var actors = await MovieActorAssociation.LoadActorIndexAsync(db, ct);
+        // Held until the chunk is saved, so a tag created here is committed before another writer can look for it.
+        using var tags = await TagNormalization.TagNormalizationSession.StartAsync(db, ct);
+
+        foreach (var row in rows)
         {
-            await TagNormalization.ApplyToMovieAsync(trackedDb, tracked, local.Metadata.Genres, ct);
+            if (!movies.TryGetValue(row.MovieId, out var tracked)) continue;
+
+            var metadata = row.Metadata!;
+            LocalLibraryMetadataMapper.Apply(tracked, metadata);
+            LocalLibraryMetadataMapper.FillMissingRuntimeFromMedia(tracked, metadata);
+            await MovieActorAssociation.SynchronizeAsync(db, tracked, actors, ct);
+            if (!metadata.IsGenerated)
+            {
+                await tags.ApplyAsync(tracked, metadata.Genres, ct);
+            }
         }
-        await trackedDb.SaveChangesAsync(ct);
+
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>Reverts any Got movie whose folder isn't in the current listing back to Missing,
@@ -322,9 +356,13 @@ public class LibraryRescanTask(
     private async Task<int> RevertDeletedMoviesAsync(FolderCodeMatcher folders, UnreachableRoots unreachableRoots, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var gotMovies = await db.Movies.Include(m => m.MovieFiles).Where(m => m.Status == MovieStatus.Got && m.Code != null).ToListAsync(ct);
+        // Only what the check needs, untracked: the Got movies are most of the library.
+        var gotMovies = await db.Movies
+            .Where(m => m.Status == MovieStatus.Got && m.Code != null)
+            .Select(m => new { m.Id, m.Code, m.LocalRootPath })
+            .ToListAsync(ct);
 
-        var reverted = 0;
+        var candidates = new List<(int Id, string Code)>();
         foreach (var movie in gotMovies)
         {
             if (folders.Matches(movie.Code!)) continue;
@@ -333,11 +371,52 @@ public class LibraryRescanTask(
             // with no recorded root could be on any root, so it's only judged when all are reachable.
             if (unreachableRoots.MayHide(movie.LocalRootPath)) continue;
 
-            movie.Status = MovieStatus.Missing;
-            LocalLibraryMetadataMapper.ClearLocalFileData(movie);
-            db.MovieFiles.RemoveRange(movie.MovieFiles);
-            logger.LogDebug("Local file no longer found for {Code} — reverted to Missing", movie.Code);
-            reverted++;
+            candidates.Add((movie.Id, movie.Code!));
+        }
+
+        // The listing was taken before the promote and import phases, which can take minutes, so a folder that
+        // appeared since (the torrent sorter organizing a movie, a manual Rescan) is missing from it. Look each
+        // candidate's folder up afresh: only a folder that is really gone reverts the movie.
+        var gone = new List<(int Id, string Code)>();
+        foreach (var candidate in candidates)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                if (string.IsNullOrWhiteSpace(await localLibraryClient.ResolveMovieFolderPathAsync(candidate.Code, ct)))
+                {
+                    gone.Add(candidate);
+                }
+            }
+            // A folder that can't be read proves nothing either way: leave the movie as it is until the next run.
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+
+        var reverted = 0;
+        foreach (var chunk in gone.Chunk(ApplyChunkSize))
+        {
+            var ids = chunk.Select(c => c.Id).ToList();
+            // Only the movies to revert are tracked. Status is checked again on the loaded row, so one that left
+            // Got since the projection above isn't touched.
+            var movies = await db.Movies.Include(m => m.MovieFiles)
+                .Where(m => ids.Contains(m.Id) && m.Status == MovieStatus.Got)
+                .ToListAsync(ct);
+            foreach (var movie in movies)
+            {
+                movie.Status = MovieStatus.Missing;
+                LocalLibraryMetadataMapper.ClearLocalFileData(movie);
+                db.MovieFiles.RemoveRange(movie.MovieFiles);
+                logger.LogDebug("Local file no longer found for {Code} — reverted to Missing", movie.Code);
+                reverted++;
+            }
+
+            await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
         }
 
         // Earlier versions reverted a movie without removing its version rows. A non-Got movie with no

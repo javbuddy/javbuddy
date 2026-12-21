@@ -12,9 +12,17 @@ namespace Javbuddy.Services.Movies;
 /// that summary so each tracked actor appears once, under their main name.</summary>
 public static class MovieActorAssociation
 {
-    public static async Task SynchronizeAsync(AppDbContext db, Movie movie, CancellationToken ct = default)
+    /// <summary>The tracked actors' names, indexed for matching. Load it once for a batch of movies and pass it to
+    /// <see cref="SynchronizeAsync(AppDbContext, Movie, ActorMatching.ActorIndex, CancellationToken)"/>, instead of
+    /// letting every movie reload every actor and alias. It is a snapshot: build a fresh one per chunk of a long batch.</summary>
+    public static async Task<ActorMatching.ActorIndex> LoadActorIndexAsync(AppDbContext db, CancellationToken ct = default) =>
+        new(await ActorMatching.LoadActorLookupsAsync(db, ct));
+
+    public static async Task SynchronizeAsync(AppDbContext db, Movie movie, CancellationToken ct = default) =>
+        await SynchronizeAsync(db, movie, await LoadActorIndexAsync(db, ct), ct);
+
+    public static async Task SynchronizeAsync(AppDbContext db, Movie movie, ActorMatching.ActorIndex actors, CancellationToken ct = default)
     {
-        var actors = new ActorMatching.ActorIndex(await ActorMatching.LoadActorLookupsAsync(db, ct));
         var cast = ResolveCast(movie.MetaActresses, actors);
         ApplyCast(movie, cast);
 
