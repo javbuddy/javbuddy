@@ -69,7 +69,22 @@ public class FlareSolverrConnectionSectionTests : BunitContext
     }
 
     [Fact]
-    public void EnvironmentConfiguration_LocksTheForm()
+    public void TheEnvironmentAddress_LocksOnlyTheAddress()
+    {
+        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["ChallengeSolver:BaseUrl"] = "http://env:8191" }).Build());
+
+        var cut = Render<FlareSolverrConnectionSection>();
+
+        Assert.Contains("ChallengeSolver__BaseUrl", cut.Markup);
+        Assert.Equal("http://env:8191", cut.FindAll("input")[0].GetAttribute("value"));
+        Assert.True(cut.FindAll("input")[0].HasAttribute("disabled"));
+        Assert.False(cut.FindAll("input")[1].HasAttribute("disabled"));
+        Assert.False(cut.Find("button[type=submit]").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public void TheDeprecatedFlareSolverrName_StillLocksTheAddress()
     {
         Services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["FlareSolverr:BaseUrl"] = "http://env:8191" }).Build());

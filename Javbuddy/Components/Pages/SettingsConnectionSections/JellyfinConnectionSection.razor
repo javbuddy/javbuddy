@@ -1,14 +1,17 @@
 @using Javbuddy.Models
 @using Javbuddy.Services.Jellyfin
 @using Javbuddy.Services.MediaServer
+@using Javbuddy.Services.Tasks
 @inject IJellyfinClient JellyfinClient
 @inject IConnectionSettingsSaveService ConnectionSettingsSaveService
 @inject IConfiguration Configuration
 
 <ConnectionSettingsCard TSettings="JellyfinSettings"
                          Title="Jellyfin"
-                         EnvConfigured="envConfigured"
-                         Settings="settings"
+                         EnvConfigured="form.AnyLocked"
+                         EnvVariables="form.EnvVariables"
+                         AllFieldsLocked="form.AllLocked"
+                         Settings="form.Settings"
                          FormName="jellyfin-settings"
                          OnSave="Save"
                          OnTest="TestConnection"
@@ -34,16 +37,12 @@
         Used to link movies and actors to their Jellyfin pages for the "Open in Jellyfin" buttons. Create an
         API key under Jellyfin's Dashboard → API Keys.
     </Description>
-    <EnvBanner>
-        Configured via environment variables (<code>Jellyfin__BaseUrl</code> / <code>Jellyfin__ApiKey</code> / <code>Jellyfin__Enabled</code>).
-        These take precedence over the form below.
-    </EnvBanner>
     <FormFields>
         <div class="mb-3">
             <div class="form-check">
                 <input class="form-check-input" type="checkbox" id="jellyfin-enabled"
-                       @bind="settings!.Enabled"
-                       disabled="@(enabledEnvConfigured || envConfigured)" />
+                       @bind="form.Settings!.Enabled"
+                       disabled="@form.IsLocked(nameof(JellyfinSettings.Enabled))" />
                 <label class="form-check-label" for="jellyfin-enabled">
                     Enable Jellyfin integration
                 </label>
@@ -52,17 +51,17 @@
         </div>
         <div class="mb-3">
             <label class="form-label">Base URL (internal API)</label>
-            <InputText class="form-control" @bind-Value="settings!.BaseUrl" placeholder="http://localhost:8096" disabled="@envConfigured" />
+            <InputText class="form-control" @bind-Value="form.Settings!.BaseUrl" placeholder="http://localhost:8096" disabled="@form.IsLocked(nameof(JellyfinSettings.BaseUrl))" />
             <div class="form-text">Internal address used by this server to query Jellyfin API.</div>
         </div>
         <div class="mb-3">
             <label class="form-label">External URL (optional)</label>
-            <InputText class="form-control" @bind-Value="settings!.ExternalUrl" placeholder="https://jellyfin.yourdomain.com" disabled="@envConfigured" />
+            <InputText class="form-control" @bind-Value="form.Settings!.ExternalUrl" placeholder="https://jellyfin.yourdomain.com" disabled="@form.IsLocked(nameof(JellyfinSettings.ExternalUrl))" />
             <div class="form-text">Public browser URL for "Open in Jellyfin" buttons (falls back to Base URL if empty).</div>
         </div>
         <div class="mb-3">
             <label class="form-label">API key</label>
-            <InputText class="form-control" type="password" @bind-Value="settings!.ApiKey" placeholder="…" disabled="@envConfigured" />
+            <InputText class="form-control" type="password" @bind-Value="form.Settings!.ApiKey" placeholder="…" disabled="@form.IsLocked(nameof(JellyfinSettings.ApiKey))" />
         </div>
     </FormFields>
     <ExtraContent>
@@ -88,12 +87,10 @@
 </ConnectionSettingsCard>
 
 @code {
-    private JellyfinSettings? settings;
+    private EnvFieldForm<JellyfinSettings> form = null!;
     private MediaServerTestResult? testResult;
     private bool testing;
     private bool saved;
-    private bool envConfigured;
-    private bool enabledEnvConfigured;
     private double linkSyncIntervalHours = 6;
     private DateTime? lastLinkSyncAt;
     private int lastLinkSyncChecked;
@@ -103,46 +100,22 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var envEnabled = JellyfinEnvConfig.GetEnabled(Configuration);
-        enabledEnvConfigured = envEnabled.HasValue;
+        form = new EnvFieldForm<JellyfinSettings>(JellyfinEnvConfig.Fields, Configuration);
+        var stored = await ConnectionSettingsSaveService.GetJellyfinAsync();
+        form.Load(stored);
 
-        envConfigured = JellyfinEnvConfig.IsSet(Configuration);
-        if (envConfigured)
-        {
-            settings = new JellyfinSettings
-            {
-                Enabled = envEnabled ?? true,
-                BaseUrl = JellyfinEnvConfig.GetBaseUrl(Configuration),
-                ExternalUrl = JellyfinEnvConfig.GetExternalUrl(Configuration),
-                ApiKey = JellyfinEnvConfig.GetApiKey(Configuration)
-            };
-        }
-        else
-        {
-            settings = await ConnectionSettingsSaveService.GetJellyfinAsync();
-            if (envEnabled.HasValue)
-            {
-                settings.Enabled = envEnabled.Value;
-            }
-        }
+        linkSyncIntervalHours = JellyfinLinkSyncTask.ReadInterval(Configuration).TotalHours;
 
-        var configuredIntervalHours = Configuration["Jellyfin:LinkSyncIntervalHours"];
-        if (double.TryParse(configuredIntervalHours, out var hours) && hours > 0)
-        {
-            linkSyncIntervalHours = Math.Max(hours, 0.25);
-        }
-
-        var syncStats = await ConnectionSettingsSaveService.GetJellyfinAsync();
-        lastLinkSyncAt = syncStats.LastLinkSyncAt;
-        lastLinkSyncChecked = syncStats.LastLinkSyncChecked ?? 0;
-        lastLinkSyncMatched = syncStats.LastLinkSyncMatched ?? 0;
+        lastLinkSyncAt = stored.LastLinkSyncAt;
+        lastLinkSyncChecked = stored.LastLinkSyncChecked ?? 0;
+        lastLinkSyncMatched = stored.LastLinkSyncMatched ?? 0;
     }
 
     private async Task Save()
     {
         saved = false;
         testResult = null;
-        await ConnectionSettingsSaveService.SaveJellyfinConnectionAsync(settings!);
+        await ConnectionSettingsSaveService.SaveJellyfinConnectionAsync(form.ToSave());
         saved = true;
     }
 
@@ -152,8 +125,8 @@
         testResult = null;
         try
         {
-            // Env-configured settings aren't editable and must not be written to the database.
-            if (!envConfigured)
+            // Save what's editable first; environment values are never written to the database.
+            if (!form.AllLocked)
             {
                 await Save();
             }

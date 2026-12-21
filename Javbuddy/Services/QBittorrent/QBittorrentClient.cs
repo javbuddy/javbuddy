@@ -61,22 +61,23 @@ public interface IQBittorrentClient
     Task<QBittorrentFilesResult> GetTorrentFilesAsync(string hash, CancellationToken ct = default);
 }
 
-/// <summary>Reads qBittorrent connection settings from environment variables / appsettings
-/// ("QBittorrent:BaseUrl", "QBittorrent:ExternalUrl", "QBittorrent:ApiKey" —
-/// standard .NET env form "QBittorrent__BaseUrl", "QBittorrent__ExternalUrl" etc.), which take precedence over the Settings page when set.</summary>
+/// <summary>Reads qBittorrent settings from environment variables / appsettings ("QBittorrent:BaseUrl",
+/// "QBittorrent:ExternalUrl", "QBittorrent:ApiKey", "QBittorrent:Category" — standard .NET env form
+/// "QBittorrent__BaseUrl" etc.), each overriding its own Settings field (see <see cref="EnvFieldSet{TSettings}"/>).
+/// Category is optional: the connection works without one.</summary>
 public static class QBittorrentEnvConfig
 {
-    public static string? GetBaseUrl(IConfiguration configuration) => configuration["QBittorrent:BaseUrl"];
-    public static string? GetExternalUrl(IConfiguration configuration) => configuration["QBittorrent:ExternalUrl"];
-    public static string? GetApiKey(IConfiguration configuration) => configuration["QBittorrent:ApiKey"];
+    public static readonly EnvFieldSet<QBittorrentSettings> Fields = new EnvFieldSet<QBittorrentSettings>()
+        .Text(nameof(QBittorrentSettings.BaseUrl), "QBittorrent:BaseUrl", s => s.BaseUrl, (s, v) => s.BaseUrl = v)
+        .Text(nameof(QBittorrentSettings.ExternalUrl), "QBittorrent:ExternalUrl", s => s.ExternalUrl, (s, v) => s.ExternalUrl = v)
+        .Text(nameof(QBittorrentSettings.ApiKey), "QBittorrent:ApiKey", s => s.ApiKey, (s, v) => s.ApiKey = v)
+        .Text(nameof(QBittorrentSettings.Category), "QBittorrent:Category", s => s.Category, (s, v) => s.Category = v);
 
-    /// <summary>Optional — unlike BaseUrl/ApiKey, a category isn't required for the
-    /// connection to work, and can be set here even when the rest of the settings row comes
-    /// from the Settings page (or vice versa).</summary>
-    public static string? GetCategory(IConfiguration configuration) => configuration["QBittorrent:Category"];
+    public static bool HasRequiredFields(QBittorrentSettings settings) =>
+        !string.IsNullOrWhiteSpace(settings.BaseUrl) && !string.IsNullOrWhiteSpace(settings.ApiKey);
 
-    public static bool IsSet(IConfiguration configuration) =>
-        EnvConfig.AllSet(GetBaseUrl(configuration), GetApiKey(configuration));
+    /// <summary>Whether any field is set by the environment.</summary>
+    public static bool IsSet(IConfiguration configuration) => Fields.AnySet(configuration);
 }
 
 /// <summary>Talks to qBittorrent's WebUI API v2, authenticating every request with the WebUI API key
@@ -88,13 +89,17 @@ public static class QBittorrentEnvConfig
 /// configured, every torrent added here also gets tagged with it and GetTorrentsAsync is
 /// scoped to it, so this app's downloads don't mix with unrelated torrents in the same
 /// qBittorrent instance. GetAllTorrentsAsync and GetTorrentsByHashAsync ignore the category,
-/// for Activity &gt; Torrents and for torrents taken over from it.
-/// GetSettingsAsync stays bespoke (not EffectiveSettingsResolver) because Category is independently
-/// overridable regardless of whether the connection fields (BaseUrl/ApiKey) come
-/// from env or the DB row — a shape EffectiveSettingsResolver's single env-or-DB switch doesn't fit.</summary>
+/// for Activity &gt; Torrents and for torrents taken over from it.</summary>
 public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : ApiClientBase<QBittorrentSettings>(httpClientFactory, dbFactory, configuration), IQBittorrentClient
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
+
+    private readonly EffectiveSettingsResolver<QBittorrentSettings> settingsResolver = new(
+        dbFactory,
+        configuration,
+        QBittorrentEnvConfig.Fields,
+        (db, ct) => db.QBittorrentSettings.ReadSingleRowAsync(ct),
+        QBittorrentEnvConfig.HasRequiredFields);
 
     public const string NotConfiguredMessage = "Set a base URL and API key first.";
     public const string ApiKeyRejectedMessage = "qBittorrent rejected the API key. Check the key; API keys need qBittorrent 5.2.0 or later.";
@@ -326,44 +331,5 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
     private static bool IsRejected(HttpResponseMessage response) =>
         response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;
 
-    protected override async Task<QBittorrentSettings?> GetSettingsAsync(CancellationToken ct)
-    {
-        if (!QBittorrentEnvConfig.IsSet(Configuration))
-        {
-            await using var db = await DbFactory.CreateDbContextAsync(ct);
-            var settings = await db.QBittorrentSettings.ReadSingleRowAsync(ct);
-            if (string.IsNullOrWhiteSpace(settings?.BaseUrl) || string.IsNullOrWhiteSpace(settings?.ApiKey))
-            {
-                return null;
-            }
-
-            // QBittorrent:Category wins over the saved row, as the Settings page's locked field promises.
-            var envCategory = QBittorrentEnvConfig.GetCategory(Configuration);
-            return new QBittorrentSettings
-            {
-                BaseUrl = settings.BaseUrl,
-                ExternalUrl = settings.ExternalUrl,
-                ApiKey = settings.ApiKey,
-                Category = string.IsNullOrWhiteSpace(envCategory) ? settings.Category : envCategory
-            };
-        }
-
-        // Connection is env-configured, but Category is independent — fall back to whatever
-        // is saved on the DB row (if any) when there's no QBittorrent:Category env override.
-        var category = QBittorrentEnvConfig.GetCategory(Configuration);
-        if (string.IsNullOrWhiteSpace(category))
-        {
-            await using var db = await DbFactory.CreateDbContextAsync(ct);
-            var row = await db.QBittorrentSettings.ReadSingleRowAsync(ct);
-            category = row?.Category;
-        }
-
-        return new QBittorrentSettings
-        {
-            BaseUrl = QBittorrentEnvConfig.GetBaseUrl(Configuration),
-            ExternalUrl = QBittorrentEnvConfig.GetExternalUrl(Configuration),
-            ApiKey = QBittorrentEnvConfig.GetApiKey(Configuration),
-            Category = category
-        };
-    }
+    protected override Task<QBittorrentSettings?> GetSettingsAsync(CancellationToken ct) => settingsResolver.ResolveAsync(ct);
 }

@@ -1,6 +1,7 @@
 using System.Net;
 using Javbuddy.Models;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
@@ -433,7 +434,7 @@ public class MovieCoverCropServiceTests
 
         Assert.True(result.Success);
         Assert.Equal("image/webp", result.ContentType);
-        Assert.Contains("Javbuddy/1.0", handler.LastRequest!.Headers.UserAgent.ToString());
+        Assert.Contains($"Javbuddy/{AppUserAgent.ProductVersion}", handler.LastRequest!.Headers.UserAgent.ToString());
         Assert.Contains(handler.LastRequest.Headers.Accept, a => a.MediaType == "image/webp");
     }
 

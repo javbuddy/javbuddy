@@ -1,4 +1,3 @@
-using System.Globalization;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
@@ -13,7 +12,7 @@ public static class ApexPlaybackEnvConfig
 {
     public static double? GetSeconds(IConfiguration configuration, string field)
     {
-        if (!double.TryParse(configuration[$"ApexPlayback:{field}"], NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+        if (EnvConfig.GetDouble(configuration, $"ApexPlayback:{field}") is not { } value)
             return null;
         var error = field == nameof(ApexPlaybackSettings.TailSeconds)
             ? ApexRanges.ValidateWindow(null, value)

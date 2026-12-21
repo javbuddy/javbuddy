@@ -169,7 +169,7 @@ public class MetricsGaugeRefreshServiceTests
             {
                 recorder.SampleGauges();
                 if (recorder.Measurements.Any(m => m.InstrumentName == "javbuddy_ffmpeg_binary_info")
-                    && recorder.Measurements.Any(m => m.InstrumentName == "javbuddy_library_video_container_total")) break;
+                    && recorder.Measurements.Any(m => m.InstrumentName == "javbuddy_library_video_files_by_container")) break;
                 await Task.Delay(50);
             }
         }
@@ -184,9 +184,9 @@ public class MetricsGaugeRefreshServiceTests
             .GroupBy(m => (string)m.Tags[label]!)
             .ToDictionary(g => g.Key, g => (int)g.Last().Value!);
 
-        Assert.Equal(new Dictionary<string, int> { ["h264"] = 2, ["hevc"] = 1, ["unknown"] = 1 }, Latest("javbuddy_library_video_codec_total", "codec"));
-        Assert.Equal(new Dictionary<string, int> { ["mp4"] = 2, ["mkv"] = 1, ["unknown"] = 1 }, Latest("javbuddy_library_video_container_total", "container"));
-        Assert.Equal(new Dictionary<string, int> { ["1080p"] = 2, ["4k"] = 1, ["unknown"] = 1 }, Latest("javbuddy_library_video_resolution_total", "resolution_bucket"));
+        Assert.Equal(new Dictionary<string, int> { ["h264"] = 2, ["hevc"] = 1, ["unknown"] = 1 }, Latest("javbuddy_library_video_files_by_codec", "codec"));
+        Assert.Equal(new Dictionary<string, int> { ["mp4"] = 2, ["mkv"] = 1, ["unknown"] = 1 }, Latest("javbuddy_library_video_files_by_container", "container"));
+        Assert.Equal(new Dictionary<string, int> { ["1080p"] = 2, ["4k"] = 1, ["unknown"] = 1 }, Latest("javbuddy_library_video_files_by_resolution", "resolution_bucket"));
         Assert.Equal(1, (int)recorder.Measurements.Last(m => m.InstrumentName == "javbuddy_ffmpeg_binary_available").Value!);
         var info = recorder.Measurements.Last(m => m.InstrumentName == "javbuddy_ffmpeg_binary_info");
         Assert.Equal(1, (int)info.Value!);
@@ -391,8 +391,8 @@ public class MetricsGaugeRefreshServiceTests
             while (DateTime.UtcNow < deadline)
             {
                 recorder.SampleGauges();
-                if (new[] { "javbuddy_last_backup_age_seconds", "javbuddy_library_video_codec_total", "javbuddy_scheduled_task_last_success_timestamp_seconds", "javbuddy_movies_total" }
-                    .All(n => recorder.Measurements.Any(m => m.InstrumentName == n && (n != "javbuddy_movies_total" || (int)m.Value! > 0)))) break;
+                if (new[] { "javbuddy_last_backup_age_seconds", "javbuddy_library_video_files_by_codec", "javbuddy_scheduled_task_last_success_timestamp_seconds", "javbuddy_movies" }
+                    .All(n => recorder.Measurements.Any(m => m.InstrumentName == n && (n != "javbuddy_movies" || (int)m.Value! > 0)))) break;
                 await Task.Delay(50);
             }
         }
@@ -402,8 +402,8 @@ public class MetricsGaugeRefreshServiceTests
         }
 
         Assert.Equal(3600d, recorder.Measurements.First(m => m.InstrumentName == "javbuddy_last_backup_age_seconds").Value);
-        Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_library_video_codec_total" && (string)m.Tags["codec"]! == "hevc" && (int)m.Value! == 1);
+        Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_library_video_files_by_codec" && (string)m.Tags["codec"]! == "hevc" && (int)m.Value! == 1);
         Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_scheduled_task_last_success_timestamp_seconds" && (string)m.Tags["task"]! == "sync");
-        Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_movies_total" && (string)m.Tags["status"]! == "Got" && (int)m.Value! == 1);
+        Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_movies" && (string)m.Tags["status"]! == "Got" && (int)m.Value! == 1);
     }
 }

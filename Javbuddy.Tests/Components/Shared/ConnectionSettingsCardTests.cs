@@ -62,6 +62,38 @@ public class ConnectionSettingsCardTests : BunitContext
     }
 
     [Fact]
+    public void SomeFieldsFromTheEnvironment_ListsTheirVariables_AndKeepsSaveEnabled()
+    {
+        var cut = Render<ConnectionSettingsCard<TestSettings>>(p =>
+        {
+            AddDefaults(p);
+            p.Add(x => x.EnvConfigured, true);
+            p.Add(x => x.EnvVariables, ["Example__ApiKey", "Example__Category"]);
+            p.Add(x => x.AllFieldsLocked, false);
+        });
+
+        var banner = cut.Find(".alert-info");
+        Assert.Equal(["Example__ApiKey", "Example__Category"], banner.QuerySelectorAll("code").Select(c => c.TextContent));
+        Assert.Contains("the others are saved here", banner.TextContent);
+        Assert.False(cut.Find("button[type=submit]").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public void EveryFieldFromTheEnvironment_DisablesSave()
+    {
+        var cut = Render<ConnectionSettingsCard<TestSettings>>(p =>
+        {
+            AddDefaults(p);
+            p.Add(x => x.EnvConfigured, true);
+            p.Add(x => x.EnvVariables, ["Example__Value"]);
+            p.Add(x => x.AllFieldsLocked, true);
+        });
+
+        Assert.DoesNotContain("the others", cut.Find(".alert-info").TextContent);
+        Assert.True(cut.Find("button[type=submit]").HasAttribute("disabled"));
+    }
+
+    [Fact]
     public void EnvConfiguredFalse_NoBanner_SaveEnabled()
     {
         var cut = Render<ConnectionSettingsCard<TestSettings>>(AddDefaults);
