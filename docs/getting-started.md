@@ -211,6 +211,7 @@ Before you upgrade:
 Upgrades only go forward:
 
 - On its first start, a new version **migrates the database** to its schema. This is one-way: there is no downgrade.
+- You can upgrade from any earlier version straight to the latest; there's no need to step through the versions in between.
 - **Downgrading isn't supported.** An older version refuses to start on a database a newer one has migrated, and its log says so: `The database was made by a newer version of Javbuddy than this one`. This also happens when you roll the image tag back after an upgrade, or when `:latest` moved on to a newer build and you then pinned an older tag.
 - **Your backup is your rollback.** To go back to an older version, restore a backup made by that version (or an older one). A backup made by a newer version can't be restored into an older one.
 

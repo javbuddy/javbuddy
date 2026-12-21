@@ -1,9 +1,11 @@
 using Javbuddy.Data;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
 
 namespace Javbuddy.Tests.Data;
 
@@ -74,6 +76,63 @@ public sealed class DatabaseMigrationsTests : IDisposable
         var applied = await AppliedAsync();
         Assert.DoesNotContain(pending, applied);
         Assert.Contains(FutureMigration, applied);
+    }
+
+    /// <summary>A brand-new install: the database has no migration history table yet (on SQLite, an empty file), so
+    /// there is nothing to refuse and the startup migration builds the whole schema.</summary>
+    [Fact]
+    public async Task MigrateAtStartupAsync_EmptyDatabase_CreatesTheSchema()
+    {
+        string? postgres = TestPostgres.Enabled ? TestPostgres.CreateEmptyDatabase() : null;
+        // Kept open, since an in-memory database lives only as long as its connection.
+        await using var sqlite = new SqliteConnection("DataSource=:memory:");
+        await sqlite.OpenAsync();
+        try
+        {
+            await using var db = OpenEmpty(postgres, sqlite);
+            Assert.Empty(await DatabaseMigrations.FindUnknownAppliedAsync(db.Database));
+            Assert.True(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, NullLogger.Instance));
+            Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync());
+        }
+        finally
+        {
+            if (postgres is not null) TestPostgres.Drop(postgres);
+        }
+    }
+
+    /// <summary>On Postgres the database itself may not exist yet; <c>Migrate</c> creates it, so the check must not
+    /// fail first.</summary>
+    [PostgresFact]
+    public async Task MigrateAtStartupAsync_PostgresDatabaseThatDoesNotExistYet_CreatesIt()
+    {
+        var connectionString = new NpgsqlConnectionStringBuilder(TestPostgres.ServerConnectionString)
+        {
+            Database = $"jbtest_missing_{Guid.NewGuid():N}",
+        }.ConnectionString;
+        try
+        {
+            await using var db = OpenEmpty(connectionString, sqlite: null);
+            Assert.Empty(await DatabaseMigrations.FindUnknownAppliedAsync(db.Database));
+            Assert.True(await DatabaseMigrations.MigrateAtStartupAsync(db.Database, NullLogger.Instance));
+            Assert.Equal(db.Database.GetMigrations(), await db.Database.GetAppliedMigrationsAsync());
+        }
+        finally
+        {
+            TestPostgres.Drop(connectionString);
+        }
+    }
+
+    private static AppDbContext OpenEmpty(string? postgres, SqliteConnection? sqlite)
+    {
+        if (postgres is not null)
+        {
+            var options = new DbContextOptionsBuilder<PostgresAppDbContext>();
+            JavbuddyDatabase.Configure(options, DatabaseProvider.Postgres, postgres);
+            return new PostgresAppDbContext(options.Options);
+        }
+
+        return new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite(sqlite!, JavbuddyDatabase.ConfigureSqlite).Options);
     }
 
     [Fact]
