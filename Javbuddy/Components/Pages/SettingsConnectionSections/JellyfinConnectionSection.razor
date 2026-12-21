@@ -17,7 +17,8 @@
                          OnTest="TestConnection"
                          Testing="testing"
                          TestResult="TestResultTuple"
-                         Saved="saved">
+                         Saved="saved"
+                         Error="@form.UrlError">
     <TestResultDetails>
         @if (!string.IsNullOrWhiteSpace(testResult?.Version) || !string.IsNullOrWhiteSpace(testResult?.ServerId))
         {
@@ -59,10 +60,7 @@
             <InputText class="form-control" @bind-Value="form.Settings!.ExternalUrl" placeholder="https://jellyfin.yourdomain.com" disabled="@form.IsLocked(nameof(JellyfinSettings.ExternalUrl))" />
             <div class="form-text">Public browser URL for "Open in Jellyfin" buttons (falls back to Base URL if empty).</div>
         </div>
-        <div class="mb-3">
-            <label class="form-label">API key</label>
-            <InputText class="form-control" type="password" @bind-Value="form.Settings!.ApiKey" placeholder="…" disabled="@form.IsLocked(nameof(JellyfinSettings.ApiKey))" />
-        </div>
+        <SecretInput TSettings="JellyfinSettings" Form="form" Id="jellyfin-api-key" Label="API key" Placeholder="…" />
     </FormFields>
     <ExtraContent>
         <hr />
@@ -100,7 +98,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        form = new EnvFieldForm<JellyfinSettings>(JellyfinEnvConfig.Fields, Configuration);
+        form = new EnvFieldForm<JellyfinSettings>(JellyfinEnvConfig.Fields, Configuration, new SecretField<JellyfinSettings>(nameof(JellyfinSettings.ApiKey), x => x.ApiKey, (x, v) => x.ApiKey = v), [new UrlField<JellyfinSettings>(nameof(JellyfinSettings.BaseUrl), "Base URL", x => x.BaseUrl), new UrlField<JellyfinSettings>(nameof(JellyfinSettings.ExternalUrl), "External URL", x => x.ExternalUrl)]);
         var stored = await ConnectionSettingsSaveService.GetJellyfinAsync();
         form.Load(stored);
 
@@ -111,12 +109,12 @@
         lastLinkSyncMatched = stored.LastLinkSyncMatched ?? 0;
     }
 
-    private async Task Save()
+    private async Task<bool> Save()
     {
         saved = false;
         testResult = null;
-        await ConnectionSettingsSaveService.SaveJellyfinConnectionAsync(form.ToSave());
-        saved = true;
+        saved = await form.SaveAsync(() => ConnectionSettingsSaveService.GetJellyfinAsync(), row => ConnectionSettingsSaveService.SaveJellyfinConnectionAsync(row));
+        return saved;
     }
 
     private async Task TestConnection()
@@ -126,9 +124,9 @@
         try
         {
             // Save what's editable first; environment values are never written to the database.
-            if (!form.AllLocked)
+            if (!form.AllLocked && !await Save())
             {
-                await Save();
+                return;
             }
             testResult = await JellyfinClient.TestConnectionAsync();
         }

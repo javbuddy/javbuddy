@@ -61,6 +61,10 @@
                 }
             </EditForm>
 
+            @if (Error is not null)
+            {
+                <div class="alert alert-danger mt-3 mb-0" role="alert">@Error</div>
+            }
             @if (TestResult is not null)
             {
                 <div class="alert @(TestResult.Value.Success ? "alert-success" : "alert-danger") mt-3 mb-0">
@@ -133,6 +137,9 @@
     [Parameter] public (bool Success, string Message)? TestResult { get; set; }
     [Parameter] public RenderFragment? TestResultDetails { get; set; }
     [Parameter] public bool Saved { get; set; }
+
+    /// <summary>A validation problem that stopped the save (e.g. a malformed URL), shown inline.</summary>
+    [Parameter] public string? Error { get; set; }
 
     /// <summary>The first card on the page skips the top margin the others use to separate from
     /// the page's own &lt;h1&gt;.</summary>

@@ -74,6 +74,7 @@ Create a `docker-compose.yml`:
 services:
   javbuddy:
     image: ghcr.io/javbuddy/javbuddy:latest
+    user: "${PUID:-1000}:${PGID:-1000}"   # run as the owner of the folders below and of your library
     ports:
       - "8080:8080"
     environment:
@@ -86,9 +87,14 @@ services:
     restart: unless-stopped
 ```
 
+Create the three folders yourself first, as the user that should own them; if Docker creates a missing bind-mount folder it is owned by root and Javbuddy can't write to it. Then start it:
+
 ```bash
+mkdir -p data cache objects
 docker compose up -d
 ```
+
+`PUID` and `PGID` are the numeric user and group the container runs as (default `1000:1000`). Set them to the owner of your media library and of the folders you just created, which is usually you: `id -u` and `id -g` print them. Put `PUID=…` and `PGID=…` in a `.env` file next to the compose file, or export them before `docker compose up`. If you leave `user:` out (named volumes, Kubernetes), the image runs as its default user, UID `1654`.
 
 `:latest` is the newest published release. To pin a version, use `:X.Y.Z` (or `:X.Y` for the newest patch of a minor); `:edge` is the unreleased `main` build, for testing only, and it may carry database migrations that no release has yet. `:sha-<short>` pins one `main` build.
 
@@ -119,7 +125,7 @@ dotnet run --project Javbuddy
 
 Javbuddy has a JSON API for scripts and other tools, under `/api/v1`. It's off by default. To turn it on, set an API key in the `Api__Key` environment variable and restart. Callers then send the key in the `X-Api-Key` header (or as `Authorization: Bearer <key>`). The interactive reference, with every route and a "Try it" panel, is at `/api/docs`. See the [configuration reference](docs/configuration.md#public-api) for the details and for rotating the key.
 
-The same key also turns on an MCP server at `/mcp`, so an AI assistant such as Claude Code can search the library and make everyday changes. It deletes no file in your media library and writes no `.nfo` files, though a task it runs still does its usual tidying, such as removing old automatic backups. Deleting or merging movies, actors and tags, ignoring tags, deleting an actor's photos and albums, grabbing releases and removing downloads are off unless you set `Mcp__AllowDestructive=true`. See [MCP server](docs/configuration.md#mcp-server) for connecting a client.
+Javbuddy also has an MCP server at `/mcp`, so an AI assistant such as Claude Code can search the library and make everyday changes. Give it its own key in `Mcp__Key` (it also runs with only that set): `/mcp` then accepts only that key and the JSON API refuses it. Without `Mcp__Key`, `/mcp` takes `Api__Key`, which also opens the whole JSON API, including deleting a movie's folder, so an assistant that can run shell commands isn't held back by `Mcp__AllowDestructive=false`. Its tools delete no file in your media library and write no `.nfo` files, though a task it runs still does its usual tidying, such as removing old automatic backups. Deleting or merging movies, actors and tags, ignoring tags, deleting an actor's photos and albums, grabbing releases and removing downloads are off unless you set `Mcp__AllowDestructive=true`. See [MCP server](docs/configuration.md#mcp-server) for connecting a client.
 
 [Javbuddy Companion](https://github.com/javbuddy/javbuddy-companion) is a Chrome extension built on this API. It marks release codes on the web pages you browse with their status in your library (got, wanted, downloading) and lets you add a code to the wanted list from the page.
 

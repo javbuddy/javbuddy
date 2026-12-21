@@ -54,6 +54,14 @@ public class SettingsConnectionsFlowTests
         await page.ReloadAsync();
         drawer = await OpenProwlarrDrawerAsync(page);
         await Expect(drawer.GetByPlaceholder("http://localhost:9696")).ToHaveValueAsync(fixture.FakeProwlarr.Address);
+
+        // The saved key is write-only: never in the page, and a blank field keeps (and tests with) the saved one.
+        var keyInput = drawer.Locator("#prowlarr-api-key");
+        await Expect(keyInput).ToHaveValueAsync("");
+        await Expect(keyInput).ToHaveAttributeAsync("placeholder", "(saved — leave blank to keep)");
+        Assert.DoesNotContain(FakeProwlarrServer.ApiKey, await page.ContentAsync());
+        await drawer.GetByRole(AriaRole.Button, new() { Name = "Test connection" }).ClickAsync();
+        await Expect(drawer.Locator(".alert-success", new() { HasText = "Connected successfully." })).ToBeVisibleAsync();
     }
 
     [Fact]
@@ -96,6 +104,8 @@ public class SettingsConnectionsFlowTests
         await Expect(alert).ToBeVisibleAsync();
         await Expect(alert).ToContainTextAsync($"Server version: {FakeJellyfinServer.Version}");
         await Expect(alert).ToContainTextAsync($"Server ID: {FakeJellyfinServer.ServerId}");
+        // The env-set key is never sent to the browser.
+        Assert.DoesNotContain(FakeJellyfinServer.ApiKey, await page.ContentAsync());
     }
 
     private static ILocator JavinizerTile(IPage page) =>
