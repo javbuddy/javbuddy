@@ -52,7 +52,7 @@ public sealed class E2EFixture : IAsyncLifetime
             IntegrationSettings = new Dictionary<string, string>
             {
                 ["Javinizer:BaseUrl"] = FakeJavinizer.Address,
-                ["Javinizer:ApiToken"] = FakeJavinizerServer.ApiToken,
+                ["Javinizer:ApiKey"] = FakeJavinizerServer.ApiToken,
                 ["Jellyfin:BaseUrl"] = FakeJellyfin.Address,
                 ["Jellyfin:ApiKey"] = FakeJellyfinServer.ApiKey,
                 ["QBittorrent:BaseUrl"] = FakeQBittorrent.Address,

@@ -7,7 +7,21 @@
 
         @if (EnvConfigured)
         {
-            <div class="alert alert-info">@EnvBanner</div>
+            <div class="alert alert-info">
+                @if (EnvBanner is not null)
+                {
+                    @EnvBanner
+                }
+                else
+                {
+                    <text>Set by environment variables: </text>
+                    @for (var i = 0; i < EnvVariables.Count; i++)
+                    {
+                        @(i == 0 ? "" : ", ")<code>@EnvVariables[i]</code>
+                    }
+                    <text>. They take precedence over the form, so those fields are locked@(AllFieldsLocked ? "." : "; the others are saved here.")</text>
+                }
+            </div>
         }
 
         @if (Settings is null)
@@ -37,7 +51,7 @@
                     <DataAnnotationsValidator />
                 }
                 @FormFields
-                <button class="btn btn-primary" type="submit" disabled="@EnvConfigured">Save</button>
+                <button class="btn btn-primary" type="submit" disabled="@(EnvConfigured && AllFieldsLocked)">Save</button>
                 @if (ShowTestButton)
                 {
                     <button class="btn btn-outline-secondary" type="button" @onclick="OnTest" disabled="@Testing">
@@ -77,7 +91,15 @@
     [Parameter, EditorRequired] public string Title { get; set; } = "";
     [Parameter] public RenderFragment? Description { get; set; }
     [Parameter] public bool EnvConfigured { get; set; }
+    /// <summary>The banner shown while <see cref="EnvConfigured"/>; without one, the card lists <see cref="EnvVariables"/>.</summary>
     [Parameter] public RenderFragment? EnvBanner { get; set; }
+
+    /// <summary>The environment variables that set (and lock) a field of this form.</summary>
+    [Parameter] public IReadOnlyList<string> EnvVariables { get; set; } = [];
+
+    /// <summary>Whether the environment sets every field, so there is nothing left to save. An integration whose
+    /// variables lock only their own fields passes false while some field is still editable.</summary>
+    [Parameter] public bool AllFieldsLocked { get; set; } = true;
     [Parameter, EditorRequired] public TSettings? Settings { get; set; }
     [Parameter, EditorRequired] public string FormName { get; set; } = "";
 

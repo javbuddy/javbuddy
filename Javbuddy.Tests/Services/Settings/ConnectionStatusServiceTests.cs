@@ -202,7 +202,7 @@ public class ConnectionStatusServiceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task QBittorrentEnv_NeedsBaseUrlAndApiKey(bool withApiKey)
+    public async Task QBittorrentEnv_NeedsBaseUrlAndApiKey_ButAnyFieldCountsAsEnvConfigured(bool withApiKey)
     {
         var env = new Dictionary<string, string?> { ["QBittorrent:BaseUrl"] = "http://qbittorrent:8080" };
         if (withApiKey) env["QBittorrent:ApiKey"] = "qbt_key";
@@ -214,7 +214,7 @@ public class ConnectionStatusServiceTests
 
             var qbittorrent = statuses.Single(s => s.Key == "qbittorrent");
             Assert.Equal(withApiKey, qbittorrent.Configured);
-            Assert.Equal(withApiKey, qbittorrent.EnvConfigured);
+            Assert.True(qbittorrent.EnvConfigured);
         }
     }
 

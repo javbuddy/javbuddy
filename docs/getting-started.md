@@ -183,7 +183,7 @@ Open <http://localhost:8080>.
    - **Jellyfin** (optional): URL and an API key from Jellyfin's **Dashboard → Advanced → API Keys**. See the [Jellyfin guide](jellyfin-integration.md).
    - **Destination aliases**: named folders that Torrent sort can move finished downloads into. They can only be set through environment variables on Javbuddy, e.g. `Javinizer__DestinationAliases__0__Name: jav` and `Javinizer__DestinationAliases__0__Path: /media/jav`. The path is as *javinizer-go* sees it, and should be inside one of your library roots.
 
-   Anything you set through an environment variable locks that field in the UI. Anything you leave unset is configured in the UI.
+   Anything you set through an environment variable locks that field in the UI, field by field: you can, for example, keep an API key in `Prowlarr__ApiKey` and enter the URL in the UI. Anything you leave unset is configured in the UI. See [Precedence](configuration.md#precedence--behavior).
 2. **Settings → Metadata** (`/settings/metadata`): check that your library folder is listed, and enable the optional metadata sources (r18.dev, minnano-av.com) if you want them.
 3. Bring in what you already have with **Movies → Library Import** (`/add/import`), see the [library guide](library-guide.md#importing-an-existing-collection). Or start a wanted list with **Movies → Add New** (`/add/new`) by typing a release code.
 4. **System → Tasks** (`/system/tasks`): review the schedules and run the first library rescan, image cache and r18.dev import now instead of waiting.
@@ -201,6 +201,12 @@ Open <http://localhost:8080>.
 docker compose pull && docker compose up -d
 ```
 
+The image tag decides what `pull` fetches:
+
+- `:latest` (the default in the examples) is the newest published release. Pin `:X.Y.Z` (or `:X.Y`) to stay on a version until you choose to move.
+- `:edge` is built from every merge to `main`, before any release or changelog entry exists, and may include database migrations a release later reworks. Use it only to test unreleased changes, never on a library you can't restore.
+- Versions before the `:edge` channel existed published `:latest` from `main`; it now moves only on releases.
+
 Javbuddy keeps its database in `/data`, so keep that volume (back it up). Your library itself lives outside the container.
 
 Before you upgrade:
@@ -212,7 +218,7 @@ Upgrades only go forward:
 
 - On its first start, a new version **migrates the database** to its schema. This is one-way: there is no downgrade.
 - You can upgrade from any earlier version straight to the latest; there's no need to step through the versions in between.
-- **Downgrading isn't supported.** An older version refuses to start on a database a newer one has migrated, and its log says so: `The database was made by a newer version of Javbuddy than this one`. This also happens when you roll the image tag back after an upgrade, or when `:latest` moved on to a newer build and you then pinned an older tag.
+- **Downgrading isn't supported.** An older version refuses to start on a database a newer one has migrated, and its log says so: `The database was made by a newer version of Javbuddy than this one`. This also happens when you roll the image tag back after an upgrade, or when you ran `:edge` (or a newer release's `:latest`) and then pinned an older tag.
 - **Your backup is your rollback.** To go back to an older version, restore a backup made by that version (or an older one). A backup made by a newer version can't be restored into an older one.
 
 ### Restoring by hand when Javbuddy won't start
