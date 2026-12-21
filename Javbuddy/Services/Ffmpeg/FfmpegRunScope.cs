@@ -11,6 +11,12 @@ public sealed class FfmpegRunScope(string operation, JavbuddyMetrics? metrics, A
 {
     private readonly Action<Process> setPriority = setPriority ?? (p => p.PriorityClass = ProcessPriorityClass.BelowNormal);
 
+    /// <summary>The token the run's process lifecycle must honour: the caller's token, plus the run's deadline when it has one.</summary>
+    public CancellationToken Token { get; internal set; }
+
+    /// <summary>Records that the run was killed for exceeding its deadline.</summary>
+    internal void MarkTimedOut() => FailureReason = FfmpegFailureClassifier.Timeout;
+
     /// <summary>The most specific failure reason seen in the stderr passed to <see cref="Observe"/>, else "other".</summary>
     public string FailureReason { get; private set; } = FfmpegFailureClassifier.Other;
 

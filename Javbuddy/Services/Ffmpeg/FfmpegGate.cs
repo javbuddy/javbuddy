@@ -46,3 +46,12 @@ public sealed class FfmpegGate(int maxConcurrency, string name = "custom")
         }
     }
 }
+
+/// <summary>Wall-clock limits for ffmpeg/ffprobe runs that would otherwise wait for the caller's (shutdown) token only.
+/// <see cref="Probe"/> covers every ffprobe run, <see cref="Short"/> the short-lane runs (stills, hover previews, highlight clips).
+/// Long full-file decodes (trickplay sheets, scene detection, concat, remux) have no limit: their duration scales with the file
+/// and hardware, and a wrong guess would kill a legitimate encode.</summary>
+public sealed record FfmpegTimeouts(TimeSpan Probe, TimeSpan Short)
+{
+    public FfmpegTimeouts() : this(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2)) { }
+}
