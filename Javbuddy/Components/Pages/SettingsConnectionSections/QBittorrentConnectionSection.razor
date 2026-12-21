@@ -16,7 +16,8 @@
                          OnTest="TestConnection"
                          Testing="testing"
                          TestResult="TestResultTuple"
-                         Saved="saved">
+                         Saved="saved"
+                         Error="@form.UrlError">
     <Description>
         Download client used to grab releases found via Prowlarr search, and tracked on the
         Activity &gt; Queue/History pages.
@@ -32,14 +33,12 @@
             <InputText class="form-control" @bind-Value="form.Settings!.ExternalUrl" placeholder="https://torrent.yourdomain.com" disabled="@form.IsLocked(nameof(QBittorrentSettings.ExternalUrl))" />
             <div class="form-text">Public browser URL for opening qBittorrent (falls back to Base URL if empty).</div>
         </div>
-        <div class="mb-3">
-            <label class="form-label">API key</label>
-            <InputText class="form-control" type="password" @bind-Value="form.Settings!.ApiKey" placeholder="…" disabled="@form.IsLocked(nameof(QBittorrentSettings.ApiKey))" />
+        <SecretInput TSettings="QBittorrentSettings" Form="form" Id="qbittorrent-api-key" Label="API key" Placeholder="…">
             <div class="form-text">
                 Requires qBittorrent 5.2.0 or later. Generate one in qBittorrent under
                 <strong>Options → Web UI → API Key</strong>.
             </div>
-        </div>
+        </SecretInput>
         <div class="mb-3">
             <label class="form-label">Category</label>
             <InputText class="form-control" @bind-Value="form.Settings!.Category" placeholder="Javbuddy" disabled="@form.IsLocked(nameof(QBittorrentSettings.Category))" />
@@ -62,16 +61,16 @@
 
     protected override async Task OnInitializedAsync()
     {
-        form = new EnvFieldForm<QBittorrentSettings>(QBittorrentEnvConfig.Fields, Configuration);
+        form = new EnvFieldForm<QBittorrentSettings>(QBittorrentEnvConfig.Fields, Configuration, new SecretField<QBittorrentSettings>(nameof(QBittorrentSettings.ApiKey), x => x.ApiKey, (x, v) => x.ApiKey = v), [new UrlField<QBittorrentSettings>(nameof(QBittorrentSettings.BaseUrl), "Base URL", x => x.BaseUrl), new UrlField<QBittorrentSettings>(nameof(QBittorrentSettings.ExternalUrl), "External URL", x => x.ExternalUrl)]);
         form.Load(await ConnectionSettingsSaveService.GetQBittorrentAsync());
     }
 
-    private async Task Save()
+    private async Task<bool> Save()
     {
         saved = false;
         testResult = null;
-        await ConnectionSettingsSaveService.SaveQBittorrentAsync(form.ToSave());
-        saved = true;
+        saved = await form.SaveAsync(() => ConnectionSettingsSaveService.GetQBittorrentAsync(), row => ConnectionSettingsSaveService.SaveQBittorrentAsync(row));
+        return saved;
     }
 
     private async Task TestConnection()
@@ -81,9 +80,9 @@
         try
         {
             // Save what's editable first; environment values are never written to the database.
-            if (!form.AllLocked)
+            if (!form.AllLocked && !await Save())
             {
-                await Save();
+                return;
             }
             testResult = await QBittorrentClient.TestConnectionAsync();
         }

@@ -61,6 +61,10 @@ public sealed class EnvFieldSet<TSettings> where TSettings : class, new()
     /// <summary>Whether the field (by property name) is set by its environment variable, so the form locks it.</summary>
     public bool IsSet(IConfiguration configuration, string name) => SourceKey(configuration, Get(name)) is not null;
 
+    /// <summary>The environment variable name (<c>Section__Key</c>) that sets the field now, or null when it isn't set.</summary>
+    public string? SetVariableName(IConfiguration configuration, string name) =>
+        SourceKey(configuration, Get(name)) is { } key ? EnvVarName(key) : null;
+
     public bool AnySet(IConfiguration configuration) => fields.Exists(f => SourceKey(configuration, f) is not null);
 
     /// <summary>Whether every field is set by the environment, so the saved row can't contribute anything.</summary>

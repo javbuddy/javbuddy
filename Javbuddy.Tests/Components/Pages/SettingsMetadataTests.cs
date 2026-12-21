@@ -287,6 +287,38 @@ public class SettingsMetadataTests : InteractiveBunitContext
     }
 
     [Fact]
+    public async Task MinnanoAvDrawer_Save_DoesNotPersistTheEnvChallengeSolverOverride()
+    {
+        var factory = TestDbContextFactory.ForComponents();
+        using (var db = factory.CreateDbContext())
+        {
+            db.MinnanoAvSettings.Add(new MinnanoAvSettings { Enabled = true, UseChallengeSolver = true });
+            db.SaveChanges();
+        }
+        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
+        Services.AddSingleton(Substitute.For<IR18DevDumpStore>());
+        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["MinnanoAv:UseChallengeSolver"] = "false" }).Build());
+        Services.AddSingleton<IMinnanoAvSettingsService>(new MinnanoAvSettingsService(factory));
+        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
+        Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
+        Services.AddSingleton<IDiscoverySettingsService>(new DiscoverySettingsService(TwoSources(), factory));
+        Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
+        Services.AddSingleton(NewTaskActivityTracker());
+
+        var cut = Render<SettingsMetadata>();
+        cut.FindAll(".status-tile").First(t => t.TextContent.Contains("minnano-av.com")).Click();
+
+        // The checkbox shows the effective (env) value, yet the saved choice stays as it was.
+        Assert.False(cut.Find("#minnano-av-challenge-solver").HasAttribute("checked"));
+        cut.Find("#minnano-av-challenge-solver").Closest("form")!.Submit();
+
+        cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
+        await using var check = await factory.CreateDbContextAsync();
+        Assert.True((await check.MinnanoAvSettings.SingleAsync()).UseChallengeSolver);
+    }
+
+    [Fact]
     public async Task MinnanoAvBatchEnrichNow_RunsDetachedAndReportsProgressViaTaskActivityTracker_EvenAfterPageIsDisposed()
     {
         var factory = TestDbContextFactory.ForComponents();

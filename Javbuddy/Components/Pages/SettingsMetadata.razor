@@ -202,7 +202,7 @@
             </div>
 
             <div class="form-check mb-3">
-                <input class="form-check-input" type="checkbox" id="minnano-av-challenge-solver" @bind="minnanoAvSettings.UseChallengeSolver" disabled="@(MinnanoAvSolverEnv is not null)" />
+                <input class="form-check-input" type="checkbox" id="minnano-av-challenge-solver" checked="@(MinnanoAvSolverEnv ?? minnanoAvSettings.UseChallengeSolver)" @onchange="e => minnanoAvSettings.UseChallengeSolver = (bool)e.Value!" disabled="@(MinnanoAvSolverEnv is not null)" />
                 <label class="form-check-label" for="minnano-av-challenge-solver">Use the challenge solver when minnano-av.com serves a Cloudflare challenge</label>
                 <div class="form-text">
                     Needs a FlareSolverr or Trawl service under Settings → Connections; plain requests are still tried first.
@@ -338,7 +338,6 @@
         settings = await R18DevSettingsService.GetStoredAsync();
         r18DevEffective = await R18DevSettingsService.GetEffectiveAsync();
         minnanoAvSettings = await MinnanoAvSettingsService.GetAsync();
-        if (MinnanoAvSolverEnv is { } minnanoAvSolver) minnanoAvSettings.UseChallengeSolver = minnanoAvSolver;
         discoverySources = await DiscoverySettingsService.GetSourcesAsync();
         await LoadLocalLibraryTileAsync();
     }

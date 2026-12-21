@@ -50,6 +50,31 @@ public class ApiClientBaseTests
         Assert.Equal(expected, TestApiClient.CombineUrlPublic(baseUrl, path));
     }
 
+    [Theory]
+    [InlineData("192.168.1.5:9696")]
+    [InlineData("localhost:9696")]
+    [InlineData("ftp://example.test")]
+    public async Task ExecuteAsync_ReportsAnInvalidBaseUrl_WhenCombineUrlRejectsIt(string baseUrl)
+    {
+        var client = new TestApiClient(Substitute.For<IHttpClientFactory>(), null);
+
+        var result = await client.ExecuteTestAsync(TimeSpan.FromSeconds(5),
+            (_, _) => Task.FromResult(TestApiClient.CombineUrlPublic(baseUrl, "/x")),
+            message => message);
+
+        Assert.Equal("Invalid base URL for TestService.", result);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DoesNotReportOtherInvalidOperationExceptions_AsAnInvalidBaseUrl()
+    {
+        var client = new TestApiClient(Substitute.For<IHttpClientFactory>(), null);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client.ExecuteTestAsync(TimeSpan.FromSeconds(5),
+            (_, _) => throw new InvalidOperationException("a bug"),
+            message => message));
+    }
+
     [Fact]
     public async Task GetBaseUrlAsync_TrimsTrailingSlash()
     {
