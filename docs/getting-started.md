@@ -201,6 +201,12 @@ Open <http://localhost:8080>.
 docker compose pull && docker compose up -d
 ```
 
+The image tag decides what `pull` fetches:
+
+- `:latest` (the default in the examples) is the newest published release. Pin `:X.Y.Z` (or `:X.Y`) to stay on a version until you choose to move.
+- `:edge` is built from every merge to `main`, before any release or changelog entry exists, and may include database migrations a release later reworks. Use it only to test unreleased changes, never on a library you can't restore.
+- Versions before the `:edge` channel existed published `:latest` from `main`; it now moves only on releases.
+
 Javbuddy keeps its database in `/data`, so keep that volume (back it up). Your library itself lives outside the container.
 
 Before you upgrade:
@@ -212,7 +218,7 @@ Upgrades only go forward:
 
 - On its first start, a new version **migrates the database** to its schema. This is one-way: there is no downgrade.
 - You can upgrade from any earlier version straight to the latest; there's no need to step through the versions in between.
-- **Downgrading isn't supported.** An older version refuses to start on a database a newer one has migrated, and its log says so: `The database was made by a newer version of Javbuddy than this one`. This also happens when you roll the image tag back after an upgrade, or when `:latest` moved on to a newer build and you then pinned an older tag.
+- **Downgrading isn't supported.** An older version refuses to start on a database a newer one has migrated, and its log says so: `The database was made by a newer version of Javbuddy than this one`. This also happens when you roll the image tag back after an upgrade, or when you ran `:edge` (or a newer release's `:latest`) and then pinned an older tag.
 - **Your backup is your rollback.** To go back to an older version, restore a backup made by that version (or an older one). A backup made by a newer version can't be restored into an older one.
 
 ### Restoring by hand when Javbuddy won't start

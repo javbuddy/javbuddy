@@ -1,5 +1,6 @@
 services:
   javbuddy:
+    # :latest = newest release; :X.Y.Z pins a version; :edge = unreleased main builds (testing only)
     image: ghcr.io/javbuddy/javbuddy:latest
     ports:
       - "8080:8080"

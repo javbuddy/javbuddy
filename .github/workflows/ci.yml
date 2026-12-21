@@ -203,13 +203,20 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # main pushes -> :latest; published releases (tag vX.Y.Z) -> :X.Y.Z, :X.Y, :X
+      # main pushes -> :edge + :sha-<short> only (never :latest);
+      # published releases (tag vX.Y.Z) -> :X.Y.Z, :X.Y, :X and, when not a pre-release, :latest.
+      # A pre-release (e.g. v1.0.0-rc.1) gets only its full version tag: metadata-action extends only
+      # {{version}} for pre-releases, and the explicit latest rule below is gated on !prerelease.
       - id: meta
         uses: docker/metadata-action@v6
         with:
           images: ghcr.io/javbuddy/javbuddy
+          flavor: |
+            latest=false
           tags: |
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+            type=raw,value=edge,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+            type=sha,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+            type=raw,value=latest,enable=${{ github.event_name == 'release' && !github.event.release.prerelease }}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
