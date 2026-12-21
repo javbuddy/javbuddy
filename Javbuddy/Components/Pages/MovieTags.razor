@@ -6,6 +6,7 @@
 @inject IActorTagService ActorTagService
 @inject MovieFilterNavigationState FilterNavigationState
 @inject NavigationManager Nav
+@inject ILogger<MovieTags> Logger
 @implements IDisposable
 @rendermode InteractiveServer
 
@@ -588,7 +589,7 @@
         </div>
     };
 
-    private async Task SwitchRailAsync(RailItem item)
+    private Task SwitchRailAsync(RailItem item) => GuardAsync(async () =>
     {
         activeRail = item;
         statusMessage = null;
@@ -601,7 +602,7 @@
         {
             await LoadActorTagsAsync();
         }
-    }
+    }, "Could not load the tags");
 
     private IReadOnlyList<ActorTagListItem> actorTags = [];
     private string actorSearch = "";
@@ -638,12 +639,12 @@
     private Task<TagOperationResult> CreateActorTagAsync(string name, int? parentTagId) =>
         ActorTagService.CreateActorTagAsync(name, parentTagId);
 
-    private async Task OnActorTagCreatedAsync(Tag tag)
+    private Task OnActorTagCreatedAsync(Tag tag) => GuardAsync(async () =>
     {
         showActorCreateModal = false;
         SetStatus($"Actor tag \"{tag.Name}\" created.", false);
         await LoadActorTagsAsync();
-    }
+    }, "Could not reload the tags");
 
     private void OpenActorParentModal(ActorTagListItem tag)
     {
@@ -657,20 +658,20 @@
         actorParentTarget = null;
     }
 
-    private async Task OnActorParentUpdatedAsync()
+    private Task OnActorParentUpdatedAsync() => GuardAsync(async () =>
     {
         CloseActorParentModal();
         SetStatus("Tag parent updated.", false);
         await LoadActorTagsAsync();
-    }
+    }, "Could not reload the tags");
 
-    private async Task MakePlainAsync(int tagId)
+    private Task MakePlainAsync(int tagId) => GuardAsync(async () =>
     {
         var result = await ActorTagService.SetIsActorTagAsync(tagId, false);
         SetStatus(result.Success ? "The tag is a plain tag again." : result.ErrorMessage ?? "Failed to change the tag.", !result.Success);
         await RefreshAllTagsAsync();
         await LoadActorTagsAsync();
-    }
+    }, "Could not change the tag");
 
     private void StartRenameActorTag(ActorTagListItem tag)
     {
@@ -707,6 +708,10 @@
 
     private async Task LoadIgnoredAsync() => ignoredTags = await TagRuleService.GetIgnoredTagsAsync();
 
+    // Runs a tag action; a failure shows in the status line instead of ending the circuit.
+    private Task GuardAsync(Func<Task> action, string failureMessage) =>
+        UiGuard.RunAsync(action, Logger, error => { if (error is not null) SetStatus(error, true); }, failureMessage);
+
     private void SetStatus(string message, bool isError)
     {
         statusMessage = message;
@@ -725,22 +730,22 @@
         bulkIgnoreConfirming = false;
     }
 
-    private async Task BulkApproveAsync()
+    private Task BulkApproveAsync() => GuardAsync(async () =>
     {
         var count = await TagService.ApproveManyAsync(selectedTagIds.ToList());
         SetStatus($"Approved {count} tag{(count == 1 ? "" : "s")}.", false);
         ClearSelection();
         await RefreshAllTagsAsync();
-    }
+    }, "Could not approve the tags");
 
-    private async Task ConfirmBulkIgnoreAsync()
+    private Task ConfirmBulkIgnoreAsync() => GuardAsync(async () =>
     {
         var count = await TagService.IgnoreManyAsync(selectedTagIds.ToList());
         SetStatus($"Ignored {count} tag{(count == 1 ? "" : "s")}.", false);
         ClearSelection();
         await RefreshAllTagsAsync();
         await LoadIgnoredAsync();
-    }
+    }, "Could not ignore the tags");
 
     private void OpenBulkMergeModal()
     {
@@ -761,21 +766,21 @@
         renameValue = "";
     }
 
-    private async Task ConfirmRenameAsync(int tagId)
+    private Task ConfirmRenameAsync(int tagId) => GuardAsync(async () =>
     {
         var result = await TagService.RenameAsync(tagId, renameValue);
         CancelRename();
         SetStatus(result.Success ? "Tag renamed." : result.ErrorMessage ?? "Failed to rename tag.", !result.Success);
         await RefreshAllTagsAsync();
         await LoadActorTagsAsync();
-    }
+    }, "Could not rename the tag");
 
-    private async Task ApproveAsync(int tagId)
+    private Task ApproveAsync(int tagId) => GuardAsync(async () =>
     {
         var result = await TagService.ApproveAsync(tagId);
         SetStatus(result.Success ? "Tag approved." : result.ErrorMessage ?? "Failed to approve tag.", !result.Success);
         await RefreshAllTagsAsync();
-    }
+    }, "Could not approve the tag");
 
     private void FilterByTag(string tagName)
     {
@@ -805,7 +810,7 @@
 
     private void CancelPending() => pendingConfirm = (null, null, default);
 
-    private async Task ConfirmPendingAsync()
+    private Task ConfirmPendingAsync() => GuardAsync(async () =>
     {
         if (pendingConfirm.tagId is not int tagId) return;
         var action = pendingConfirm.action;
@@ -830,7 +835,7 @@
 
         await RefreshAllTagsAsync();
         await LoadActorTagsAsync();
-    }
+    }, "Could not change the tag");
 
     private void OpenMergeModal(TagListItem tag)
     {
@@ -846,25 +851,25 @@
         mergeSourceTags = null;
     }
 
-    private async Task OnMergedAsync(Tag target)
+    private Task OnMergedAsync(Tag target) => GuardAsync(async () =>
     {
         CloseMergeModal();
         ClearSelection();
         SetStatus($"Merged into \"{target.Name}\".", false);
         await RefreshAllTagsAsync();
         await LoadRulesAsync();
-    }
+    }, "Could not reload the tags");
 
     private void OpenCreateTagModal() => showCreateModal = true;
 
     private void CloseCreateTagModal() => showCreateModal = false;
 
-    private async Task OnTagCreatedAsync(Tag tag)
+    private Task OnTagCreatedAsync(Tag tag) => GuardAsync(async () =>
     {
         CloseCreateTagModal();
         SetStatus($"Tag \"{tag.Name}\" created.", false);
         await RefreshAllTagsAsync();
-    }
+    }, "Could not reload the tags");
 
     private bool showParentModal;
     private TagListItem? parentTargetTag;
@@ -881,12 +886,12 @@
         parentTargetTag = null;
     }
 
-    private async Task OnParentUpdatedAsync()
+    private Task OnParentUpdatedAsync() => GuardAsync(async () =>
     {
         CloseParentModal();
         SetStatus("Tag parent updated.", false);
         await RefreshAllTagsAsync();
-    }
+    }, "Could not reload the tags");
 
     // The pass runs as a background job, so leaving the page doesn't cancel it; this waits for it only to
     // report the result here. Null when it was refused or failed (the status says which).
@@ -916,14 +921,14 @@
         }
     }
 
-    private async Task RunDiscoveryAsync()
+    private Task RunDiscoveryAsync() => GuardAsync(async () =>
     {
         if (await RunPassAsync(TagLibraryPass.Discovery) is not { } count) return;
         SetStatus($"Discovery scanned {count} movie{(count == 1 ? "" : "s")}.", false);
         await RefreshAllTagsAsync();
-    }
+    }, "Could not reload the tags");
 
-    private async Task AddRuleAsync()
+    private Task AddRuleAsync() => GuardAsync(async () =>
     {
         if (newRuleTarget is not { } targetTag)
         {
@@ -948,25 +953,25 @@
             newRuleTarget = null;
             await LoadRulesAsync();
         }
-    }
+    }, "Could not add the rule");
 
     private void PickRuleTarget(TagListItem tag) => newRuleTarget = tag;
 
-    private async Task DeleteRuleAsync(int ruleId)
+    private Task DeleteRuleAsync(int ruleId) => GuardAsync(async () =>
     {
         await TagRuleService.DeleteReplacementRuleAsync(ruleId);
         await LoadRulesAsync();
-    }
+    }, "Could not delete the rule");
 
-    private async Task ApplyRulesToLibraryAsync()
+    private Task ApplyRulesToLibraryAsync() => GuardAsync(async () =>
     {
         if (await RunPassAsync(TagLibraryPass.ApplyRules) is not { } count) return;
         SetStatus($"Applied rules across {count} movie{(count == 1 ? "" : "s")}.", false);
         await LoadRulesAsync();
         await RefreshAllTagsAsync();
-    }
+    }, "Could not reload the tags");
 
-    private async Task AddIgnoredTagAsync()
+    private Task AddIgnoredTagAsync() => GuardAsync(async () =>
     {
         busy = true;
         OperationResult result;
@@ -984,25 +989,25 @@
             newIgnoredValue = "";
             await LoadIgnoredAsync();
         }
-    }
+    }, "Could not add to the ignore list");
 
-    private async Task RemoveIgnoredTagAsync(int id)
+    private Task RemoveIgnoredTagAsync(int id) => GuardAsync(async () =>
     {
         await TagRuleService.RemoveIgnoredTagAsync(id);
         await LoadIgnoredAsync();
-    }
+    }, "Could not remove from the ignore list");
 
-    private async Task StripIgnoredFromLibraryAsync()
+    private Task StripIgnoredFromLibraryAsync() => GuardAsync(async () =>
     {
         if (await RunPassAsync(TagLibraryPass.StripIgnored) is not { } count) return;
         SetStatus($"Stripped ignored tags across {count} movie{(count == 1 ? "" : "s")}.", false);
         await LoadIgnoredAsync();
         await RefreshAllTagsAsync();
-    }
+    }, "Could not reload the tags");
 
-    private async Task OnAutoIgnoreNonLatinChanged(ChangeEventArgs e)
+    private Task OnAutoIgnoreNonLatinChanged(ChangeEventArgs e) => GuardAsync(async () =>
     {
         autoIgnoreNonLatin = e.Value is bool b && b;
         await TagRuleService.SetAutoIgnoreNonLatinAsync(autoIgnoreNonLatin);
-    }
+    }, "Could not save the setting");
 }

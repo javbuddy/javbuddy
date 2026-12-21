@@ -38,6 +38,25 @@ public class ConnectionSettingsCardTests : BunitContext
     }
 
     [Fact]
+    public void SaveOrTestThatThrows_ShowsTheError_InsteadOfEndingTheCircuit()
+    {
+        var cut = Render<ConnectionSettingsCard<TestSettings>>(p =>
+        {
+            p.Add(x => x.Title, "Example");
+            p.Add(x => x.Settings, new TestSettings());
+            p.Add(x => x.FormName, "example-settings");
+            p.Add(x => x.OnSave, () => throw new InvalidOperationException("database is locked"));
+            p.Add(x => x.OnTest, () => throw new HttpRequestException("host unreachable"));
+        });
+
+        cut.Find("form").Submit();
+        cut.WaitForAssertion(() => Assert.Contains("Could not save the settings: database is locked", cut.Find(".alert-danger").TextContent));
+
+        cut.Find("button.btn-outline-secondary").Click();
+        cut.WaitForAssertion(() => Assert.Contains("Could not test the connection: host unreachable", cut.Find(".alert-danger").TextContent));
+    }
+
+    [Fact]
     public void SettingsPresent_RendersFormWithSaveButton()
     {
         var cut = Render<ConnectionSettingsCard<TestSettings>>(AddDefaults);

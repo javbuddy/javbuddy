@@ -8,6 +8,7 @@
 @inject IQBittorrentClient QBittorrentClient
 @inject TorrentChangeNotifier ChangeNotifier
 @inject TimeProvider TimeProvider
+@inject ILogger<ActivityQueue> Logger
 @rendermode InteractiveServer
 
 <PageTitle>Queue · Javbuddy</PageTitle>
@@ -211,11 +212,11 @@ else
         selected.RetainOnly(rows.Select(r => r.Id));
     }
 
-    private void OnChangedElsewhere() => _ = InvokeAsync(async () =>
+    private void OnChangedElsewhere() => UiGuard.Dispatch(InvokeAsync, async () =>
     {
         await LoadAsync();
         StateHasChanged();
-    });
+    }, Logger, "Refreshing the queue");
 
     private static readonly TimeSpan LivePollInterval = TimeSpan.FromSeconds(4);
 
@@ -231,21 +232,13 @@ else
     /// <summary>Polls qBittorrent directly every few seconds while this page is open, for live
     /// progress/speed/ETA — separate from QBittorrentSyncTask, which is the durable ~1-minute
     /// background reconciliation that keeps History accurate even with no one watching. Only
-    /// updates the in-memory rows already loaded; never writes to the database.</summary>
-    private async Task LivePollLoopAsync(CancellationToken ct)
+    /// updates the in-memory rows already loaded; never writes to the database. A failed poll
+    /// (qBittorrent briefly down) is logged and retried on the next tick.</summary>
+    private Task LivePollLoopAsync(CancellationToken ct) => UiGuard.PollAsync(LivePollInterval, async token =>
     {
-        using var timer = new PeriodicTimer(LivePollInterval, TimeProvider);
-        try
-        {
-            while (await timer.WaitForNextTickAsync(ct))
-            {
-                await RefreshLiveProgressAsync(ct);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-        }
-    }
+        await RefreshLiveProgressAsync(token);
+        return true;
+    }, Logger, "Polling live torrent progress", ct, TimeProvider);
 
     private async Task RefreshLiveProgressAsync(CancellationToken ct)
     {
@@ -259,15 +252,12 @@ else
     private async Task Refresh()
     {
         refreshing = true;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             await QueueService.RefreshAsync();
             await LoadAsync();
-        }
-        finally
-        {
-            refreshing = false;
-        }
+        }, Logger, e => removeError = e, "Could not refresh the queue");
+        refreshing = false;
     }
 
     private void ToggleSelectAll(ChangeEventArgs e)
@@ -281,18 +271,15 @@ else
         if (rows is null || selected.Count == 0) return;
 
         removing = true;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             var result = await QueueService.RemoveAsync(selected.ToList());
             removeError = result.Success ? null : result.ErrorMessage;
 
             selected.Clear();
             await LoadAsync();
-        }
-        finally
-        {
-            removing = false;
-        }
+        }, Logger, e => removeError = e, "Could not remove the torrents");
+        removing = false;
     }
 
     private static string FormatEta(long? seconds)

@@ -64,6 +64,17 @@ public sealed class McpLibraryWriteTools(IHttpContextAccessor http, IActorServic
             a => $"Updated {ActorSummary(a)}");
     }
 
+    [McpServerTool(Name = "set_actor_favorite", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
+    [Description("Set whether an actor is a favorite. Returns the actor afterwards.")]
+    public async Task<CallToolResult> SetActorFavorite(
+        [Description("The actor's id.")] int id,
+        [Description("true to favorite, false to unfavorite.")] bool isFavorite,
+        CancellationToken ct = default) =>
+        McpToolResults.From(
+            await ApiActorOperations.SetFavoriteAsync(id, isFavorite, actors, PathBase, ct),
+            a => $"{a.Name} (id {a.Id}) is {(a.IsFavorite ? "" : "not ")}a favorite.");
+
     [McpServerTool(Name = "add_actor_alias", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
     [Description("Give an actor another name they're credited under. Movies whose cast credits the alias are linked to the actor. A name that's already this actor's, or another actor's name or alias, is refused. Returns the actor afterwards, with each alias's id.")]

@@ -943,11 +943,11 @@ else
         catalogFilter = state.CatalogFilter ?? new();
         if (browseAllReleases)
         {
-            _ = InvokeAsync(async () =>
+            UiGuard.Dispatch(InvokeAsync, async () =>
             {
                 await LoadCatalogOptionsAsync();
                 StateHasChanged();
-            });
+            }, Logger, "Loading the release catalog options");
         }
     }
 

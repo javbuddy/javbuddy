@@ -48,3 +48,17 @@ public sealed record McpCastName(string Name, int? ActorId);
 /// now, as text (a date as "2024-05-01", the runtime in minutes, cast and genres as the movie stores them); null is an
 /// empty field. <c>warning</c> is set when the edits were saved but something around them wasn't done.</summary>
 public sealed record McpMovieMetadataResult(McpMovieState Movie, IReadOnlyDictionary<string, string?> Fields, string? Warning);
+
+/// <summary>search_releases: the movie's releases with the most seeders, most first (at most
+/// <see cref="McpDownloadTools.MaxReleases"/>), and <c>total</c>, how many Prowlarr found. Each <c>releaseId</c> grabs
+/// its release until <c>expiresAt</c>; <c>disabledIndexers</c> are the indexers Prowlarr skipped.</summary>
+public sealed record McpReleaseSearch(
+    int MovieId,
+    string Code,
+    int Total,
+    DateTime? ExpiresAt,
+    IReadOnlyList<ReleaseItem> Releases,
+    IReadOnlyList<DisabledIndexer> DisabledIndexers);
+
+/// <summary>get_actor_photos: an actor's albums, all of them, and one page of their photos, newest first.</summary>
+public sealed record McpActorGallery(int ActorId, IReadOnlyList<ActorAlbumItem> Albums, Page<ActorPhotoItem> Photos);

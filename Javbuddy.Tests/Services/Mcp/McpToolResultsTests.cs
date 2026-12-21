@@ -43,10 +43,45 @@ public sealed class McpToolResultsTests
         var result = McpToolResults.Error(ApiError.Unprocessable("Couldn't write /library/ABP-5/ABP-5.mp4"));
 
         Assert.True(result.IsError);
-        Assert.Null(result.StructuredContent);
         var text = Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text;
         Assert.StartsWith("Refused: ", text);
         Assert.DoesNotContain("/library/ABP-5", text);
+        // No structured content: the tool's output schema describes its successful result only.
+        Assert.Null(result.StructuredContent);
+    }
+
+    [Fact]
+    public void Error_NamesTheIdAConflictPointsAt_InTheText()
+    {
+        var result = McpToolResults.Error(ApiError.Conflict(
+            "The actor already has an album with this name.",
+            new Dictionary<string, object?> { ["albumId"] = 12, ["matchedCode"] = "ABP-123", ["none"] = null }));
+
+        Assert.Equal("Conflict: The actor already has an album with this name. (albumId 12, matchedCode ABP-123)", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+        Assert.Null(result.StructuredContent);
+    }
+
+    [Fact]
+    public void Error_NamesTheInvalidArguments_LeavingOutAnUnnamedOne()
+    {
+        var result = McpToolResults.Error(ApiError.Invalid(new Dictionary<string, string[]>
+        {
+            ["skip"] = ["skip must be 0 or more."],
+            ["take"] = ["take must be between 1 and 100."],
+            [""] = ["Send either id or code."],
+        }));
+
+        Assert.Equal(
+            "Invalid arguments: skip must be 0 or more. take must be between 1 and 100. Send either id or code. (arguments: skip, take)",
+            Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+    }
+
+    [Fact]
+    public void Error_WithOnlyAnUnnamedField_AddsNothingToTheText()
+    {
+        var result = McpToolResults.Error(ApiError.Invalid("", "Send either id or code, not both."));
+
+        Assert.Equal("Invalid arguments: Send either id or code, not both.", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
     }
 
     [Fact]

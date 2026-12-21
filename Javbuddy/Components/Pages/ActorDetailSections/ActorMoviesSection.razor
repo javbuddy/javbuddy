@@ -3,6 +3,7 @@
 @using Javbuddy.Services.Movies
 @inject IMovieService MovieService
 @inject IJSRuntime JS
+@inject ILogger<ActorMoviesSection> Logger
 @implements IAsyncDisposable
 
 @* Actor Detail's Movies section: the actor's filmography as a poster grid, with the Movies page's filter toolbar
@@ -313,9 +314,9 @@
             catch (JSDisconnectedException)
             {
             }
-            catch (Exception)
+            catch (JSException ex)
             {
-                // In test or non-browser environments, JS module import may not resolve
+                Logger.LogWarning(ex, "Could not start the filmography's lazy image loading");
             }
         }
         else if (observedGrid != (viewVersion, PosterOptions, moviesGridRef.Id))
@@ -331,8 +332,9 @@
             catch (JSDisconnectedException)
             {
             }
-            catch (Exception)
+            catch (JSException ex)
             {
+                Logger.LogDebug(ex, "Could not observe the filmography's images");
             }
         }
 
@@ -348,8 +350,9 @@
             catch (JSDisconnectedException)
             {
             }
-            catch (Exception)
+            catch (JSException ex)
             {
+                Logger.LogDebug(ex, "Could not track the filmography's scroll position");
             }
         }
     }

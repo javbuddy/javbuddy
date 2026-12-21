@@ -9,6 +9,7 @@
 @inject NavigationManager Navigation
 @inject SceneMediaQueue SceneMediaQueue
 @inject IJSRuntime JS
+@inject ILogger<MovieScenes> Logger
 @implements IAsyncDisposable
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 
@@ -808,7 +809,7 @@
     {
         if (disposed) return;
         // The component state is read on the circuit, not on the generation thread.
-        _ = InvokeAsync(async () =>
+        UiGuard.Dispatch(InvokeAsync, async () =>
         {
             if (disposed) return;
             var shown = CurrentView switch
@@ -822,7 +823,7 @@
             {
                 StateHasChanged();
             }
-        });
+        }, Logger, "Refreshing clips after media was generated");
     }
 
     // A plain click on a card (ClipCard leaves modifier clicks to its link).
