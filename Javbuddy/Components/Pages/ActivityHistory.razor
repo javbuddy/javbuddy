@@ -6,6 +6,7 @@
 @inject TorrentChangeNotifier ChangeNotifier
 @inject IDeletedMovieService DeletedMovies
 @inject NavigationManager Nav
+@inject ILogger<ActivityHistory> Logger
 @rendermode InteractiveServer
 
 <PageTitle>History · Javbuddy</PageTitle>
@@ -334,11 +335,11 @@ else
         }
     }
 
-    private void OnChangedElsewhere() => _ = InvokeAsync(async () =>
+    private void OnChangedElsewhere() => UiGuard.Dispatch(InvokeAsync, async () =>
     {
         await LoadAsync();
         StateHasChanged();
-    });
+    }, Logger, "Refreshing the history");
 
     private static DateTime? EndedAt(TorrentDownload row) => row.CompletedAt ?? row.SortedAt ?? row.RemovedFromClientAt;
 

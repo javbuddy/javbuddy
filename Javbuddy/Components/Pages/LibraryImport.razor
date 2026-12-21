@@ -3,6 +3,7 @@
 @using Javbuddy.Services.Tasks
 @inject IScheduledTaskOverviewService TaskOverview
 @inject ScheduledTaskLauncher TaskLauncher
+@inject ILogger<LibraryImport> Logger
 @rendermode InteractiveServer
 @implements IDisposable
 
@@ -153,23 +154,21 @@ else
         _ = PollLoopAsync(pollCts.Token);
     }
 
+    // A failed refresh is logged and retried on the next tick, so one transient error doesn't freeze the page on
+    // a stale "Running".
     private async Task PollLoopAsync(CancellationToken ct)
     {
         try
         {
-            while (!ct.IsCancellationRequested)
+            await UiGuard.PollAsync(TimeSpan.FromSeconds(2), async _ =>
             {
-                await Task.Delay(TimeSpan.FromSeconds(2), ct);
                 await InvokeAsync(async () =>
                 {
                     await LoadAsync();
                     StateHasChanged();
                 });
-                if (!isRunning) break;
-            }
-        }
-        catch (OperationCanceledException)
-        {
+                return isRunning;
+            }, Logger, "Polling the library rescan", ct);
         }
         finally
         {

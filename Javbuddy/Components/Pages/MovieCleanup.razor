@@ -11,6 +11,7 @@
 @inject IVideoRepairService RepairService
 @inject MovieChangeNotifier MovieChangeNotifier
 @inject IJSRuntime JS
+@inject ILogger<MovieCleanup> Logger
 @implements IAsyncDisposable
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 
@@ -453,7 +454,7 @@
     // The two routes share this component instance, so following a mode link doesn't re-run
     // OnInitializedAsync — the switch has to be picked up from the URL change.
     private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
-        _ = InvokeAsync(SwitchModeAsync);
+        UiGuard.Dispatch(InvokeAsync, SwitchModeAsync, Logger, "Switching the cleanup mode");
 
     private async Task SwitchModeAsync()
     {
@@ -483,11 +484,11 @@
 
     // Repair jobs clear HasBrokenBFrames (and notify) only when they finish, long after the
     // batch button handler returned, so the flagged count has to be refreshed from here.
-    private void OnMoviesChanged() => _ = InvokeAsync(async () =>
+    private void OnMoviesChanged() => UiGuard.Dispatch(InvokeAsync, async () =>
     {
         brokenBFrameCount = await CleanupService.GetBrokenBFrameCountAsync();
         StateHasChanged();
-    });
+    }, Logger, "Refreshing the broken B-frame count");
 
     // Review mode's keyboard shortcuts — see MovieCleanup.razor.js. Installed once for
     // the page; the handler itself ignores keys unless a Review card is showing.

@@ -8,6 +8,7 @@
 @inject IHighlightTrickplayService HighlightTrickplay
 @inject SceneMediaQueue SceneMediaQueue
 @inject TrickplayGenerationTracker TrickplayGeneration
+@inject ILogger<ClipPlayerModal> Logger
 
 @* The Scenes wall's player: plays just one scene or highlight, without Movie
    Detail's editor, and links there to edit it (on Movie Detail itself, OnEdit opens the editor
@@ -151,26 +152,26 @@
     private void OnMediaGenerated(int movieId)
     {
         if (disposed) return;
-        _ = InvokeAsync(async () =>
+        UiGuard.Dispatch(InvokeAsync, async () =>
         {
             if (disposed || Clip is not { Kind: PlayerClipKind.Highlight } clip || clip.MovieId != movieId || clipTrickplay is not null) return;
             await LoadClipTrickplayAsync(clip);
             if (clipTrickplay is not null) StateHasChanged();
-        });
+        }, Logger, "Loading the clip trickplay after media was generated");
     }
 
     // Raised on the generating thread: the highlight's own set started, progressed or ended.
     private void OnTrickplayGenerationChanged(TrickplayTarget target)
     {
         if (disposed) return;
-        _ = InvokeAsync(async () =>
+        UiGuard.Dispatch(InvokeAsync, async () =>
         {
             if (disposed || ClipTarget(Clip) is not { } current || current != target) return;
             var clip = Clip;
             clipGenerating = TrickplayGeneration.Get(target);
             if (clipGenerating is null && clipTrickplay is null) await LoadClipTrickplayAsync(clip);
             StateHasChanged();
-        });
+        }, Logger, "Refreshing the clip trickplay state");
     }
 
     public void Dispose()

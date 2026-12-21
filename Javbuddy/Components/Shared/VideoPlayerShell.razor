@@ -5,6 +5,7 @@
 @inject ITrickplayService TrickplayService
 @inject TrickplayGenerationTracker TrickplayGeneration
 @inject IJSRuntime JS
+@inject ILogger<VideoPlayerShell> Logger
 @implements IAsyncDisposable
 
 @* The full-screen player both player modals share: header, local stream
@@ -448,7 +449,7 @@
     private void OnTrickplayGenerationChanged(TrickplayTarget target)
     {
         if (disposed || target.Clip is not null) return;
-        _ = InvokeAsync(async () =>
+        UiGuard.Dispatch(InvokeAsync, async () =>
         {
             // Only the main file's generation is tracked.
             if (disposed || target.MovieId != streamMovieId || !PlayingMainFile) return;
@@ -459,7 +460,7 @@
             {
                 await LoadTrickplayAsync(target.MovieId);
             }
-        });
+        }, Logger, "Refreshing the trickplay state");
     }
 
     public async ValueTask DisposeAsync()
