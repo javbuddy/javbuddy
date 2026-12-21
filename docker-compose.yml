@@ -2,6 +2,9 @@ services:
   javbuddy:
     # :latest = newest release; :X.Y.Z pins a version; :edge = unreleased main builds (testing only)
     image: ghcr.io/javbuddy/javbuddy:latest
+    # Run as the user who owns ./data, ./cache, ./objects and your library (`id -u`, `id -g`), so the bind
+    # mounts are writable. Create the folders first: mkdir -p data cache objects
+    user: "${PUID:-1000}:${PGID:-1000}"
     ports:
       - "8080:8080"
     environment:
