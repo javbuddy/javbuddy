@@ -74,10 +74,12 @@ public interface ITorrentSortService
     /// the client, matching ActivityQueue's own Remove flow.</summary>
     Task<OperationResult> CleanupSourceAsync(int torrentDownloadId, CancellationToken ct = default);
 
-    /// <summary>Whether deleting the torrent's files is safe: the row must be sorted (<c>SortedAt</c>) and the
-    /// movie's library folder, re-resolved on disk, must hold a video file — otherwise the torrent's files may be
-    /// the only copy (javinizer-go left them in place, or the organize/refresh failed). Success means allowed;
-    /// otherwise <see cref="OperationResult.ErrorMessage"/> says why not.</summary>
+    /// <summary>Whether deleting the torrent's files is safe: the row must be sorted (<c>SortedAt</c>), the
+    /// movie's library folder, re-resolved on disk, must hold a video file, and every significant file qBittorrent
+    /// lists for the torrent must have a same-size, non-symlink video there (see <see cref="TorrentCleanupSafety"/>)
+    /// — otherwise the torrent's files may be the only copy (javinizer-go left them in place, linked them, skipped
+    /// them as a duplicate of an older copy, or the organize/refresh failed). Success means allowed; otherwise
+    /// <see cref="OperationResult.ErrorMessage"/> says why not.</summary>
     Task<OperationResult> CheckCleanupAllowedAsync(int torrentDownloadId, CancellationToken ct = default);
 }
 
@@ -444,36 +446,16 @@ public class TorrentSortService(
 
     public async Task<TorrentCleanupPreviewResult> PreviewCleanupAsync(int torrentDownloadId, CancellationToken ct = default)
     {
-        var allowed = await CheckCleanupAllowedAsync(torrentDownloadId, ct);
-        if (!allowed.Success)
+        // The safety check already asked qBittorrent for the torrent's file list, which is exactly what the delete
+        // removes and needs no path mapping: the files may sit where Javbuddy can't see them (a torrent taken over
+        // from another category).
+        var (allowed, files, savePath) = await EvaluateCleanupAsync(torrentDownloadId, ct);
+        if (!allowed.Success || files is null)
         {
-            return new TorrentCleanupPreviewResult(false, null, null, allowed.ErrorMessage);
+            return new TorrentCleanupPreviewResult(false, savePath, null, allowed.ErrorMessage);
         }
 
-        string? hash;
-        string? savePath;
-        await using (var db = await dbFactory.CreateDbContextAsync(ct))
-        {
-            var row = await db.TorrentDownloads.FindAsync(new object[] { torrentDownloadId }, ct);
-            if (row is null) return new TorrentCleanupPreviewResult(false, null, null, "Torrent not found.");
-            hash = row.Hash;
-            savePath = row.SavePath;
-        }
-
-        if (string.IsNullOrWhiteSpace(hash))
-        {
-            return new TorrentCleanupPreviewResult(false, null, null, "qBittorrent doesn't know this torrent's hash.");
-        }
-
-        // qBittorrent's own file list is exactly what the delete removes, and needs no path mapping: the files may
-        // sit where Javbuddy can't see them (a torrent taken over from another category).
-        var files = await qBittorrentClient.GetTorrentFilesAsync(hash, ct);
-        if (!files.Success)
-        {
-            return new TorrentCleanupPreviewResult(false, savePath, null, files.ErrorMessage ?? "qBittorrent couldn't list the torrent's files.");
-        }
-
-        var entries = files.Files
+        var entries = files
             .Select(f => f.Name)
             .Where(name => !string.IsNullOrWhiteSpace(name))
             .Select(name => name!)
@@ -520,34 +502,81 @@ public class TorrentSortService(
         return new OperationResult(true, null);
     }
 
-    public async Task<OperationResult> CheckCleanupAllowedAsync(int torrentDownloadId, CancellationToken ct = default)
+    public async Task<OperationResult> CheckCleanupAllowedAsync(int torrentDownloadId, CancellationToken ct = default) =>
+        (await EvaluateCleanupAsync(torrentDownloadId, ct)).Result;
+
+    /// <summary><see cref="CheckCleanupAllowedAsync"/>, plus the qBittorrent file list it compared (when it got that
+    /// far) and the row's save path, for <see cref="PreviewCleanupAsync"/>.</summary>
+    private async Task<(OperationResult Result, List<QBittorrentFileDto>? Files, string? SavePath)> EvaluateCleanupAsync(int torrentDownloadId, CancellationToken ct)
     {
         string? code;
+        string? hash;
+        string? savePath;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             var row = await db.TorrentDownloads.FindAsync(new object[] { torrentDownloadId }, ct);
-            if (row is null) return new OperationResult(false, "Torrent not found.");
+            if (row is null) return (new OperationResult(false, "Torrent not found."), null, null);
+            savePath = row.SavePath;
             if (row.SortedAt is null)
             {
-                return new OperationResult(false, "This torrent hasn't been organized into your library yet, so its files are still the only copy.");
+                return (new OperationResult(false, "This torrent hasn't been organized into your library yet, so its files are still the only copy."), null, savePath);
             }
 
+            hash = row.Hash;
             var movie = await db.Movies.FindAsync(new object[] { row.MovieId }, ct);
             code = movie?.Code ?? row.MovieCode;
         }
 
+        if (string.IsNullOrWhiteSpace(hash))
+        {
+            return (new OperationResult(false, "qBittorrent doesn't know this torrent's hash."), null, savePath);
+        }
+
         if (string.IsNullOrWhiteSpace(code))
         {
-            return new OperationResult(false, "Couldn't determine the movie's code to look for it in your library.");
+            return (new OperationResult(false, "Couldn't determine the movie's code to look for it in your library."), null, savePath);
         }
 
         var lookup = await localLibraryClient.TryGetMetadataAsync(code, ct, includeMediaInfo: false);
         if (!lookup.Found || lookup.Metadata is null || lookup.Metadata.VideoFiles.Count == 0)
         {
-            return new OperationResult(false, $"No video file for {code} was found in your library folder, so the torrent's files may be the only copy. Check that javinizer-go moved the video (operation mode \"organize\", not a link or in-place mode).");
+            return (new OperationResult(false, $"No video file for {code} was found in your library folder, so the torrent's files may be the only copy. Check that javinizer-go moved the video (operation mode \"organize\", not a link or in-place mode)."), null, savePath);
         }
 
-        return new OperationResult(true, null);
+        // A video already in the library isn't enough: it may be an older copy (javinizer-go then skips the new one
+        // as a duplicate and leaves it in the torrent folder), or a symlink into the very files the delete removes.
+        var torrentFiles = await qBittorrentClient.GetTorrentFilesAsync(hash, ct);
+        if (!torrentFiles.Success)
+        {
+            return (new OperationResult(false, torrentFiles.ErrorMessage ?? "qBittorrent couldn't list the torrent's files."), null, savePath);
+        }
+
+        var librarySizes = lookup.Metadata.VideoFiles
+            .Where(v => lookup.FolderPath is not null && !IsSymbolicLink(Path.Combine(lookup.FolderPath, v.FileName)))
+            .Select(v => v.FileSizeBytes);
+        var missing = TorrentCleanupSafety.FindFilesMissingFromLibrary(torrentFiles.Files, librarySizes);
+        if (missing.Count > 0)
+        {
+            return (new OperationResult(false, $"{string.Join(", ", missing)} isn't in your library folder for {code} as a regular file of the same size, so deleting the torrent's files could lose it. javinizer-go may have skipped it as a duplicate of a copy already there, or linked rather than moved it."), torrentFiles.Files, savePath);
+        }
+
+        return (new OperationResult(true, null), torrentFiles.Files, savePath);
+    }
+
+    private static bool IsSymbolicLink(string path)
+    {
+        try
+        {
+            return new FileInfo(path).LinkTarget is not null;
+        }
+        catch (IOException)
+        {
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return true;
+        }
     }
 
     private async Task MarkSortedAsync(int torrentDownloadId, CancellationToken ct)

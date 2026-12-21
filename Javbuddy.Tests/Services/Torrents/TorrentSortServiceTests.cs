@@ -342,15 +342,21 @@ public class TorrentSortServiceTests
         await javinizerClient.DidNotReceive().OrganizeAsync(Arg.Any<string>(), Arg.Any<OrganizePreviewRequestDto>(), Arg.Any<CancellationToken>());
     }
 
-    private static ILocalLibraryClient LibraryWithVideo(bool found = true, bool withVideo = true)
+    private const long TorrentVideoSize = 10;
+
+    private static ILocalLibraryClient LibraryWithVideo(bool found = true, bool withVideo = true, long videoSize = TorrentVideoSize, string folder = "/lib/ABC-123")
     {
         var client = Substitute.For<ILocalLibraryClient>();
         var metadata = new LocalMovieMetadata();
-        if (withVideo) metadata.VideoFiles.Add(new LocalVideoFileMetadata { FileName = "ABC-123.mp4", IsPrimary = true });
+        if (withVideo) metadata.VideoFiles.Add(new LocalVideoFileMetadata { FileName = "ABC-123.mp4", IsPrimary = true, FileSizeBytes = videoSize });
         client.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), Arg.Any<bool>())
-            .Returns(found ? new LocalLookupResult(true, "/lib/ABC-123", metadata, null) : new LocalLookupResult(false, null, null, "No local folder found for this code."));
+            .Returns(found ? new LocalLookupResult(true, folder, metadata, null) : new LocalLookupResult(false, null, null, "No local folder found for this code."));
         return client;
     }
+
+    /// <summary>qBittorrent listing the torrent's video at the same size as <see cref="LibraryWithVideo"/>'s copy.</summary>
+    private static IQBittorrentClient QBittorrentWithMatchingVideo() =>
+        QBittorrentWithFiles(new QBittorrentFilesResult(true, [new QBittorrentFileDto { Name = "ABC-123/ABC-123.mp4", Size = TorrentVideoSize }]));
 
     private static async Task<int> SetUpTorrentAsync(TestDbContextFactory factory, string? hash, string? contentPath, string? savePath = null, bool sorted = true)
     {
@@ -467,7 +473,7 @@ public class TorrentSortServiceTests
         using var factory = new TestDbContextFactory();
         var torrentId = await SetUpTorrentAsync(factory, hash: "abc123", contentPath: "/media/x");
 
-        var qBittorrentClient = Substitute.For<IQBittorrentClient>();
+        var qBittorrentClient = QBittorrentWithMatchingVideo();
         qBittorrentClient.DeleteTorrentAsync("abc123", deleteFiles: true, Arg.Any<CancellationToken>()).Returns(true);
 
         var service = CreateService(factory, Substitute.For<IJavinizerClient>(), LibraryWithVideo(), qBittorrentClient: qBittorrentClient);
@@ -488,7 +494,7 @@ public class TorrentSortServiceTests
         using var factory = new TestDbContextFactory();
         var torrentId = await SetUpTorrentAsync(factory, hash: "abc123", contentPath: "/media/x");
 
-        var qBittorrentClient = Substitute.For<IQBittorrentClient>();
+        var qBittorrentClient = QBittorrentWithMatchingVideo();
         qBittorrentClient.DeleteTorrentAsync("abc123", deleteFiles: true, Arg.Any<CancellationToken>()).Returns(false);
 
         var service = CreateService(factory, Substitute.For<IJavinizerClient>(), LibraryWithVideo(), qBittorrentClient: qBittorrentClient);
@@ -509,7 +515,7 @@ public class TorrentSortServiceTests
     {
         using var factory = new TestDbContextFactory();
         var torrentId = await SetUpTorrentAsync(factory, hash: "abc123", contentPath: "/media/x", sorted: sorted);
-        var qBittorrentClient = Substitute.For<IQBittorrentClient>();
+        var qBittorrentClient = QBittorrentWithMatchingVideo();
         qBittorrentClient.DeleteTorrentAsync("abc123", deleteFiles: true, Arg.Any<CancellationToken>()).Returns(true);
 
         var service = CreateService(factory, Substitute.For<IJavinizerClient>(), LibraryWithVideo(folderFound, withVideo), qBittorrentClient: qBittorrentClient);
@@ -529,7 +535,7 @@ public class TorrentSortServiceTests
         using var factory = new TestDbContextFactory();
         var torrentId = await SetUpTorrentAsync(factory, hash: "abc123", contentPath: "/media/x");
         var library = LibraryWithVideo(found: false);
-        var qBittorrentClient = Substitute.For<IQBittorrentClient>();
+        var qBittorrentClient = QBittorrentWithMatchingVideo();
 
         var service = CreateService(factory, Substitute.For<IJavinizerClient>(), library, qBittorrentClient: qBittorrentClient);
         var result = await service.CleanupSourceAsync(torrentId);
@@ -558,9 +564,75 @@ public class TorrentSortServiceTests
         using var factory = new TestDbContextFactory();
         var torrentId = await SetUpTorrentAsync(factory, hash: "h1", contentPath: "/x");
 
-        var service = CreateService(factory, Substitute.For<IJavinizerClient>(), LibraryWithVideo());
+        var service = CreateService(factory, Substitute.For<IJavinizerClient>(), LibraryWithVideo(), qBittorrentClient: QBittorrentWithMatchingVideo());
 
         Assert.True((await service.CheckCleanupAllowedAsync(torrentId)).Success);
+    }
+
+    [Fact]
+    public async Task CleanupSourceAsync_LibraryOnlyHasAnOlderCopy_IsRefusedAndNeverDeletes()
+    {
+        // An upgrade: javinizer-go skipped the new download as a duplicate, so the library's video is the old,
+        // differently sized copy and the torrent folder still holds the only copy of the new one.
+        using var factory = new TestDbContextFactory();
+        var torrentId = await SetUpTorrentAsync(factory, hash: "abc123", contentPath: "/media/x");
+        var qBittorrentClient = QBittorrentWithFiles(new QBittorrentFilesResult(true,
+        [
+            new QBittorrentFileDto { Name = "ABC-123/ABC-123.mp4", Size = 4000 },
+            new QBittorrentFileDto { Name = "ABC-123/sample.mp4", Size = 50 }
+        ]));
+        qBittorrentClient.DeleteTorrentAsync("abc123", deleteFiles: true, Arg.Any<CancellationToken>()).Returns(true);
+
+        var service = CreateService(factory, Substitute.For<IJavinizerClient>(), LibraryWithVideo(videoSize: 2500), qBittorrentClient: qBittorrentClient);
+        var result = await service.CleanupSourceAsync(torrentId);
+
+        Assert.False(result.Success);
+        Assert.Contains("ABC-123/ABC-123.mp4", result.ErrorMessage);
+        Assert.DoesNotContain("sample.mp4", result.ErrorMessage);
+        await qBittorrentClient.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
+    }
+
+    [Fact]
+    public async Task CleanupSourceAsync_LibraryVideoIsASymlinkIntoTheTorrent_IsRefusedAndNeverDeletes()
+    {
+        var root = Directory.CreateTempSubdirectory("javbuddy-cleanup-");
+        try
+        {
+            var torrentVideo = Path.Combine(Directory.CreateDirectory(Path.Combine(root.FullName, "torrent")).FullName, "ABC-123.mp4");
+            await File.WriteAllBytesAsync(torrentVideo, new byte[TorrentVideoSize]);
+            var libraryFolder = Directory.CreateDirectory(Path.Combine(root.FullName, "library", "ABC-123")).FullName;
+            File.CreateSymbolicLink(Path.Combine(libraryFolder, "ABC-123.mp4"), torrentVideo);
+
+            using var factory = new TestDbContextFactory();
+            var torrentId = await SetUpTorrentAsync(factory, hash: "abc123", contentPath: "/media/x");
+            var qBittorrentClient = QBittorrentWithMatchingVideo();
+            qBittorrentClient.DeleteTorrentAsync("abc123", deleteFiles: true, Arg.Any<CancellationToken>()).Returns(true);
+
+            var service = CreateService(factory, Substitute.For<IJavinizerClient>(), LibraryWithVideo(folder: libraryFolder), qBittorrentClient: qBittorrentClient);
+            var result = await service.CleanupSourceAsync(torrentId);
+
+            Assert.False(result.Success);
+            Assert.Contains("regular file", result.ErrorMessage);
+            await qBittorrentClient.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task CleanupSourceAsync_QBittorrentCantListFiles_IsRefusedAndNeverDeletes()
+    {
+        using var factory = new TestDbContextFactory();
+        var torrentId = await SetUpTorrentAsync(factory, hash: "abc123", contentPath: "/media/x");
+        var qBittorrentClient = QBittorrentWithFiles(QBittorrentFilesResult.Failure("qBittorrent is unreachable."));
+
+        var service = CreateService(factory, Substitute.For<IJavinizerClient>(), LibraryWithVideo(), qBittorrentClient: qBittorrentClient);
+        var result = await service.CleanupSourceAsync(torrentId);
+
+        Assert.False(result.Success);
+        await qBittorrentClient.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
     }
 
     [Fact]

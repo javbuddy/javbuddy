@@ -119,6 +119,23 @@ public class TorrentSortDoneStepTests : BunitContext
     }
 
     [Fact]
+    public async Task DoneStep_CleanupNotSafe_CheckAgain_OffersDeleteOnceItIs()
+    {
+        var (factory, torrentDownloadId, sortService) = SetUpServices(hash: "abc123", contentPath: "/media/x");
+        using var f = factory;
+        sortService.CheckCleanupAllowedAsync(torrentDownloadId, Arg.Any<CancellationToken>())
+            .Returns(new OperationResult(false, "Not there yet."), new OperationResult(true, null));
+
+        var cut = await RenderAtDoneStepAsync(torrentDownloadId);
+        cut.WaitForAssertion(() => Assert.Contains("Not there yet.", cut.Markup));
+
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Check again").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("Delete via qBittorrent", cut.Markup));
+        Assert.DoesNotContain("Not there yet.", cut.Markup);
+    }
+
+    [Fact]
     public async Task DoneStep_NoHash_HidesCleanupSection()
     {
         var (factory, torrentDownloadId, _) = SetUpServices(hash: null, contentPath: "/media/x");

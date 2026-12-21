@@ -26,13 +26,26 @@ public sealed class CleanupStep(WizardSession session, ITorrentSortService torre
         {
             CleanupBlockedReason = $"Couldn't verify the movie is in your library: {ex.Message}";
         }
+        finally
+        {
+            checking = false;
+        }
 
         EligibilityChecked = true;
-        checking = false;
         session.NotifyStateChanged();
     }
 
     private bool checking;
+
+    /// <summary>Asks again after a refusal, e.g. once the user has fixed up the library folder by hand.</summary>
+    public Task RecheckEligibilityAsync(CancellationToken ct = default)
+    {
+        if (checking) return Task.CompletedTask;
+        EligibilityChecked = false;
+        CleanupBlockedReason = null;
+        session.NotifyStateChanged();
+        return EnsureEligibilityCheckedAsync(ct);
+    }
 
     public bool CleanupPreviewActive { get; private set; }
     public bool PreviewingCleanup { get; private set; }
