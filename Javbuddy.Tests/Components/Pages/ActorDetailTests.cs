@@ -1973,4 +1973,16 @@ public class ActorDetailTests : InteractiveBunitContext
             Assert.Contains("movie-poster-hide-title", classes);
         });
     }
+
+    [Fact]
+    public void TheHandedOverHeader_RoundTripsThroughJson_WithTheActorsAliasesAndCupSizes()
+    {
+        var header = new ActorDetail.ActorDetailHeader(
+            "Mikami Yua", HandoverJson.LinkedActor(), new ActorPortraitInfo(true, true, true, 7), 43, true, "http://jellyfin/web", 37, true);
+
+        var back = HandoverJson.RoundTrip(header);
+
+        HandoverJson.AssertActorSurvived(back.Actor);
+        Assert.Equal(header with { Actor = back.Actor }, back);
+    }
 }

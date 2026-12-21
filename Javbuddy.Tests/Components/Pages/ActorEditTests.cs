@@ -360,4 +360,15 @@ public class ActorEditTests : InteractiveBunitContext
             Arg.Is<ActorUpdateModel>(m => string.IsNullOrEmpty(m.CupSize)),
             Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public void TheHandedOverHeader_RoundTripsThroughJson_WithTheActorsAliasesAndCupSizes()
+    {
+        var header = new ActorEdit.ActorEditHeader("Mikami Yua", HandoverJson.LinkedActor(), true, true);
+
+        var back = HandoverJson.RoundTrip(header);
+
+        HandoverJson.AssertActorSurvived(back.Actor);
+        Assert.Equal(header with { Actor = back.Actor }, back);
+    }
 }

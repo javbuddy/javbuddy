@@ -210,4 +210,15 @@ public class ActorMissingTests : InteractiveBunitContext
 
         Assert.Equal(3, cut.FindAll(".missing-poster-card").Count);
     }
+
+    [Fact]
+    public void TheHandedOverHeader_RoundTripsThroughJson_WithTheActorsAliasesAndCupSizes()
+    {
+        var header = new ActorMissing.ActorMissingHeader("Mikami Yua", HandoverJson.LinkedActor(), true);
+
+        var back = HandoverJson.RoundTrip(header);
+
+        HandoverJson.AssertActorSurvived(back.Actor);
+        Assert.Equal(header with { Actor = back.Actor }, back);
+    }
 }

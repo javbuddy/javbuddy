@@ -2,6 +2,7 @@ using Bunit;
 using Javbuddy.Components.Pages.MovieDetailSections;
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tags;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
@@ -273,5 +274,18 @@ public class MovieCastSectionTests : InteractiveBunitContext
         await cut.Find(".movie-detail-cast-track-btn").ClickAsync(new());
 
         Assert.Contains("already matches", cut.Find(".movie-detail-cast-error").TextContent);
+    }
+
+    [Fact]
+    public void TheHandedOverTags_RoundTripThroughJson()
+    {
+        var tags = new MovieCastSection.CastActorTags(
+            5, [new EffectiveActorTag(3, 7, true, "Idol")], [new ActorTagListItem(7, "Gravure", 12, 2, "Idol", 0)]);
+
+        var back = HandoverJson.RoundTrip(tags);
+
+        Assert.Equal(5, back.MovieId);
+        Assert.Equal(tags.Tags, back.Tags);
+        Assert.Equal(tags.Labels, back.Labels);
     }
 }
