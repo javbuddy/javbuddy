@@ -1,0 +1,12 @@
+/* Pushed to the header's right edge. */
+.play-all {
+    display: flex;
+    gap: 0.4rem;
+    margin-left: auto;
+    align-self: center;
+}
+
+.play-all-btn {
+    display: inline-flex;
+    align-items: center;
+}

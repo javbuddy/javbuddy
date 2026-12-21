@@ -793,8 +793,8 @@ public class MovieScenesTests : BunitContext
 
         var cut = Render<MovieScenes>();
 
-        Assert.All(cut.FindAll(".scene-wall-play-btn"), b => Assert.True(b.HasAttribute("disabled")));
-        Assert.Equal(2, cut.FindAll(".scene-wall-play-btn").Count);
+        Assert.All(cut.FindAll(".play-all-btn"), b => Assert.True(b.HasAttribute("disabled")));
+        Assert.Equal(2, cut.FindAll(".play-all-btn").Count);
     }
 
     [Fact]

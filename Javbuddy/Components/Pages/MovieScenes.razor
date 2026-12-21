@@ -30,20 +30,7 @@
         </div>
         <span class="scene-wall-count">@if (loaded) { @($"{total} {Noun(total)}") } else { <Skeleton Width="5rem" /> }</span>
         @* Every clip the filters match, one after another in the clip player. *@
-        <div class="scene-wall-play" role="group" aria-label="Play">
-            <button type="button" class="btn btn-sm btn-outline-secondary scene-wall-play-btn" disabled="@(!CanPlayAll)" @onclick="() => PlayAllAsync(shuffle: false)"
-                    title="Play every @Noun(1) shown, in this order">
-                <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true" class="me-1">
-                    <path d="m11.596 8.697-6.363 3.692c-.54.313-1.233-.066-1.233-.697V4.308c0-.63.692-1.01 1.233-.696l6.363 3.692a.802.802 0 0 1 0 1.393z" />
-                </svg>
-                Play all
-            </button>
-            <button type="button" class="btn btn-sm btn-outline-secondary scene-wall-play-btn" disabled="@(!CanPlayAll)" @onclick="() => PlayAllAsync(shuffle: true)"
-                    title="Play every @Noun(1) shown, in random order">
-                <ShuffleIcon Class="me-1" />
-                Shuffle
-            </button>
-        </div>
+        <PlayAllButtons Disabled="@(!CanPlayAll)" Noun="@Noun(1)" OnPlay="PlayAllAsync" />
     </div>
 
     @if (options is null)

@@ -94,6 +94,79 @@ public class ActorClipsSectionTests : InteractiveBunitContext
         Assert.Empty(cut.FindAll(".actor-clips-more"));
     }
 
+    private static WallPlaylistClip PlaylistClip(int id) => new(id, id * 10, $"ABC-{id:000}", $"Clip {id}", 0, 60, $"jf-{id}", null, 600);
+
+    private static ClipPlayerModal Player(IRenderedComponent<ActorClipsSection> cut) => cut.FindComponent<ClipPlayerModal>().Instance;
+
+    [Fact]
+    public async Task PlayAll_PlaysTheWholeSectionNotJustTheLoadedCards_ThenCloses()
+    {
+        wall.GetApexPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new ApexWallPage([], 3));
+        wall.GetApexPlaylistAsync(default!, default, default, default).ReturnsForAnyArgs([PlaylistClip(1), PlaylistClip(2), PlaylistClip(3)]);
+        var cut = RenderSection(PlayerClipKind.Apex);
+
+        cut.FindAll(".play-all-btn").Single(b => b.TextContent.Contains("Play all")).Click();
+
+        await wall.Received(1).GetApexPlaylistAsync(Arg.Is<SceneWallFilter>(f => f.ActorIds!.SequenceEqual(new[] { 7 })),
+            SceneWallSort.ReleaseDate, Arg.Any<int>(), Arg.Any<CancellationToken>());
+        Assert.Equal((PlayerClipKind.Apex, 1, 1, 3), (Player(cut).Clip!.Kind, Player(cut).Clip!.Id, Player(cut).Position, Player(cut).Count));
+
+        await cut.InvokeAsync(() => Player(cut).OnEnded.InvokeAsync());
+        Assert.Equal(2, Player(cut).Clip!.Id);
+        await cut.InvokeAsync(() => Player(cut).OnPrevious.InvokeAsync());
+        Assert.Equal(1, Player(cut).Clip!.Id);
+        await cut.InvokeAsync(() => Player(cut).OnNext.InvokeAsync());
+        await cut.InvokeAsync(() => Player(cut).OnNext.InvokeAsync());
+        await cut.InvokeAsync(() => Player(cut).OnEnded.InvokeAsync());
+        Assert.Null(Player(cut).Clip);
+    }
+
+    [Fact]
+    public void Shuffle_PlaysTheSameClips()
+    {
+        wall.GetPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new SceneWallPage([Scene(1)], 8));
+        wall.GetScenePlaylistAsync(default!, default, default, default).ReturnsForAnyArgs(Enumerable.Range(1, 8).Select(PlaylistClip).ToArray());
+        var cut = RenderSection(PlayerClipKind.Scene);
+
+        cut.FindAll(".play-all-btn").Single(b => b.TextContent.Contains("Shuffle")).Click();
+
+        Assert.Equal(8, Player(cut).Count);
+        Assert.Equal(PlayerClipKind.Scene, Player(cut).Clip!.Kind);
+    }
+
+    [Fact]
+    public void PlayAll_WithNothingPlayable_OpensNoPlayer()
+    {
+        wall.GetHighlightPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new HighlightWallPage([], 2));
+        wall.GetHighlightPlaylistAsync(default!, default, default, default).ReturnsForAnyArgs([]);
+        var cut = RenderSection(PlayerClipKind.Highlight);
+
+        cut.FindAll(".play-all-btn").First().Click();
+
+        Assert.Null(Player(cut).Clip);
+    }
+
+    [Fact]
+    public void WithoutClips_ShowsNoPlayButtons()
+    {
+        wall.GetApexPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new ApexWallPage([], 0));
+
+        Assert.Empty(RenderSection(PlayerClipKind.Apex).FindAll(".play-all-btn"));
+    }
+
+    [Fact]
+    public void ClickingACard_AfterPlayAll_PlaysOnlyThatClip()
+    {
+        wall.GetPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new SceneWallPage([Scene(1)], 1));
+        wall.GetScenePlaylistAsync(default!, default, default, default).ReturnsForAnyArgs([PlaylistClip(1), PlaylistClip(2)]);
+        var cut = RenderSection(PlayerClipKind.Scene);
+        cut.FindAll(".play-all-btn").First().Click();
+
+        cut.Find(".scene-wall-card").Click();
+
+        Assert.Null(Player(cut).Count);
+    }
+
     [Fact]
     public void ClickingACard_PlaysItsClip()
     {
