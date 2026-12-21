@@ -71,6 +71,46 @@ public class JellyfinClientTests
         Assert.True(await client.IsEnabledAsync());
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(false, false)]
+    public async Task IsEnabledAsync_WithTheConnectionFromEnv_FollowsTheSavedEnabledSwitch(bool? savedEnabled, bool expected)
+    {
+        using var factory = new TestDbContextFactory();
+        if (savedEnabled is { } enabled)
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            db.JellyfinSettings.Add(new JellyfinSettings { Enabled = enabled });
+            await db.SaveChangesAsync();
+        }
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Jellyfin:BaseUrl"] = "http://jellyfin:8096",
+            ["Jellyfin:ApiKey"] = "env-key",
+        }).Build();
+
+        var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, config);
+
+        Assert.Equal(expected, await client.IsEnabledAsync());
+    }
+
+    [Fact]
+    public async Task IsEnabledAsync_ALoneEnvApiKey_CompletesTheSavedUrl()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.JellyfinSettings.Add(new JellyfinSettings { BaseUrl = "http://jellyfin:8096", ApiKey = null, Enabled = true });
+            await db.SaveChangesAsync();
+        }
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Jellyfin:ApiKey"] = "env-key" }).Build();
+
+        var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, config);
+
+        Assert.True(await client.IsEnabledAsync());
+        Assert.Equal("http://jellyfin:8096", await client.GetExternalUrlAsync());
+    }
+
     [Fact]
     public async Task Disabled_ReturnsEarlyWithoutHttpCalls()
     {

@@ -104,9 +104,9 @@ public class JellyfinConnectionSectionConnectionTests : BunitContext
     }
 
     [Fact]
-    public void EnableCheckbox_WhenConnectionComesFromEnvironment_IsReadOnly()
+    public void WhenTheConnectionComesFromEnvironment_OnlyThoseFieldsAreLocked()
     {
-        // The whole card is env-locked (Save disabled), and IsEnabledAsync ignores the saved Enabled then.
+        // Each environment variable locks its own field; Enabled and the external URL stay editable and saveable.
         SetUpServices(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Jellyfin:BaseUrl"] = "http://jellyfin:8096",
@@ -115,6 +115,31 @@ public class JellyfinConnectionSectionConnectionTests : BunitContext
 
         var cut = Render<JellyfinConnectionSection>();
 
-        cut.WaitForAssertion(() => Assert.True(cut.Find("#jellyfin-enabled").HasAttribute("disabled")));
+        cut.WaitForAssertion(() =>
+        {
+            Assert.False(cut.Find("#jellyfin-enabled").HasAttribute("disabled"));
+            var inputs = cut.FindAll("input.form-control");
+            Assert.Equal([true, false, true], inputs.Select(i => i.HasAttribute("disabled")));
+            Assert.False(cut.FindAll("button").First(b => b.TextContent.Trim() == "Save").HasAttribute("disabled"));
+            Assert.Contains("Jellyfin__BaseUrl", cut.Find(".alert-info").TextContent);
+            Assert.Contains("Jellyfin__ApiKey", cut.Find(".alert-info").TextContent);
+        });
+    }
+
+    [Fact]
+    public void EnableCheckbox_WhenSetByEnvironment_IsReadOnly()
+    {
+        SetUpServices(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Jellyfin:Enabled"] = "off",
+        }).Build());
+
+        var cut = Render<JellyfinConnectionSection>();
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.True(cut.Find("#jellyfin-enabled").HasAttribute("disabled"));
+            Assert.All(cut.FindAll("input.form-control"), i => Assert.False(i.HasAttribute("disabled")));
+        });
     }
 }

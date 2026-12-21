@@ -6,8 +6,10 @@
 
 <ConnectionSettingsCard TSettings="ProwlarrSettings"
                          Title="Prowlarr"
-                         EnvConfigured="envConfigured"
-                         Settings="settings"
+                         EnvConfigured="form.AnyLocked"
+                         EnvVariables="form.EnvVariables"
+                         AllFieldsLocked="form.AllLocked"
+                         Settings="form.Settings"
                          FormName="prowlarr-settings"
                          OnSave="Save"
                          OnTest="TestConnection"
@@ -26,60 +28,43 @@
         Used to search indexers for a movie's release code. Create an API key in Prowlarr under
         Settings → General, or use the one shown there.
     </Description>
-    <EnvBanner>
-        Configured via environment variables (<code>Prowlarr__BaseUrl</code> / <code>Prowlarr__ApiKey</code>).
-        These take precedence over the form below.
-    </EnvBanner>
     <FormFields>
         <div class="mb-3">
             <label class="form-label">Base URL (internal API)</label>
-            <InputText class="form-control" @bind-Value="settings!.BaseUrl" placeholder="http://localhost:9696" disabled="@envConfigured" />
+            <InputText class="form-control" @bind-Value="form.Settings!.BaseUrl" placeholder="http://localhost:9696" disabled="@form.IsLocked(nameof(ProwlarrSettings.BaseUrl))" />
             <div class="form-text">Internal address used by this server to search Prowlarr API.</div>
         </div>
         <div class="mb-3">
             <label class="form-label">External URL (optional)</label>
-            <InputText class="form-control" @bind-Value="settings!.ExternalUrl" placeholder="https://prowlarr.yourdomain.com" disabled="@envConfigured" />
+            <InputText class="form-control" @bind-Value="form.Settings!.ExternalUrl" placeholder="https://prowlarr.yourdomain.com" disabled="@form.IsLocked(nameof(ProwlarrSettings.ExternalUrl))" />
             <div class="form-text">Public browser URL for links (falls back to Base URL if empty).</div>
         </div>
         <div class="mb-3">
             <label class="form-label">API key</label>
-            <InputText class="form-control" type="password" @bind-Value="settings!.ApiKey" placeholder="…" disabled="@envConfigured" />
+            <InputText class="form-control" type="password" @bind-Value="form.Settings!.ApiKey" placeholder="…" disabled="@form.IsLocked(nameof(ProwlarrSettings.ApiKey))" />
         </div>
     </FormFields>
 </ConnectionSettingsCard>
 
 @code {
-    private ProwlarrSettings? settings;
+    private EnvFieldForm<ProwlarrSettings> form = null!;
     private ProwlarrTestResult? testResult;
     private bool testing;
     private bool saved;
-    private bool envConfigured;
 
     private (bool Success, string Message)? TestResultTuple => testResult is null ? null : (testResult.Success, testResult.Message);
 
     protected override async Task OnInitializedAsync()
     {
-        envConfigured = ProwlarrEnvConfig.IsSet(Configuration);
-        if (envConfigured)
-        {
-            settings = new ProwlarrSettings
-            {
-                BaseUrl = ProwlarrEnvConfig.GetBaseUrl(Configuration),
-                ExternalUrl = ProwlarrEnvConfig.GetExternalUrl(Configuration),
-                ApiKey = ProwlarrEnvConfig.GetApiKey(Configuration)
-            };
-        }
-        else
-        {
-            settings = await ConnectionSettingsSaveService.GetProwlarrAsync();
-        }
+        form = new EnvFieldForm<ProwlarrSettings>(ProwlarrEnvConfig.Fields, Configuration);
+        form.Load(await ConnectionSettingsSaveService.GetProwlarrAsync());
     }
 
     private async Task Save()
     {
         saved = false;
         testResult = null;
-        await ConnectionSettingsSaveService.SaveProwlarrAsync(settings!);
+        await ConnectionSettingsSaveService.SaveProwlarrAsync(form.ToSave());
         saved = true;
     }
 
@@ -89,8 +74,8 @@
         testResult = null;
         try
         {
-            // Env-configured settings aren't editable and must not be written to the database.
-            if (!envConfigured)
+            // Save what's editable first; environment values are never written to the database.
+            if (!form.AllLocked)
             {
                 await Save();
             }

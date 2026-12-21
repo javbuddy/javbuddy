@@ -1,3 +1,5 @@
+using Javbuddy.Services.Infrastructure;
+
 namespace Javbuddy.Services.Images;
 
 /// <summary>Controls the maximum permitted file size and batch file limit for actor photo uploads and custom actor portrait uploads/imports.
@@ -16,16 +18,8 @@ public sealed record ImageUploadSettings(
 
     public static ImageUploadSettings FromConfiguration(IConfiguration configuration)
     {
-        var sizeRaw = configuration["ImageUpload:MaxSizeMb"];
-        var maxSizeMb = int.TryParse(sizeRaw, out var parsedMb) && parsedMb > 0
-            ? parsedMb
-            : DefaultMaxSizeMb;
-
-        var filesRaw = configuration["ImageUpload:MaxBatchFiles"];
-        var maxBatchFiles = int.TryParse(filesRaw, out var parsedFiles) && parsedFiles > 0
-            ? parsedFiles
-            : DefaultMaxBatchFiles;
-
-        return new ImageUploadSettings(maxSizeMb, maxBatchFiles);
+        return new ImageUploadSettings(
+            EnvConfig.GetInt(configuration, "ImageUpload:MaxSizeMb", minimum: 1) ?? DefaultMaxSizeMb,
+            EnvConfig.GetInt(configuration, "ImageUpload:MaxBatchFiles", minimum: 1) ?? DefaultMaxBatchFiles);
     }
 }

@@ -28,10 +28,10 @@ public interface IR18DevDumpImporter
 /// (built into a ".importing" temp file, only renamed over the live path on success).</summary>
 public class R18DevDumpImporter(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : IR18DevDumpImporter
 {
-    // r18.dev sits behind Cloudflare, which 403s the app's normal "Javbuddy/1.0" User-Agent
-    // (see Program.cs's DefaultUserAgent) — this browser-like one overrides it per-request below,
+    // r18.dev sits behind Cloudflare, which 403s the app's normal "Javbuddy/<version>" User-Agent
+    // (AppUserAgent, set in ServiceRegistration) — this browser-like one overrides it per-request below,
     // since Cloudflare's bot check keys off looking like a real browser, not just being non-blank.
-    private const string UserAgent = "Mozilla/5.0 (compatible; Javbuddy/1.0; +https://github.com/javbuddy/javbuddy)";
+    private static readonly string UserAgent = $"Mozilla/5.0 (compatible; Javbuddy/{AppUserAgent.ProductVersion}; +{AppUserAgent.ProjectUrl})";
     private const string DefaultDumpUrl = "https://r18.dev/dumps/latest";
 
     private static readonly HashSet<string> WantedTables = new(StringComparer.Ordinal)

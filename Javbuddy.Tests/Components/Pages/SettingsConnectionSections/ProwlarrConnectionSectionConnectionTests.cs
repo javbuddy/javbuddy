@@ -102,8 +102,36 @@ public class ProwlarrConnectionSectionConnectionTests : BunitContext
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Test connection").Click();
 
         cut.WaitForAssertion(() => Assert.Contains("Connected successfully.", cut.Markup));
+        // The editable external URL is saved first; the env-locked fields are not.
         await using var db = await dbFactory.CreateDbContextAsync();
-        Assert.False(await db.ProwlarrSettings.AnyAsync());
+        var row = await db.ProwlarrSettings.SingleOrDefaultAsync();
+        Assert.Null(row?.BaseUrl);
+        Assert.Null(row?.ApiKey);
+    }
+
+    [Fact]
+    public async Task WhenOnlyTheApiKeyComesFromTheEnvironment_TheUrlIsSavedAndTheKeyIsNot()
+    {
+        var dbFactory = TestDbContextFactory.ForComponents();
+        Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
+        Services.AddSingleton<IConnectionSettingsSaveService>(new ConnectionSettingsSaveService(dbFactory));
+        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Prowlarr:ApiKey"] = "env-secret",
+        }).Build());
+        Services.AddSingleton(Substitute.For<IProwlarrClient>());
+
+        var cut = Render<ProwlarrConnectionSection>();
+        var inputs = cut.FindAll("input.form-control");
+        Assert.Equal([false, false, true], inputs.Select(i => i.HasAttribute("disabled")));
+        Assert.Equal("env-secret", inputs[2].GetAttribute("value"));
+        cut.FindAll("input.form-control")[0].Change("http://prowlarr:9696");
+        cut.Find("form").Submit();
+
+        cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var row = await db.ProwlarrSettings.SingleAsync();
+        Assert.Equal(("http://prowlarr:9696", null), (row.BaseUrl, row.ApiKey));
     }
 
     [Fact]
