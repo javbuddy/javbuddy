@@ -133,6 +133,11 @@ public class MovieViewDto
 
     [JsonPropertyName("trailer_url")]
     public string? TrailerUrl { get; set; }
+
+    /// <summary>Members javinizer-go sent that this DTO doesn't declare. javinizer-go's PATCH
+    /// rebuilds the whole movie from the payload, so they must go back untouched or they're blanked.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
 public class CropBoundsDto
@@ -151,6 +156,11 @@ public class CropBoundsDto
 
     [JsonPropertyName("source_aspect")]
     public double? SourceAspect { get; set; }
+
+    /// <summary>Members javinizer-go sent that this DTO doesn't declare. javinizer-go's PATCH
+    /// rebuilds the whole movie from the payload, so they must go back untouched or they're blanked.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
 public class ActressViewDto
@@ -192,6 +202,11 @@ public class ActressViewDto
     [JsonPropertyName("thumb_edited")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? ThumbEdited { get; set; }
+
+    /// <summary>Members javinizer-go sent that this DTO doesn't declare. javinizer-go's PATCH
+    /// rebuilds the whole movie from the payload, so they must go back untouched or they're blanked.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
 public class UpdateMovieRequestDto
@@ -219,6 +234,11 @@ public class GenreViewDto
 {
     [JsonPropertyName("name")]
     public string? Name { get; set; }
+
+    /// <summary>Members javinizer-go sent that this DTO doesn't declare. javinizer-go's PATCH
+    /// rebuilds the whole movie from the payload, so they must go back untouched or they're blanked.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Extra { get; set; }
 }
 
 /// <summary>javinizer-go's ErrorResponse (internal/api/contracts/system_types.go): a summary in
