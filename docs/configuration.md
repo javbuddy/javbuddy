@@ -307,6 +307,44 @@ Database spans always follow the current OpenTelemetry database conventions (`db
 
 The once-a-minute scheduler check and the `/metrics` gauge refresh aren't traced. Time a trace can't account for is mostly first-request warm-up (query compilation, JIT) and Blazor rendering, which have no spans of their own.
 
+### Metrics (Prometheus)
+
+`/metrics` serves Prometheus metrics (text exposition format), unauthenticated, like the health probes: ASP.NET Core, HttpClient, .NET runtime and EF Core instrumentation from OpenTelemetry, plus Javbuddy's own series below. Its own series' names and labels are a stable contract from 1.0 on; a rename is a breaking change and is listed in the CHANGELOG. Only counters end in `_total`. A counter or histogram appears once it has recorded something, and a gauge marked *absent* has no sample until there is a value. Library counts (movies, actors, library composition, image cache size, last backup) are refreshed in the background while something scrapes, so they can lag a few minutes behind.
+
+| Series | Type | Labels | Meaning |
+|---|---|---|---|
+| `javbuddy_movies` | gauge | `status` (`Got`, `Missing`) | Tracked movies. |
+| `javbuddy_actors` | gauge | | Tracked actors. |
+| `javbuddy_library_video_files_by_codec` | gauge | `codec` | Library video files, by normalized video codec. |
+| `javbuddy_library_video_files_by_resolution` | gauge | `resolution_bucket` | Library video files, by resolution bucket (from frame width). |
+| `javbuddy_library_video_files_by_container` | gauge | `container` | Library video files, by normalized container. |
+| `javbuddy_image_cache_files` | gauge | | Files in the image cache. |
+| `javbuddy_image_cache_bytes` | gauge | | Total size of the image cache. |
+| `javbuddy_image_cache_conversions_total` | counter | | On-demand image cache conversions. |
+| `javbuddy_last_backup_age_seconds` | gauge | | Seconds since the newest database backup; absent when there is none. |
+| `javbuddy_scheduled_task_runs_total` | counter | `task`, `outcome` | Scheduled task runs. |
+| `javbuddy_scheduled_task_duration_seconds` | histogram | `task` | Scheduled task run time. |
+| `javbuddy_scheduled_task_last_success_timestamp_seconds` | gauge | `task` | Unix time of each task's last successful run; absent for a task that never succeeded. |
+| `javbuddy_torrent_grabs_total` | counter | `outcome` | Torrent grab attempts. |
+| `javbuddy_vr_merge_jobs_total` | counter | `outcome` | VR part-merge jobs. |
+| `javbuddy_vr_merge_active_jobs` | gauge | | VR part-merge jobs running now. |
+| `javbuddy_ffmpeg_runs_total` | counter | `operation`, `outcome` | ffmpeg/ffprobe runs (`success`, `failed`, `cancelled`). |
+| `javbuddy_ffmpeg_duration_seconds` | histogram | `operation` | ffmpeg/ffprobe run time, excluding time queued on a gate. |
+| `javbuddy_ffmpeg_gate_wait_seconds` | histogram | `gate` | Time spent waiting for a free ffmpeg slot. |
+| `javbuddy_ffmpeg_active_processes` | gauge | `gate` (`long`, `short`, `none`) | ffmpeg/ffprobe processes running now. |
+| `javbuddy_ffmpeg_gate_queue_depth` | gauge | `gate` | Callers waiting for a free ffmpeg slot; persistently above 0 means ffmpeg is the bottleneck. |
+| `javbuddy_ffmpeg_input_media_seconds_total` | counter | `operation` | Seconds of media covered by successful runs. |
+| `javbuddy_ffmpeg_input_bytes_total` | counter | `operation` | Input size of successful whole-file runs. |
+| `javbuddy_ffmpeg_output_bytes_total` | counter | `operation` | Bytes written by successful runs. |
+| `javbuddy_ffmpeg_speed_ratio` | histogram | `operation` | Media seconds per wall-clock second; low values point at slow disks or NAS mounts. |
+| `javbuddy_ffmpeg_failures_total` | counter | `operation`, `reason` | Failed runs, by reason from stderr (`invalid_data`, `no_such_file`, `moov_atom_missing`, `permission`, `other`). |
+| `javbuddy_ffmpeg_kills_total` | counter | `operation` | Process trees killed (a cancelled run). |
+| `javbuddy_ffmpeg_priority_downgrade_failures_total` | counter | | Processes that couldn't be lowered to below-normal priority. |
+| `javbuddy_ffmpeg_binary_available` | gauge | | 1 when both ffmpeg and ffprobe were found, else 0. |
+| `javbuddy_ffmpeg_binary_info` | gauge | `version` | Constant 1, labelled with the ffmpeg version; absent when it couldn't be read. |
+
+Every series also carries the exporter's `otel_scope_name="Javbuddy"` label, and `target_info` carries the service name (see `OTEL_SERVICE_NAME` above).
+
 ---
 
 ## Docker Compose Example
