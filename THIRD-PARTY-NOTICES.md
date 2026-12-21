@@ -4,6 +4,8 @@ Javbuddy itself is released under the [MIT License](LICENSE). The Docker image a
 
 The license texts and copyright files of the bundled components are in the image under `/usr/share/licenses/` (one folder per component or distro package). The GPL and LGPL texts they refer to are in `/usr/share/common-licenses/`. Where a license is stated below, it comes from the package's own metadata or copyright file, not from this document's author; if the two ever disagree, the files in the image win.
 
+The image's `org.opencontainers.image.licenses` label is `MIT AND LGPL-2.1-or-later AND GPL-2.0-only AND LicenseRef-Third-Party-Notices`: Javbuddy's MIT code, FFmpeg, BusyBox, and `LicenseRef-Third-Party-Notices`, which stands for the other components and licenses listed in this file.
+
 - [FFmpeg](#ffmpeg) (LGPL-2.1-or-later)
 - [BusyBox](#busybox) (GPL-2.0-only)
 - [Native libraries from Ubuntu packages](#native-libraries-from-ubuntu-packages)
@@ -51,10 +53,10 @@ The `native-libs` stage of the `Dockerfile` installs these packages with `apt` a
 | `libdav1d7` | FFmpeg (AV1 decoding) | BSD-2-Clause |
 | `libsvtav1enc2` | FFmpeg (AV1 clips) | BSD-3-Clause-Clear plus the AOM patent license; some files BSD-2/3-Clause, MIT, ISC, LGPL-2.1+ |
 | `libfontconfig1` | SkiaSharp | Keith Packard's permissive MIT-style license |
-| `libcurl3-gnutls`, `libmms0` | MediaInfo (reading network streams) | curl license; LGPL-2+ |
+| `libcurl3-gnutls` (installed as `libcurl3t64-gnutls`), `libmms0` | MediaInfo (reading network streams) | curl license; LGPL-2+ |
 | the closure of the above (`ldd`) | all of the above | see the table below |
 
-The `ldd` closure of `libmediainfo.so`, `libSkiaSharp.so`, `ffmpeg` and `ffprobe` is copied in at build time, so the exact list follows the distro's versions at build time. On a development machine it is: `libgnutls`, `libnettle`, `libhogweed`, `libgmp` (all LGPL-2.1+/LGPL-3+, some dual-licensed with GPL-2+), `libp11-kit`, `libtasn1`, `libidn2`, `libunistring`, `libnghttp2`, `libssh`, `librtmp`, `libpsl`, `libbrotli`, `libzstd`, `libbz2`, `libldap`, `libsasl2`, `libgssapi-krb5` with `libkrb5`, `libk5crypto`, `libkrb5support`, `libkeyutils` and `libcom-err`, `libssl`, `libfreetype`, `libpng`, `libexpat` and `libffi`. Each owning package's copyright file is in `/usr/share/licenses/<package>/copyright`. The LGPL components are separate shared libraries, not part of Javbuddy's own code.
+The `ldd` closure of `libmediainfo.so`, `libSkiaSharp.so`, `ffmpeg` and `ffprobe` is copied in at build time, so the exact list follows the distro's versions at build time. On a development machine it is: `libgnutls`, `libnettle`, `libhogweed`, `libgmp` (all LGPL-2.1+/LGPL-3+, some dual-licensed with GPL-2+), `libp11-kit`, `libtasn1`, `libidn2`, `libunistring`, `libnghttp2`, `libssh`, `librtmp`, `libpsl`, `libbrotli`, `libzstd`, `libbz2`, `libldap`, `libsasl2`, `libgssapi-krb5` with `libkrb5`, `libk5crypto`, `libkrb5support`, `libkeyutils` and `libcom-err`, `libssl`, `libfreetype`, `libpng`, `libexpat` and `libffi`. Each owning package's copyright file is in `/usr/share/licenses/<package>/copyright` (the packages are found by the files they own, so the folder names are the installed package names), as is that of `fontconfig-config`, which provides fontconfig's configuration in `/etc/fonts`. The LGPL components are separate shared libraries, not part of Javbuddy's own code.
 
 ## Native libraries from NuGet packages
 
@@ -72,7 +74,7 @@ Javbuddy's runtime NuGet dependencies, with the license each package declares in
 
 | License | Packages |
 |---|---|
-| MIT | `BlazorMonaco`, `Microsoft.AspNetCore.OpenApi`, `Microsoft.Data.Sqlite`, `Microsoft.EntityFrameworkCore` (`.Abstractions`, `.Relational`, `.Sqlite`), `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.DependencyModel`, `Microsoft.Extensions.Validation`, `Microsoft.OpenApi`, `Scalar.AspNetCore`, `SkiaSharp` |
+| MIT | `BlazorMonaco`, `Microsoft.AspNetCore.App.Internal.Assets` (Blazor's framework scripts), `Microsoft.AspNetCore.OpenApi`, `Microsoft.Data.Sqlite.Core`, `Microsoft.EntityFrameworkCore` (`.Abstractions`, `.Relational`, `.Sqlite`, `.Sqlite.Core`), `Microsoft.Extensions.AI.Abstractions`, `Microsoft.Extensions.DependencyModel`, `Microsoft.OpenApi`, `Scalar.AspNetCore`, `SkiaSharp` |
 | Apache-2.0 | `ModelContextProtocol`, `ModelContextProtocol.Core`, `ModelContextProtocol.AspNetCore`, the `OpenTelemetry.*` packages (`OpenTelemetry`, `.Api`, `.Api.ProviderBuilderExtensions`, `.Extensions.Hosting`, `.Exporter.OpenTelemetryProtocol`, `.Exporter.Prometheus.AspNetCore`, `.Instrumentation.AspNetCore`, `.Instrumentation.EntityFrameworkCore`, `.Instrumentation.Http`, `.Instrumentation.Process`, `.Instrumentation.Runtime`), `SQLitePCLRaw.*` |
 | PostgreSQL License | `Npgsql`, `Npgsql.EntityFrameworkCore.PostgreSQL` |
 | BSD-2-Clause | `MediaInfo.Wrapper.Core` |
@@ -85,6 +87,7 @@ The .NET runtime and ASP.NET Core come from Microsoft's `mcr.microsoft.com/dotne
 |---|---|---|
 | Bootstrap 5.3.3, `wwwroot/lib/bootstrap/dist/css/bootstrap.min.css` | MIT, Copyright 2011-2024 The Bootstrap Authors | The banner at the top of the file |
 | Monaco Editor 0.55.1 (the JavaScript bundled with `BlazorMonaco` 3.5.0, served under `/_content/BlazorMonaco/`) | MIT, Copyright (c) Microsoft Corporation | The "Released under the MIT license" headers of its files; BlazorMonaco's `.nuspec` license |
+| Scalar API Reference (the JavaScript and CSS embedded in `Scalar.AspNetCore` 3.5.1 and served by Javbuddy at `/api/docs`, not loaded from a CDN) | MIT, Copyright (c) Scalar. The bundle includes Vue, Tailwind CSS and other npm packages under their own (MIT and similar) licenses | The bundle's `@license MIT` banners; `Scalar.AspNetCore`'s `.nuspec` license; <https://github.com/scalar/scalar> |
 | Codicon icon font, embedded in Monaco's `editor.main.css` | Creative Commons Attribution 4.0 International (CC-BY-4.0) for the font; MIT for its code. Copyright (c) Microsoft Corporation | The `LICENSE` and `README.md` of <https://github.com/microsoft/vscode-codicons> |
 
 Javbuddy vendors no other web fonts or third-party scripts; the interface uses the visitor's system fonts, and `wwwroot/js/app-shell.js` is Javbuddy's own. The studio logos in `Javbuddy/wwwroot/studio-logos/` are trademarks of their respective owners and are not covered by any of the licenses above.
