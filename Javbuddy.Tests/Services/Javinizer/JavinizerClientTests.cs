@@ -472,4 +472,38 @@ public class JavinizerClientTests
 
         Assert.DoesNotContain("expected_result_revision", body);
     }
+
+    [Fact]
+    public async Task UpdateResultAsync_RoundTripsUnknownFieldsFromGetToPatch()
+    {
+        using var factory = await SeededFactoryAsync();
+        const string getJson = """
+            {"movie":{"id":"ABC-1","original_filename":"abc1.mp4","translations":[{"language":"en","title":"T"}],
+            "poster_crop_bounds":{"x":1,"y":2,"width":3,"height":4,"source_fingerprint":"ff"},
+            "actresses":[{"first_name":"A","translations":[{"language":"en"}]}],
+            "genres":[{"id":5,"name":"G"}]}}
+            """;
+        string? patchBody = null;
+        var handler = new FakeHttpMessageHandler(async (req, ct) =>
+        {
+            if (req.Method == HttpMethod.Patch)
+            {
+                patchBody = await req.Content!.ReadAsStringAsync(ct);
+                return Json("{}");
+            }
+            return Json(getJson);
+        });
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+
+        var movie = System.Text.Json.JsonSerializer.Deserialize<ScrapeResponseDto>(getJson)!.Movie!;
+        await client.UpdateResultAsync("j", "r", movie);
+
+        using var doc = System.Text.Json.JsonDocument.Parse(patchBody!);
+        var sent = doc.RootElement.GetProperty("movie");
+        Assert.Equal("abc1.mp4", sent.GetProperty("original_filename").GetString());
+        Assert.Equal("T", sent.GetProperty("translations")[0].GetProperty("title").GetString());
+        Assert.Equal("ff", sent.GetProperty("poster_crop_bounds").GetProperty("source_fingerprint").GetString());
+        Assert.Equal("en", sent.GetProperty("actresses")[0].GetProperty("translations")[0].GetProperty("language").GetString());
+        Assert.Equal(5, sent.GetProperty("genres")[0].GetProperty("id").GetInt32());
+    }
 }
