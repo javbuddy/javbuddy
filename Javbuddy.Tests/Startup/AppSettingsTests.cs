@@ -1,5 +1,5 @@
-using Javbuddy.Services.Jellyfin;
 using Javbuddy.Services.Javinizer;
+using Javbuddy.Services.Jellyfin;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Tests.TestSupport;
