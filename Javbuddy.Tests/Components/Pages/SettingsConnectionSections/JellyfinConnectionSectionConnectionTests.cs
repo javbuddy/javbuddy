@@ -92,4 +92,29 @@ public class JellyfinConnectionSectionConnectionTests : BunitContext
             Assert.DoesNotContain("Server ID:", cut.Markup);
         });
     }
+
+    [Fact]
+    public void EnableCheckbox_WithNoEnvironmentOverride_IsEditable()
+    {
+        SetUpServices();
+
+        var cut = Render<JellyfinConnectionSection>();
+
+        cut.WaitForAssertion(() => Assert.False(cut.Find("#jellyfin-enabled").HasAttribute("disabled")));
+    }
+
+    [Fact]
+    public void EnableCheckbox_WhenConnectionComesFromEnvironment_IsReadOnly()
+    {
+        // The whole card is env-locked (Save disabled), and IsEnabledAsync ignores the saved Enabled then.
+        SetUpServices(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Jellyfin:BaseUrl"] = "http://jellyfin:8096",
+            ["Jellyfin:ApiKey"] = "key",
+        }).Build());
+
+        var cut = Render<JellyfinConnectionSection>();
+
+        cut.WaitForAssertion(() => Assert.True(cut.Find("#jellyfin-enabled").HasAttribute("disabled")));
+    }
 }
