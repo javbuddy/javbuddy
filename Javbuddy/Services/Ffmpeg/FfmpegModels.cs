@@ -13,6 +13,12 @@ public record FfprobeMediaInfo
     public string? AudioCodec { get; init; }
     public int? AudioChannels { get; init; }
 
+    /// <summary>Stream counts by ffprobe codec_type (video includes embedded cover art) — used by
+    /// VideoFileReplacer to check a rewritten file kept every stream of the original.</summary>
+    public int VideoStreamCount { get; init; }
+    public int AudioStreamCount { get; init; }
+    public int SubtitleStreamCount { get; init; }
+
     /// <summary>Number of chapters ffprobe reports (via -show_chapters) — used by VrMergeService to
     /// verify a just-merged file really got one chapter per source part before trusting it.</summary>
     public int ChapterCount { get; init; }

@@ -95,6 +95,33 @@ public class FfmpegClientTests
         Assert.Equal("h264", info.VideoCodec);
         Assert.Equal(1920, info.Width);
         Assert.Equal("aac", info.AudioCodec);
+        Assert.Equal(2, info.VideoStreamCount);
+        Assert.Equal(1, info.AudioStreamCount);
+        Assert.Equal(0, info.SubtitleStreamCount);
+    }
+
+    [Fact]
+    public void ParseProbeOutput_CountsStreamsByType()
+    {
+        // codec_type values as ffprobe prints them for an MKV with two audio tracks and an SRT subtitle (checked against a real run).
+        const string json = """
+            {
+                "streams": [
+                    { "index": 0, "codec_name": "h264", "codec_type": "video" },
+                    { "index": 1, "codec_name": "aac", "codec_type": "audio" },
+                    { "index": 2, "codec_name": "aac", "codec_type": "audio" },
+                    { "index": 3, "codec_name": "subrip", "codec_type": "subtitle" },
+                    { "index": 4, "codec_type": "attachment" }
+                ],
+                "format": { "duration": "3.023000" }
+            }
+            """;
+
+        var info = FfmpegClient.ParseProbeOutput(json)!;
+
+        Assert.Equal(1, info.VideoStreamCount);
+        Assert.Equal(2, info.AudioStreamCount);
+        Assert.Equal(1, info.SubtitleStreamCount);
     }
 
     [Fact]

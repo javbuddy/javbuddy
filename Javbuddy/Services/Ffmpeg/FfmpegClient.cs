@@ -157,6 +157,9 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
             FrameRate = ParseFrameRate(videoStream?.RFrameRate),
             AudioCodec = audioStream?.CodecName,
             AudioChannels = audioStream?.Channels,
+            VideoStreamCount = parsed.Streams?.Count(s => s.CodecType == "video") ?? 0,
+            AudioStreamCount = parsed.Streams?.Count(s => s.CodecType == "audio") ?? 0,
+            SubtitleStreamCount = parsed.Streams?.Count(s => s.CodecType == "subtitle") ?? 0,
             ChapterCount = parsed.Chapters?.Count ?? 0,
             Chapters = (parsed.Chapters ?? [])
                 .Select(c => new FfprobeChapterInfo(
