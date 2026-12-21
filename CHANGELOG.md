@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **Javbuddy now backs up the database before it upgrades it (#283).** When a new version has migrations to apply to an existing database, it first writes a pre-upgrade backup (`javbuddy-pre-upgrade-….zip` in the backup folder, listed as **Pre-upgrade** on System → Backups), even with `Backup__Enabled=false`, so an upgrade that fails halfway or a data fix-up that goes wrong can be undone without losing what changed since the last automatic backup. Like pre-restore backups, retention never deletes them. If that backup can't be written (a full disk, a backup folder it can't write to), Javbuddy refuses to start and leaves the database as it was, rather than upgrading without a safety net; the previous version still runs on it. See [Upgrading](docs/getting-started.md#upgrading).
+
 ### Changed
 
 - **Breaking (API and MCP): every enum in `/api/v1` now uses one spelling, camelCase names, and numbers are refused (#256).** A movie's status was `"Got"`/`"Missing"` in movie lists, details, search and the deleted-movie history but `"got"`/`"wanted"` in `/movies/status`, `/parse` and the catalog; it is now `wanted` or `got` everywhere: in responses, in request bodies (`PUT /movies/{id}/status` and `POST /movies/bulk` take `{"status":"wanted"}`), in the `status` query parameter of `GET /movies` (which took `got`/`missing`) and in the `/movies/query` filter. The value changes are:

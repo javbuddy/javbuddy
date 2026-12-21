@@ -206,12 +206,14 @@ Javbuddy keeps its database in `/data`, so keep that volume (back it up). Your l
 Before you upgrade:
 
 1. **Read the [CHANGELOG](../CHANGELOG.md)** for every version between yours and the new one, especially the entries marked **Breaking:**, which say what you have to change yourself (a moved address, a renamed setting).
-2. **Make a backup** on **System → Backups** (*Backup Now*) and download it, or check that a recent automatic one is listed. The automatic backup can be up to a day old, and doesn't run at all with `Backup__Enabled=false`.
+2. **Make a backup** on **System → Backups** (*Backup Now*) and download it, or check that a recent automatic one is listed. Javbuddy also backs up the database by itself just before it upgrades it (below), but that copy lives in the same `/data` volume; a downloaded backup survives losing the volume.
 
 Upgrades only go forward:
 
 - On its first start, a new version **migrates the database** to its schema. This is one-way: there is no downgrade.
 - You can upgrade from any earlier version straight to the latest; there's no need to step through the versions in between.
+- **Before migrating, it backs the database up.** When the new version has migrations to apply to your existing database, it first writes a *pre-upgrade* backup: `javbuddy-pre-upgrade-<date>-<time>.zip` in `/data/backups` (or `Backup__Path`), listed as **Pre-upgrade** on System → Backups. This happens even with `Backup__Enabled=false`, and only when there is something to migrate (not on a fresh install, nor on a restart without an upgrade). Like pre-restore backups, retention never deletes them; delete old ones yourself once the upgrade has proven fine. On SQLite it holds the database as the previous version left it, so the previous version can restore it; on PostgreSQL it can only be restored by the new version or a later one (to go back to an older version there, use a backup that version made).
+- **If that backup fails, the upgrade doesn't happen.** Javbuddy then refuses to start, leaves the database exactly as it was, and logs `backing it up first failed, so the database was left as it was and nothing was migrated` with the cause (usually a full disk or a backup folder it can't write to). Fix the cause and start again, or go back to the version you ran before: it still works on the untouched database.
 - **Downgrading isn't supported.** An older version refuses to start on a database a newer one has migrated, and its log says so: `The database was made by a newer version of Javbuddy than this one`. This also happens when you roll the image tag back after an upgrade, or when `:latest` moved on to a newer build and you then pinned an older tag.
 - **Your backup is your rollback.** To go back to an older version, restore a backup made by that version (or an older one). A backup made by a newer version can't be restored into an older one.
 

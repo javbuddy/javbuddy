@@ -71,6 +71,7 @@ public sealed class BackupServiceTests : IDisposable
         await env.Settings.SaveAsync(new Javbuddy.Models.BackupSettings { RetentionDays = 5, FrequencyDays = 1 });
         var manual = await env.Service.CreateAsync(BackupKind.Manual);
         var preRestore = await env.Service.CreateAsync(BackupKind.PreRestore);
+        var preUpgrade = await env.Service.CreateAsync(BackupKind.PreUpgrade);
         var old = await env.Service.CreateAsync(BackupKind.Auto);
         env.Time.Advance(TimeSpan.FromDays(3));
         var recent = await env.Service.CreateAsync(BackupKind.Auto);
@@ -84,6 +85,7 @@ public sealed class BackupServiceTests : IDisposable
         Assert.Contains(recent.FileName, names);
         Assert.Contains(manual.FileName, names);
         Assert.Contains(preRestore.FileName, names);
+        Assert.Contains(preUpgrade.FileName, names);
     }
 
     [Fact]

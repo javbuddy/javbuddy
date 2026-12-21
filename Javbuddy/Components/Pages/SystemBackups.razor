@@ -56,7 +56,7 @@
     <div class="backups-card">
         <div class="backups-card-text">
             <h2>Retention</h2>
-            <p>How many days to keep automatic backups. Older ones are removed automatically after each backup; the newest is always kept, and backups made by hand are never removed.</p>
+            <p>How many days to keep automatic backups. Older ones are removed automatically after each backup; the newest is always kept, and backups made by hand, and those kept before a restore or an upgrade, are never removed.</p>
             @if (BackupSettingsService.IsSetByEnvironment(nameof(BackupSettings.RetentionDays)))
             {
                 <p class="form-text">Set by the <code>Backup__RetentionDays</code> environment variable.</p>
@@ -299,6 +299,7 @@
     {
         BackupKind.Auto => "Automatic",
         BackupKind.PreRestore => "Pre-restore",
+        BackupKind.PreUpgrade => "Pre-upgrade",
         _ => "Manual",
     };
 

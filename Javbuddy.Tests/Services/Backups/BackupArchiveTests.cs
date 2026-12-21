@@ -70,6 +70,7 @@ public sealed class BackupArchiveTests : IDisposable
     [InlineData(BackupKind.Auto)]
     [InlineData(BackupKind.Manual)]
     [InlineData(BackupKind.PreRestore)]
+    [InlineData(BackupKind.PreUpgrade)]
     public void FileName_RoundTripsItsKind(BackupKind kind)
     {
         var name = BackupArchive.FileName(kind, Manifest.CreatedUtc);

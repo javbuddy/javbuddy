@@ -8,7 +8,7 @@ namespace Javbuddy.Services.Backups;
 /// in before migrations and before anything has the database open, because the file can't be replaced under a running
 /// app's pooled connections. Postgres: after migrations, replaces every row in one transaction. Either way the database
 /// being replaced is first kept as a <c>pre-restore</c> backup; if that or the restore fails, the current database stays
-/// as it was.</summary>
+/// as it was. Also keeps the <c>pre-upgrade</c> backup <see cref="DatabaseStartup"/> takes before migrating.</summary>
 public static class BackupRestoreApplier
 {
     /// <summary>True when a staged restore replaced the SQLite database. A restore that fails is kept staged (and logged),
@@ -51,8 +51,11 @@ public static class BackupRestoreApplier
 
     /// <summary>True when a staged restore replaced the Postgres database's contents. Call it after migrations, so the
     /// schema exists. As with SQLite, a failed restore stays staged and the data stays as it was; unlike SQLite, a current
-    /// database that can't be snapshotted first blocks the restore, since there are no files to keep a copy of instead.</summary>
-    public static async Task<bool> ApplyPendingToPostgresAsync(BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct = default)
+    /// database that can't be snapshotted first blocks the restore, since there are no files to keep a copy of instead.
+    /// <paramref name="keptBeforeUpgrade"/> says a pre-upgrade backup of the current data was written at this start (just
+    /// before the migrations): that one is the safety net then, so no second snapshot of the same data is taken.</summary>
+    public static async Task<bool> ApplyPendingToPostgresAsync(
+        BackupLocation location, TimeProvider time, ILogger logger, bool keptBeforeUpgrade = false, CancellationToken ct = default)
     {
         if (!File.Exists(location.PendingDatabasePath))
         {
@@ -69,9 +72,13 @@ public static class BackupRestoreApplier
             // Before the pre-restore backup, so a backup Postgres would refuse anyway doesn't leave another full snapshot
             // behind at every start while it stays staged.
             await BackupDatabase.CheckRestorableIntoPostgresAsync(copy, location.ConnectionString, ct);
-            await KeepPreRestoreBackupAsync(location, time, logger, ct);
+            if (!keptBeforeUpgrade)
+            {
+                await KeepPreRestoreBackupAsync(location, time, logger, ct);
+            }
             var rows = await BackupDatabase.RestoreIntoPostgresAsync(copy, location.ConnectionString, ct);
-            logger.LogWarning("Restored {Rows} rows from a staged backup; the previous database is kept as a pre-restore backup.", rows);
+            logger.LogWarning("Restored {Rows} rows from a staged backup; the previous database is kept as a {Kind} backup.",
+                rows, BackupArchive.KindName(keptBeforeUpgrade ? BackupKind.PreUpgrade : BackupKind.PreRestore));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -103,7 +110,17 @@ public static class BackupRestoreApplier
     /// <summary>Keeps what is about to be replaced: a pre-restore backup archive, or when SQLite can't read the
     /// database (the case where someone restores because it is damaged) a plain copy of its files in a
     /// <c>pre-restore-files-*</c> folder. Throws only when neither could be made (on Postgres, when the snapshot fails).</summary>
-    internal static async Task KeepPreRestoreBackupAsync(BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct)
+    internal static Task KeepPreRestoreBackupAsync(BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct) =>
+        KeepBackupAsync(BackupKind.PreRestore, location, time, logger, ct);
+
+    /// <summary>Keeps the database as it is before this build migrates it: a <c>pre-upgrade</c> backup archive (on
+    /// SQLite, a plain copy of its files in a <c>pre-upgrade-files-*</c> folder if it can't be snapshotted). Written
+    /// whether or not automatic backups are on. Returns where it was kept; throws when nothing could be kept, and then
+    /// the database must not be migrated.</summary>
+    public static Task<string> KeepPreUpgradeBackupAsync(BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct = default) =>
+        KeepBackupAsync(BackupKind.PreUpgrade, location, time, logger, ct);
+
+    private static async Task<string> KeepBackupAsync(BackupKind kind, BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct)
     {
         Directory.CreateDirectory(location.Folder);
         var work = BackupArchive.CreateWorkFolder(location.Folder);
@@ -116,12 +133,15 @@ public static class BackupRestoreApplier
             // Built in the scratch folder and moved, so an interrupted write never leaves a half archive in the list.
             var zip = Path.Combine(work.FullName, "backup.zip");
             await BackupArchive.CreateAsync(zip, snapshot, manifest, ct);
-            File.Move(zip, BackupService.UniquePath(location.Folder, BackupKind.PreRestore, manifest.CreatedUtc));
+            var target = BackupService.UniquePath(location.Folder, kind, manifest.CreatedUtc);
+            File.Move(zip, target);
+            return target;
         }
         catch (Exception ex) when (ex is not OperationCanceledException && location.Provider == DatabaseProvider.Sqlite)
         {
-            logger.LogWarning(ex, "Could not snapshot the current database; keeping a plain copy of its files before the restore.");
-            var copy = Directory.CreateDirectory(Path.Combine(location.Folder, $"pre-restore-files-{time.GetUtcNow().UtcDateTime:yyyyMMdd-HHmmss}"));
+            var kindName = BackupArchive.KindName(kind);
+            logger.LogWarning(ex, "Could not snapshot the current database; keeping a plain copy of its files as the {Kind} backup.", kindName);
+            var copy = Directory.CreateDirectory(Path.Combine(location.Folder, $"{kindName}-files-{time.GetUtcNow().UtcDateTime:yyyyMMdd-HHmmss}"));
             foreach (var suffix in new[] { "", "-wal", "-shm" })
             {
                 if (File.Exists(location.DatabasePath + suffix))
@@ -130,6 +150,7 @@ public static class BackupRestoreApplier
                 }
             }
             logger.LogWarning("The current database files were copied to {Folder}.", copy.FullName);
+            return copy.FullName;
         }
         finally
         {

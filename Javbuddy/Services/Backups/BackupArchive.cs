@@ -26,6 +26,7 @@ public static class BackupArchive
     {
         BackupKind.Auto => "auto",
         BackupKind.PreRestore => "pre-restore",
+        BackupKind.PreUpgrade => "pre-upgrade",
         _ => "manual",
     };
 
