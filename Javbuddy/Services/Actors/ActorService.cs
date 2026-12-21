@@ -311,6 +311,12 @@ public class ActorService(
 
         var displayNameChanged = !string.Equals(oldDisplayName, proposedDisplayName, StringComparison.Ordinal);
 
+        // The names and links the actor has now, read before this edit changes any of them, so the sync below
+        // also reaches the movies that only matched a name it no longer has.
+        var syncScopeBefore = namesChanged && !actor.IsPlaceholder
+            ? await MovieActorAssociation.CaptureScopeAsync(db, [actor.Id], ct)
+            : null;
+
         // A placeholder's name is only a label: not kept as an alias, and never put into a movie's cast text.
         if (displayNameChanged && !string.IsNullOrWhiteSpace(oldDisplayName) && !actor.IsPlaceholder)
         {
@@ -397,7 +403,7 @@ public class ActorService(
         // A placeholder's label is never matched against cast text, so renaming one changes no movie's cast.
         if (namesChanged && !actor.IsPlaceholder)
         {
-            await MovieActorAssociation.SynchronizeAllAsync(db, ct);
+            await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, ct);
             await db.SaveChangesAsync(ct);
         }
 
@@ -478,7 +484,7 @@ public class ActorService(
 
         db.Actors.Add(actor);
         await db.SaveChangesAsync(ct);
-        await MovieActorAssociation.SynchronizeAllAsync(db, ct);
+        await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], ct: ct);
         await db.SaveChangesAsync(ct);
         return ActorOperationResult.Ok(actor);
     }
@@ -640,7 +646,7 @@ public class ActorService(
         await db.SaveChangesAsync(ct);
 
         // 6. Synchronize movie associations so movie matching reflects the new alias
-        await MovieActorAssociation.SynchronizeAllAsync(db, ct);
+        await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], ct: ct);
         await db.SaveChangesAsync(ct);
 
         return ActorOperationResult.Ok(actor);
@@ -664,12 +670,15 @@ public class ActorService(
             return ActorOperationResult.Fail("Alias not found.");
         }
 
+        // Read while the actor still answers to the alias: another actor whose name the alias made ambiguous is
+        // only reached through it.
+        var syncScopeBefore = await MovieActorAssociation.CaptureScopeAsync(db, [actor.Id], ct);
         actor.Aliases.Remove(alias);
         db.ActorAliases.Remove(alias);
         await db.SaveChangesAsync(ct);
 
         // Synchronize movie associations so unlinked movies reflect the removed alias
-        await MovieActorAssociation.SynchronizeAllAsync(db, ct);
+        await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, ct);
         await db.SaveChangesAsync(ct);
 
         return ActorOperationResult.Ok(actor);
@@ -689,6 +698,10 @@ public class ActorService(
             {
                 await imageCacheService.DeleteAllForActorAsync(id, ct);
             }
+            // The links are cascade-deleted with the actor, so the movies they covered are read first.
+            var syncScopeBefore = tracked.IsPlaceholder
+                ? null
+                : await MovieActorAssociation.CaptureScopeAsync(db, [id], ct);
             db.Actors.Remove(tracked);
             await db.SaveChangesAsync(ct);
 
@@ -704,7 +717,7 @@ public class ActorService(
             // referenced it — those still list the deleted actor's name in MetaActresses, which
             // is now unmatched. Same re-sync MergeAsync/RenameAsync already do after their own
             // actor-affecting changes.
-            await MovieActorAssociation.SynchronizeAllAsync(db, ct);
+            await MovieActorAssociation.SynchronizeActorsAsync(db, [], syncScopeBefore, ct);
             await db.SaveChangesAsync(ct);
         }
     }
@@ -853,6 +866,12 @@ public class ActorService(
         if (source is null) return ActorOperationResult.Fail("Source actor not found.");
         if (target is null) return ActorOperationResult.Fail("Target actor not found.");
         if (target.IsPlaceholder) return ActorOperationResult.Fail("Cannot merge into an unidentified placeholder.");
+
+        // What both actors answer to and are linked to now, before the merge moves any of it, so the sync below
+        // reaches every movie the source's names or links touched. A placeholder is synced on its one movie instead.
+        var syncScopeBefore = source.IsPlaceholder
+            ? null
+            : await MovieActorAssociation.CaptureScopeAsync(db, [source.Id, target.Id], ct);
 
         // 1. Consolidate metadata into target where target fields are missing. An unidentified performer carries only
         // tags and a photo, so there is nothing of theirs to copy over (and nothing they might wrongly overwrite).
@@ -1023,7 +1042,7 @@ public class ActorService(
         }
         else
         {
-            await MovieActorAssociation.SynchronizeAllAsync(db, ct);
+            await MovieActorAssociation.SynchronizeActorsAsync(db, [target.Id], syncScopeBefore, ct);
         }
         await db.SaveChangesAsync(ct);
 
@@ -1397,6 +1416,11 @@ public class ActorService(
             }
         }
 
+        // An existing actor's names can change, so what they answer to and are linked to now is read first.
+        var syncScopeBefore = actor is not null
+            ? await MovieActorAssociation.CaptureScopeAsync(db, [actor.Id], ct)
+            : null;
+
         var takenAliases = selection.Aliases
             ? await ActorImportApplier.GetAliasesTakenByOtherActorsAsync(db, actor?.Id, data.Aliases, ct)
             : new HashSet<string>();
@@ -1415,7 +1439,7 @@ public class ActorService(
 
         var photoWarning = importPhotos is null ? null : await importPhotos(db, actor.Id, ct);
 
-        await MovieActorAssociation.SynchronizeAllAsync(db, ct);
+        await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, ct);
         await db.SaveChangesAsync(ct);
         return photoWarning is null ? ActorOperationResult.Ok(actor) : ActorOperationResult.OkWithWarning(actor, photoWarning);
     }

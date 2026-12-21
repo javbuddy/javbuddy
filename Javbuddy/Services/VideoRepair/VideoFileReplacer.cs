@@ -1,3 +1,4 @@
+using System.Globalization;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
@@ -6,13 +7,24 @@ namespace Javbuddy.Services.VideoRepair;
 
 /// <summary>Replaces a video file with an ffmpeg-produced copy of itself, safely: free-space check,
 /// write to a staging file next to the original (named with MovieVersionParser.RepairStagingMarker so
-/// library scans ignore it), probe-verify the result, then rotate original → .bak, staging →
-/// original, delete .bak — restoring the original if anything fails or is cancelled. Shared by the
-/// lossless B-frame repair and writing scene chapters.</summary>
+/// library scans ignore it), probe-verify the result against a probe of the original taken
+/// beforehand (CompareWithOriginal), then rotate original → .bak, staging → original, delete .bak —
+/// restoring the original if anything fails or is cancelled. Shared by the lossless B-frame repair
+/// and writing scene chapters.</summary>
 public static class VideoFileReplacer
 {
-    /// <param name="produce">Writes the new file to the given staging path.</param>
-    /// <param name="verify">Checks the probed staging file; returns an error message, or null when it's good.</param>
+    /// <summary>Smallest duration difference tolerated between the original and the new file;
+    /// a stream copy can shift the end by a few frames.</summary>
+    public const double DurationToleranceSeconds = 1.0;
+
+    /// <summary>Relative duration tolerance, used instead when larger than DurationToleranceSeconds.</summary>
+    public const double DurationToleranceFraction = 0.005;
+
+    /// <param name="produce">Writes the new file to the given staging path. It must keep every
+    /// video, audio and subtitle stream of the original (ffmpeg -map 0): ReplaceAsync rejects a
+    /// file whose stream counts differ.</param>
+    /// <param name="verify">Caller-specific check of the probed staging file, run after the
+    /// comparison with the original; returns an error message, or null when it's good.</param>
     public static async Task<VideoRepairResult> ReplaceAsync(
         string targetPath,
         IFfmpegClient ffmpegClient,
@@ -34,6 +46,20 @@ public static class VideoFileReplacer
         if (freeSpaceError is not null)
         {
             return VideoRepairResult.Failed(freeSpaceError);
+        }
+
+        // Probed before producing, so the new file is checked against what the user actually has.
+        var originalProbe = await ffmpegClient.ProbeAsync(targetPath, ct);
+        if (originalProbe is null)
+        {
+            return VideoRepairResult.Failed($"\"{Path.GetFileName(targetPath)}\" couldn't be probed, so a rewritten copy couldn't be verified against it; the file was left unchanged.");
+        }
+
+        // E.g. a Matroska recording written without a Duration element (streamed or interrupted):
+        // ffprobe reads it fine but reports no length, so there is nothing to check truncation against.
+        if (originalProbe.DurationSeconds <= 0)
+        {
+            return VideoRepairResult.Failed($"\"{Path.GetFileName(targetPath)}\" doesn't record its duration, so a rewritten copy couldn't be checked for truncation against it; the file was left unchanged.");
         }
 
         var nameWithoutExt = Path.GetFileNameWithoutExtension(targetPath);
@@ -60,7 +86,7 @@ public static class VideoFileReplacer
             var verifyProbe = await ffmpegClient.ProbeAsync(stagingPath, ct);
             var verifyError = verifyProbe is null || verifyProbe.DurationSeconds <= 0
                 ? "The new video file failed its verification probe."
-                : verify(verifyProbe);
+                : CompareWithOriginal(originalProbe, verifyProbe) ?? verify(verifyProbe);
             if (verifyError is not null)
             {
                 BestEffortFile.TryDeleteFile(stagingPath);
@@ -88,6 +114,37 @@ public static class VideoFileReplacer
             RestoreBackup(targetPath, bakPath);
             logger?.LogError(ex, "Unexpected error while replacing {TargetPath}", targetPath);
             return VideoRepairResult.Failed($"Replacing the video file failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>Checks a rewritten (stream-copied) file against the original's probe: duration
+    /// within DurationToleranceSeconds or DurationToleranceFraction of it, whichever is larger,
+    /// and the same number of video, audio and subtitle streams. Returns an error message, or null
+    /// when it matches.</summary>
+    public static string? CompareWithOriginal(FfprobeMediaInfo original, FfprobeMediaInfo replacement)
+    {
+        var tolerance = Math.Max(DurationToleranceSeconds, original.DurationSeconds * DurationToleranceFraction);
+        if (Math.Abs(replacement.DurationSeconds - original.DurationSeconds) > tolerance)
+        {
+            return string.Create(
+                CultureInfo.InvariantCulture,
+                $"The new video file is {replacement.DurationSeconds:0.0} s long but the original is {original.DurationSeconds:0.0} s; the original was kept.");
+        }
+
+        var mismatch = new List<string>();
+        AddMismatch(mismatch, "video", original.VideoStreamCount, replacement.VideoStreamCount);
+        AddMismatch(mismatch, "audio", original.AudioStreamCount, replacement.AudioStreamCount);
+        AddMismatch(mismatch, "subtitle", original.SubtitleStreamCount, replacement.SubtitleStreamCount);
+        return mismatch.Count == 0
+            ? null
+            : $"The new video file has {string.Join(", ", mismatch)}; the original was kept.";
+    }
+
+    private static void AddMismatch(List<string> mismatch, string kind, int original, int replacement)
+    {
+        if (original != replacement)
+        {
+            mismatch.Add($"{replacement} {kind} stream{(replacement == 1 ? "" : "s")} instead of {original}");
         }
     }
 
