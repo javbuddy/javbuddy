@@ -494,6 +494,145 @@ public class MovieServiceTests
     }
 
     [Fact]
+    public async Task DeleteAsync_WithDeleteFiles_RefusesAnotherTrackedMoviesZeroPaddedFolder()
+    {
+        // "ABC-1" has no folder of its own, so the zero-padding-tolerant lookup lands on ABC-001's.
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        var folder = root.AddMovieFolder("ABC-001");
+        File.WriteAllText(Path.Combine(folder, "ABC-001.mp4"), "video");
+        var missingId = await AddMovieAsync(factory, "ABC-1");
+        await AddMovieAsync(factory, "ABC-001");
+        var service = CreateServiceWithLocalLibrary(factory, root.Path);
+
+        var result = await service.DeleteAsync(missingId, deleteFiles: true);
+        var preview = await service.GetFolderDeletePreviewAsync(missingId);
+
+        Assert.False(result.Success);
+        Assert.Contains("ABC-001", result.ErrorMessage);
+        Assert.True(File.Exists(Path.Combine(folder, "ABC-001.mp4")));
+        Assert.Null(preview.FolderPath);
+        Assert.NotNull(preview.ErrorMessage);
+        await using var readDb = await factory.CreateDbContextAsync();
+        Assert.Equal(2, await readDb.Movies.CountAsync());
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WithDeleteFiles_DeletesItsExactlyNamedFolderThatAnotherMovieOnlyReachesByZeroPadding()
+    {
+        // "ABC-1"'s lookup lands on "ABC-001/" only through the zero-padding-tolerant key; the
+        // folder is named exactly ABC-001, so it is that movie's to delete.
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        var folder = root.AddMovieFolder("ABC-001");
+        File.WriteAllText(Path.Combine(folder, "ABC-001.mp4"), "video");
+        var gotId = await AddMovieAsync(factory, "ABC-001");
+        await AddMovieAsync(factory, "ABC-1");
+
+        var result = await CreateServiceWithLocalLibrary(factory, root.Path).DeleteAsync(gotId, deleteFiles: true);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.False(Directory.Exists(folder));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WithDeleteFiles_RefusesASymlinkedMovieFolder()
+    {
+        if (OperatingSystem.IsWindows()) return; // creating symlinks there needs elevation
+
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        using var elsewhere = new TempRoot();
+        var real = elsewhere.AddMovieFolder("real");
+        File.WriteAllText(Path.Combine(real, "ABC-123.mp4"), "video");
+        var link = Path.Combine(root.Path, "ABC-123");
+        Directory.CreateSymbolicLink(link, real);
+        var movieId = await AddMovieAsync(factory, "ABC-123");
+        var service = CreateServiceWithLocalLibrary(factory, root.Path);
+
+        var preview = await service.GetFolderDeletePreviewAsync(movieId);
+        var result = await service.DeleteAsync(movieId, deleteFiles: true);
+
+        Assert.Null(preview.FolderPath);
+        Assert.Contains("symbolic link", preview.ErrorMessage);
+        Assert.False(result.Success);
+        Assert.True(Directory.Exists(link));
+        Assert.True(File.Exists(Path.Combine(real, "ABC-123.mp4")));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WithDeleteFiles_RefusesAFolderNamingAnotherTrackedMovie()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        var folder = root.AddMovieFolder("ABC-123 + ABC-124");
+        File.WriteAllText(Path.Combine(folder, "ABC-123.mp4"), "video");
+        var movieId = await AddMovieAsync(factory, "ABC-123");
+        await AddMovieAsync(factory, "ABC-124");
+
+        var result = await CreateServiceWithLocalLibrary(factory, root.Path).DeleteAsync(movieId, deleteFiles: true);
+
+        Assert.False(result.Success);
+        Assert.Contains("ABC-124", result.ErrorMessage);
+        Assert.True(File.Exists(Path.Combine(folder, "ABC-123.mp4")));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WithDeleteFiles_RefusesAFolderWhoseNameIsntTheMoviesCode()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        var folder = root.AddMovieFolder("Some Other Movie");
+        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        localLibraryClient.ResolveMovieFolderPathAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(folder);
+        localLibraryClient.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns([root.Path]);
+        var movieId = await AddMovieAsync(factory, "ABC-123");
+
+        var result = await new MovieService(factory, localLibraryClient: localLibraryClient).DeleteAsync(movieId, deleteFiles: true);
+
+        Assert.False(result.Success);
+        Assert.Contains("doesn't match ABC-123", result.ErrorMessage);
+        Assert.True(Directory.Exists(folder));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WithDeleteFiles_DeletesAZeroPaddedFolderNoOtherMovieClaims()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        var folder = root.AddMovieFolder("SAVR-01195");
+        File.WriteAllText(Path.Combine(folder, "SAVR-01195.mp4"), "video");
+        var movieId = await AddMovieAsync(factory, "SAVR-1195");
+        await AddMovieAsync(factory, "SAVR-1196");
+
+        var result = await CreateServiceWithLocalLibrary(factory, root.Path).DeleteAsync(movieId, deleteFiles: true);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.False(Directory.Exists(folder));
+    }
+
+    [Fact]
+    public async Task GetFolderDeletePreviewAsync_SkipsASymlinkedSubfolder()
+    {
+        if (OperatingSystem.IsWindows()) return; // creating symlinks there needs elevation
+
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        using var elsewhere = new TempRoot();
+        var folder = root.AddMovieFolder("ABC-123");
+        File.WriteAllText(Path.Combine(folder, "ABC-123.mp4"), "12345");
+        var outside = elsewhere.AddMovieFolder("precious");
+        File.WriteAllText(Path.Combine(outside, "precious.mp4"), "keep me");
+        Directory.CreateSymbolicLink(Path.Combine(folder, "extras"), outside);
+        var movieId = await AddMovieAsync(factory, "ABC-123");
+
+        var preview = await CreateServiceWithLocalLibrary(factory, root.Path).GetFolderDeletePreviewAsync(movieId);
+
+        Assert.Null(preview.ErrorMessage);
+        Assert.Equal(["ABC-123.mp4"], preview.Files.Select(f => f.RelativePath));
+    }
+
+    [Fact]
     public async Task ToggleStatusAsync_NotifiesMovieChangeNotifier()
     {
         using var factory = new TestDbContextFactory();

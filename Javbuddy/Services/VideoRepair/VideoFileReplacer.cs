@@ -8,8 +8,10 @@ namespace Javbuddy.Services.VideoRepair;
 /// <summary>Replaces a video file with an ffmpeg-produced copy of itself, safely: free-space check,
 /// write to a staging file next to the original (named with MovieVersionParser.RepairStagingMarker so
 /// library scans ignore it), probe-verify the result against a probe of the original taken
-/// beforehand (CompareWithOriginal), then rotate original → .bak, staging → original, delete .bak —
-/// restoring the original if anything fails or is cancelled. Shared by the lossless B-frame repair
+/// beforehand (CompareWithOriginal), then rotate original → a backup name of its own
+/// ("&lt;file&gt;.javbuddy-&lt;guid&gt;.bak", see BackupPath), staging → original, delete the backup —
+/// restoring the original if anything fails or is cancelled. A file the app didn't create (say a
+/// user's own "&lt;file&gt;.bak") is never touched. Shared by the lossless B-frame repair
 /// and writing scene chapters.</summary>
 public static class VideoFileReplacer
 {
@@ -20,18 +22,31 @@ public static class VideoFileReplacer
     /// <summary>Relative duration tolerance, used instead when larger than DurationToleranceSeconds.</summary>
     public const double DurationToleranceFraction = 0.005;
 
+    /// <summary>Infix of the backup name the original is rotated to while it's replaced
+    /// ("MIDE-400.mp4.javbuddy-&lt;guid&gt;.bak"); unique per replace, so it can never collide with
+    /// (and delete) a file the app didn't create.</summary>
+    public const string BackupInfix = ".javbuddy-";
+
+    public const string BackupSuffix = ".bak";
+
+    /// <summary>A fresh backup name for <paramref name="targetPath"/>: "&lt;file&gt;.javbuddy-&lt;guid&gt;.bak".</summary>
+    public static string BackupPath(string targetPath) => $"{targetPath}{BackupInfix}{Guid.NewGuid():N}{BackupSuffix}";
+
     /// <param name="produce">Writes the new file to the given staging path. It must keep every
     /// video, audio and subtitle stream of the original (ffmpeg -map 0): ReplaceAsync rejects a
     /// file whose stream counts differ.</param>
     /// <param name="verify">Caller-specific check of the probed staging file, run after the
     /// comparison with the original; returns an error message, or null when it's good.</param>
+    /// <param name="journal">Records the staging and backup names before either exists, so a run
+    /// the process didn't survive is cleaned up (original restored) on the next start.</param>
     public static async Task<VideoRepairResult> ReplaceAsync(
         string targetPath,
         IFfmpegClient ffmpegClient,
         Func<string, Task<FfmpegRunResult>> produce,
         Func<FfprobeMediaInfo, string?> verify,
         ILogger? logger,
-        CancellationToken ct)
+        CancellationToken ct,
+        LibraryStagingJournal? journal = null)
     {
         if (!File.Exists(targetPath))
         {
@@ -65,8 +80,21 @@ public static class VideoFileReplacer
         var nameWithoutExt = Path.GetFileNameWithoutExtension(targetPath);
         var ext = Path.GetExtension(targetPath);
         var stagingPath = Path.Combine(dir, $"{nameWithoutExt}{MovieVersionParser.RepairStagingMarker}{Guid.NewGuid():N}{ext}");
-        var bakPath = targetPath + ".bak";
+        var bakPath = BackupPath(targetPath);
 
+        LibraryStagingRecord? journalEntry;
+        try
+        {
+            journalEntry = journal?.Begin(new LibraryStagingEntry(targetPath, stagingPath, bakPath));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger?.LogError(ex, "Could not record the rewrite of {TargetPath} in the file-operation journal", targetPath);
+            return VideoRepairResult.Failed($"Couldn't record the rewrite in Javbuddy's data folder, so the file was left unchanged: {ex.Message}");
+        }
+
+        // Disposed after every cleanup below has run (it keeps the record if a file is left over).
+        using var journalScope = journalEntry;
         try
         {
             logger?.LogInformation("Writing ffmpeg output for {TargetPath} to {StagingPath}", targetPath, stagingPath);
@@ -83,6 +111,11 @@ public static class VideoFileReplacer
                 return VideoRepairResult.Failed("FFmpeg reported success but produced an empty output file.");
             }
 
+            // On disk before anything is verified or swapped, so a power cut after the swap can't
+            // leave an empty or partial file where the original was.
+            FlushToDisk(stagingPath);
+            var stagingLength = new FileInfo(stagingPath).Length;
+
             var verifyProbe = await ffmpegClient.ProbeAsync(stagingPath, ct);
             var verifyError = verifyProbe is null || verifyProbe.DurationSeconds <= 0
                 ? "The new video file failed its verification probe."
@@ -93,8 +126,11 @@ public static class VideoFileReplacer
                 return VideoRepairResult.Failed(verifyError);
             }
 
-            // Atomic rotation
-            BestEffortFile.TryDeleteFile(bakPath);
+            // The verified length goes in the journal before the original is moved aside: it is the
+            // proof recovery needs before it would ever delete a parked original.
+            journalEntry?.Commit(stagingLength);
+
+            // Rotation. The backup name is new, so nothing already there is overwritten or deleted.
             File.Move(targetPath, bakPath);
             File.Move(stagingPath, targetPath);
             BestEffortFile.TryDeleteFile(bakPath);
@@ -146,6 +182,12 @@ public static class VideoFileReplacer
         {
             mismatch.Add($"{replacement} {kind} stream{(replacement == 1 ? "" : "s")} instead of {original}");
         }
+    }
+
+    private static void FlushToDisk(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+        stream.Flush(flushToDisk: true);
     }
 
     private static void RestoreBackup(string targetPath, string bakPath)

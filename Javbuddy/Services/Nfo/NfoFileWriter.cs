@@ -23,7 +23,10 @@ public sealed record NfoWriteResult(
     string? PreviousContent = null);
 
 /// <summary>The single path for every movie .nfo write. Writes the new content to a
-/// sibling "{nfo}.tmp" file, then swaps it into place with File.Replace. On Unix File.Replace
+/// sibling "{nfo}.{guid}.tmp" file (unique per write, flushed to disk), then swaps it into place
+/// with File.Replace. Writes to the same .nfo from this process are serialized (read, compare,
+/// write and swap run under one per-path lock), so two writers can never swap in each other's
+/// half-written temp file. On Unix File.Replace
 /// rename()s the temp file over the .nfo, so the .nfo itself is never missing or half-written —
 /// a media server scanning the folder mid-write sees either the old or the new file. If anything
 /// fails, the temp file is removed and the original is left untouched. No backup file is left in
@@ -39,6 +42,8 @@ public static class NfoFileWriter
     private const string TempSuffix = ".tmp";
 
     private static readonly UTF8Encoding Utf8NoBom = new(false);
+
+    private static readonly Dictionary<string, PathLock> PathLocks = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
     /// <summary>Writes <paramref name="content"/> as UTF-8 (no BOM). When <paramref
     /// name="expectedContent"/> is given, the file is re-read first and nothing is written
@@ -61,12 +66,20 @@ public static class NfoFileWriter
     /// checked. Written through a sibling temp file and moved into place, so a media server never sees it half-written.</summary>
     public static async Task<bool> CreateTextAsync(string nfoPath, string content, CancellationToken ct)
     {
+        using var pathLock = await AcquireAsync(nfoPath, ct);
         if (File.Exists(nfoPath)) return false;
 
-        var tempPath = nfoPath + TempSuffix;
+        var tempPath = NewTempPath(nfoPath);
         try
         {
-            await File.WriteAllTextAsync(tempPath, content, Utf8NoBom, ct);
+            await using (var stream = OpenNewTemp(tempPath))
+            {
+                var bytes = Utf8NoBom.GetBytes(content);
+                await stream.WriteAsync(bytes, ct);
+                await stream.FlushAsync(ct);
+                stream.Flush(flushToDisk: true);
+            }
+
             File.Move(tempPath, nfoPath, overwrite: false);
             return true;
         }
@@ -105,6 +118,7 @@ public static class NfoFileWriter
         Func<Stream, CancellationToken, Task> writeContent,
         CancellationToken ct)
     {
+        using var pathLock = await AcquireAsync(nfoPath, ct);
         var info = new FileInfo(nfoPath);
         if (!info.Exists) return new NfoWriteResult(NfoWriteStatus.NotFound);
         if (info.IsReadOnly) return new NfoWriteResult(NfoWriteStatus.ReadOnly);
@@ -115,14 +129,17 @@ public static class NfoFileWriter
             return new NfoWriteResult(NfoWriteStatus.FileChanged);
         }
 
-        var tempPath = nfoPath + TempSuffix;
+        var tempPath = NewTempPath(nfoPath);
         string previousContent;
         try
         {
-            await using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: 4096, useAsync: true))
+            await using (var stream = OpenNewTemp(tempPath))
             {
                 await writeContent(stream, ct);
                 await stream.FlushAsync(ct);
+                // On disk before the rename, so a crash or power cut right after the swap can't
+                // leave an empty .nfo where the old one was.
+                stream.Flush(flushToDisk: true);
             }
 
             // The swapped-in file is the temp file's inode, so it would otherwise carry the
@@ -146,6 +163,75 @@ public static class NfoFileWriter
 
         var written = new FileInfo(nfoPath);
         return new NfoWriteResult(NfoWriteStatus.Saved, written.LastWriteTimeUtc, written.Length, previousContent);
+    }
+
+    /// <summary>A temp name no other write uses: "{nfo}.{guid}.tmp".</summary>
+    private static string NewTempPath(string nfoPath) => $"{nfoPath}.{Guid.NewGuid():N}{TempSuffix}";
+
+    // CreateNew: the name is fresh, so finding a file there means something is wrong — never truncate it.
+    private static FileStream OpenNewTemp(string tempPath) =>
+        new(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 4096, useAsync: true);
+
+    /// <summary>Takes the per-path lock for <paramref name="nfoPath"/>; dispose the result to release
+    /// it. Entries are reference-counted and dropped when the last holder releases, so the table only
+    /// ever holds the .nfo files being written right now.</summary>
+    private static async Task<IDisposable> AcquireAsync(string nfoPath, CancellationToken ct)
+    {
+        var key = Path.GetFullPath(nfoPath);
+        PathLock entry;
+        lock (PathLocks)
+        {
+            if (!PathLocks.TryGetValue(key, out entry!))
+            {
+                entry = new PathLock();
+                PathLocks[key] = entry;
+            }
+            entry.RefCount++;
+        }
+
+        try
+        {
+            await entry.Semaphore.WaitAsync(ct);
+        }
+        catch
+        {
+            Release(key, entry, held: false);
+            throw;
+        }
+
+        return new PathLockHandle(key, entry);
+    }
+
+    private static void Release(string key, PathLock entry, bool held)
+    {
+        if (held) entry.Semaphore.Release();
+        lock (PathLocks)
+        {
+            if (--entry.RefCount == 0)
+            {
+                PathLocks.Remove(key);
+            }
+        }
+    }
+
+    private sealed class PathLock
+    {
+        public SemaphoreSlim Semaphore { get; } = new(1, 1);
+
+        public int RefCount { get; set; }
+    }
+
+    private sealed class PathLockHandle(string key, PathLock entry) : IDisposable
+    {
+        private int disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref disposed, 1) == 0)
+            {
+                Release(key, entry, held: true);
+            }
+        }
     }
 
     private static async Task<string> ReadTextAsync(string path, CancellationToken ct)

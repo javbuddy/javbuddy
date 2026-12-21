@@ -1,4 +1,5 @@
 using Javbuddy.Services.Ffmpeg;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.VrMerge;
 using NSubstitute;
 
@@ -25,6 +26,16 @@ public class VrMergeServiceTests : IDisposable
         File.WriteAllBytes(path, new byte[sizeBytes]);
         return path;
     }
+
+    private void AssertNoStagingFileLeft() =>
+        Assert.Empty(Directory.GetFiles(tempFolder, "*" + MovieVersionParser.MergeStagingMarker + "*"));
+
+    private VrMergeRequest TwoPartRequest() => new()
+    {
+        FolderPath = tempFolder,
+        CodeBase = "TEST-001",
+        OrderedParts = [Part(WritePart("release_1.mp4"), "release_1.mp4"), Part(WritePart("release_2.mp4"), "release_2.mp4")],
+    };
 
     private static VrMergeCandidatePart Part(string path, string name, long sizeBytes = 1024, double durationSeconds = 10, string chapterTitle = "X-A") =>
         new()
@@ -135,13 +146,12 @@ public class VrMergeServiceTests : IDisposable
         var p1 = WritePart("release_1.mp4");
         var p2 = WritePart("release_2.mp4");
         var folderName = Path.GetFileName(tempFolder);
-        var mergingPath = Path.Combine(tempFolder, folderName + ".merging.mp4");
 
         var ffmpegClient = Substitute.For<IFfmpegClient>();
         ffmpegClient.ConcatWithChaptersAsync(Arg.Any<FfmpegConcatRequest>(), Arg.Any<IProgress<FfmpegProgress>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                File.WriteAllBytes(mergingPath, [1, 2, 3]); // ffmpeg can leave a partial file behind on failure
+                File.WriteAllBytes(callInfo.Arg<FfmpegConcatRequest>().OutputPath, [1, 2, 3]); // ffmpeg can leave a partial file behind on failure
                 return Task.FromResult(FfmpegRunResult.Failed("ffmpeg exited with code 1."));
             });
 
@@ -156,7 +166,7 @@ public class VrMergeServiceTests : IDisposable
         var result = await service.MergeAsync(request, progress: null);
 
         Assert.False(result.Success);
-        Assert.False(File.Exists(mergingPath));
+        AssertNoStagingFileLeft();
     }
 
     [Fact]
@@ -165,16 +175,15 @@ public class VrMergeServiceTests : IDisposable
         var p1 = WritePart("release_1.mp4");
         var p2 = WritePart("release_2.mp4");
         var folderName = Path.GetFileName(tempFolder);
-        var mergingPath = Path.Combine(tempFolder, folderName + ".merging.mp4");
 
         var ffmpegClient = Substitute.For<IFfmpegClient>();
         ffmpegClient.ConcatWithChaptersAsync(Arg.Any<FfmpegConcatRequest>(), Arg.Any<IProgress<FfmpegProgress>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                File.WriteAllBytes(mergingPath, [1, 2, 3]);
+                File.WriteAllBytes(callInfo.Arg<FfmpegConcatRequest>().OutputPath, [1, 2, 3]);
                 return Task.FromResult(FfmpegRunResult.Ok());
             });
-        ffmpegClient.ProbeAsync(mergingPath, Arg.Any<CancellationToken>())
+        ffmpegClient.ProbeAsync(Arg.Is<string>(p => p.Contains(MovieVersionParser.MergeStagingMarker)), Arg.Any<CancellationToken>())
             .Returns(new FfprobeMediaInfo { ChapterCount = 1 }); // expected 2
 
         var service = new VrMergeService(ffmpegClient);
@@ -189,7 +198,7 @@ public class VrMergeServiceTests : IDisposable
 
         Assert.False(result.Success);
         Assert.Contains("verification", result.ErrorMessage);
-        Assert.False(File.Exists(mergingPath));
+        AssertNoStagingFileLeft();
     }
 
     [Fact]
@@ -198,17 +207,16 @@ public class VrMergeServiceTests : IDisposable
         var p1 = WritePart("release_1.mp4");
         var p2 = WritePart("release_2.mp4");
         var folderName = Path.GetFileName(tempFolder);
-        var mergingPath = Path.Combine(tempFolder, folderName + ".merging.mp4");
         var finalPath = Path.Combine(tempFolder, folderName + ".mp4");
 
         var ffmpegClient = Substitute.For<IFfmpegClient>();
         ffmpegClient.ConcatWithChaptersAsync(Arg.Any<FfmpegConcatRequest>(), Arg.Any<IProgress<FfmpegProgress>>(), Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
-                File.WriteAllBytes(mergingPath, [1, 2, 3]);
+                File.WriteAllBytes(callInfo.Arg<FfmpegConcatRequest>().OutputPath, [1, 2, 3]);
                 return Task.FromResult(FfmpegRunResult.Ok());
             });
-        ffmpegClient.ProbeAsync(mergingPath, Arg.Any<CancellationToken>())
+        ffmpegClient.ProbeAsync(Arg.Is<string>(p => p.Contains(MovieVersionParser.MergeStagingMarker)), Arg.Any<CancellationToken>())
             .Returns(new FfprobeMediaInfo { ChapterCount = 2 });
 
         var service = new VrMergeService(ffmpegClient);
@@ -224,6 +232,66 @@ public class VrMergeServiceTests : IDisposable
         Assert.True(result.Success);
         Assert.Equal(finalPath, result.MergedFilePath);
         Assert.True(File.Exists(finalPath));
-        Assert.False(File.Exists(mergingPath));
+        AssertNoStagingFileLeft();
+    }
+
+    [Fact]
+    public async Task MergeAsync_Cancelled_DeletesPartialOutputAndRethrows()
+    {
+        using var cts = new CancellationTokenSource();
+        var ffmpegClient = Substitute.For<IFfmpegClient>();
+        ffmpegClient.ConcatWithChaptersAsync(Arg.Any<FfmpegConcatRequest>(), Arg.Any<IProgress<FfmpegProgress>>(), Arg.Any<CancellationToken>())
+            .Returns<Task<FfmpegRunResult>>(callInfo =>
+            {
+                File.WriteAllBytes(callInfo.Arg<FfmpegConcatRequest>().OutputPath, [1, 2, 3]);
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            new VrMergeService(ffmpegClient).MergeAsync(TwoPartRequest(), progress: null, cts.Token));
+
+        AssertNoStagingFileLeft();
+        Assert.False(File.Exists(Path.Combine(tempFolder, Path.GetFileName(tempFolder) + ".mp4")));
+    }
+
+    [Fact]
+    public async Task MergeAsync_ProbeThrows_DeletesPartialOutputAndRethrows()
+    {
+        var ffmpegClient = Substitute.For<IFfmpegClient>();
+        ffmpegClient.ConcatWithChaptersAsync(Arg.Any<FfmpegConcatRequest>(), Arg.Any<IProgress<FfmpegProgress>>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                File.WriteAllBytes(callInfo.Arg<FfmpegConcatRequest>().OutputPath, [1, 2, 3]);
+                return Task.FromResult(FfmpegRunResult.Ok());
+            });
+        ffmpegClient.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns<Task<FfprobeMediaInfo?>>(_ => throw new IOException("share went away"));
+
+        await Assert.ThrowsAsync<IOException>(() => new VrMergeService(ffmpegClient).MergeAsync(TwoPartRequest(), progress: null));
+
+        AssertNoStagingFileLeft();
+    }
+
+    [Fact]
+    public async Task MergeAsync_StagingFileIsNamedSoLibraryScansSkipIt()
+    {
+        string? stagingPath = null;
+        var ffmpegClient = Substitute.For<IFfmpegClient>();
+        ffmpegClient.ConcatWithChaptersAsync(Arg.Any<FfmpegConcatRequest>(), Arg.Any<IProgress<FfmpegProgress>>(), Arg.Any<CancellationToken>())
+            .Returns(callInfo =>
+            {
+                stagingPath = callInfo.Arg<FfmpegConcatRequest>().OutputPath;
+                File.WriteAllBytes(stagingPath, [1, 2, 3]);
+                // Mid-merge, a scan of the folder sees only the real parts.
+                Assert.DoesNotContain(stagingPath, MovieVersionParser.FindVideoFiles(tempFolder));
+                return Task.FromResult(FfmpegRunResult.Failed("stop here"));
+            });
+
+        await new VrMergeService(ffmpegClient).MergeAsync(TwoPartRequest(), progress: null);
+
+        Assert.NotNull(stagingPath);
+        Assert.Equal(tempFolder, Path.GetDirectoryName(stagingPath));
+        Assert.EndsWith(".mp4", stagingPath);
     }
 }

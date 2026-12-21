@@ -343,8 +343,8 @@ public class ActorImageCacheService(
         Directory.CreateDirectory(Path.GetDirectoryName(destThumbPath)!);
         Directory.CreateDirectory(Path.GetDirectoryName(destFullPath)!);
 
-        await File.WriteAllBytesAsync(destThumbPath, thumbBytes, ct);
-        await File.WriteAllBytesAsync(destFullPath, fullBytes, ct);
+        await ILocalImageCache.WriteFileAtomicallyAsync(destThumbPath, thumbBytes, ct);
+        await ILocalImageCache.WriteFileAtomicallyAsync(destFullPath, fullBytes, ct);
 
         var updatedAt = DateTime.UtcNow;
         await db.UpsertActorImagePairAsync(
@@ -418,8 +418,8 @@ public class ActorImageCacheService(
         Directory.CreateDirectory(Path.GetDirectoryName(destThumbPath)!);
         Directory.CreateDirectory(Path.GetDirectoryName(destFullPath)!);
 
-        await File.WriteAllBytesAsync(destThumbPath, thumbBytes, ct);
-        await File.WriteAllBytesAsync(destFullPath, fullBytes, ct);
+        await ILocalImageCache.WriteFileAtomicallyAsync(destThumbPath, thumbBytes, ct);
+        await ILocalImageCache.WriteFileAtomicallyAsync(destFullPath, fullBytes, ct);
 
         var updatedAt = DateTime.UtcNow;
         await db.UpsertActorImagePairAsync(
@@ -665,8 +665,8 @@ public class ActorImageCacheService(
         Directory.CreateDirectory(Path.GetDirectoryName(destThumbPath)!);
         Directory.CreateDirectory(Path.GetDirectoryName(destFullPath)!);
 
-        await File.WriteAllBytesAsync(destThumbPath, thumbBytes, ct);
-        await File.WriteAllBytesAsync(destFullPath, fullBytes, ct);
+        await ILocalImageCache.WriteFileAtomicallyAsync(destThumbPath, thumbBytes, ct);
+        await ILocalImageCache.WriteFileAtomicallyAsync(destFullPath, fullBytes, ct);
 
         var updatedAt = DateTime.UtcNow;
         await db.UpsertActorImagePairAsync(
@@ -791,8 +791,8 @@ public class ActorImageCacheService(
         var fullPath = imageCache.GetStoragePath(fullStorageId);
         Directory.CreateDirectory(Path.GetDirectoryName(thumbPath)!);
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
-        await File.WriteAllBytesAsync(thumbPath, thumbBytes, ct);
-        await File.WriteAllBytesAsync(fullPath, fullBytes, ct);
+        await ILocalImageCache.WriteFileAtomicallyAsync(thumbPath, thumbBytes, ct);
+        await ILocalImageCache.WriteFileAtomicallyAsync(fullPath, fullBytes, ct);
         // The remote fallback can restore both variants into one file, the full bytes overwriting the thumb.
         var addedBytes = thumbPath == fullPath ? fullBytes.Length : (long)thumbBytes.Length + fullBytes.Length;
         await cacheMaintenance.EnforceSizeLimitAsync(addedBytes, ct);
