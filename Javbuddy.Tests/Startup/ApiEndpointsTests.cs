@@ -64,21 +64,61 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
 
         await AssertProblemAsync(await client.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/v1/system/tasks") { Headers = { { "X-Api-Key", "wrong" } } }), HttpStatusCode.Unauthorized);
         await AssertProblemAsync(await client.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/v1/system/tasks") { Headers = { Authorization = new AuthenticationHeaderValue("Bearer", "wrong") } }), HttpStatusCode.Unauthorized);
-        await AssertProblemAsync(await client.GetAsync("/api/v1/system/tasks?apikey=wrong"), HttpStatusCode.Unauthorized);
     }
 
     [Fact]
-    public async Task CorrectKey_IsAcceptedAsHeaderBearerOrQuery()
+    public async Task CorrectKey_IsAcceptedAsHeaderOrBearer()
     {
         var client = Client(key: null);
 
         var header = await client.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/v1/system/tasks") { Headers = { { "X-Api-Key", ApiAppFactory.Key } } });
         var bearer = await client.SendAsync(new HttpRequestMessage(HttpMethod.Get, "/api/v1/system/tasks") { Headers = { Authorization = new AuthenticationHeaderValue("Bearer", ApiAppFactory.Key) } });
-        var query = await client.GetAsync($"/api/v1/system/tasks?apikey={ApiAppFactory.Key}");
 
         Assert.Equal(HttpStatusCode.OK, header.StatusCode);
         Assert.Equal(HttpStatusCode.OK, bearer.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, query.StatusCode);
+    }
+
+    // API-2 (#279): the query-string key source was dropped before 1.0, so a key in the URL can't leak into proxy
+    // logs; even the correct key there is a 401, and the 401 no longer advertises it.
+    [Fact]
+    public async Task KeyInTheQueryString_IsNotAccepted()
+    {
+        var response = await Client(key: null).GetAsync($"/api/v1/system/tasks?apikey={ApiAppFactory.Key}");
+
+        await AssertProblemAsync(response, HttpStatusCode.Unauthorized);
+        Assert.DoesNotContain("apikey", await response.Content.ReadAsStringAsync(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    // API-11 (#279): a body or parameter minimal-API binding refuses (malformed JSON, an enum name the contract
+    // doesn't have, a number that isn't one) is the documented 400 ValidationProblem naming the field, not a bare 400 or
+    // the developer exception page.
+    [Theory]
+    [InlineData("PUT", "/api/v1/movies/1/status", """{"status":"owned"}""", "status")]
+    [InlineData("PUT", "/api/v1/movies/1/status", """{"status":""", "")]
+    [InlineData("PUT", "/api/v1/movies/1/favorite", """{"value":"yes"}""", "value")]
+    [InlineData("POST", "/api/v1/movies/bulk", """{"movieIds":[1,"x"],"status":"got"}""", "movieIds[1]")]
+    [InlineData("GET", "/api/v1/movies?take=abc", "", "take")]
+    [InlineData("GET", "/api/v1/movies?favorite=maybe", "", "favorite")]
+    public async Task BindingFailures_AreValidationProblems_NamingTheField(string method, string url, string json, string field)
+    {
+        var request = new HttpRequestMessage(new HttpMethod(method), url);
+        if (json.Length > 0) request.Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+
+        var response = await Client().SendAsync(request);
+
+        await AssertProblemAsync(response, HttpStatusCode.BadRequest);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var errors = problem.RootElement.GetProperty("errors");
+        Assert.True(errors.TryGetProperty(field, out var messages), errors.GetRawText());
+        Assert.DoesNotContain("System.", messages[0].GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ABodyThatIsntJson_Is415ProblemDetails()
+    {
+        var response = await Client().PutAsync("/api/v1/movies/1/status", new StringContent("status=got", System.Text.Encoding.UTF8, "text/plain"));
+
+        await AssertProblemAsync(response, HttpStatusCode.UnsupportedMediaType);
     }
 
     [Fact]
@@ -272,7 +312,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         });
 
         var results = await JsonAsync(await Client().GetAsync("/api/v1/search?q=apisrch"));
-        var actors = await JsonAsync(await Client().GetAsync("/api/v1/search?q=Apisearch&limit=1"));
+        var actors = await JsonAsync(await Client().GetAsync("/api/v1/search?q=Apisearch&take=1"));
 
         var movie = Assert.Single(results.GetProperty("movies").EnumerateArray());
         Assert.Equal("APISRCH-001", movie.GetProperty("code").GetString());
@@ -290,8 +330,8 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [Theory]
     [InlineData("/api/v1/search")]
     [InlineData("/api/v1/search?q=%20")]
-    [InlineData("/api/v1/search?q=abc&limit=0")]
-    [InlineData("/api/v1/search?q=abc&limit=51")]
+    [InlineData("/api/v1/search?q=abc&take=0")]
+    [InlineData("/api/v1/search?q=abc&take=51")]
     public async Task Search_BadParameters_Is400ValidationProblem(string url)
     {
         await AssertProblemAsync(await Client().GetAsync(url), HttpStatusCode.BadRequest);
@@ -371,6 +411,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/actors/{id}/missing-releases", "get")]
     [InlineData("/api/v1/actors/{id}/photos", "get")]
     [InlineData("/api/v1/tags", "get")]
+    [InlineData("/api/v1/tags/{id}", "get")]
     [InlineData("/api/v1/tags/tree", "get")]
     [InlineData("/api/v1/catalog/releases", "get")]
     [InlineData("/api/v1/catalog/releases/{code}", "get")]
@@ -404,8 +445,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/movies/{id}/metadata", "patch", "200")]
     [InlineData("/api/v1/movies/{id}/files/{fileId}", "patch", "200")]
     [InlineData("/api/v1/movies/{id}/review/snooze", "post", "204")]
-    [InlineData("/api/v1/movies/{id}/review/blacklist", "post", "204")]
-    [InlineData("/api/v1/movies/{id}/review/unblacklist", "post", "204")]
+    [InlineData("/api/v1/movies/{id}/review/blacklisted", "put", "200")]
     [InlineData("/api/v1/movies/{id}/review/reviewed", "post", "204")]
     [InlineData("/api/v1/movies/{id}/actors", "post", "200")]
     [InlineData("/api/v1/movies/{id}/actors/{actorId}", "delete", "200")]
@@ -445,7 +485,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/discover/{candidateId}/dismiss", "post", "204")]
     [InlineData("/api/v1/movies/{id}/grab", "post", "200")]
     [InlineData("/api/v1/queue/{id}", "delete", "200")]
-    [InlineData("/api/v1/queue", "delete", "200")]
+    [InlineData("/api/v1/queue/remove", "post", "200")]
     [InlineData("/api/v1/queue/refresh", "post", "200")]
     [InlineData("/api/v1/torrents/{hash}/takeover", "post", "200")]
     public async Task OpenApiDocument_ListsTheWriteRoutes_WithTheirSuccessCode(string path, string method, string success)
@@ -493,7 +533,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     {
         var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
 
-        var body = document.GetProperty("paths").GetProperty("/api/v1/queue").GetProperty("delete").GetProperty("requestBody").GetProperty("content");
+        var body = document.GetProperty("paths").GetProperty("/api/v1/queue/remove").GetProperty("post").GetProperty("requestBody").GetProperty("content");
 
         // The body parameter is nullable (a missing body is a 400 from the route), so the schema is oneOf null or it.
         var refs = body.GetProperty("application/json").GetProperty("schema").GetProperty("oneOf").EnumerateArray()

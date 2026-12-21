@@ -35,10 +35,10 @@ public sealed class McpMovieTools(
     [Description("Search the library as the header search box does: movies by code or title and actors by name, prefix matches first.")]
     public async Task<CallToolResult> SearchLibrary(
         [Description("The text to look for.")] string query,
-        [Description("The most movies, and the most actors, to return (1-50, default 10).")] int? limit = null,
+        [Description("The most movies, and the most actors, to return (1-50, default 10).")] int? take = null,
         CancellationToken ct = default) =>
         McpToolResults.From(
-            await ApiSystemOperations.SearchAsync(query, limit, search, PathBase, ct),
+            await ApiSystemOperations.SearchAsync(query, take, search, PathBase, ct),
             r => $"{r.Movies.Count} movies and {r.Actors.Count} actors match \"{query.Trim()}\".");
 
     [McpServerTool(Name = "check_codes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -49,7 +49,7 @@ public sealed class McpMovieTools(
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiMovieOperations.GetStatusesAsync(codes, statuses, PathBase, ct),
-            r => string.Join(", ", r.Items.GroupBy(i => i.Status).Select(g => $"{g.Count()} {g.Key.ToString().ToLowerInvariant()}")) + ".");
+            r => string.Join(", ", r.Items.GroupBy(i => i.Status).Select(g => $"{g.Count()} {ApiEnum.Name(g.Key)}")) + ".");
 
     [McpServerTool(Name = "parse_release_title", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ParseResult))]
@@ -59,7 +59,7 @@ public sealed class McpMovieTools(
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiSystemOperations.ParseAsync(title, statuses, ct),
-            r => r.Code is null ? "No release code found." : $"{r.Code}: {r.Status.ToString().ToLowerInvariant()}{(r.MatchedCode is { } m && m != r.Code ? $" (as {m})" : "")}.");
+            r => r.Code is null ? "No release code found." : $"{r.Code}: {ApiEnum.Name(r.Status)}{(r.MatchedCode is { } m && m != r.Code ? $" (as {m})" : "")}.");
 
     [McpServerTool(Name = "lookup_movie", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(MovieLookup))]
@@ -83,9 +83,9 @@ public sealed class McpMovieTools(
         [Description("Only movies with this tracked actor, by name (instead of actorId).")] string? actorName = null,
         [Description("Only movies with this tag, by id (a parent tag also matches its subtags).")] int? tagId = null,
         [Description("Only movies with this tag, by exact name (instead of tagId).")] string? tagName = null,
-        [Description("true for favorites only; leave out for all movies.")] bool? favorite = null,
+        [Description("true for favorites only, false for the others; leave out for all movies.")] bool? favorite = null,
         [Description("added (default), title, code, size, bitrate, status, release, runtime, favorites, scenes, highlights, apexes or cast.")] string? sort = null,
-        [Description("Descending; defaults to true when sort is left out (newest first), else false.")] bool? desc = null,
+        [Description("Descending. Left out, title, code and status sort ascending (A-Z, wanted first) and every other sort descending (newest, largest or most first), whether sort is sent or left out.")] bool? desc = null,
         [Description("How many to skip (default 0).")] int? skip = null,
         [Description("How many to return (1-500, default 50).")] int? take = null,
         CancellationToken ct = default)
@@ -162,7 +162,7 @@ public sealed class McpMovieTools(
         [Description("Only clips with this tag, by id (a parent tag also matches its subtags).")] int? tagId = null,
         [Description("Only clips with this tag, by exact name (instead of tagId).")] string? tagName = null,
         [Description("Only this movie's clips, by movie id.")] int? movieId = null,
-        [Description("true for favorites only; leave out for all clips.")] bool? favorite = null,
+        [Description("true for favorites only, false for the others; leave out for all clips.")] bool? favorite = null,
         [Description("release (the movie's release date, newest first; default) or added.")] string? sort = null,
         [Description("How many to skip (default 0).")] int? skip = null,
         [Description("How many to return (1-500, default 50).")] int? take = null,

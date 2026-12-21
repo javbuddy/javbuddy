@@ -277,5 +277,5 @@ public static class MovieFilterOptions
         _ => "Added",
     };
 
-    public static bool DefaultSortDescending(string field) => field is not ("title" or "code" or "status");
+    public static bool DefaultSortDescending(string field) => MovieSortOrders.DefaultDescending(field);
 }

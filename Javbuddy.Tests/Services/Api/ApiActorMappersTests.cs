@@ -54,9 +54,9 @@ public class ApiActorMappersTests
         var item = ApiMappers.ToTagItem(new TagListItem(7, "Black", 3, true, new DateTime(2024, 1, 1), 2, "Hair", 0) { SceneCount = 4 });
 
         Assert.Equal("Hair › Black", item.Label);
-        Assert.Equal((2, "Hair"), (item.ParentId, item.ParentName));
+        Assert.Equal((2, "Hair"), (item.ParentTagId, item.ParentName));
         Assert.Equal((3, 4), (item.MovieCount, item.SceneCount));
-        Assert.Equal(DateTimeKind.Utc, item.CreatedAt.Kind);
+        Assert.Equal(DateTimeKind.Utc, item.AddedAt.Kind);
     }
 
     [Fact]

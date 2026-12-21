@@ -188,16 +188,16 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         var actor = await SeedAsync(new Actor { FirstName = "Fav", LastName = "Actfav" });
         var client = Client();
 
-        var first = await JsonAsync(await client.PutAsync($"/api/v1/actors/{actor.Id}/favorite", Body("""{"isFavorite":true}""")));
+        var first = await JsonAsync(await client.PutAsync($"/api/v1/actors/{actor.Id}/favorite", Body("""{"value":true}""")));
         var favoritedAt = (await ReadActorAsync(actor.Id)).FavoritedAt;
-        var again = await JsonAsync(await client.PutAsync($"/api/v1/actors/{actor.Id}/favorite", Body("""{"isFavorite":true}""")));
+        var again = await JsonAsync(await client.PutAsync($"/api/v1/actors/{actor.Id}/favorite", Body("""{"value":true}""")));
 
         Assert.True(first.GetProperty("isFavorite").GetBoolean());
         Assert.True(again.GetProperty("isFavorite").GetBoolean());
         Assert.NotNull(favoritedAt);
         Assert.Equal(favoritedAt, (await ReadActorAsync(actor.Id)).FavoritedAt);
 
-        var cleared = await JsonAsync(await client.PutAsync($"/api/v1/actors/{actor.Id}/favorite", Body("""{"isFavorite":false}""")));
+        var cleared = await JsonAsync(await client.PutAsync($"/api/v1/actors/{actor.Id}/favorite", Body("""{"value":false}""")));
         Assert.False(cleared.GetProperty("isFavorite").GetBoolean());
     }
 
@@ -207,7 +207,7 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         var movie = await SeedAsync(new Movie { Code = "ACTFAVPH-1" });
         var placeholder = await SeedAsync(new Actor { FirstName = "Unidentified 1", LastName = "ACTFAVPH-1", PlaceholderMovieId = movie.Id });
 
-        await ProblemAsync(await Client().PutAsync($"/api/v1/actors/{placeholder.Id}/favorite", Body("""{"isFavorite":true}""")), HttpStatusCode.UnprocessableEntity);
+        await ProblemAsync(await Client().PutAsync($"/api/v1/actors/{placeholder.Id}/favorite", Body("""{"value":true}""")), HttpStatusCode.UnprocessableEntity);
     }
 
     [Fact]
@@ -216,7 +216,7 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         var actor = await SeedAsync(new Actor { FirstName = "Nofav", LastName = "Actfav" });
 
         await ProblemAsync(await Client().PutAsync($"/api/v1/actors/{actor.Id}/favorite", Body("{}")), HttpStatusCode.BadRequest);
-        await ProblemAsync(await Client().PutAsync("/api/v1/actors/999999/favorite", Body("""{"isFavorite":true}""")), HttpStatusCode.NotFound);
+        await ProblemAsync(await Client().PutAsync("/api/v1/actors/999999/favorite", Body("""{"value":true}""")), HttpStatusCode.NotFound);
     }
 
     // ---- POST /actors/{id}/refresh ----
