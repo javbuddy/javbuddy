@@ -84,30 +84,18 @@ public sealed class McpMovieWriteTools(
     [Description("Set a movie's status: got (owned) or wanted.")]
     public async Task<CallToolResult> SetMovieStatus(
         [Description("The movie's id.")] int id,
-        [Description("wanted or got.")] string status,
+        [Description("wanted or got.")] ApiMovieStatus status,
         CancellationToken ct = default) =>
-        Movie(await ApiMovieWriteOperations.SetStatusAsync(id, McpResolvers.ParseMovieStatus(status), movies, details, PathBase, ct));
+        Movie(await ApiMovieWriteOperations.SetStatusAsync(id, status, movies, details, PathBase, ct));
 
-    [McpServerTool(Name = "set_favorite", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Set whether a movie or an actor is a favorite. Returns the movie's compact state or the actor afterwards.")]
-    public async Task<CallToolResult> SetFavorite(
-        [Description("movie or actor.")] string kind,
-        [Description("The movie's or actor's id.")] int id,
+    [McpServerTool(Name = "set_movie_favorite", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]
+    [Description("Set whether a movie is a favorite. Returns the movie's compact state afterwards.")]
+    public async Task<CallToolResult> SetMovieFavorite(
+        [Description("The movie's id.")] int id,
         [Description("true to favorite, false to unfavorite.")] bool isFavorite,
-        CancellationToken ct = default)
-    {
-        switch (kind?.Trim().ToLowerInvariant())
-        {
-            case "movie":
-                return Movie(await ApiMovieWriteOperations.SetFavoriteAsync(id, isFavorite, movies, details, PathBase, ct));
-            case "actor":
-                return McpToolResults.From(
-                    await ApiActorOperations.SetFavoriteAsync(id, isFavorite, actors, PathBase, ct),
-                    a => $"{a.Name} (id {a.Id}) is {(a.IsFavorite ? "" : "not ")}a favorite.");
-            default:
-                return McpToolResults.Error(ApiError.Invalid("kind", "kind must be movie or actor."));
-        }
-    }
+        CancellationToken ct = default) =>
+        Movie(await ApiMovieWriteOperations.SetFavoriteAsync(id, isFavorite, movies, details, PathBase, ct));
 
     [McpServerTool(Name = "tag_movie", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]
@@ -187,7 +175,7 @@ public sealed class McpMovieWriteTools(
         [Description("The series.")] string? series = null,
         [Description("The director.")] string? director = null,
         [Description("The description.")] string? description = null,
-        [Description("The content type: censored, uncensored or decensored (can't be cleared).")] string? contentType = null,
+        [Description("The content type: censored, uncensored or decensored (can't be cleared).")] ApiContentType? contentType = null,
         CancellationToken ct = default)
     {
         if (await details.GetByIdAsync(id, ct) is not { } current)
@@ -205,7 +193,7 @@ public sealed class McpMovieWriteTools(
             ["series"] = series,
             ["director"] = director,
             ["description"] = description,
-            ["contentType"] = contentType,
+            ["contentType"] = McpResolvers.Name(contentType),
         };
         var outcome = await ApiMovieWriteOperations.PatchMetadataAsync(current, ToBody(edits), createMissingNfo: false, movies, details, PathBase, ct);
         if (outcome.Error is { } error)
@@ -236,18 +224,10 @@ public sealed class McpMovieWriteTools(
     [Description("Apply chosen fields from a fetch_movie_metadata result to its movie. The fields must be named; there's no apply-all. cast also relinks tracked actors and genres also retags the movie. The .nfo file isn't written. Returns the movie's state and each applied field's value now.")]
     public async Task<CallToolResult> ApplyMovieMetadata(
         [Description("The fetchId fetch_movie_metadata returned.")] string fetchId,
-        [Description("The fields to apply: title, originalTitle, releaseDate, studio, label, series, director, runtime, description, cast, genres, cover.")] string[] fields,
+        [Description("The fields to apply.")] JavinizerField[] fields,
         CancellationToken ct = default)
     {
-        var parsed = new List<JavinizerField>();
-        foreach (var name in fields ?? [])
-        {
-            if (!ApiEnum.TryParse<JavinizerField>(name, out var field))
-            {
-                return McpToolResults.Error(ApiError.Invalid("fields", $"\"{name}\" isn't a field. The fields are {string.Join(", ", ApiEnum.Names<JavinizerField>())}."));
-            }
-            parsed.Add(field);
-        }
+        var parsed = fields ?? [];
         if (handoffs.FindOwner<MovieMetadataFetchResult>(fetchId) is not { } movieId)
         {
             return McpToolResults.Error(string.IsNullOrWhiteSpace(fetchId)
@@ -282,17 +262,12 @@ public sealed class McpMovieWriteTools(
     [Description("Apply one edit to up to 200 movies: status, favorite, tags to add (existing approved tags only) and tags to remove. Each part left out isn't changed. Returns a result per movie.")]
     public async Task<CallToolResult> BulkUpdateMovies(
         [Description("The movies' ids (1-200).")] int[] movieIds,
-        [Description("wanted or got.")] string? status = null,
+        [Description("wanted or got.")] ApiMovieStatus? status = null,
         [Description("true to favorite, false to unfavorite.")] bool? isFavorite = null,
         [Description("Tag ids to give each movie.")] int[]? addTagIds = null,
         [Description("Tag ids to take off each movie.")] int[]? removeTagIds = null,
         CancellationToken ct = default)
     {
-        var parsedStatus = McpResolvers.ParseMovieStatus(status);
-        if (status is not null && parsedStatus is null)
-        {
-            return McpToolResults.Error(ApiError.Invalid("status", "status must be wanted or got."));
-        }
         // The same approved-only rule as tag_movie, for every tag it would add.
         foreach (var tagId in addTagIds?.Distinct() ?? [])
         {
@@ -302,7 +277,7 @@ public sealed class McpMovieWriteTools(
             }
         }
         return McpToolResults.From(
-            await ApiMovieWriteOperations.BulkEditAsync(new MovieBulkEditRequest(movieIds, parsedStatus, isFavorite, addTagIds, removeTagIds), MaxBulkMovies, bulk, tags, ct),
+            await ApiMovieWriteOperations.BulkEditAsync(new MovieBulkEditRequest(movieIds, status, isFavorite, addTagIds, removeTagIds), MaxBulkMovies, bulk, tags, ct),
             r => $"{r.Items.Count(i => i.Success)} of {r.Items.Count} movies updated.");
     }
 
@@ -315,7 +290,7 @@ public sealed class McpMovieWriteTools(
         [Description("true makes this the primary version.")] bool? isPrimary = null,
         [Description("A VR / 3D format (e.g. \"VR180 SBS\", \"3D SBS\"), or \"flat\" for flat video. Pinned so a rescan keeps it.")] string? vrType = null,
         [Description("true goes back to the detected VR format (not with vrType).")] bool? detectVr = null,
-        [Description("The content type: censored, uncensored or decensored.")] string? contentType = null,
+        [Description("The content type: censored, uncensored or decensored.")] ApiContentType? contentType = null,
         CancellationToken ct = default)
     {
         if (await details.GetByIdAsync(movieId, ct) is not { } movie)
@@ -330,7 +305,7 @@ public sealed class McpMovieWriteTools(
         if (isPrimary is { } primary) body["isPrimary"] = primary;
         if (detectVr is { } detect) body["detectVr"] = detect;
         if (vrType is not null) body["vrType"] = string.Equals(vrType.Trim(), "flat", StringComparison.OrdinalIgnoreCase) ? null : vrType;
-        if (contentType is not null) body["contentType"] = contentType;
+        if (contentType is { } type) body["contentType"] = ApiEnum.Name(type);
         var outcome = await ApiMovieWriteOperations.PatchFileAsync(movieId, fileId, JsonSerializer.SerializeToElement(body), movies, details, ct);
         return outcome.Error is { } error
             ? McpToolResults.Error(error)
@@ -342,10 +317,10 @@ public sealed class McpMovieWriteTools(
     [Description("A Cleanup review action on one movie, all reversible: snooze (leave it out of the Cleanup queue for 90 days), blacklist (leave it out for good), unblacklist, or reviewed (stamp it reviewed now). Returns the movie's state, whose review shows the result.")]
     public async Task<CallToolResult> ReviewMovie(
         [Description("The movie's id.")] int id,
-        [Description("snooze, blacklist, unblacklist or reviewed.")] string action,
+        [Description("snooze, blacklist, unblacklist or reviewed.")] McpReviewAction action,
         CancellationToken ct = default)
     {
-        var outcome = await ApiMovieWriteOperations.ReviewAsync(id, action, cleanup, details, ct);
+        var outcome = await ApiMovieWriteOperations.ReviewAsync(id, ApiEnum.Name(action), cleanup, details, ct);
         return outcome.Error is { } error ? McpToolResults.Error(error) : Movie(await ApiMovieOperations.GetDetailAsync(id, details, PathBase, ct));
     }
 

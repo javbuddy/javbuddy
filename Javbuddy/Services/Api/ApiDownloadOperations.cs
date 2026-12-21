@@ -37,6 +37,21 @@ public static class ApiDownloadOperations
         ApiHandoffCache handoffs,
         CancellationToken ct)
     {
+        var outcome = await SearchReleasesAsync(movieId, int.MaxValue, details, prowlarr, handoffs, ct);
+        return outcome.Error is { } error ? error : ApiOutcome.Ok(outcome.Value.Search);
+    }
+
+    /// <summary><see cref="SearchReleasesAsync(int, IMovieDetailQueryService, IProwlarrClient, ApiHandoffCache, CancellationToken)"/>
+    /// keeping only the <paramref name="max"/> releases with the most seeders: only those are held for a grab.
+    /// <c>Total</c> is how many Prowlarr found.</summary>
+    public static async Task<ApiOutcome<(ReleaseSearch Search, int Total)>> SearchReleasesAsync(
+        int movieId,
+        int max,
+        IMovieDetailQueryService details,
+        IProwlarrClient prowlarr,
+        ApiHandoffCache handoffs,
+        CancellationToken ct)
+    {
         if (await details.GetByIdAsync(movieId, ct) is not { } movie)
         {
             return ApiError.MovieNotFound(movieId);
@@ -60,14 +75,16 @@ public static class ApiDownloadOperations
 
         var releases = result.Releases
             .OrderByDescending(r => r.Seeders ?? 0)
+            .Take(max)
             .Select(release => (Handoff: handoffs.Add(movieId, release), Release: release))
             .ToList();
-        return ApiOutcome.Ok(new ReleaseSearch(
+        var search = new ReleaseSearch(
             movieId,
             movie.Code,
             releases.Count == 0 ? null : releases.Min(r => r.Handoff.ExpiresAt).UtcDateTime,
             [.. releases.Select(r => ApiMappers.ToReleaseItem(r.Handoff, r.Release))],
-            [.. disabled.Select(ApiMappers.ToDisabledIndexer)]));
+            [.. disabled.Select(ApiMappers.ToDisabledIndexer)]);
+        return ApiOutcome.Ok((search, result.Releases.Count));
     }
 
     /// <summary>Sends the release held under <paramref name="releaseId"/> for the movie to qBittorrent, as the movie
