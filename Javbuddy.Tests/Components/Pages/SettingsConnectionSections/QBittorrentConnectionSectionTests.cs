@@ -52,16 +52,19 @@ public class QBittorrentConnectionSectionTests : BunitContext
     }
 
     [Fact]
-    public async Task DbConnectionWithEnvCategory_SaveKeepsTheSavedCategoryInTheDatabase()
+    public async Task DbConnectionWithEnvCategory_SaveKeepsTheSavedCategoryButSavesTheOtherFields()
     {
         using var dbFactory = await ArrangeAsync("jav");
 
         var cut = Render<QBittorrentConnectionSection>();
         cut.WaitForAssertion(() => Assert.Equal("jav", cut.Find("input[placeholder='Javbuddy']").GetAttribute("value")));
+        cut.Find("input[placeholder='http://localhost:8080']").Change("http://qbittorrent:8080");
         cut.Find("form").Submit();
 
         cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
         await using var db = await dbFactory.CreateDbContextAsync();
-        Assert.Equal("saved", (await db.QBittorrentSettings.SingleAsync()).Category);
+        var row = await db.QBittorrentSettings.SingleAsync();
+        Assert.Equal("saved", row.Category);
+        Assert.Equal("http://qbittorrent:8080", row.BaseUrl);
     }
 }
