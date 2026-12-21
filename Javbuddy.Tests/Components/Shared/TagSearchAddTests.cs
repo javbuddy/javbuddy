@@ -68,6 +68,18 @@ public class TagSearchAddTests : BunitContext
     }
 
     [Fact]
+    public void Typing_WithIncludeUnapproved_AlsoOffersTagsAwaitingReview()
+    {
+        SetUpTagService(Tag(1, "Pending", needsReview: true), Tag(2, "Solo"));
+        var cut = Render<TagSearchAdd>(p => p.Add(x => x.IncludeUnapproved, true));
+
+        cut.Find("input.tag-search-input").Input("o");
+        cut.WaitForElements(".tag-search-candidate");
+
+        Assert.Equal(["Pending", "Solo"], cut.FindAll(".tag-search-candidate").Select(c => c.TextContent.Trim()));
+    }
+
+    [Fact]
     public void Typing_ShowsAtMostTenResults()
     {
         SetUpTagService([.. Enumerable.Range(1, 15).Select(i => Tag(i, $"Tag {i}"))]);

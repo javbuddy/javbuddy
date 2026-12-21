@@ -109,13 +109,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
         var projected = await ToListItemsAsync(db, query, ct);
 
-        return sort switch
-        {
-            TagSortOrder.UsageDesc => projected.OrderByDescending(t => t.MovieCount).ThenBy(t => t.Name).ToList(),
-            TagSortOrder.UsageAsc => projected.OrderBy(t => t.MovieCount).ThenBy(t => t.Name).ToList(),
-            TagSortOrder.DateAddedDesc => projected.OrderByDescending(t => t.CreatedAt).ToList(),
-            _ => projected.OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ToList()
-        };
+        return TagListView.Sort(projected, sort);
     }
 
     public async Task<IReadOnlyList<TagTreeNode>> GetTagTreeAsync(string? search = null, CancellationToken ct = default)

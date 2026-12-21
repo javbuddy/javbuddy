@@ -1,5 +1,7 @@
+using System.Text.RegularExpressions;
 using Bunit;
 using Javbuddy.Components.Pages;
+using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Movies;
@@ -68,26 +70,172 @@ public class MovieTagsTests : BunitContext
         Assert.NotNull(await tagService.GetByIdAsync(parent.Tag.Id));
     }
 
-    [Fact]
-    public void TypingInTheSearchBox_ReloadsTheTagsOnceForTheFinalText()
+    private static readonly DateTime Day = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+    private static TagListItem Item(int id, string name, int movies = 0, bool review = false, string? parent = null) =>
+        new(id, name, movies, review, Day.AddDays(id), parent is null ? null : 99, parent);
+
+    private ITagService RegisterServices(IReadOnlyList<TagListItem> catalog, ITagRuleService? ruleService = null)
     {
         var tagService = Substitute.For<ITagService>();
-        tagService.GetTagsAsync(Arg.Any<string?>(), Arg.Any<TagSortOrder>(), Arg.Any<CancellationToken>()).Returns([]);
+        tagService.GetTagsAsync(Arg.Any<string?>(), Arg.Any<TagSortOrder>(), Arg.Any<CancellationToken>()).Returns(catalog);
+        var rules = ruleService ?? Substitute.For<ITagRuleService>();
+        rules.GetReplacementRulesAsync(Arg.Any<CancellationToken>()).Returns([]);
+        rules.GetIgnoredTagsAsync(Arg.Any<CancellationToken>()).Returns([]);
+        var actorTags = Substitute.For<IActorTagService>();
+        actorTags.GetActorTagsAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns([]);
         Services.AddSingleton(tagService);
-        Services.AddSingleton(Substitute.For<ITagRuleService>());
+        Services.AddSingleton(rules);
         Services.AddSingleton(NewPassLauncher());
-        Services.AddSingleton(Substitute.For<IActorTagService>());
+        Services.AddSingleton(actorTags);
         Services.AddSingleton(new MovieFilterNavigationState());
+        return tagService;
+    }
+
+    private static IEnumerable<string> RowNames(IRenderedComponent<MovieTags> cut) =>
+        cut.FindAll("tbody tr input[type=checkbox]").Select(c => c.GetAttribute("aria-label")!.Substring("Select ".Length));
+
+    [Fact]
+    public void TheCatalogIsLoadedOnce_NotOncePerList()
+    {
+        var tagService = RegisterServices([Item(1, "Solo"), Item(2, "Cosplay")]);
+
+        var cut = Render<MovieTags>();
+        cut.WaitForElement("tbody tr");
+
+        tagService.Received(1).GetTagsAsync(Arg.Any<string?>(), Arg.Any<TagSortOrder>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void TypingInTheSearchBox_FiltersTheLoadedTagsWithoutQueryingAgain()
+    {
+        var tagService = RegisterServices([Item(1, "Solo"), Item(2, "Cosplay"), Item(3, "ram", parent: "Cosplay")]);
         var cut = Render<MovieTags>();
         var input = cut.WaitForElement("input[placeholder='Search tags…']");
         tagService.ClearReceivedCalls();
 
-        input.Input("c");
-        input.Input("co");
         input.Input("cos");
 
-        cut.WaitForAssertion(() => tagService.Received(1).GetTagsAsync("cos", Arg.Any<TagSortOrder>(), Arg.Any<CancellationToken>()));
-        tagService.DidNotReceive().GetTagsAsync("c", Arg.Any<TagSortOrder>(), Arg.Any<CancellationToken>());
-        tagService.DidNotReceive().GetTagsAsync("co", Arg.Any<TagSortOrder>(), Arg.Any<CancellationToken>());
+        Assert.Equal(["Cosplay", "ram"], RowNames(cut));
+        input.Input("zzz");
+        Assert.Contains("No tags found.", cut.Markup);
+        tagService.DidNotReceiveWithAnyArgs().GetTagsAsync();
+    }
+
+    [Fact]
+    public void ChangingTheSort_ReordersTheLoadedTagsWithoutQueryingAgain()
+    {
+        var tagService = RegisterServices([Item(1, "A", movies: 1), Item(2, "B", movies: 9), Item(3, "C", movies: 5)]);
+        var cut = Render<MovieTags>();
+        cut.WaitForElement("tbody tr");
+        Assert.Equal(["A", "B", "C"], RowNames(cut));
+        tagService.ClearReceivedCalls();
+
+        cut.Find("select.form-select").Change(TagSortOrder.UsageDesc.ToString());
+
+        Assert.Equal(["B", "C", "A"], RowNames(cut));
+        tagService.DidNotReceiveWithAnyArgs().GetTagsAsync();
+    }
+
+    [Fact]
+    public void TheNeedsReviewRailItem_ShowsOnlyTagsAwaitingReview()
+    {
+        RegisterServices([Item(1, "Solo"), Item(2, "Discovered", review: true)]);
+        var cut = Render<MovieTags>();
+        cut.WaitForElement("tbody tr");
+
+        cut.FindAll(".tags-rail-item").First(b => b.TextContent.Contains("Needs Review")).Click();
+
+        cut.WaitForAssertion(() => Assert.Equal(["Discovered"], RowNames(cut)));
+    }
+
+    [Fact]
+    // bUnit gives Virtualize a default viewport (about 130 rows here), so this only pins that it is windowed.
+    public void ALargeCatalog_RendersOnlyAWindowOfRows()
+    {
+        RegisterServices([.. Enumerable.Range(1, 600).Select(i => Item(i, $"Tag {i:D4}"))]);
+
+        var cut = Render<MovieTags>();
+        cut.WaitForElement("tbody tr");
+
+        var rendered = cut.FindAll("tbody tr input[type=checkbox]").Count;
+        Assert.True(rendered is >= 1 and < 300, $"rendered {rendered} rows");
+        Assert.Contains("600 tags total", cut.Markup);
+        Assert.Equal("600", cut.FindAll(".tags-rail-count")[0].TextContent);
+    }
+
+    [Fact]
+    public void TheRowActions_ReferenceOneSharedIconSet_InsteadOfInliningEachIcon()
+    {
+        RegisterServices([Item(1, "Solo", review: true), Item(2, "Cosplay")]);
+
+        var cut = Render<MovieTags>();
+        cut.WaitForElement("tbody tr");
+
+        Assert.Empty(cut.FindAll("tbody path"));
+        var used = cut.FindAll("tbody button svg use").Select(u => u.GetAttribute("href")!).Distinct().ToList();
+        Assert.NotEmpty(used);
+        foreach (var href in used)
+        {
+            Assert.Single(cut.FindAll($"symbol[id='{href.TrimStart('#')}']"));
+        }
+    }
+
+    [Fact]
+    public void TheRulesTargetPicker_IsTheTagSearch_NotAListOfEveryTagName()
+    {
+        var rules = Substitute.For<ITagRuleService>();
+        rules.AddReplacementRuleAsync(Arg.Any<string>(), Arg.Any<TagMatchMode>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(TagOperationResult.Ok(new Tag { Id = 1, Name = "x" }));
+        var tagService = RegisterServices([Item(1, "Solo"), Item(2, "Cosplay")], rules);
+        var cut = Render<MovieTags>();
+        cut.WaitForElement("tbody tr");
+        cut.FindAll(".tags-rail-item").First(b => b.TextContent.Contains("Replacement Rules")).Click();
+
+        Assert.Empty(cut.FindAll("datalist"));
+        cut.Find("input[placeholder='e.g. Solowork']").Input("Solowork");
+        cut.Find(".tag-search-input").Input("sol");
+        cut.WaitForElement(".tag-search-candidate");
+        cut.FindAll(".tag-search-candidate").First(c => c.TextContent.Contains("Solo")).Click();
+        Assert.Contains("Target tag: Solo", Regex.Replace(cut.Find(".tags-rule-target").ParentElement!.QuerySelector("label")!.TextContent, @"\s+", " "));
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Add Rule").Click();
+
+        rules.Received(1).AddReplacementRuleAsync("Solowork", TagMatchMode.CaseInsensitive, 1, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    // As with the datalist it replaced, a tag still awaiting review can be a rule's target.
+    public void TheRulesTargetPicker_OffersTagsAwaitingReview()
+    {
+        var rules = Substitute.For<ITagRuleService>();
+        rules.AddReplacementRuleAsync(Arg.Any<string>(), Arg.Any<TagMatchMode>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(TagOperationResult.Ok(new Tag { Id = 2, Name = "x" }));
+        RegisterServices([Item(1, "Solo"), Item(2, "Solowork", review: true)], rules);
+        var cut = Render<MovieTags>();
+        cut.WaitForElement("tbody tr");
+        cut.FindAll(".tags-rail-item").First(b => b.TextContent.Contains("Replacement Rules")).Click();
+
+        cut.Find("input[placeholder='e.g. Solowork']").Input("Solo work");
+        cut.Find(".tag-search-input").Input("solow");
+        cut.WaitForElement(".tag-search-candidate");
+        cut.FindAll(".tag-search-candidate").First(c => c.TextContent.Trim() == "Solowork").Click();
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Add Rule").Click();
+
+        rules.Received(1).AddReplacementRuleAsync("Solo work", TagMatchMode.CaseInsensitive, 2, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void AddingARuleWithoutPickingATarget_ShowsAnErrorAndAddsNothing()
+    {
+        var rules = Substitute.For<ITagRuleService>();
+        RegisterServices([Item(1, "Solo")], rules);
+        var cut = Render<MovieTags>();
+        cut.WaitForElement("tbody tr");
+        cut.FindAll(".tags-rail-item").First(b => b.TextContent.Contains("Replacement Rules")).Click();
+
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Add Rule").Click();
+
+        Assert.Contains("pick it from the results", cut.Find(".alert-danger").TextContent);
+        rules.DidNotReceiveWithAnyArgs().AddReplacementRuleAsync(default!, default, default);
     }
 }
