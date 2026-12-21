@@ -168,15 +168,25 @@ Add either one next to Javbuddy in Compose (Trawl is a self-hosted alternative t
 
 ### DeoVR
 
-It overrides the **Enable DeoVR** setting of **Settings > DeoVR**, which then shows it read-only. The links in DeoVR's JSON always use the address DeoVR's request came in on (with the scheme from a reverse proxy's `X-Forwarded-Proto` header when it sends one), so open `/deovr` over HTTPS for DeoVR on Android.
+It overrides the **Enable DeoVR** setting of **Settings > DeoVR**, which then shows it read-only. The links in DeoVR's JSON always use the address DeoVR's request came in on (with the scheme and host from a trusted reverse proxy's `X-Forwarded-*` headers, see [Reverse proxy](#reverse-proxy-forwarded-headers)), so open `/deovr` over HTTPS for DeoVR on Android.
 
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
 | `DeoVr:Enabled` | `DeoVr__Enabled` | `false` | Serves the `/deovr` JSON API for the DeoVR player. Off, every `/deovr` route answers 404. |
 
+### Reverse proxy (forwarded headers)
+
+Javbuddy is served from the root of a host only; there is no sub-path (URL base) setting. Behind a reverse proxy it reads `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` from a trusted proxy, by default any loopback or private-network address. The nginx, Caddy and Traefik setup is in [Reverse proxy](reverse-proxy.md).
+
+| Key | Environment Variable | Default | Description |
+|---|---|---|---|
+| `ForwardedHeaders:Enabled` | `ForwardedHeaders__Enabled` | `true` | `false` ignores the forwarded headers from every address. |
+| `ForwardedHeaders:KnownProxies` | `ForwardedHeaders__KnownProxies__0`, `__1`, … | *(none)* | IP addresses of the proxies to trust. When this or `KnownNetworks` is set, only what is listed is trusted. |
+| `ForwardedHeaders:KnownNetworks` | `ForwardedHeaders__KnownNetworks__0`, `__1`, … | loopback and private ranges (`127.0.0.0/8`, `::1/128`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`, `fe80::/10`) | CIDR ranges to trust, e.g. `172.18.0.0/16`. |
+
 ### Public API
 
-A JSON API under `/api/v1` for scripts and other tools, with its OpenAPI document at `/api/v1/openapi.json` and an interactive reference at `/api/docs`. It is off until a key is set: while `Api:Key` is unset or blank, everything under `/api` answers 404, the docs included. Behind a reverse proxy that terminates HTTPS, have it send `X-Forwarded-Proto` (most do by default): the OpenAPI document points `/api/docs` at the address it was requested on, and without the header that's `http://`, which the browser blocks on an HTTPS page.
+A JSON API under `/api/v1` for scripts and other tools, with its OpenAPI document at `/api/v1/openapi.json` and an interactive reference at `/api/docs`. It is off until a key is set: while `Api:Key` is unset or blank, everything under `/api` answers 404, the docs included. Behind a reverse proxy that terminates HTTPS, have it send `X-Forwarded-Proto` (most do by default; see [Reverse proxy](reverse-proxy.md)): the OpenAPI document points `/api/docs` at the address it was requested on, and without the header that's `http://`, which the browser blocks on an HTTPS page.
 
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
