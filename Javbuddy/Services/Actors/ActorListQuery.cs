@@ -82,9 +82,6 @@ public static class ActorListQueries
         public int Id { get; set; }
         public string? FirstName { get; set; }
         public string? LastName { get; set; }
-        // ActorDisplayName.For as SQL, only to narrow a text search: it always contains the real name (computed in memory
-        // into DisplayName), since the database's trim only drops spaces where C#'s drops every whitespace.
-        public string SearchName { get; set; } = "";
         public int? PlaceholderMovieId { get; set; }
         public bool IsFavorite { get; set; }
         public DateTime CreatedAt { get; set; }
@@ -149,10 +146,6 @@ public static class ActorListQueries
             select new Row
             {
                 Id = a.Id,
-                // ActorDisplayName.For: a placeholder's label with its movie code in brackets, anyone else's "Last First".
-                SearchName = a.PlaceholderMovieId == null
-                    ? (a.LastName == null || a.LastName!.Trim() == "" ? a.FirstName ?? "" : a.LastName + " " + (a.FirstName ?? ""))
-                    : (a.LastName == null || a.LastName!.Trim() == "" ? a.FirstName ?? "" : (a.FirstName ?? "") + " (" + a.LastName + ")"),
                 FirstName = a.FirstName,
                 LastName = a.LastName,
                 PlaceholderMovieId = a.PlaceholderMovieId,
@@ -186,14 +179,19 @@ public static class ActorListQueries
     }
 
     // The filters in SQL: exact for the flags, ids and counts; for text only a superset, which ExactFilter then narrows.
-    private static IQueryable<Row> Filter(AppDbContext db, IQueryable<Row> rows, ActorListQuery q, string? searchPattern)
+    private static IQueryable<Row> Filter(AppDbContext db, IQueryable<Row> rows, ActorListQuery q, string? term, string? searchPattern)
     {
         if (!q.ShowUnidentified) rows = rows.Where(r => r.PlaceholderMovieId == null);
 
-        if (searchPattern is not null)
+        // The shown name is the first name, "Last First" or "First (Last)" (ActorDisplayName.For). A term without a space or
+        // a bracket can only lie inside one of the two names, so it narrows on each column, which ignore case on both
+        // providers; a concatenation wouldn't on PostgreSQL (citext || text is text). A term that may span them doesn't
+        // narrow on the name at all: ExactFilter checks it.
+        if (term is not null && searchPattern is not null && term.AsSpan().IndexOfAny(" ()") < 0)
         {
             const string esc = SqlLike.EscapeChar;
-            rows = rows.Where(r => DbText.Like(r.SearchName, searchPattern, esc)
+            rows = rows.Where(r => DbText.Like(r.FirstName, searchPattern, esc)
+                || (r.LastName != null && DbText.Like(r.LastName, searchPattern, esc))
                 || (r.JapaneseNameKanji != null && DbText.Like(r.JapaneseNameKanji, searchPattern, esc))
                 || (r.JapaneseNameKana != null && DbText.Like(r.JapaneseNameKana, searchPattern, esc))
                 || db.ActorAliases.Any(al => al.ActorId == r.Id && DbText.Like(al.Name, searchPattern, esc)));
@@ -342,7 +340,7 @@ public static class ActorListQueries
         var searchPattern = term is null ? null : MovieActorAssociation.CaseFoldingContainsPattern(term);
 
         // Only the light rows of the matching actors: no aliases, photos or card building.
-        var rows = await Loaded(Filter(db, Rows(db, query), query, searchPattern), query, searchPattern is not null).ToListAsync(ct);
+        var rows = await Loaded(Filter(db, Rows(db, query), query, term, searchPattern), query, searchPattern is not null).ToListAsync(ct);
         foreach (var row in rows)
         {
             row.DisplayName = ActorDisplayName.For(row.FirstName, row.LastName, row.PlaceholderMovieId);

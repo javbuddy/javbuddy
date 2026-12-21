@@ -154,6 +154,7 @@ public sealed class ActorListQueryParityTests : IDisposable
         Add("text wildcard underscore is literal", new ActorListQuery { Text = "_real" });
         Add("text placeholder code", new ActorListQuery { Text = "(PAR-001)", ShowUnidentified = true });
         Add("text last name", new ActorListQuery { Text = "zed" });
+        Add("text across last and first name", new ActorListQuery { Text = "ZED CO" });
         Add("text nothing", new ActorListQuery { Text = "zzzz" });
         Add("movies has", new ActorListQuery { Movies = ActorMovieFilter.HasMovies });
         Add("movies none", new ActorListQuery { Movies = ActorMovieFilter.NoMovies });
@@ -281,6 +282,10 @@ public sealed class ActorListQueryParityTests : IDisposable
         actors[4].JellyfinPersonId = "jf";
         actors[5].Aliases.Add(new ActorAlias { Name = "ÉMILIE NOIR" });
         actors[9].JapaneseNameKana = "ΩΜΈΓΑ";
+        // PostgreSQL's citext folds every letter, so a lone case variant of another single name would break its unique
+        // index; a blank last name keeps the shown name the same.
+        actors[7].LastName = " ";
+        actors[9].LastName = " ";
         // A whitespace-only last name other than spaces: C# leaves it out of the name, the database's trim doesn't.
         actors[14].LastName = "\u3000";
         db.Actors.AddRange(actors);
