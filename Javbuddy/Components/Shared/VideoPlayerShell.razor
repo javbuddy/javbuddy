@@ -96,6 +96,7 @@
                 }
                 else
                 {
+                    <IslandErrorBoundary What="The video player">
                     <div class="video-player-layout">
                     <VideoPlayerColumn VideoClass="video-player-video"
                                        Src="@VideoSrc"
@@ -124,7 +125,9 @@
                     @if (SidePanel is not null)
                     {
                         <aside class="video-player-side-panel">
-                            @SidePanel(trickplay)
+                            <IslandErrorBoundary @key="MovieId" What="The editor">
+                                @SidePanel(trickplay)
+                            </IslandErrorBoundary>
                         </aside>
                     }
                     </div>
@@ -133,6 +136,7 @@
                     {
                         <PlayerIdleChrome Root="panelRef" VideoSelector="video.video-player-video" />
                     }
+                    </IslandErrorBoundary>
                 }
             </div>
         </div>

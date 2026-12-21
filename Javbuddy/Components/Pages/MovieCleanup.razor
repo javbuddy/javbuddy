@@ -179,6 +179,8 @@
                     @if (reviewMode)
                     {
                         <div class="cleanup-scenes">
+                            @* Keyed like the editor, so the next movie starts with a fresh boundary. *@
+                            <IslandErrorBoundary @key="currentMovie.Id" What="The scene editor">
                             <ClipEditor @key="currentMovie.Id"
                                         @ref="clipEditor"
                                         MovieId="currentMovie.Id"
@@ -196,6 +198,7 @@
                                     <MovieTagsEditor @ref="movieTagsEditor" MovieId="currentMovie.Id" OnChanged="LoadCurrentTagsAsync" />
                                 </BeforeTools>
                             </ClipEditor>
+                            </IslandErrorBoundary>
                         </div>
                     }
                     <div class="cleanup-meta">
