@@ -50,25 +50,6 @@ public static partial class ApiMappers
         _ => throw new ArgumentOutOfRangeException(nameof(field), field, null),
     };
 
-    /// <summary>Each <see cref="JavinizerField"/>'s name as the API takes it ("title", "originalTitle", …).</summary>
-    public static readonly IReadOnlyList<string> JavinizerFieldNames =
-        [.. Enum.GetValues<JavinizerField>().Select(f => JsonNamingPolicy.CamelCase.ConvertName(f.ToString()))];
-
-    /// <summary>The field named <paramref name="name"/> (see <see cref="JavinizerFieldNames"/>, any case).</summary>
-    public static bool TryParseJavinizerField(string? name, out JavinizerField field)
-    {
-        field = default;
-        var trimmed = name?.Trim();
-        foreach (var value in Enum.GetValues<JavinizerField>())
-        {
-            if (string.Equals(value.ToString(), trimmed, StringComparison.OrdinalIgnoreCase))
-            {
-                field = value;
-                return true;
-            }
-        }
-        return false;
-    }
 
     public static MovieMetadataField ToMovieMetadataField(JavinizerField field) => field switch
     {

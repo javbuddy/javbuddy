@@ -296,7 +296,7 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
     }
 
     [Fact]
-    public async Task RemoveMany_TakesABody_AndIsAllOrNothing()
+    public async Task RemoveMany_IsAPostWithABody_AndIsAllOrNothing()
     {
         var movie = await SeedAsync(new Movie { Code = "APIQ-5" });
         var first = await SeedDownloadAsync(movie, "one");
@@ -304,17 +304,21 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         QBittorrentConfigured();
         var client = Client();
 
-        static HttpRequestMessage Delete(object body) => new(HttpMethod.Delete, "/api/v1/queue") { Content = Body(body) };
+        static HttpRequestMessage Remove(object body) => new(HttpMethod.Post, "/api/v1/queue/remove") { Content = Body(body) };
 
-        var missing = await ProblemAsync(await client.SendAsync(Delete(new { ids = new[] { first.Id, 999999 } })), HttpStatusCode.NotFound);
+        var missing = await ProblemAsync(await client.SendAsync(Remove(new { ids = new[] { first.Id, 999999 } })), HttpStatusCode.NotFound);
         Assert.Contains("999999", missing.GetProperty("detail").GetString());
         Assert.Null((await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == first.Id))).RemovedFromClientAt);
 
-        await ProblemAsync(await client.SendAsync(Delete(new { ids = Array.Empty<int>() })), HttpStatusCode.BadRequest);
-        await ProblemAsync(await client.SendAsync(Delete(new { ids = Enumerable.Range(1, 501).ToArray() })), HttpStatusCode.BadRequest);
+        await ProblemAsync(await client.SendAsync(Remove(new { ids = Array.Empty<int>() })), HttpStatusCode.BadRequest);
+        await ProblemAsync(await client.SendAsync(Remove(new { ids = Enumerable.Range(1, 501).ToArray() })), HttpStatusCode.BadRequest);
 
-        var removed = await JsonAsync(await client.SendAsync(Delete(new { ids = new[] { first.Id, second.Id } })));
+        var removed = await JsonAsync(await client.SendAsync(Remove(new { ids = new[] { first.Id, second.Id } })));
         Assert.Equal([first.Id, second.Id], removed.GetProperty("removed").EnumerateArray().Select(i => i.GetInt32()));
+
+        // API-4 (#279): the bulk removal moved off DELETE-with-a-body; DELETE /queue itself isn't a route any more.
+        var oldRoute = await client.SendAsync(new HttpRequestMessage(HttpMethod.Delete, "/api/v1/queue") { Content = Body(new { ids = new[] { first.Id } }) });
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, oldRoute.StatusCode);
     }
 
     [Fact]

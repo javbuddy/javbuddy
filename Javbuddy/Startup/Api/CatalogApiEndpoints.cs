@@ -10,10 +10,10 @@ namespace Javbuddy.Startup.Api;
 /// dump isn't imported (or needs a re-import), every catalog route answers 503.</summary>
 public static class CatalogApiEndpoints
 {
-    public const int DefaultLimit = 10;
-    public const int MaxLimit = 50;
-    public const int DefaultRelatedLimit = 20;
-    public const int MaxRelatedLimit = 100;
+    public const int DefaultSuggestTake = 10;
+    public const int MaxSuggestTake = 50;
+    public const int DefaultRelatedTake = 20;
+    public const int MaxRelatedTake = 100;
 
     public static void MapCatalogApiEndpoints(this RouteGroupBuilder api)
     {
@@ -103,13 +103,13 @@ public static class CatalogApiEndpoints
     public static Task<IResult> GetReleaseAsync(HttpContext http, string code, IR18DevReleaseBrowseService browse, ILibraryCodeMatcher matcher, CancellationToken ct) =>
         ApiCatalogOperations.GetReleaseAsync(code, browse, matcher, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
 
-    /// <param name="limit">The most releases to return (1–100, default 20).</param>
-    public static async Task<IResult> GetRelatedAsync(HttpContext http, string code, int? limit, IR18DevReleaseBrowseService browse, CancellationToken ct)
+    /// <param name="take">The most releases to return (1–100, default 20).</param>
+    public static async Task<IResult> GetRelatedAsync(HttpContext http, string code, int? take, IR18DevReleaseBrowseService browse, CancellationToken ct)
     {
-        var resolvedLimit = limit ?? DefaultRelatedLimit;
-        if (resolvedLimit is < 1 or > MaxRelatedLimit)
+        var resolvedTake = take ?? DefaultRelatedTake;
+        if (resolvedTake is < 1 or > MaxRelatedTake)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["limit"] = [$"limit must be between 1 and {MaxRelatedLimit}."] });
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["take"] = [$"take must be between 1 and {MaxRelatedTake}."] });
         }
         if (!await IsReadyAsync(browse, ct))
         {
@@ -119,22 +119,22 @@ public static class CatalogApiEndpoints
         {
             return ReleaseNotFound(code);
         }
-        return TypedResults.Ok(ApiMappers.ToCatalogRelated(await browse.GetRelatedAsync(code, resolvedLimit, ct), PathBase(http)));
+        return TypedResults.Ok(ApiMappers.ToCatalogRelated(await browse.GetRelatedAsync(code, resolvedTake, ct), PathBase(http)));
     }
 
     /// <param name="q">The start of a code.</param>
-    /// <param name="limit">The most releases to return (1–50, default 10).</param>
-    public static async Task<IResult> SuggestAsync(HttpContext http, string? q, int? limit, IR18DevReleaseBrowseService browse, CancellationToken ct)
+    /// <param name="take">The most releases to return (1–50, default 10).</param>
+    public static async Task<IResult> SuggestAsync(HttpContext http, string? q, int? take, IR18DevReleaseBrowseService browse, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         if (string.IsNullOrWhiteSpace(q))
         {
             errors["q"] = ["q is required."];
         }
-        var resolvedLimit = limit ?? DefaultLimit;
-        if (resolvedLimit is < 1 or > MaxLimit)
+        var resolvedTake = take ?? DefaultSuggestTake;
+        if (resolvedTake is < 1 or > MaxSuggestTake)
         {
-            errors["limit"] = [$"limit must be between 1 and {MaxLimit}."];
+            errors["take"] = [$"take must be between 1 and {MaxSuggestTake}."];
         }
         if (errors.Count > 0)
         {
@@ -144,7 +144,7 @@ public static class CatalogApiEndpoints
         {
             return CatalogUnavailable();
         }
-        var rows = await browse.SuggestAsync(q!.Trim(), resolvedLimit, ct);
+        var rows = await browse.SuggestAsync(q!.Trim(), resolvedTake, ct);
         var pathBase = PathBase(http);
         return TypedResults.Ok(rows.Select(r => ApiMappers.ToCatalogRelease(r, pathBase)).ToList());
     }

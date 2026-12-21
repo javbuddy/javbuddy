@@ -89,6 +89,9 @@ public sealed class ActorApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
 
         var favorites = await JsonAsync(await client.GetAsync("/api/v1/actors?q=actlist&favorite=true"));
         Assert.Equal([yuaId], favorites.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetInt32()));
+        // API-4 (#279): favorite=false is a filter, not a 400.
+        var others = await JsonAsync(await client.GetAsync("/api/v1/actors?q=actlist&favorite=false"));
+        Assert.Equal([rinId], others.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetInt32()));
 
         var byAlias = await JsonAsync(await client.GetAsync("/api/v1/actors?q=actlist%20alias&take=1"));
         Assert.Equal(1, byAlias.GetProperty("take").GetInt32());
@@ -167,7 +170,7 @@ public sealed class ActorApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         var (yuaId, rinId, gotId, wantedId) = await SeedAsync("Actmovies");
         var client = Client();
 
-        var page = await JsonAsync(await client.GetAsync($"/api/v1/actors/{yuaId}/movies?sort=code"));
+        var page = await JsonAsync(await client.GetAsync($"/api/v1/actors/{yuaId}/movies?sort=code&desc=false"));
         var none = await JsonAsync(await client.GetAsync($"/api/v1/actors/{rinId}/movies"));
 
         Assert.Equal(2, page.GetProperty("total").GetInt32());
@@ -194,7 +197,6 @@ public sealed class ActorApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     }
 
     [Theory]
-    [InlineData("/api/v1/actors?favorite=false")]
     [InlineData("/api/v1/actors?take=501")]
     [InlineData("/api/v1/actors/1/movies?sort=random")]
     [InlineData("/api/v1/actors/1/missing-releases?skip=-1")]

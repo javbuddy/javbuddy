@@ -160,9 +160,9 @@ public interface IActorService
     Task<ActorCardModel?> GetActorCardAsync(int actorId, CancellationToken ct = default);
 
     /// <summary>One page of the Actors list's cards, by name: those whose name, Japanese name or an alias contains
-    /// <paramref name="search"/> (<see cref="ActorListQueries"/>), only favorites with
-    /// <paramref name="favoritesOnly"/>. Unidentified performers are left out, as the list leaves them out by default.</summary>
-    Task<ActorCardPage> GetActorCardPageAsync(string? search, bool favoritesOnly, int skip, int take, CancellationToken ct = default);
+    /// <paramref name="search"/> (<see cref="ActorListQueries"/>); with <paramref name="favorite"/>, only favorites (true)
+    /// or only the others (false). Unidentified performers are left out, as the list leaves them out by default.</summary>
+    Task<ActorCardPage> GetActorCardPageAsync(string? search, bool? favorite, int skip, int take, CancellationToken ct = default);
 
     /// <summary>One page of the Actors list under <paramref name="query"/>'s filters and sort, and how many actors match in
     /// all. Filtered in SQL, then ordered and paged over light rows: only the page's cards are built.</summary>
@@ -1100,8 +1100,8 @@ public class ActorService(
         return (await LoadCardsAsync(db, [actorId], ct)).FirstOrDefault();
     }
 
-    public Task<ActorCardPage> GetActorCardPageAsync(string? search, bool favoritesOnly, int skip, int take, CancellationToken ct = default) =>
-        GetActorListPageAsync(new ActorListQuery { Text = search, FavoritesOnly = favoritesOnly, NameComparer = StringComparer.OrdinalIgnoreCase }, skip, take, ct);
+    public Task<ActorCardPage> GetActorCardPageAsync(string? search, bool? favorite, int skip, int take, CancellationToken ct = default) =>
+        GetActorListPageAsync(new ActorListQuery { Text = search, FavoritesOnly = favorite == true, NonFavoritesOnly = favorite == false, NameComparer = StringComparer.OrdinalIgnoreCase }, skip, take, ct);
 
     public async Task<ActorCardPage> GetActorListPageAsync(ActorListQuery query, int skip, int take, CancellationToken ct = default)
     {

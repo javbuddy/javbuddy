@@ -35,7 +35,8 @@ public sealed record MovieGridFilter(
     IReadOnlyCollection<int>? ExcludedActorIds = null,
     IReadOnlyCollection<int>? ExcludedActorTagIds = null,
     IReadOnlyCollection<MovieContentType>? ContentTypes = null,
-    IReadOnlyCollection<MovieContentType>? ExcludedContentTypes = null);
+    IReadOnlyCollection<MovieContentType>? ExcludedContentTypes = null,
+    bool NonFavoritesOnly = false);
 
 /// <summary>A tracked actor offered by an actor-name filter.</summary>
 public sealed record MovieActorOption(int Id, string Name);
@@ -503,6 +504,10 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         query = MovieFilterPredicates.WhereGenres(query, filter.Genres, filter.MatchAllGenres);
         query = MovieFilterPredicates.WhereNotGenres(query, filter.ExcludedGenres);
         query = MovieFilterPredicates.WhereFeatures(query, filter.Features, db.TrickplaySets);
+        if (filter.NonFavoritesOnly)
+        {
+            query = query.Where(m => !m.IsFavorite);
+        }
         query = MovieFilterPredicates.WhereCounts(query, filter.Counts);
         query = MovieFilterPredicates.WhereRanges(query, filter.Ranges);
         query = MovieFilterPredicates.WhereNfoDriftKinds(query, filter.NfoDriftKinds);

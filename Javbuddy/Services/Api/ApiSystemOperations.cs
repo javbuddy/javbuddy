@@ -10,8 +10,8 @@ namespace Javbuddy.Services.Api;
 /// system and search routes and the matching MCP tools.</summary>
 public static class ApiSystemOperations
 {
-    public const int DefaultSearchLimit = 10;
-    public const int MaxSearchLimit = 50;
+    public const int DefaultSearchTake = 10;
+    public const int MaxSearchTake = 50;
 
     public static readonly string Version = ApiMappers.ToVersion(
         typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
@@ -54,25 +54,25 @@ public static class ApiSystemOperations
     }
 
     /// <summary>The header search's movie and actor matches for <paramref name="q"/>, at most
-    /// <paramref name="limit"/> of each (1–50, default 10).</summary>
-    public static async Task<ApiOutcome<SearchResponse>> SearchAsync(string? q, int? limit, ISearchService search, string pathBase, CancellationToken ct)
+    /// <paramref name="take"/> of each (1–50, default 10).</summary>
+    public static async Task<ApiOutcome<SearchResponse>> SearchAsync(string? q, int? take, ISearchService search, string pathBase, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         if (string.IsNullOrWhiteSpace(q))
         {
             errors["q"] = ["q is required."];
         }
-        var resolvedLimit = limit ?? DefaultSearchLimit;
-        if (resolvedLimit is < 1 or > MaxSearchLimit)
+        var resolvedTake = take ?? DefaultSearchTake;
+        if (resolvedTake is < 1 or > MaxSearchTake)
         {
-            errors["limit"] = [$"limit must be between 1 and {MaxSearchLimit}."];
+            errors["take"] = [$"take must be between 1 and {MaxSearchTake}."];
         }
         if (errors.Count > 0)
         {
             return ApiError.Invalid(errors);
         }
 
-        var results = await search.SearchAsync(q!.Trim(), resolvedLimit, ct);
+        var results = await search.SearchAsync(q!.Trim(), resolvedTake, ct);
         return ApiOutcome.Ok(ApiMappers.ToSearchResponse(results, pathBase));
     }
 
