@@ -427,6 +427,40 @@ public class TorrentSortWizardStateTests
     }
 
     [Fact]
+    public async Task EditModal_Save_KeepsFieldsTheEditorDoesNotShow()
+    {
+        // javinizer-go's PATCH rebuilds the whole movie from the payload (#267): whatever the
+        // drawer's buffer drops is blanked on save.
+        using var factory = new TestDbContextFactory();
+        var (state, sortService, _, _) = CreateState(factory);
+        var movie = System.Text.Json.JsonSerializer.Deserialize<MovieViewDto>("""
+            {"id":"ABC-123","source_name":"dmm","source_url":"https://example.test/abc",
+            "original_filename":"abc123.mp4","translations":[{"language":"en","title":"T"}],
+            "genres":[{"id":7,"name":"Drama","translations":[{"language":"en"}]}]}
+            """)!;
+        state.EditModal.OpenEditModal("res-1", movie);
+        Assert.True(state.EditModal.AddGenre("VR"));
+        MovieViewDto? sent = null;
+        sortService.UpdateResultAsync(Arg.Any<int>(), "res-1", Arg.Do<MovieViewDto>(m => sent = m), Arg.Any<CancellationToken>())
+            .Returns(new JavinizerUpdateResult(true, null));
+        sortService.PollJobAsync(Arg.Any<int>(), true, Arg.Any<CancellationToken>())
+            .Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto { Id = "job-123" }, null));
+
+        await state.EditModal.SaveEditedMovieAsync();
+
+        using var doc = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(sent!));
+        var json = doc.RootElement;
+        Assert.Equal("dmm", json.GetProperty("source_name").GetString());
+        Assert.Equal("https://example.test/abc", json.GetProperty("source_url").GetString());
+        Assert.Equal("abc123.mp4", json.GetProperty("original_filename").GetString());
+        Assert.Equal("T", json.GetProperty("translations")[0].GetProperty("title").GetString());
+        var drama = json.GetProperty("genres")[0];
+        Assert.Equal(7, drama.GetProperty("id").GetInt32());
+        Assert.Equal("en", drama.GetProperty("translations")[0].GetProperty("language").GetString());
+        Assert.Equal("VR", json.GetProperty("genres")[1].GetProperty("name").GetString());
+    }
+
+    [Fact]
     public async Task EditModal_AddTrackedActor_UsesLookupAndRejectsDuplicates()
     {
         using var factory = new TestDbContextFactory();

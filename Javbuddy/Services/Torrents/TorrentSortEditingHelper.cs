@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Javinizer;
@@ -28,9 +29,10 @@ public static class TorrentSortEditingHelper
     }
 
     /// <summary>Deep-enough clone for an edit buffer — new list instances for Actresses/Genres/
-    /// ScreenshotUrls so edits don't mutate the original job-data result until saved.
-    /// Note: SourceName/SourceUrl aren't carried over (matches the modal's pre-extraction
-    /// behavior — this dialog has never surfaced or round-tripped those two fields).</summary>
+    /// ScreenshotUrls so edits don't mutate the original job-data result until saved. Every
+    /// field javinizer-go sent is carried over, including the ones the editor never shows
+    /// (SourceName/SourceUrl and the undeclared members in Extra): its PATCH rebuilds the whole
+    /// movie from the payload, so anything left out of the clone is blanked on save.</summary>
     public static MovieViewDto Clone(MovieViewDto movie) => new()
     {
         Id = movie.Id,
@@ -58,16 +60,21 @@ public static class TorrentSortEditingHelper
         OriginalPosterUrl = movie.OriginalPosterUrl,
         OriginalCoverUrl = movie.OriginalCoverUrl,
         TrailerUrl = movie.TrailerUrl,
+        SourceName = movie.SourceName,
+        SourceUrl = movie.SourceUrl,
         ScreenshotUrls = movie.ScreenshotUrls != null ? new List<string>(movie.ScreenshotUrls) : new List<string>(),
         CastVersion = movie.CastVersion,
         Actresses = movie.Actresses != null ? new List<ActressViewDto>(movie.Actresses) : new List<ActressViewDto>(),
-        Genres = movie.Genres != null ? new List<GenreViewDto>(movie.Genres) : new List<GenreViewDto>()
+        Genres = movie.Genres != null ? new List<GenreViewDto>(movie.Genres) : new List<GenreViewDto>(),
+        Extra = movie.Extra != null ? new Dictionary<string, JsonElement>(movie.Extra) : null
     };
 
     /// <summary>Copies the image fields (poster, crop, cover, screenshots) from the live result
     /// onto the edit buffer before a save. The editor's Media actions change these in
     /// javinizer-go directly, so the buffer cloned at open is stale for them; PATCHing it would
-    /// revert a crop or poster pick (an explicit null poster_crop_bounds clears the crop).</summary>
+    /// revert a crop or poster pick (an explicit null poster_crop_bounds clears the crop). The
+    /// undeclared members (Extra, e.g. original_cropped_poster_url) come from the live result
+    /// too: the editor never changes them, so the live copy is the freshest.</summary>
     public static void CopyMediaFields(MovieViewDto from, MovieViewDto to)
     {
         to.PosterUrl = from.PosterUrl;
@@ -80,6 +87,7 @@ public static class TorrentSortEditingHelper
         to.OriginalPosterUrl = from.OriginalPosterUrl;
         to.OriginalCoverUrl = from.OriginalCoverUrl;
         to.ScreenshotUrls = from.ScreenshotUrls != null ? new List<string>(from.ScreenshotUrls) : new List<string>();
+        to.Extra = from.Extra != null ? new Dictionary<string, JsonElement>(from.Extra) : null;
     }
 
     public static string FormatActressName(ActressViewDto a)

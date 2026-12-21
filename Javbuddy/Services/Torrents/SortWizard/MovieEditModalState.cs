@@ -356,7 +356,12 @@ public sealed class MovieEditModalState(
             {
                 await using var db = await dbFactory.CreateDbContextAsync(ct);
                 var normalizedNames = await TagNormalization.NormalizeRawValuesAsync(db, toSave.Genres.Select(g => g.Name), ct);
-                toSave.Genres = normalizedNames.Select(n => new GenreViewDto { Name = n }).ToList();
+                // Keep an unchanged genre's own entry: its id and translations (in Extra) would
+                // otherwise be blanked by javinizer-go's whole-movie PATCH.
+                var original = toSave.Genres;
+                toSave.Genres = normalizedNames
+                    .Select(n => original.FirstOrDefault(g => string.Equals(g.Name, n, StringComparison.Ordinal)) ?? new GenreViewDto { Name = n })
+                    .ToList();
             }
 
             // Media actions in the drawer already went to javinizer-go; take those fields (and the
