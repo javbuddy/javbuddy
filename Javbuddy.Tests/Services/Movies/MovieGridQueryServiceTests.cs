@@ -43,6 +43,66 @@ public sealed class MovieGridQueryServiceTests : IDisposable
         Assert.Equal(["ABC-001"], Codes(await service.GetRangeAsync(filter, CodeAscending, 0, 10)));
     }
 
+    [Theory]
+    [InlineData("title")]
+    [InlineData("code")]
+    [InlineData("size")]
+    [InlineData("bitrate")]
+    [InlineData("status")]
+    [InlineData("release")]
+    [InlineData("runtime")]
+    [InlineData("favorites")]
+    [InlineData("scenes")]
+    [InlineData("highlights")]
+    [InlineData("apexes")]
+    [InlineData("cast")]
+    [InlineData("random")]
+    [InlineData("added")]
+    public async Task PagedSorts_OverTiedRows_NeitherRepeatNorSkipMovies(string field)
+    {
+        var tied = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        using (var db = factory.CreateDbContext())
+        {
+            // Every sort key is the same on every row; the codes run against insertion order so only the id can break ties.
+            for (var i = 0; i < 23; i++)
+            {
+                db.Movies.Add(new Movie
+                {
+                    Code = $"TIE-{100 - i:000}",
+                    Status = MovieStatus.Got,
+                    LocalFileSizeBytes = 1000,
+                    MetaReleaseDate = new DateTime(2023, 5, 5),
+                    MetaRuntimeMinutes = 120,
+                    CreatedAt = tied,
+                });
+            }
+            db.SaveChanges();
+        }
+
+        var filter = new MovieGridFilter();
+        foreach (var descending in new[] { false, true })
+        {
+            var sort = new MovieGridSort(field, descending, RandomSeed: 7);
+            var whole = (await service.GetRangeAsync(filter, sort, 0, 100)).Select(m => m.Id).ToList();
+            Assert.Equal(23, whole.Distinct().Count());
+
+            foreach (var take in new[] { 1, 4, 5 })
+            {
+                var paged = new List<int>();
+                for (var skip = 0; skip < 23; skip += take)
+                {
+                    paged.AddRange((await service.GetRangeAsync(filter, sort, skip, take)).Select(m => m.Id));
+                }
+                Assert.Equal(whole, paged);
+            }
+
+            if (field is "size" or "status" or "release" or "runtime" or "added")
+            {
+                Assert.Equal(whole.Order().ToList(), whole);
+            }
+        }
+    }
+
     private static MovieGridFilter Attr(ActorAttributeSelection selection) => new(ActorAttributes: selection);
 
     [Fact]
