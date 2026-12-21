@@ -75,7 +75,7 @@ public sealed class McpMovieTools(
         UseStructuredContent = true, OutputSchemaType = typeof(Page<MovieSummary>))]
     [Description("The library's movies matching the filters, one page at a time (as the Movies page lists them).")]
     public async Task<CallToolResult> ListMovies(
-        [Description("wanted or got.")] string? status = null,
+        [Description("wanted or got.")] ApiMovieStatus? status = null,
         [Description("Text in the code or title.")] string? text = null,
         [Description("An exact studio name.")] string? studio = null,
         [Description("A genre: a tag name, or \"Parent##Name\" for a subtag; a parent also matches its subtags.")] string? genre = null,
@@ -84,10 +84,10 @@ public sealed class McpMovieTools(
         [Description("Only movies with this tag, by id (a parent tag also matches its subtags).")] int? tagId = null,
         [Description("Only movies with this tag, by exact name (instead of tagId).")] string? tagName = null,
         [Description("true for favorites only, false for the others; leave out for all movies.")] bool? favorite = null,
-        [Description("added (default), title, code, size, bitrate, status, release, runtime, favorites, scenes, highlights, apexes or cast.")] string? sort = null,
+        [Description("added (default), title, code, size, bitrate, status, release, runtime, favorites, scenes, highlights, apexes or cast.")] McpMovieSort? sort = null,
         [Description("Descending. Left out, title, code and status sort ascending (A-Z, wanted first) and every other sort descending (newest, largest or most first), whether sort is sent or left out.")] bool? desc = null,
         [Description("How many to skip (default 0).")] int? skip = null,
-        [Description("How many to return (1-500, default 50).")] int? take = null,
+        [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default)
     {
         if (actorName is not null)
@@ -102,8 +102,11 @@ public sealed class McpMovieTools(
             if (tag.Error is { } tagError) return McpToolResults.Error(tagError);
             tagId = tag.Value!.Id;
         }
-        return McpToolResults.FromPage(
-            await ApiMovieOperations.ListAsync(new MovieListQuery(status, text, studio, genre, actorId, tagId, favorite, sort, desc, skip, take), grid, tags, PathBase, ct), "movies");
+        return await McpPaging.PageAsync(
+            take,
+            t => ApiMovieOperations.ListAsync(
+                new MovieListQuery(McpResolvers.Name(status), text, studio, genre, actorId, tagId, favorite, McpResolvers.Name(sort), desc, skip, t), grid, tags, PathBase, ct),
+            "movies");
     }
 
     [McpServerTool(Name = "get_movie", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -156,16 +159,16 @@ public sealed class McpMovieTools(
         UseStructuredContent = true, OutputSchemaType = typeof(Page<ClipSummary>))]
     [Description("Clips of one kind (scene, highlight or apex) across the library, as the Scenes wall lists them, one page at a time.")]
     public async Task<CallToolResult> FindClips(
-        [Description("scene, highlight or apex.")] string kind,
+        [Description("scene, highlight or apex.")] ClipType kind,
         [Description("Only clips with this tracked actor (their own, else inherited), by id.")] int? actorId = null,
         [Description("Only clips with this tracked actor, by name (instead of actorId).")] string? actorName = null,
         [Description("Only clips with this tag, by id (a parent tag also matches its subtags).")] int? tagId = null,
         [Description("Only clips with this tag, by exact name (instead of tagId).")] string? tagName = null,
         [Description("Only this movie's clips, by movie id.")] int? movieId = null,
         [Description("true for favorites only, false for the others; leave out for all clips.")] bool? favorite = null,
-        [Description("release (the movie's release date, newest first; default) or added.")] string? sort = null,
+        [Description("release (the movie's release date, newest first; default) or added.")] McpClipSort? sort = null,
         [Description("How many to skip (default 0).")] int? skip = null,
-        [Description("How many to return (1-500, default 50).")] int? take = null,
+        [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default)
     {
         if (actorName is not null)
@@ -180,8 +183,10 @@ public sealed class McpMovieTools(
             if (tag.Error is { } tagError) return McpToolResults.Error(tagError);
             tagId = tag.Value!.Id;
         }
-        return McpToolResults.FromPage(
-            await ApiClipOperations.ListAsync(new ClipListQuery(kind, actorId, tagId, movieId, favorite, sort, skip, take), wall, tags, PathBase, ct), "clips");
+        return await McpPaging.PageAsync(
+            take,
+            t => ApiClipOperations.ListAsync(new ClipListQuery(ApiEnum.Name(kind), actorId, tagId, movieId, favorite, McpResolvers.Name(sort), skip, t), wall, tags, PathBase, ct),
+            "clips");
     }
 
     [McpServerTool(Name = "list_missing_movies", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -190,9 +195,9 @@ public sealed class McpMovieTools(
     public async Task<CallToolResult> ListMissingMovies(
         [Description("Newest release first (default false: oldest first).")] bool? desc = null,
         [Description("How many to skip (default 0).")] int? skip = null,
-        [Description("How many to return (1-500, default 50).")] int? take = null,
+        [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
-        McpToolResults.FromPage(await ApiMovieOperations.GetMissingAsync(desc, skip, take, grid, PathBase, ct), "wanted movies");
+        await McpPaging.PageAsync(take, t => ApiMovieOperations.GetMissingAsync(desc, skip, t, grid, PathBase, ct), "wanted movies");
 
     internal static string MovieSummaryLine(MovieDetail movie) =>
         $"{movie.Code} (id {movie.Id}): {movie.Title ?? "(no title)"}, {ApiEnum.Name(movie.Status)}{(movie.IsFavorite ? ", favorite" : "")}.";

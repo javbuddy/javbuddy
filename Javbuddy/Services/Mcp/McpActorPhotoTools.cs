@@ -20,14 +20,34 @@ public sealed class McpActorPhotoTools(IHttpContextAccessor http, IActorService 
     private string PathBase => http.HttpContext?.Request.PathBase.Value ?? "";
 
     [McpServerTool(Name = "get_actor_photos", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(ActorGallery))]
-    [Description("An actor's photo gallery: their albums (id, name, photo count) and photos, newest first (id, album, when uploaded, aspect ratio, kind: still, animated or video, and links to the images).")]
+        UseStructuredContent = true, OutputSchemaType = typeof(McpActorGallery))]
+    [Description("An actor's photo gallery: all their albums (id, name, photo count) and one page of their photos, newest first (id, album, when uploaded, aspect ratio, kind: still, animated or video, and links to the images).")]
     public async Task<CallToolResult> GetActorPhotos(
         [Description("The actor's id.")] int actorId,
-        CancellationToken ct = default) =>
-        McpToolResults.From(
-            await ApiActorPhotoOperations.GetGalleryAsync(actorId, actors, photos, PathBase, ct),
-            g => $"{g.Photos.Count} photos in {g.Albums.Count} albums for actor {actorId}.");
+        [Description("How many photos to skip (default 0).")] int? skip = null,
+        [Description("How many photos to return (1-100, default 25).")] int? take = null,
+        CancellationToken ct = default)
+    {
+        var resolvedTake = McpPaging.ResolveTake(take);
+        if (resolvedTake.Error is { } takeError)
+        {
+            return McpToolResults.Error(takeError);
+        }
+        if (skip is < 0)
+        {
+            return McpToolResults.Error(ApiError.Invalid("skip", "skip must be 0 or more."));
+        }
+        var gallery = await ApiActorPhotoOperations.GetGalleryAsync(actorId, actors, photos, PathBase, ct);
+        if (gallery.Error is { } error)
+        {
+            return McpToolResults.Error(error);
+        }
+        var (albums, all) = (gallery.Value!.Albums, gallery.Value.Photos);
+        var page = new Page<ActorPhotoItem>([.. all.Skip(skip ?? 0).Take(resolvedTake.Value)], all.Count, skip ?? 0, resolvedTake.Value);
+        return McpToolResults.Ok(
+            new McpActorGallery(actorId, albums, page),
+            $"{page.Items.Count} of {page.Total} photos (from {page.Skip}) in {albums.Count} albums for actor {actorId}.");
+    }
 
     [McpServerTool(Name = "add_actor_photo", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorPhotosAdded))]
