@@ -25,6 +25,14 @@ public class NfoHistoryServiceTests
                     if (previous is not null) Content = call.ArgAt<string>(1);
                     return previous;
                 });
+            Client.SaveRawNfoIfUnchangedAsync("ABC-123", Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+                .Returns(call =>
+                {
+                    if (Content is null) return ConditionalNfoSaveResult.NotFoundOrUnwritable;
+                    if (Content != call.ArgAt<string>(1)) return ConditionalNfoSaveResult.FileChanged;
+                    Content = call.ArgAt<string>(2);
+                    return ConditionalNfoSaveResult.Saved;
+                });
         }
     }
 
@@ -94,6 +102,49 @@ public class NfoHistoryServiceTests
         Assert.Equal(
             ["<movie>v6</movie>", "<movie>v5</movie>", "<movie>v4</movie>", "<movie>v3</movie>", "<movie>v2</movie>"],
             (await service.GetGenerationsAsync(movieId)).Select(g => g.Content));
+    }
+
+    [Fact]
+    public async Task SaveIfUnchangedAsync_WritesAndStoresTheReplacedVersion_WhenTheFileStillHoldsTheExpectedContent()
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = SeedMovie(factory);
+        var nfo = new FakeNfo();
+        var service = new NfoHistoryService(factory, nfo.Client);
+
+        Assert.Equal(ConditionalNfoSaveResult.Saved, await service.SaveIfUnchangedAsync(movieId, "<movie>v0</movie>", "<movie>v1</movie>"));
+
+        Assert.Equal("<movie>v1</movie>", nfo.Content);
+        var generation = Assert.Single(await service.GetGenerationsAsync(movieId));
+        Assert.Equal("<movie>v0</movie>", generation.Content);
+        Assert.Equal(NfoWriteTrigger.ManualEdit, generation.Trigger);
+    }
+
+    [Fact]
+    public async Task SaveIfUnchangedAsync_WritesAndStoresNothing_WhenTheFileChangedSinceItWasRead()
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = SeedMovie(factory);
+        var nfo = new FakeNfo { Content = "<movie>rewritten by an actor sync</movie>" };
+        var service = new NfoHistoryService(factory, nfo.Client);
+
+        Assert.Equal(ConditionalNfoSaveResult.FileChanged, await service.SaveIfUnchangedAsync(movieId, "<movie>v0</movie>", "<movie>v1</movie>"));
+
+        Assert.Equal("<movie>rewritten by an actor sync</movie>", nfo.Content);
+        Assert.Empty(await service.GetGenerationsAsync(movieId));
+    }
+
+    [Fact]
+    public async Task SaveIfUnchangedAsync_ReturnsNotFound_ForAnUnknownMovie()
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = SeedMovie(factory);
+        var nfo = new FakeNfo();
+        var service = new NfoHistoryService(factory, nfo.Client);
+
+        Assert.Equal(ConditionalNfoSaveResult.NotFoundOrUnwritable, await service.SaveIfUnchangedAsync(movieId + 1, "<movie>v0</movie>", "<movie>v1</movie>"));
+
+        Assert.Equal("<movie>v0</movie>", nfo.Content);
     }
 
     [Fact]

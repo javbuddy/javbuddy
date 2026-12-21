@@ -165,6 +165,11 @@
 
     private bool wasShown;
 
+    // Bumped on every open and close, so a read an earlier open started can tell it was overtaken: the
+    // page can close and reopen the editor while that read is still running, and its late result must
+    // neither seed the new editor nor become the content a save is compared against.
+    private int openVersion;
+
     private bool showRawNfo;
     private bool loadingRawNfo;
     private bool isConflictReview;
@@ -221,6 +226,7 @@
         else if (!Show && wasShown)
         {
             wasShown = false;
+            openVersion++;
             if (showRawNfo)
             {
                 await ReleaseEditorsAsync();
@@ -248,6 +254,7 @@
         rawNfoContent = null;
         diffModifiedSeed = null;
         monacoReady = false;
+        var version = ++openVersion;
 
         StateHasChanged();
 
@@ -257,19 +264,19 @@
             await SetLoadingAsync(true);
             try
             {
-                rawNfoContent = await LocalLibraryClient.GetRawNfoAsync(Code);
-                if (MovieId > 0)
-                {
-                    diffModifiedSeed = await NfoSyncService.GenerateProposedNfoAsync(MovieId);
-                }
-                diffModifiedSeed ??= rawNfoContent;
+                var raw = await LocalLibraryClient.GetRawNfoAsync(Code);
+                var proposed = MovieId > 0 ? await NfoSyncService.GenerateProposedNfoAsync(MovieId) : null;
+                if (version != openVersion) return;
+                rawNfoContent = raw;
+                diffModifiedSeed = proposed ?? raw;
             }
             finally
             {
-                await SetLoadingAsync(false);
+                // A reopen's own read owns the loading state; after a plain close it's cleared here.
+                if (version == openVersion || !wasShown) await SetLoadingAsync(false);
             }
 
-            if (!await monacoLoad) return;
+            if (!await monacoLoad || version != openVersion) return;
             monacoReady = true;
         }
         catch (JSDisconnectedException)
@@ -294,6 +301,11 @@
         nfoSaveError = null;
         diffModifiedSeed = null;
         nfoEditorInstance++;
+        // Re-read on every open: the page keeps this component mounted for as long as it stays open, and meanwhile
+        // an actor-name sync, a drift push, the API or Jellyfin may have rewritten the file. Cleared first so the
+        // editor doesn't mount on the earlier read while the new one loads.
+        rawNfoContent = null;
+        var version = ++openVersion;
 
         // Rendered now so the modal shows while the .nfo and Monaco load below.
         StateHasChanged();
@@ -301,20 +313,20 @@
         try
         {
             var monacoLoad = PrepareMonacoAsync();
-            if (rawNfoContent is null)
+            await SetLoadingAsync(true);
+            try
             {
-                await SetLoadingAsync(true);
-                try
-                {
-                    rawNfoContent = await LocalLibraryClient.GetRawNfoAsync(Code);
-                }
-                finally
-                {
-                    await SetLoadingAsync(false);
-                }
+                var raw = await LocalLibraryClient.GetRawNfoAsync(Code);
+                if (version != openVersion) return;
+                rawNfoContent = raw;
+            }
+            finally
+            {
+                // A reopen's own read owns the loading state; after a plain close it's cleared here.
+                if (version == openVersion || !wasShown) await SetLoadingAsync(false);
             }
 
-            if (!await monacoLoad) return;
+            if (!await monacoLoad || version != openVersion) return;
             monacoReady = true;
         }
         catch (JSDisconnectedException)
@@ -322,8 +334,8 @@
             return;
         }
 
-        // Covers the reopen path: rawNfoContent/monacoReady may already have been set by the time
-        // this runs, which would otherwise skip every render above.
+        // Covers the reopen path: monacoReady may already have been set by the time this runs,
+        // which would otherwise skip every render above.
         StateHasChanged();
     }
 
@@ -359,6 +371,7 @@
 
     private async Task Close()
     {
+        openVersion++;
         await ReleaseEditorsAsync();
         showRawNfo = false;
         await OnClose.InvokeAsync();
@@ -590,9 +603,13 @@
         _ => trigger.ToString(),
     };
 
+    // Shown when a save is refused because the file no longer holds what the editor was opened on.
+    private const string NfoChangedSinceOpenedError =
+        "The on-disk .nfo changed since you opened it, so nothing was saved. Copy your edits if you want to keep them, then close and reopen the editor to load the latest version.";
+
     private async Task SaveNfo()
     {
-        if (string.IsNullOrWhiteSpace(Code) || nfoEditor is null) return;
+        if (string.IsNullOrWhiteSpace(Code) || nfoEditor is null || rawNfoContent is null) return;
 
         var content = await nfoEditor.GetValue();
         nfoSaveError = null;
@@ -615,8 +632,8 @@
 
         try
         {
-            var ok = await HistoryService.SaveAsync(MovieId, content);
-            if (ok)
+            var result = await HistoryService.SaveIfUnchangedAsync(MovieId, rawNfoContent, content);
+            if (result is ConditionalNfoSaveResult.Saved)
             {
                 rawNfoContent = content;
                 diffModifiedSeed = null;
@@ -625,7 +642,9 @@
             }
             else
             {
-                nfoSaveError = "Failed to save — the local .nfo file could not be found or written.";
+                nfoSaveError = result is ConditionalNfoSaveResult.FileChanged
+                    ? NfoChangedSinceOpenedError
+                    : "Failed to save — the local .nfo file could not be found or written.";
             }
         }
         finally
@@ -690,10 +709,10 @@
                     ? "The on-disk .nfo changed while you were reviewing it. Reopen the conflict to review the latest version."
                     : "Failed to resolve conflict — the local .nfo file could not be written.";
             }
-            else
+            else if (rawNfoContent is not null)
             {
-                var ok = await HistoryService.SaveAsync(MovieId, content);
-                if (ok)
+                var result = await HistoryService.SaveIfUnchangedAsync(MovieId, rawNfoContent, content);
+                if (result is ConditionalNfoSaveResult.Saved)
                 {
                     rawNfoContent = content;
                     diffModifiedSeed = null;
@@ -704,7 +723,9 @@
                     savingNfo = false;
                     return;
                 }
-                nfoSaveError = "Failed to save — the local .nfo file could not be found or written.";
+                nfoSaveError = result is ConditionalNfoSaveResult.FileChanged
+                    ? NfoChangedSinceOpenedError
+                    : "Failed to save — the local .nfo file could not be found or written.";
             }
         }
         finally
