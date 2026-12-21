@@ -1,7 +1,7 @@
 namespace Javbuddy.Services.Metrics;
 
 /// <summary>Turns the media info stored per file (MediaInfo's own naming: "AVC", "MPEG-4", ...) into the small fixed label
-/// sets of the <c>javbuddy_library_video_*_total</c> gauges, so odd or new values can never grow the label cardinality.</summary>
+/// sets of the <c>javbuddy_library_video_files_by_*</c> gauges, so odd or new values can never grow the label cardinality.</summary>
 public static class LibraryMediaLabels
 {
     public const string Unknown = "unknown";
