@@ -2,6 +2,7 @@ using System.Text.Json;
 using Javbuddy.Components.Pages.MoviesSections;
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.R18Dev;
 using Microsoft.AspNetCore.DataProtection;
 
 namespace Javbuddy.Tests.Components.Pages.MoviesSections;
@@ -44,20 +45,53 @@ public class MoviesPersistedStateTests
         Assert.True(size < HubMessageLimit / 2, $"Persisted state encodes to {size:N0} bytes, over half the {HubMessageLimit:N0}-byte hub limit.");
     }
 
+    // Every collection the persisted state carries, with why it stays small. A list that grows with the library
+    // (studios, genres, actors) belongs in the post-connect load instead: the size test above can't see one, since it
+    // builds the state itself. Adding a member here means deciding its bound.
+    private static readonly Dictionary<string, string> BoundedCollections = new()
+    {
+        [nameof(MoviesPersistedState.Visible)] = "the prerendered first window, MovieGridWindow.InitialSize movies",
+        [nameof(MoviesPersistedState.LibraryNames)] = "one per library root folder",
+        [nameof(MoviesPersistedState.DownloadingCodes)] = "the active torrent queue",
+        [nameof(MoviesPersistedState.AvailableCodecs)] = "a handful of video codecs",
+    };
+
+    [Fact]
+    public void CollectionMembers_AreOnlyTheKnownBoundedOnes()
+    {
+        static IEnumerable<string> Collections(Type type) => type.GetProperties()
+            .Where(p => p.PropertyType != typeof(string) && typeof(System.Collections.IEnumerable).IsAssignableFrom(p.PropertyType))
+            .Select(p => p.Name);
+
+        Assert.Equal(BoundedCollections.Keys.Order(), Collections(typeof(MoviesPersistedState)).Order());
+        Assert.Empty(Collections(typeof(MoviesPersistedState.PersistedMovie)));
+    }
+
     [Fact]
     public void Bytes_RoundTripTheState()
     {
-        var movie = new MoviesPersistedState.PersistedMovie(7, "ABC-001", MovieStatus.Got, "dmm", "美少女の休日", null, 42, 1920, 1080, "Progressive",
-            MetaActresses: "三上悠亜");
-        var state = new MoviesPersistedState([movie], 0, 1, 1, 0, 1, 1, 42, ["/mnt/ライブラリ"], ["ABC-001"], ["hevc"],
-            ActorAttributeOptions.None, MovieCountOptions.None, new MoviesViewState(StudioFilter: ["エスワン"]), 5, MovieRangeOptions.None);
+        var movie = new MoviesPersistedState.PersistedMovie(7, "ABC-001", MovieStatus.Got, "dmm", "美少女の休日", "Holiday", 42, 1920, 1080, "Progressive",
+            FileCount: 2, MetaActresses: "三上悠亜", MetaFetchedAt: new DateTime(2026, 12, 21, 1, 2, 3, DateTimeKind.Utc), HasUnmatchedActors: true,
+            UnmatchedActorNames: "河北彩花", IsFavorite: true, VrType: "sbs", PosterVersion: "abc", PosterBlurHash: "LEHV6n", HasPlaceholderActors: true);
+        var state = new MoviesPersistedState([movie], 120, 900, 1000, 300, 700, 650, 1L << 40, ["/mnt/ライブラリ"], ["ABC-001"], ["hevc"],
+            new ActorAttributeOptions { CupSizes = ["C", "E"], Height = new RangeBounds(140, 180), Age = new RangeBounds(18, 45), Transgender = true },
+            MovieCountOptions.FromMaximums(5, 3, 0),
+            new MoviesViewState(
+                Filter: MovieStatus.Got, LibraryFilter: "/mnt/ライブラリ", CodecFilter: ["hevc"], StudioFilter: ["エスワン"], GenreFilter: ["単体作品"],
+                TextFilter: "三上", SortField: "release", SortDescending: false, ActorFilter: [3, 4], ActorTagFilter: [9], MatchAllGenres: true,
+                ActorAttributes: new ActorAttributeSelection { CupSizes = ["E"], Height = new IntRange(150, null), Transgender = TransgenderFilter.Exclude },
+                Counts: new MovieCountSelection { Scenes = new IntRange(1, 3) },
+                Ranges: new MovieRangeSelection { ReleaseYear = new IntRange(2020, 2024) },
+                ExcludedStudioFilter: ["Moodyz"], ExcludedGenreFilter: ["VR"], ContentTypeFilter: [MovieContentType.Decensored],
+                CatalogFilter: new R18DevCatalogFilter { CodePrefix = "SSIS", Studios = ["S1"], YearFrom = 2021 }),
+            RandomSortSeed: 5,
+            MovieRangeOptions.FromExtremes((2001, 2026), (60, 240), (2_000, 30_000), (1L << 30, 20L << 30), 8));
 
         var restored = MoviesPersistedState.FromBytes(state.ToBytes())!;
 
+        // The records hold lists, so compare their JSON rather than rely on record equality.
+        Assert.Equal(JsonSerializer.Serialize(state, JsonSerializerOptions.Web), JsonSerializer.Serialize(restored, JsonSerializerOptions.Web));
         Assert.Equal(movie, Assert.Single(restored.Visible));
-        Assert.Equal(["/mnt/ライブラリ"], restored.LibraryNames);
-        Assert.Equal(["エスワン"], restored.Filters.StudioFilter);
-        Assert.Equal(5, restored.RandomSortSeed);
     }
 
     // Hiragana, katakana and CJK ideographs.

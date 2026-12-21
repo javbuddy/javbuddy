@@ -12,12 +12,13 @@ namespace Javbuddy.Components.Pages.MoviesSections;
 /// anything. Only ever travels from the prerendered response to that circuit, so its shape can
 /// change freely.
 ///
-/// Only fixed-size data belongs here: the browser hands the persisted state back in a single
+/// Only data that stays small belongs here: the browser hands the persisted state back in a single
 /// SignalR message capped at MaximumReceiveMessageSize (Program.cs), and a message over it kills
 /// the circuit before any component code runs, leaving the prerendered page dead with no visible
 /// error. So the filter options that grow with the library (studios, genres, actors, actor tags)
 /// are left out and loaded once the circuit starts: a few thousand actors pushed it over first,
-/// then a few thousand genres and studios (issue #275). MoviesPersistedStateTests guards the size.</summary>
+/// then a few thousand genres and studios (issue #275). MoviesPersistedStateTests guards the size
+/// and fails on any new list member, so each one's bound gets thought about.</summary>
 public sealed record MoviesPersistedState(
     List<MoviesPersistedState.PersistedMovie> Visible,
     int WindowStart,
