@@ -357,7 +357,7 @@ The once-a-minute scheduler check and the `/metrics` gauge refresh aren't traced
 | `javbuddy_ffmpeg_input_bytes_total` | counter | `operation` | Input size of successful whole-file runs. |
 | `javbuddy_ffmpeg_output_bytes_total` | counter | `operation` | Bytes written by successful runs. |
 | `javbuddy_ffmpeg_speed_ratio` | histogram | `operation` | Media seconds per wall-clock second; low values point at slow disks or NAS mounts. |
-| `javbuddy_ffmpeg_failures_total` | counter | `operation`, `reason` | Failed runs, by reason from stderr (`invalid_data`, `no_such_file`, `moov_atom_missing`, `permission`, `other`). |
+| `javbuddy_ffmpeg_failures_total` | counter | `operation`, `reason` | Failed runs, by reason from stderr (`invalid_data`, `no_such_file`, `moov_atom_missing`, `permission`, `other`), or `timeout` for a run killed at its deadline (1 minute for ffprobe, 2 minutes for a still or hover preview). |
 | `javbuddy_ffmpeg_kills_total` | counter | `operation` | Process trees killed (a cancelled run). |
 | `javbuddy_ffmpeg_priority_downgrade_failures_total` | counter | | Processes that couldn't be lowered to below-normal priority. |
 | `javbuddy_ffmpeg_binary_available` | gauge | | 1 when both ffmpeg and ffprobe were found, else 0. |

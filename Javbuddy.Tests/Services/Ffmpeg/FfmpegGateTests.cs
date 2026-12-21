@@ -273,6 +273,17 @@ public class FfmpegGateTests
     }
 
     [Fact]
+    public void ForClip_ScalesTheShortLimitWithTheClipLength()
+    {
+        var timeouts = new FfmpegTimeouts(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2));
+
+        Assert.Equal(TimeSpan.FromMinutes(2), timeouts.ForClip(0));
+        Assert.Equal(TimeSpan.FromMinutes(2), timeouts.ForClip(-5));
+        // A 15-minute highlight, the longest that gets its own trickplay, has 2 hours on top of the short limit.
+        Assert.Equal(TimeSpan.FromMinutes(122), timeouts.ForClip(900));
+    }
+
+    [Fact]
     public async Task ShortRun_CallerCancelsBeforeTimeout_StillThrowsCancellation()
     {
         if (OperatingSystem.IsWindows()) return;

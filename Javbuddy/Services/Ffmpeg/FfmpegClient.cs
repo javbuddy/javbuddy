@@ -251,10 +251,10 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
     }
 
     public Task<FfmpegRunResult> ExtractStillWebpAsync(string inputPath, double seconds, bool leftEyeOnly, string outputPath, CancellationToken ct = default) =>
-        RunAsync("still", outputPath, BuildStillArguments(inputPath, seconds, leftEyeOnly, outputPath), ct);
+        RunAsync("still", inputPath, outputPath, BuildStillArguments(inputPath, seconds, leftEyeOnly, outputPath), ct);
 
     public Task<FfmpegRunResult> ExtractFrameWebpAsync(string inputPath, double seconds, bool leftEyeOnly, string outputPath, CancellationToken ct = default) =>
-        RunAsync("still", outputPath, BuildFrameWebpArguments(inputPath, seconds, leftEyeOnly, outputPath), ct);
+        RunAsync("still", inputPath, outputPath, BuildFrameWebpArguments(inputPath, seconds, leftEyeOnly, outputPath), ct);
 
     public static List<string> BuildFrameWebpArguments(string inputPath, double seconds, bool leftEyeOnly, string outputPath) =>
     [
@@ -269,7 +269,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
     ];
 
     public Task<FfmpegRunResult> ExtractPreviewVideoAsync(string inputPath, double seconds, double durationSeconds, bool leftEyeOnly, string outputPath, CancellationToken ct = default) =>
-        RunAsync("preview", outputPath, BuildPreviewVideoArguments(inputPath, seconds, durationSeconds, leftEyeOnly, outputPath), ct);
+        RunAsync("preview", inputPath, outputPath, BuildPreviewVideoArguments(inputPath, seconds, durationSeconds, leftEyeOnly, outputPath), ct);
 
     public async Task<FfmpegRunResult> ExportClipCopyAsync(string inputPath, double startSeconds, double durationSeconds, string muxer, string outputPath, CancellationToken ct = default)
     {
@@ -536,8 +536,9 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
         // A clip only covers LengthSeconds of the video, so that is the media it processes.
         var inputDuration = request.LengthSeconds is { } length ? TimeSpan.FromSeconds(length) : totalDuration;
         return await RunInstrumentedAsync("trickplay", gate, inputDuration, new RunIo(request.StartSeconds is null ? [inputPath] : [], OutputDirectory: outputDirectory), ct, scope => GenerateTrickplayCoreAsync(scope, ffmpegPath, inputPath, request, outputDirectory, totalDuration, progress, scope.Token), r => r.Success,
-            // A highlight clip (short lane) gets the short timeout; the full-file sheet generation is a long decode and is left unbounded.
-            request.StartSeconds is null ? null : timeouts.Short, inputPath, TimedOutResult);
+            // A highlight clip (short lane) gets a deadline scaled to its length (a full decode of up to 15 minutes of video); the
+            // full-file sheet generation is a long decode and is left unbounded.
+            request.StartSeconds is null ? null : timeouts.ForClip(request.LengthSeconds ?? 0), inputPath, TimedOutResult);
     }
 
     private static async Task<FfmpegRunResult> GenerateTrickplayCoreAsync(FfmpegRunScope scope, string ffmpegPath, string inputPath, FfmpegTrickplayRequest request, string outputDirectory, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct)
@@ -639,7 +640,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
     private static string FormatSeconds(double seconds) =>
         Math.Max(seconds, 0).ToString("0.###", CultureInfo.InvariantCulture);
 
-    private async Task<FfmpegRunResult> RunAsync(string operation, string outputPath, IReadOnlyList<string> arguments, CancellationToken ct)
+    private async Task<FfmpegRunResult> RunAsync(string operation, string inputPath, string outputPath, IReadOnlyList<string> arguments, CancellationToken ct)
     {
         if (binaryResolver.FfmpegPath is not { } ffmpegPath)
         {
@@ -648,7 +649,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
 
         // Only stills and hover previews come through here: the short lane. No input duration is known, so they add no media seconds,
         // and they read only a few MB of a large file, so they declare no inputs for the input-bytes counter either.
-        return await RunInstrumentedAsync(operation, shortGate, TimeSpan.Zero, new RunIo([], outputPath), ct, scope => RunCoreAsync(scope, ffmpegPath, arguments, scope.Token), r => r.Success, timeouts.Short, outputPath, TimedOutResult);
+        return await RunInstrumentedAsync(operation, shortGate, TimeSpan.Zero, new RunIo([], outputPath), ct, scope => RunCoreAsync(scope, ffmpegPath, arguments, scope.Token), r => r.Success, timeouts.Short, inputPath, TimedOutResult);
     }
 
     private static FfmpegRunResult TimedOutResult() => FfmpegRunResult.Failed("ffmpeg timed out and was killed.");

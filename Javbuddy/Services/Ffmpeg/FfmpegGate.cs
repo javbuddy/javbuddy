@@ -48,10 +48,19 @@ public sealed class FfmpegGate(int maxConcurrency, string name = "custom")
 }
 
 /// <summary>Wall-clock limits for ffmpeg/ffprobe runs that would otherwise wait for the caller's (shutdown) token only.
-/// <see cref="Probe"/> covers every ffprobe run, <see cref="Short"/> the short-lane runs (stills, hover previews, highlight clips).
-/// Long full-file decodes (trickplay sheets, scene detection, concat, remux) have no limit: their duration scales with the file
-/// and hardware, and a wrong guess would kill a legitimate encode.</summary>
+/// <see cref="Probe"/> covers every ffprobe run, <see cref="Short"/> the short-lane stills and hover previews, and
+/// <see cref="ForClip"/> a highlight clip's trickplay. Long full-file decodes (trickplay sheets, scene detection, concat, remux)
+/// have no limit: their duration scales with the file and hardware, and a wrong guess would kill a legitimate encode.</summary>
 public sealed record FfmpegTimeouts(TimeSpan Probe, TimeSpan Short)
 {
+    /// <summary>Wall-clock seconds allowed per second of clip, on top of <see cref="Short"/>. A highlight's trickplay is a full decode
+    /// of up to 15 minutes of video, which an 8K file at below-normal priority on a small CPU can take several times real time
+    /// to get through; the limit only has to catch a run that is stuck, not a slow one.</summary>
+    public const int ClipSecondsPerMediaSecond = 8;
+
     public FfmpegTimeouts() : this(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2)) { }
+
+    /// <summary>The limit for a highlight clip's trickplay covering <paramref name="lengthSeconds"/> of video.</summary>
+    public TimeSpan ForClip(double lengthSeconds) =>
+        Short + TimeSpan.FromSeconds(Math.Max(lengthSeconds, 0) * ClipSecondsPerMediaSecond);
 }
