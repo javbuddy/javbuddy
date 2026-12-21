@@ -222,6 +222,9 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
             FileTimestamp(entity.Property(c => c.SourceLastWriteUtc));
             CaseInsensitive(entity.Property(c => c.Code));
             entity.HasIndex(c => new { c.Code, c.Role, c.Index, c.Variant }).IsUnique();
+            // Scene, highlight and apex rows are looked up by Role + Index (+ Variant) with no Code, which the unique index above
+            // can't seek because Code leads it.
+            entity.HasIndex(c => new { c.Role, c.Index, c.Variant });
         });
 
         modelBuilder.Entity<ActorImage>(entity =>
