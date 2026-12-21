@@ -35,7 +35,8 @@ public sealed record SceneWallFilter(
     bool MatchAllActorTags = false,
     bool MatchAllApexTags = false,
     IReadOnlyCollection<MovieContentType>? ContentTypes = null,
-    IReadOnlyCollection<int>? MovieIds = null);
+    IReadOnlyCollection<int>? MovieIds = null,
+    bool NonFavoritesOnly = false);
 
 public enum SceneWallSort
 {
@@ -766,6 +767,10 @@ public sealed partial class SceneWallQueryService(
         {
             query = query.Where(s => s.IsFavorite);
         }
+        if (filter.NonFavoritesOnly)
+        {
+            query = query.Where(s => !s.IsFavorite);
+        }
         if (WantsApex(filter))
         {
             // In the scene's effective range, by the same rule the roll-up uses (ClipRollupQueries.ApexScenes).
@@ -811,6 +816,10 @@ public sealed partial class SceneWallQueryService(
         if (filter.FavoritesOnly)
         {
             query = query.Where(h => h.IsFavorite);
+        }
+        if (filter.NonFavoritesOnly)
+        {
+            query = query.Where(h => !h.IsFavorite);
         }
         if (WantsApex(filter))
         {
@@ -883,6 +892,10 @@ public sealed partial class SceneWallQueryService(
         {
             // The leader itself, else a follower by the indexed GroupLeaderId (a COALESCE key can't use the index).
             query = query.Where(leader => leader.IsFavorite || db.MovieApexes.Any(m => m.GroupLeaderId == leader.Id && m.IsFavorite));
+        }
+        if (filter.NonFavoritesOnly)
+        {
+            query = query.Where(leader => !leader.IsFavorite && !db.MovieApexes.Any(m => m.GroupLeaderId == leader.Id && m.IsFavorite));
         }
         return query;
     }

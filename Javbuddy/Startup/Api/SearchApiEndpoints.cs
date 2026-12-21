@@ -27,7 +27,7 @@ public static class SearchApiEndpoints
         ApiSystemOperations.ParseAsync(title, statuses, ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="q">The text to look for.</param>
-    /// <param name="limit">The most movies, and the most actors, to return (1–50, default 10).</param>
-    public static Task<IResult> SearchAsync(HttpContext http, string? q, int? limit, ISearchService search, CancellationToken ct) =>
-        ApiSystemOperations.SearchAsync(q, limit, search, http.Request.PathBase.Value ?? "", ct).ToResultAsync(TypedResults.Ok);
+    /// <param name="take">The most movies, and the most actors, to return (1–50, default 10).</param>
+    public static Task<IResult> SearchAsync(HttpContext http, string? q, int? take, ISearchService search, CancellationToken ct) =>
+        ApiSystemOperations.SearchAsync(q, take, search, http.Request.PathBase.Value ?? "", ct).ToResultAsync(TypedResults.Ok);
 }

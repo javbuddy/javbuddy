@@ -14,12 +14,6 @@ public sealed record MovieAddRequest(string? Code);
 public sealed record MovieStatusRequest(
     ApiMovieStatus? Status);
 
-/// <summary>PUT /movies/{id}/favorite. Favoriting a favorite keeps the time it was first favorited.</summary>
-public sealed record MovieFavoriteRequest(bool? IsFavorite);
-
-/// <summary>PUT /movies/{id}/broken-bframes: whether the movie's video has broken B-frames.</summary>
-public sealed record BrokenBFramesRequest(bool? Value);
-
 /// <summary>POST /movies/{id}/actors: a tracked actor to add to the cast.</summary>
 public sealed record MovieActorRequest(int? ActorId);
 

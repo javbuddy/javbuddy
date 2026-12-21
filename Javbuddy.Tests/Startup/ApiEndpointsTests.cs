@@ -280,7 +280,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         });
 
         var results = await JsonAsync(await Client().GetAsync("/api/v1/search?q=apisrch"));
-        var actors = await JsonAsync(await Client().GetAsync("/api/v1/search?q=Apisearch&limit=1"));
+        var actors = await JsonAsync(await Client().GetAsync("/api/v1/search?q=Apisearch&take=1"));
 
         var movie = Assert.Single(results.GetProperty("movies").EnumerateArray());
         Assert.Equal("APISRCH-001", movie.GetProperty("code").GetString());
@@ -298,8 +298,8 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [Theory]
     [InlineData("/api/v1/search")]
     [InlineData("/api/v1/search?q=%20")]
-    [InlineData("/api/v1/search?q=abc&limit=0")]
-    [InlineData("/api/v1/search?q=abc&limit=51")]
+    [InlineData("/api/v1/search?q=abc&take=0")]
+    [InlineData("/api/v1/search?q=abc&take=51")]
     public async Task Search_BadParameters_Is400ValidationProblem(string url)
     {
         await AssertProblemAsync(await Client().GetAsync(url), HttpStatusCode.BadRequest);
@@ -379,6 +379,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/actors/{id}/missing-releases", "get")]
     [InlineData("/api/v1/actors/{id}/photos", "get")]
     [InlineData("/api/v1/tags", "get")]
+    [InlineData("/api/v1/tags/{id}", "get")]
     [InlineData("/api/v1/tags/tree", "get")]
     [InlineData("/api/v1/catalog/releases", "get")]
     [InlineData("/api/v1/catalog/releases/{code}", "get")]
@@ -412,8 +413,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/movies/{id}/metadata", "patch", "200")]
     [InlineData("/api/v1/movies/{id}/files/{fileId}", "patch", "200")]
     [InlineData("/api/v1/movies/{id}/review/snooze", "post", "204")]
-    [InlineData("/api/v1/movies/{id}/review/blacklist", "post", "204")]
-    [InlineData("/api/v1/movies/{id}/review/unblacklist", "post", "204")]
+    [InlineData("/api/v1/movies/{id}/review/blacklisted", "put", "200")]
     [InlineData("/api/v1/movies/{id}/review/reviewed", "post", "204")]
     [InlineData("/api/v1/movies/{id}/actors", "post", "200")]
     [InlineData("/api/v1/movies/{id}/actors/{actorId}", "delete", "200")]
@@ -453,7 +453,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/discover/{candidateId}/dismiss", "post", "204")]
     [InlineData("/api/v1/movies/{id}/grab", "post", "200")]
     [InlineData("/api/v1/queue/{id}", "delete", "200")]
-    [InlineData("/api/v1/queue", "delete", "200")]
+    [InlineData("/api/v1/queue/remove", "post", "200")]
     [InlineData("/api/v1/queue/refresh", "post", "200")]
     [InlineData("/api/v1/torrents/{hash}/takeover", "post", "200")]
     public async Task OpenApiDocument_ListsTheWriteRoutes_WithTheirSuccessCode(string path, string method, string success)
@@ -501,7 +501,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     {
         var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
 
-        var body = document.GetProperty("paths").GetProperty("/api/v1/queue").GetProperty("delete").GetProperty("requestBody").GetProperty("content");
+        var body = document.GetProperty("paths").GetProperty("/api/v1/queue/remove").GetProperty("post").GetProperty("requestBody").GetProperty("content");
 
         // The body parameter is nullable (a missing body is a 400 from the route), so the schema is oneOf null or it.
         var refs = body.GetProperty("application/json").GetProperty("schema").GetProperty("oneOf").EnumerateArray()

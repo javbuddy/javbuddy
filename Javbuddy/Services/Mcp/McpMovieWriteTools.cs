@@ -242,9 +242,9 @@ public sealed class McpMovieWriteTools(
         var parsed = new List<JavinizerField>();
         foreach (var name in fields ?? [])
         {
-            if (!ApiMappers.TryParseJavinizerField(name, out var field))
+            if (!ApiEnum.TryParse<JavinizerField>(name, out var field))
             {
-                return McpToolResults.Error(ApiError.Invalid("fields", $"\"{name}\" isn't a field. The fields are {string.Join(", ", ApiMappers.JavinizerFieldNames)}."));
+                return McpToolResults.Error(ApiError.Invalid("fields", $"\"{name}\" isn't a field. The fields are {string.Join(", ", ApiEnum.Names<JavinizerField>())}."));
             }
             parsed.Add(field);
         }
@@ -261,7 +261,7 @@ public sealed class McpMovieWriteTools(
         }
         return await MetadataResultAsync(
             outcome.Value!,
-            parsed.Distinct().Select(f => JsonNamingPolicy.CamelCase.ConvertName(f.ToString())),
+            parsed.Distinct().Select(ApiEnum.Name),
             null,
             $"Applied {parsed.Distinct().Count()} fields to {outcome.Value!.Code}.",
             ct);

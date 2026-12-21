@@ -48,7 +48,7 @@ public static class ActorApiEndpoints
         ApiActorOperations.ToDetailAsync(id, actors, PathBase(http), ct);
 
     /// <param name="q">Text in the name, Japanese name or an alias.</param>
-    /// <param name="favorite">true for favorites only. Leave it out for every actor.</param>
+    /// <param name="favorite">true for favorites only, false for the others. Leave it out for every actor.</param>
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> ListAsync(HttpContext http, string? q, bool? favorite, int? skip, int? take, IActorService actors, CancellationToken ct) =>
@@ -58,7 +58,7 @@ public static class ActorApiEndpoints
         ApiActorOperations.GetDetailAsync(id, actors, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="sort">added, title, code, size, bitrate, status, release, runtime, favorites, scenes, highlights, apexes or cast (default added).</param>
-    /// <param name="desc">Descending; defaults to true when sort is left out (newest first), else false.</param>
+    /// <param name="desc">Descending (default true, whether or not sort is sent: newest first for added).</param>
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
     public static async Task<IResult> GetMoviesAsync(

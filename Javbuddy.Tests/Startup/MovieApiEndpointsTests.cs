@@ -170,7 +170,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         });
         var client = Client();
 
-        var page = await JsonAsync(await client.GetAsync("/api/v1/movies?q=APILS&sort=code&take=2"));
+        var page = await JsonAsync(await client.GetAsync("/api/v1/movies?q=APILS&sort=code&desc=false&take=2"));
         var studio = await JsonAsync(await client.GetAsync("/api/v1/movies?q=APILS&studio=ApiStudio&status=got"));
         var wanted = await JsonAsync(await client.GetAsync("/api/v1/movies?q=APILS&status=wanted"));
         var favorites = await JsonAsync(await client.GetAsync("/api/v1/movies?q=APILS&favorite=true"));
@@ -197,13 +197,34 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         Assert.Equal("APILS-002", Assert.Single(descending.GetProperty("items").EnumerateArray()).GetProperty("code").GetString());
     }
 
+    // API-4 (#279): favorite=false is a filter (the movies that aren't favorites), not a 400; and desc defaults to
+    // true whether or not sort is sent, so an explicit sort=added sorts the same as the default.
+    [Fact]
+    public async Task List_FavoriteFalseFilters_AndDescDefaultsTheSameWithOrWithoutSort()
+    {
+        await SeedAsync(db => db.Movies.AddRange(
+            new Movie { Code = "APIFF-001", IsFavorite = true },
+            new Movie { Code = "APIFF-002" },
+            new Movie { Code = "APIFF-003" }));
+        var client = Client();
+
+        static IEnumerable<string?> Codes(JsonElement page) => page.GetProperty("items").EnumerateArray().Select(m => m.GetProperty("code").GetString());
+        var others = await JsonAsync(await client.GetAsync("/api/v1/movies?q=APIFF&favorite=false&sort=code&desc=false"));
+        var byDefault = await JsonAsync(await client.GetAsync("/api/v1/movies?q=APIFF"));
+        var byAdded = await JsonAsync(await client.GetAsync("/api/v1/movies?q=APIFF&sort=added"));
+        var byCode = await JsonAsync(await client.GetAsync("/api/v1/movies?q=APIFF&sort=code"));
+
+        Assert.Equal(["APIFF-002", "APIFF-003"], Codes(others));
+        Assert.Equal(Codes(byDefault), Codes(byAdded));
+        Assert.Equal(["APIFF-003", "APIFF-002", "APIFF-001"], Codes(byCode));
+    }
+
     [Theory]
     [InlineData("/api/v1/movies?sort=random")]
     [InlineData("/api/v1/movies?sort=nope")]
     [InlineData("/api/v1/movies?status=owned")]
     [InlineData("/api/v1/movies?status=missing")]
     [InlineData("/api/v1/movies?status=1")]
-    [InlineData("/api/v1/movies?favorite=false")]
     [InlineData("/api/v1/movies?tagId=987654")]
     [InlineData("/api/v1/movies?take=0")]
     [InlineData("/api/v1/movies?take=501")]

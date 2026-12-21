@@ -137,8 +137,8 @@ public class ApiOperationsTests
     [Fact]
     public void JavinizerFieldNames_AreTheCamelCaseContractNames()
     {
-        Assert.Contains("originalTitle", ApiMappers.JavinizerFieldNames);
-        Assert.Equal(Enum.GetValues<JavinizerField>().Length, ApiMappers.JavinizerFieldNames.Count);
+        Assert.Contains("originalTitle", ApiEnum.Names<JavinizerField>());
+        Assert.Equal(Enum.GetValues<JavinizerField>().Length, ApiEnum.Names<JavinizerField>().Count);
     }
 
     [Theory]
@@ -146,7 +146,7 @@ public class ApiOperationsTests
     [InlineData(" GENRES ", JavinizerField.Genres)]
     public void TryParseJavinizerField_AnyCase(string name, JavinizerField expected)
     {
-        Assert.True(ApiMappers.TryParseJavinizerField(name, out var field));
+        Assert.True(ApiEnum.TryParse<JavinizerField>(name, out var field));
         Assert.Equal(expected, field);
     }
 
@@ -155,7 +155,7 @@ public class ApiOperationsTests
     [InlineData("poster")]
     [InlineData("1")]
     public void TryParseJavinizerField_RejectsAnUnknownName(string? name) =>
-        Assert.False(ApiMappers.TryParseJavinizerField(name, out _));
+        Assert.False(ApiEnum.TryParse<JavinizerField>(name, out _));
 
     [Fact]
     public async Task DeleteAsync_AFolderThatCantBeDeleted_IsUnprocessable_WithoutItsPath()

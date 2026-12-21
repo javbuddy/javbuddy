@@ -63,10 +63,6 @@ public static class ApiMovieOperations
                 errors["status"] = [$"status must be {string.Join(" or ", ApiEnum.Names<ApiMovieStatus>())}."];
             }
         }
-        if (query.Favorite == false)
-        {
-            errors["favorite"] = ["Only favorite=true is supported; leave it out to include every movie."];
-        }
         ResolveSort(query.Sort, query.Desc, errors, out var sort);
 
         var filter = new MovieGridFilter(
@@ -75,7 +71,8 @@ public static class ApiMovieOperations
             Studios: string.IsNullOrWhiteSpace(query.Studio) ? null : [query.Studio.Trim()],
             Genres: string.IsNullOrWhiteSpace(query.Genre) ? null : [query.Genre.Trim()],
             ActorIds: query.ActorId is { } actor ? [actor] : null,
-            Features: query.Favorite == true ? [MovieFeatureFilterOption.Favorites] : null);
+            Features: query.Favorite == true ? [MovieFeatureFilterOption.Favorites] : null,
+            NonFavoritesOnly: query.Favorite == false);
 
         if (query.TagId is { } id)
         {
@@ -109,8 +106,9 @@ public static class ApiMovieOperations
         return new Page<MovieSummary>([.. movies.Select(m => ApiMappers.ToMovieSummary(m, pathBase))], total, skip, take);
     }
 
-    /// <summary>The grid sort for <paramref name="sort"/> (default <see cref="DefaultSort"/>, newest first), adding an
-    /// error for one that isn't in <see cref="SortFields"/>.</summary>
+    /// <summary>The grid sort for <paramref name="sort"/> (default <see cref="DefaultSort"/>), descending unless
+    /// <paramref name="desc"/> is false, whether or not a sort was sent, adding an error for one that isn't in
+    /// <see cref="SortFields"/>.</summary>
     public static void ResolveSort(string? sort, bool? desc, Dictionary<string, string[]> errors, out MovieGridSort resolved)
     {
         var field = string.IsNullOrWhiteSpace(sort) ? DefaultSort : sort.Trim().ToLowerInvariant();
@@ -118,7 +116,7 @@ public static class ApiMovieOperations
         {
             errors["sort"] = [$"sort must be one of {string.Join(", ", SortFields)}."];
         }
-        resolved = new MovieGridSort(field, desc ?? string.IsNullOrWhiteSpace(sort), RandomSeed: 1);
+        resolved = new MovieGridSort(field, desc ?? true, RandomSeed: 1);
     }
 
     /// <summary>One page of the wanted movies by release date (oldest first unless <paramref name="desc"/>).</summary>

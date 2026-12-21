@@ -15,6 +15,11 @@ public static class TagApiEndpoints
             .Produces<Page<TagItem>>()
             .ProducesValidationProblem();
 
+        tags.MapGet("/{id:int}", GetByIdAsync)
+            .WithSummary("One tag, with how many movies and scenes carry it")
+            .Produces<TagItem>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         tags.MapGet("/tree", GetTreeAsync)
             .WithSummary("The tags as a tree: each top-level tag with its subtags")
             .Produces<IReadOnlyList<TagTreeItem>>();
@@ -26,6 +31,9 @@ public static class TagApiEndpoints
     /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> ListAsync(string? q, string? sort, int? skip, int? take, ITagService tags, CancellationToken ct) =>
         ApiTagOperations.ListAsync(q, sort, skip, take, tags, ct).ToResultAsync(TypedResults.Ok);
+
+    public static Task<IResult> GetByIdAsync(int id, ITagService tags, CancellationToken ct) =>
+        ApiTagOperations.GetItemAsync(id, tags, ct).ToResultAsync(TypedResults.Ok);
 
     public static async Task<IResult> GetTreeAsync(ITagService tags, CancellationToken ct) =>
         TypedResults.Ok((await tags.GetTagTreeAsync(null, ct)).Select(ApiMappers.ToTagTreeItem).ToList());

@@ -125,7 +125,7 @@ public static class ApiMovieWriteOperations
     {
         if (isFavorite is not { } value)
         {
-            return ApiError.Invalid("isFavorite", "isFavorite must be true or false.");
+            return ApiError.Invalid("value", "value must be true or false.");
         }
         return await movies.SetFavoriteAsync(id, value, ct)
             ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct)
@@ -144,6 +144,17 @@ public static class ApiMovieWriteOperations
         }
         var result = flag ? await cleanup.MarkBrokenBFrameAsync(id, ct) : await cleanup.UnmarkBrokenBFrameAsync(id, ct);
         return result.Success ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct) : ApiError.Unprocessable(result.ErrorMessage);
+    }
+
+    /// <summary>Leaves the movie out of the Cleanup queue for good (<paramref name="value"/> true) or puts it back
+    /// (false), as blacklist and unblacklist in <see cref="ReviewActions"/> do.</summary>
+    public static async Task<ApiOutcome<MovieDetail>> SetBlacklistedAsync(int id, bool? value, IMovieCleanupService cleanup, IMovieDetailQueryService details, string pathBase, CancellationToken ct)
+    {
+        if (value is not { } flag)
+        {
+            return ApiError.Invalid("value", "value must be true or false.");
+        }
+        return await WriteAsync(id, details, pathBase, null, () => flag ? cleanup.BlacklistAsync(id, ct) : cleanup.UnblacklistAsync(id, ct), ct);
     }
 
     /// <summary>Runs one of <see cref="ReviewActions"/> on the movie. An unknown action is invalid.</summary>
@@ -343,7 +354,7 @@ public static class ApiMovieWriteOperations
         }
         if (fields is not { Count: > 0 } || fields.Any(f => !Enum.IsDefined(f)))
         {
-            errors["fields"] = [$"fields must name at least one of {string.Join(", ", ApiMappers.JavinizerFieldNames)}."];
+            errors["fields"] = [$"fields must name at least one of {string.Join(", ", ApiEnum.Names<JavinizerField>())}."];
         }
         if (errors.Count > 0)
         {
