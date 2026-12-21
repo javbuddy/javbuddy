@@ -21,6 +21,9 @@
     /// that aren't a tag yet.</summary>
     [Parameter] public EventCallback<string> OnAddFreeText { get; set; }
 
+    /// <summary>Also offers tags still awaiting review, e.g. as a replacement rule's target (Tags page).</summary>
+    [Parameter] public bool IncludeUnapproved { get; set; }
+
     /// <summary>Looks the tags up in place of the tag library's search, e.g. for actor tags (ActorTagsEditor).</summary>
     [Parameter] public Func<string, Task<IReadOnlyList<TagListItem>>>? Search { get; set; }
 
@@ -29,8 +32,8 @@
         var matches = Search is not null ? await Search(term) : await TagService.GetTagsAsync(term, ct: ct);
 
         // Only approved tags can be added to a movie by hand (unapproved ones go through the Tags
-        // page's review flow first).
-        return matches.Where(t => !ExcludedTagIds.Contains(t.Id) && !t.NeedsReview).Take(10).ToList();
+        // page's review flow first), unless the caller asks for every tag.
+        return matches.Where(t => !ExcludedTagIds.Contains(t.Id) && (IncludeUnapproved || !t.NeedsReview)).Take(10).ToList();
     }
 
     private async Task AddAsync(TagListItem candidate)

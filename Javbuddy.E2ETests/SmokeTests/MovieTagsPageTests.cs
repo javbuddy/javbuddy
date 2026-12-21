@@ -99,4 +99,77 @@ public class MovieTagsPageTests(E2EFixture fixture)
         Assert.NotNull(tag);
         Assert.False(tag.NeedsReview);
     }
+
+    private async Task<List<int>> SeedTagsAsync(IEnumerable<string> names)
+    {
+        await using var db = await fixture.DbFactory.CreateDbContextAsync();
+        var tags = names.Select(n => new Tag { Name = n }).ToList();
+        db.Tags.AddRange(tags);
+        await db.SaveChangesAsync();
+        return [.. tags.Select(t => t.Id)];
+    }
+
+    private async Task DeleteTagsAsync(List<int> ids)
+    {
+        await using var db = await fixture.DbFactory.CreateDbContextAsync();
+        await db.Tags.Where(t => ids.Contains(t.Id)).ExecuteDeleteAsync();
+    }
+
+    [Fact]
+    // The table is wider than the panel beside the rail here: it scrolls sideways in its own box, as it did before
+    // it was windowed, rather than the whole page; and that box mustn't become Virtualize's scroll container, which
+    // would render every row.
+    public async Task TagsTable_OnAWindowNarrowerThanTheTable_ScrollsSidewaysInItsBox_AndStaysWindowed()
+    {
+        var ids = await SeedTagsAsync(Enumerable.Range(0, 300).Select(i => $"E2EWIN {i:D4}"));
+        try
+        {
+            var page = await fixture.NewPageAsync(new() { ViewportSize = new() { Width = 700, Height = 800 } });
+            await page.GotoInteractiveAsync("/movies/tags");
+            await page.GetByPlaceholder("Search tags…").FillAsync("E2EWIN");
+            var firstName = page.Locator(".movie-tags-table tbody tr td:nth-child(2)").First;
+            await Expect(firstName).ToHaveTextAsync("E2EWIN 0000");
+
+            Assert.Equal(700, await page.EvaluateAsync<int>("() => document.documentElement.scrollWidth"));
+            Assert.True(await page.EvaluateAsync<bool>("() => { const box = document.querySelector('.tags-table-scroll'); box.scrollLeft = 10000; return box.scrollLeft > 0; }"),
+                "The table should scroll sideways in its own box.");
+            var rows = await page.Locator(".movie-tags-table tbody tr td:nth-child(2)").CountAsync();
+            Assert.True(rows < 100, $"{rows} of 300 rows rendered: the table isn't windowed.");
+
+            await page.EvaluateAsync("() => window.scrollTo(0, document.documentElement.scrollHeight)");
+            await Expect(page.GetByText("E2EWIN 0299", new() { Exact = true })).ToBeVisibleAsync();
+        }
+        finally
+        {
+            await DeleteTagsAsync(ids);
+        }
+    }
+
+    [Fact]
+    // Sized from their content, the columns would shift whenever rows with longer or shorter names scroll into
+    // the window; with every row rendered (before windowing) they never moved.
+    public async Task TagsTable_KeepsItsColumnsInPlace_AsRowsScrollIntoTheWindow()
+    {
+        var ids = await SeedTagsAsync(Enumerable.Range(0, 300).Select(i => i < 150
+            ? $"E2ECOL A{i:D3}"
+            : $"E2ECOL Z{i:D3} with a much longer name that takes up a good deal more of the row than the first ones do"));
+        try
+        {
+            var page = await fixture.NewPageAsync(new() { ViewportSize = new() { Width = 1400, Height = 900 } });
+            await page.GotoInteractiveAsync("/movies/tags");
+            await page.GetByPlaceholder("Search tags…").FillAsync("E2ECOL");
+            await Expect(page.Locator(".movie-tags-table tbody tr td:nth-child(2)").First).ToHaveTextAsync("E2ECOL A000");
+            const string columns = "() => [...document.querySelectorAll('.movie-tags-table thead th')].map(th => Math.round(th.getBoundingClientRect().left)).join(',')";
+            var atTop = await page.EvaluateAsync<string>(columns);
+
+            await page.EvaluateAsync("() => window.scrollTo(0, document.documentElement.scrollHeight)");
+            await Expect(page.GetByText(new System.Text.RegularExpressions.Regex("^E2ECOL Z299"))).ToBeVisibleAsync();
+
+            Assert.Equal(atTop, await page.EvaluateAsync<string>(columns));
+        }
+        finally
+        {
+            await DeleteTagsAsync(ids);
+        }
+    }
 }
