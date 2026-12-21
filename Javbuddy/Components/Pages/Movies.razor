@@ -345,9 +345,12 @@ else
         {
             persistingSubscription = applicationState.RegisterOnPersisting(PersistState);
 
-            if (applicationState.TryTakeFromJson<MoviesPersistedState>(MoviesPersistedState.Key, out var persisted) && persisted is not null)
+            if (applicationState.TryTakeFromJson<byte[]>(MoviesPersistedState.Key, out var persistedBytes) && persistedBytes is not null
+                && MoviesPersistedState.FromBytes(persistedBytes) is { } persisted)
             {
                 RestoreFromPersisted(persisted);
+                availableStudios = await GridQueries.GetStudioOptionsAsync();
+                availableGenres = await GridQueries.GetGenreOptionsAsync();
                 availableActors = await GridQueries.GetActorOptionsAsync();
                 availableActorTags = await GridQueries.GetActorTagOptionsAsync();
                 restoredFromPersistedState = true;
@@ -370,8 +373,8 @@ else
         applicationState!.PersistAsJson(MoviesPersistedState.Key, new MoviesPersistedState(
             window.Visible.Select(MoviesPersistedState.PersistedMovie.FromMovie).ToList(), window.Start, window.FilteredCount,
             totalCount, missingCount, gotCount, filesCount, totalFileSizeBytes, libraryNames, downloadingCodes.ToList(),
-            availableCodecs, availableStudios, availableGenres, actorAttributeOptions, countOptions,
-            ViewState, filters.RandomSortSeed, rangeOptions));
+            availableCodecs, actorAttributeOptions, countOptions,
+            ViewState, filters.RandomSortSeed, rangeOptions).ToBytes());
         return Task.CompletedTask;
     }
 
@@ -387,8 +390,6 @@ else
         libraryNames = state.LibraryNames;
         downloadingCodes = new HashSet<string>(state.DownloadingCodes, StringComparer.OrdinalIgnoreCase);
         availableCodecs = state.AvailableCodecs;
-        availableStudios = state.AvailableStudios;
-        availableGenres = state.AvailableGenres;
         actorAttributeOptions = state.ActorAttributeOptions;
         countOptions = state.CountOptions;
         rangeOptions = state.RangeOptions;
