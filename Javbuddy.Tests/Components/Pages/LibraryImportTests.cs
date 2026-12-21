@@ -31,7 +31,8 @@ public class LibraryImportTests : BunitContext
         }
     }
 
-    private readonly TestDbContextFactory factory = TestDbContextFactory.ForComponents();
+    // Start's reload runs while the queued job goes on to save the run's start, each on its own context.
+    private readonly TestDbContextFactory factory = TestDbContextFactory.ForComponentsWithConnectionPerContext();
     private readonly TaskCompletionSource releaseRescan = new();
     private readonly ScheduledTaskRunTracker tracker = new();
 
