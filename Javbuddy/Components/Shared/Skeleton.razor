@@ -1,6 +1,5 @@
-@* A sized, empty slot standing in for content that's still loading, so a page renders its layout at once and nothing
-   moves when the data arrives (docs/ui-guidelines.md, "Loading states"). How it looks is one switch on <html>
-   (data-skeleton, set by app-shell.js): plain leaves the slot empty, shimmer animates it. *@
+@* A sized, shimmering slot standing in for content that's still loading, so a page renders its layout at once and nothing
+   moves when the data arrives (docs/ui-guidelines.md, "Loading states"). It shimmers until the data replaces it. *@
 <span class="skeleton @(Block ? "skeleton-block" : null) @(Circle ? "skeleton-circle" : null) @CssClass"
       style="@Style" aria-hidden="true"></span>
 

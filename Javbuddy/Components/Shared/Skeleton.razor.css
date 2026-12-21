@@ -1,8 +1,15 @@
+/* The colors come from the surrounding text, so a slot reads the same on a light card, the dark theme and the
+   always-dark actor hero. */
 .skeleton {
     display: inline-block;
     max-width: 100%;
     vertical-align: middle;
     border-radius: 4px;
+    --skeleton-base: color-mix(in srgb, currentColor 10%, transparent);
+    --skeleton-highlight: color-mix(in srgb, currentColor 20%, transparent);
+    background: linear-gradient(90deg, var(--skeleton-base) 0%, var(--skeleton-highlight) 50%, var(--skeleton-base) 100%);
+    background-size: 200% 100%;
+    animation: skeleton-shimmer 1.4s ease-in-out infinite;
 }
 
 .skeleton-block {
@@ -15,23 +22,13 @@
     border-radius: 50%;
 }
 
-/* Blazor scopes only the last compound selector, so the <html> attribute still applies. The colors come from the
-   surrounding text, so a slot reads the same on a light card, the dark theme and the always-dark actor hero. */
-html[data-skeleton="shimmer"] .skeleton {
-    --skeleton-base: color-mix(in srgb, currentColor 10%, transparent);
-    --skeleton-highlight: color-mix(in srgb, currentColor 20%, transparent);
-    background: linear-gradient(90deg, var(--skeleton-base) 0%, var(--skeleton-highlight) 50%, var(--skeleton-base) 100%);
-    background-size: 200% 100%;
-    animation: skeleton-shimmer 1.4s ease-in-out infinite;
-}
-
 @keyframes skeleton-shimmer {
     from { background-position: 100% 0; }
     to { background-position: -100% 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    html[data-skeleton="shimmer"] .skeleton {
+    .skeleton {
         animation: none;
         background: var(--skeleton-base);
     }
