@@ -218,6 +218,24 @@ public sealed class BackupServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task StageRestoreAsync_RefusesABackupInANewerFormat_AndStagesNothing()
+    {
+        var entry = await env.Service.CreateAsync(BackupKind.Manual);
+        var zip = Path.Combine(env.Location.Folder, entry.FileName);
+        var database = Path.Combine(env.Location.Folder, "newer-format.db");
+        await BackupArchive.ExtractDatabaseAsync(zip, database, long.MaxValue, CancellationToken.None);
+        // Written over the listed backup, as a newer build's backup copied into the folder would be.
+        File.Delete(zip);
+        await BackupArchive.CreateAsync(zip, database, entry.Manifest with { FormatVersion = BackupManifest.CurrentFormatVersion + 1 }, CancellationToken.None);
+
+        var result = await env.Service.StageRestoreAsync(entry.FileName);
+
+        Assert.False(result.Success);
+        Assert.Contains("newer backup format", result.ErrorMessage);
+        Assert.False(env.Service.RestorePending);
+    }
+
+    [Fact]
     public async Task ApplyPendingAsync_DoesNothingWithoutAStagedRestore()
     {
         await env.AddTagsAsync(1);
