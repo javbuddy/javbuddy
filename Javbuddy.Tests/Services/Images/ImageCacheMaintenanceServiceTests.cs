@@ -19,7 +19,14 @@ public class ImageCacheMaintenanceServiceTests
 
         public TempCacheRoot() => Directory.CreateDirectory(RootPath);
 
-        public string GetStoragePath(Guid storageId) => Path.Combine(RootPath, storageId.ToString("N") + ".webp");
+        // The real sharded layout: cache maintenance only walks the root's two-hex shard folders. The shard folder is
+        // created here so a test can write straight to the returned path.
+        public string GetStoragePath(Guid storageId)
+        {
+            var path = ILocalImageCache.ShardedPath(RootPath, storageId);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            return path;
+        }
 
         public void Dispose()
         {
@@ -114,6 +121,34 @@ public class ImageCacheMaintenanceServiceTests
         await new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker()).PurgeAsync();
 
         Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public async Task PurgeAsync_LeavesFilesOutsideTheCacheLayout()
+    {
+        // Regression for #265: Purge cache only deletes the cache's own files, never another .jpg/.webp under its root.
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempCacheRoot();
+        var cached = cache.GetStoragePath(Guid.NewGuid());
+        await File.WriteAllTextAsync(cached, "cached");
+        var name = Guid.NewGuid().ToString("N");
+        string[] durable =
+        [
+            Path.Combine(cache.RootPath, "objects", "actor-images", name[..2], name + ".jpg"),
+            Path.Combine(cache.RootPath, "photos", "holiday.jpg"),
+            Path.Combine(cache.RootPath, name[..2], "not-a-guid.webp"),
+            Path.Combine(cache.RootPath, "clip-exports", name + ".webm"),
+        ];
+        foreach (var path in durable)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllTextAsync(path, "durable");
+        }
+
+        await new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker()).PurgeAsync();
+
+        Assert.False(File.Exists(cached));
+        Assert.All(durable, path => Assert.True(File.Exists(path), $"{path} is not a cache file and must survive a purge"));
     }
 
     [Fact]

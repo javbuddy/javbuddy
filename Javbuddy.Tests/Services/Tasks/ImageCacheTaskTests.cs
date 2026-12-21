@@ -24,9 +24,14 @@ public class ImageCacheTaskTests
 
         public TempCacheRoot() => Directory.CreateDirectory(RootPath);
 
-        // Deliberately unsharded (unlike the real LocalImageCache) — a test double only needs a
-        // stable, unique path per StorageId, not the real sharding scheme.
-        public string GetStoragePath(Guid storageId) => Path.Combine(RootPath, storageId.ToString("N") + ".webp");
+        // The real sharded layout: cache maintenance only walks the root's two-hex shard folders. The shard folder is
+        // created here so a test can write straight to the returned path.
+        public string GetStoragePath(Guid storageId)
+        {
+            var path = ILocalImageCache.ShardedPath(RootPath, storageId);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            return path;
+        }
 
         public void Dispose()
         {
@@ -615,6 +620,52 @@ public class ImageCacheTaskTests
         Assert.True(File.Exists(cache.GetStoragePath(liveActorImageId)), "a live actor image must survive the sweep");
         Assert.False(File.Exists(cache.GetStoragePath(strayId)), "a stray file referenced by neither table should be swept");
         Assert.Contains("1 orphaned files", summary);
+    }
+
+    [Fact]
+    public async Task RunAsync_SweepNeverDeletesFilesOutsideTheCacheLayout()
+    {
+        // Regression for #265: the sweep used to delete every unreferenced .webp/.webm/.jpg anywhere under the cache root,
+        // including durable files (actor photo originals, trickplay sheets) of a folder nested there.
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempCacheRoot();
+        var strayId = Guid.NewGuid();
+        await File.WriteAllTextAsync(cache.GetStoragePath(strayId), "orphaned bytes");
+        var name = Guid.NewGuid().ToString("N");
+        string[] durable =
+        [
+            Path.Combine(cache.RootPath, "objects", "actor-images", name[..2], name + ".jpg"),
+            Path.Combine(cache.RootPath, "objects", "trickplay", "ABC-123", "main", "0.webp"),
+            Path.Combine(cache.RootPath, name[..2], "portrait.jpg"),
+        ];
+        foreach (var path in durable)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllTextAsync(path, "durable bytes");
+        }
+
+        var summary = await CreateTask(factory, cache).RunAsync(CancellationToken.None, NoopProgress);
+
+        Assert.False(File.Exists(cache.GetStoragePath(strayId)), "a stray cache file is still swept");
+        Assert.All(durable, path => Assert.True(File.Exists(path), $"{path} is not a cache file and must survive the sweep"));
+        Assert.Contains("1 orphaned files", summary);
+    }
+
+    [Fact]
+    public async Task RunAsync_SweepsAGeneratorTempFileLeftByAnInterruptedRun()
+    {
+        // ClipMediaGenerator writes <id>.tmp.webm and only moves it into place on success: a cancelled ffmpeg run or a
+        // killed process leaves it behind, and nothing but the sweep cleans it up.
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempCacheRoot();
+        ILocalImageCache imageCache = cache;
+        var leftover = ILocalImageCache.TempPath(imageCache.GetStoragePath(Guid.NewGuid(), "preview"));
+        Directory.CreateDirectory(Path.GetDirectoryName(leftover)!);
+        await File.WriteAllTextAsync(leftover, "half a video");
+
+        await CreateTask(factory, cache).RunAsync(CancellationToken.None, NoopProgress);
+
+        Assert.False(File.Exists(leftover));
     }
 
     [Fact]

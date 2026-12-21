@@ -21,8 +21,8 @@ public sealed class ClipExportDownloads(ILocalImageCache imageCache, TimeProvide
 
     public string Folder { get; } = System.IO.Path.Combine(imageCache.RootPath, "clip-exports");
 
-    /// <summary>The temp files' extension. Never a media one: cache maintenance walks the whole cache root and counts its .webp,
-    /// .webm and .jpg files, so a .webm clip would be taken for (and cleaned up as) a cache entry. ffmpeg is told the format.</summary>
+    /// <summary>The temp files' extension. Never a media one, so a clip can't be taken for a cache entry even though cache
+    /// maintenance only walks the root's shard folders (never <c>clip-exports</c>). ffmpeg is told the format.</summary>
     public const string TempExtension = ".clip";
 
     /// <summary>A fresh temp path for ffmpeg to write a clip to (the folder is created).</summary>
