@@ -5,6 +5,7 @@ using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
 
@@ -74,6 +75,7 @@ public class ScheduledTaskRunnerTests
         var run = await db.ScheduledTaskRuns.SingleAsync();
         Assert.Equal("test-task", run.TaskName);
         Assert.True(run.Success);
+        Assert.Equal(ScheduledTaskOutcome.Succeeded, run.Outcome);
         Assert.Equal("did the thing", run.ResultSummary);
         Assert.Null(run.ErrorMessage);
         Assert.NotEqual(default, run.QueuedAt);
@@ -92,6 +94,7 @@ public class ScheduledTaskRunnerTests
         await using var db = await factory.CreateDbContextAsync();
         var run = await db.ScheduledTaskRuns.SingleAsync();
         Assert.False(run.Success);
+        Assert.Equal(ScheduledTaskOutcome.Failed, run.Outcome);
         Assert.Equal("boom", run.ErrorMessage);
         Assert.Null(run.ResultSummary);
         Assert.NotNull(run.EndedAt);
@@ -175,7 +178,7 @@ public class ScheduledTaskRunnerTests
     }
 
     [Fact]
-    public async Task RunAsync_CancelledTask_RecordsFailureAndEndedAt()
+    public async Task RunAsync_AppStoppingMidRun_RecordsAnInterruptedRun()
     {
         using var factory = new TestDbContextFactory();
         using var cts = new CancellationTokenSource();
@@ -186,13 +189,16 @@ public class ScheduledTaskRunnerTests
             return Task.FromResult<string?>("done");
         });
 
-        await CreateRunner(factory).RunAsync(task, cts.Token);
+        var tracker = new ScheduledTaskRunTracker();
+        await CreateRunner(factory, tracker: tracker).RunAsync(task, cts.Token);
 
         await using var db = await factory.CreateDbContextAsync();
         var run = await db.ScheduledTaskRuns.SingleAsync();
         Assert.False(run.Success);
-        Assert.Equal("Task was cancelled.", run.ErrorMessage);
+        Assert.Equal(ScheduledTaskOutcome.Interrupted, run.Outcome);
+        Assert.Equal(ScheduledTaskOutcomes.InterruptedMessage, run.ErrorMessage);
         Assert.NotNull(run.EndedAt);
+        Assert.Equal(ScheduledTaskOutcome.Interrupted, tracker.GetLastCompletion("cancelled-task")?.Outcome);
     }
 
     [Fact]
@@ -266,10 +272,12 @@ public class ScheduledTaskRunnerTests
             Assert.False(runs[0].Success);
             Assert.NotNull(runs[0].EndedAt);
             Assert.Equal("Interrupted by application restart/shutdown", runs[0].ErrorMessage);
+            Assert.Equal(ScheduledTaskOutcome.Interrupted, runs[0].Outcome);
 
             Assert.False(runs[1].Success);
             Assert.NotNull(runs[1].EndedAt);
             Assert.Equal("Interrupted by application restart/shutdown", runs[1].ErrorMessage);
+            Assert.Equal(ScheduledTaskOutcome.Interrupted, runs[1].Outcome);
 
             Assert.True(runs[2].Success);
             Assert.Equal("ok", runs[2].ResultSummary);
@@ -475,6 +483,7 @@ public class ScheduledTaskRunnerTests
             Assert.False(run.Success);
             Assert.NotNull(run.EndedAt);
             Assert.Equal("Task was cancelled.", run.ErrorMessage);
+            Assert.Equal(ScheduledTaskOutcome.Cancelled, run.Outcome);
         }
     }
 
@@ -500,6 +509,7 @@ public class ScheduledTaskRunnerTests
             Assert.False(run.Success);
             Assert.NotNull(run.EndedAt);
             Assert.Equal("Manually marked as failed", run.ErrorMessage);
+            Assert.Equal(ScheduledTaskOutcome.Failed, run.Outcome);
         }
     }
 
@@ -570,8 +580,56 @@ public class ScheduledTaskRunnerTests
 
         await CreateRunner(factory, tracker: tracker).RunAsync(task, CancellationToken.None);
 
-        Assert.True(tracker.GetLastCompletion("Sync") >= before);
+        Assert.True(tracker.GetLastCompletion("Sync")?.EndedUtc >= before);
+        Assert.Equal(ScheduledTaskOutcome.Succeeded, tracker.GetLastCompletion("Sync")?.Outcome);
         await using var db = await factory.CreateDbContextAsync();
         Assert.Empty(await db.ScheduledTaskRuns.ToListAsync());
+    }
+
+    /// <summary>Fails every save that adds a run row, as a database locked by a VACUUM would.</summary>
+    private sealed class FailingRunInsertInterceptor : SaveChangesInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            eventData.Context!.ChangeTracker.Entries<ScheduledTaskRun>().Any(e => e.State == EntityState.Added)
+                ? throw new InvalidOperationException("database is locked")
+                : ValueTask.FromResult(result);
+    }
+
+    [Fact]
+    public async Task RunAsync_RowInsertFails_DoesNotCountAsACompletion()
+    {
+        using var factory = new TestDbContextFactory(new FailingRunInsertInterceptor());
+        var tracker = new ScheduledTaskRunTracker();
+        var executions = 0;
+        var task = new FakeTask("Locked", (_, _) =>
+        {
+            executions++;
+            return Task.FromResult<string?>(null);
+        });
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => CreateRunner(factory, tracker: tracker).RunAsync(task, CancellationToken.None));
+
+        Assert.Equal(0, executions);
+        Assert.False(tracker.IsRunning("Locked"));
+        Assert.Null(tracker.GetLastCompletion("Locked"));
+    }
+
+    [Fact]
+    public async Task RunAsync_RecordsTheRunsOwnTimes_InTheTracker()
+    {
+        using var factory = new TestDbContextFactory();
+        var tracker = new ScheduledTaskRunTracker();
+        var task = new FakeTask("Timed", (_, _) => throw new InvalidOperationException("boom"));
+
+        await CreateRunner(factory, tracker: tracker).RunAsync(task, CancellationToken.None);
+
+        await using var db = await factory.CreateDbContextAsync();
+        var run = await db.ScheduledTaskRuns.SingleAsync();
+        var completion = tracker.GetLastCompletion("Timed");
+        Assert.Equal(ScheduledTaskOutcome.Failed, completion?.Outcome);
+        // Within a microsecond: Postgres keeps no finer timestamps.
+        Assert.True((completion!.EndedUtc - run.EndedAt!.Value).Duration() < TimeSpan.FromMicroseconds(1));
+        Assert.True((completion.StartedUtc - run.StartedAt!.Value).Duration() < TimeSpan.FromMicroseconds(1));
+        Assert.Null(tracker.GetLastSuccess("Timed"));
     }
 }

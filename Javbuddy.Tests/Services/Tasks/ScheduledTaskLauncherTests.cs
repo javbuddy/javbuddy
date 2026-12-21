@@ -1,4 +1,5 @@
 using Javbuddy.Data;
+using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Metrics;
 using Javbuddy.Services.Monitoring;
@@ -68,7 +69,7 @@ public class ScheduledTaskLauncherTests
     }
 
     [Fact]
-    public async Task Queue_ApplicationShutsDownMidRun_RecordsTheRunAsCancelled()
+    public async Task Queue_ApplicationShutsDownMidRun_RecordsTheRunAsInterrupted()
     {
         using var factory = new TestDbContextFactory();
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -87,7 +88,8 @@ public class ScheduledTaskLauncherTests
         await using var db = await factory.CreateDbContextAsync();
         var run = await db.ScheduledTaskRuns.SingleAsync();
         Assert.False(run.Success);
-        Assert.Equal("Task was cancelled.", run.ErrorMessage);
+        Assert.Equal(ScheduledTaskOutcome.Interrupted, run.Outcome);
+        Assert.Equal(ScheduledTaskOutcomes.InterruptedMessage, run.ErrorMessage);
         Assert.NotNull(run.EndedAt);
     }
 

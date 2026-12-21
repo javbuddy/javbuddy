@@ -1,28 +1,39 @@
 using System.Collections.Concurrent;
+using Javbuddy.Models;
 
 namespace Javbuddy.Services.Tasks;
+
+/// <summary>A run of a task that actually got going and then ended, however it ended.</summary>
+public sealed record ScheduledTaskCompletion(DateTime StartedUtc, DateTime EndedUtc, ScheduledTaskOutcome Outcome);
 
 /// <summary>Process-wide, in-memory bookkeeping for scheduled tasks, shared by every
 /// <see cref="ScheduledTaskRunner"/> scope: which tasks are executing right now (single-flight, so the
 /// scheduler, System &gt; Tasks, Library Import and Activity &gt; Queue can never run the same task twice at
-/// once) and when each last finished. The last-completion map exists for tasks that record no run
-/// history (<see cref="IScheduledTask.RecordRunHistory"/> false), which have no database row to derive it
-/// from; it is also kept for every other task, where the persisted history covers what happened before a restart.</summary>
+/// once) and how each last ended. The last-run maps exist for tasks that record no run history
+/// (<see cref="IScheduledTask.RecordRunHistory"/> false), which have no database row to derive them from; they are
+/// also kept for every other task, where the persisted history covers what happened before a restart and these cover
+/// a run whose final row update failed.</summary>
 public sealed class ScheduledTaskRunTracker
 {
-    /// <summary>When this process (this tracker) started: what a task that has never run measures its first due time from.</summary>
+    /// <summary>When this process (this tracker) started: what a task that has never run measures its first due time
+    /// from until the scheduler has stored its first-seen time (<see cref="ScheduledTaskBaseline"/>).</summary>
     public DateTime StartedUtc { get; } = DateTime.UtcNow;
 
     private readonly ConcurrentDictionary<string, byte> running = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, DateTime> lastCompletion = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, ScheduledTaskCompletion> lastCompletion = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, DateTime> lastSuccess = new(StringComparer.Ordinal);
 
     /// <summary>Claims the task for a run. False when it is already running, in which case the caller must not run it.</summary>
     public bool TryBegin(string taskName) => running.TryAdd(taskName, 0);
 
-    /// <summary>Releases the claim and records <paramref name="completedUtc"/> as the task's last completion.</summary>
-    public void End(string taskName, DateTime completedUtc)
+    /// <summary>Releases the claim and records <paramref name="completion"/> as how the task last ran.</summary>
+    public void End(string taskName, ScheduledTaskCompletion completion)
     {
-        lastCompletion.AddOrUpdate(taskName, completedUtc, (_, existing) => completedUtc > existing ? completedUtc : existing);
+        lastCompletion.AddOrUpdate(taskName, completion, (_, existing) => completion.EndedUtc > existing.EndedUtc ? completion : existing);
+        if (completion.Outcome == ScheduledTaskOutcome.Succeeded)
+        {
+            lastSuccess.AddOrUpdate(taskName, completion.EndedUtc, (_, existing) => completion.EndedUtc > existing ? completion.EndedUtc : existing);
+        }
         running.TryRemove(taskName, out _);
     }
 
@@ -40,9 +51,38 @@ public sealed class ScheduledTaskRunTracker
         }
     }
 
-    public DateTime? GetLastCompletion(string taskName) =>
+    /// <summary>How the task's latest run in this process ended, whatever the outcome; null when it hasn't run here.</summary>
+    public ScheduledTaskCompletion? GetLastCompletion(string taskName) =>
         lastCompletion.TryGetValue(taskName, out var value) ? value : null;
 
-    /// <summary>The later of two optional timestamps — a task's last completion from this process and from persisted history.</summary>
-    public static DateTime? Latest(DateTime? a, DateTime? b) => a is null ? b : b is null ? a : a > b ? a : b;
+    /// <summary>When the task's latest successful run in this process ended; null when none has.</summary>
+    public DateTime? GetLastSuccess(string taskName) =>
+        lastSuccess.TryGetValue(taskName, out var value) ? value : null;
+
+    /// <summary>The task's last runs from persisted history, brought up to date with what this process saw: a run
+    /// that ended here after the newest one in the history (its final row update failed, or the task keeps no
+    /// history) is the newer one, and the history's latest run then the one before it.</summary>
+    public ScheduledTaskLastRuns Merge(string taskName, ScheduledTaskLastRuns persisted)
+    {
+        var lastFinished = persisted.LastFinished;
+        var previousOutcome = persisted.PreviousFinishedOutcome;
+        if (GetLastCompletion(taskName) is { } local && (lastFinished is null || local.EndedUtc > lastFinished.EndedUtc))
+        {
+            // On Postgres the stored end of the same run can trail the in-memory one by less than a microsecond; that
+            // row isn't the run before this one.
+            if (lastFinished is not null && local.EndedUtc - lastFinished.EndedUtc >= TimeSpan.FromMicroseconds(1))
+            {
+                previousOutcome = lastFinished.Outcome;
+            }
+            lastFinished = local;
+        }
+
+        var lastSuccessUtc = persisted.LastSuccessEndedUtc;
+        if (GetLastSuccess(taskName) is { } localSuccess && (lastSuccessUtc is null || localSuccess > lastSuccessUtc))
+        {
+            lastSuccessUtc = localSuccess;
+        }
+
+        return new ScheduledTaskLastRuns(lastSuccessUtc, lastFinished, previousOutcome);
+    }
 }

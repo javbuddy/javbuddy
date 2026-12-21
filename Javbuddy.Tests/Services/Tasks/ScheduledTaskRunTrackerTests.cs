@@ -1,9 +1,13 @@
+using Javbuddy.Models;
 using Javbuddy.Services.Tasks;
 
 namespace Javbuddy.Tests.Services.Tasks;
 
 public class ScheduledTaskRunTrackerTests
 {
+    private static ScheduledTaskCompletion Ran(DateTime endedUtc, ScheduledTaskOutcome outcome = ScheduledTaskOutcome.Succeeded) =>
+        new(endedUtc.AddMinutes(-1), endedUtc, outcome);
+
     [Fact]
     public void TryBegin_SecondClaimFailsUntilEnded()
     {
@@ -13,7 +17,7 @@ public class ScheduledTaskRunTrackerTests
         Assert.False(tracker.TryBegin("a"));
         Assert.True(tracker.TryBegin("b"));
 
-        tracker.End("a", DateTime.UtcNow);
+        tracker.End("a", Ran(DateTime.UtcNow));
         Assert.False(tracker.IsRunning("a"));
         Assert.True(tracker.TryBegin("a"));
     }
@@ -24,24 +28,59 @@ public class ScheduledTaskRunTrackerTests
         var tracker = new ScheduledTaskRunTracker();
         var newer = new DateTime(2026, 11, 2, 0, 0, 0, DateTimeKind.Utc);
 
-        tracker.End("a", newer);
-        tracker.End("a", newer.AddHours(-1));
+        tracker.End("a", Ran(newer));
+        tracker.End("a", Ran(newer.AddHours(-1)));
 
-        Assert.Equal(newer, tracker.GetLastCompletion("a"));
+        Assert.Equal(newer, tracker.GetLastCompletion("a")?.EndedUtc);
         Assert.Null(tracker.GetLastCompletion("never"));
     }
 
     [Fact]
-    public void Latest_PicksTheLaterTimestampAndToleratesNulls()
+    public void End_KeepsTheLastSuccessApartFromALaterFailure()
     {
-        var a = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
-        var b = a.AddDays(1);
+        var tracker = new ScheduledTaskRunTracker();
+        var succeeded = new DateTime(2026, 11, 2, 0, 0, 0, DateTimeKind.Utc);
 
-        Assert.Equal(b, ScheduledTaskRunTracker.Latest(a, b));
-        Assert.Equal(b, ScheduledTaskRunTracker.Latest(b, a));
-        Assert.Equal(a, ScheduledTaskRunTracker.Latest(a, null));
-        Assert.Equal(a, ScheduledTaskRunTracker.Latest(null, a));
-        Assert.Null(ScheduledTaskRunTracker.Latest(null, null));
+        tracker.End("a", Ran(succeeded));
+        tracker.End("a", Ran(succeeded.AddHours(1), ScheduledTaskOutcome.Failed));
+
+        Assert.Equal(ScheduledTaskOutcome.Failed, tracker.GetLastCompletion("a")?.Outcome);
+        Assert.Equal(succeeded, tracker.GetLastSuccess("a"));
+    }
+
+    [Fact]
+    public void Merge_PrefersTheNewerOfPersistedHistoryAndThisProcess()
+    {
+        var tracker = new ScheduledTaskRunTracker();
+        var t0 = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+        var persisted = new ScheduledTaskLastRuns(t0, Ran(t0));
+
+        Assert.Equal(persisted, tracker.Merge("a", persisted));
+
+        // A run whose final row update failed: only this process knows it ended.
+        tracker.End("a", Ran(t0.AddHours(2), ScheduledTaskOutcome.Failed));
+        var merged = tracker.Merge("a", persisted);
+        Assert.Equal(t0, merged.LastSuccessEndedUtc);
+        Assert.Equal(ScheduledTaskOutcome.Failed, merged.LastFinished?.Outcome);
+
+        // Persisted history newer than this process (another run since): history wins.
+        var newer = new ScheduledTaskLastRuns(t0.AddHours(3), Ran(t0.AddHours(3)));
+        Assert.Equal(newer, tracker.Merge("a", newer));
+    }
+
+    [Fact]
+    public void Merge_ANewerRunFromThisProcess_MakesTheHistorysLatestRunThePreviousOne()
+    {
+        var tracker = new ScheduledTaskRunTracker();
+        var t0 = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+        var persisted = new ScheduledTaskLastRuns(null, Ran(t0, ScheduledTaskOutcome.Interrupted), ScheduledTaskOutcome.Failed);
+
+        tracker.End("a", Ran(t0.AddHours(1), ScheduledTaskOutcome.Interrupted));
+        Assert.Equal(ScheduledTaskOutcome.Interrupted, tracker.Merge("a", persisted).PreviousFinishedOutcome);
+
+        // The same run, stored on Postgres a fraction of a microsecond earlier, isn't the run before itself.
+        var stored = new ScheduledTaskLastRuns(null, Ran(t0.AddHours(1).AddTicks(-5), ScheduledTaskOutcome.Interrupted), ScheduledTaskOutcome.Failed);
+        Assert.Equal(ScheduledTaskOutcome.Failed, tracker.Merge("a", stored).PreviousFinishedOutcome);
     }
 
     [Fact]
@@ -52,7 +91,7 @@ public class ScheduledTaskRunTrackerTests
 
         var wait = tracker.WaitUntilIdleAsync("a");
         Assert.False(wait.IsCompleted);
-        tracker.End("a", DateTime.UtcNow);
+        tracker.End("a", Ran(DateTime.UtcNow));
 
         await wait.WaitAsync(TimeSpan.FromSeconds(30));
         await tracker.WaitUntilIdleAsync("never-ran");

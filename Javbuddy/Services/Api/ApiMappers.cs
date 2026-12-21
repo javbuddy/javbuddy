@@ -50,7 +50,8 @@ public static partial class ApiMappers
         (long)row.Interval.TotalSeconds,
         Utc(row.LastExecution),
         row.LastDuration?.TotalSeconds,
-        Utc(row.NextExecution));
+        Utc(row.NextExecution),
+        ToTaskRunOutcome(row.LastOutcome));
 
     public static TaskRun ToTaskRun(ScheduledTaskRun run) => new(
         run.Id,
@@ -64,12 +65,22 @@ public static partial class ApiMappers
         run.ProgressTotal,
         run.ProgressStage,
         RedactPaths(run.ResultSummary),
-        RedactPaths(run.ErrorMessage));
+        RedactPaths(run.ErrorMessage),
+        ToTaskRunOutcome(ScheduledTaskOutcomes.Of(run)));
 
     public static TaskRunStatus ToTaskRunStatus(ScheduledTaskRun run) =>
         run.EndedAt is not null ? (run.Success ? TaskRunStatus.Succeeded : TaskRunStatus.Failed)
         : run.StartedAt is not null ? TaskRunStatus.Running
         : TaskRunStatus.Queued;
+
+    public static TaskRunOutcome? ToTaskRunOutcome(ScheduledTaskOutcome? outcome) => outcome switch
+    {
+        null => null,
+        ScheduledTaskOutcome.Succeeded => TaskRunOutcome.Succeeded,
+        ScheduledTaskOutcome.Cancelled => TaskRunOutcome.Cancelled,
+        ScheduledTaskOutcome.Interrupted => TaskRunOutcome.Interrupted,
+        _ => TaskRunOutcome.Failed,
+    };
 
     public static TaskDetail ToTaskDetail(string taskName, ScheduledTaskRunState state) => new(
         ApiTaskSlugs.ToSlug(taskName),
