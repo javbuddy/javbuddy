@@ -3,13 +3,15 @@ using Javbuddy.Services.Backups;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Javinizer;
+using Javbuddy.Services.Mcp;
 using Javbuddy.Services.Scenes;
 
 namespace Javbuddy.Startup;
 
 /// <summary>Startup warnings about configuration: a typed setting (switch, number, choice) whose value doesn't parse,
 /// so its saved value or default applies instead (one warning per key, naming the environment variable and what it
-/// accepts), and deprecated names still in use (one warning naming each old name and its replacement).</summary>
+/// accepts), deprecated names still in use (one warning naming each old name and its replacement), and an
+/// <c>Mcp__Key</c> equal to <c>Api__Key</c>.</summary>
 public static class ConfigurationDiagnostics
 {
     /// <summary>A typed setting: its key, what it accepts (for the warning), and whether the value present is one
@@ -74,7 +76,7 @@ public static class ConfigurationDiagnostics
 
     public static void LogProblems(IConfiguration configuration, ILogger logger)
     {
-        foreach (var problem in FindProblems(configuration))
+        foreach (var problem in FindProblems(configuration).Concat(McpEnvConfig.FindKeyProblems(configuration)))
         {
             logger.LogWarning("Configuration: {Problem}", problem);
         }

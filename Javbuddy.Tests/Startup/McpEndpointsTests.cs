@@ -1049,7 +1049,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     }
 }
 
-/// <summary>/mcp while the server is off: <c>Mcp__Enabled=false</c>, or no API key at all.</summary>
+/// <summary>/mcp while the server is off: <c>Mcp__Enabled=false</c>, or neither <c>Api__Key</c> nor <c>Mcp__Key</c> set.</summary>
 public sealed class McpDisabledEndpointsTests
 {
     private sealed class McpDisabledAppFactory : ApiAppFactory

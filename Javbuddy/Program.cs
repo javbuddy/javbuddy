@@ -185,8 +185,8 @@ if (!app.Environment.IsDevelopment())
     app.UseWhen(context => !ApiEndpoints.IsApiRequest(context.Request), other => other.UseBareBadRequests());
 }
 
-// Only the public API's routes ask for authentication (the "Api" policy on /api/v1 and /mcp); there's no default scheme or
-// fallback policy, so every other route stays anonymous as before.
+// Only the public API's routes ask for authentication (the "Api" policy on /api/v1, the "Mcp" policy on /mcp); there's
+// no default scheme or fallback policy, so every other route stays anonymous as before.
 app.UseAuthentication();
 app.UseAuthorization();
 
