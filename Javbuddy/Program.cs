@@ -2,6 +2,7 @@ using Javbuddy.Components;
 using Javbuddy.Data;
 using Javbuddy.Services.Backups;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tasks;
@@ -88,6 +89,14 @@ if (!string.IsNullOrWhiteSpace(dataProtectionKeysPath))
         .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath));
 }
 
+// Believes X-Forwarded-Proto/Host/For only from a trusted reverse proxy (see ForwardedHeadersSetup).
+if (ForwardedHeadersSetup.IsEnabled(builder.Configuration))
+{
+    builder.Services.AddOptions<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>()
+        .Configure<ILoggerFactory>((options, loggers) =>
+            ForwardedHeadersSetup.Configure(options, builder.Configuration, loggers.CreateLogger(typeof(ForwardedHeadersSetup))));
+}
+
 // Database: SQLite (default, a file next to the app) or PostgreSQL, chosen with Database:Provider.
 var provider = JavbuddyDatabase.GetProvider(builder.Configuration);
 var connectionString = JavbuddyDatabase.GetConnectionString(builder.Configuration, provider);
@@ -116,6 +125,10 @@ var app = builder.Build();
 // A malformed setting falls back to its saved value or default; say so once, rather than leave it silently ignored.
 ConfigurationDiagnostics.LogProblems(app.Configuration, app.Logger);
 
+// Make sure SQLITE_TMPDIR exists and drop temp leftovers from a crashed or killed earlier run.
+StartupTempFiles.Prepare(
+    Environment.GetEnvironmentVariable(StartupTempFiles.SqliteTmpDirVariable), Path.GetTempPath(), DateTime.UtcNow, app.Logger);
+
 // Apply pending migrations and clean up any orphaned task runs from prior shutdowns/crashes at startup.
 using (var scope = app.Services.CreateScope())
 {
@@ -143,6 +156,12 @@ using (var scope = app.Services.CreateScope())
 }
 
 // Configure the HTTP request pipeline.
+// First, so the scheme and host a TLS-terminating proxy forwards are in place before HSTS, redirects and link building.
+// With ASPNETCORE_FORWARDEDHEADERS_ENABLED=true the framework has already added it, with the same options.
+if (ForwardedHeadersSetup.IsEnabled(app.Configuration) && !ForwardedHeadersSetup.IsAddedByFramework(app.Configuration))
+{
+    app.UseForwardedHeaders();
+}
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);

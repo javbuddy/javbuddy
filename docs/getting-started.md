@@ -12,7 +12,7 @@ This guide takes you from nothing to a working Javbuddy with metadata, downloads
 | [qBittorrent](https://www.qbittorrent.org/) 5.2.0 or later | Downloading | Only for downloading |
 | [Jellyfin](https://jellyfin.org/) | "Open in Jellyfin" links | No |
 
-Javbuddy has no login of its own, so run it on a trusted network or behind an authenticating reverse proxy.
+Javbuddy has no login of its own, so run it on a trusted network or behind an authenticating reverse proxy (see [Reverse proxy](reverse-proxy.md); it must be served at the root of a host, not a sub-path). For logs, health checks, resources and where the data lives, see [Operations](operations.md).
 
 You also need a folder for your library (even an empty one) and, if you download, a folder for finished downloads.
 
@@ -94,6 +94,22 @@ Create Javbuddy's three folders first (`mkdir -p javbuddy/data javbuddy/cache ja
 
 Open its web UI, add your indexers (**Indexers → Add Indexer**), and copy the API key from **Settings → General**.
 
+## Health check and read-only root filesystem
+
+The image has a health check that probes `/healthz/live`, so `docker ps` shows `healthy` or `unhealthy` and other services can wait with `depends_on: condition: service_healthy`. It allows a five-minute start period for a long startup restore or migration. The probe asks `http://127.0.0.1:8080` from inside the container, so if you change the listening port (`ASPNETCORE_HTTP_PORTS` or `ASPNETCORE_URLS`) or restrict `AllowedHosts`, override `healthcheck:` in your compose file to match.
+
+To harden the container further, run it with a read-only root filesystem. Javbuddy's three folders are volumes, and its scratch space needs a writable `/tmp` (uploads, trickplay and still frames, ffmpeg temp files), which a `tmpfs` provides. Give it an explicit size; it lives in RAM:
+
+```yaml
+services:
+  javbuddy:
+    read_only: true
+    tmpfs:
+      - /tmp:size=1g
+```
+
+SQLite's temporary files (the copy `VACUUM` builds, as large as the database) go to `/data/tmp` (`SQLITE_TMPDIR`), on the `/data` volume rather than in RAM. Javbuddy creates that folder at start and removes stale temp leftovers from earlier runs.
+
 ## Folder permissions
 
 The Javbuddy container does not run as root. The quick-start compose files set `user: "${PUID:-1000}:${PGID:-1000}"`, so it runs as the `PUID:PGID` you choose (default `1000:1000`; the image needs no matching entry in `/etc/passwd`). Without a `user:` setting it runs as the image's default unprivileged user, UID `1654`. Either way, every host folder you mount must be accessible to that user. Folders that aren't produce access errors, even though the same path works fine for you on the host.
@@ -157,6 +173,17 @@ Pick one. Don't use `chmod 777`, which lets every user and process on the host c
     javbuddy:
       group_add:
         - "2000"
+  ```
+
+  Javbuddy creates files with a umask of `022` by default, so new `.nfo` files, extra images, generated posters and moved folders come out `0644`/`0755`: the shared group can read them but not rewrite or delete them. Set `UMASK=002` on the Javbuddy container to create them group-writable (`0664`/`0775`):
+
+  ```yaml
+  services:
+    javbuddy:
+      group_add:
+        - "2000"
+      environment:
+        UMASK: "002"
   ```
 
 - **Run as the folder owner.** This is what `PUID` and `PGID` are for: find your IDs with `id -u` and `id -g` and set them in `.env` (or replace the `user:` line). Also `chown` the `data`, `cache` and `objects` folders to that user. With the shared-group recipe above, keep `user:` and add `group_add`.

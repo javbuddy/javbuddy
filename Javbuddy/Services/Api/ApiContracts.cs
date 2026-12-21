@@ -33,6 +33,8 @@ public sealed record IntegrationHealth(string Name, bool Configured, bool Health
 /// <summary>GET /system/tasks: the tasks System &gt; Tasks shows, and their most recently queued runs.</summary>
 public sealed record TaskList(IReadOnlyList<TaskItem> Tasks, IReadOnlyList<TaskRun> History);
 
+/// <summary><c>lastRunAt</c> is when the task's latest finished run ended, however it ended; <c>lastOutcome</c> says
+/// how (null when it has never run).</summary>
 public sealed record TaskItem(
     string Slug,
     string Name,
@@ -40,7 +42,8 @@ public sealed record TaskItem(
     long IntervalSeconds,
     DateTime? LastRunAt,
     double? LastDurationSeconds,
-    DateTime NextRunAt);
+    DateTime NextRunAt,
+    TaskRunOutcome? LastOutcome);
 
 [JsonConverter(typeof(ApiEnumConverter<TaskRunStatus>))]
 public enum TaskRunStatus
@@ -51,6 +54,18 @@ public enum TaskRunStatus
     [JsonStringEnumMemberName("failed")] Failed,
 }
 
+/// <summary>How a finished run ended. <c>status</c> is <c>failed</c> for every outcome but <c>succeeded</c>:
+/// <c>cancelled</c> from System &gt; Tasks, <c>interrupted</c> by the app stopping under it.</summary>
+[JsonConverter(typeof(ApiEnumConverter<TaskRunOutcome>))]
+public enum TaskRunOutcome
+{
+    [JsonStringEnumMemberName("succeeded")] Succeeded,
+    [JsonStringEnumMemberName("failed")] Failed,
+    [JsonStringEnumMemberName("cancelled")] Cancelled,
+    [JsonStringEnumMemberName("interrupted")] Interrupted,
+}
+
+/// <summary><c>outcome</c> is null until the run has ended.</summary>
 public sealed record TaskRun(
     int Id,
     string Slug,
@@ -63,7 +78,8 @@ public sealed record TaskRun(
     int? ProgressTotal,
     string? ProgressStage,
     string? Summary,
-    string? Error);
+    string? Error,
+    TaskRunOutcome? Outcome);
 
 /// <summary>GET /system/tasks/{slug}: the task's most recently queued run and its most recently finished one.</summary>
 public sealed record TaskDetail(string Slug, string Name, TaskRun? Latest, TaskRun? LastCompleted);

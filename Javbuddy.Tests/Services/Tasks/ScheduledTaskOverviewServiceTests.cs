@@ -18,10 +18,20 @@ public class ScheduledTaskOverviewServiceTests
         return task;
     }
 
-    private static async Task AddRunAsync(TestDbContextFactory factory, string task, DateTime queuedAt, DateTime? startedAt = null, DateTime? endedAt = null)
+    private static async Task AddRunAsync(TestDbContextFactory factory, string task, DateTime queuedAt, DateTime? startedAt = null, DateTime? endedAt = null,
+        ScheduledTaskOutcome outcome = ScheduledTaskOutcome.Succeeded)
     {
         await using var db = await factory.CreateDbContextAsync();
-        db.ScheduledTaskRuns.Add(new ScheduledTaskRun { TaskName = task, QueuedAt = queuedAt, StartedAt = startedAt, EndedAt = endedAt });
+        var ended = endedAt is not null;
+        db.ScheduledTaskRuns.Add(new ScheduledTaskRun
+        {
+            TaskName = task,
+            QueuedAt = queuedAt,
+            StartedAt = startedAt,
+            EndedAt = endedAt,
+            Success = ended && outcome == ScheduledTaskOutcome.Succeeded,
+            Outcome = ended ? outcome : null,
+        });
         await db.SaveChangesAsync();
     }
 
@@ -122,7 +132,7 @@ public class ScheduledTaskOverviewServiceTests
         var t0 = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
         await AddRunAsync(factory, "sync", t0, t0, t0.AddMinutes(5));
         var tracker = new ScheduledTaskRunTracker();
-        tracker.End("sync", t0.AddMinutes(5).AddMilliseconds(3));
+        tracker.End("sync", new ScheduledTaskCompletion(t0, t0.AddMinutes(5).AddMilliseconds(3), ScheduledTaskOutcome.Succeeded));
         var service = new ScheduledTaskOverviewService(factory, [Task("sync", TimeSpan.FromHours(6))], tracker);
 
         var row = Assert.Single((await service.GetOverviewAsync()).Rows);
@@ -139,12 +149,46 @@ public class ScheduledTaskOverviewServiceTests
         task.RecordRunHistory.Returns(false);
         var tracker = new ScheduledTaskRunTracker();
         var done = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
-        tracker.End("sync", done);
+        tracker.End("sync", new ScheduledTaskCompletion(done.AddSeconds(-5), done, ScheduledTaskOutcome.Succeeded));
         var service = new ScheduledTaskOverviewService(factory, [task], tracker);
 
         var row = Assert.Single((await service.GetOverviewAsync()).Rows);
 
         Assert.Equal(done, row.LastExecution);
+        Assert.Equal(ScheduledTaskOutcome.Succeeded, row.LastOutcome);
         Assert.Equal(done.AddMinutes(1), row.NextExecution);
+    }
+
+    [Fact]
+    public async Task GetOverviewAsync_InterruptedLastRun_ShowsItsOutcome_AndStaysDueFromTheLastSuccess()
+    {
+        using var factory = new TestDbContextFactory();
+        var t0 = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
+        await AddRunAsync(factory, "rescan", t0, t0, t0.AddMinutes(5));
+        await AddRunAsync(factory, "rescan", t0.AddDays(1), t0.AddDays(1), t0.AddDays(1).AddMinutes(30), ScheduledTaskOutcome.Interrupted);
+        var service = new ScheduledTaskOverviewService(factory, [Task("rescan", TimeSpan.FromDays(1))], new ScheduledTaskRunTracker());
+
+        var row = Assert.Single((await service.GetOverviewAsync()).Rows);
+
+        Assert.Equal(t0.AddDays(1).AddMinutes(30), row.LastExecution);
+        Assert.Equal(ScheduledTaskOutcome.Interrupted, row.LastOutcome);
+        Assert.Equal(t0.AddMinutes(5).AddDays(1), row.NextExecution);
+    }
+
+    [Fact]
+    public async Task GetOverviewAsync_NeverRunTask_IsDueAnIntervalFromItsStoredFirstSeenTime()
+    {
+        using var factory = new TestDbContextFactory();
+        var firstSeen = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.ScheduledTaskBaselines.Add(new ScheduledTaskBaseline { TaskName = "weekly", FirstSeenAt = firstSeen });
+            await db.SaveChangesAsync();
+        }
+        var service = new ScheduledTaskOverviewService(factory, [Task("weekly", TimeSpan.FromDays(7))], new ScheduledTaskRunTracker());
+
+        var row = Assert.Single((await service.GetOverviewAsync()).Rows);
+
+        Assert.Equal(firstSeen.AddDays(7), row.NextExecution);
     }
 }

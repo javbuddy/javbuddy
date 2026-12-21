@@ -30,6 +30,7 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
     public DbSet<JellyfinSettings> JellyfinSettings => Set<JellyfinSettings>();
     public DbSet<LocalLibrarySettings> LocalLibrarySettings => Set<LocalLibrarySettings>();
     public DbSet<ScheduledTaskRun> ScheduledTaskRuns => Set<ScheduledTaskRun>();
+    public DbSet<ScheduledTaskBaseline> ScheduledTaskBaselines => Set<ScheduledTaskBaseline>();
     public DbSet<QBittorrentSettings> QBittorrentSettings => Set<QBittorrentSettings>();
     public DbSet<TorrentDownload> TorrentDownloads => Set<TorrentDownload>();
     public DbSet<R18DevSettings> R18DevSettings => Set<R18DevSettings>();
@@ -122,7 +123,10 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
             // (the Tasks page's run state, and both kept by the history prune).
             entity.HasIndex(r => new { r.TaskName, r.EndedAt });
             entity.HasIndex(r => new { r.TaskName, r.QueuedAt });
+            entity.Property(r => r.Outcome).HasConversion<string>().HasMaxLength(20);
         });
+
+        modelBuilder.Entity<ScheduledTaskBaseline>(entity => entity.HasIndex(b => b.TaskName).IsUnique());
 
         modelBuilder.Entity<DiscoverySourceSetting>(entity => entity.HasIndex(x => x.SourceName).IsUnique());
 

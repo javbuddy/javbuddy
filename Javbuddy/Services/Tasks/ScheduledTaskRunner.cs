@@ -28,26 +28,34 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
             return false;
         }
 
+        // Only a run that actually got going counts as the task's last run: one that failed before that (its queued
+        // row couldn't be saved, say, with the database locked) just releases the claim, so the task stays due.
+        ScheduledTaskCompletion? completion = null;
         try
         {
-            await RunClaimedAsync(task, ct, onRecorded);
+            completion = await RunClaimedAsync(task, ct, onRecorded);
         }
         finally
         {
-            tracker.End(task.Name, DateTime.UtcNow);
+            if (completion is not null) tracker.End(task.Name, completion);
+            else tracker.Release(task.Name);
         }
         return true;
     }
 
-    private async Task RunClaimedAsync(IScheduledTask task, CancellationToken ct, Action? onRecorded)
+    /// <summary>Cancelled by <paramref name="appToken"/> (the app is stopping) is an interrupted run; by the run's own
+    /// source only (System &gt; Tasks' cancel), a cancelled one.</summary>
+    private static ScheduledTaskOutcome CancellationOutcome(CancellationToken appToken) =>
+        appToken.IsCancellationRequested ? ScheduledTaskOutcome.Interrupted : ScheduledTaskOutcome.Cancelled;
+
+    private async Task<ScheduledTaskCompletion> RunClaimedAsync(IScheduledTask task, CancellationToken ct, Action? onRecorded)
     {
         // Its own trace, so a run started from a click doesn't hang under the click's span.
         using var activity = JavbuddyTracing.StartRoot($"task {task.Name}", new KeyValuePair<string, object?>("javbuddy.task.name", task.Name));
         if (!task.RecordRunHistory)
         {
             onRecorded?.Invoke();
-            await RunWithoutHistoryAsync(task, activity, ct);
-            return;
+            return await RunWithoutHistoryAsync(task, activity, ct);
         }
 
         var run = new ScheduledTaskRun { TaskName = task.Name, QueuedAt = DateTime.UtcNow };
@@ -68,6 +76,8 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
         string? error = null;
         var success = false;
         var cancelled = false;
+        var outcome = ScheduledTaskOutcome.Failed;
+        var endedAt = default(DateTime);
         Exception? failure = null;
         var progressReporter = new DbProgressReporter(dbFactory, run.Id, changeNotifier);
         var stopwatch = Stopwatch.StartNew();
@@ -85,12 +95,16 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
 
             summary = await task.RunAsync(runCts.Token, progressReporter);
             success = true;
+            outcome = ScheduledTaskOutcome.Succeeded;
         }
         catch (OperationCanceledException) when (runCts.IsCancellationRequested)
         {
             cancelled = true;
-            error = "Task was cancelled.";
-            logger.LogInformation("Scheduled task {TaskName} was cancelled.", task.Name);
+            outcome = CancellationOutcome(ct);
+            error = outcome == ScheduledTaskOutcome.Interrupted ? ScheduledTaskOutcomes.InterruptedMessage : ScheduledTaskOutcomes.CancelledMessage;
+            logger.LogInformation(outcome == ScheduledTaskOutcome.Interrupted
+                ? "Scheduled task {TaskName} was interrupted by the application stopping."
+                : "Scheduled task {TaskName} was cancelled.", task.Name);
         }
         catch (Exception ex)
         {
@@ -124,8 +138,10 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
                 logger.LogWarning(ex, "Failed to flush final progress for scheduled task {TaskName}.", task.Name);
             }
 
-            run.EndedAt = DateTime.UtcNow;
+            endedAt = DateTime.UtcNow;
+            run.EndedAt = endedAt;
             run.Success = success;
+            run.Outcome = outcome;
             run.ResultSummary = summary;
             run.ErrorMessage = error;
 
@@ -137,6 +153,7 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
                     .ExecuteUpdateAsync(s => s
                         .SetProperty(r => r.EndedAt, run.EndedAt)
                         .SetProperty(r => r.Success, run.Success)
+                        .SetProperty(r => r.Outcome, run.Outcome)
                         .SetProperty(r => r.ResultSummary, run.ResultSummary)
                         .SetProperty(r => r.ErrorMessage, run.ErrorMessage),
                         CancellationToken.None);
@@ -148,24 +165,31 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
 
             changeNotifier.NotifyChanged();
         }
+
+        return new ScheduledTaskCompletion(run.StartedAt ?? run.QueuedAt, endedAt, outcome);
     }
 
     /// <summary>Runs a task whose IScheduledTask.RecordRunHistory is false: no ScheduledTaskRun
     /// row, no progress reporting (the task's progress reports are simply discarded), still
     /// records metrics and still logs a failure — only the noisy per-run bookkeeping is
     /// skipped.</summary>
-    private async Task RunWithoutHistoryAsync(IScheduledTask task, Activity? activity, CancellationToken ct)
+    private async Task<ScheduledTaskCompletion> RunWithoutHistoryAsync(IScheduledTask task, Activity? activity, CancellationToken ct)
     {
         var success = false;
+        var outcome = ScheduledTaskOutcome.Failed;
+        var startedUtc = DateTime.UtcNow;
         var stopwatch = Stopwatch.StartNew();
 
         try
         {
             await task.RunAsync(ct, new Progress<TaskProgress>());
             success = true;
+            outcome = ScheduledTaskOutcome.Succeeded;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            // Without a run of its own to cancel, only the app stopping cancels it.
+            outcome = ScheduledTaskOutcome.Interrupted;
             activity.SetOutcome("cancelled");
         }
         catch (Exception ex)
@@ -189,10 +213,12 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
                 logger.LogWarning(ex, "Failed to record metrics for scheduled task {TaskName}.", task.Name);
             }
         }
+
+        return new ScheduledTaskCompletion(startedUtc, DateTime.UtcNow, outcome);
     }
 
     /// <summary>Marks any ScheduledTaskRun rows that were left running (EndedAt == null) across
-    /// an application crash or restart as terminated.</summary>
+    /// an application crash or restart as interrupted.</summary>
     public async Task<int> CleanUpOrphanedRunsAsync(CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
@@ -201,7 +227,8 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
             .ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.EndedAt, DateTime.UtcNow)
                 .SetProperty(r => r.Success, false)
-                .SetProperty(r => r.ErrorMessage, "Interrupted by application restart/shutdown"), ct);
+                .SetProperty(r => r.Outcome, ScheduledTaskOutcome.Interrupted)
+                .SetProperty(r => r.ErrorMessage, ScheduledTaskOutcomes.InterruptedMessage), ct);
 
         if (updatedCount > 0)
         {
@@ -281,6 +308,7 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
             .ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.EndedAt, DateTime.UtcNow)
                 .SetProperty(r => r.Success, false)
+                .SetProperty(r => r.Outcome, ScheduledTaskOutcome.Failed)
                 .SetProperty(r => r.ErrorMessage, reason), ct);
 
         logger.LogInformation("Scheduled task run {RunId} ({TaskName}) was manually marked as failed.", runId, taskName);
