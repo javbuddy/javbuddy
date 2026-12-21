@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Javbuddy.Models;
+using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Movies;
@@ -77,8 +78,8 @@ public static class ApiMovieWriteOperations
     }
 
     /// <summary>Applies one status, favorite and tag edit to up to <paramref name="maxMovies"/> movies, with a result
-    /// per movie.</summary>
-    public static async Task<ApiOutcome<MovieBulkEditResponse>> BulkEditAsync(MovieBulkEditRequest? request, int maxMovies, IMovieBulkEditService bulk, CancellationToken ct)
+    /// per movie. A tag id that names no tag is a 404 for the whole request, before any movie changes.</summary>
+    public static async Task<ApiOutcome<MovieBulkEditResponse>> BulkEditAsync(MovieBulkEditRequest? request, int maxMovies, IMovieBulkEditService bulk, ITagService tags, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         if (request?.MovieIds is not { Count: > 0 } ids || ids.Count > maxMovies)
@@ -96,6 +97,10 @@ public static class ApiMovieWriteOperations
         if (errors.Count > 0)
         {
             return ApiError.Invalid(errors);
+        }
+        if (await FirstUnknownTagAsync([.. request!.AddTagIds ?? [], .. request.RemoveTagIds ?? []], tags, ct) is { } unknownTag)
+        {
+            return ApiError.TagNotFound(unknownTag);
         }
 
         var outcome = await bulk.ApplyAsync(
@@ -220,35 +225,67 @@ public static class ApiMovieWriteOperations
             : ApiError.MovieNotFound(id);
     }
 
-    /// <summary>Runs <paramref name="write"/> on an existing movie and answers the movie afterwards.</summary>
-    private static async Task<ApiOutcome<MovieDetail>> WriteAsync(int id, IMovieDetailQueryService details, string pathBase, Func<Task<OperationResult>> write, CancellationToken ct)
+    /// <summary>The first of <paramref name="ids"/> that names no tag at all, or null. Actor tags exist, so they pass:
+    /// the service refuses those with its own reason.</summary>
+    public static async Task<int?> FirstUnknownTagAsync(IReadOnlyCollection<int> ids, ITagService tags, CancellationToken ct)
+    {
+        if (ids.Count == 0) return null;
+        // One read for the movie tags; only an id outside it (an actor tag, or a typo) is looked up on its own.
+        var known = (await tags.GetTagsAsync(ct: ct)).Select(t => t.Id).ToHashSet();
+        foreach (var id in ids.Distinct().Where(id => !known.Contains(id)))
+        {
+            if (await tags.GetByIdAsync(id, ct) is null) return id;
+        }
+        return null;
+    }
+
+    /// <summary>Runs <paramref name="write"/> on an existing movie and answers the movie afterwards. The movie is checked
+    /// first, then <paramref name="secondaryNotFound"/> (an unknown actor or tag the write names), so neither unknown id
+    /// reaches the service as a 422 or a no-op.</summary>
+    private static async Task<ApiOutcome<MovieDetail>> WriteAsync(
+        int id,
+        IMovieDetailQueryService details,
+        string pathBase,
+        Func<Task<ApiError?>>? secondaryNotFound,
+        Func<Task<OperationResult>> write,
+        CancellationToken ct)
     {
         if (await details.GetByIdAsync(id, ct) is null)
         {
             return ApiError.MovieNotFound(id);
         }
+        if (secondaryNotFound is not null && await secondaryNotFound() is { } notFound)
+        {
+            return notFound;
+        }
         var result = await write();
         return result.Success ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct) : ApiError.Unprocessable(result.ErrorMessage);
     }
 
-    public static Task<ApiOutcome<MovieDetail>> AddActorAsync(int id, int actorId, IMovieService movies, IMovieDetailQueryService details, string pathBase, CancellationToken ct) =>
-        WriteAsync(id, details, pathBase, () => movies.AddActorToMovieAsync(id, actorId, ct), ct);
+    private static Func<Task<ApiError?>> ActorExists(int actorId, IActorService actors, CancellationToken ct) =>
+        async () => await actors.GetByIdAsync(actorId, ct) is null ? ApiError.ActorNotFound(actorId) : null;
 
-    public static Task<ApiOutcome<MovieDetail>> RemoveActorAsync(int id, int actorId, IMovieService movies, IMovieDetailQueryService details, string pathBase, CancellationToken ct) =>
-        WriteAsync(id, details, pathBase, () => movies.RemoveActorFromMovieAsync(id, actorId, ct), ct);
+    private static Func<Task<ApiError?>> TagExists(int tagId, ITagService tags, CancellationToken ct) =>
+        async () => await tags.GetByIdAsync(tagId, ct) is null ? ApiError.TagNotFound(tagId) : null;
+
+    public static Task<ApiOutcome<MovieDetail>> AddActorAsync(int id, int actorId, IMovieService movies, IActorService actors, IMovieDetailQueryService details, string pathBase, CancellationToken ct) =>
+        WriteAsync(id, details, pathBase, ActorExists(actorId, actors, ct), () => movies.AddActorToMovieAsync(id, actorId, ct), ct);
+
+    public static Task<ApiOutcome<MovieDetail>> RemoveActorAsync(int id, int actorId, IMovieService movies, IActorService actors, IMovieDetailQueryService details, string pathBase, CancellationToken ct) =>
+        WriteAsync(id, details, pathBase, ActorExists(actorId, actors, ct), () => movies.RemoveActorFromMovieAsync(id, actorId, ct), ct);
 
     public static Task<ApiOutcome<MovieDetail>> RemoveCastNameAsync(int id, string name, IMovieService movies, IMovieDetailQueryService details, string pathBase, CancellationToken ct) =>
-        WriteAsync(id, details, pathBase, () => movies.RemoveActorFromMovieAsync(id, name, ct), ct);
+        WriteAsync(id, details, pathBase, null, () => movies.RemoveActorFromMovieAsync(id, name, ct), ct);
 
     public static Task<ApiOutcome<MovieDetail>> AddTagAsync(int id, int tagId, ITagService tags, IMovieDetailQueryService details, string pathBase, CancellationToken ct) =>
-        WriteAsync(id, details, pathBase, async () => await tags.AddTagToMovieAsync(id, tagId, ct) is { Success: false } refused
+        WriteAsync(id, details, pathBase, TagExists(tagId, tags, ct), async () => await tags.AddTagToMovieAsync(id, tagId, ct) is { Success: false } refused
             ? new OperationResult(false, refused.ErrorMessage)
             : new OperationResult(true), ct);
 
     /// <summary>Takes the tag off the movie; with <paramref name="includeClips"/>, off its scenes, highlights and
     /// apexes too.</summary>
     public static Task<ApiOutcome<MovieDetail>> RemoveTagAsync(int id, int tagId, bool includeClips, ITagService tags, IMovieDetailQueryService details, string pathBase, CancellationToken ct) =>
-        WriteAsync(id, details, pathBase, () => includeClips ? tags.RemoveTagFromMovieAndClipsAsync(id, tagId, ct) : tags.RemoveTagFromMovieAsync(id, tagId, ct), ct);
+        WriteAsync(id, details, pathBase, TagExists(tagId, tags, ct), () => includeClips ? tags.RemoveTagFromMovieAndClipsAsync(id, tagId, ct) : tags.RemoveTagFromMovieAsync(id, tagId, ct), ct);
 
     public static async Task<ApiOutcome<MovieRescan>> RescanAsync(int id, IMovieRescanService rescan, IMovieDetailQueryService details, CancellationToken ct)
     {

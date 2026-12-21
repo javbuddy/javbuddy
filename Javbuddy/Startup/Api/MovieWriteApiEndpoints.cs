@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Javbuddy.Models;
+using Javbuddy.Services.Actors;
 using Javbuddy.Services.Api;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
@@ -29,8 +30,10 @@ public static class MovieWriteApiEndpoints
 
         movies.MapPost("/bulk", BulkEditAsync)
             .WithSummary("Apply one status, favorite and tag edit to up to 500 movies, with a result per movie")
+            .WithDescription("A tag id that names no tag is a 404 for the whole request, and no movie changes.")
             .Produces<MovieBulkEditResponse>()
             .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         movies.MapDelete("/{id:int}", DeleteAsync)
@@ -192,8 +195,8 @@ public static class MovieWriteApiEndpoints
             .ToResultAsync(movie => TypedResults.Created(location, movie));
     }
 
-    public static Task<IResult> BulkEditAsync(MovieBulkEditRequest? request, IMovieBulkEditService bulk, CancellationToken ct) =>
-        ApiMovieWriteOperations.BulkEditAsync(request, MaxBulkMovies, bulk, ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> BulkEditAsync(MovieBulkEditRequest? request, IMovieBulkEditService bulk, ITagService tags, CancellationToken ct) =>
+        ApiMovieWriteOperations.BulkEditAsync(request, MaxBulkMovies, bulk, tags, ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="deleteFiles">Also delete the movie's library folder from disk (default false).</param>
     public static Task<IResult> DeleteAsync(int id, bool? deleteFiles, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
@@ -256,13 +259,13 @@ public static class MovieWriteApiEndpoints
         return await ApiMovieWriteOperations.PatchFileAsync(id, fileId, body, movies, details, ct).ToResultAsync(TypedResults.Ok);
     }
 
-    public static Task<IResult> AddActorAsync(HttpContext http, int id, MovieActorRequest? request, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
+    public static Task<IResult> AddActorAsync(HttpContext http, int id, MovieActorRequest? request, IMovieService movies, IActorService actors, IMovieDetailQueryService details, CancellationToken ct) =>
         request?.ActorId is not { } actorId
             ? Task.FromResult(Invalid("actorId", "actorId is required."))
-            : ApiMovieWriteOperations.AddActorAsync(id, actorId, movies, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+            : ApiMovieWriteOperations.AddActorAsync(id, actorId, movies, actors, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> RemoveActorAsync(HttpContext http, int id, int actorId, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
-        ApiMovieWriteOperations.RemoveActorAsync(id, actorId, movies, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> RemoveActorAsync(HttpContext http, int id, int actorId, IMovieService movies, IActorService actors, IMovieDetailQueryService details, CancellationToken ct) =>
+        ApiMovieWriteOperations.RemoveActorAsync(id, actorId, movies, actors, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="name">The cast name to remove, as /movies/{id}/cast lists it.</param>
     public static Task<IResult> RemoveCastNameAsync(HttpContext http, int id, string? name, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>

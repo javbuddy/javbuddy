@@ -87,7 +87,7 @@ public class ApiOperationsTests
             .Returns(new MovieBulkEditOutcome(null, []));
 
         var outcome = await ApiMovieWriteOperations.BulkEditAsync(
-            new MovieBulkEditRequest([.. Enumerable.Range(1, count)], IsFavorite: true), max, bulk, default);
+            new MovieBulkEditRequest([.. Enumerable.Range(1, count)], IsFavorite: true), max, bulk, Substitute.For<ITagService>(), default);
 
         Assert.Equal(accepted, outcome.Error is null);
         if (!accepted)
@@ -102,8 +102,8 @@ public class ApiOperationsTests
     {
         var bulk = Substitute.For<IMovieBulkEditService>();
 
-        var empty = await ApiMovieWriteOperations.BulkEditAsync(new MovieBulkEditRequest([1]), 200, bulk, default);
-        var both = await ApiMovieWriteOperations.BulkEditAsync(new MovieBulkEditRequest([1], AddTagIds: [3], RemoveTagIds: [3]), 200, bulk, default);
+        var empty = await ApiMovieWriteOperations.BulkEditAsync(new MovieBulkEditRequest([1]), 200, bulk, Substitute.For<ITagService>(), default);
+        var both = await ApiMovieWriteOperations.BulkEditAsync(new MovieBulkEditRequest([1], AddTagIds: [3], RemoveTagIds: [3]), 200, bulk, Substitute.For<ITagService>(), default);
 
         Assert.Contains("", empty.Error!.FieldErrors!.Keys);
         Assert.Contains("removeTagIds", both.Error!.FieldErrors!.Keys);

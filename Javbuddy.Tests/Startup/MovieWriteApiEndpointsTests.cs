@@ -246,15 +246,18 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     }
 
     [Fact]
-    public async Task Bulk_UnknownTag_Is422_AndChangesNothing()
+    public async Task Bulk_UnknownTag_Is404_AndChangesNothing()
     {
         var movie = await SeedAsync(new Movie { Code = "APIBLK-3" });
 
-        var json = JsonSerializer.Serialize(new { movieIds = new[] { movie.Id }, status = "got", addTagIds = new[] { 987654 } });
-        var problem = await ProblemAsync(await Client().PostAsync("/api/v1/movies/bulk", Body(json)), HttpStatusCode.UnprocessableEntity);
+        foreach (var field in new[] { "addTagIds", "removeTagIds" })
+        {
+            var json = $$"""{"movieIds":[{{movie.Id}}],"status":"got","{{field}}":[987654]}""";
+            var problem = await ProblemAsync(await Client().PostAsync("/api/v1/movies/bulk", Body(json)), HttpStatusCode.NotFound);
 
-        Assert.Contains("987654", problem.GetProperty("detail").GetString());
-        Assert.Equal(MovieStatus.Missing, (await ReadMovieAsync(movie.Id)).Status);
+            Assert.Equal("No tag has the id 987654.", problem.GetProperty("detail").GetString());
+            Assert.Equal(MovieStatus.Missing, (await ReadMovieAsync(movie.Id)).Status);
+        }
     }
 
     // ---- PATCH /movies/{id}/metadata ----
@@ -399,7 +402,7 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         Assert.Empty(cleared.GetProperty("cast").EnumerateArray());
         await ProblemAsync(await client.DeleteAsync($"/api/v1/movies/{movie.Id}/cast"), HttpStatusCode.BadRequest);
         await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/actors", Body("{}")), HttpStatusCode.BadRequest);
-        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/actors", Body("""{"actorId":999999}""")), HttpStatusCode.UnprocessableEntity);
+        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/actors", Body("""{"actorId":999999}""")), HttpStatusCode.NotFound);
     }
 
     // ---- tags ----
@@ -423,7 +426,26 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         var removedWithClips = await JsonAsync(await client.DeleteAsync($"/api/v1/movies/{movie.Id}/tags/{tag.Id}?includeClips=true"));
         Assert.DoesNotContain(removedWithClips.GetProperty("tags").EnumerateArray(), t => t.GetProperty("id").GetInt32() == tag.Id);
         await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/tags", Body("{}")), HttpStatusCode.BadRequest);
-        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/tags", Body("""{"tagId":999999}""")), HttpStatusCode.UnprocessableEntity);
+        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/tags", Body("""{"tagId":999999}""")), HttpStatusCode.NotFound);
+    }
+
+    // API-3 (#279): an unknown actor or tag id, in the path or the body, is a 404 naming it, checked before the
+    // write, not the service's 422 or a 200 no-op.
+    [Theory]
+    [InlineData("POST", "/actors", """{"actorId":999999}""", "actor")]
+    [InlineData("DELETE", "/actors/999999", "", "actor")]
+    [InlineData("POST", "/tags", """{"tagId":999999}""", "tag")]
+    [InlineData("DELETE", "/tags/999999", "", "tag")]
+    [InlineData("DELETE", "/tags/999999?includeClips=true", "", "tag")]
+    public async Task UnknownActorOrTag_OnAKnownMovie_Is404(string method, string path, string json, string kind)
+    {
+        var movie = await SeedAsync(new Movie { Code = $"API3-{Guid.NewGuid():N}"[..16] });
+        var request = new HttpRequestMessage(new HttpMethod(method), $"/api/v1/movies/{movie.Id}{path}");
+        if (json.Length > 0) request.Content = Body(json);
+
+        var problem = await ProblemAsync(await Client().SendAsync(request), HttpStatusCode.NotFound);
+
+        Assert.Equal($"No {kind} has the id 999999.", problem.GetProperty("detail").GetString());
     }
 
     // ---- rescan, Javinizer, .nfo ----
