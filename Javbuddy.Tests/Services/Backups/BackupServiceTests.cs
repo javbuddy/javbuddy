@@ -169,6 +169,24 @@ public sealed class BackupServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ImportAsync_RejectsABackupInANewerFormat()
+    {
+        var entry = await env.Service.CreateAsync(BackupKind.Manual);
+        var zip = Path.Combine(env.Location.Folder, entry.FileName);
+        var database = Path.Combine(env.Location.Folder, "newer-format.db");
+        await BackupArchive.ExtractDatabaseAsync(zip, database, long.MaxValue, CancellationToken.None);
+        var newer = Path.Combine(env.Location.Folder, "newer-format.zip");
+        await BackupArchive.CreateAsync(newer, database, entry.Manifest with { FormatVersion = BackupManifest.CurrentFormatVersion + 1 }, CancellationToken.None);
+
+        await using var stream = File.OpenRead(newer);
+        var result = await env.Service.ImportAsync(stream);
+
+        Assert.False(result.Success);
+        Assert.Contains("newer backup format", result.ErrorMessage);
+        Assert.Single(await env.Service.ListAsync());
+    }
+
+    [Fact]
     public async Task StageRestoreAsync_ThenApply_ReplacesTheDatabaseAndKeepsAPreRestoreBackup()
     {
         await env.AddTagsAsync(2);
@@ -196,6 +214,24 @@ public sealed class BackupServiceTests : IDisposable
         var result = await env.Service.StageRestoreAsync("javbuddy-manual-19990101-000000.zip");
 
         Assert.False(result.Success);
+        Assert.False(env.Service.RestorePending);
+    }
+
+    [Fact]
+    public async Task StageRestoreAsync_RefusesABackupInANewerFormat_AndStagesNothing()
+    {
+        var entry = await env.Service.CreateAsync(BackupKind.Manual);
+        var zip = Path.Combine(env.Location.Folder, entry.FileName);
+        var database = Path.Combine(env.Location.Folder, "newer-format.db");
+        await BackupArchive.ExtractDatabaseAsync(zip, database, long.MaxValue, CancellationToken.None);
+        // Written over the listed backup, as a newer build's backup copied into the folder would be.
+        File.Delete(zip);
+        await BackupArchive.CreateAsync(zip, database, entry.Manifest with { FormatVersion = BackupManifest.CurrentFormatVersion + 1 }, CancellationToken.None);
+
+        var result = await env.Service.StageRestoreAsync(entry.FileName);
+
+        Assert.False(result.Success);
+        Assert.Contains("newer backup format", result.ErrorMessage);
         Assert.False(env.Service.RestorePending);
     }
 

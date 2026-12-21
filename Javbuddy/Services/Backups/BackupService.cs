@@ -315,9 +315,15 @@ public sealed class BackupService(
     /// can't be used, or null. Leaves the extracted database there for the caller.</summary>
     private static async Task<string?> ValidateArchiveAsync(string zipPath, string workFolder, CancellationToken ct)
     {
-        if (BackupArchive.ReadManifest(zipPath) is null)
+        if (BackupArchive.ReadManifest(zipPath) is not { } manifest)
         {
             return "The file is not a Javbuddy backup.";
+        }
+
+        if (manifest.FormatVersion > BackupManifest.CurrentFormatVersion)
+        {
+            return $"The backup uses a newer backup format (version {manifest.FormatVersion}) than this version of Javbuddy "
+                + $"can read (version {BackupManifest.CurrentFormatVersion}); update Javbuddy to restore it.";
         }
 
         var database = Path.Combine(workFolder, BackupArchive.DatabaseEntryName);

@@ -145,6 +145,7 @@ Javbuddy also has an MCP server at `/mcp`, so an AI assistant such as Claude Cod
 - [Operations](docs/operations.md) — resources, logs, health and metrics, data locations, uninstalling
 - [Local library format](docs/local-library-format.md) — folder layout, `.nfo` dialects, `.actors/`
 - [Jellyfin integration](docs/jellyfin-integration.md) — the "Open in Jellyfin" links
+- [Compatibility and versioning](docs/compatibility.md) — what SemVer protects from 1.0 on (API, MCP, settings, addresses, files) and what it doesn't
 - [Screenshots](docs/screenshots.md) — the main pages, shown with a fictional demo library
 - [Credits & inspirations](docs/credits.md) — the projects and data sources Javbuddy builds on
 

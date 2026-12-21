@@ -53,7 +53,7 @@ In Linux, Docker, and shell environments, nested JSON configuration keys use dou
 |---|---|---|---|
 | `Database:Provider` | `Database__Provider` | `Sqlite` | Database provider: `Sqlite` or `Postgres` (see [PostgreSQL](#postgresql)). |
 | `ConnectionStrings:Default` | `ConnectionStrings__Default` | `Data Source=Javbuddy.db` | SQLite connection string or database file path; with `Postgres`, an Npgsql connection string (required, no default). |
-| `Data:Path` | `Data__Path` | the working directory (`/data` in Docker) | With `Postgres` only: the folder for the files that otherwise sit next to the SQLite database (`backups/` and the r18.dev reference database). Ignored with SQLite. |
+| `Data:Path` | `Data__Path` | the working directory (`/data` in Docker) | The data folder when the database is `Postgres`, which has no file to sit next to. With SQLite (the default) it has no effect, even when set: the data folder is always the folder of the database file in `ConnectionStrings__Default`. The data folder holds the default backup folder (`backups/`, unless `Backup__Path` is set), the r18.dev reference database (`Javbuddy.r18dev.db`; with SQLite it's named after the database file, so `Javbuddy.db` gives `Javbuddy.r18dev.db`) and `file-operations/`, the journal that lets Javbuddy clean up at the next start after a video repair, chapter write or VR merge was interrupted mid-run (putting a parked original back where its video is missing). The Docker image sets it to `/data`, the same folder as its SQLite file, so both providers keep these files in `/data`. |
 | `DataProtection:KeysPath` | `DataProtection__KeysPath` | *(system default)* | Directory for ASP.NET Data Protection XML keyring (persists auth cookies across container restarts). |
 
 #### PostgreSQL
@@ -351,7 +351,7 @@ The once-a-minute scheduler check and the `/metrics` gauge refresh aren't traced
 
 ### Metrics (Prometheus)
 
-`/metrics` serves Prometheus metrics (text exposition format), unauthenticated, like the health probes: ASP.NET Core, HttpClient, .NET runtime and EF Core instrumentation from OpenTelemetry, plus Javbuddy's own series below. Its own series' names and labels are a stable contract from 1.0 on; a rename is a breaking change and is listed in the CHANGELOG. Only counters end in `_total`. A counter or histogram appears once it has recorded something, and a gauge marked *absent* has no sample until there is a value. Library counts (movies, actors, library composition, image cache size, last backup) are refreshed in the background while something scrapes, so they can lag a few minutes behind.
+`/metrics` serves Prometheus metrics (text exposition format), unauthenticated, like the health probes: ASP.NET Core, HttpClient, .NET runtime and EF Core instrumentation from OpenTelemetry, plus Javbuddy's own series below. Its own series' names and labels are a stable contract from 1.0 on; a rename is a breaking change and is listed in the CHANGELOG (see [Compatibility and versioning](compatibility.md#health-and-metrics) for what exactly is covered). Only counters end in `_total`. A counter or histogram appears once it has recorded something, and a gauge marked *absent* has no sample until there is a value. Library counts (movies, actors, library composition, image cache size, last backup) are refreshed in the background while something scrapes, so they can lag a few minutes behind.
 
 | Series | Type | Labels | Meaning |
 |---|---|---|---|
