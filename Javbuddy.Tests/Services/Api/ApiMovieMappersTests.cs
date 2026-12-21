@@ -86,8 +86,8 @@ public class ApiMovieMappersTests
         Assert.Equal("/jb/image-cache/UNC-001/poster/thumb?v=123", summary.PosterUrl);
         Assert.Equal("/jb/movies/UNC-001", summary.WebUrl);
         Assert.Contains("\"releaseDate\":\"2024-05-01\"", json);
-        Assert.Contains("\"contentType\":\"Uncensored\"", json);
-        Assert.Contains("\"status\":\"Got\"", json);
+        Assert.Contains("\"contentType\":\"uncensored\"", json);
+        Assert.Contains("\"status\":\"got\"", json);
     }
 
     [Fact]
@@ -213,9 +213,9 @@ public class ApiMovieMappersTests
 
         var status = ApiMappers.ToNfoStatus(movie, check, null);
 
-        Assert.Equal(NfoDriftKind.Unreadable, status.Direction);
+        Assert.Equal(ApiNfoDrift.Unreadable, status.Direction);
         Assert.Equal("Error reading .nfo: '…' is locked", status.ConflictDetails);
-        Assert.Contains("\"direction\":\"Unreadable\"", JsonSerializer.Serialize(status, WebJson));
+        Assert.Contains("\"direction\":\"unreadable\"", JsonSerializer.Serialize(status, WebJson));
     }
 
     [Fact]
@@ -276,7 +276,7 @@ public class ApiMovieMappersTests
     public void QueryRequest_ReadsEnumNamesFromJson()
     {
         var request = JsonSerializer.Deserialize<MovieQueryRequest>(
-            """{"filter":{"status":"got","features":["Favorites","hasTrickplay"],"resolutions":["FourK"]},"sort":"release","desc":true,"take":10}""",
+            """{"filter":{"status":"got","features":["favorites","hasTrickplay"],"resolutions":["fourK"]},"sort":"release","desc":true,"take":10}""",
             WebJson);
 
         Assert.NotNull(request?.Filter);

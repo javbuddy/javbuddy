@@ -83,7 +83,7 @@ public class ApiMovieWriteMappersTests
     [Fact]
     public void TryReadFilePatch_ReadsEachPart()
     {
-        Assert.True(ApiMappers.TryReadFilePatch(Json("""{"isPrimary":true,"vrType":"vr180 sbs","contentType":"Censored"}"""), out var edit, out _));
+        Assert.True(ApiMappers.TryReadFilePatch(Json("""{"isPrimary":true,"vrType":"vr180 sbs","contentType":"censored"}"""), out var edit, out _));
         Assert.Equal(new MovieFileEdit(true, true, VrFormat.Vr180Sbs, false, MovieContentType.Censored), edit);
 
         Assert.True(ApiMappers.TryReadFilePatch(Json("""{"vrType":null}"""), out var flat, out _));
@@ -157,12 +157,12 @@ public class ApiMovieWriteMappersTests
     [Fact]
     public void Requests_ReadEnumsByName()
     {
-        var status = JsonSerializer.Deserialize<MovieStatusRequest>("""{"status":"Got"}""", WebJson);
-        var bulk = JsonSerializer.Deserialize<MovieBulkEditRequest>("""{"movieIds":[1],"status":"Missing"}""", WebJson);
+        var status = JsonSerializer.Deserialize<MovieStatusRequest>("""{"status":"got"}""", WebJson);
+        var bulk = JsonSerializer.Deserialize<MovieBulkEditRequest>("""{"movieIds":[1],"status":"wanted"}""", WebJson);
         var apply = JsonSerializer.Deserialize<JavinizerApplyRequest>("""{"fetchId":"x","fields":["title","cast"]}""", WebJson);
 
-        Assert.Equal(MovieStatus.Got, status!.Status);
-        Assert.Equal(MovieStatus.Missing, bulk!.Status);
+        Assert.Equal(ApiMovieStatus.Got, status!.Status);
+        Assert.Equal(ApiMovieStatus.Wanted, bulk!.Status);
         Assert.Equal([JavinizerField.Title, JavinizerField.Cast], apply!.Fields);
         Assert.Null(JsonSerializer.Deserialize<MovieStatusRequest>("{}", WebJson)!.Status);
         Assert.ThrowsAny<JsonException>(() => JsonSerializer.Deserialize<MovieStatusRequest>("""{"status":"Owned"}""", WebJson));

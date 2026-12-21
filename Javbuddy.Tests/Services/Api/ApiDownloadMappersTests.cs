@@ -159,6 +159,6 @@ public class ApiDownloadMappersTests
     {
         Assert.Equal("\"downloading\"", JsonSerializer.Serialize(DownloadStatus.Downloading));
         Assert.Equal("\"finished\"", JsonSerializer.Serialize(ClientTorrentState.Finished));
-        Assert.Contains("\"PreviousStatus\":\"Got\"", JsonSerializer.Serialize(new DeletedMovieItem(1, "A-1", null, MovieStatus.Got, DateTime.UtcNow, "/movies/A-1")));
+        Assert.Contains("\"PreviousStatus\":\"got\"", JsonSerializer.Serialize(new DeletedMovieItem(1, "A-1", null, ApiMovieStatus.Got, DateTime.UtcNow, "/movies/A-1")));
     }
 }

@@ -70,7 +70,7 @@ public sealed record TagMergeRequest(int? TargetTagId, bool? CreateReplacementRu
 /// <summary>What POST /tags/bulk does to each tag: <c>approve</c> it, <c>ignore</c> it (delete it from every movie and
 /// scene and keep metadata from adding it again, as the Tags page's Ignore does), or <c>merge</c> it into
 /// <c>targetTagId</c>.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<TagBulkAction>))]
+[JsonConverter(typeof(ApiEnumConverter<TagBulkAction>))]
 public enum TagBulkAction
 {
     [JsonStringEnumMemberName("approve")] Approve,

@@ -54,13 +54,13 @@ public static class ApiMovieOperations
         MovieStatus? status = null;
         if (!string.IsNullOrWhiteSpace(query.Status))
         {
-            if (Enum.TryParse<MovieStatus>(query.Status.Trim(), ignoreCase: true, out var parsed) && Enum.IsDefined(parsed))
+            if (ApiEnum.TryParse<ApiMovieStatus>(query.Status, out var parsed))
             {
-                status = parsed;
+                status = ApiMappers.ToMovieStatus(parsed);
             }
             else
             {
-                errors["status"] = ["status must be got or missing."];
+                errors["status"] = [$"status must be {string.Join(" or ", ApiEnum.Names<ApiMovieStatus>())}."];
             }
         }
         if (query.Favorite == false)
@@ -121,8 +121,9 @@ public static class ApiMovieOperations
         resolved = new MovieGridSort(field, desc ?? string.IsNullOrWhiteSpace(sort), RandomSeed: 1);
     }
 
-    /// <summary>Checks a /movies/query filter's enums. They also accept numbers, so an undefined one is caught here
-    /// rather than reaching the query.</summary>
+    /// <summary>Checks a /movies/query filter's enums. Numbers are refused when the body is read, but the string-enum
+    /// converter still reads comma-joined names ("only, exclude") as one OR-ed value, so one that names no value is
+    /// caught here rather than reaching the query.</summary>
     public static void ValidateFilter(MovieQueryFilter? filter, Dictionary<string, string[]> errors)
     {
         if (filter is null) return;
@@ -140,7 +141,7 @@ public static class ApiMovieOperations
     {
         if (values is not null && values.Any(v => !Enum.IsDefined(v)))
         {
-            errors[key] = [$"Each value must be one of {string.Join(", ", Enum.GetNames<T>())}."];
+            errors[key] = [$"Each value must be one of {string.Join(", ", ApiEnum.Names<T>())}."];
         }
     }
 

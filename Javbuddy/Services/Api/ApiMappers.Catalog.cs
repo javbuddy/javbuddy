@@ -78,6 +78,13 @@ public static partial class ApiMappers
         NullIfBlank(view.Candidate.CoverImageUrl),
         MovieWebUrl(pathBase, view.Candidate.Code));
 
+    public static ApiDiscoverStatus ToApiDiscoverStatus(DiscoveredMovieStatus status) => status switch
+    {
+        DiscoveredMovieStatus.Dismissed => ApiDiscoverStatus.Dismissed,
+        DiscoveredMovieStatus.Added => ApiDiscoverStatus.Added,
+        _ => ApiDiscoverStatus.New,
+    };
+
     public static DiscoverCandidate ToDiscoverCandidate(DiscoveredMovieCandidateView view, string pathBase) => new(
         view.Candidate.Id,
         view.Candidate.Code,
@@ -85,7 +92,7 @@ public static partial class ApiMappers
         view.Candidate.Studio,
         DateOf(view.Candidate.ReleaseDate),
         view.Candidate.IsUpcoming,
-        view.Candidate.Status,
+        ToApiDiscoverStatus(view.Candidate.Status),
         NullIfBlank(view.Candidate.CoverImageUrl),
         view.Candidate.GalleryImageUrls,
         [.. view.Actresses.Select(a => new DiscoverActress(

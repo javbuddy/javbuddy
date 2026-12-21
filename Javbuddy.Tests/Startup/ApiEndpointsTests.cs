@@ -185,7 +185,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         AssertUtc(discovery.GetProperty("nextRunAt"));
         var run = tasks.GetProperty("history").EnumerateArray().Single(r => r.GetProperty("summary").GetString() == "found 3");
         Assert.Equal("movie-discovery-scan", run.GetProperty("slug").GetString());
-        Assert.Equal("Succeeded", run.GetProperty("status").GetString());
+        Assert.Equal("succeeded", run.GetProperty("status").GetString());
         Assert.Equal("2026-01-02T03:00:00Z", run.GetProperty("queuedAt").GetString());
     }
 
@@ -203,9 +203,9 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
 
         Assert.Equal("trickplay-backfill", task.GetProperty("slug").GetString());
         Assert.Equal("Trickplay Backfill", task.GetProperty("name").GetString());
-        Assert.Equal("Running", task.GetProperty("latest").GetProperty("status").GetString());
+        Assert.Equal("running", task.GetProperty("latest").GetProperty("status").GetString());
         Assert.Equal(2, task.GetProperty("latest").GetProperty("progressCurrent").GetInt32());
-        Assert.Equal("Failed", task.GetProperty("lastCompleted").GetProperty("status").GetString());
+        Assert.Equal("failed", task.GetProperty("lastCompleted").GetProperty("status").GetString());
         Assert.Equal("boom", task.GetProperty("lastCompleted").GetProperty("error").GetString());
     }
 
@@ -277,7 +277,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var movie = Assert.Single(results.GetProperty("movies").EnumerateArray());
         Assert.Equal("APISRCH-001", movie.GetProperty("code").GetString());
         Assert.Equal("Api Search Movie", movie.GetProperty("title").GetString());
-        Assert.Equal("Got", movie.GetProperty("status").GetString());
+        Assert.Equal("got", movie.GetProperty("status").GetString());
         Assert.True(movie.GetProperty("isFavorite").GetBoolean());
         Assert.Equal("/movies/APISRCH-001", movie.GetProperty("webUrl").GetString());
         Assert.StartsWith("/image-cache/APISRCH-001/poster/thumb", movie.GetProperty("posterUrl").GetString());
@@ -547,6 +547,13 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("TagBulkAction", new[] { "approve", "ignore", "merge" })]
     [InlineData("DownloadStatus", new[] { "queued", "downloading", "seeding", "completed", "removed", "error" })]
     [InlineData("ClientTorrentState", new[] { "downloading", "finished", "paused", "error", "other" })]
+    [InlineData("ApiMovieStatus", new[] { "wanted", "got" })]
+    [InlineData("ApiContentType", new[] { "censored", "uncensored", "decensored" })]
+    [InlineData("ApiNfoDrift", new[] { "none", "javbuddyChanged", "externalEdit", "bothChanged", "unreadable" })]
+    [InlineData("ApiDiscoverStatus", new[] { "new", "dismissed", "added" })]
+    [InlineData("TaskRunStatus", new[] { "queued", "running", "succeeded", "failed" })]
+    [InlineData("StatusFilter", new[] { "wanted", "got" })]
+    [InlineData("FeatureFilter", new[] { "hasSubtitles", "hasTrailers", "multipleVersions", "unmatchedActors", "missingCast", "brokenBFrames", "favorites", "hasFavoriteScene", "vr", "hasFavoriteActor", "hasRetiredActor", "metadataIncomplete", "hasUnidentifiedActor", "hasTrickplay" })]
     public async Task OpenApiDocument_ShowsClipEnumsAsTheirJsonNames(string schema, string[] expected)
     {
         var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));

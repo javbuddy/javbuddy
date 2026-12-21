@@ -100,7 +100,7 @@ public class ApiCatalogMappersTests
 
         Assert.Equal(new DateOnly(2026, 12, 1), candidate.ReleaseDate);
         Assert.Equal("/jb/movies/SSIS-001", candidate.WebUrl);
-        Assert.Equal(DiscoveredMovieStatus.Dismissed, candidate.Status);
+        Assert.Equal(ApiDiscoverStatus.Dismissed, candidate.Status);
         Assert.Equal(["https://studio.example/1.jpg", "https://studio.example/2.jpg"], candidate.GalleryUrls);
         Assert.Equal(DateTimeKind.Utc, candidate.FirstSeenAt.Kind);
         Assert.Equal([new DiscoverActress("Yua", 3, "/jb/actors/Mikami%20Yua"), new DiscoverActress("Nobody", null, null)], candidate.Actresses);

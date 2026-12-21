@@ -1,16 +1,43 @@
 using System.Text.Json.Serialization;
-using Javbuddy.Models;
 
 namespace Javbuddy.Services.Api;
 
-// The /api/v1 movie, code-status, parse and lookup contracts (see ApiContracts.cs for the conventions). Enums that only
-// the API uses carry their string converter on the type, so lists of them serialize as names too; the app's own enums
-// (MovieStatus, MovieContentType, NfoDriftKind) carry it per property, as in ApiContracts.cs. Release dates are calendar
-// dates ("2024-05-01"), not instants.
+// The /api/v1 movie, code-status, parse and lookup contracts (see ApiContracts.cs for the conventions, enums included).
+// Release dates are calendar dates ("2024-05-01"), not instants.
+
+/// <summary>A tracked movie's status: <c>wanted</c> (not in the library yet) or <c>got</c>.</summary>
+[JsonConverter(typeof(ApiEnumConverter<ApiMovieStatus>))]
+public enum ApiMovieStatus
+{
+    [JsonStringEnumMemberName("wanted")] Wanted,
+    [JsonStringEnumMemberName("got")] Got,
+}
+
+/// <summary>A movie's or version's content type. <c>decensored</c>: a censored release whose mosaic was removed by a
+/// model.</summary>
+[JsonConverter(typeof(ApiEnumConverter<ApiContentType>))]
+public enum ApiContentType
+{
+    [JsonStringEnumMemberName("censored")] Censored,
+    [JsonStringEnumMemberName("uncensored")] Uncensored,
+    [JsonStringEnumMemberName("decensored")] Decensored,
+}
+
+/// <summary>How a movie's .nfo differs from Javbuddy's metadata: <c>none</c>, <c>javbuddyChanged</c> (Javbuddy's side
+/// changed), <c>externalEdit</c> (the .nfo was edited outside Javbuddy), <c>bothChanged</c>, or <c>unreadable</c>.</summary>
+[JsonConverter(typeof(ApiEnumConverter<ApiNfoDrift>))]
+public enum ApiNfoDrift
+{
+    [JsonStringEnumMemberName("none")] None,
+    [JsonStringEnumMemberName("javbuddyChanged")] JavbuddyChanged,
+    [JsonStringEnumMemberName("externalEdit")] ExternalEdit,
+    [JsonStringEnumMemberName("bothChanged")] BothChanged,
+    [JsonStringEnumMemberName("unreadable")] Unreadable,
+}
 
 /// <summary>Where a code stands in the library. <c>downloading</c> is a wanted movie with an active torrent; <c>got</c>
 /// beats both; <c>deleted</c> is a code that isn't tracked now but is in the delete history.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<CodeLibraryStatus>))]
+[JsonConverter(typeof(ApiEnumConverter<CodeLibraryStatus>))]
 public enum CodeLibraryStatus
 {
     [JsonStringEnumMemberName("untracked")] Untracked,
@@ -56,10 +83,10 @@ public sealed record MovieSummary(
     string? Title,
     string? Studio,
     DateOnly? ReleaseDate,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<MovieStatus>))] MovieStatus Status,
+    ApiMovieStatus Status,
     bool IsFavorite,
     bool IsVr,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<MovieContentType>))] MovieContentType ContentType,
+    ApiContentType ContentType,
     int FileCount,
     string? PosterUrl,
     string WebUrl);
@@ -86,10 +113,10 @@ public sealed record MovieDetail(
     int? RuntimeMinutes,
     double? RatingScore,
     int? RatingVotes,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<MovieStatus>))] MovieStatus Status,
+    ApiMovieStatus Status,
     bool IsFavorite,
     bool IsVr,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<MovieContentType>))] MovieContentType ContentType,
+    ApiContentType ContentType,
     bool HasBrokenBFrames,
     MovieReviewState Review,
     DateTime AddedAt,
@@ -97,7 +124,7 @@ public sealed record MovieDetail(
     IReadOnlyList<string> Genres,
     IReadOnlyList<CastMember> Cast,
     IReadOnlyList<MovieVersion> Versions,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<NfoDriftKind>))] NfoDriftKind NfoDrift,
+    ApiNfoDrift NfoDrift,
     string? PosterUrl,
     string WebUrl,
     string? JellyfinUrl,
@@ -131,7 +158,7 @@ public sealed record MovieVersion(
     int? BitrateKbps,
     double? DurationSeconds,
     string? VrType,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<MovieContentType>))] MovieContentType ContentType);
+    ApiContentType ContentType);
 
 /// <summary>GET /movies/{id}/nfo: the movie's .nfo checked against Javbuddy's metadata just now. <c>direction</c> says
 /// which side changed; <c>proposedNfo</c> is the .nfo as Javbuddy would write it, null when the movie has no readable
@@ -140,7 +167,7 @@ public sealed record NfoStatus(
     int MovieId,
     string Code,
     bool HasConflict,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<NfoDriftKind>))] NfoDriftKind Direction,
+    ApiNfoDrift Direction,
     string? ConflictDetails,
     string? ProposedNfo);
 
@@ -151,7 +178,7 @@ public sealed record DeletePreview(string? FolderName, IReadOnlyList<DeletePrevi
 
 public sealed record DeletePreviewFile(string Path, long SizeBytes);
 
-[JsonConverter(typeof(JsonStringEnumConverter<LookupSource>))]
+[JsonConverter(typeof(ApiEnumConverter<LookupSource>))]
 public enum LookupSource
 {
     [JsonStringEnumMemberName("r18dev")] R18Dev,
@@ -208,72 +235,72 @@ public sealed record MovieRangeBounds(Bounds? ReleaseYear, Bounds? RuntimeMinute
 
 // ---- POST /movies/query ----
 
-[JsonConverter(typeof(JsonStringEnumConverter<ResolutionFilter>))]
+[JsonConverter(typeof(ApiEnumConverter<ResolutionFilter>))]
 public enum ResolutionFilter
 {
-    Sd,
-    Hd,
-    FourK,
-    EightK,
+    [JsonStringEnumMemberName("sd")] Sd,
+    [JsonStringEnumMemberName("hd")] Hd,
+    [JsonStringEnumMemberName("fourK")] FourK,
+    [JsonStringEnumMemberName("eightK")] EightK,
 }
 
-[JsonConverter(typeof(JsonStringEnumConverter<ScanTypeFilter>))]
+[JsonConverter(typeof(ApiEnumConverter<ScanTypeFilter>))]
 public enum ScanTypeFilter
 {
-    Progressive,
-    Interlaced,
+    [JsonStringEnumMemberName("progressive")] Progressive,
+    [JsonStringEnumMemberName("interlaced")] Interlaced,
 }
 
 /// <summary>The Movies grid's Features filter; every one picked must hold.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<FeatureFilter>))]
+[JsonConverter(typeof(ApiEnumConverter<FeatureFilter>))]
 public enum FeatureFilter
 {
-    HasSubtitles,
-    HasTrailers,
-    MultipleVersions,
-    UnmatchedActors,
-    MissingCast,
-    BrokenBFrames,
-    Favorites,
-    HasFavoriteScene,
-    Vr,
-    HasFavoriteActor,
-    HasRetiredActor,
-    MetadataIncomplete,
-    HasUnidentifiedActor,
-    HasTrickplay,
+    [JsonStringEnumMemberName("hasSubtitles")] HasSubtitles,
+    [JsonStringEnumMemberName("hasTrailers")] HasTrailers,
+    [JsonStringEnumMemberName("multipleVersions")] MultipleVersions,
+    [JsonStringEnumMemberName("unmatchedActors")] UnmatchedActors,
+    [JsonStringEnumMemberName("missingCast")] MissingCast,
+    [JsonStringEnumMemberName("brokenBFrames")] BrokenBFrames,
+    [JsonStringEnumMemberName("favorites")] Favorites,
+    [JsonStringEnumMemberName("hasFavoriteScene")] HasFavoriteScene,
+    [JsonStringEnumMemberName("vr")] Vr,
+    [JsonStringEnumMemberName("hasFavoriteActor")] HasFavoriteActor,
+    [JsonStringEnumMemberName("hasRetiredActor")] HasRetiredActor,
+    [JsonStringEnumMemberName("metadataIncomplete")] MetadataIncomplete,
+    [JsonStringEnumMemberName("hasUnidentifiedActor")] HasUnidentifiedActor,
+    [JsonStringEnumMemberName("hasTrickplay")] HasTrickplay,
 }
 
-[JsonConverter(typeof(JsonStringEnumConverter<ContentTypeFilter>))]
+[JsonConverter(typeof(ApiEnumConverter<ContentTypeFilter>))]
 public enum ContentTypeFilter
 {
-    Censored,
-    Uncensored,
-    Decensored,
+    [JsonStringEnumMemberName("censored")] Censored,
+    [JsonStringEnumMemberName("uncensored")] Uncensored,
+    [JsonStringEnumMemberName("decensored")] Decensored,
 }
 
-[JsonConverter(typeof(JsonStringEnumConverter<NfoDriftFilter>))]
+[JsonConverter(typeof(ApiEnumConverter<NfoDriftFilter>))]
 public enum NfoDriftFilter
 {
-    JavbuddyChanged,
-    ExternalEdit,
-    BothChanged,
-    Unreadable,
+    [JsonStringEnumMemberName("javbuddyChanged")] JavbuddyChanged,
+    [JsonStringEnumMemberName("externalEdit")] ExternalEdit,
+    [JsonStringEnumMemberName("bothChanged")] BothChanged,
+    [JsonStringEnumMemberName("unreadable")] Unreadable,
 }
 
-[JsonConverter(typeof(JsonStringEnumConverter<StatusFilter>))]
+[JsonConverter(typeof(ApiEnumConverter<StatusFilter>))]
 public enum StatusFilter
 {
-    Missing,
-    Got,
+    [JsonStringEnumMemberName("wanted")] Wanted,
+    [JsonStringEnumMemberName("got")] Got,
 }
 
-[JsonConverter(typeof(JsonStringEnumConverter<TransgenderChoice>))]
+[JsonConverter(typeof(ApiEnumConverter<TransgenderChoice>))]
 public enum TransgenderChoice
 {
-    Any,
-    Only,
-    Exclude,
+    [JsonStringEnumMemberName("any")] Any,
+    [JsonStringEnumMemberName("only")] Only,
+    [JsonStringEnumMemberName("exclude")] Exclude,
 }
 
 /// <summary>POST /movies/query. <c>sort</c> is one of added, title, code, size, bitrate, status, release, runtime,
@@ -326,7 +353,7 @@ public sealed record RangesFilter(
     NumberRange? CastSize = null);
 
 /// <summary>One linked actress must meet every criterion set; age is hers on the release date. <c>transgender</c>:
-/// <c>Only</c> needs one transgender actress, <c>Exclude</c> none in the cast.</summary>
+/// <c>only</c> needs one transgender actress, <c>exclude</c> none in the cast.</summary>
 public sealed record ActorAttributesFilter(
     IReadOnlyList<string>? CupSizes = null,
     NumberRange? Height = null,

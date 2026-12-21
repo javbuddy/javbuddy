@@ -80,7 +80,7 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         var id = movie.GetProperty("id").GetInt32();
         Assert.Equal($"/api/v1/movies/{id}", response.Headers.Location?.OriginalString);
         Assert.Equal("APIADD-100", movie.GetProperty("code").GetString());
-        Assert.Equal("Missing", movie.GetProperty("status").GetString());
+        Assert.Equal("wanted", movie.GetProperty("status").GetString());
         Assert.Equal(MovieStatus.Missing, (await ReadMovieAsync(id)).Status);
     }
 
@@ -119,11 +119,11 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         var movie = await SeedAsync(new Movie { Code = "APISET-1" });
         var client = Client();
 
-        var first = await JsonAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/status", Body("""{"status":"Got"}""")));
-        var again = await JsonAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/status", Body("""{"status":"Got"}""")));
+        var first = await JsonAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/status", Body("""{"status":"got"}""")));
+        var again = await JsonAsync(await client.PutAsync($"/api/v1/movies/{movie.Id}/status", Body("""{"status":"got"}""")));
 
-        Assert.Equal("Got", first.GetProperty("status").GetString());
-        Assert.Equal("Got", again.GetProperty("status").GetString());
+        Assert.Equal("got", first.GetProperty("status").GetString());
+        Assert.Equal("got", again.GetProperty("status").GetString());
         Assert.Equal(MovieStatus.Got, (await ReadMovieAsync(movie.Id)).Status);
     }
 
@@ -168,7 +168,7 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     }
 
     [Theory]
-    [InlineData("PUT", "/status", """{"status":"Got"}""")]
+    [InlineData("PUT", "/status", """{"status":"got"}""")]
     [InlineData("PUT", "/favorite", """{"isFavorite":true}""")]
     [InlineData("PUT", "/broken-bframes", """{"value":true}""")]
     [InlineData("PATCH", "/metadata", """{"title":"x"}""")]
@@ -206,7 +206,7 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         var response = await JsonAsync(await Client().PostAsync("/api/v1/movies/bulk", Body(JsonSerializer.Serialize(new
         {
             movieIds = new[] { first.Id, second.Id, 999999 },
-            status = "Got",
+            status = "got",
             isFavorite = true,
             addTagIds = new[] { tag.Id },
         }))));
@@ -225,8 +225,8 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     }
 
     [Theory]
-    [InlineData("""{"status":"Got"}""")]
-    [InlineData("""{"movieIds":[],"status":"Got"}""")]
+    [InlineData("""{"status":"got"}""")]
+    [InlineData("""{"movieIds":[],"status":"got"}""")]
     [InlineData("""{"movieIds":[1]}""")]
     [InlineData("""{"movieIds":[1],"status":"Owned"}""")]
     [InlineData("""{"movieIds":[1],"status":3}""")]
@@ -239,7 +239,7 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     [Fact]
     public async Task Bulk_TooManyMovies_Is400()
     {
-        var json = JsonSerializer.Serialize(new { movieIds = Enumerable.Range(1, 501), status = "Got" });
+        var json = JsonSerializer.Serialize(new { movieIds = Enumerable.Range(1, 501), status = "got" });
 
         await ProblemAsync(await Client().PostAsync("/api/v1/movies/bulk", Body(json)), HttpStatusCode.BadRequest);
     }
@@ -249,7 +249,7 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     {
         var movie = await SeedAsync(new Movie { Code = "APIBLK-3" });
 
-        var json = JsonSerializer.Serialize(new { movieIds = new[] { movie.Id }, status = "Got", addTagIds = new[] { 987654 } });
+        var json = JsonSerializer.Serialize(new { movieIds = new[] { movie.Id }, status = "got", addTagIds = new[] { 987654 } });
         var problem = await ProblemAsync(await Client().PostAsync("/api/v1/movies/bulk", Body(json)), HttpStatusCode.UnprocessableEntity);
 
         Assert.Contains("987654", problem.GetProperty("detail").GetString());
@@ -264,14 +264,14 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         var movie = await SeedAsync(new Movie { Code = "APIMETA-1", MetaTitle = "Old Title", MetaStudio = "Old Studio", MetaLabel = "Kept Label" });
 
         var result = await JsonAsync(await PatchAsync(Client(), $"/api/v1/movies/{movie.Id}/metadata",
-            """{"title":"New Title","studio":null,"releaseDate":"2024-05-01","contentType":"Uncensored"}"""));
+            """{"title":"New Title","studio":null,"releaseDate":"2024-05-01","contentType":"uncensored"}"""));
 
         var detail = result.GetProperty("movie");
         Assert.Equal("New Title", detail.GetProperty("title").GetString());
         Assert.Equal(JsonValueKind.Null, detail.GetProperty("studio").ValueKind);
         Assert.Equal("Kept Label", detail.GetProperty("label").GetString());
         Assert.Equal("2024-05-01", detail.GetProperty("releaseDate").GetString());
-        Assert.Equal("Uncensored", detail.GetProperty("contentType").GetString());
+        Assert.Equal("uncensored", detail.GetProperty("contentType").GetString());
         Assert.Equal(JsonValueKind.Null, result.GetProperty("warning").ValueKind);
         var stored = await ReadMovieAsync(movie.Id);
         Assert.Null(stored.MetaStudio);
@@ -304,13 +304,13 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         var other = movie.MovieFiles.Single(f => !f.IsPrimary);
 
         var versions = await JsonAsync(await PatchAsync(Client(), $"/api/v1/movies/{movie.Id}/files/{other.Id}",
-            """{"isPrimary":true,"vrType":"VR180 SBS","contentType":"Decensored"}"""));
+            """{"isPrimary":true,"vrType":"VR180 SBS","contentType":"decensored"}"""));
 
         var first = versions[0];
         Assert.Equal(other.Id, first.GetProperty("fileId").GetInt32());
         Assert.True(first.GetProperty("isPrimary").GetBoolean());
         Assert.Equal("VR180 SBS", first.GetProperty("vrType").GetString());
-        Assert.Equal("Decensored", first.GetProperty("contentType").GetString());
+        Assert.Equal("decensored", first.GetProperty("contentType").GetString());
         Assert.Equal("APIFILE-1-VR.mp4", first.GetProperty("fileName").GetString());
         Assert.False(versions[1].GetProperty("isPrimary").GetBoolean());
 
@@ -470,7 +470,7 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
 
         Assert.Equal(movie.Id, result.GetProperty("movieId").GetInt32());
         Assert.False(result.GetProperty("written").GetBoolean());
-        Assert.Equal("None", result.GetProperty("drift").GetString());
+        Assert.Equal("none", result.GetProperty("drift").GetString());
     }
 
     [Fact]

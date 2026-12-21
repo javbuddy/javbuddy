@@ -14,7 +14,7 @@ public sealed record ActorGallery(int ActorId, IReadOnlyList<ActorAlbumItem> Alb
 public sealed record ActorAlbumItem(int Id, string Name, int PhotoCount);
 
 /// <summary>What an actor photo is: a still image, an animated GIF or WebP, or a short MP4 or WebM clip.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<ActorPhotoKind>))]
+[JsonConverter(typeof(ApiEnumConverter<ActorPhotoKind>))]
 public enum ActorPhotoKind
 {
     [JsonStringEnumMemberName("still")] Still,

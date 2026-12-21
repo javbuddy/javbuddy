@@ -42,7 +42,7 @@ public static class MovieWriteApiEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         movies.MapPut("/{id:int}/status", SetStatusAsync)
-            .WithSummary("Set the movie's status: Got or Missing")
+            .WithSummary("Set the movie's status: wanted or got")
             .Produces<MovieDetail>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound);
@@ -298,7 +298,7 @@ public static class MovieWriteApiEndpoints
         }
         var written = await nfo.SyncMovieMetadataToNfoAsync(id, ct);
         return await details.GetByIdAsync(id, ct) is { } movie
-            ? TypedResults.Ok(new NfoSyncResult(id, written, movie.NfoDriftKind))
+            ? TypedResults.Ok(new NfoSyncResult(id, written, ApiMappers.ToApiNfoDrift(movie.NfoDriftKind)))
             : ApiError.MovieNotFound(id).ToProblem();
     }
 

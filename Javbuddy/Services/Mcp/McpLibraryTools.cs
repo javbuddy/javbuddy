@@ -147,13 +147,13 @@ public sealed class McpLibraryTools(
 
     [McpServerTool(Name = "get_discovery_candidate", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(DiscoverCandidate))]
-    [Description("Everything known about one discovered release, whatever its status (New, Dismissed or Added): its gallery, its actresses with their pages, when it was first seen.")]
+    [Description("Everything known about one discovered release, whatever its status (new, dismissed or added): its gallery, its actresses with their pages, when it was first seen.")]
     public async Task<CallToolResult> GetDiscoveryCandidate(
         [Description("The candidate's id, from list_discovery_candidates.")] int id,
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiDiscoveryOperations.GetAsync(id, discovery, PathBase, ct),
-            c => $"{c.Code}: {c.Title} ({c.Studio}), {c.Status}.");
+            c => $"{c.Code}: {c.Title} ({c.Studio}), {ApiEnum.Name(c.Status)}.");
 
     [McpServerTool(Name = "add_discovery_candidate", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieAdd))]

@@ -172,6 +172,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
 
         var page = await JsonAsync(await client.GetAsync("/api/v1/movies?q=APILS&sort=code&take=2"));
         var studio = await JsonAsync(await client.GetAsync("/api/v1/movies?q=APILS&studio=ApiStudio&status=got"));
+        var wanted = await JsonAsync(await client.GetAsync("/api/v1/movies?q=APILS&status=wanted"));
         var favorites = await JsonAsync(await client.GetAsync("/api/v1/movies?q=APILS&favorite=true"));
         var tagId = await ReadAsync(db => db.Tags.Where(t => t.Name == "ApiListTag").Select(t => t.Id).SingleAsync());
         var tagged = await JsonAsync(await client.GetAsync($"/api/v1/movies?tagId={tagId}"));
@@ -184,12 +185,13 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         var first = page.GetProperty("items")[0];
         Assert.Equal("ApiStudio", first.GetProperty("studio").GetString());
         Assert.Equal("2024-05-01", first.GetProperty("releaseDate").GetString());
-        Assert.Equal("Uncensored", first.GetProperty("contentType").GetString());
-        Assert.Equal("Got", first.GetProperty("status").GetString());
+        Assert.Equal("uncensored", first.GetProperty("contentType").GetString());
+        Assert.Equal("got", first.GetProperty("status").GetString());
         Assert.True(first.GetProperty("isFavorite").GetBoolean());
         Assert.Equal("/movies/APILS-001", first.GetProperty("webUrl").GetString());
         Assert.StartsWith("/image-cache/APILS-001/poster/thumb", first.GetProperty("posterUrl").GetString());
         Assert.Equal(2, studio.GetProperty("total").GetInt32());
+        Assert.Equal("APILS-003", Assert.Single(wanted.GetProperty("items").EnumerateArray()).GetProperty("code").GetString());
         Assert.Equal("APILS-001", Assert.Single(favorites.GetProperty("items").EnumerateArray()).GetProperty("code").GetString());
         Assert.Equal("APILS-001", Assert.Single(tagged.GetProperty("items").EnumerateArray()).GetProperty("code").GetString());
         Assert.Equal("APILS-002", Assert.Single(descending.GetProperty("items").EnumerateArray()).GetProperty("code").GetString());
@@ -199,6 +201,8 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     [InlineData("/api/v1/movies?sort=random")]
     [InlineData("/api/v1/movies?sort=nope")]
     [InlineData("/api/v1/movies?status=owned")]
+    [InlineData("/api/v1/movies?status=missing")]
+    [InlineData("/api/v1/movies?status=1")]
     [InlineData("/api/v1/movies?favorite=false")]
     [InlineData("/api/v1/movies?tagId=987654")]
     [InlineData("/api/v1/movies?take=0")]
@@ -220,7 +224,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
             new Movie { Code = "APIQY-003", Status = MovieStatus.Got }));
 
         var response = await PostJsonAsync(Client(), "/api/v1/movies/query",
-            """{"filter":{"codePrefix":"APIQY","features":["Favorites"],"excludedContentTypes":["Decensored"]},"sort":"code"}""");
+            """{"filter":{"codePrefix":"APIQY","features":["favorites"],"excludedContentTypes":["decensored"]},"sort":"code"}""");
 
         var page = await JsonAsync(response);
         Assert.Equal(1, page.GetProperty("total").GetInt32());
@@ -241,6 +245,9 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     [InlineData("""{"take":501}""")]
     [InlineData("""{"filter":{"features":[99]}}""")]
     [InlineData("""{"filter":{"status":7}}""")]
+    [InlineData("""{"filter":{"status":1}}""")]
+    [InlineData("""{"filter":{"status":"Missing"}}""")]
+    [InlineData("""{"filter":{"actorAttributes":{"transgender":"only, exclude"}}}""")]
     [InlineData("""{"filter":{"features":["LegacyNfoConflict"]}}""")]
     [InlineData("""{"filter":""")]
     public async Task Query_BadBody_Is400(string json)
@@ -313,7 +320,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         Assert.Equal("APIDT-1", detail.GetProperty("code").GetString());
         Assert.Equal("Detail", detail.GetProperty("title").GetString());
         Assert.Equal("2024-05-01", detail.GetProperty("releaseDate").GetString());
-        Assert.Equal("None", detail.GetProperty("nfoDrift").GetString());
+        Assert.Equal("none", detail.GetProperty("nfoDrift").GetString());
         Assert.Equal($"/stream/movies/{movie.Id}", detail.GetProperty("streamUrl").GetString());
         Assert.Equal("/movies/APIDT-1", detail.GetProperty("webUrl").GetString());
         Assert.Equal(JsonValueKind.Null, detail.GetProperty("matchedCode").ValueKind);
@@ -355,7 +362,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         Assert.True(files[0].GetProperty("isPrimary").GetBoolean());
         Assert.Equal(4000, files[0].GetProperty("bitrateKbps").GetInt32());
         Assert.Equal("SBS", files[1].GetProperty("vrType").GetString());
-        Assert.Equal("Decensored", files[1].GetProperty("contentType").GetString());
+        Assert.Equal("decensored", files[1].GetProperty("contentType").GetString());
         Assert.Equal("4K", files[1].GetProperty("versionTag").GetString());
         Assert.All(files, f => Assert.True(f.GetProperty("fileId").GetInt32() > 0));
     }
@@ -379,7 +386,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
 
         Assert.Equal(movie.Id, nfo.GetProperty("movieId").GetInt32());
         Assert.False(nfo.GetProperty("hasConflict").GetBoolean());
-        Assert.Equal("None", nfo.GetProperty("direction").GetString());
+        Assert.Equal("none", nfo.GetProperty("direction").GetString());
         Assert.Equal(JsonValueKind.Null, nfo.GetProperty("proposedNfo").ValueKind);
     }
 

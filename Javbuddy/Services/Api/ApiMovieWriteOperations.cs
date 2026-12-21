@@ -85,10 +85,6 @@ public static class ApiMovieWriteOperations
         {
             errors["movieIds"] = [$"movieIds must hold between 1 and {maxMovies} ids."];
         }
-        if (request?.Status is { } status && !Enum.IsDefined(status))
-        {
-            errors["status"] = ["status must be Got or Missing."];
-        }
         if (request is not null && request.Status is null && request.IsFavorite is null && request.AddTagIds is not { Count: > 0 } && request.RemoveTagIds is not { Count: > 0 })
         {
             errors[""] = ["Send at least one of status, isFavorite, addTagIds or removeTagIds."];
@@ -104,18 +100,18 @@ public static class ApiMovieWriteOperations
 
         var outcome = await bulk.ApplyAsync(
             request!.MovieIds!,
-            new MovieBulkEdit(request.Status, request.IsFavorite, request.AddTagIds, request.RemoveTagIds),
+            new MovieBulkEdit(request.Status is { } status ? ApiMappers.ToMovieStatus(status) : null, request.IsFavorite, request.AddTagIds, request.RemoveTagIds),
             ct);
         return outcome.ErrorMessage is { } error ? ApiError.Unprocessable(error) : ApiOutcome.Ok(ApiMappers.ToMovieBulkEditResponse(outcome));
     }
 
-    public static async Task<ApiOutcome<MovieDetail>> SetStatusAsync(int id, MovieStatus? status, IMovieService movies, IMovieDetailQueryService details, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<MovieDetail>> SetStatusAsync(int id, ApiMovieStatus? status, IMovieService movies, IMovieDetailQueryService details, string pathBase, CancellationToken ct)
     {
-        if (status is not { } value || !Enum.IsDefined(value))
+        if (status is not { } value)
         {
-            return ApiError.Invalid("status", "status must be Got or Missing.");
+            return ApiError.Invalid("status", $"status must be {string.Join(" or ", ApiEnum.Names<ApiMovieStatus>())}.");
         }
-        return await movies.SetStatusAsync(id, value, ct)
+        return await movies.SetStatusAsync(id, ApiMappers.ToMovieStatus(value), ct)
             ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct)
             : ApiError.MovieNotFound(id);
     }

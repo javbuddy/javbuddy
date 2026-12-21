@@ -1,19 +1,18 @@
 using System.Text.Json.Serialization;
-using Javbuddy.Models;
 
 namespace Javbuddy.Services.Api;
 
 // The /api/v1 movie write contracts: request bodies and what the write routes answer (see ApiContracts.cs for the
 // conventions). A request field the route needs is nullable here so that leaving it out is a 400 ValidationProblem
-// rather than a silent default. Enum fields take their names ("Got"); as in /movies/query, a number is also read, and
-// one that names no value is refused. The PATCH bodies are read field by field and take names only.
+// rather than a silent default. Enum fields take their camelCase names ("wanted", "got"); a number is refused. The PATCH
+// bodies are read field by field and take the same names.
 
 /// <summary>POST /movies: the code to add, as typed (any case, with or without a hyphen).</summary>
 public sealed record MovieAddRequest(string? Code);
 
 /// <summary>PUT /movies/{id}/status. Setting the status the movie already has changes nothing.</summary>
 public sealed record MovieStatusRequest(
-    [property: JsonConverter(typeof(JsonStringEnumConverter<MovieStatus>))] MovieStatus? Status);
+    ApiMovieStatus? Status);
 
 /// <summary>PUT /movies/{id}/favorite. Favoriting a favorite keeps the time it was first favorited.</summary>
 public sealed record MovieFavoriteRequest(bool? IsFavorite);
@@ -31,7 +30,7 @@ public sealed record MovieTagRequest(int? TagId);
 /// and a tag can't be both added and removed. Repeated ids count once.</summary>
 public sealed record MovieBulkEditRequest(
     IReadOnlyList<int>? MovieIds,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<MovieStatus>))] MovieStatus? Status = null,
+    ApiMovieStatus? Status = null,
     bool? IsFavorite = null,
     IReadOnlyList<int>? AddTagIds = null,
     IReadOnlyList<int>? RemoveTagIds = null);
@@ -58,7 +57,7 @@ public sealed record MovieMetadataPatch(
     string? Series = null,
     string? Director = null,
     string? Description = null,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<MovieContentType>))] MovieContentType? ContentType = null);
+    ApiContentType? ContentType = null);
 
 /// <summary>PATCH /movies/{id}/metadata. <c>warning</c> is set when the edits were saved but something around them
 /// wasn't done (the movie's folder had no .nfo and one couldn't be created).</summary>
@@ -73,7 +72,7 @@ public sealed record MovieFilePatch(
     bool? IsPrimary = null,
     string? VrType = null,
     bool? DetectVr = null,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<MovieContentType>))] MovieContentType? ContentType = null);
+    ApiContentType? ContentType = null);
 
 /// <summary>POST /movies/{id}/rescan: what the single-movie rescan did.</summary>
 public sealed record MovieRescan(
@@ -89,7 +88,7 @@ public sealed record MovieRescan(
 
 /// <summary>A field "Refresh with Javinizer" can apply. <c>cast</c> also relinks tracked actors and <c>genres</c> also
 /// retags the movie.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<JavinizerField>))]
+[JsonConverter(typeof(ApiEnumConverter<JavinizerField>))]
 public enum JavinizerField
 {
     [JsonStringEnumMemberName("title")] Title,
@@ -124,7 +123,7 @@ public sealed record JavinizerApplyRequest(string? FetchId, IReadOnlyList<Javini
 public sealed record NfoSyncResult(
     int MovieId,
     bool Written,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<NfoDriftKind>))] NfoDriftKind Drift);
+    ApiNfoDrift Drift);
 
 /// <summary>POST /nfo/push: either <c>movieIds</c> or <c>filter</c> (the same filter as /movies/query), not both. Only
 /// movies whose .nfo drifts because Javbuddy changed are written, and with <c>includeExternal</c> also those edited

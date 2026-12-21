@@ -255,14 +255,11 @@ public static partial class ApiMappers
 
     private static MovieContentType? ReadContentType(JsonElement value, string name, Dictionary<string, string[]> errors)
     {
-        if (value.ValueKind == JsonValueKind.String
-            && Enum.TryParse<MovieContentType>(value.GetString()?.Trim(), ignoreCase: true, out var parsed)
-            && Enum.IsDefined(parsed)
-            && !int.TryParse(value.GetString(), out _))
+        if (value.ValueKind == JsonValueKind.String && ApiEnum.TryParse<ApiContentType>(value.GetString(), out var parsed))
         {
-            return parsed;
+            return ToMovieContentType(parsed);
         }
-        errors[name] = [$"contentType must be one of {string.Join(", ", Enum.GetNames<MovieContentType>())}; it can't be cleared."];
+        errors[name] = [$"contentType must be one of {string.Join(", ", ApiEnum.Names<ApiContentType>())}; it can't be cleared."];
         return null;
     }
 
