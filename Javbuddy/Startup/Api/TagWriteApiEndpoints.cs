@@ -75,8 +75,9 @@ public static class TagWriteApiEndpoints
 
     private static IResult TagNotFound(int id) => ApiError.TagNotFound(id).ToProblem();
 
-    public static Task<IResult> CreateAsync(TagCreateRequest? request, ITagService tags, CancellationToken ct) =>
-        ApiTagOperations.CreateAsync(request?.Name, request?.ParentTagId, tags, ct).ToResultAsync(item => TypedResults.Created((string?)null, item));
+    public static Task<IResult> CreateAsync(HttpContext http, TagCreateRequest? request, ITagService tags, CancellationToken ct) =>
+        ApiTagOperations.CreateAsync(request?.Name, request?.ParentTagId, tags, ct)
+            .ToResultAsync(item => TypedResults.Created($"{MovieApiEndpoints.PathBase(http)}{ApiEndpoints.Root}/tags/{item.Id}", item));
 
     public static async Task<IResult> PatchAsync(HttpContext http, int id, ITagService tags, CancellationToken ct)
     {

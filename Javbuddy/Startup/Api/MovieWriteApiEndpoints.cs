@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Javbuddy.Models;
+using Javbuddy.Services.Actors;
 using Javbuddy.Services.Api;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
@@ -29,8 +30,10 @@ public static class MovieWriteApiEndpoints
 
         movies.MapPost("/bulk", BulkEditAsync)
             .WithSummary("Apply one status, favorite and tag edit to up to 500 movies, with a result per movie")
+            .WithDescription("A tag id that names no tag is a 404 for the whole request, and no movie changes.")
             .Produces<MovieBulkEditResponse>()
             .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         movies.MapDelete("/{id:int}", DeleteAsync)
@@ -49,6 +52,7 @@ public static class MovieWriteApiEndpoints
 
         movies.MapPut("/{id:int}/favorite", SetFavoriteAsync)
             .WithSummary("Set whether the movie is a favorite")
+            .WithDescription("Favoriting a favorite keeps the time it was first favorited.")
             .Produces<MovieDetail>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound);
@@ -78,9 +82,14 @@ public static class MovieWriteApiEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         MapReview(movies, "snooze", "Leave the movie out of the Cleanup queue for 90 days");
-        MapReview(movies, "blacklist", "Leave the movie out of the Cleanup queue for good");
-        MapReview(movies, "unblacklist", "Put a blacklisted movie back in the Cleanup queue");
         MapReview(movies, "reviewed", "Stamp the movie as reviewed now, as Review mode's Next does");
+
+        movies.MapPut("/{id:int}/review/blacklisted", SetBlacklistedAsync)
+            .WithSummary("Set whether the movie is left out of the Cleanup queue for good (blacklisted)")
+            .Produces<MovieDetail>()
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         movies.MapPost("/{id:int}/actors", AddActorAsync)
             .WithSummary("Add a tracked actor to the movie's cast")
@@ -192,8 +201,8 @@ public static class MovieWriteApiEndpoints
             .ToResultAsync(movie => TypedResults.Created(location, movie));
     }
 
-    public static Task<IResult> BulkEditAsync(MovieBulkEditRequest? request, IMovieBulkEditService bulk, CancellationToken ct) =>
-        ApiMovieWriteOperations.BulkEditAsync(request, MaxBulkMovies, bulk, ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> BulkEditAsync(MovieBulkEditRequest? request, IMovieBulkEditService bulk, ITagService tags, CancellationToken ct) =>
+        ApiMovieWriteOperations.BulkEditAsync(request, MaxBulkMovies, bulk, tags, ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="deleteFiles">Also delete the movie's library folder from disk (default false).</param>
     public static Task<IResult> DeleteAsync(int id, bool? deleteFiles, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
@@ -202,11 +211,14 @@ public static class MovieWriteApiEndpoints
     public static Task<IResult> SetStatusAsync(HttpContext http, int id, MovieStatusRequest? request, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
         ApiMovieWriteOperations.SetStatusAsync(id, request?.Status, movies, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> SetFavoriteAsync(HttpContext http, int id, MovieFavoriteRequest? request, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
-        ApiMovieWriteOperations.SetFavoriteAsync(id, request?.IsFavorite, movies, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> SetFavoriteAsync(HttpContext http, int id, FlagRequest? request, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
+        ApiMovieWriteOperations.SetFavoriteAsync(id, request?.Value, movies, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> SetBrokenBFramesAsync(HttpContext http, int id, BrokenBFramesRequest? request, IMovieCleanupService cleanup, IMovieDetailQueryService details, CancellationToken ct) =>
+    public static Task<IResult> SetBrokenBFramesAsync(HttpContext http, int id, FlagRequest? request, IMovieCleanupService cleanup, IMovieDetailQueryService details, CancellationToken ct) =>
         ApiMovieWriteOperations.SetBrokenBFramesAsync(id, request?.Value, cleanup, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+
+    public static Task<IResult> SetBlacklistedAsync(HttpContext http, int id, FlagRequest? request, IMovieCleanupService cleanup, IMovieDetailQueryService details, CancellationToken ct) =>
+        ApiMovieWriteOperations.SetBlacklistedAsync(id, request?.Value, cleanup, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
 
     /// <summary>The request's JSON body, or null when it isn't JSON. A PATCH body is read here rather than bound, so
     /// a field left out and a field sent as null differ, and the route's <c>Accepts</c> stays its documented schema.</summary>
@@ -256,13 +268,13 @@ public static class MovieWriteApiEndpoints
         return await ApiMovieWriteOperations.PatchFileAsync(id, fileId, body, movies, details, ct).ToResultAsync(TypedResults.Ok);
     }
 
-    public static Task<IResult> AddActorAsync(HttpContext http, int id, MovieActorRequest? request, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
+    public static Task<IResult> AddActorAsync(HttpContext http, int id, MovieActorRequest? request, IMovieService movies, IActorService actors, IMovieDetailQueryService details, CancellationToken ct) =>
         request?.ActorId is not { } actorId
             ? Task.FromResult(Invalid("actorId", "actorId is required."))
-            : ApiMovieWriteOperations.AddActorAsync(id, actorId, movies, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+            : ApiMovieWriteOperations.AddActorAsync(id, actorId, movies, actors, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> RemoveActorAsync(HttpContext http, int id, int actorId, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
-        ApiMovieWriteOperations.RemoveActorAsync(id, actorId, movies, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> RemoveActorAsync(HttpContext http, int id, int actorId, IMovieService movies, IActorService actors, IMovieDetailQueryService details, CancellationToken ct) =>
+        ApiMovieWriteOperations.RemoveActorAsync(id, actorId, movies, actors, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="name">The cast name to remove, as /movies/{id}/cast lists it.</param>
     public static Task<IResult> RemoveCastNameAsync(HttpContext http, int id, string? name, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>

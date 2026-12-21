@@ -42,7 +42,7 @@ public static class ClipApiEndpoints
     /// <param name="tagId">A tag the clip has (a parent tag also matches its subtags): a plain tag it has itself,
     /// inherits or (scenes and highlights) rolls up; an actor tag one of its actors has.</param>
     /// <param name="movieId">Only this movie's clips.</param>
-    /// <param name="favorite">true for favorites only. Leave it out for all clips.</param>
+    /// <param name="favorite">true for favorites only, false for the others. Leave it out for all clips.</param>
     /// <param name="sort">release (the movie's release date, newest first; the default) or added (when the movie was added, newest first). Within a movie, clips are in playback order.</param>
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>

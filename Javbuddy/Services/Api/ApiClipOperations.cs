@@ -42,10 +42,6 @@ public static class ApiClipOperations
     {
         ApiPaging.TryResolve(query.Skip, query.Take, out var skip, out var take, out var errors);
         var kind = ResolveKind(query.Kind, errors);
-        if (query.Favorite == false)
-        {
-            errors["favorite"] = ["Only favorite=true is supported; leave it out to include every clip."];
-        }
         var sortName = string.IsNullOrWhiteSpace(query.Sort) ? DefaultSort : query.Sort.Trim().ToLowerInvariant();
         if (!Sorts.TryGetValue(sortName, out var sort))
         {
@@ -55,7 +51,8 @@ public static class ApiClipOperations
         var filter = new SceneWallFilter(
             ActorIds: query.ActorId is { } actor ? [actor] : null,
             FavoritesOnly: query.Favorite == true,
-            MovieIds: query.MovieId is { } movie ? [movie] : null);
+            MovieIds: query.MovieId is { } movie ? [movie] : null,
+            NonFavoritesOnly: query.Favorite == false);
         if (query.TagId is { } id)
         {
             // An actor tag filters like the wall's actor-tag filter; a plain tag like its tag filter, which an apex

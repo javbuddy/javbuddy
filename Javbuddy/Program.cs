@@ -6,6 +6,7 @@ using Javbuddy.Services.Movies;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Startup;
+using Javbuddy.Startup.Api;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
@@ -179,7 +180,15 @@ app.UseWhen(context => ApiEndpoints.IsApiRequest(context.Request), api =>
         api.UseExceptionHandler();
     }
     api.UseStatusCodePages();
+    // A binding failure (bad JSON, an unknown enum name, ?take=abc) is a ValidationProblem naming the field.
+    api.UseApiBindingErrors();
 });
+// Minimal APIs throw on a binding failure (RouteHandlerOptions.ThrowOnBadRequest, for the API branch above); every
+// other route keeps answering a bare 400 outside Development, as before.
+if (!app.Environment.IsDevelopment())
+{
+    app.UseWhen(context => !ApiEndpoints.IsApiRequest(context.Request), other => other.UseBareBadRequests());
+}
 
 // Only the public API's routes ask for authentication (the "Api" policy on /api/v1 and /mcp); there's no default scheme or
 // fallback policy, so every other route stays anonymous as before.

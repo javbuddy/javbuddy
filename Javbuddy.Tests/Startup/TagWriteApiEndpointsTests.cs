@@ -64,12 +64,17 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
     {
         var parent = await SeedAsync(new Tag { Name = "Tagcreate Parent" });
 
-        var json = await JsonAsync(
-            await Client().PostAsync("/api/v1/tags", Body($$"""{"name":" Tagcreate Child ","parentTagId":{{parent.Id}}}""")),
-            HttpStatusCode.Created);
+        var response = await Client().PostAsync("/api/v1/tags", Body($$"""{"name":" Tagcreate Child ","parentTagId":{{parent.Id}}}"""));
+        var json = await JsonAsync(response, HttpStatusCode.Created);
 
         Assert.Equal("Tagcreate Child", json.GetProperty("name").GetString());
-        Assert.Equal(parent.Id, json.GetProperty("parentId").GetInt32());
+        // API-4 (#279): a 201 names the new tag's address, as movies, actors and photos do, and the response calls the
+        // parent parentTagId, as the request does.
+        var id = json.GetProperty("id").GetInt32();
+        Assert.Equal($"/api/v1/tags/{id}", response.Headers.Location?.OriginalString);
+        Assert.Equal(id, (await JsonAsync(await Client().GetAsync(response.Headers.Location))).GetProperty("id").GetInt32());
+        Assert.Equal(parent.Id, json.GetProperty("parentTagId").GetInt32());
+        Assert.False(json.TryGetProperty("parentId", out _));
         Assert.Equal("Tagcreate Parent › Tagcreate Child", json.GetProperty("label").GetString());
         Assert.False(json.GetProperty("needsReview").GetBoolean());
     }
@@ -105,11 +110,11 @@ public sealed class TagWriteApiEndpointsTests(ApiAppFactory factory) : IClassFix
 
         var renamed = await JsonAsync(await client.PatchAsync($"/api/v1/tags/{tag.Id}", Body($$"""{"name":"Tagpatch New","parentTagId":{{parent.Id}}}""")));
         Assert.Equal("Tagpatch New", renamed.GetProperty("name").GetString());
-        Assert.Equal(parent.Id, renamed.GetProperty("parentId").GetInt32());
+        Assert.Equal(parent.Id, renamed.GetProperty("parentTagId").GetInt32());
         Assert.False(renamed.GetProperty("needsReview").GetBoolean());
 
         var topLevel = await JsonAsync(await client.PatchAsync($"/api/v1/tags/{tag.Id}", Body("""{"parentTagId":null}""")));
-        Assert.Equal(JsonValueKind.Null, topLevel.GetProperty("parentId").ValueKind);
+        Assert.Equal(JsonValueKind.Null, topLevel.GetProperty("parentTagId").ValueKind);
     }
 
     [Fact]

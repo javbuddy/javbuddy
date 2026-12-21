@@ -706,8 +706,8 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.False(created.GetProperty("needsReview").GetBoolean());
         Assert.StartsWith("Conflict:", Text(duplicate));
         Assert.Equal("Mcptag Renamed", nested.GetProperty("name").GetString());
-        Assert.Equal(parent.Id, nested.GetProperty("parentId").GetInt32());
-        Assert.Equal(JsonValueKind.Null, topLevel.GetProperty("parentId").ValueKind);
+        Assert.Equal(parent.Id, nested.GetProperty("parentTagId").GetInt32());
+        Assert.Equal(JsonValueKind.Null, topLevel.GetProperty("parentTagId").ValueKind);
         Assert.Equal("Mcptag Renamed", topLevel.GetProperty("name").GetString());
         Assert.StartsWith("Invalid arguments:", Text(both));
         Assert.StartsWith("Invalid arguments:", Text(clearName));

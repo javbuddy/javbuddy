@@ -344,7 +344,7 @@ public sealed class ActorListQueryParityTests : IDisposable
             var stitched = new List<int>();
             for (var skip = 0; skip < expected.Count + 4; skip += 4)
             {
-                var page = await Service.GetActorCardPageAsync(search, favoritesOnly: false, skip, 4);
+                var page = await Service.GetActorCardPageAsync(search, favorite: null, skip, 4);
                 Assert.Equal(expected.Count, page.TotalCount);
                 stitched.AddRange(page.Cards.Select(c => c.Id));
             }
@@ -353,7 +353,7 @@ public sealed class ActorListQueryParityTests : IDisposable
 
         // The page and the API really do order these names differently, so the two comparers are both exercised.
         var pageOrder = (await Service.GetActorListPageAsync(new ActorListQuery(), 0, 100)).Cards.Select(c => c.Id);
-        var apiOrder = (await Service.GetActorCardPageAsync(null, false, 0, 100)).Cards.Select(c => c.Id);
+        var apiOrder = (await Service.GetActorCardPageAsync(null, null, 0, 100)).Cards.Select(c => c.Id);
         Assert.NotEqual(pageOrder, apiOrder);
     }
 

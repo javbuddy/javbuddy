@@ -14,9 +14,10 @@ public sealed class ApiKeyAuthenticationOptions : AuthenticationSchemeOptions
     public string? Key { get; set; }
 }
 
-/// <summary>Authenticates a request by a shared API key, read from the <c>X-Api-Key</c> header, an
-/// <c>Authorization: Bearer</c> header or an <c>apikey</c> query parameter (in that order), and compared in constant
-/// time. A failed or missing key is challenged with a 401 ProblemDetails body. Register it as a named scheme that only
+/// <summary>Authenticates a request by a shared API key, read from the <c>X-Api-Key</c> header or an
+/// <c>Authorization: Bearer</c> header (in that order), and compared in constant time. A key in the query string is
+/// ignored, so it can't leak into proxy access logs or browser history. A failed or missing key is challenged with a
+/// 401 ProblemDetails body, and a wrong key is logged at Warning with the caller's address (never the key). Register it as a named scheme that only
 /// an authorization policy refers to, never as the default scheme, so it guards just the endpoints that ask for it.</summary>
 public sealed class ApiKeyAuthenticationHandler(
     IOptionsMonitor<ApiKeyAuthenticationOptions> options,
@@ -33,6 +34,8 @@ public sealed class ApiKeyAuthenticationHandler(
 
         if (string.IsNullOrWhiteSpace(Options.Key) || !ApiKeyAuthentication.KeysMatch(presented, Options.Key))
         {
+            Logger.LogWarning("Rejected an API request to {Path} from {RemoteIp}: the API key is not valid.",
+                Request.Path.Value, Context.Connection.RemoteIpAddress?.ToString() ?? "unknown");
             return Task.FromResult(AuthenticateResult.Fail("The API key is not valid."));
         }
 
@@ -47,7 +50,7 @@ public sealed class ApiKeyAuthenticationHandler(
         var result = await HandleAuthenticateOnceSafeAsync();
         var detail = result.Failure is not null
             ? "The API key is not valid."
-            : $"An API key is required: send it in the {ApiKeyAuthentication.HeaderName} header, as Authorization: Bearer <key>, or as the ?{ApiKeyAuthentication.QueryParameterName}= query parameter.";
+            : $"An API key is required: send it in the {ApiKeyAuthentication.HeaderName} header or as Authorization: Bearer <key>.";
         Response.Headers.WWWAuthenticate = "Bearer";
         await Results.Problem(statusCode: StatusCodes.Status401Unauthorized, detail: detail).ExecuteAsync(Context);
     }
@@ -56,7 +59,6 @@ public sealed class ApiKeyAuthenticationHandler(
 public static class ApiKeyAuthentication
 {
     public const string HeaderName = "X-Api-Key";
-    public const string QueryParameterName = "apikey";
 
     /// <summary>Adds <see cref="ApiKeyAuthenticationHandler"/> under <paramref name="scheme"/>, accepting
     /// <paramref name="key"/>.</summary>
@@ -64,7 +66,7 @@ public static class ApiKeyAuthentication
         builder.AddScheme<ApiKeyAuthenticationOptions, ApiKeyAuthenticationHandler>(scheme, options => options.Key = key);
 
     /// <summary>The key the request presents, or null when it carries none: the <c>X-Api-Key</c> header first, then an
-    /// <c>Authorization: Bearer</c> header, then the <c>apikey</c> query parameter.</summary>
+    /// <c>Authorization: Bearer</c> header. The query string is never read.</summary>
     public static string? ReadPresentedKey(HttpRequest request)
     {
         var header = request.Headers[HeaderName].ToString();
@@ -72,14 +74,10 @@ public static class ApiKeyAuthentication
 
         const string bearer = "Bearer ";
         var authorization = request.Headers.Authorization.ToString();
-        if (authorization.StartsWith(bearer, StringComparison.OrdinalIgnoreCase)
-            && authorization[bearer.Length..].Trim() is { Length: > 0 } token)
-        {
-            return token;
-        }
-
-        var query = request.Query[QueryParameterName].ToString();
-        return string.IsNullOrWhiteSpace(query) ? null : query.Trim();
+        return authorization.StartsWith(bearer, StringComparison.OrdinalIgnoreCase)
+            && authorization[bearer.Length..].Trim() is { Length: > 0 } token
+            ? token
+            : null;
     }
 
     /// <summary>Compares the two keys in constant time. Both are hashed first, so the comparison's duration doesn't

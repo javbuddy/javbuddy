@@ -31,10 +31,6 @@ public sealed record ActorPatch(
     bool? IsRetired = null,
     bool? IsTransgender = null);
 
-/// <summary>PUT /actors/{id}/favorite. Favoriting a favorite keeps the time it was first favorited. An unidentified
-/// performer can't be a favorite.</summary>
-public sealed record ActorFavoriteRequest(bool? IsFavorite);
-
 /// <summary>POST /actors/{id}/aliases: another name the actor is credited under.</summary>
 public sealed record ActorAliasRequest(string? Name);
 

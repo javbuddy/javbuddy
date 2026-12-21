@@ -12,6 +12,11 @@ public static class MovieSortOrders
     // it and reducing mod it never collides — see the "random" case.
     private const long RandomSortModulus = int.MaxValue;
 
+    /// <summary>The direction <paramref name="field"/> sorts in when none is chosen: ascending for the text-like sorts
+    /// (title and code A–Z, status wanted first), descending for the rest (dates, sizes and counts, largest or newest
+    /// first). The Sort menu picks it when a sort is chosen, and the API when <c>desc</c> is left out.</summary>
+    public static bool DefaultDescending(string field) => field is not ("title" or "code" or "status");
+
     /// <param name="dateAdded">The "added" key: the DateAdded column in SQL, its own expression in memory (EF.Property
     /// only works inside an EF query).</param>
     public static IQueryable<Movie> Apply(IQueryable<Movie> query, MovieGridSort sort, Expression<Func<Movie, DateTime>> dateAdded)

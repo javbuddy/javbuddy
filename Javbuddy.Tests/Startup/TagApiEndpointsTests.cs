@@ -57,12 +57,35 @@ public sealed class TagApiEndpointsTests(ApiAppFactory factory) : IClassFixture<
         var sub = byName[1];
         Assert.Equal("Taglist Sub", sub.GetProperty("name").GetString());
         Assert.Equal("Taglist › Taglist Sub", sub.GetProperty("label").GetString());
-        Assert.Equal(parentId, sub.GetProperty("parentId").GetInt32());
+        Assert.Equal(parentId, sub.GetProperty("parentTagId").GetInt32());
         Assert.Equal(2, sub.GetProperty("movieCount").GetInt32());
         Assert.True(sub.GetProperty("needsReview").GetBoolean());
         Assert.Equal(1, byName[0].GetProperty("subtagCount").GetInt32());
-        Assert.EndsWith("Z", sub.GetProperty("createdAt").GetString());
+        Assert.EndsWith("Z", sub.GetProperty("addedAt").GetString());
         Assert.Equal([subId, parentId], byUse.Select(t => t.GetProperty("id").GetInt32()));
+    }
+
+    // API-4 (#279): a tag names its parent parentTagId and its creation time addedAt, as requests and movies and
+    // actors do, in the list, the tree and GET /tags/{id}.
+    [Fact]
+    public async Task Tags_UseParentTagIdAndAddedAt_Everywhere()
+    {
+        var (parentId, subId) = await SeedAsync("Tagnames");
+        var client = Client();
+
+        var one = await JsonAsync(await client.GetAsync($"/api/v1/tags/{subId}"));
+        var tree = (await JsonAsync(await client.GetAsync("/api/v1/tags/tree"))).EnumerateArray().Single(t => t.GetProperty("id").GetInt32() == parentId);
+
+        Assert.Equal(parentId, one.GetProperty("parentTagId").GetInt32());
+        Assert.EndsWith("Z", one.GetProperty("addedAt").GetString());
+        Assert.False(one.TryGetProperty("parentId", out _));
+        Assert.False(one.TryGetProperty("createdAt", out _));
+        Assert.EndsWith("Z", tree.GetProperty("addedAt").GetString());
+        Assert.EndsWith("Z", tree.GetProperty("subtags")[0].GetProperty("addedAt").GetString());
+        Assert.False(tree.TryGetProperty("createdAt", out _));
+        var missing = await client.GetAsync("/api/v1/tags/999999");
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Equal("application/problem+json", missing.Content.Headers.ContentType?.MediaType);
     }
 
     [Fact]
