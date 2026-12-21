@@ -6,17 +6,22 @@ using ModelContextProtocol.Protocol;
 namespace Javbuddy.Services.Mcp;
 
 /// <summary>Builds the tools' results: the contract record as structured content (serialized with the options the SDK
-/// derives each tool's output schema from, so the two agree) plus a one-line text summary; or, for an
+/// derives each tool's output schema from, so the two agree) plus two text blocks: a one-line summary first, then the same compact JSON for clients that forward only
+/// <c>content</c> to the model (the MCP spec's fallback for structured content); or, for an
 /// <see cref="ApiError"/>, a tool error whose text says what went wrong, with no server path in it.</summary>
 public static class McpToolResults
 {
     public static JsonSerializerOptions SerializerOptions => McpJsonUtilities.DefaultOptions;
 
-    public static CallToolResult Ok<T>(T value, string summary) => new()
+    public static CallToolResult Ok<T>(T value, string summary)
     {
-        Content = [new TextContentBlock { Text = summary }],
-        StructuredContent = JsonSerializer.SerializeToElement(value, SerializerOptions),
-    };
+        var structured = JsonSerializer.SerializeToElement(value, SerializerOptions);
+        return new()
+        {
+            Content = [new TextContentBlock { Text = summary }, new TextContentBlock { Text = structured.GetRawText() }],
+            StructuredContent = structured,
+        };
+    }
 
     public static CallToolResult Error(ApiError error) => Error($"{Label(error.Kind)}: {ApiMappers.RedactPaths(error.Message)}");
 
