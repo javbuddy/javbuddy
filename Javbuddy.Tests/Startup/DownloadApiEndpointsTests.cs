@@ -385,7 +385,7 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
 
         var item = Assert.Single(page.GetProperty("items").EnumerateArray());
         Assert.Equal("APID-2", item.GetProperty("code").GetString());
-        Assert.Equal("Got", item.GetProperty("previousStatus").GetString());
+        Assert.Equal("got", item.GetProperty("previousStatus").GetString());
         Assert.Equal("/movies/APID-2", item.GetProperty("webUrl").GetString());
     }
 

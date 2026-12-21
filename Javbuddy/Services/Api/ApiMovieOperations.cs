@@ -54,13 +54,13 @@ public static class ApiMovieOperations
         MovieStatus? status = null;
         if (!string.IsNullOrWhiteSpace(query.Status))
         {
-            if (Enum.TryParse<MovieStatus>(query.Status.Trim(), ignoreCase: true, out var parsed) && Enum.IsDefined(parsed))
+            if (ApiEnum.TryParse<ApiMovieStatus>(query.Status, out var parsed))
             {
-                status = parsed;
+                status = ApiMappers.ToMovieStatus(parsed);
             }
             else
             {
-                errors["status"] = ["status must be got or missing."];
+                errors["status"] = [$"status must be {string.Join(" or ", ApiEnum.Names<ApiMovieStatus>())}."];
             }
         }
         if (query.Favorite == false)
@@ -119,29 +119,6 @@ public static class ApiMovieOperations
             errors["sort"] = [$"sort must be one of {string.Join(", ", SortFields)}."];
         }
         resolved = new MovieGridSort(field, desc ?? string.IsNullOrWhiteSpace(sort), RandomSeed: 1);
-    }
-
-    /// <summary>Checks a /movies/query filter's enums. They also accept numbers, so an undefined one is caught here
-    /// rather than reaching the query.</summary>
-    public static void ValidateFilter(MovieQueryFilter? filter, Dictionary<string, string[]> errors)
-    {
-        if (filter is null) return;
-        CheckDefined<StatusFilter>(errors, "filter.status", filter.Status is { } s ? [s] : null);
-        CheckDefined(errors, "filter.resolutions", filter.Resolutions);
-        CheckDefined(errors, "filter.scanTypes", filter.ScanTypes);
-        CheckDefined(errors, "filter.features", filter.Features);
-        CheckDefined(errors, "filter.contentTypes", filter.ContentTypes);
-        CheckDefined(errors, "filter.excludedContentTypes", filter.ExcludedContentTypes);
-        CheckDefined(errors, "filter.nfoDrift", filter.NfoDrift);
-        CheckDefined<TransgenderChoice>(errors, "filter.actorAttributes.transgender", filter.ActorAttributes is { } a ? [a.Transgender] : null);
-    }
-
-    private static void CheckDefined<T>(Dictionary<string, string[]> errors, string key, IEnumerable<T>? values) where T : struct, Enum
-    {
-        if (values is not null && values.Any(v => !Enum.IsDefined(v)))
-        {
-            errors[key] = [$"Each value must be one of {string.Join(", ", Enum.GetNames<T>())}."];
-        }
     }
 
     /// <summary>One page of the wanted movies by release date (oldest first unless <paramref name="desc"/>).</summary>

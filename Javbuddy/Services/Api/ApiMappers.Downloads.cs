@@ -79,7 +79,7 @@ public static partial class ApiMappers
         movie.Id,
         movie.Code,
         movie.MetaTitle ?? movie.Title,
-        movie.PreviousStatus,
+        ToApiMovieStatus(movie.PreviousStatus),
         Utc(movie.DeletedAt),
         MovieWebUrl(pathBase, movie.Code));
 

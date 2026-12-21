@@ -1,5 +1,3 @@
-using System.Text.Json.Serialization;
-using Javbuddy.Models;
 using Javbuddy.Services.Api;
 
 namespace Javbuddy.Services.Mcp;
@@ -31,13 +29,13 @@ public sealed record McpMovieState(
     int Id,
     string Code,
     string? Title,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<MovieStatus>))] MovieStatus Status,
+    ApiMovieStatus Status,
     bool IsFavorite,
     bool HasBrokenBFrames,
     IReadOnlyList<McpMovieTag> Tags,
     IReadOnlyList<McpCastName> Cast,
     MovieReviewState Review,
-    [property: JsonConverter(typeof(JsonStringEnumConverter<NfoDriftKind>))] NfoDriftKind NfoDrift,
+    ApiNfoDrift NfoDrift,
     string WebUrl);
 
 /// <summary>One of a movie's tags: its id and label.</summary>

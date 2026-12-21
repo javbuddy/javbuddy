@@ -20,6 +20,45 @@ public static partial class ApiMappers
         _ => CodeLibraryStatus.Untracked,
     };
 
+    // The app's own enums never reach the wire: each maps to its API-owned enum here, so renaming a domain member can't
+    // change the contract.
+    public static ApiMovieStatus ToApiMovieStatus(MovieStatus status) => status switch
+    {
+        MovieStatus.Got => ApiMovieStatus.Got,
+        _ => ApiMovieStatus.Wanted,
+    };
+
+    public static MovieStatus ToMovieStatus(ApiMovieStatus status) => status switch
+    {
+        ApiMovieStatus.Got => MovieStatus.Got,
+        ApiMovieStatus.Wanted => MovieStatus.Missing,
+        _ => throw new ArgumentOutOfRangeException(nameof(status), status, null),
+    };
+
+    public static ApiContentType ToApiContentType(MovieContentType contentType) => contentType switch
+    {
+        MovieContentType.Uncensored => ApiContentType.Uncensored,
+        MovieContentType.Decensored => ApiContentType.Decensored,
+        _ => ApiContentType.Censored,
+    };
+
+    public static MovieContentType ToMovieContentType(ApiContentType contentType) => contentType switch
+    {
+        ApiContentType.Censored => MovieContentType.Censored,
+        ApiContentType.Uncensored => MovieContentType.Uncensored,
+        ApiContentType.Decensored => MovieContentType.Decensored,
+        _ => throw new ArgumentOutOfRangeException(nameof(contentType), contentType, null),
+    };
+
+    public static ApiNfoDrift ToApiNfoDrift(NfoDriftKind drift) => drift switch
+    {
+        NfoDriftKind.JavbuddyChanged => ApiNfoDrift.JavbuddyChanged,
+        NfoDriftKind.ExternalEdit => ApiNfoDrift.ExternalEdit,
+        NfoDriftKind.BothChanged => ApiNfoDrift.BothChanged,
+        NfoDriftKind.Unreadable => ApiNfoDrift.Unreadable,
+        _ => ApiNfoDrift.None,
+    };
+
     /// <summary>A tracked code links to its movie's page, any other code to the page that previews it.</summary>
     public static CodeStatus ToCodeStatus(LibraryCodeStatus status, string pathBase)
     {
@@ -51,10 +90,10 @@ public static partial class ApiMappers
         TitleOf(movie),
         movie.MetaStudio,
         DateOf(movie.MetaReleaseDate),
-        movie.Status,
+        ToApiMovieStatus(movie.Status),
         movie.IsFavorite,
         movie.IsVr,
-        movie.ContentType,
+        ToApiContentType(movie.ContentType),
         movie.FileCount,
         PosterUrlOf(movie, pathBase),
         MovieWebUrl(pathBase, movie.Code ?? ""));
@@ -83,10 +122,10 @@ public static partial class ApiMappers
         movie.MetaRuntimeMinutes,
         movie.MetaRatingScore,
         movie.MetaRatingVotes,
-        movie.Status,
+        ToApiMovieStatus(movie.Status),
         movie.IsFavorite,
         movie.IsVr,
-        movie.ContentType,
+        ToApiContentType(movie.ContentType),
         movie.HasBrokenBFrames,
         ToMovieReviewState(movie),
         Utc(movie.FileAddedAt ?? movie.CreatedAt),
@@ -96,7 +135,7 @@ public static partial class ApiMappers
         GenresOf(movie.MovieTags),
         [.. cast.Select(c => ToCastMember(c, pathBase))],
         ToMovieVersions(movie.MovieFiles),
-        movie.NfoDriftKind,
+        ToApiNfoDrift(movie.NfoDriftKind),
         PosterUrlOf(movie, pathBase),
         MovieWebUrl(pathBase, movie.Code ?? ""),
         jellyfinUrl,
@@ -146,14 +185,14 @@ public static partial class ApiMappers
         file.OverallBitRateKbps,
         file.DurationSeconds,
         file.VrType,
-        file.ContentType);
+        ToApiContentType(file.ContentType));
 
     /// <summary><paramref name="movie"/> is read after the check, so its drift direction is the one just recorded.</summary>
     public static NfoStatus ToNfoStatus(Movie movie, ActorNfoConflictCheckResult check, string? proposedNfo) => new(
         movie.Id,
         movie.Code ?? "",
         check.HasConflict,
-        movie.NfoDriftKind,
+        ToApiNfoDrift(movie.NfoDriftKind),
         RedactPaths(check.ConflictDetails),
         proposedNfo);
 
@@ -228,7 +267,7 @@ public static partial class ApiMappers
             Status: filter.Status switch
             {
                 StatusFilter.Got => MovieStatus.Got,
-                StatusFilter.Missing => MovieStatus.Missing,
+                StatusFilter.Wanted => MovieStatus.Missing,
                 _ => null,
             },
             Resolutions: filter.Resolutions?.Select(ToResolutionOption).ToList(),

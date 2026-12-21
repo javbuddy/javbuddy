@@ -83,7 +83,7 @@ public static class MovieApiEndpoints
     public static Task<IResult> GetStatusesAsync(HttpContext http, CodeStatusRequest? request, ILibraryCodeStatusService statuses, CancellationToken ct) =>
         ApiMovieOperations.GetStatusesAsync(request?.Codes, statuses, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
 
-    /// <param name="status">got or missing.</param>
+    /// <param name="status">wanted or got.</param>
     /// <param name="q">Text in the code or title.</param>
     /// <param name="studio">An exact studio name (see /movies/options).</param>
     /// <param name="genre">A tag name, or "Parent##Name" for a subtag (send "##" as %23%23); a parent also matches its subtags.</param>
@@ -122,7 +122,6 @@ public static class MovieApiEndpoints
         request ??= new MovieQueryRequest();
         ApiPaging.TryResolve(request.Skip, request.Take, out var skip, out var take, out var errors);
         ApiMovieOperations.ResolveSort(request.Sort, request.Desc, errors, out var sort);
-        ApiMovieOperations.ValidateFilter(request.Filter, errors);
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);

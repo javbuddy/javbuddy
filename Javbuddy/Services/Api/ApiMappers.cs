@@ -94,7 +94,7 @@ public static partial class ApiMappers
         movie.Id,
         movie.Code!,
         movie.MetaTitle ?? movie.Title,
-        movie.Status,
+        ToApiMovieStatus(movie.Status),
         movie.IsFavorite,
         string.IsNullOrWhiteSpace(movie.MetaSourceName) ? null : PosterThumbUrl(pathBase, movie.Code!, movie.PosterVersion),
         MovieWebUrl(pathBase, movie.Code!));

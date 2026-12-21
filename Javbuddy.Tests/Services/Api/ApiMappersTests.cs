@@ -73,7 +73,7 @@ public class ApiMappersTests
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(run, WebJson));
 
         Assert.Equal("r18dev-dump-import", json.RootElement.GetProperty("slug").GetString());
-        Assert.Equal("Failed", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal("failed", json.RootElement.GetProperty("status").GetString());
         Assert.Equal("boom", json.RootElement.GetProperty("error").GetString());
     }
 
@@ -174,7 +174,7 @@ public class ApiMappersTests
 
         var json = JsonSerializer.Serialize(ApiMappers.ToSearchResponse(results, ""), WebJson);
 
-        Assert.Contains("\"status\":\"Got\"", json);
+        Assert.Contains("\"status\":\"got\"", json);
         Assert.DoesNotContain("nfoBaselineJson", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("movieActors", json, StringComparison.OrdinalIgnoreCase);
     }

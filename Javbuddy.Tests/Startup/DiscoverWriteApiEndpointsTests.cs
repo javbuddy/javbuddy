@@ -71,7 +71,7 @@ public sealed class DiscoverWriteApiEndpointsTests(ApiAppFactory factory) : ICla
         var id = json.RootElement.GetProperty("id").GetInt32();
         Assert.Equal($"/api/v1/movies/{id}", response.Headers.Location?.OriginalString);
         Assert.Equal("DISCADD-101", json.RootElement.GetProperty("code").GetString());
-        Assert.Equal("Missing", json.RootElement.GetProperty("status").GetString());
+        Assert.Equal("wanted", json.RootElement.GetProperty("status").GetString());
         Assert.Equal("DISCADD-101 studio title", json.RootElement.GetProperty("title").GetString());
         Assert.Equal(DiscoveredMovieStatus.Added, await StatusOfAsync(candidate.Id));
     }

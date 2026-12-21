@@ -299,7 +299,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var content = Structured(result);
         var movie = Assert.Single(content.GetProperty("movies").EnumerateArray());
         Assert.Equal("MCPSRCH-1", movie.GetProperty("code").GetString());
-        Assert.Equal("Got", movie.GetProperty("status").GetString());
+        Assert.Equal("got", movie.GetProperty("status").GetString());
         Assert.Equal("/movies/MCPSRCH-1", movie.GetProperty("webUrl").GetString());
         Assert.Contains("1 movies", Text(result));
         foreach (var property in content.EnumerateObject())
@@ -365,7 +365,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
 
         var updated = Structured(await CallAsync(client, "set_movie_status", new() { ["id"] = id, ["status"] = "got" }));
 
-        Assert.Equal("Got", updated.GetProperty("status").GetString());
+        Assert.Equal("got", updated.GetProperty("status").GetString());
         Assert.Equal(MovieStatus.Got, await ReadAsync(db => db.Movies.Where(m => m.Id == id).Select(m => m.Status).SingleAsync()));
     }
 
@@ -532,8 +532,8 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.Equal(expected.Order(), state.EnumerateObject().Select(p => p.Name).Order());
         Assert.Equal(expected.Order(), (await OutputPropertiesAsync(client, "set_broken_bframes")).Order());
         Assert.True(state.GetProperty("hasBrokenBFrames").GetBoolean());
-        Assert.Equal("Got", state.GetProperty("status").GetString());
-        Assert.Equal("None", state.GetProperty("nfoDrift").GetString());
+        Assert.Equal("got", state.GetProperty("status").GetString());
+        Assert.Equal("none", state.GetProperty("nfoDrift").GetString());
         Assert.Equal(30, state.GetProperty("tags").GetArrayLength());
         Assert.Equal(["id", "label"], state.GetProperty("tags")[0].EnumerateObject().Select(p => p.Name));
         Assert.True(favorite.GetProperty("isFavorite").GetBoolean());
@@ -811,7 +811,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.False(item.TryGetProperty("galleryUrls", out _));
         Assert.Equal("Somebody", item.GetProperty("actresses")[0].GetProperty("name").GetString());
         Assert.Equal(40, full.GetProperty("galleryUrls").GetArrayLength());
-        Assert.Equal("New", full.GetProperty("status").GetString());
+        Assert.Equal("new", full.GetProperty("status").GetString());
         Assert.True(item.GetRawText().Length * 5 < full.GetRawText().Length, $"item {item.GetRawText().Length}, full {full.GetRawText().Length}");
         Assert.StartsWith("Not found:", Text(unknown));
     }

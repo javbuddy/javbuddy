@@ -136,10 +136,7 @@ public static class McpResolvers
         return name;
     }
 
-    /// <summary>Got or Missing, any case.</summary>
-    public static MovieStatus? ParseMovieStatus(string? status) =>
-        !string.IsNullOrWhiteSpace(status) && !int.TryParse(status, out _)
-            && Enum.TryParse<MovieStatus>(status.Trim(), ignoreCase: true, out var parsed) && Enum.IsDefined(parsed)
-            ? parsed
-            : null;
+    /// <summary>wanted or got, as the API names them.</summary>
+    public static ApiMovieStatus? ParseMovieStatus(string? status) =>
+        ApiEnum.TryParse<ApiMovieStatus>(status, out var parsed) ? parsed : null;
 }
