@@ -1,6 +1,13 @@
 # Changelog
 
-All notable changes to this project are documented in this file, in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. This project adheres to [Semantic Versioning](https://semver.org/) (pre-1.0: breaking changes may land in a minor bump); [Compatibility and versioning](docs/compatibility.md) lists what that protects.
+All notable changes to this project are documented in this file, in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. This project adheres to [Semantic Versioning](https://semver.org/); [Compatibility and versioning](docs/compatibility.md) lists what that protects. Before 1.0.0 a breaking change may land in a minor bump; from 1.0.0 on it takes a major one.
+
+Conventions:
+
+- Each release lists its changes under `### Added`, `### Changed`, `### Deprecated`, `### Removed`, `### Fixed` and `### Security`, in that order, leaving out an empty one.
+- A change that needs something from you (editing a setting, a script, a bookmark or a reverse-proxy rule) is a bullet (normally under `### Changed`) that starts with **Breaking:**, or **Breaking (API)**, **Breaking (MCP)**, **Breaking (Docker)** and the like for one surface, and says exactly what to change. To find what to do when upgrading over several versions, search this file for "Breaking".
+- Each bullet starts with a bold one-line summary and names its issue or pull request in parentheses, e.g. `(#255)`, when there is one.
+- Each version heading links to its comparison on GitHub; the links are at the end of the file. A release's tag `vX.Y.Z` must equal `<Version>` in `Directory.Build.props`; the release workflow checks it before publishing the image.
 
 ## [Unreleased]
 
@@ -90,6 +97,7 @@ All notable changes to this project are documented in this file, in [Keep a Chan
 - **Repairing a video or writing its scene chapters no longer deletes a `<video>.bak` file you made yourself (#284).** While swapping in the rewritten file, Javbuddy parked the original as `<video>.bak` and first deleted any file already there. The original is now parked under a name of its own (`<video>.javbuddy-<id>.bak`), so nothing that was already in the folder is touched.
 - **A cancelled or failed VR part merge no longer leaves a half-written `.merging.mp4` behind that the library counts as a second version of the movie (#284).** The partial file was removed only when ffmpeg reported a failure; cancelling the merge, or an error from ffmpeg or the check that follows, left it in the folder. It is now removed however the merge ends, and library scans skip merge leftovers (including the `<folder>.merging.mp4` older versions left) as they already skipped repair leftovers.
 - **Stopping Javbuddy during a video repair, chapter write or VR part merge no longer risks leaving a movie missing (#284).** These jobs weren't tied to shutdown, so a `docker stop` ended the process mid-rewrite: ffmpeg wasn't stopped, the original wasn't put back, and if the stop landed at the wrong moment the movie existed only as a backup file no scan recognises, so it looked deleted. They now run as application jobs that shutdown cancels and waits for (ffmpeg is stopped and the original restored), each with its own services rather than the browser tab's that started it. Javbuddy also records each rewrite's temporary files in its data folder (`file-operations/`) before creating them, so if the process is killed anyway, the next start puts a parked original back and deletes the leftover temporary files. It acts only on those recorded files, deletes a parked original only when the rewritten file in its place is provably the finished, verified one, and leaves everything alone (trying again on a later start) while the movie's folder can't be reached, for example on an unmounted share.
+- **The configuration reference lists every setting and its examples work (#286).** It now covers the Trickplay, New movie artwork and Apex playback settings, `LocalLibrary__RootPaths` as a single JSON, comma or newline value, `TZ` and `ASPNETCORE_HTTP_PORTS`, and the `/metrics` and `/healthz/*` endpoints, and lists every route that needs no key. The `ImageCache__QualityThumb` default is `85`, not `75`. The Compose and Kubernetes examples used a nonexistent image name and a read-only library mounted over `/data`; Compose now points at the working example in Getting started, and the Kubernetes one uses the published image, `fsGroup` and health probes. `run_task` is documented as able to write generated artwork into movie folders. The README's task list, the architecture doc's project count and the `.nfo` parser names in the local library format doc are corrected.
 
 ### Security
 
@@ -910,3 +918,66 @@ First release.
 - Jellyfin ownership sync and "Open in Jellyfin" links.
 - System pages: status and health checks, scheduled background tasks, and library statistics.
 - Docker image with FFmpeg and MediaInfo bundled, configured through the UI or environment variables.
+
+[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.16.1...HEAD
+[0.16.1]: https://github.com/javbuddy/javbuddy/compare/v0.16.0...v0.16.1
+[0.16.0]: https://github.com/javbuddy/javbuddy/compare/v0.15.0...v0.16.0
+[0.15.0]: https://github.com/javbuddy/javbuddy/compare/v0.14.4...v0.15.0
+[0.14.4]: https://github.com/javbuddy/javbuddy/compare/v0.14.3...v0.14.4
+[0.14.3]: https://github.com/javbuddy/javbuddy/compare/v0.14.2...v0.14.3
+[0.14.2]: https://github.com/javbuddy/javbuddy/compare/v0.14.1...v0.14.2
+[0.14.1]: https://github.com/javbuddy/javbuddy/compare/v0.14.0...v0.14.1
+[0.14.0]: https://github.com/javbuddy/javbuddy/compare/v0.13.2...v0.14.0
+[0.13.2]: https://github.com/javbuddy/javbuddy/compare/v0.13.1...v0.13.2
+[0.13.1]: https://github.com/javbuddy/javbuddy/compare/v0.13.0...v0.13.1
+[0.13.0]: https://github.com/javbuddy/javbuddy/compare/v0.12.3...v0.13.0
+[0.12.3]: https://github.com/javbuddy/javbuddy/compare/v0.12.2...v0.12.3
+[0.12.2]: https://github.com/javbuddy/javbuddy/compare/v0.12.1...v0.12.2
+[0.12.1]: https://github.com/javbuddy/javbuddy/compare/v0.12.0...v0.12.1
+[0.12.0]: https://github.com/javbuddy/javbuddy/compare/v0.11.1...v0.12.0
+[0.11.1]: https://github.com/javbuddy/javbuddy/compare/v0.11.0...v0.11.1
+[0.11.0]: https://github.com/javbuddy/javbuddy/compare/v0.10.1...v0.11.0
+[0.10.1]: https://github.com/javbuddy/javbuddy/compare/v0.10.0...v0.10.1
+[0.10.0]: https://github.com/javbuddy/javbuddy/compare/v0.9.2...v0.10.0
+[0.9.2]: https://github.com/javbuddy/javbuddy/compare/v0.9.1...v0.9.2
+[0.9.1]: https://github.com/javbuddy/javbuddy/compare/v0.9.0...v0.9.1
+[0.9.0]: https://github.com/javbuddy/javbuddy/compare/v0.8.2...v0.9.0
+[0.8.2]: https://github.com/javbuddy/javbuddy/compare/v0.8.1...v0.8.2
+[0.8.1]: https://github.com/javbuddy/javbuddy/compare/v0.8.0...v0.8.1
+[0.8.0]: https://github.com/javbuddy/javbuddy/compare/v0.7.3...v0.8.0
+[0.7.3]: https://github.com/javbuddy/javbuddy/compare/v0.7.2...v0.7.3
+[0.7.2]: https://github.com/javbuddy/javbuddy/compare/v0.7.1...v0.7.2
+[0.7.1]: https://github.com/javbuddy/javbuddy/compare/v0.7.0...v0.7.1
+[0.7.0]: https://github.com/javbuddy/javbuddy/compare/v0.6.5...v0.7.0
+[0.6.5]: https://github.com/javbuddy/javbuddy/compare/v0.6.4...v0.6.5
+[0.6.4]: https://github.com/javbuddy/javbuddy/compare/v0.6.3...v0.6.4
+[0.6.3]: https://github.com/javbuddy/javbuddy/compare/v0.6.2...v0.6.3
+[0.6.2]: https://github.com/javbuddy/javbuddy/compare/v0.6.1...v0.6.2
+[0.6.1]: https://github.com/javbuddy/javbuddy/compare/v0.6.0...v0.6.1
+[0.6.0]: https://github.com/javbuddy/javbuddy/compare/v0.5.2...v0.6.0
+[0.5.2]: https://github.com/javbuddy/javbuddy/compare/v0.5.1...v0.5.2
+[0.5.1]: https://github.com/javbuddy/javbuddy/compare/v0.5.0...v0.5.1
+[0.5.0]: https://github.com/javbuddy/javbuddy/compare/v0.4.3...v0.5.0
+[0.4.3]: https://github.com/javbuddy/javbuddy/compare/v0.4.2...v0.4.3
+[0.4.2]: https://github.com/javbuddy/javbuddy/compare/v0.4.1...v0.4.2
+[0.4.1]: https://github.com/javbuddy/javbuddy/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/javbuddy/javbuddy/compare/v0.3.10...v0.4.0
+[0.3.10]: https://github.com/javbuddy/javbuddy/compare/v0.3.9...v0.3.10
+[0.3.9]: https://github.com/javbuddy/javbuddy/compare/v0.3.8...v0.3.9
+[0.3.8]: https://github.com/javbuddy/javbuddy/compare/v0.3.7...v0.3.8
+[0.3.7]: https://github.com/javbuddy/javbuddy/compare/v0.3.6...v0.3.7
+[0.3.6]: https://github.com/javbuddy/javbuddy/compare/v0.3.5...v0.3.6
+[0.3.5]: https://github.com/javbuddy/javbuddy/compare/v0.3.4...v0.3.5
+[0.3.4]: https://github.com/javbuddy/javbuddy/compare/v0.3.3...v0.3.4
+[0.3.3]: https://github.com/javbuddy/javbuddy/compare/v0.3.2...v0.3.3
+[0.3.2]: https://github.com/javbuddy/javbuddy/compare/v0.3.1...v0.3.2
+[0.3.1]: https://github.com/javbuddy/javbuddy/compare/v0.3.0...v0.3.1
+[0.3.0]: https://github.com/javbuddy/javbuddy/compare/v0.2.4...v0.3.0
+[0.2.4]: https://github.com/javbuddy/javbuddy/compare/v0.2.3...v0.2.4
+[0.2.3]: https://github.com/javbuddy/javbuddy/compare/v0.2.2...v0.2.3
+[0.2.2]: https://github.com/javbuddy/javbuddy/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/javbuddy/javbuddy/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/javbuddy/javbuddy/compare/v0.1.2...v0.2.0
+[0.1.2]: https://github.com/javbuddy/javbuddy/compare/v0.1.1...v0.1.2
+[0.1.1]: https://github.com/javbuddy/javbuddy/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/javbuddy/javbuddy/releases/tag/v0.1.0
