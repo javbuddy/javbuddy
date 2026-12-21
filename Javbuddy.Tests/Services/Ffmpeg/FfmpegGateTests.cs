@@ -212,6 +212,100 @@ public class FfmpegGateTests
         }
     }
 
+    [Fact]
+    public async Task ProbeAsync_HungFfprobe_TimesOutKillsItAndReturnsNull()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var dir = Directory.CreateTempSubdirectory("javbuddy-ffprobe-timeout-test-").FullName;
+        try
+        {
+            var pidFile = Path.Combine(dir, "pid");
+            var script = Path.Combine(dir, "ffprobe");
+            await File.WriteAllTextAsync(script, $"#!/bin/sh\necho $$ > '{pidFile}'\nexec sleep 30\n");
+            File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            var resolver = Substitute.For<IFfmpegBinaryResolver>();
+            resolver.FfprobePath.Returns(script);
+            var timeouts = new FfmpegTimeouts(TimeSpan.FromMilliseconds(300), TimeSpan.FromMinutes(2));
+
+            var result = await new FfmpegClient(resolver, timeouts: timeouts).ProbeAsync("in.mp4").WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.Null(result);
+            var pid = int.Parse((await File.ReadAllTextAsync(pidFile)).Trim());
+            await WaitForAsync(() => !Directory.Exists($"/proc/{pid}") || HasExited(pid), $"ffprobe (pid {pid}) to exit");
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task ShortRun_HungFfmpeg_TimesOutFailsAndReleasesTheGateSlot()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var dir = Directory.CreateTempSubdirectory("javbuddy-ffmpeg-timeout-test-").FullName;
+        try
+        {
+            var pidFile = Path.Combine(dir, "pid");
+            var script = Path.Combine(dir, "ffmpeg");
+            // The first run hangs; once it has been killed the second finds the pid file and exits at once.
+            await File.WriteAllTextAsync(script, $"#!/bin/sh\nif [ -e '{pidFile}' ]; then exit 0; fi\necho $$ > '{pidFile}'\nexec sleep 30\n");
+            File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            var resolver = Substitute.For<IFfmpegBinaryResolver>();
+            resolver.FfmpegPath.Returns(script);
+            var gate = new FfmpegGate(1, FfmpegGate.ShortName);
+            var timeouts = new FfmpegTimeouts(TimeSpan.FromMinutes(1), TimeSpan.FromMilliseconds(300));
+            var client = new FfmpegClient(resolver, shortGate: gate, timeouts: timeouts);
+
+            var first = await client.ExtractStillWebpAsync("in.mp4", 0, leftEyeOnly: false, "out.webp").WaitAsync(TimeSpan.FromSeconds(10));
+            var second = await client.ExtractStillWebpAsync("in.mp4", 0, leftEyeOnly: false, "out.webp").WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.False(first.Success);
+            Assert.Contains("timed out", first.ErrorMessage);
+            Assert.True(second.Success);
+            var pid = int.Parse((await File.ReadAllTextAsync(pidFile)).Trim());
+            await WaitForAsync(() => !Directory.Exists($"/proc/{pid}") || HasExited(pid), $"ffmpeg (pid {pid}) to exit");
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ForClip_ScalesTheShortLimitWithTheClipLength()
+    {
+        var timeouts = new FfmpegTimeouts(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2));
+
+        Assert.Equal(TimeSpan.FromMinutes(2), timeouts.ForClip(0));
+        Assert.Equal(TimeSpan.FromMinutes(2), timeouts.ForClip(-5));
+        // A 15-minute highlight, the longest that gets its own trickplay, has 2 hours on top of the short limit.
+        Assert.Equal(TimeSpan.FromMinutes(122), timeouts.ForClip(900));
+    }
+
+    [Fact]
+    public async Task ShortRun_CallerCancelsBeforeTimeout_StillThrowsCancellation()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var dir = Directory.CreateTempSubdirectory("javbuddy-ffmpeg-cancel-vs-timeout-").FullName;
+        try
+        {
+            var script = Path.Combine(dir, "ffmpeg");
+            await File.WriteAllTextAsync(script, "#!/bin/sh\nexec sleep 30\n");
+            File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            var resolver = Substitute.For<IFfmpegBinaryResolver>();
+            resolver.FfmpegPath.Returns(script);
+            using var cts = new CancellationTokenSource(200);
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                new FfmpegClient(resolver, shortGate: new FfmpegGate(1)).ExtractStillWebpAsync("in.mp4", 0, leftEyeOnly: false, "out.webp", cts.Token).WaitAsync(TimeSpan.FromSeconds(10)));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     /// <summary>A killed process shows as Z (zombie), then briefly as X (dead) while it is reaped.</summary>
     private static bool HasExited(int pid)
     {
