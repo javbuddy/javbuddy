@@ -6,8 +6,9 @@ namespace Javbuddy.Tests.Services.Actors;
 
 /// <summary>The Actors list now filtered, sorted and paged by the database (<see cref="ActorListQueries"/>). Each filter and
 /// sort option must give exactly the list the in-memory code gave (<see cref="LegacyActorList"/>, kept in the test
-/// project as the reference) over the same actors, and every page must be a slice of it. The names are single words of
-/// letters (apart from the placeholders'), so the database's text order and the old comparer's agree on both providers.</summary>
+/// project as the reference) over the same actors, and every page must be a slice of it. The tricky-name cases below
+/// use names whose order differs between the old comparers and the database's collation, and searches only a full Unicode
+/// case fold matches.</summary>
 public sealed class ActorListQueryParityTests : IDisposable
 {
     private readonly TestDbContextFactory factory = new();
@@ -265,5 +266,102 @@ public sealed class ActorListQueryParityTests : IDisposable
         Assert.Equal(["Anna", "Dina"], page.Cards.Select(c => c.DisplayName));
         Assert.Equal([4, 4], page.Cards.Select(c => c.MovieCount));
         Assert.Equal(["Annie Alias"], page.Cards[0].Aliases);
+    }
+    // Names the database orders differently from the page's culture comparer and the API's OrdinalIgnoreCase: punctuation,
+    // accents, full-width and Greek letters, a lone case variant; plus values blank only to C#'s whitespace.
+    private async Task SeedTrickyAsync()
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var created = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var names = new[] { "_under", "Ábel", "abel", "Zoë", "zoe", "Émilie", "ＡＢＣ", "ａｂｃ", "Ωmega", "ωmega", "O'Neil", "O-Ren", "[Bracket]", "bracket", "Zed" };
+        var actors = names.Select((name, i) => new Actor { FirstName = name, CreatedAt = created.AddDays(i % 3) }).ToList();
+        actors[1].CupSize = "ｄ";
+        actors[2].CupSize = "\t";
+        actors[3].JellyfinPersonId = "\t";
+        actors[4].JellyfinPersonId = "jf";
+        actors[5].Aliases.Add(new ActorAlias { Name = "ÉMILIE NOIR" });
+        actors[9].JapaneseNameKana = "ΩΜΈΓΑ";
+        // A whitespace-only last name other than spaces: C# leaves it out of the name, the database's trim doesn't.
+        actors[14].LastName = "\u3000";
+        db.Actors.AddRange(actors);
+        await db.SaveChangesAsync();
+    }
+
+    public static TheoryData<string, ActorListQuery> TrickyCases()
+    {
+        var data = new TheoryData<string, ActorListQuery>();
+        foreach (var descending in new[] { false, true })
+        {
+            data.Add($"name {descending}", new ActorListQuery { SortDescending = descending });
+            data.Add($"recent {descending}", new ActorListQuery { SortField = "recent", SortDescending = descending });
+            data.Add($"cup {descending}", new ActorListQuery { SortField = "cup_size", SortDescending = descending });
+        }
+        data.Add("search accented lower", new ActorListQuery { Text = "émilie" });
+        data.Add("search accented alias", new ActorListQuery { Text = "émilie noir" });
+        data.Add("search full-width", new ActorListQuery { Text = "ａｂｃ" });
+        data.Add("search greek", new ActorListQuery { Text = "ΩMEGA" });
+        data.Add("search greek kana", new ActorListQuery { Text = "ωμέγα" });
+        data.Add("search accent is not the plain letter", new ActorListQuery { Text = "abel" });
+        data.Add("search across the ideographic space", new ActorListQuery { Text = "\u3000 zed" });
+        data.Add("search zed", new ActorListQuery { Text = "zed" });
+        data.Add("cup full-width", new ActorListQuery { CupSizes = ["Ｄ"] });
+        data.Add("no metadata", new ActorListQuery { NoMetadataOnly = true });
+        data.Add("jellyfin", new ActorListQuery { JellyfinLinkedOnly = true });
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(TrickyCases))]
+    public async Task TrickyNames_GiveTheInMemoryList(string label, ActorListQuery query)
+    {
+        Assert.NotNull(label);
+        await SeedTrickyAsync();
+
+        await AssertParityAsync(query);
+    }
+
+    [Fact]
+    public async Task TrickyNames_ApiPage_KeepsItsOrdinalIgnoreCaseOrder()
+    {
+        await SeedTrickyAsync();
+        var all = await Service.GetActorCardsAsync();
+
+        foreach (var search in new string?[] { null, "émilie", "ａｂｃ", "o" })
+        {
+            // The API's list before it moved into SQL.
+            var expected = all
+                .Where(a => !a.IsPlaceholder && (string.IsNullOrWhiteSpace(search) || LegacyActorList.MatchesCard(a, search)))
+                .OrderBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(a => a.Id)
+                .Select(a => a.Id)
+                .ToList();
+
+            var stitched = new List<int>();
+            for (var skip = 0; skip < expected.Count + 4; skip += 4)
+            {
+                var page = await Service.GetActorCardPageAsync(search, favoritesOnly: false, skip, 4);
+                Assert.Equal(expected.Count, page.TotalCount);
+                stitched.AddRange(page.Cards.Select(c => c.Id));
+            }
+            Assert.Equal(expected, stitched);
+        }
+
+        // The page and the API really do order these names differently, so the two comparers are both exercised.
+        var pageOrder = (await Service.GetActorListPageAsync(new ActorListQuery(), 0, 100)).Cards.Select(c => c.Id);
+        var apiOrder = (await Service.GetActorCardPageAsync(null, false, 0, 100)).Cards.Select(c => c.Id);
+        Assert.NotEqual(pageOrder, apiOrder);
+    }
+
+    [Fact]
+    public async Task TrickyNames_Facets_MatchTheInMemoryCounts()
+    {
+        await SeedTrickyAsync();
+        var all = await Service.GetActorCardsAsync();
+
+        var facets = await Service.GetActorListFacetsAsync(includeUnidentified: false);
+        var expected = LegacyActorList.Facets([.. all], includeUnidentified: false);
+
+        Assert.Equal(expected.NoMetadata, facets.NoMetadata);
+        Assert.Equal(expected.CupSizes, facets.CupSizes);
     }
 }

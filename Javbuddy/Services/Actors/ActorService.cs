@@ -165,7 +165,7 @@ public interface IActorService
     Task<ActorCardPage> GetActorCardPageAsync(string? search, bool favoritesOnly, int skip, int take, CancellationToken ct = default);
 
     /// <summary>One page of the Actors list under <paramref name="query"/>'s filters and sort, and how many actors match in
-    /// all. Filtered, sorted and paged in SQL: only the page's cards are built.</summary>
+    /// all. Filtered in SQL, then ordered and paged over light rows: only the page's cards are built.</summary>
     Task<ActorCardPage> GetActorListPageAsync(ActorListQuery query, int skip, int take, CancellationToken ct = default);
 
     /// <summary>The Actors list's counts that don't depend on its filters (see <see cref="ActorListFacets"/>).</summary>
@@ -1101,7 +1101,7 @@ public class ActorService(
     }
 
     public Task<ActorCardPage> GetActorCardPageAsync(string? search, bool favoritesOnly, int skip, int take, CancellationToken ct = default) =>
-        GetActorListPageAsync(new ActorListQuery { Text = search, FavoritesOnly = favoritesOnly }, skip, take, ct);
+        GetActorListPageAsync(new ActorListQuery { Text = search, FavoritesOnly = favoritesOnly, NameComparer = StringComparer.OrdinalIgnoreCase }, skip, take, ct);
 
     public async Task<ActorCardPage> GetActorListPageAsync(ActorListQuery query, int skip, int take, CancellationToken ct = default)
     {

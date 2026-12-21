@@ -220,7 +220,7 @@ public sealed class ActorListFilter
         }
     }
 
-    /// <summary>The query the list runs for this filter and sort: the database filters, sorts and pages it. A height range
+    /// <summary>The query the list runs for this filter and sort: the service filters, sorts and pages it. A height range
     /// is only a filter once it's narrower than <see cref="HeightBounds"/>.</summary>
     public ActorListQuery ToQuery() => new()
     {

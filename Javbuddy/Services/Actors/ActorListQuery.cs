@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Movies;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Actors;
@@ -49,6 +50,10 @@ public sealed record ActorListQuery
     public int? HeightMax { get; init; }
     public string SortField { get; init; } = "name";
     public bool SortDescending { get; init; }
+
+    /// <summary>How names compare, in the name sort and as every other sort's tie-break. Null is the current culture's
+    /// order, which the Actors page has always sorted by; the API keeps its own <see cref="StringComparer.OrdinalIgnoreCase"/>.</summary>
+    public StringComparer? NameComparer { get; init; }
 }
 
 /// <summary>The Actors page's counts that don't depend on its filters: the needs-attention chips, the height filter's
@@ -63,12 +68,11 @@ public sealed record ActorListFacets(
     (int Min, int Max)? HeightBounds,
     IReadOnlyList<string> CupSizes);
 
-/// <summary>The Actors list as one SQL query: the filters, the sort and the paging are applied by the database, so only
-/// the requested page's cards are loaded (<see cref="ActorService"/> builds them for the page's ids). The old in-memory
-/// list is the reference its tests compare with. Three differences are inherent to doing it in SQL:
-/// text ordering is the database's (ASCII case-insensitive binary order on SQLite, the collation on Postgres) where the
-/// page used the culture's and the API ordinal case-insensitive; a text search folds case like SQLite's LIKE (ASCII
-/// only); and a whitespace-only name part is recognised as blank by the database's trim (spaces) rather than C#'s.</summary>
+/// <summary>The Actors list's query: the database filters the actors and computes each one's counts, and only the
+/// requested page's cards are built (<see cref="ActorService"/> builds them for the page's ids). The order, and the
+/// text-based filters SQL can't match exactly (a search folding non-ASCII case, whitespace-only values, case-insensitive
+/// cup sizes), are applied in memory over those light rows, so the list is exactly what the old in-memory list over every
+/// card gave, on both providers. The old list is the reference its tests compare with.</summary>
 public static class ActorListQueries
 {
     // One row per actor with everything a filter or sort reads. The counts of a movie's cast links are only joined in
@@ -76,13 +80,17 @@ public static class ActorListQueries
     internal sealed class Row
     {
         public int Id { get; set; }
-        public string DisplayName { get; set; } = "";
+        public string? FirstName { get; set; }
+        public string? LastName { get; set; }
+        // ActorDisplayName.For as SQL, only to narrow a text search: it always contains the real name (computed in memory
+        // into DisplayName), since the database's trim only drops spaces where C#'s drops every whitespace.
+        public string SearchName { get; set; } = "";
         public int? PlaceholderMovieId { get; set; }
         public bool IsFavorite { get; set; }
         public DateTime CreatedAt { get; set; }
         public string? JapaneseNameKanji { get; set; }
         public string? JapaneseNameKana { get; set; }
-        public bool HasJellyfin { get; set; }
+        public string? JellyfinPersonId { get; set; }
         public string? CupSize { get; set; }
         public DateTime? BirthDate { get; set; }
         public bool IsRetired { get; set; }
@@ -95,30 +103,40 @@ public static class ActorListQueries
         public int DecensoredCount { get; set; }
         public int ImageCount { get; set; }
         public bool HasImage { get; set; }
+
+        // Computed in memory once loaded, as ActorCardModel does.
+        public string DisplayName { get; set; } = "";
+        public int? Age { get; set; }
+        public int MissingCount => Math.Max(0, MovieCount - OwnedCount);
     }
 
-    private static IQueryable<Row> Rows(AppDbContext db, bool withMovieCounts)
+    // Each aggregate is only joined in when a filter or the sort reads it; otherwise its rows are empty (WHERE 0, which the
+    // database doesn't scan) and the counts read as zero, so the query text keeps one shape.
+    private static IQueryable<Row> Rows(AppDbContext db, ActorListQuery q)
     {
+        var withMovieCounts = q.Movies != ActorMovieFilter.All || q.ContentTypes.Count > 0 || q.ExcludedContentTypes.Count > 0 || q.MissingMoviesOnly
+            || q.SortField is "movie_count" or "owned" or "missing" or "censored" or "uncensored" or "decensored";
+        var withPhotoCounts = q.Images != ActorImageFilter.All || q.SortField == "image_count";
+        var withThumbnails = q.Photo != ActorPhotoFilter.All;
+
         // The counts are read as nullable (not tested for a missing row): the database can't order or filter by a null check on a joined subquery.
-        // Without the counts the join is to the actors themselves with zeros: a primary-key join, so the projection below
-        // stays one query text for both.
-        var movieCounts = withMovieCounts
-            ? (from ma in db.MovieActors
-               join m in db.Movies on ma.MovieId equals m.Id
-               group m by ma.ActorId into movies
-               select new
-               {
-                   ActorId = movies.Key,
-                   MovieCount = movies.Count(),
-                   OwnedCount = movies.Count(m => m.Status == MovieStatus.Got),
-                   CensoredCount = movies.Count(m => m.ContentType == MovieContentType.Censored),
-                   UncensoredCount = movies.Count(m => m.ContentType == MovieContentType.Uncensored),
-                   DecensoredCount = movies.Count(m => m.ContentType == MovieContentType.Decensored),
-               })
-            : db.Actors.Select(a => new { ActorId = a.Id, MovieCount = 0, OwnedCount = 0, CensoredCount = 0, UncensoredCount = 0, DecensoredCount = 0 });
-        var photoCounts = db.ActorPhotos.GroupBy(photo => photo.ActorId).Select(g => new { ActorId = g.Key, Count = g.Count() });
+        var movieCounts =
+            from ma in withMovieCounts ? db.MovieActors : db.MovieActors.Where(_ => false)
+            join m in db.Movies on ma.MovieId equals m.Id
+            group m by ma.ActorId into movies
+            select new
+            {
+                ActorId = movies.Key,
+                MovieCount = movies.Count(),
+                OwnedCount = movies.Count(m => m.Status == MovieStatus.Got),
+                CensoredCount = movies.Count(m => m.ContentType == MovieContentType.Censored),
+                UncensoredCount = movies.Count(m => m.ContentType == MovieContentType.Uncensored),
+                DecensoredCount = movies.Count(m => m.ContentType == MovieContentType.Decensored),
+            };
+        var photoCounts = (withPhotoCounts ? db.ActorPhotos : db.ActorPhotos.Where(_ => false))
+            .GroupBy(photo => photo.ActorId).Select(g => new { ActorId = g.Key, Count = g.Count() });
         // (ActorId, Variant) is unique, so the thumbnail join adds at most one row per actor.
-        var thumbnails = db.ActorImages.Where(image => image.Variant == "thumb");
+        var thumbnails = withThumbnails ? db.ActorImages.Where(image => image.Variant == "thumb") : db.ActorImages.Where(_ => false);
 
         return
             from a in db.Actors.AsNoTracking()
@@ -132,15 +150,17 @@ public static class ActorListQueries
             {
                 Id = a.Id,
                 // ActorDisplayName.For: a placeholder's label with its movie code in brackets, anyone else's "Last First".
-                DisplayName = a.PlaceholderMovieId == null
-                    ? (a.LastName == null || a.LastName.Trim() == "" ? a.FirstName ?? "" : a.LastName + " " + (a.FirstName ?? ""))
-                    : (a.LastName == null || a.LastName.Trim() == "" ? a.FirstName ?? "" : (a.FirstName ?? "") + " (" + a.LastName + ")"),
+                SearchName = a.PlaceholderMovieId == null
+                    ? (a.LastName == null || a.LastName!.Trim() == "" ? a.FirstName ?? "" : a.LastName + " " + (a.FirstName ?? ""))
+                    : (a.LastName == null || a.LastName!.Trim() == "" ? a.FirstName ?? "" : (a.FirstName ?? "") + " (" + a.LastName + ")"),
+                FirstName = a.FirstName,
+                LastName = a.LastName,
                 PlaceholderMovieId = a.PlaceholderMovieId,
                 IsFavorite = a.IsFavorite,
                 CreatedAt = a.CreatedAt,
                 JapaneseNameKanji = a.JapaneseNameKanji,
                 JapaneseNameKana = a.JapaneseNameKana,
-                HasJellyfin = a.JellyfinPersonId != null && a.JellyfinPersonId.Trim() != "",
+                JellyfinPersonId = a.JellyfinPersonId,
                 CupSize = a.CupSize,
                 BirthDate = a.BirthDate,
                 IsRetired = a.IsRetired,
@@ -156,10 +176,6 @@ public static class ActorListQueries
             };
     }
 
-    private static bool NeedsMovieCounts(ActorListQuery q) =>
-        q.Movies != ActorMovieFilter.All || q.ContentTypes.Count > 0 || q.ExcludedContentTypes.Count > 0 || q.MissingMoviesOnly
-        || q.SortField is "movie_count" or "owned" or "missing" or "censored" or "uncensored" or "decensored";
-
     // Whether any of the types' counts (MovieContentType.Censored is also what an unknown type counts as, as ActorCardModel.CountOf does).
     private static Expression<Func<Row, bool>> HasMovieOfAny(IReadOnlyCollection<MovieContentType> types)
     {
@@ -169,31 +185,18 @@ public static class ActorListQueries
         return r => (censored && r.CensoredCount > 0) || (uncensored && r.UncensoredCount > 0) || (decensored && r.DecensoredCount > 0);
     }
 
-    // An OR of equalities rather than Contains over an array: a case-insensitive equality, which the cup column isn't on its own.
-    private static Expression<Func<Row, bool>> CupSizeIn(IEnumerable<string> cups)
-    {
-        var row = Expression.Parameter(typeof(Row), "r");
-        Expression body = Expression.Constant(false);
-        foreach (var cup in cups)
-        {
-            body = Expression.OrElse(body, Expression.Equal(Expression.Call(typeof(DbText).GetMethod(nameof(DbText.NoCase))!, Expression.Property(row, nameof(Row.CupSize))), Expression.Constant(cup, typeof(string))));
-        }
-        return Expression.Lambda<Func<Row, bool>>(body, row);
-    }
-
-    private static IQueryable<Row> Filter(AppDbContext db, IQueryable<Row> rows, ActorListQuery q)
+    // The filters in SQL: exact for the flags, ids and counts; for text only a superset, which ExactFilter then narrows.
+    private static IQueryable<Row> Filter(AppDbContext db, IQueryable<Row> rows, ActorListQuery q, string? searchPattern)
     {
         if (!q.ShowUnidentified) rows = rows.Where(r => r.PlaceholderMovieId == null);
 
-        if (!string.IsNullOrWhiteSpace(q.Text))
+        if (searchPattern is not null)
         {
-            // ActorSearch.MatchesCard: the display name, either Japanese name or an alias contains the term.
-            var pattern = SqlLike.Contains(q.Text.Trim());
             const string esc = SqlLike.EscapeChar;
-            rows = rows.Where(r => DbText.Like(r.DisplayName, pattern, esc)
-                || (r.JapaneseNameKanji != null && DbText.Like(r.JapaneseNameKanji, pattern, esc))
-                || (r.JapaneseNameKana != null && DbText.Like(r.JapaneseNameKana, pattern, esc))
-                || db.ActorAliases.Any(al => al.ActorId == r.Id && DbText.Like(al.Name, pattern, esc)));
+            rows = rows.Where(r => DbText.Like(r.SearchName, searchPattern, esc)
+                || (r.JapaneseNameKanji != null && DbText.Like(r.JapaneseNameKanji, searchPattern, esc))
+                || (r.JapaneseNameKana != null && DbText.Like(r.JapaneseNameKana, searchPattern, esc))
+                || db.ActorAliases.Any(al => al.ActorId == r.Id && DbText.Like(al.Name, searchPattern, esc)));
         }
 
         if (q.Movies == ActorMovieFilter.HasMovies) rows = rows.Where(r => r.MovieCount > 0);
@@ -208,7 +211,8 @@ public static class ActorListQueries
         if (q.ContentTypes.Count > 0) rows = rows.Where(HasMovieOfAny(q.ContentTypes));
         if (q.ExcludedContentTypes.Count > 0) rows = rows.Where(Not(HasMovieOfAny(q.ExcludedContentTypes)));
 
-        if (q.JellyfinLinkedOnly) rows = rows.Where(r => r.HasJellyfin);
+        // A superset (the database's trim only drops spaces); ExactFilter applies IsNullOrWhiteSpace.
+        if (q.JellyfinLinkedOnly) rows = rows.Where(r => r.JellyfinPersonId != null && r.JellyfinPersonId.Trim() != "");
         if (q.FavoritesOnly) rows = rows.Where(r => r.IsFavorite);
 
         if (q.Status == ActorStatusFilter.ActiveOnly) rows = rows.Where(r => !r.IsRetired);
@@ -217,12 +221,13 @@ public static class ActorListQueries
         if (q.Transgender == ActorTransgenderFilter.TransgenderOnly) rows = rows.Where(r => r.IsTransgender);
         else if (q.Transgender == ActorTransgenderFilter.Exclude) rows = rows.Where(r => !r.IsTransgender);
 
-        // ActorCardModel.HasMetadata: a birth date, a height or a cup size.
-        if (q.NoMetadataOnly) rows = rows.Where(r => r.BirthDate == null && r.HeightCm == null && (r.CupSize == null || r.CupSize.Trim() == ""));
+        // ActorCardModel.HasMetadata: a birth date, a height or a cup size (that last one checked by ExactFilter).
+        if (q.NoMetadataOnly) rows = rows.Where(r => r.BirthDate == null && r.HeightCm == null);
         // MissingCount: the movies that aren't owned.
         if (q.MissingMoviesOnly) rows = rows.Where(r => r.MovieCount - r.OwnedCount > 0);
 
-        if (q.CupSizes.Count > 0) rows = rows.Where(CupSizeIn(q.CupSizes));
+        // Which cups match is decided by ExactFilter (OrdinalIgnoreCase, which SQLite's NOCASE isn't beyond ASCII).
+        if (q.CupSizes.Count > 0) rows = rows.Where(r => r.CupSize != null);
 
         if (q.HeightMin is { } min && q.HeightMax is { } max)
         {
@@ -232,69 +237,130 @@ public static class ActorListQueries
         return rows;
     }
 
+    // Only the columns the order and ExactFilter read are loaded: EF Core then leaves out the aggregates nobody reads (a
+    // movie count without the Movies join, no date parsing), which is most of the cost over thousands of actors.
+    private static IQueryable<Row> Loaded(IQueryable<Row> rows, ActorListQuery q, bool search)
+    {
+        List<string> columns = [nameof(Row.Id), nameof(Row.FirstName), nameof(Row.LastName), nameof(Row.PlaceholderMovieId)];
+        if (search) columns.AddRange([nameof(Row.JapaneseNameKanji), nameof(Row.JapaneseNameKana)]);
+        if (q.JellyfinLinkedOnly) columns.Add(nameof(Row.JellyfinPersonId));
+        if (q.NoMetadataOnly || q.CupSizes.Count > 0 || q.SortField == "cup_size") columns.Add(nameof(Row.CupSize));
+        columns.AddRange(q.SortField switch
+        {
+            "movie_count" => [nameof(Row.MovieCount)],
+            "owned" => [nameof(Row.OwnedCount)],
+            "missing" => [nameof(Row.MovieCount), nameof(Row.OwnedCount)],
+            "censored" => [nameof(Row.CensoredCount)],
+            "uncensored" => [nameof(Row.UncensoredCount)],
+            "decensored" => [nameof(Row.DecensoredCount)],
+            "image_count" => [nameof(Row.ImageCount)],
+            "recent" => [nameof(Row.CreatedAt)],
+            "favorites" => [nameof(Row.IsFavorite)],
+            "height" => [nameof(Row.HeightCm)],
+            "age" => [nameof(Row.BirthDate)],
+            _ => (string[])[],
+        });
+
+        var row = Expression.Parameter(typeof(Row), "r");
+        var body = Expression.MemberInit(
+            Expression.New(typeof(Row)),
+            columns.Distinct().Select(name => Expression.Bind(typeof(Row).GetProperty(name)!, Expression.Property(row, name))));
+        return rows.Select(Expression.Lambda<Func<Row, Row>>(body, row));
+    }
+
     private static Expression<Func<Row, bool>> Not(Expression<Func<Row, bool>> predicate) =>
         Expression.Lambda<Func<Row, bool>>(Expression.Not(predicate.Body), predicate.Parameters);
 
-    private static IOrderedQueryable<Row> Order<TKey>(IQueryable<Row> rows, Expression<Func<Row, TKey>> key, bool descending) =>
-        descending ? rows.OrderByDescending(key) : rows.OrderBy(key);
-
-    private static IOrderedQueryable<Row> ThenOrder<TKey>(IOrderedQueryable<Row> rows, Expression<Func<Row, TKey>> key, bool descending) =>
-        descending ? rows.ThenByDescending(key) : rows.ThenBy(key);
-
-    // Every order ends in the id: a unique key, so a page boundary never repeats or drops an actor.
-    private static IOrderedQueryable<Row> Ordered(IQueryable<Row> rows, ActorListQuery q, DateOnly today)
+    // The old in-memory filters SQL only approximated, over the loaded rows.
+    private static IEnumerable<Row> ExactFilter(IEnumerable<Row> rows, ActorListQuery q, string? term, ILookup<int, string> aliases)
     {
-        var desc = q.SortDescending;
-        // DbText.NoCase: the name is a computed expression, which the database would otherwise compare case-sensitively.
-        IOrderedQueryable<Row> ordered;
-        switch (q.SortField)
+        if (term is not null)
         {
-            case "name":
-                return Order(rows, r => DbText.NoCase(r.DisplayName), desc).ThenBy(r => r.Id);
-            case "movie_count": ordered = Order(rows, r => r.MovieCount, desc); break;
-            case "image_count": ordered = Order(rows, r => r.ImageCount, desc); break;
-            case "recent": ordered = Order(rows, r => r.CreatedAt, desc); break;
-            case "favorites": ordered = Order(rows, r => r.IsFavorite, desc); break;
-            case "censored": ordered = Order(rows, r => r.CensoredCount, desc); break;
-            case "uncensored": ordered = Order(rows, r => r.UncensoredCount, desc); break;
-            case "decensored": ordered = Order(rows, r => r.DecensoredCount, desc); break;
-            case "owned": ordered = Order(rows, r => r.OwnedCount, desc); break;
-            case "missing": ordered = Order(rows, r => r.MovieCount - r.OwnedCount, desc); break;
-            case "height":
-                // Unknown heights last in both directions.
-                ordered = ThenOrder(rows.OrderBy(r => r.HeightCm == null), r => r.HeightCm, desc);
-                break;
-            case "age":
-                {
-                    // ActorPhysicalAttributesHelper.CalculateAge as of today; no birth date, or one in the future, has no age and sorts last.
-                    var (year, month, day) = (today.Year, today.Month, today.Day);
-                    ordered = ThenOrder(
-                        rows.OrderBy(r => r.BirthDate == null || year - r.BirthDate.Value.Year - (month < r.BirthDate.Value.Month || (month == r.BirthDate.Value.Month && day < r.BirthDate.Value.Day) ? 1 : 0) < 0),
-                        r => r.BirthDate == null || year - r.BirthDate.Value.Year - (month < r.BirthDate.Value.Month || (month == r.BirthDate.Value.Month && day < r.BirthDate.Value.Day) ? 1 : 0) < 0
-                            ? 0
-                            : year - r.BirthDate.Value.Year - (month < r.BirthDate.Value.Month || (month == r.BirthDate.Value.Month && day < r.BirthDate.Value.Day) ? 1 : 0),
-                        desc);
-                    break;
-                }
-            case "cup_size":
-                // Unknown last; then the shorter cup first ("B" before "AA"), then by value, as the cup chips do.
-                ordered = ThenOrder(ThenOrder(rows.OrderBy(r => r.CupSize == null), r => r.CupSize == null ? 0 : r.CupSize.Length, desc), r => DbText.NoCase(r.CupSize), desc);
-                break;
-            default:
-                return Order(rows, r => DbText.NoCase(r.DisplayName), false).ThenBy(r => r.Id);
+            // The old ActorSearch.MatchesCard: the display name, either Japanese name or an alias contains the term.
+            const StringComparison ignoreCase = StringComparison.OrdinalIgnoreCase;
+            rows = rows.Where(r => r.DisplayName.Contains(term, ignoreCase)
+                || (r.JapaneseNameKanji != null && r.JapaneseNameKanji.Contains(term, ignoreCase))
+                || (r.JapaneseNameKana != null && r.JapaneseNameKana.Contains(term, ignoreCase))
+                || aliases[r.Id].Any(alias => alias.Contains(term, ignoreCase)));
         }
-        return ordered.ThenBy(r => DbText.NoCase(r.DisplayName)).ThenBy(r => r.Id);
+        if (q.JellyfinLinkedOnly) rows = rows.Where(r => !string.IsNullOrWhiteSpace(r.JellyfinPersonId));
+        if (q.NoMetadataOnly) rows = rows.Where(r => string.IsNullOrWhiteSpace(r.CupSize));
+        if (q.CupSizes.Count > 0)
+        {
+            var cups = new HashSet<string>(q.CupSizes, StringComparer.OrdinalIgnoreCase);
+            rows = rows.Where(r => r.CupSize != null && cups.Contains(r.CupSize));
+        }
+        return rows;
     }
+
+    // The old in-memory order, key for key, then the id: a unique key, so a page boundary never repeats or drops an actor.
+    private static IOrderedEnumerable<Row> Ordered(IEnumerable<Row> rows, ActorListQuery q)
+    {
+        var names = q.NameComparer ?? StringComparer.CurrentCulture;
+        var ordered = (q.SortField, q.SortDescending) switch
+        {
+            ("name", false) => rows.OrderBy(r => r.DisplayName, names),
+            ("name", true) => rows.OrderByDescending(r => r.DisplayName, names),
+            ("movie_count", false) => rows.OrderBy(r => r.MovieCount).ThenBy(r => r.DisplayName, names),
+            ("movie_count", true) => rows.OrderByDescending(r => r.MovieCount).ThenBy(r => r.DisplayName, names),
+            ("image_count", false) => rows.OrderBy(r => r.ImageCount).ThenBy(r => r.DisplayName, names),
+            ("image_count", true) => rows.OrderByDescending(r => r.ImageCount).ThenBy(r => r.DisplayName, names),
+            ("recent", false) => rows.OrderBy(r => r.CreatedAt).ThenBy(r => r.DisplayName, names),
+            ("recent", true) => rows.OrderByDescending(r => r.CreatedAt).ThenBy(r => r.DisplayName, names),
+            ("favorites", false) => rows.OrderBy(r => r.IsFavorite).ThenBy(r => r.DisplayName, names),
+            ("favorites", true) => rows.OrderByDescending(r => r.IsFavorite).ThenBy(r => r.DisplayName, names),
+            ("height", false) => rows.OrderBy(r => !r.HeightCm.HasValue).ThenBy(r => r.HeightCm).ThenBy(r => r.DisplayName, names),
+            ("height", true) => rows.OrderBy(r => !r.HeightCm.HasValue).ThenByDescending(r => r.HeightCm).ThenBy(r => r.DisplayName, names),
+            ("age", false) => rows.OrderBy(r => !r.Age.HasValue).ThenBy(r => r.Age).ThenBy(r => r.DisplayName, names),
+            ("age", true) => rows.OrderBy(r => !r.Age.HasValue).ThenByDescending(r => r.Age).ThenBy(r => r.DisplayName, names),
+            ("censored", false) => rows.OrderBy(r => r.CensoredCount).ThenBy(r => r.DisplayName, names),
+            ("censored", true) => rows.OrderByDescending(r => r.CensoredCount).ThenBy(r => r.DisplayName, names),
+            ("uncensored", false) => rows.OrderBy(r => r.UncensoredCount).ThenBy(r => r.DisplayName, names),
+            ("uncensored", true) => rows.OrderByDescending(r => r.UncensoredCount).ThenBy(r => r.DisplayName, names),
+            ("decensored", false) => rows.OrderBy(r => r.DecensoredCount).ThenBy(r => r.DisplayName, names),
+            ("decensored", true) => rows.OrderByDescending(r => r.DecensoredCount).ThenBy(r => r.DisplayName, names),
+            ("owned", false) => rows.OrderBy(r => r.OwnedCount).ThenBy(r => r.DisplayName, names),
+            ("owned", true) => rows.OrderByDescending(r => r.OwnedCount).ThenBy(r => r.DisplayName, names),
+            ("missing", false) => rows.OrderBy(r => r.MissingCount).ThenBy(r => r.DisplayName, names),
+            ("missing", true) => rows.OrderByDescending(r => r.MissingCount).ThenBy(r => r.DisplayName, names),
+            ("cup_size", false) => rows.OrderBy(r => r.CupSize is null).ThenBy(CupSizeRank).ThenBy(r => r.DisplayName, names),
+            ("cup_size", true) => rows.OrderBy(r => r.CupSize is null).ThenByDescending(CupSizeRank).ThenBy(r => r.DisplayName, names),
+            _ => rows.OrderBy(r => r.DisplayName, names),
+        };
+        return ordered.ThenBy(r => r.Id);
+    }
+
+    // Cup sizes aren't limited to a single letter, so plain alphabetical order would sort "AA" before "B": by length,
+    // then value, as the cup chips do.
+    private static (int Length, string Value) CupSizeRank(Row r) => r.CupSize is null ? (0, "") : (r.CupSize.Length, r.CupSize);
 
     /// <summary>The ids of one page of the actors matching <paramref name="query"/>, in its order, and how many match in all.</summary>
     public static async Task<(List<int> Ids, int Total)> LoadPageIdsAsync(AppDbContext db, ActorListQuery query, int skip, int take, DateOnly today, CancellationToken ct)
     {
-        var matches = Filter(db, Rows(db, NeedsMovieCounts(query)), query);
-        var total = await matches.CountAsync(ct);
-        if (take <= 0 || skip >= total) return ([], total);
+        var term = string.IsNullOrWhiteSpace(query.Text) ? null : query.Text.Trim();
+        // At least as loose as the OrdinalIgnoreCase match ExactFilter makes: a non-ASCII letter with a case becomes a wildcard.
+        var searchPattern = term is null ? null : MovieActorAssociation.CaseFoldingContainsPattern(term);
 
-        var ids = await Ordered(matches, query, today).Skip(Math.Max(0, skip)).Take(take).Select(r => r.Id).ToListAsync(ct);
-        return (ids, total);
+        // Only the light rows of the matching actors: no aliases, photos or card building.
+        var rows = await Loaded(Filter(db, Rows(db, query), query, searchPattern), query, searchPattern is not null).ToListAsync(ct);
+        foreach (var row in rows)
+        {
+            row.DisplayName = ActorDisplayName.For(row.FirstName, row.LastName, row.PlaceholderMovieId);
+            row.Age = ActorPhysicalAttributesHelper.CalculateAge(row.BirthDate, today);
+        }
+
+        // Every alias that could match the term (the same loose pattern), for the exact check.
+        var aliases = searchPattern is null
+            ? Enumerable.Empty<int>().ToLookup(id => id, _ => "")
+            : (await db.ActorAliases.AsNoTracking()
+                .Where(al => DbText.Like(al.Name, searchPattern, SqlLike.EscapeChar))
+                .Select(al => new { al.ActorId, al.Name })
+                .ToListAsync(ct))
+                .ToLookup(al => al.ActorId, al => al.Name);
+
+        var matches = Ordered(ExactFilter(rows, query, term, aliases), query).ToList();
+        if (take <= 0 || skip >= matches.Count) return ([], matches.Count);
+        return ([.. matches.Skip(Math.Max(0, skip)).Take(take).Select(r => r.Id)], matches.Count);
     }
 
     /// <summary>The list's filter-independent counts, over the actors it can show: an unidentified placeholder has no
@@ -313,8 +379,10 @@ public static class ActorListQueries
         var withMissingMovies = db.MovieActors.Where(ma => ma.Movie.Status != MovieStatus.Got).Select(ma => ma.ActorId);
 
         var noPhoto = await pool.CountAsync(a => !withThumbnail.Contains(a.Id), ct);
-        // ActorCardModel.HasMetadata: a birth date, a height or a cup size.
-        var noMetadata = await pool.CountAsync(a => a.BirthDate == null && a.HeightCm == null && (a.CupSize == null || a.CupSize.Trim() == ""), ct);
+        // ActorCardModel.HasMetadata: a birth date, a height or a cup size. Whether a cup is blank is decided here, by C#'s
+        // whitespace rather than the database's trim (spaces only).
+        var noMetadata = (await pool.Where(a => a.BirthDate == null && a.HeightCm == null).Select(a => a.CupSize).ToListAsync(ct))
+            .Count(string.IsNullOrWhiteSpace);
         var noMovies = await pool.CountAsync(a => !withMovies.Contains(a.Id), ct);
         // MissingCount > 0: a movie that isn't owned.
         var missingMovies = await pool.CountAsync(a => withMissingMovies.Contains(a.Id), ct);
@@ -323,17 +391,18 @@ public static class ActorListQueries
             .Select(g => new { Min = g.Min(a => a.HeightCm), Max = g.Max(a => a.HeightCm) })
             .ToListAsync(ct)).SingleOrDefault();
 
-        // The standard cups plus any other value seen in the data, shortest first ("B" before "AA").
+        // The standard cups plus any other value seen in the data, shortest first ("B" before "AA"), then in the culture's order
+        // as the page always listed them.
         var cups = new HashSet<string>(ActorPhysicalAttributesHelper.StandardCupSizes, StringComparer.OrdinalIgnoreCase);
         foreach (var cup in await pool.Where(a => a.CupSize != null && a.CupSize.Trim() != "").Select(a => a.CupSize!).Distinct().ToListAsync(ct))
         {
-            cups.Add(cup.Trim().ToUpperInvariant());
+            if (!string.IsNullOrWhiteSpace(cup)) cups.Add(cup.Trim().ToUpperInvariant());
         }
 
         return new ActorListFacets(
             actorCount, identifiedCount,
             noPhoto, noMetadata, noMovies, missingMovies,
             heights is { Min: { } lo, Max: { } hi } ? (lo, hi) : null,
-            [.. cups.OrderBy(c => c.Length).ThenBy(c => c, StringComparer.Ordinal)]);
+            [.. cups.OrderBy(c => c.Length).ThenBy(c => c, StringComparer.CurrentCulture)]);
     }
 }

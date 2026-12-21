@@ -593,6 +593,8 @@ else
             try
             {
                 await Task.Delay(wait > TimeSpan.Zero ? wait : TimeSpan.Zero, Time, disposed.Token);
+                // The delay may have ended just before the page was disposed: its continuation still runs after DisposeAsync.
+                disposed.Token.ThrowIfCancellationRequested();
                 optionsTimerRunning = false;
                 if (optionsReloadDue) await RunLibraryReloadAsync();
             }

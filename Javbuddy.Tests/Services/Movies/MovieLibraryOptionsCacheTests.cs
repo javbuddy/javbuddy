@@ -2,6 +2,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
 
 namespace Javbuddy.Tests.Services.Movies;
@@ -126,7 +127,7 @@ public sealed class MovieLibraryOptionsCacheTests : IDisposable
     }
 
     [Fact]
-    public async Task GetLibraryOptions_IsServedFromTheCache_UntilAMovieEditReportsIt()
+    public async Task GetLibraryOptions_FollowsABulkUpdate_AndAMovieEditThroughTheService()
     {
         int movieId;
         await using (var db = await factory.CreateDbContextAsync())
@@ -139,20 +140,130 @@ public sealed class MovieLibraryOptionsCacheTests : IDisposable
         var movies = new MovieService(factory, notifier);
 
         var first = await Grid.GetLibraryOptionsAsync();
-        // An edit that bypasses every hook (a raw write the cache can't see) isn't visible yet: it is served from the cache.
+        // ExecuteUpdate skips the change tracker; the interceptor still sees which table it wrote.
         await using (var db = await factory.CreateDbContextAsync())
         {
-            await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ExecuteUpdateAsync(
-                db.Movies, s => s.SetProperty(m => m.MetaStudio, "Studio Two"));
+            await db.Movies.ExecuteUpdateAsync(s => s.SetProperty(m => m.MetaStudio, "Studio Two"));
         }
-        Assert.Same(first, await Grid.GetLibraryOptionsAsync());
+        var bulk = await Grid.GetLibraryOptionsAsync();
 
         // An edit through the service reports itself, and the options follow.
         await movies.DeleteAsync(movieId);
         var after = await Grid.GetLibraryOptionsAsync();
 
         Assert.Equal(["Studio One"], first.Studios);
+        Assert.Equal(["Studio Two"], bulk.Studios);
         Assert.Empty(after.Studios);
+    }
+
+    [Fact]
+    public async Task AClipDeletedInBulk_UpdatesTheCountBounds()
+    {
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "AAA-001" };
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+            db.Scenes.AddRange(new Scene { MovieId = movie.Id, StartSeconds = 0 }, new Scene { MovieId = movie.Id, StartSeconds = 60 });
+            await db.SaveChangesAsync();
+        }
+
+        var before = await Grid.GetLibraryOptionsAsync();
+        // As MovieSceneService.DeleteAsync deletes a scene.
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var first = await db.Scenes.MinAsync(s => s.Id);
+            await db.Scenes.Where(s => s.Id == first).ExecuteDeleteAsync();
+        }
+        var after = await Grid.GetLibraryOptionsAsync();
+
+        Assert.Equal(2, before.Counts.Scenes?.Max);
+        Assert.Equal(1, after.Counts.Scenes?.Max);
+    }
+
+    [Fact]
+    public async Task ADatedCupSize_ShowsInTheCupOptions_ThoughTheActorRowIsUnchanged()
+    {
+        int actorId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var actor = new Actor { FirstName = "Yua", CupSize = "C" };
+            var movie = new Movie { Code = "AAA-001", MetaReleaseDate = new DateTime(2024, 6, 1, 0, 0, 0, DateTimeKind.Utc) };
+            db.AddRange(actor, movie);
+            await db.SaveChangesAsync();
+            db.MovieActors.Add(new MovieActor { MovieId = movie.Id, ActorId = actor.Id });
+            await db.SaveChangesAsync();
+            actorId = actor.Id;
+        }
+
+        var before = await Grid.GetLibraryOptionsAsync();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Set<ActorCupSizePeriod>().Add(new ActorCupSizePeriod { ActorId = actorId, EffectiveFrom = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc), CupSize = "F" });
+            await db.SaveChangesAsync();
+        }
+        var after = await Grid.GetLibraryOptionsAsync();
+
+        Assert.Equal(["C"], before.ActorAttributes.CupSizes);
+        Assert.Equal(["F"], after.ActorAttributes.CupSizes);
+    }
+
+    [Fact]
+    public async Task ABulkWrite_ToAnotherTable_OrOfNoRows_KeepsTheOptions()
+    {
+        var calls = 0;
+        Task<MovieLibraryOptions> Load() => Task.FromResult(Options($"S{++calls}"));
+        var first = await cache.GetAsync(Load);
+
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.DeletedMovies.Add(new DeletedMovie { Code = "ZZZ-001", NormalizedCode = "ZZZ001", CanonicalKey = "ZZZ001" });
+            await db.SaveChangesAsync();
+            await db.DeletedMovies.ExecuteDeleteAsync();
+            await db.Movies.Where(m => m.Id == -1).ExecuteUpdateAsync(s => s.SetProperty(m => m.MetaStudio, "None"));
+        }
+
+        Assert.Same(first, await cache.GetAsync(Load));
+    }
+
+    [Fact]
+    public async Task AWriteInsideATransaction_DropsTheOptionsAgainOnCommit()
+    {
+        var calls = 0;
+        Task<MovieLibraryOptions> Load() => Task.FromResult(Options($"S{++calls}"));
+        await cache.GetAsync(Load);
+
+        await using var db = await factory.CreateDbContextAsync();
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            db.Movies.Add(new Movie { Code = "AAA-001", MetaStudio = "Studio One" });
+            await db.SaveChangesAsync();
+            // Another tab loads before the commit: it still reads the old rows, and the cache keeps them.
+            var beforeCommit = await cache.GetAsync(Load);
+            Assert.Equal(["S2"], beforeCommit.Studios);
+            await transaction.CommitAsync();
+        }
+
+        Assert.Equal(["S3"], (await cache.GetAsync(Load)).Studios);
+    }
+
+    [Fact]
+    public async Task AWriteInARolledBackTransaction_KeepsTheOptionsLoadedSince()
+    {
+        var calls = 0;
+        Task<MovieLibraryOptions> Load() => Task.FromResult(Options($"S{++calls}"));
+
+        await using var db = await factory.CreateDbContextAsync();
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            await db.Movies.Where(m => m.Id == -1).ExecuteDeleteAsync();
+            db.Movies.Add(new Movie { Code = "AAA-001" });
+            await db.SaveChangesAsync();
+            await cache.GetAsync(Load);
+            await transaction.RollbackAsync();
+        }
+
+        Assert.Equal(["S1"], (await cache.GetAsync(Load)).Studios);
     }
 
     [Fact]

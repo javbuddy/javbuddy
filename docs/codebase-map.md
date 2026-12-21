@@ -111,7 +111,7 @@ Domain services are grouped into `Services/<Group>/` folders whose namespace mat
 | Group | Holds |
 |---|---|
 | `Movies/` | movie reads and mutations, add/rescan/stream/cover-crop, extrafanart add/delete (`MovieExtraFanartService`) and generation from the video (`MovieExtraFanartStillsService`), the cleanup (Review) flow, deletion history recording/matching and review/purge, filters and code normalization, header search |
-| `Actors/` | actor CRUD/merge/import, discovery, photos, name and physical-attribute helpers; `ActorListQuery.cs` — the Actors list's filters/sort (`ActorListQuery`) and the one SQL query that filters, sorts and pages it (`ActorListQueries`), plus its filter-independent counts (`ActorListFacets`) |
+| `Actors/` | actor CRUD/merge/import, discovery, photos, name and physical-attribute helpers; `ActorListQuery.cs` — the Actors list's filters/sort (`ActorListQuery`) and the query that filters it in SQL, then orders and pages light rows in memory (`ActorListQueries`), plus its filter-independent counts (`ActorListFacets`) |
 | `Scenes/` | scenes, highlights, chapter import/write, scene detection and time helpers, the scenes wall queries |
 | `Nfo/` | .nfo sync, drift detection/push, history, the .nfo file writer and the pure XML helpers |
 | `Tags/` | tag management, normalization, script detection, actor tags (`ActorTagService`, the filters' `ActorTagOptions`), `TagLabel` ("Parent › Name" for a subtag, used by every tag chip, option and log line) |

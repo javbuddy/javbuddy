@@ -3,9 +3,9 @@ namespace Javbuddy.Services.Movies;
 /// <summary>Keeps the last <see cref="MovieLibraryOptions"/> (the Movies grid's library-wide facets: about ten aggregate
 /// queries, 165 ms at 10,000 movies) so each page visit, API call and import notification doesn't recompute them.
 /// It's dropped at once by a library change reported through <see cref="MovieChangeNotifier"/> and by
-/// <see cref="LibraryFacetsInvalidationInterceptor"/> (any saved change to a movie, actor, tag or clip row a facet reads);
-/// the short lifetime covers what neither sees (bulk ExecuteUpdate/ExecuteDelete writes, and the actor ages, which move
-/// with the date). Concurrent callers on a cold or expired cache share one load: the first caller's loader runs.
+/// <see cref="LibraryFacetsInvalidationInterceptor"/> (any saved change, ExecuteUpdate or ExecuteDelete on a movie, actor,
+/// tag or clip row a facet reads, and again when its transaction commits); the short lifetime covers what neither sees
+/// (the actor ages, which move with the date, and raw SQL). Concurrent callers on a cold or expired cache share one load: the first caller's loader runs.
 /// Singleton, same shape as R18DevLibrarySnapshotCache.</summary>
 public sealed class MovieLibraryOptionsCache : IDisposable
 {
