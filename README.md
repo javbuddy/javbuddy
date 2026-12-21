@@ -74,6 +74,7 @@ Create a `docker-compose.yml`:
 services:
   javbuddy:
     image: ghcr.io/javbuddy/javbuddy:latest
+    user: "${PUID:-1000}:${PGID:-1000}"   # run as the owner of the folders below and of your library
     ports:
       - "8080:8080"
     environment:
@@ -86,9 +87,14 @@ services:
     restart: unless-stopped
 ```
 
+Create the three folders yourself first, as the user that should own them; if Docker creates a missing bind-mount folder it is owned by root and Javbuddy can't write to it. Then start it:
+
 ```bash
+mkdir -p data cache objects
 docker compose up -d
 ```
+
+`PUID` and `PGID` are the numeric user and group the container runs as (default `1000:1000`). Set them to the owner of your media library and of the folders you just created, which is usually you: `id -u` and `id -g` print them. Put `PUID=…` and `PGID=…` in a `.env` file next to the compose file, or export them before `docker compose up`. If you leave `user:` out (named volumes, Kubernetes), the image runs as its default user, UID `1654`.
 
 `:latest` is the newest published release. To pin a version, use `:X.Y.Z` (or `:X.Y` for the newest patch of a minor); `:edge` is the unreleased `main` build, for testing only, and it may carry database migrations that no release has yet. `:sha-<short>` pins one `main` build.
 

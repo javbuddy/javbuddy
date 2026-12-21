@@ -35,6 +35,7 @@ Javbuddy's [`docker-compose.yml`](../docker-compose.yml) runs Javbuddy only. Run
 services:
   javbuddy:
     image: ghcr.io/javbuddy/javbuddy:latest
+    user: "${PUID:-1000}:${PGID:-1000}"   # the owner of the folders below and of the library (see Folder permissions)
     ports:
       - "8080:8080"
     environment:
@@ -75,7 +76,7 @@ services:
     restart: unless-stopped
 ```
 
-Start it with `docker compose up -d`. Services in the same compose project reach each other by service name, e.g. `http://javinizer:8765`. From your browser, use the published ports (`http://localhost:8765`, …).
+Create Javbuddy's three folders first (`mkdir -p javbuddy/data javbuddy/cache javbuddy/objects`), as the user that should own them. `PUID` and `PGID` are the numeric user and group Javbuddy runs as (default `1000:1000`): set them to the owner of your library and of those folders, usually you (`id -u`, `id -g`), in a `.env` file next to the compose file. Then start it with `docker compose up -d`. Services in the same compose project reach each other by service name, e.g. `http://javinizer:8765`. From your browser, use the published ports (`http://localhost:8765`, …).
 
 ### javinizer-go
 
@@ -95,11 +96,11 @@ Open its web UI, add your indexers (**Indexers → Add Indexer**), and copy the 
 
 ## Folder permissions
 
-The Javbuddy container does not run as root. It runs as an unprivileged user (UID `1654` in the published image), so every host folder you mount must be accessible to that user. Folders that aren't produce access errors, even though the same path works fine for you on the host.
+The Javbuddy container does not run as root. The quick-start compose files set `user: "${PUID:-1000}:${PGID:-1000}"`, so it runs as the `PUID:PGID` you choose (default `1000:1000`; the image needs no matching entry in `/etc/passwd`). Without a `user:` setting it runs as the image's default unprivileged user, UID `1654`. Either way, every host folder you mount must be accessible to that user. Folders that aren't produce access errors, even though the same path works fine for you on the host.
 
 | Mount | What Javbuddy needs |
 |---|---|
-| `/data`, `/cache`, `/objects` | Read and write. They are empty folders owned by the app user when you use a named volume. A bind mount (`./javbuddy/data:/data`) uses the *host* folder's ownership instead. |
+| `/data`, `/cache`, `/objects` | Read and write. With a named volume and no `user:` setting they start as empty folders owned by UID `1654`. A bind mount (`./javbuddy/data:/data`) uses the *host* folder's ownership instead, so create it as the `PUID:PGID` user. |
 | `/media` (library) | Read to scan and play. Write to save NFO files, covers and extra images, or to delete and clean up movies. Don't mount it `:ro` unless you accept the warning below. |
 | `/downloads` | Read and write, for merging VR parts. |
 
@@ -112,12 +113,12 @@ The Javbuddy container does not run as root. It runs as an unprivileged user (UI
 >
 > Mount the library read/write if you use any of them. Jellyfin is the one service in this setup that is fine with `:ro`.
 
-If Docker creates a missing bind-mount folder for you, it is owned by root and the app user can't write to it. Create the folders yourself first (`mkdir -p javbuddy/data javbuddy/cache javbuddy/objects`).
+If Docker creates a missing bind-mount folder for you, it is owned by root and the app user can't write to it. Create the folders yourself first (`mkdir -p javbuddy/data javbuddy/cache javbuddy/objects`) as the user whose `PUID:PGID` the container runs as. Folders you create are owned by you, which works with the default `user:` only if your IDs are `1000:1000`; otherwise set `PUID` and `PGID` to yours. Without `user:`, the container runs as UID `1654`, which can't write to folders you created.
 
 ### Check who the container runs as
 
 ```bash
-docker exec javbuddy id          # uid=1654 gid=1654 ...
+docker exec javbuddy id          # uid=1000 gid=1000 ... (your PUID:PGID; 1654 without user:)
 docker inspect javbuddy --format '{{.Config.User}}'
 ```
 
@@ -136,10 +137,10 @@ If `/media` is empty or missing inside the container, the mount itself is wrong 
 
 Pick one. Don't use `chmod 777`, which lets every user and process on the host change your library.
 
-- **Give the folder to the container user.** Simplest when only Javbuddy writes to the folder.
+- **Give the folder to the container user.** Simplest when only Javbuddy writes to the folder. Use your `PUID:PGID` (`1654:1654` if you removed `user:`).
 
   ```bash
-  sudo chown -R 1654:1654 /srv/jav/library javbuddy/data javbuddy/cache javbuddy/objects
+  sudo chown -R 1000:1000 /srv/jav/library javbuddy/data javbuddy/cache javbuddy/objects
   ```
 
 - **Share a group** when other services (javinizer-go, qBittorrent, Jellyfin) or you also use the library. Give the folder to a shared group, make it group-writable, and run the containers with that group:
@@ -158,7 +159,7 @@ Pick one. Don't use `chmod 777`, which lets every user and process on the host c
         - "2000"
   ```
 
-- **Run as your own user** so the container matches the folder owner. Find your IDs with `id -u` and `id -g`, then set `user: "1000:1000"` on the service. Also `chown` `/data`, `/cache` and `/objects` to that user.
+- **Run as the folder owner.** This is what `PUID` and `PGID` are for: find your IDs with `id -u` and `id -g` and set them in `.env` (or replace the `user:` line). Also `chown` the `data`, `cache` and `objects` folders to that user. With the shared-group recipe above, keep `user:` and add `group_add`.
 
 - **SELinux hosts** (Fedora, RHEL): ownership can be fine and access still denied. Add `:z` to the bind mount (`/srv/jav/library:/media:z`) so the container may use the folder. Use `:Z` only for folders no other container shares.
 
