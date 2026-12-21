@@ -42,6 +42,19 @@ public class DatabaseModelTests
         Assert.Contains(postgresMigrations, m => m.EndsWith("_Baseline", StringComparison.Ordinal));
     }
 
+    /// <summary>Scene, highlight and apex rows are looked up by Role + Index (+ Variant) with no Code, so they need an index that
+    /// leads with those columns; the unique (Code, Role, Index, Variant) one can't be sought without a Code.</summary>
+    [Fact]
+    public void CachedImages_HasAnIndexForTheCodeLessRoleIndexLookups()
+    {
+        using var db = new SqliteDesignTimeDbContextFactory().CreateDbContext([]);
+
+        var index = db.Model.FindEntityType(typeof(CachedImage))!.GetIndexes()
+            .Single(i => !i.IsUnique);
+
+        Assert.Equal([nameof(CachedImage.Role), nameof(CachedImage.Index), nameof(CachedImage.Variant)], index.Properties.Select(p => p.Name));
+    }
+
     /// <summary>Change detection compares these with the file system's timestamps to the tick, which a Postgres timestamp
     /// (microseconds) can't hold; a new one must be marked FileTimestamp in AppDbContext.</summary>
     [Fact]
