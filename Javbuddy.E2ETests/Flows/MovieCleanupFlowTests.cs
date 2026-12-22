@@ -56,8 +56,17 @@ public class MovieCleanupFlowTests
             await Expect(page.Locator(".cleanup-code")).ToHaveTextAsync("E2E-CLEAN-1");
 
             await page.Locator(".cleanup-delete-btn").ClickAsync();
-            await Expect(page.Locator(".cleanup-modal-confirm-btn")).ToBeVisibleAsync();
-            await page.Locator(".cleanup-modal-confirm-btn").ClickAsync();
+            await Expect(page.Locator(".delete-confirm-confirm-btn")).ToBeVisibleAsync();
+            await Expect(page.Locator(".movie-delete-files-folder")).ToHaveTextAsync(movieFolder);
+            await Expect(page.Locator(".movie-delete-files-name")).ToHaveTextAsync("E2E-CLEAN-1.mp4");
+
+            // Escape leaves everything alone.
+            await page.Keyboard.PressAsync("Escape");
+            await Expect(page.Locator(".delete-confirm-backdrop")).ToHaveCountAsync(0);
+            Assert.True(Directory.Exists(movieFolder));
+
+            await page.Locator(".cleanup-delete-btn").ClickAsync();
+            await page.Locator(".delete-confirm-confirm-btn").ClickAsync();
 
             await Expect(page.Locator(".cleanup-code", new() { HasText = "E2E-CLEAN-1" })).Not.ToBeVisibleAsync();
             Assert.False(Directory.Exists(movieFolder));

@@ -541,51 +541,6 @@
     --shortcuts-info-kbd-border: #ced4da;
 }
 
-.cleanup-modal-overlay {
-    position: fixed;
-    inset: 0;
-    background-color: rgba(10, 12, 18, 0.5);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    z-index: 1050;
-}
-
-.cleanup-modal-box {
-    width: 360px;
-    max-width: calc(100vw - 2rem);
-    background-color: #fff;
-    border: 1px solid var(--jb-border);
-    border-radius: 8px;
-    overflow: hidden;
-}
-
-.cleanup-modal-head {
-    padding: 0.9rem 1.1rem;
-    border-bottom: 1px solid var(--jb-border);
-    font-weight: 700;
-}
-
-.cleanup-modal-body {
-    padding: 1.1rem;
-    font-size: 0.9rem;
-    line-height: 1.55;
-}
-
-.cleanup-modal-freed {
-    color: var(--jb-muted);
-    font-size: 0.8rem;
-    margin-top: 0.5rem;
-}
-
-.cleanup-modal-foot {
-    padding: 0.8rem 1.1rem;
-    border-top: 1px solid var(--jb-border);
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.5rem;
-}
-
 .cleanup-next-btn {
     width: 100%;
     padding: 0.65rem 1rem;
@@ -725,20 +680,6 @@
 :root[data-theme="dark"] .cleanup-btn-text:hover:not(:disabled) {
     background-color: var(--jb-dark-border);
     color: var(--jb-dark-text);
-}
-
-:root[data-theme="dark"] .cleanup-modal-box {
-    background-color: var(--jb-dark-surface);
-    border-color: var(--jb-dark-border);
-}
-
-:root[data-theme="dark"] .cleanup-modal-head,
-:root[data-theme="dark"] .cleanup-modal-foot {
-    border-color: var(--jb-dark-border);
-}
-
-:root[data-theme="dark"] .cleanup-modal-freed {
-    color: var(--jb-dark-muted);
 }
 
 /* Responsive fallback for narrow screens */

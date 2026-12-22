@@ -1,0 +1,198 @@
+@using Javbuddy.Models
+@inject IActorTagService ActorTagService
+@inject MovieFilterNavigationState FilterNavigationState
+@inject NavigationManager Nav
+
+@* The Tags page's "Actor Tags" panel, with its create and parent dialogs. Always mounted and drawing nothing while
+   another panel is up, so its search and sort are kept. *@
+@if (Active)
+{
+    <div class="tags-panel-header">
+        <h2 class="h5 mb-0">Actor Tags</h2>
+        <p class="text-muted small mb-0">
+            @if (State.Loaded) { @($"{State.ActorTags.Count} actor tag{(State.ActorTags.Count == 1 ? "" : "s")} total.") } else { <Skeleton Width="7rem" /> } Tags for one actor within a movie or clip, like blonde or brunette, with one level of
+            parent and subtag (hair › long). They're added to actors in Movie Detail (Edit Cast) and the scene editor, never to a movie directly.
+        </p>
+    </div>
+
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+        <input type="text" class="form-control" style="max-width: 280px;" placeholder="Search tags…" aria-label="Search actor tags"
+               value="@search" @oninput="e => search = e.Value?.ToString() ?? string.Empty" />
+        <select class="form-select" style="max-width: 220px;" @bind="sort" aria-label="Sort actor tags">
+            <option value="@TagSortOrder.NameAsc">Name</option>
+            <option value="@TagSortOrder.UsageDesc">Usage (most)</option>
+            <option value="@TagSortOrder.UsageAsc">Usage (least)</option>
+            <option value="@TagSortOrder.DateAddedDesc">Date added</option>
+        </select>
+        <div class="ms-auto d-flex flex-wrap justify-content-end gap-2">
+            <button type="button" class="btn btn-primary" @onclick="() => showCreateModal = true">Create Tag</button>
+        </div>
+    </div>
+
+    @if (!State.Loaded)
+    {
+        <TagsLoadingRows />
+    }
+    else if (VisibleActorTags.Count == 0)
+    {
+        <p class="text-muted">No tags found.</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table align-middle mb-0 movie-tags-table">
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th class="text-end movie-tags-usage">Usage</th>
+                        <th class="movie-tags-added">Added</th>
+                        <th class="movie-tags-actions" style="width: 220px;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var tag in VisibleActorTags)
+                    {
+                        <tr @key="tag.Id">
+                            <td>
+                                @if (State.RenamingTagId == tag.Id)
+                                {
+                                    <div class="d-flex gap-2">
+                                        <input type="text" class="form-control form-control-sm" style="max-width: 220px;" @bind="State.RenameValue" @bind:event="oninput" aria-label="New name for @tag.Name" />
+                                        <button type="button" class="btn btn-sm btn-primary" @onclick="() => State.ConfirmRenameAsync(tag.Id)">Save</button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="State.CancelRename">Cancel</button>
+                                    </div>
+                                }
+                                else
+                                {
+                                    @if (tag.ParentTagName != null)
+                                    {
+                                        <span class="badge bg-secondary me-1">@tag.ParentTagName</span>
+                                    }
+                                    <span>@tag.Name</span>
+                                    @if (tag.SubtagCount > 0)
+                                    {
+                                        <span class="badge bg-dark-subtle text-body-secondary ms-1">@tag.SubtagCount subtags</span>
+                                    }
+                                }
+                            </td>
+                            <td class="text-end"><span class="badge rounded-pill text-bg-secondary">@tag.UseCount</span></td>
+                            <td class="text-muted small movie-tags-added">@tag.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd")</td>
+                            <td class="movie-tags-actions">
+                                @if (State.PendingConfirm.TagId == tag.Id)
+                                {
+                                    <span class="me-2 small">@State.PendingConfirm.Label</span>
+                                    <button type="button" class="btn btn-sm btn-danger" @onclick="State.ConfirmPendingAsync">Yes</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="State.CancelPending">No</button>
+                                }
+                                else
+                                {
+                                    <div class="d-flex flex-wrap gap-1">
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" title="Filter movies by this tag" @onclick="() => FilterByTag(tag.Id)">
+                                            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-filter" /></svg>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" title="Set or change parent tag" @onclick="() => OpenParentModal(tag)">
+                                            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-folder" /></svg>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" title="Rename" @onclick="() => State.StartRename(tag.Id, tag.Name)">
+                                            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-pencil" /></svg>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" title="Make a plain tag again (only while nothing uses it)" @onclick="() => MakePlainAsync(tag.Id)">
+                                            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-tag" /></svg>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-danger" title="Delete" @onclick="() => State.RequestDelete(tag.Id, tag.Name)">
+                                            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-trash" /></svg>
+                                        </button>
+                                    </div>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+<TagCreateModal Show="showCreateModal" Title="Create Actor Tag" LoadTags="LoadActorTagItemsAsync" CreateTag="CreateActorTagAsync"
+                OnClose="() => showCreateModal = false" OnCreated="OnActorTagCreatedAsync" />
+<TagParentModal Show="showParentModal" Tag="parentTarget" LoadTags="LoadActorTagItemsAsync" OnClose="CloseParentModal" OnUpdated="OnActorParentUpdatedAsync" />
+
+@code {
+    [Parameter, EditorRequired] public TagsPageState State { get; set; } = null!;
+
+    /// <summary>Whether this is the panel the rail has selected.</summary>
+    [Parameter] public bool Active { get; set; }
+
+    private string search = "";
+    private TagSortOrder sort = TagSortOrder.NameAsc;
+    private bool showCreateModal;
+    private bool showParentModal;
+    private TagListItem? parentTarget;
+
+    // The actor tags the search matches (their name or their parent's), in the chosen order.
+    private IReadOnlyList<ActorTagListItem> VisibleActorTags
+    {
+        get
+        {
+            var matches = string.IsNullOrWhiteSpace(search)
+                ? State.ActorTags
+                : [.. State.ActorTags.Where(t => t.Name.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase)
+                    || (t.ParentTagName?.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) ?? false))];
+            return sort switch
+            {
+                TagSortOrder.UsageDesc => [.. matches.OrderByDescending(t => t.UseCount).ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase)],
+                TagSortOrder.UsageAsc => [.. matches.OrderBy(t => t.UseCount).ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase)],
+                TagSortOrder.DateAddedDesc => [.. matches.OrderByDescending(t => t.CreatedAt)],
+                _ => matches,
+            };
+        }
+    }
+
+    // The create and parent modals pick parents from the actor tags (roots only, which they filter on ParentTagId).
+    private async Task<IReadOnlyList<TagListItem>> LoadActorTagItemsAsync() =>
+        [.. (await ActorTagService.GetActorTagsAsync()).Select(t => t.ToTagListItem())];
+
+    private Task<TagOperationResult> CreateActorTagAsync(string name, int? parentTagId) =>
+        ActorTagService.CreateActorTagAsync(name, parentTagId);
+
+    private Task OnActorTagCreatedAsync(Tag tag) => State.RunAsync(async () =>
+    {
+        showCreateModal = false;
+        State.SetStatus($"Actor tag \"{tag.Name}\" created.", false);
+        await State.LoadActorTagsAsync();
+    }, "Could not reload the tags");
+
+    private void OpenParentModal(ActorTagListItem tag)
+    {
+        parentTarget = tag.ToTagListItem();
+        showParentModal = true;
+    }
+
+    private void CloseParentModal()
+    {
+        showParentModal = false;
+        parentTarget = null;
+    }
+
+    private Task OnActorParentUpdatedAsync() => State.RunAsync(async () =>
+    {
+        CloseParentModal();
+        State.SetStatus("Tag parent updated.", false);
+        await State.LoadActorTagsAsync();
+    }, "Could not reload the tags");
+
+    private Task MakePlainAsync(int tagId) => State.RunAsync(async () =>
+    {
+        var result = await ActorTagService.SetIsActorTagAsync(tagId, false);
+        State.SetStatus(result.Success ? "The tag is a plain tag again." : result.ErrorMessage ?? "Failed to change the tag.", !result.Success);
+        await State.RefreshAllTagsAsync();
+        await State.LoadActorTagsAsync();
+    }, "Could not change the tag");
+
+    // Actor tags aren't Genre options: they have the Actor tag filter.
+    private void FilterByTag(int tagId)
+    {
+        FilterNavigationState.SetPendingActorTagFilter(tagId);
+        Nav.NavigateTo("/");
+    }
+}

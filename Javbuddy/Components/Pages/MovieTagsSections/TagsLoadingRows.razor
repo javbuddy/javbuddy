@@ -1,0 +1,11 @@
+@* The slots a Tags panel shows for its rows until they are loaded. *@
+<div aria-busy="true">
+    @for (var i = 0; i < RowCount; i++)
+    {
+        <Skeleton Block="true" Height="2.6rem" CssClass="mb-1" />
+    }
+</div>
+
+@code {
+    private const int RowCount = 8;
+}

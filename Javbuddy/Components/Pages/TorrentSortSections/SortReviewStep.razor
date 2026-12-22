@@ -1,0 +1,252 @@
+@using Javbuddy.Services.Javinizer
+@using Javbuddy.Services.Torrents.SortWizard
+
+@* Step 5: checking the scraped matches: fix, exclude or edit them before the preview. *@
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+    <h2 class="h4 mb-0">Review Matched Movies</h2>
+    <div class="d-flex gap-2">
+        <button class="btn btn-sm btn-outline-secondary" @onclick="() => Step.RefreshReviewAsync()" disabled="@Step.RefreshingJobData">
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" class="me-1" aria-hidden="true"><path fill-rule="evenodd" d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2v1z"/><path d="M8 4.466V.534a.25.25 0 0 1 .41-.192l2.36 1.966c.12.1.12.284 0 .384L8.41 4.658A.25.25 0 0 1 8 4.466z"/></svg>
+            @(Step.RefreshingJobData ? "Refreshing…" : "Refresh")
+        </button>
+        @if (JavinizerJobUrl is not null)
+        {
+            <a class="btn btn-sm btn-outline-info" href="@JavinizerJobUrl" target="_blank" rel="noopener noreferrer">
+                <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" class="me-1" aria-hidden="true"><path fill-rule="evenodd" d="M8.636 3.5a.5.5 0 0 0-.5-.5H1.5A1.5 1.5 0 0 0 0 4.5v10A1.5 1.5 0 0 0 1.5 16h10a1.5 1.5 0 0 0 1.5-1.5V7.864a.5.5 0 0 0-1 0V14.5a.5.5 0 0 1-.5.5h-10a.5.5 0 0 1-.5-.5v-10a.5.5 0 0 1 .5-.5h6.636a.5.5 0 0 0 .5-.5z"/><path fill-rule="evenodd" d="M16 .5a.5.5 0 0 0-.5-.5h-5a.5.5 0 0 0 0 1h3.793L6.146 9.146a.5.5 0 1 0 .708.708L15 1.707V5.5a.5.5 0 0 0 1 0v-5z"/></svg>
+                Edit in javinizer-go
+            </a>
+        }
+    </div>
+</div>
+
+@if (Session.JobData?.Results is { Count: > 0 })
+{
+    var activeResults = Session.JobData.Results.Values.Where(r => !Session.IsExcluded(r)).ToList();
+    var excludedResults = Session.JobData.Results.Values.Where(r => Session.IsExcluded(r)).ToList();
+    var failedActiveCount = activeResults.Count(r => r.Status == JavinizerJobStatus.Failed || r.Movie is null);
+
+    @if (failedActiveCount > 0)
+    {
+        <div class="alert alert-warning mb-3">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <span><strong>@failedActiveCount file(s)</strong> could not be matched. Fix the match code or exclude them before continuing.</span>
+                <button class="btn btn-outline-dark btn-sm" @onclick="() => Step.ExcludeAllFailedAsync()" disabled="@Step.BulkExcluding">
+                    @(Step.BulkExcluding ? "Excluding…" : "Exclude all failed")
+                </button>
+            </div>
+        </div>
+    }
+
+    @if (activeResults.Count == 0)
+    {
+        <div class="alert alert-info">All files in this batch have been excluded.</div>
+    }
+    else
+    {
+        @foreach (var result in activeResults)
+        {
+            var resultId = result.ResultId;
+            var movie = result.Movie;
+            var isMatched = movie is not null && result.Status != JavinizerJobStatus.Failed;
+
+            <div class="sort-movie-card mb-4" @key="result">
+                <div class="sort-movie-header">
+                    <div class="sort-movie-header-info">
+                        <span class="sort-badge @TorrentSortWizardState.StatusBadgeClass(result.Status)">@result.Status</span>
+                        @if (!string.IsNullOrWhiteSpace(movie?.Id))
+                        {
+                            <span class="sort-badge sort-badge-matched">@movie.Id</span>
+                        }
+                        @if (isMatched && movie is not null && SortMetadataQuality.Check(movie) is { Count: > 0 } cardIssues)
+                        {
+                            <span class="sort-badge sort-quality-badge" title="@string.Join("\n", cardIssues.Select(SortMetadataQuality.Describe))">⚠ @cardIssues.Count to check</span>
+                        }
+                        <span class="text-muted small text-break ms-2" title="@result.FilePath">@TorrentSortPreviewHelper.GetFileName(result.FilePath)</span>
+                    </div>
+                    <div class="sort-movie-header-actions">
+                        @if (isMatched)
+                        {
+                            <button class="btn btn-sm btn-outline-primary" @onclick="() => Editor.OpenEditModal(resultId, movie)">
+                                <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" class="me-1" aria-hidden="true"><path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168l10-10zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207 11.207 2.5zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293l6.5-6.5zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325z" /></svg>
+                                Edit metadata
+                            </button>
+                        }
+                        <div class="d-inline-flex align-items-center gap-1">
+                            <input class="form-control form-control-sm sort-fix-input"
+                                   placeholder="e.g. IPX-535"
+                                   aria-label="Match code for @TorrentSortPreviewHelper.GetFileName(result.FilePath)"
+                                   value="@Step.GetFixMatchInput(resultId)"
+                                   @oninput="e => Step.SetFixMatchInput(resultId, e.Value?.ToString() ?? string.Empty)" />
+                            <button class="btn btn-outline-secondary btn-sm" @onclick="() => Step.FixMatchAsync(resultId)" disabled="@(Step.Rescraping.Contains(resultId) || string.IsNullOrWhiteSpace(Step.GetFixMatchInput(resultId)))">
+                                @(Step.Rescraping.Contains(resultId) ? "Fixing…" : "Fix")
+                            </button>
+                        </div>
+                        <button class="btn btn-outline-danger btn-sm" @onclick="() => Step.ExcludeAsync(resultId)" disabled="@Step.Excluding.Contains(resultId)">
+                            @(Step.Excluding.Contains(resultId) ? "Excluding…" : "Exclude")
+                        </button>
+                    </div>
+                </div>
+
+                @if (isMatched && movie is not null)
+                {
+                    <div class="sort-movie-body">
+                        <div class="sort-movie-poster-col">
+                            @if (!string.IsNullOrWhiteSpace(movie.PosterUrl))
+                            {
+                                <img class="sort-movie-poster-img @(TorrentSortEditingHelper.HasCustomPoster(movie) ? "sort-poster-uncropped" : null)" src="@movie.PosterUrl" alt="Poster" />
+                            }
+                            else
+                            {
+                                <div class="sort-movie-poster-placeholder">@(movie.Id ?? "No Art")</div>
+                            }
+                        </div>
+
+                        <div class="sort-movie-info-col">
+                            <h3 class="sort-movie-title" title="@(movie.DisplayTitle ?? movie.Title)">
+                                @(movie.DisplayTitle ?? movie.Title ?? movie.Id)
+                            </h3>
+                            @if (!string.IsNullOrWhiteSpace(movie.OriginalTitle) && movie.OriginalTitle != movie.Title)
+                            {
+                                <p class="text-muted small mb-2">@movie.OriginalTitle</p>
+                            }
+
+                            <div class="sort-movie-meta-row">
+                                @if (movie.ReleaseDate is not null)
+                                {
+                                    <span>@movie.ReleaseDate.Value.ToString("yyyy-MM-dd")</span>
+                                }
+                                else if (movie.ReleaseYear is not null)
+                                {
+                                    <span>@movie.ReleaseYear</span>
+                                }
+                                @if (movie.Runtime is not null and > 0)
+                                {
+                                    <span>@(movie.Runtime) min</span>
+                                }
+                                @if (movie.RatingScore is not null and > 0)
+                                {
+                                    <span class="text-warning">★ @movie.RatingScore.Value.ToString("0.0")</span>
+                                }
+                            </div>
+
+                            <div class="sort-movie-badges-row">
+                                @if (!string.IsNullOrWhiteSpace(movie.Id))
+                                {
+                                    <span class="sort-badge-pill sort-badge-pill-code">@movie.Id</span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(movie.Maker))
+                                {
+                                    <span class="sort-badge-pill">@movie.Maker</span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(movie.Label) && movie.Label != movie.Maker)
+                                {
+                                    <span class="sort-badge-pill">@movie.Label</span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(movie.Series))
+                                {
+                                    <span class="sort-badge-pill">@movie.Series</span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(movie.Director))
+                                {
+                                    <span class="sort-badge-pill">Director: @movie.Director</span>
+                                }
+                            </div>
+
+                            @if (movie.Actresses is { Count: > 0 })
+                            {
+                                <div class="sort-movie-cast-row">
+                                    <strong>Cast:</strong>
+                                    <span class="ms-1">
+                                        @string.Join(", ", movie.Actresses.Select(TorrentSortEditingHelper.FormatActressName).Where(s => !string.IsNullOrWhiteSpace(s)))
+                                    </span>
+                                </div>
+                            }
+
+                            @if (movie.Genres is { Count: > 0 })
+                            {
+                                <div class="sort-movie-genres-row">
+                                    @foreach (var g in movie.Genres.Where(g => !string.IsNullOrWhiteSpace(g.Name)))
+                                    {
+                                        <span class="sort-genre-tag">@g.Name</span>
+                                    }
+                                </div>
+                            }
+
+                            @if (!string.IsNullOrWhiteSpace(movie.Description))
+                            {
+                                <p class="sort-movie-description">@movie.Description</p>
+                            }
+                        </div>
+                    </div>
+
+                    <SortMediaGallery ResultId="@resultId" Movie="@movie" Review="@Step" />
+                }
+                else
+                {
+                    <div class="sort-movie-body p-3">
+                        <div class="text-danger">
+                            <strong>Unmatched file:</strong> @(result.Error ?? "No matching movie found. Enter a code above and click Fix, or exclude this file.")
+                        </div>
+                        <div class="text-muted small text-break mt-1">@result.FilePath</div>
+                    </div>
+                }
+            </div>
+        }
+    }
+
+    @if (excludedResults.Count > 0)
+    {
+        <div class="sort-excluded-section mt-4 mb-3">
+            <button type="button" class="btn btn-sm btn-link text-muted p-0 text-decoration-none" @onclick="() => Step.ShowExcludedList = !Step.ShowExcludedList">
+                @(Step.ShowExcludedList ? "▼" : "▶") Excluded files (@excludedResults.Count)
+            </button>
+            @if (Step.ShowExcludedList)
+            {
+                <div class="sort-excluded-list mt-2">
+                    @foreach (var ex in excludedResults)
+                    {
+                        <div class="sort-excluded-row" @key="ex">
+                            <span class="text-muted small text-break">@ex.FilePath</span>
+                            <span class="sort-badge sort-badge-unmatched">Excluded</span>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+}
+else
+{
+    <div class="alert alert-info">No results to review.</div>
+}
+
+@if (Session.ReviewError is not null)
+{
+    <div class="alert alert-danger mt-3">@Session.ReviewError</div>
+}
+
+<div class="d-flex gap-2 mt-3">
+    <button class="btn btn-outline-secondary" @onclick="OnStartOver">Start Over</button>
+    <button class="btn btn-primary" @onclick="() => Preview.GoToPreviewAsync()" disabled="@(Preview.Previewing || !Step.HasReviewableActiveResults())">
+        @(Preview.Previewing ? "Loading previews…" : "Continue to Preview")
+    </button>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ReviewStep Step { get; set; } = null!;
+
+    /// <summary>The job's results, which of them are excluded, and the step's error.</summary>
+    [Parameter, EditorRequired] public WizardSession Session { get; set; } = null!;
+
+    /// <summary>The metadata editor the page shows in its drawer; "Edit metadata" opens it.</summary>
+    [Parameter, EditorRequired] public MovieEditModalState Editor { get; set; } = null!;
+
+    /// <summary>The next step, whose previews "Continue to Preview" loads.</summary>
+    [Parameter, EditorRequired] public PreviewStep Preview { get; set; } = null!;
+
+    /// <summary>The job's own page in javinizer-go; null hides the link.</summary>
+    [Parameter] public string? JavinizerJobUrl { get; set; }
+
+    [Parameter] public EventCallback OnStartOver { get; set; }
+}

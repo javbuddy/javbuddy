@@ -1,0 +1,12 @@
+.sort-file-list {
+    margin-top: 0.5rem;
+    max-height: 400px;
+    overflow-y: auto;
+    border: 1px solid var(--jb-border);
+    border-radius: 4px;
+    padding: 0.25rem 0.5rem;
+}
+
+:root[data-theme="dark"] .sort-file-list {
+    border-color: var(--jb-dark-border);
+}

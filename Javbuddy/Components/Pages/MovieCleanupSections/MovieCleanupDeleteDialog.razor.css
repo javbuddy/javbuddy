@@ -1,0 +1,28 @@
+/* DeleteConfirmDialog and the file list are dark by default; this sets their colours for the themed (light or dark)
+   panel through custom properties. */
+.cleanup-delete-theme {
+    display: contents;
+    --scene-editor-border: #ced4da;
+    --scene-editor-muted: #495057;
+    --scene-editor-btn-bg: #ffffff;
+    --scene-editor-accent: #6c757d;
+    --delete-files-alert-fg: #842029;
+}
+
+:root[data-theme="dark"] .cleanup-delete-theme {
+    --scene-editor-border: var(--jb-dark-border-strong);
+    --scene-editor-muted: #b4b8c1;
+    --scene-editor-btn-bg: transparent;
+    --scene-editor-accent: #b4b8c1;
+    --delete-files-alert-fg: #f1aeb5;
+}
+
+.cleanup-delete-message {
+    margin: 0;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+}
+
+.cleanup-delete-no-folder {
+    margin-top: 0.6rem;
+}
