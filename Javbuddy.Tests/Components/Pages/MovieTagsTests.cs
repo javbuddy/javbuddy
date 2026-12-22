@@ -348,6 +348,19 @@ public class MovieTagsTests : BunitContext
     }
 
     [Fact]
+    public void WithNoRulesOrIgnoredTags_ThePanelsSaySo()
+    {
+        RegisterServices([Item(1, "Solo")]);
+        var cut = Render<MovieTags>();
+        cut.WaitForElement("tbody tr");
+
+        SwitchRail(cut, "Replacement Rules");
+        Assert.Equal("No replacement rules yet.", cut.Find(".tags-panel p.text-muted").TextContent);
+        SwitchRail(cut, "Ignored Tags");
+        Assert.Equal("No ignored tags yet.", cut.Find(".tags-panel p.text-muted").TextContent);
+    }
+
+    [Fact]
     public void TheRenameBox_HasAnAccessibleName()
     {
         RegisterServices([Item(1, "Solo")]);
