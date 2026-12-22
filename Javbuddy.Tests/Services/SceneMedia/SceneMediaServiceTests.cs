@@ -101,6 +101,36 @@ public sealed class SceneMediaServiceTests : IDisposable
         return await db.CachedImages.OrderBy(c => c.Variant).ToListAsync();
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(8)]
+    public async Task EnsureQueuedForMovies_ReadsAPagesWorthInThreeQueries_HoweverManyMovies(int movieCount)
+    {
+        var selects = new SelectCommandCounter();
+        using var counted = new TestDbContextFactory(selects);
+        var ids = new List<int>();
+        await using (var db = await counted.CreateDbContextAsync())
+        {
+            for (var i = 0; i < movieCount; i++)
+            {
+                var movie = new Movie { Code = $"ABC-{i:000}", MediaDurationSeconds = 3600 };
+                movie.MovieFiles.Add(new MovieFile { FileName = $"ABC-{i:000}.mp4" });
+                movie.Scenes.Add(new Scene { StartSeconds = 0 });
+                movie.Scenes.Add(new Scene { StartSeconds = 600 });
+                db.Movies.Add(movie);
+                await db.SaveChangesAsync();
+                ids.Add(movie.Id);
+            }
+        }
+        var service = new SceneMediaService(counted, localLibrary, ffmpeg, imageCache, maintenance, queue);
+
+        selects.Reset();
+        await service.EnsureQueuedForMoviesAsync(ids);
+
+        // The movies' durations and files, their scenes, and the scenes' cache rows.
+        Assert.Equal(3, selects.Count);
+    }
+
     [Fact]
     public async Task GetFilePathAsync_AfterAnotherDefaultVersion_NoLongerServesTheOldFilesMedia()
     {

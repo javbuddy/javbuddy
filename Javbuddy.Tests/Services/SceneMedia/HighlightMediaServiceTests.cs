@@ -268,7 +268,7 @@ public sealed class HighlightMediaServiceTests : IDisposable
 
         await new HighlightMediaService(factory, localLibrary, ffmpeg, imageCache, maintenance, queue, trickplay).EnsureQueuedAsync(movieId);
 
-        await trickplay.Received(1).EnsureQueuedAsync(movieId, Arg.Any<CancellationToken>());
+        await trickplay.Received(1).EnsureQueuedForMoviesAsync(Arg.Is<IReadOnlyCollection<int>>(ids => ids.SequenceEqual(new[] { movieId })), Arg.Any<CancellationToken>());
     }
 
     [Fact]

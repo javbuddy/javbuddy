@@ -183,6 +183,7 @@ else
     private IReadOnlyList<MovieActorOption> actorOptions = [];
     private int? matchCount;
     private string? countedFilter;
+    private int countVersion;
     private string? editorError;
     private DeoVrGroupDefinition? deleting;
     private bool busy;
@@ -250,6 +251,8 @@ else
 
     private async Task OpenEditorAsync(GroupEditor next)
     {
+        // The options don't depend on the group's filter, so they're read once per editor rather than on every change.
+        summary = await GridQuery.GetLibraryOptionsAsync();
         actorOptions = await GridQuery.GetActorOptionsWithFilesAsync();
         editor = next;
         editorError = null;
@@ -279,16 +282,17 @@ else
     private MovieFilterChoices FilterChoices => (summary is null ? MovieFilterChoices.None : MovieFilterChoices.From(summary))
         with { Actors = actorOptions, ActorTags = [] };
 
-    // The filter options come from the grid's library options; the match count is what DeoVR would list
-    // (Got movies with a local file only).
+    // The match count is what DeoVR would list (Got movies with a local file only), counted in the database. A count
+    // that finishes after a newer one started is dropped, so a slow older count can't overwrite the current one.
     private async Task RefreshMatchesAsync()
     {
         if (editor is null) return;
         var filter = editor.ToFilter();
         countedFilter = JsonSerializer.Serialize(filter);
         matchCount = null;
-        summary = await GridQuery.GetLibraryOptionsAsync();
-        matchCount = (await GridQuery.GetWithFilesAsync(filter, new MovieGridSort("added", true, 0))).Count;
+        var version = ++countVersion;
+        var count = await GridQuery.CountWithFilesAsync(filter);
+        if (version == countVersion) matchCount = count;
     }
 
     private async Task SaveGroupAsync()

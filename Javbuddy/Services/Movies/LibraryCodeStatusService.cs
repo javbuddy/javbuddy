@@ -51,7 +51,7 @@ public sealed class LibraryCodeStatusService(
     public async Task<IReadOnlyList<LibraryCodeStatus>> GetStatusesAsync(IReadOnlyList<string> codes, CancellationToken ct = default)
     {
         var matches = await matcher.MatchAsync(codes, ct);
-        var tracked = matches.Select(m => m.Tracked).OfType<Movie>().DistinctBy(m => m.Id).ToList();
+        var tracked = matches.Select(m => m.Tracked).OfType<TrackedMovieRef>().DistinctBy(m => m.Id).ToList();
 
         var downloading = tracked.Any(m => m.Status == MovieStatus.Missing)
             ? await gridQueries.GetDownloadingCodesAsync(ct)

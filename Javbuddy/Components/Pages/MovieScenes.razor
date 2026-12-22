@@ -752,10 +752,7 @@
             windowStart = skip;
             loaded = true;
             if (!queueMissingMedia) return true;
-            foreach (var movieId in page.Cards.Where(c => ApexMedia.IsMissingMedia(c.ThumbVersion, c.PreviewVersion)).Select(c => c.MovieId).Distinct())
-            {
-                await ApexMedia.EnsureQueuedAsync(movieId);
-            }
+            await ApexMedia.EnsureQueuedForMoviesAsync([.. page.Cards.Where(c => ApexMedia.IsMissingMedia(c.ThumbVersion, c.PreviewVersion)).Select(c => c.MovieId).Distinct()]);
         }
         else if (HighlightsView)
         {
@@ -766,10 +763,7 @@
             windowStart = skip;
             loaded = true;
             if (!queueMissingMedia) return true;
-            foreach (var movieId in MoviesMissingMedia(page.Cards.Select(c => (c.MovieId, c.ThumbVersion, c.PreviewVersion)), (thumb, preview) => thumb is null || preview is null))
-            {
-                await HighlightMedia.EnsureQueuedAsync(movieId);
-            }
+            await HighlightMedia.EnsureQueuedForMoviesAsync([.. MoviesMissingMedia(page.Cards.Select(c => (c.MovieId, c.ThumbVersion, c.PreviewVersion)), (thumb, preview) => thumb is null || preview is null)]);
         }
         else
         {
@@ -780,10 +774,7 @@
             windowStart = skip;
             loaded = true;
             if (!queueMissingMedia) return true;
-            foreach (var movieId in MoviesMissingMedia(page.Cards.Select(c => (c.MovieId, c.ThumbVersion, c.PreviewVersion)), SceneMedia.IsMissingMedia))
-            {
-                await SceneMedia.EnsureQueuedAsync(movieId);
-            }
+            await SceneMedia.EnsureQueuedForMoviesAsync([.. MoviesMissingMedia(page.Cards.Select(c => (c.MovieId, c.ThumbVersion, c.PreviewVersion)), SceneMedia.IsMissingMedia)]);
         }
         return true;
     }

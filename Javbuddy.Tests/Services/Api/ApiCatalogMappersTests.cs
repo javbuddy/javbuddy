@@ -38,7 +38,7 @@ public class ApiCatalogMappersTests
     [Fact]
     public void ToCatalogReleaseDetail_Tracked_LinksTheLibraryMovie()
     {
-        var match = new LibraryCodeMatch("ABP001", "ABP1", new Movie { Id = 9, Code = "ABP-1", Status = MovieStatus.Missing }, null);
+        var match = new LibraryCodeMatch("ABP001", "ABP1", new TrackedMovieRef(9, "ABP-1", MovieStatus.Missing), null);
 
         var detail = ApiMappers.ToCatalogReleaseDetail(Detail(), match, "/jb");
 

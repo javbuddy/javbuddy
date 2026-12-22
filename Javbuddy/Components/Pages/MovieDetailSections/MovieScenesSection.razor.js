@@ -1,4 +1,4 @@
-import { bindTouchScrub, formatTime, placePreview, trickplayThumbnails } from '../../Shared/ScrubBar.razor.js';
+import { bindTouchScrub, formatTime, placePreview, releaseTrickplayThumbnails, trickplayThumbnails } from '../../Shared/ScrubBar.razor.js';
 
 // Pages the highlights shelf by most of its visible width.
 export function scrollShelf(shelf, direction) {
@@ -147,6 +147,7 @@ export function initTimeline(root, trickplay, highlightTrickplay, durationSecond
         root.removeEventListener('click', hide);
         bar.removeEventListener('click', onBarClick);
         unbindTouchScrub();
+        if (thumb) releaseTrickplayThumbnails(thumb);
     });
 }
 

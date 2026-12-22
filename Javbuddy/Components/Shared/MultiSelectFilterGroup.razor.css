@@ -51,3 +51,10 @@
     color: #8a90a2;
     font-size: 0.85rem;
 }
+
+.multiselect-more {
+    padding: 0.5rem 1rem;
+    color: #8a90a2;
+    font-size: 0.85rem;
+    font-style: italic;
+}

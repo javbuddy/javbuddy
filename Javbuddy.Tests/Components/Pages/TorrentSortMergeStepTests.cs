@@ -78,10 +78,7 @@ public class TorrentSortMergeStepTests : BunitContext
         // happens if GetOrStart actually invokes the runMerge callback it's given.
         var vrMergeJobTracker = new VrMergeJobTracker(new JavbuddyMetrics());
 
-        // Built directly and registered as an instance rather than via AddTransient: the DI
-        // container disposes transient instances synchronously at scope teardown, but
-        // TorrentSortWizardState only implements IAsyncDisposable — an instance registration is
-        // never disposed by the container itself (its lifetime stays owned by this test).
+        // Built directly and registered as an instance so the test keeps a handle on it.
         var state = new TorrentSortWizardState(
             torrentSortService, pathMappingService, localLibraryClient, factory,
             new ConfigurationBuilder().Build(), vrMergeService, vrMergeJobTracker, ffmpegResolver);

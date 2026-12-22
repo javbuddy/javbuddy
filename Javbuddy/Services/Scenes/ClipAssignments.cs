@@ -45,16 +45,37 @@ public static class ClipAssignments
         (await LoadEffectiveActorsAndTagsAsync(db, movieId, ct)).Tags;
 
     /// <summary>Both of the above from one load of the movie's clips, for ClipActorSync.</summary>
-    public static async Task<(ClipActorsResult Actors, ClipActorTagsResult Tags)> LoadEffectiveActorsAndTagsAsync(AppDbContext db, int movieId, CancellationToken ct)
+    public static async Task<(ClipActorsResult Actors, ClipActorTagsResult Tags)> LoadEffectiveActorsAndTagsAsync(AppDbContext db, int movieId, CancellationToken ct) =>
+        (await LoadEffectiveActorsAndTagsAsync(db, [movieId], ct))[movieId];
+
+    /// <summary>The same for many movies at once, in a fixed handful of queries however many movies there are.
+    /// Every requested id is in the result, empty for one with no clips.</summary>
+    public static async Task<IReadOnlyDictionary<int, (ClipActorsResult Actors, ClipActorTagsResult Tags)>> LoadEffectiveActorsAndTagsAsync(
+        AppDbContext db, IReadOnlyCollection<int> movieIds, CancellationToken ct)
     {
-        var (cast, scenes, highlights, apexes) = (await LoadClipItemsAsync(db, [movieId], ct))[movieId];
-        var sets = new ActorTagSets(
-            Group((await db.MovieActorTags.AsNoTracking().Where(t => t.MovieId == movieId).Select(t => new { t.ActorId, t.TagId }).ToListAsync(ct)).Select(t => (0, t.ActorId, t.TagId))).GetValueOrDefault(0) ?? new Dictionary<int, IReadOnlySet<int>>(),
-            Group((await db.SceneActorTags.AsNoTracking().Where(t => t.MovieId == movieId).Select(t => new { Owner = t.SceneId, t.ActorId, t.TagId }).ToListAsync(ct)).Select(t => (t.Owner, t.ActorId, t.TagId))),
-            Group((await db.HighlightActorTags.AsNoTracking().Where(t => t.MovieId == movieId).Select(t => new { Owner = t.HighlightId, t.ActorId, t.TagId }).ToListAsync(ct)).Select(t => (t.Owner, t.ActorId, t.TagId))),
-            Group((await db.ApexActorTags.AsNoTracking().Where(t => t.MovieId == movieId).Select(t => new { Owner = t.ApexId, t.ActorId, t.TagId }).ToListAsync(ct)).Select(t => (t.Owner, t.ActorId, t.TagId))));
-        var actors = ClipActors.Compute(cast, scenes, highlights, apexes);
-        return (actors, ClipActorTags.Compute(actors, scenes, highlights, apexes, sets));
+        var items = await LoadClipItemsAsync(db, movieIds, ct);
+        var ids = items.Keys.ToList();
+        var movieTags = (await db.MovieActorTags.AsNoTracking().Where(t => ids.Contains(t.MovieId)).Select(t => new { t.MovieId, t.ActorId, t.TagId }).ToListAsync(ct))
+            .ToLookup(t => t.MovieId, t => (Owner: 0, t.ActorId, t.TagId));
+        var sceneTags = (await db.SceneActorTags.AsNoTracking().Where(t => ids.Contains(t.MovieId)).Select(t => new { t.MovieId, Owner = t.SceneId, t.ActorId, t.TagId }).ToListAsync(ct))
+            .ToLookup(t => t.MovieId, t => (t.Owner, t.ActorId, t.TagId));
+        var highlightTags = (await db.HighlightActorTags.AsNoTracking().Where(t => ids.Contains(t.MovieId)).Select(t => new { t.MovieId, Owner = t.HighlightId, t.ActorId, t.TagId }).ToListAsync(ct))
+            .ToLookup(t => t.MovieId, t => (t.Owner, t.ActorId, t.TagId));
+        var apexTags = (await db.ApexActorTags.AsNoTracking().Where(t => ids.Contains(t.MovieId)).Select(t => new { t.MovieId, Owner = t.ApexId, t.ActorId, t.TagId }).ToListAsync(ct))
+            .ToLookup(t => t.MovieId, t => (t.Owner, t.ActorId, t.TagId));
+
+        var result = new Dictionary<int, (ClipActorsResult, ClipActorTagsResult)>();
+        foreach (var (movieId, (cast, scenes, highlights, apexes)) in items)
+        {
+            var sets = new ActorTagSets(
+                Group(movieTags[movieId]).GetValueOrDefault(0) ?? new Dictionary<int, IReadOnlySet<int>>(),
+                Group(sceneTags[movieId]),
+                Group(highlightTags[movieId]),
+                Group(apexTags[movieId]));
+            var actors = ClipActors.Compute(cast, scenes, highlights, apexes);
+            result[movieId] = (actors, ClipActorTags.Compute(actors, scenes, highlights, apexes, sets));
+        }
+        return result;
     }
 
     /// <summary>The movie's explicit tags it passes down to its clips (MovieTag.PropagatesDown), ordered by name.</summary>
@@ -70,42 +91,56 @@ public static class ClipAssignments
 
     /// <summary>The movie's clips' inherited tags (<see cref="ClipTagInheritance"/>), for ClipActorSync: loads just
     /// the times, the tag links that pass down and the exclusions. Tag names are left empty.</summary>
-    public static async Task<ClipTagInheritanceResult> LoadInheritedTagsAsync(AppDbContext db, int movieId, CancellationToken ct)
-    {
-        var duration = await db.Movies.Where(m => m.Id == movieId).Select(m => m.MediaDurationSeconds).FirstOrDefaultAsync(ct);
-        var movieTags = await db.MovieTags.AsNoTracking()
-            .Where(mt => mt.MovieId == movieId && mt.IsExplicit && mt.PropagatesDown && !mt.Tag.IsActorTag)
-            .Select(mt => mt.TagId)
-            .ToListAsync(ct);
-        var scenes = await db.Scenes.AsNoTracking().Where(s => s.MovieId == movieId).ToListAsync(ct);
-        var sceneTags = (await db.SceneTags.AsNoTracking().Where(t => t.Scene.MovieId == movieId && t.PropagatesDown).Select(t => new { t.SceneId, t.TagId }).ToListAsync(ct))
-            .ToLookup(t => t.SceneId, t => Passed(t.TagId));
-        var highlights = await db.MovieHighlights.AsNoTracking().Where(h => h.MovieId == movieId).ToListAsync(ct);
-        var highlightTags = (await db.HighlightTags.AsNoTracking().Where(t => t.Highlight.MovieId == movieId && t.PropagatesDown).Select(t => new { t.HighlightId, t.TagId }).ToListAsync(ct))
-            .ToLookup(t => t.HighlightId, t => Passed(t.TagId));
-        var apexes = await db.MovieApexes.AsNoTracking().Where(a => a.MovieId == movieId).OrderBy(a => a.Seconds).ThenBy(a => a.Id).ToListAsync(ct);
-        var sceneExclusions = (await db.SceneTagExclusions.AsNoTracking().Where(e => e.MovieId == movieId).ToListAsync(ct)).ToLookup(e => e.SceneId, e => e.TagId);
-        var highlightExclusions = (await db.HighlightTagExclusions.AsNoTracking().Where(e => e.MovieId == movieId).ToListAsync(ct)).ToLookup(e => e.HighlightId, e => e.TagId);
-        var apexExclusions = (await db.ApexTagExclusions.AsNoTracking().Where(e => e.MovieId == movieId).ToListAsync(ct)).ToLookup(e => e.ApexId, e => e.TagId);
+    public static async Task<ClipTagInheritanceResult> LoadInheritedTagsAsync(AppDbContext db, int movieId, CancellationToken ct) =>
+        (await LoadInheritedTagsAsync(db, [movieId], ct))[movieId];
 
-        var sceneItems = SceneRanges.ResolveEffectiveRanges(scenes, duration)
-            .Select(r => new SceneItem(r.Scene.Id, r.Position, "", r.Scene.Title, r.Scene.StartSeconds, r.Scene.EndSeconds, r.EffectiveEndSeconds)
-            {
-                Tags = sceneTags[r.Scene.Id].ToList(),
-                ExcludedTagIds = sceneExclusions[r.Scene.Id].ToHashSet(),
-            })
-            .ToList();
-        var highlightItems = HighlightRanges.Order(highlights)
-            .Select((h, i) => new HighlightItem(h.Id, i + 1, "", h.Title, h.StartSeconds, h.EndSeconds, h.IsFavorite, 0)
-            {
-                Tags = highlightTags[h.Id].ToList(),
-                ExcludedTagIds = highlightExclusions[h.Id].ToHashSet(),
-            })
-            .ToList();
-        var apexItems = apexes
-            .Select((a, i) => new ApexItem(a.Id, i + 1, a.Seconds, []) { ExcludedTagIds = apexExclusions[a.Id].ToHashSet() })
-            .ToList();
-        return ClipTagInheritance.Compute(movieTags.Select(Passed).ToList(), sceneItems, highlightItems, apexItems);
+    /// <summary>The same for many movies at once, in a fixed handful of queries however many movies there are.
+    /// Every requested id is in the result, empty for one with no clips.</summary>
+    public static async Task<IReadOnlyDictionary<int, ClipTagInheritanceResult>> LoadInheritedTagsAsync(AppDbContext db, IReadOnlyCollection<int> movieIds, CancellationToken ct)
+    {
+        var ids = movieIds.Distinct().ToList();
+        var durations = (await db.Movies.Where(m => ids.Contains(m.Id)).Select(m => new { m.Id, m.MediaDurationSeconds }).ToListAsync(ct))
+            .ToDictionary(m => m.Id, m => m.MediaDurationSeconds);
+        var movieTags = (await db.MovieTags.AsNoTracking()
+                .Where(mt => ids.Contains(mt.MovieId) && mt.IsExplicit && mt.PropagatesDown && !mt.Tag.IsActorTag)
+                .Select(mt => new { mt.MovieId, mt.TagId })
+                .ToListAsync(ct))
+            .ToLookup(mt => mt.MovieId, mt => mt.TagId);
+        var scenes = (await db.Scenes.AsNoTracking().Where(s => ids.Contains(s.MovieId)).ToListAsync(ct)).ToLookup(s => s.MovieId);
+        var sceneTags = (await db.SceneTags.AsNoTracking().Where(t => ids.Contains(t.Scene.MovieId) && t.PropagatesDown).Select(t => new { t.SceneId, t.TagId }).ToListAsync(ct))
+            .ToLookup(t => t.SceneId, t => Passed(t.TagId));
+        var highlights = (await db.MovieHighlights.AsNoTracking().Where(h => ids.Contains(h.MovieId)).ToListAsync(ct)).ToLookup(h => h.MovieId);
+        var highlightTags = (await db.HighlightTags.AsNoTracking().Where(t => ids.Contains(t.Highlight.MovieId) && t.PropagatesDown).Select(t => new { t.HighlightId, t.TagId }).ToListAsync(ct))
+            .ToLookup(t => t.HighlightId, t => Passed(t.TagId));
+        var apexes = (await db.MovieApexes.AsNoTracking().Where(a => ids.Contains(a.MovieId)).OrderBy(a => a.Seconds).ThenBy(a => a.Id).ToListAsync(ct))
+            .ToLookup(a => a.MovieId);
+        var sceneExclusions = (await db.SceneTagExclusions.AsNoTracking().Where(e => ids.Contains(e.MovieId)).ToListAsync(ct)).ToLookup(e => e.SceneId, e => e.TagId);
+        var highlightExclusions = (await db.HighlightTagExclusions.AsNoTracking().Where(e => ids.Contains(e.MovieId)).ToListAsync(ct)).ToLookup(e => e.HighlightId, e => e.TagId);
+        var apexExclusions = (await db.ApexTagExclusions.AsNoTracking().Where(e => ids.Contains(e.MovieId)).ToListAsync(ct)).ToLookup(e => e.ApexId, e => e.TagId);
+
+        var result = new Dictionary<int, ClipTagInheritanceResult>();
+        foreach (var movieId in ids)
+        {
+            var sceneItems = SceneRanges.ResolveEffectiveRanges(scenes[movieId].ToList(), durations.GetValueOrDefault(movieId))
+                .Select(r => new SceneItem(r.Scene.Id, r.Position, "", r.Scene.Title, r.Scene.StartSeconds, r.Scene.EndSeconds, r.EffectiveEndSeconds)
+                {
+                    Tags = sceneTags[r.Scene.Id].ToList(),
+                    ExcludedTagIds = sceneExclusions[r.Scene.Id].ToHashSet(),
+                })
+                .ToList();
+            var highlightItems = HighlightRanges.Order(highlights[movieId].ToList())
+                .Select((h, i) => new HighlightItem(h.Id, i + 1, "", h.Title, h.StartSeconds, h.EndSeconds, h.IsFavorite, 0)
+                {
+                    Tags = highlightTags[h.Id].ToList(),
+                    ExcludedTagIds = highlightExclusions[h.Id].ToHashSet(),
+                })
+                .ToList();
+            var apexItems = apexes[movieId]
+                .Select((a, i) => new ApexItem(a.Id, i + 1, a.Seconds, []) { ExcludedTagIds = apexExclusions[a.Id].ToHashSet() })
+                .ToList();
+            result[movieId] = ClipTagInheritance.Compute(movieTags[movieId].Select(Passed).ToList(), sceneItems, highlightItems, apexItems);
+        }
+        return result;
 
         static SceneTagItem Passed(int tagId) => new(tagId, "", null) { PropagatesDown = true };
     }

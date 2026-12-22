@@ -102,7 +102,7 @@ public class MovieLookupServiceTests
     public async Task LookupAsync_TrackedCode_ReportsTheMatchedMovie()
     {
         matcher.MatchAsync("ABP-001", Arg.Any<CancellationToken>())
-            .Returns(new LibraryCodeMatch("ABP001", "ABP-1", new Movie { Id = 42, Code = "ABP-1", Status = MovieStatus.Got }, null));
+            .Returns(new LibraryCodeMatch("ABP001", "ABP-1", new TrackedMovieRef(42, "ABP-1", MovieStatus.Got), null));
         r18Dev.GetPreviewAsync("ABP-001", Arg.Any<CancellationToken>()).Returns(Preview("ABP-001"));
 
         var result = (await Service().LookupAsync("ABP-001")).Result;

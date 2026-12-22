@@ -7,11 +7,14 @@ namespace Javbuddy.Services.Scenes;
 
 /// <summary>Keeps the stored effective actors (SceneEffectiveActor, HighlightEffectiveActor, ApexEffectiveActor),
 /// effective actor tags (SceneEffectiveActorTag and its siblings) and inherited tags (SceneInheritedTag and its
-/// siblings) equal to what ClipActors, ClipActorTags and ClipTagInheritance compute, one movie at a time, for movies flagged
-/// Movie.ClipActorsStale. ClipActors stays the only definition of inheritance; the Scenes wall filters on the
+/// siblings) equal to what ClipActors, ClipActorTags and ClipTagInheritance compute, a batch of movies at a time, for movies
+/// flagged Movie.ClipActorsStale. ClipActors stays the only definition of inheritance; the Scenes wall filters on the
 /// stored rows. ClipActorRefreshWorker runs RefreshStaleAsync in the app; tests call it directly.</summary>
 public static class ClipActorSync
 {
+    // Movies refreshed per batch: one query per table and one transaction for all of them.
+    private const int BatchSize = 100;
+
     /// <summary>Recomputes one movie's rows in one transaction and returns false when there's no such movie.
     /// The flag is cleared first: that write takes SQLite's write lock, so an edit made meanwhile waits and
     /// then marks the movie stale again, and a failure rolls the clear back.</summary>
@@ -20,63 +23,99 @@ public static class ClipActorSync
 
     /// <summary>As above; onMovieTagsChanged runs after the movie's plain tags (and MetaGenres) changed through
     /// its actor tags, for the .nfo drift check the worker can't make from here.</summary>
-    public static async Task<bool> RefreshAsync(AppDbContext db, int movieId, Func<int, CancellationToken, Task>? onMovieTagsChanged, CancellationToken ct)
-    {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var cleared = await db.Movies.Where(m => m.Id == movieId)
-            .ExecuteUpdateAsync(s => s.SetProperty(m => m.ClipActorsStale, false), ct);
-        if (cleared == 0) return false;
+    public static async Task<bool> RefreshAsync(AppDbContext db, int movieId, Func<int, CancellationToken, Task>? onMovieTagsChanged, CancellationToken ct) =>
+        await RefreshBatchAsync(db, [movieId], onMovieTagsChanged, ct) == 1;
 
-        var (effective, tags) = await ClipAssignments.LoadEffectiveActorsAndTagsAsync(db, movieId, ct);
-        Apply(db, await db.SceneEffectiveActors.Where(r => r.MovieId == movieId).ToListAsync(ct), Pairs(effective.Scenes),
-            r => (r.SceneId, r.ActorId), (owner, actor) => new SceneEffectiveActor { SceneId = owner, MovieId = movieId, ActorId = actor });
-        Apply(db, await db.HighlightEffectiveActors.Where(r => r.MovieId == movieId).ToListAsync(ct), Pairs(effective.Highlights),
-            r => (r.HighlightId, r.ActorId), (owner, actor) => new HighlightEffectiveActor { HighlightId = owner, MovieId = movieId, ActorId = actor });
-        Apply(db, await db.ApexEffectiveActors.Where(r => r.MovieId == movieId).ToListAsync(ct), Pairs(effective.Apexes),
-            r => (r.ApexId, r.ActorId), (owner, actor) => new ApexEffectiveActor { ApexId = owner, MovieId = movieId, ActorId = actor });
-        Apply(db, await db.SceneEffectiveActorTags.Where(r => r.MovieId == movieId).ToListAsync(ct), Triples(tags.Scenes),
-            r => (r.SceneId, r.ActorId, r.TagId), r => r.IsRolledUp, (r, rolledUp) => r.IsRolledUp = rolledUp,
-            (owner, actor, tag, rolledUp) => new SceneEffectiveActorTag { SceneId = owner, MovieId = movieId, ActorId = actor, TagId = tag, IsRolledUp = rolledUp });
-        Apply(db, await db.HighlightEffectiveActorTags.Where(r => r.MovieId == movieId).ToListAsync(ct), Triples(tags.Highlights),
-            r => (r.HighlightId, r.ActorId, r.TagId), r => r.IsRolledUp, (r, rolledUp) => r.IsRolledUp = rolledUp,
-            (owner, actor, tag, rolledUp) => new HighlightEffectiveActorTag { HighlightId = owner, MovieId = movieId, ActorId = actor, TagId = tag, IsRolledUp = rolledUp });
-        Apply(db, await db.ApexEffectiveActorTags.Where(r => r.MovieId == movieId).ToListAsync(ct), Triples(tags.Apexes),
-            r => (r.ApexId, r.ActorId, r.TagId), _ => false, (_, _) => { },
-            (owner, actor, tag, _) => new ApexEffectiveActorTag { ApexId = owner, MovieId = movieId, ActorId = actor, TagId = tag });
-        var inherited = await ClipAssignments.LoadInheritedTagsAsync(db, movieId, ct);
-        Apply(db, await db.SceneInheritedTags.Where(r => r.MovieId == movieId).ToListAsync(ct), Inherited(inherited.Scenes),
-            r => (r.SceneId, r.TagId), (owner, tag) => new SceneInheritedTag { SceneId = owner, MovieId = movieId, TagId = tag });
-        Apply(db, await db.HighlightInheritedTags.Where(r => r.MovieId == movieId).ToListAsync(ct), Inherited(inherited.Highlights),
-            r => (r.HighlightId, r.TagId), (owner, tag) => new HighlightInheritedTag { HighlightId = owner, MovieId = movieId, TagId = tag });
-        Apply(db, await db.ApexInheritedTags.Where(r => r.MovieId == movieId).ToListAsync(ct), Inherited(inherited.Apexes),
-            r => (r.ApexId, r.TagId), (owner, tag) => new ApexInheritedTag { ApexId = owner, MovieId = movieId, TagId = tag });
+    /// <summary>Recomputes the given movies' rows in one transaction, from one query per table, and returns how many
+    /// of them exist (the ones refreshed). The flags are cleared first, as for one movie: that write takes SQLite's
+    /// write lock (on Postgres, the movies' row locks), so an edit made meanwhile waits and then marks its movie stale
+    /// again, and a failure rolls every clear back. The legacy actor-tag clean-up then runs per movie after the commit,
+    /// as RefreshAsync's does; a failure there throws with the batch already committed.</summary>
+    public static async Task<int> RefreshBatchAsync(AppDbContext db, IReadOnlyCollection<int> movieIds, Func<int, CancellationToken, Task>? onMovieTagsChanged, CancellationToken ct)
+    {
+        var requested = movieIds.Distinct().ToList();
+        if (requested.Count == 0) return 0;
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var cleared = await db.Movies.Where(m => requested.Contains(m.Id))
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.ClipActorsStale, false), ct);
+        if (cleared == 0) return 0;
+        // The cleared rows are locked until the commit, so this sees exactly them.
+        var ids = cleared == requested.Count
+            ? requested
+            : await db.Movies.Where(m => requested.Contains(m.Id)).OrderBy(m => m.Id).Select(m => m.Id).ToListAsync(ct);
+
+        var computed = await ClipAssignments.LoadEffectiveActorsAndTagsAsync(db, ids, ct);
+        var inherited = await ClipAssignments.LoadInheritedTagsAsync(db, ids, ct);
+        var sceneActors = (await db.SceneEffectiveActors.Where(r => ids.Contains(r.MovieId)).ToListAsync(ct)).ToLookup(r => r.MovieId);
+        var highlightActors = (await db.HighlightEffectiveActors.Where(r => ids.Contains(r.MovieId)).ToListAsync(ct)).ToLookup(r => r.MovieId);
+        var apexActors = (await db.ApexEffectiveActors.Where(r => ids.Contains(r.MovieId)).ToListAsync(ct)).ToLookup(r => r.MovieId);
+        var sceneActorTags = (await db.SceneEffectiveActorTags.Where(r => ids.Contains(r.MovieId)).ToListAsync(ct)).ToLookup(r => r.MovieId);
+        var highlightActorTags = (await db.HighlightEffectiveActorTags.Where(r => ids.Contains(r.MovieId)).ToListAsync(ct)).ToLookup(r => r.MovieId);
+        var apexActorTags = (await db.ApexEffectiveActorTags.Where(r => ids.Contains(r.MovieId)).ToListAsync(ct)).ToLookup(r => r.MovieId);
+        var sceneInherited = (await db.SceneInheritedTags.Where(r => ids.Contains(r.MovieId)).ToListAsync(ct)).ToLookup(r => r.MovieId);
+        var highlightInherited = (await db.HighlightInheritedTags.Where(r => ids.Contains(r.MovieId)).ToListAsync(ct)).ToLookup(r => r.MovieId);
+        var apexInherited = (await db.ApexInheritedTags.Where(r => ids.Contains(r.MovieId)).ToListAsync(ct)).ToLookup(r => r.MovieId);
+
+        foreach (var movieId in ids)
+        {
+            var (effective, tags) = computed[movieId];
+            Apply(db, sceneActors[movieId], Pairs(effective.Scenes),
+                r => (r.SceneId, r.ActorId), (owner, actor) => new SceneEffectiveActor { SceneId = owner, MovieId = movieId, ActorId = actor });
+            Apply(db, highlightActors[movieId], Pairs(effective.Highlights),
+                r => (r.HighlightId, r.ActorId), (owner, actor) => new HighlightEffectiveActor { HighlightId = owner, MovieId = movieId, ActorId = actor });
+            Apply(db, apexActors[movieId], Pairs(effective.Apexes),
+                r => (r.ApexId, r.ActorId), (owner, actor) => new ApexEffectiveActor { ApexId = owner, MovieId = movieId, ActorId = actor });
+            Apply(db, sceneActorTags[movieId], Triples(tags.Scenes),
+                r => (r.SceneId, r.ActorId, r.TagId), r => r.IsRolledUp, (r, rolledUp) => r.IsRolledUp = rolledUp,
+                (owner, actor, tag, rolledUp) => new SceneEffectiveActorTag { SceneId = owner, MovieId = movieId, ActorId = actor, TagId = tag, IsRolledUp = rolledUp });
+            Apply(db, highlightActorTags[movieId], Triples(tags.Highlights),
+                r => (r.HighlightId, r.ActorId, r.TagId), r => r.IsRolledUp, (r, rolledUp) => r.IsRolledUp = rolledUp,
+                (owner, actor, tag, rolledUp) => new HighlightEffectiveActorTag { HighlightId = owner, MovieId = movieId, ActorId = actor, TagId = tag, IsRolledUp = rolledUp });
+            Apply(db, apexActorTags[movieId], Triples(tags.Apexes),
+                r => (r.ApexId, r.ActorId, r.TagId), _ => false, (_, _) => { },
+                (owner, actor, tag, _) => new ApexEffectiveActorTag { ApexId = owner, MovieId = movieId, ActorId = actor, TagId = tag });
+            var passed = inherited[movieId];
+            Apply(db, sceneInherited[movieId], Inherited(passed.Scenes),
+                r => (r.SceneId, r.TagId), (owner, tag) => new SceneInheritedTag { SceneId = owner, MovieId = movieId, TagId = tag });
+            Apply(db, highlightInherited[movieId], Inherited(passed.Highlights),
+                r => (r.HighlightId, r.TagId), (owner, tag) => new HighlightInheritedTag { HighlightId = owner, MovieId = movieId, TagId = tag });
+            Apply(db, apexInherited[movieId], Inherited(passed.Apexes),
+                r => (r.ApexId, r.TagId), (owner, tag) => new ApexInheritedTag { ApexId = owner, MovieId = movieId, TagId = tag });
+        }
         await db.SaveChangesAsync(ct);
 
         // Actor tags no longer reach the movie as plain tags; drop a link an earlier version left. After the commit,
         // not inside it: ClipTagSync waits for other refreshes of its own, and one of them may be waiting for this
         // transaction's write lock.
-        var hasActorTags = await db.MovieTags.AnyAsync(mt => mt.MovieId == movieId && mt.Tag.IsActorTag, ct);
+        var withActorTags = await db.MovieTags.Where(mt => ids.Contains(mt.MovieId) && mt.Tag.IsActorTag)
+            .Select(mt => mt.MovieId).Distinct().ToListAsync(ct);
         await transaction.CommitAsync(ct);
 
-        if (hasActorTags && await ClipTagSync.RefreshAsync(db, movieId, ct))
+        foreach (var movieId in withActorTags.Order())
         {
+            if (!await ClipTagSync.RefreshAsync(db, movieId, ct)) continue;
             await TagNormalization.SyncMetaGenresAsync(db, [movieId], ct);
             await db.SaveChangesAsync(ct);
             if (onMovieTagsChanged is not null) await onMovieTagsChanged(movieId, ct);
         }
-        return true;
+        return ids.Count;
     }
 
-    /// <summary>Refreshes every stale movie, in id order, until none is left, and returns how many it refreshed.
-    /// A movie whose refresh throws stays stale (its transaction rolls back), is logged and is skipped for the
-    /// rest of this call. refresh replaces RefreshAsync in tests; onMovieTagsChanged is passed on to it.</summary>
+    /// <summary>Refreshes every stale movie, in id order and BatchSize at a time, until none is left, and returns how
+    /// many it refreshed. A batch that throws rolls back and is retried one movie at a time, so one bad movie can't
+    /// hold up the rest: a movie whose own refresh then throws stays stale (its transaction rolls back), is logged and
+    /// is skipped for the rest of this call. refreshBatch and refresh replace RefreshBatchAsync and RefreshAsync in
+    /// tests; given only refresh, every movie goes through it on its own. onMovieTagsChanged is passed on to both.</summary>
     public static async Task<int> RefreshStaleAsync(
         AppDbContext db,
         ILogger? logger = null,
         Func<AppDbContext, int, CancellationToken, Task<bool>>? refresh = null,
         Func<int, CancellationToken, Task>? onMovieTagsChanged = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Func<AppDbContext, IReadOnlyList<int>, CancellationToken, Task<int>>? refreshBatch = null)
     {
+        if (refreshBatch is null && refresh is null) refreshBatch = (d, movieIds, c) => RefreshBatchAsync(d, movieIds, onMovieTagsChanged, c);
         refresh ??= (d, movieId, c) => RefreshAsync(d, movieId, onMovieTagsChanged, c);
         var failed = new List<int>();
         var refreshed = 0;
@@ -86,9 +125,27 @@ public static class ClipActorSync
                 .Where(m => m.ClipActorsStale && !failed.Contains(m.Id))
                 .OrderBy(m => m.Id)
                 .Select(m => m.Id)
-                .Take(100)
+                .Take(BatchSize)
                 .ToListAsync(ct);
             if (batch.Count == 0) return refreshed;
+
+            if (refreshBatch is not null)
+            {
+                try
+                {
+                    refreshed += await refreshBatch(db, batch, ct);
+                    continue;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger?.LogWarning(ex, "Could not refresh the stored actors of movies {FirstMovieId}-{LastMovieId} together; retrying them one at a time",
+                        batch[0], batch[^1]);
+                }
+                finally
+                {
+                    db.ChangeTracker.Clear();
+                }
+            }
 
             foreach (var movieId in batch)
             {
@@ -120,7 +177,7 @@ public static class ClipActorSync
         byOwner.SelectMany(owner => owner.Value.Select(t => (Key: (owner.Key, t.ActorId, t.TagId), t.IsRolledUp))).ToDictionary(t => t.Key, t => t.IsRolledUp);
 
     // Like Apply for the actor-tag rows, which also carry whether the tag only rolled up.
-    private static void Apply<TRow>(AppDbContext db, List<TRow> stored, Dictionary<(int Owner, int Actor, int Tag), bool> wanted,
+    private static void Apply<TRow>(AppDbContext db, IEnumerable<TRow> stored, Dictionary<(int Owner, int Actor, int Tag), bool> wanted,
         Func<TRow, (int Owner, int Actor, int Tag)> key, Func<TRow, bool> isRolledUp, Action<TRow, bool> setRolledUp,
         Func<int, int, int, bool, TRow> create) where TRow : class
     {
@@ -142,7 +199,7 @@ public static class ClipActorSync
     }
 
     // Removes stored rows no longer wanted and adds the missing ones, leaving the rest untouched.
-    private static void Apply<TRow>(AppDbContext db, List<TRow> stored, HashSet<(int Owner, int Actor)> wanted,
+    private static void Apply<TRow>(AppDbContext db, IEnumerable<TRow> stored, HashSet<(int Owner, int Actor)> wanted,
         Func<TRow, (int Owner, int Actor)> key, Func<int, int, TRow> create) where TRow : class
     {
         var kept = new HashSet<(int Owner, int Actor)>();

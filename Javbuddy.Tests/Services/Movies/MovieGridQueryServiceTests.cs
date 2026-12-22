@@ -787,6 +787,9 @@ public sealed class MovieGridQueryServiceTests : IDisposable
         Assert.Equal(["ABC-001"], (await service.GetWithFilesAsync(new MovieGridFilter(), CodeAscending)).Select(m => m.Code));
         Assert.Empty(await service.GetWithFilesAsync(new MovieGridFilter(Status: MovieStatus.Missing), CodeAscending));
         Assert.Equal(["Amy", "Zed"], (await service.GetActorOptionsWithFilesAsync()).Select(a => a.Name));
+        Assert.Equal(1, await service.CountWithFilesAsync(new MovieGridFilter()));
+        Assert.Equal(0, await service.CountWithFilesAsync(new MovieGridFilter(Status: MovieStatus.Missing)));
+        Assert.Equal(0, await service.CountWithFilesAsync(new MovieGridFilter(Text: "ABC-003")));
     }
 
     [Fact]

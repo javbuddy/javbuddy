@@ -7,8 +7,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Javbuddy.Services.Scenes;
 
 /// <summary>Refreshes movies whose stored effective actors are stale: on startup — after the
-/// upgrade every movie is, so that is the first fill (~40 s for 4000 movies) — and whenever
-/// ClipActorRefreshSignal fires. One movie at a time, so a movie is never refreshed twice at once. A movie whose
+/// upgrade every movie is, so that is the first fill — and whenever ClipActorRefreshSignal fires. One batch of
+/// movies at a time (ClipActorSync.RefreshStaleAsync), so a movie is never refreshed twice at once. A movie whose
 /// plain tags changed through its actor tags gets the .nfo drift check (scopeFactory, left out in tests).</summary>
 public sealed class ClipActorRefreshWorker(
     IDbContextFactory<AppDbContext> dbFactory,
