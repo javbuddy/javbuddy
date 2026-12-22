@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 namespace Javbuddy.Tests.Services.Scenes;
 
 /// <summary>ClipActorSync refreshes stale movies a batch at a time: the stored rows match a refresh of each movie
-/// on its own, in a fixed number of queries and one save per batch, and a failing batch falls back to one movie
+/// on its own, in a fixed number of queries and saves per batch, and a failing batch falls back to one movie
 /// at a time.</summary>
 public sealed class ClipActorSyncBatchTests
 {
@@ -154,10 +154,11 @@ public sealed class ClipActorSyncBatchTests
     }
 
     [Fact]
-    public async Task Batch_RunsAFixedNumberOfQueries_AndOneSave_HoweverManyMoviesItHolds()
+    public async Task Batch_RunsAFixedNumberOfQueriesAndSaves_HoweverManyMoviesItHolds()
     {
         Assert.Equal(await CountAsync(movies: 2), await CountAsync(movies: 8));
-        Assert.Equal(1, (await CountAsync(movies: 8)).Saves);
+        // The rows, and on Postgres the flags before them.
+        Assert.Equal(TestPostgres.Enabled ? 2 : 1, (await CountAsync(movies: 8)).Saves);
 
         static async Task<(int Queries, int Saves)> CountAsync(int movies)
         {

@@ -2,6 +2,7 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Tags;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace Javbuddy.Services.Scenes;
 
@@ -28,8 +29,8 @@ public static class ClipActorSync
 
     /// <summary>Recomputes the given movies' rows in one transaction, from one query per table, and returns how many
     /// of them exist (the ones refreshed). The flags are cleared first, as for one movie: that write takes SQLite's
-    /// write lock (on Postgres, the movies' row locks), so an edit made meanwhile waits and then marks its movie stale
-    /// again, and a failure rolls every clear back. The legacy actor-tag clean-up then runs per movie after the commit,
+    /// write lock (on Postgres, the movies' row locks, in id order), so an edit made meanwhile waits and then marks its
+    /// movie stale again, and a failure rolls every clear back. The legacy actor-tag clean-up then runs per movie after the commit,
     /// as RefreshAsync's does; a failure there throws with the batch already committed.</summary>
     public static async Task<int> RefreshBatchAsync(AppDbContext db, IReadOnlyCollection<int> movieIds, Func<int, CancellationToken, Task>? onMovieTagsChanged, CancellationToken ct)
     {
@@ -37,13 +38,15 @@ public static class ClipActorSync
         if (requested.Count == 0) return 0;
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var cleared = await db.Movies.Where(m => requested.Contains(m.Id))
-            .ExecuteUpdateAsync(s => s.SetProperty(m => m.ClipActorsStale, false), ct);
-        if (cleared == 0) return 0;
-        // The cleared rows are locked until the commit, so this sees exactly them.
-        var ids = cleared == requested.Count
-            ? requested
-            : await db.Movies.Where(m => requested.Contains(m.Id)).OrderBy(m => m.Id).Select(m => m.Id).ToListAsync(ct);
+        // One statement where there's only the database-wide lock to take, since it's faster than a save.
+        if (!db.Database.IsNpgsql()
+            && await db.Movies.Where(m => requested.Contains(m.Id)).ExecuteUpdateAsync(s => s.SetProperty(m => m.ClipActorsStale, false), ct) == 0)
+        {
+            return 0;
+        }
+        var ids = await db.Movies.Where(m => requested.Contains(m.Id)).OrderBy(m => m.Id).Select(m => m.Id).ToListAsync(ct);
+        if (ids.Count == 0) return 0;
+        if (db.Database.IsNpgsql()) await ClearFlagsInIdOrderAsync(db, ids, ct);
 
         var computed = await ClipAssignments.LoadEffectiveActorsAndTagsAsync(db, ids, ct);
         var inherited = await ClipAssignments.LoadInheritedTagsAsync(db, ids, ct);
@@ -100,6 +103,31 @@ public static class ClipActorSync
             if (onMovieTagsChanged is not null) await onMovieTagsChanged(movieId, ct);
         }
         return ids.Count;
+    }
+
+    /// <summary>Clears the movies' stale flags on Postgres, which locks their rows until the commit. Through a save, not
+    /// one ExecuteUpdate: that locks the rows in whatever order it finds them, while a save updates them one by one in id
+    /// order (EF Core sorts by key, and sends them together), as every other multi-movie save does, so the two can't each
+    /// hold a movie the other waits for. A movie deleted since its id was read fails the save.</summary>
+    private static async Task ClearFlagsInIdOrderAsync(AppDbContext db, List<int> movieIds, CancellationToken ct)
+    {
+        var placeholders = new List<EntityEntry<Movie>>();
+        // Read once: both this and DbSet.Local detect changes on every read.
+        var tracked = db.ChangeTracker.Entries<Movie>().ToDictionary(e => e.Entity.Id);
+        foreach (var movieId in movieIds)
+        {
+            if (!tracked.TryGetValue(movieId, out var entry))
+            {
+                entry = db.Attach(new Movie { Id = movieId });
+                placeholders.Add(entry);
+            }
+            var stale = entry.Property(m => m.ClipActorsStale);
+            stale.CurrentValue = false;
+            stale.IsModified = true;
+        }
+        await db.SaveChangesAsync(ct);
+        // Only the flag of these is real, so nothing loaded later may resolve to them.
+        foreach (var placeholder in placeholders) placeholder.State = EntityState.Detached;
     }
 
     /// <summary>Refreshes every stale movie, in id order and BatchSize at a time, until none is left, and returns how

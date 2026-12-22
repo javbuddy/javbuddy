@@ -12,3 +12,15 @@ public sealed class PostgresFactAttribute : FactAttribute
         }
     }
 }
+
+/// <summary><see cref="PostgresFactAttribute"/> for a theory.</summary>
+public sealed class PostgresTheoryAttribute : TheoryAttribute
+{
+    public PostgresTheoryAttribute()
+    {
+        if (!TestPostgres.Enabled)
+        {
+            Skip = $"Needs a PostgreSQL server: set {TestPostgres.EnvironmentVariable}.";
+        }
+    }
+}
