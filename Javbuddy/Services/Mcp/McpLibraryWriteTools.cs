@@ -25,7 +25,7 @@ public sealed class McpLibraryWriteTools(IHttpContextAccessor http, IActorServic
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
     [Description("Change some of an actor's profile in Javbuddy. Only the fields given change; an empty string clears a text field or the birth date. A new name keeps the old one as an alias and updates the cast of the actor's movies in Javbuddy; no .nfo file is written. A name another actor has is refused. Returns the actor afterwards.")]
     public async Task<CallToolResult> UpdateActor(
-        [Description("The actor's id.")] int id,
+        [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The given name (can't be cleared). Javbuddy shows the name family name first.")] string? firstName = null,
         [Description("The family name.")] string? lastName = null,
         [Description("The Japanese name in kanji.")] string? japaneseNameKanji = null,
@@ -40,9 +40,9 @@ public sealed class McpLibraryWriteTools(IHttpContextAccessor http, IActorServic
         [Description("Whether the actor is transgender.")] bool? isTransgender = null,
         CancellationToken ct = default)
     {
-        if (await actors.GetByIdAsync(id, ct) is not { } current)
+        if (await actors.GetByIdAsync(actorId, ct) is not { } current)
         {
-            return McpToolResults.Error(ApiError.ActorNotFound(id));
+            return McpToolResults.Error(ApiError.ActorNotFound(actorId));
         }
         var body = McpMappers.ToBodyObject(new Dictionary<string, string?>
         {
@@ -68,18 +68,18 @@ public sealed class McpLibraryWriteTools(IHttpContextAccessor http, IActorServic
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
     [Description("Set whether an actor is a favorite. Returns the actor afterwards.")]
     public async Task<CallToolResult> SetActorFavorite(
-        [Description("The actor's id.")] int id,
+        [Description("The actor's id (id in actor results).")] int actorId,
         [Description("true to favorite, false to unfavorite.")] bool isFavorite,
         CancellationToken ct = default) =>
         McpToolResults.From(
-            await ApiActorOperations.SetFavoriteAsync(id, isFavorite, actors, PathBase, ct),
+            await ApiActorOperations.SetFavoriteAsync(actorId, isFavorite, actors, PathBase, ct),
             a => $"{a.Name} (id {a.Id}) is {(a.IsFavorite ? "" : "not ")}a favorite.");
 
     [McpServerTool(Name = "add_actor_alias", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
     [Description("Give an actor another name they're credited under. Movies whose cast credits the alias are linked to the actor. A name that's already this actor's, or another actor's name or alias, is refused. Returns the actor afterwards, with each alias's id.")]
     public async Task<CallToolResult> AddActorAlias(
-        [Description("The actor's id.")] int actorId,
+        [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The alias.")] string name,
         CancellationToken ct = default) =>
         McpToolResults.From(
@@ -91,7 +91,7 @@ public sealed class McpLibraryWriteTools(IHttpContextAccessor http, IActorServic
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
     [Description("Take an alias off an actor, by the alias id get_actor lists. Movies credited only under that alias are no longer linked to the actor. Returns the actor afterwards.")]
     public async Task<CallToolResult> RemoveActorAlias(
-        [Description("The actor's id.")] int actorId,
+        [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The alias's id, from the actor's aliases.")] int aliasId,
         CancellationToken ct = default) =>
         McpToolResults.From(
@@ -113,15 +113,15 @@ public sealed class McpLibraryWriteTools(IHttpContextAccessor http, IActorServic
         UseStructuredContent = true, OutputSchemaType = typeof(TagItem))]
     [Description("Rename a tag or change its parent. Only what's given changes. Renaming also approves the tag. The movies carrying it get their genres updated in Javbuddy; no .nfo file is written. A name another tag has is refused. Returns the tag afterwards.")]
     public async Task<CallToolResult> UpdateTag(
-        [Description("The tag's id.")] int id,
+        [Description("The tag's id (id in list_tags).")] int tagId,
         [Description("The new name (can't be cleared).")] string? name = null,
         [Description("The id of the top-level tag to make it a subtag of.")] int? parentTagId = null,
         [Description("true makes it a top-level tag (not with parentTagId).")] bool? topLevel = null,
         CancellationToken ct = default)
     {
-        if (await tags.GetTagItemAsync(id, ct) is not { } current)
+        if (await tags.GetTagItemAsync(tagId, ct) is not { } current)
         {
-            return McpToolResults.Error(ApiError.TagNotFound(id));
+            return McpToolResults.Error(ApiError.TagNotFound(tagId));
         }
         if (parentTagId is not null && topLevel == true)
         {

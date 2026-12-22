@@ -60,25 +60,25 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
         ["check_codes"] = new() { ["codes"] = new[] { l.Code, "MCPNONE-1" } },
         ["parse_release_title"] = new() { ["title"] = $"[Grp] {l.Code} 1080p.mp4" },
         ["lookup_movie"] = new() { ["code"] = l.Code },
-        ["get_movie_nfo_status"] = new() { ["id"] = l.MovieId },
+        ["get_movie_nfo_status"] = new() { ["movieId"] = l.MovieId },
         ["get_disk_space"] = [],
         ["list_movies"] = new() { ["text"] = l.Code },
-        ["get_movie"] = new() { ["id"] = l.MovieId },
-        ["get_movie_clips"] = new() { ["id"] = l.MovieId },
+        ["get_movie"] = new() { ["movieId"] = l.MovieId },
+        ["get_movie_clips"] = new() { ["movieId"] = l.MovieId },
         ["find_clips"] = new() { ["kind"] = "scene", ["movieId"] = l.MovieId },
         ["list_missing_movies"] = [],
         ["list_actors"] = new() { ["query"] = l.ActorName },
-        ["get_actor"] = new() { ["id"] = l.ActorId },
+        ["get_actor"] = new() { ["actorId"] = l.ActorId },
         ["get_actor_missing_releases"] = new() { ["actorId"] = l.ActorId },
         ["get_actor_photos"] = new() { ["actorId"] = l.ActorId },
         ["list_tags"] = [],
         ["browse_catalog"] = [],
         ["get_catalog_release"] = new() { ["code"] = l.Code },
         ["list_discovery_candidates"] = [],
-        ["get_discovery_candidate"] = new() { ["id"] = l.CandidateId },
+        ["get_discovery_candidate"] = new() { ["candidateId"] = l.CandidateId },
         ["get_system_status"] = [],
         ["list_tasks"] = [],
-        ["fetch_movie_metadata"] = new() { ["id"] = l.MovieId },
+        ["fetch_movie_metadata"] = new() { ["movieId"] = l.MovieId },
         ["search_releases"] = new() { ["movieId"] = l.MovieId },
         ["get_download_queue"] = [],
         ["get_queue_status"] = [],
@@ -115,8 +115,8 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
     private async Task<WriteCase> WriteCaseAsync(string tool, Library l, McpClient client)
     {
         const int Unknown = 987654;
-        Dictionary<string, object?> Movie(string key, object? value) => new() { ["id"] = l.MovieId, [key] = value };
-        Dictionary<string, object?> NoMovie(string key, object? value) => new() { ["id"] = Unknown, [key] = value };
+        Dictionary<string, object?> Movie(string key, object? value) => new() { ["movieId"] = l.MovieId, [key] = value };
+        Dictionary<string, object?> NoMovie(string key, object? value) => new() { ["movieId"] = Unknown, [key] = value };
 
         switch (tool)
         {
@@ -127,7 +127,7 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
             case "set_movie_favorite":
                 return new(Movie("isFavorite", true), NoMovie("isFavorite", true));
             case "set_actor_favorite":
-                return new(new() { ["id"] = l.ActorId, ["isFavorite"] = true }, new() { ["id"] = Unknown, ["isFavorite"] = true });
+                return new(new() { ["actorId"] = l.ActorId, ["isFavorite"] = true }, new() { ["actorId"] = Unknown, ["isFavorite"] = true });
             case "tag_movie":
                 return new(Movie("tagId", l.TagId), NoMovie("tagId", l.TagId));
             case "untag_movie":
@@ -140,13 +140,13 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
             case "update_movie_metadata":
                 return new(Movie("studio", "Edited"), NoMovie("studio", "Edited"));
             case "apply_movie_metadata":
-                var fetch = Structured(await CallAsync(client, "fetch_movie_metadata", new() { ["id"] = l.MovieId }));
+                var fetch = Structured(await CallAsync(client, "fetch_movie_metadata", new() { ["movieId"] = l.MovieId }));
                 return new(
                     new() { ["fetchId"] = fetch.GetProperty("fetchId").GetString(), ["fields"] = new[] { "title" } },
                     new() { ["fetchId"] = "0123456789abcdef", ["fields"] = new[] { "title" } },
                     "Expired:");
             case "rescan_movie":
-                return new(new() { ["id"] = l.MovieId }, new() { ["id"] = Unknown });
+                return new(new() { ["movieId"] = l.MovieId }, new() { ["movieId"] = Unknown });
             case "bulk_update_movies":
                 return new(
                     new() { ["movieIds"] = new[] { l.MovieId }, ["isFavorite"] = true },
@@ -163,7 +163,7 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
             case "approve_tags":
                 return new(new() { ["tagIds"] = new[] { l.TagId } }, new() { ["tagIds"] = Array.Empty<int>() }, "Invalid arguments:");
             case "update_actor":
-                return new(new() { ["id"] = l.ActorId, ["bustCm"] = 85 }, new() { ["id"] = Unknown, ["bustCm"] = 85 });
+                return new(new() { ["actorId"] = l.ActorId, ["bustCm"] = 85 }, new() { ["actorId"] = Unknown, ["bustCm"] = 85 });
             case "add_actor_alias":
                 return new(new() { ["actorId"] = l.ActorId, ["name"] = NextCode() }, new() { ["actorId"] = Unknown, ["name"] = "Nobody" });
             case "remove_actor_alias":
@@ -173,7 +173,7 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
             case "create_tag":
                 return new(new() { ["name"] = NextCode() }, new() { ["name"] = " " }, "Invalid arguments:");
             case "update_tag":
-                return new(new() { ["id"] = l.TagId, ["name"] = NextCode() }, new() { ["id"] = Unknown, ["name"] = "Nothing" });
+                return new(new() { ["tagId"] = l.TagId, ["name"] = NextCode() }, new() { ["tagId"] = Unknown, ["name"] = "Nothing" });
             case "add_actor_photo":
                 return new(
                     new() { ["actorId"] = l.ActorId, ["url"] = "https://pics.example/a.png" },
@@ -196,7 +196,7 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
                 return new(new() { ["slug"] = "database-backup" }, new() { ["slug"] = "no-such-task" });
             case "add_discovery_candidate":
             case "dismiss_discovery_candidate":
-                return new(new() { ["id"] = l.CandidateId }, new() { ["id"] = Unknown });
+                return new(new() { ["candidateId"] = l.CandidateId }, new() { ["candidateId"] = Unknown });
             case "take_over_torrent":
                 return new(new() { ["hash"] = Hash(l.Code), ["code"] = l.Code }, new() { ["hash"] = Hash(l.Code), ["code"] = " " }, "Invalid arguments:");
             default:
@@ -240,7 +240,7 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
         ArrangeIntegrations(library.Code);
         await using var client = await ConnectAsync();
 
-        var fetch = Structured(await CallAsync(client, "fetch_movie_metadata", new() { ["id"] = library.MovieId }));
+        var fetch = Structured(await CallAsync(client, "fetch_movie_metadata", new() { ["movieId"] = library.MovieId }));
         var applied = Structured(await CallAsync(client, "apply_movie_metadata", new()
         {
             ["fetchId"] = fetch.GetProperty("fetchId").GetString(),
@@ -350,7 +350,7 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
         ArrangeIntegrations(movie.Code!);
         await using var client = await ConnectAsync();
 
-        var rescan = Structured(await CallAsync(client, "rescan_movie", new() { ["id"] = movie.Id }));
+        var rescan = Structured(await CallAsync(client, "rescan_movie", new() { ["movieId"] = movie.Id }));
 
         Assert.True(rescan.GetProperty("externalMetadataApplied").GetBoolean());
         Assert.Equal("Scraped Studio", await ReadAsync(db => db.Movies.Where(m => m.Id == movie.Id).Select(m => m.MetaStudio).SingleAsync()));
