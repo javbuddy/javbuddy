@@ -62,9 +62,11 @@ public class MovieDetailTests : InteractiveBunitContext
         Services.AddSingleton(highlightMedia);
         Services.AddSingleton(apexMedia);
         Services.AddSingleton(Substitute.For<Javbuddy.Services.ClipExport.IClipExportService>());
-        Services.AddSingleton<Javbuddy.Services.SceneMedia.IMovieClipMediaQueueService>(new Javbuddy.Services.SceneMedia.MovieClipMediaQueueService(sceneMedia, highlightMedia, apexMedia));
-        Services.AddSingleton(new Javbuddy.Services.SceneMedia.SceneMediaQueue(Substitute.For<IServiceScopeFactory>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Javbuddy.Services.SceneMedia.SceneMediaQueue>.Instance));
-        Services.AddSingleton(Substitute.For<Javbuddy.Services.Trickplay.IHighlightTrickplayService>());
+        var mediaQueue = new Javbuddy.Services.SceneMedia.SceneMediaQueue(Substitute.For<IServiceScopeFactory>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Javbuddy.Services.SceneMedia.SceneMediaQueue>.Instance);
+        var highlightTrickplay = Substitute.For<Javbuddy.Services.Trickplay.IHighlightTrickplayService>();
+        Services.AddSingleton(mediaQueue);
+        Services.AddSingleton(highlightTrickplay);
+        Services.AddSingleton<Javbuddy.Services.SceneMedia.IMovieClipMediaQueueService>(new Javbuddy.Services.SceneMedia.MovieClipMediaQueueService(sceneMedia, highlightMedia, apexMedia, highlightTrickplay, mediaQueue));
         Services.AddSingleton(Substitute.For<IJavinizerClient>());
         var jellyfinClient = Substitute.For<IJellyfinClient>();
         Services.AddSingleton(jellyfinClient);

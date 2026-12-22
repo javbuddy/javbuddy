@@ -834,6 +834,14 @@ public class MovieScenesSectionTests : BunitContext
     }
 
     [Fact]
+    public void AMovieWithoutActorTags_DoesNotReadTheTagLibrary()
+    {
+        RenderSection(LocalMovie);
+
+        _ = actorTagService.DidNotReceiveWithAnyArgs().GetActorTagsAsync(default, default);
+    }
+
+    [Fact]
     public void HoveringASceneActor_OffersTheirTagsInAPopover_NotATitle()
     {
         actorTagService.GetEffectiveAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new ClipActorTagsResult(

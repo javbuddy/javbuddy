@@ -448,11 +448,12 @@ else
             posterVersion = poster;
         }
 
+        MovieClips? loadedClips = null;
         if (parts.HasFlag(MovieParts.Clips))
         {
             var clips = await ClipService.GetClipsAsync(current.Id);
             if (version != loadVersion) return;
-            (scenes, highlights, apexes) = clips;
+            (scenes, highlights, apexes) = loadedClips = clips;
         }
         if (parts.HasFlag(MovieParts.SceneCast))
         {
@@ -460,11 +461,11 @@ else
             if (version != loadVersion) return;
             sceneCast = options;
         }
-        if (parts.HasFlag(MovieParts.Clips))
+        if (loadedClips is not null)
         {
             RecountScenes();
             // Generated in the background; MovieScenesSection reloads the cards as each is written.
-            await ClipMediaQueue.EnsureQueuedAsync(current.Id, scenes, highlights, apexes);
+            await ClipMediaQueue.EnsureQueuedAsync(current, loadedClips);
             if (version != loadVersion) return;
         }
 

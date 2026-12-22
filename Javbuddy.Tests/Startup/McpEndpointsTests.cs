@@ -11,6 +11,7 @@ using Javbuddy.Services.Mcp;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.R18Dev;
+using Javbuddy.Services.Settings;
 using Javbuddy.Startup;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Hosting;
@@ -1263,7 +1264,8 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         var root = Path.Combine(Path.GetTempPath(), $"javbuddy-mcp-delete-{Guid.NewGuid():N}");
         var folder = Directory.CreateDirectory(Path.Combine(root, "MCPDEL-1")).FullName;
         await File.WriteAllTextAsync(Path.Combine(folder, "MCPDEL-1.mp4"), "video");
-        var settings = await SeedAsync(new LocalLibrarySettings { RootPaths = root });
+        // Through the service, as the app's kept roots only follow a save made there.
+        await SaveLibraryRootsAsync(root);
         try
         {
             var movie = await SeedAsync(new Movie { Code = "MCPDEL-1", MetaTitle = "Mcp Delete" });
@@ -1288,9 +1290,16 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         }
         finally
         {
-            await ReadAsync(db => db.LocalLibrarySettings.Where(l => l.Id == settings.Id).ExecuteDeleteAsync());
+            await SaveLibraryRootsAsync("");
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    private async Task SaveLibraryRootsAsync(string rootPaths)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<IConnectionSettingsSaveService>()
+            .SaveLocalLibraryAsync(new LocalLibrarySettings { RootPaths = rootPaths });
     }
 
     [Fact]
