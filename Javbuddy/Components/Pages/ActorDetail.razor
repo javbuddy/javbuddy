@@ -1,10 +1,12 @@
 @page "/actors/{RouteName}"
 @using Javbuddy.Models
 @using Javbuddy.Components.Pages.MoviesSections
+@using Javbuddy.Services.Infrastructure
 @using Javbuddy.Services.Jellyfin
 @using Javbuddy.Services.R18Dev
 @using Javbuddy.Components.Pages.ActorDetailSections
 @using Microsoft.Extensions.DependencyInjection
+@using System.Text.Json
 @inject IActorDetailQueryService ActorDetailQuery
 @inject IR18DevSettingsService R18DevSettingsService
 @inject IActorService ActorService
@@ -139,6 +141,8 @@ else
                 <ActorMoviesSection RouteName="@RouteName"
                                     Movies="allMovies"
                                     Loading="!moviesLoaded"
+                                    FirstWindow="firstWindow"
+                                    InitialWindowStart="initialWindowStart"
                                     DownloadingCodes="downloadingCodes"
                                     PosterOptions="posterOptions"
                                     RefreshToken="moviesRefresh" />
@@ -206,6 +210,11 @@ else
     private bool loaded;
     private bool hasImage;
     private List<Movie> allMovies = new();
+    // Shown until allMovies is loaded; all the prerender ever loads.
+    private ActorFilmographyWindow? firstWindow;
+    private int savedWindowStart;
+    // firstWindow's start, kept after it has gone: a filmography that loads at once is rendered without it ever showing.
+    private int initialWindowStart;
     private int imageCount;
     private bool r18DevEnabled;
     private string? loadedRouteName;
@@ -242,6 +251,7 @@ else
         var httpContextAccessor = ServiceProvider.GetService<IHttpContextAccessor>();
         sectionOrder = ActorDetailSectionOrder.Load(httpContextAccessor);
         posterOptions = MoviePosterOptions.Load(httpContextAccessor);
+        savedWindowStart = ActorMoviesSection.ReadSavedWindowStart(httpContextAccessor, RouteName);
     }
 
     // A [PersistentState] value is supplied again with every parameter update, so clearing it doesn't stick: without
@@ -250,10 +260,15 @@ else
 
     /// <summary>The toolbar and hero's data, handed from the prerender to the interactive render: without it the
     /// interactive render would start empty and load it all again, so an in-app navigation showed the page, then an
-    /// empty frame, then the page. The movies are too many to hand over; their section loads them again. The photo
-    /// gallery hands over its own list.</summary>
+    /// empty frame, then the page. The filmography's first window goes with it (<see cref="PrerenderedMovies"/>); the
+    /// photo gallery hands over its own list.</summary>
     [PersistentState(AllowUpdates = true)]
     public ActorDetailHeader? PrerenderedHeader { get; set; }
+
+    /// <summary>The filmography's first window (a compressed <see cref="PersistedFilmography"/>), all the prerender
+    /// loads of it: the interactive render shows it while it loads the whole filmography, which the filters need.</summary>
+    [PersistentState(AllowUpdates = true)]
+    public byte[]? PrerenderedMovies { get; set; }
 
     public sealed record ActorDetailHeader(
         string RouteName, Actor? Actor, ActorPortraitInfo PortraitInfo, int ImageCount, bool R18DevEnabled,
@@ -267,6 +282,7 @@ else
         {
             handoverTaken = true;
             ApplyHeader(header);
+            ApplyPrerenderedMovies();
             await LoadMoviesAsync(++loadVersion);
             return;
         }
@@ -295,7 +311,8 @@ else
         if (version != loadVersion) return;
         // The counts come from the movies, so the header is complete only once they're loaded.
         ApplyHeader(new ActorDetailHeader(routeName, found, info, photos, r18Dev, jellyfinUrl, null, false));
-        await LoadMoviesAsync(version);
+        if (RendererInfo.IsInteractive) await LoadMoviesAsync(version);
+        else await LoadFirstWindowAsync(version);
         if (version != loadVersion) return;
         PrerenderedHeader = new ActorDetailHeader(routeName, found, info, photos, r18Dev, jellyfinUrl, movieCount, hasOwnedMovies);
     }
@@ -317,7 +334,43 @@ else
         movieCount = header.MovieCount;
         hasOwnedMovies = header.HasOwnedMovies;
         allMovies = new();
+        firstWindow = null;
+        initialWindowStart = 0;
         moviesLoaded = actor is null;
+    }
+
+    // Unreadable bytes (a page prerendered by an older build, before a restart) only mean the placeholder shows first;
+    // an exception here would kill the circuit.
+    private void ApplyPrerenderedMovies()
+    {
+        if (PrerenderedMovies is null) return;
+        try
+        {
+            if (CompressedJson.FromBytes<PersistedFilmography>(PrerenderedMovies) is not { } movies || movies.RouteName != RouteName) return;
+            firstWindow = movies.ToWindow();
+            initialWindowStart = movies.Start;
+            downloadingCodes = movies.DownloadingCodes.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidDataException)
+        {
+            Logger.LogWarning(ex, "Ignoring the unreadable prerendered filmography; loading it instead.");
+        }
+    }
+
+    // The prerender's part of LoadMoviesAsync: only the window the page will show, not the filmography the interactive
+    // render is about to load anyway.
+    private async Task LoadFirstWindowAsync(int version)
+    {
+        if (actor is null) return;
+        var window = await ActorDetailQuery.GetWindowAsync(actor.Id, savedWindowStart, GridWindow.InitialSize);
+        if (version != loadVersion) return;
+        var downloading = await ActorDetailQuery.GetDownloadingCodesAsync();
+        if (version != loadVersion) return;
+        firstWindow = window;
+        downloadingCodes = downloading;
+        movieCount = window.Counts.TotalCount;
+        hasOwnedMovies = window.Counts.GotCount > 0;
+        PrerenderedMovies = PersistedFilmography.From(RouteName, window, downloading).ToBytes();
     }
 
     private async Task LoadMoviesAsync(int version)
@@ -331,6 +384,7 @@ else
         downloadingCodes = downloading;
         movieCount = allMovies.Count;
         hasOwnedMovies = allMovies.Any(m => m.Status == MovieStatus.Got);
+        firstWindow = null;
         moviesLoaded = true;
     }
 

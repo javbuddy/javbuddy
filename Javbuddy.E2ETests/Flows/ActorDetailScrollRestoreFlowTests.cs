@@ -17,7 +17,7 @@ public class ActorDetailScrollRestoreFlowTests(E2EFixture fixture)
     {
         fixture.ResetFakes();
         var actor = await DbSeeding.SeedActorAsync(fixture.DbFactory, "ScrollBack Actor");
-        await DbSeeding.SeedManyMoviesAsync(fixture.DbFactory, 80, "SCROLLBACK");
+        await DbSeeding.SeedManyMoviesAsync(fixture.DbFactory, 400, "SCROLLBACK");
         // Photos above the filmography, as most actors have: the gallery's inline script also runs when the circuit
         // re-renders the page, and measuring the grid before the rest of the page was back used to clamp the scroll.
         await DbSeeding.SeedActorPhotosAsync(fixture.DbFactory, actor.Id, 40,
@@ -36,7 +36,11 @@ public class ActorDetailScrollRestoreFlowTests(E2EFixture fixture)
             var page = await fixture.NewPageAsync();
             await page.SetViewportSizeAsync(1280, 720);
             await page.GotoInteractiveAsync(actorPath);
-            var saved = await ScrollUntilSavedAsync(page, $"javbuddy-actor-detail-scroll-{routeName}", 2500);
+            var saved = await ScrollUntilSavedAsync(page, $"javbuddy-actor-detail-scroll-{routeName}", 8000);
+            // Far enough down that the windowed grid has moved on from its first cards.
+            await page.WaitForFunctionAsync("() => document.querySelector('.actor-detail-movies .virtualized-grid-spacer').dataset.windowStart !== '0'");
+            var cards = await page.Locator(".actor-detail-movies .poster-card").CountAsync();
+            Assert.True(cards < 300, $"{cards} of 400 cards rendered: the grid isn't windowed.");
 
             // A poster already on screen, as a user would click: Playwright scrolls one that isn't into view first, and
             // the page would come back where that left it, not at the saved position.

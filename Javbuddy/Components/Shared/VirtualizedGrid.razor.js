@@ -1,5 +1,5 @@
-// Owns the geometry half of a virtualized card grid (the Movies grid, the scene wall and the
-// Actors grid).
+// Owns the geometry half of a virtualized card grid (the Movies grid, the scene wall, the Actors grid,
+// an actor's filmography, ...).
 //
 // The server holds a *window*: a contiguous slice of the filtered list, rendered between a leading
 // and a trailing spacer that reserve the height of the rows outside it. The document's scroll height
@@ -28,9 +28,9 @@ const grids = new Map();
 // this call arrived, the ElementReferences resolve to null, and ResizeObserver.observe(null) would
 // throw into OnAfterRenderAsync and kill the circuit.
 //
-// options: { activePath, gridSelector, cardSelector, scrollStorageKey?, windowStartCookie? }.
-// The last two are optional: only a page that wants its scroll position back after a
-// back-navigation (Movies) sets them.
+// options: { activePath, gridSelector, cardSelector, scrollStorageKey?, windowStartCookie?, windowStartScope? }.
+// The last three are optional: only a page that wants its scroll position back after a
+// back-navigation (Movies) sets them, and the scope only one with a grid per route value (Actor Detail).
 export function init(id, dotNetRef, gridWrapper, leadingSpacer, trailingSpacer, options) {
     dispose(id);
 
@@ -45,6 +45,7 @@ export function init(id, dotNetRef, gridWrapper, leadingSpacer, trailingSpacer, 
         leadingSpacer,
         trailingSpacer,
         options,
+        activePath: decodePath(options.activePath),
         // Kept in sync with the spacer's data-window-* attributes by syncWindowFromDom below.
         // Everything here is in *item* units, not rows.
         windowStart: 0,
@@ -66,6 +67,9 @@ export function init(id, dotNetRef, gridWrapper, leadingSpacer, trailingSpacer, 
         // What evaluate() last saw worth persisting, and the timer that writes it; see schedulePersist.
         persist: null,
         persistTimer: 0,
+        // The frame of a running scroll restore and what ends it early; see restoreScrollPosition.
+        restoreFrame: 0,
+        stopRestoring: null,
         resizeObserver: null,
         windowObserver: null,
     };
@@ -95,13 +99,31 @@ export function init(id, dotNetRef, gridWrapper, leadingSpacer, trailingSpacer, 
     // window, or a persisted-state restore's — rather than assuming zero and waiting for a change.
     syncWindowFromDom(state);
     restoreScrollPosition(state);
+    // Set by app-shell.js's early restore of a back-navigation; the circuit's re-render it guarded is done by now.
+    document.documentElement.removeAttribute('data-scroll-restoring');
     return true;
+}
+
+// location.pathname is percent-encoded and the page's route isn't, and which characters a link had encoded varies.
+function decodePath(path) {
+    try {
+        return decodeURIComponent(path);
+    } catch {
+        return path;
+    }
 }
 
 // Needs the spacers already sized to the full filtered-list height (see resizeSpacers), or the
 // saved position can't land. syncWindowFromDom() already tries that once, but resizeSpacers() can
 // find no rendered card yet; a scrollTo against a still-short document clamps and never scrolls
 // again, so this retries each frame until resizeSpacers() confirms real geometry.
+//
+// The rest of the page may still be growing then (Actor Detail's other sections), so it goes on retrying for
+// up to two seconds until the page is tall enough. A position the page can no longer reach (saved while it was
+// taller, or a fractional scrollY at the very bottom) would keep the retries pinning the page there, so the
+// user scrolling or pressing a key ends them, and a gap under a pixel counts as reached.
+const userScrollEvents = ['wheel', 'touchstart', 'keydown', 'mousedown'];
+
 function restoreScrollPosition(state) {
     const key = state.options.scrollStorageKey;
     if (!key) return;
@@ -114,24 +136,41 @@ function restoreScrollPosition(state) {
     }
     if (!saved) return;
 
+    let deadline = 0;
+    const stop = () => stopRestoring(state);
+    state.stopRestoring = stop;
     function attempt() {
         if (!isLive(state)) return;
-        if (!resizeSpacers(state)) {
-            requestAnimationFrame(attempt);
-            return;
+        if (resizeSpacers(state)) {
+            deadline ||= performance.now() + 2000;
+            const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+            window.scrollTo({ top: Math.min(saved, maxScroll), behavior: 'instant' });
+            schedule(state);
+            if (saved - maxScroll < 1 || performance.now() >= deadline) {
+                stop();
+                return;
+            }
         }
-        window.scrollTo({ top: saved, behavior: 'instant' });
-        schedule(state);
+        state.restoreFrame = requestAnimationFrame(attempt);
     }
+    for (const type of userScrollEvents) window.addEventListener(type, stop, { passive: true, capture: true });
     attempt();
+}
+
+function stopRestoring(state) {
+    cancelAnimationFrame(state.restoreFrame);
+    if (!state.stopRestoring) return;
+    for (const type of userScrollEvents) window.removeEventListener(type, state.stopRestoring, { capture: true });
+    state.stopRestoring = null;
 }
 
 export function scrollToTop(id) {
     // Explicitly instant, so this can never animate all the way up from wherever the user was
     // (pulling a window fetch along at every position it passes through) even if a `scroll-behavior:
     // smooth` rule ever returns; app.css currently sets `auto` on <html>.
-    window.scrollTo({ top: 0, behavior: 'instant' });
     const state = grids.get(id);
+    if (state) stopRestoring(state);
+    window.scrollTo({ top: 0, behavior: 'instant' });
     if (state) schedule(state);
 }
 
@@ -144,6 +183,7 @@ export function dispose(id) {
     // navigation has usually already moved window.scrollY on to the next page, so the remembered
     // values are the only correct ones.
     flushPersist(state);
+    stopRestoring(state);
 
     window.removeEventListener('scroll', state.onViewportChanged);
     window.removeEventListener('resize', state.onViewportChanged);
@@ -209,6 +249,13 @@ function measure(state) {
 // scroll, nothing about the window changed) and syncWindowFromDom() (the window just changed and
 // this has to run before the next paint, not on the next animation frame).
 function resizeSpacers(state) {
+    if (state.totalCount <= 0) {
+        // Nothing matches the filters: no card to measure, and nothing to reserve height for.
+        setHeight(state.leadingSpacer, 0);
+        setHeight(state.trailingSpacer, 0);
+        return null;
+    }
+
     const geometry = measure(state);
     if (!geometry) return null;
 
@@ -246,15 +293,18 @@ function flushPersist(state) {
     if (!persist) return;
     state.persist = null;
 
-    const { scrollStorageKey, windowStartCookie } = state.options;
+    const { scrollStorageKey, windowStartCookie, windowStartScope } = state.options;
     try {
         if (scrollStorageKey) sessionStorage.setItem(scrollStorageKey, String(persist.scrollY));
-        if (windowStartCookie) document.cookie = `${windowStartCookie}=${persist.windowStart};path=/;samesite=lax`;
+        if (windowStartCookie) {
+            const scope = windowStartScope ? `:${encodeURIComponent(windowStartScope)}` : '';
+            document.cookie = `${windowStartCookie}=${persist.windowStart}${scope};path=/;samesite=lax`;
+        }
         if (scrollStorageKey && persist.spacers) {
             sessionStorage.setItem(`${scrollStorageKey}:spacers`, JSON.stringify(persist.spacers));
         }
     } catch {
-        // Storage disabled/full — restoreScrollPosition() and App.razor's early restore just find
+        // Storage disabled/full — restoreScrollPosition() and app-shell.js's early restore just find
         // nothing next time, same as a first-ever visit.
     }
 }
@@ -267,7 +317,7 @@ function evaluate(state) {
     //
     // location.pathname, not gridWrapper.isConnected, guards against that: DOM removal can lag the URL
     // update under a fast round trip, while the route updates atomically with the History API call.
-    if (location.pathname !== state.options.activePath) return;
+    if (decodePath(location.pathname) !== state.activePath) return;
 
     // The grid is hidden (e.g. Movies.razor's "All releases (r18.dev)" browse mode): there is
     // nothing to measure — a display:none card reads as 0px tall and the row gap alone would pass
@@ -287,7 +337,7 @@ function evaluate(state) {
         return;
     }
 
-    // What App.razor's enhancedload script needs to size the spacers (and so make the document tall
+    // What app-shell.js needs to size the spacers (and so make the document tall
     // enough to scroll) the moment a back-navigation's markup lands, before this module has loaded.
     state.persist.spacers = {
         windowStart: state.windowStart,

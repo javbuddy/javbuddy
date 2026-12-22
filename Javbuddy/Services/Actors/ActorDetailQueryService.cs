@@ -6,11 +6,19 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Actors;
 
+/// <summary>A slice of an actor's filmography in its default order (<see cref="ActorDetailQueryService.DefaultSort"/>),
+/// with the counts of all of it.</summary>
+public sealed record ActorFilmographyWindow(List<Movie> Movies, int Start, MovieStatusCounts Counts);
+
 public interface IActorDetailQueryService
 {
     /// <summary>The movies the actor is linked to, newest first, slimmed to what the filmography's cards, in-memory
     /// filters and sorts read (see <see cref="ActorDetailQueryService.GetMoviesAsync"/>).</summary>
     Task<List<Movie>> GetMoviesAsync(int actorId, CancellationToken ct = default);
+
+    /// <summary>What the page shows before the whole filmography is loaded: up to <paramref name="count"/> movies from
+    /// <paramref name="start"/> (moved back when the filmography ends before it), with only the poster cards' fields.</summary>
+    Task<ActorFilmographyWindow> GetWindowAsync(int actorId, int start, int count, CancellationToken ct = default);
 
     Task<int> GetPhotoCountAsync(int actorId, CancellationToken ct = default);
 
@@ -21,6 +29,12 @@ public interface IActorDetailQueryService
 /// <summary>Actor Detail's reads, kept out of the page so it doesn't open a DbContext itself.</summary>
 public class ActorDetailQueryService(IDbContextFactory<AppDbContext> dbFactory) : IActorDetailQueryService
 {
+    /// <summary>The filmography's order until the user picks another: newest release first.</summary>
+    public static MovieGridSort DefaultSort { get; } = new("release", Descending: true, RandomSeed: 0);
+
+    // The Movies grid's window query, narrowed to one actor.
+    private readonly MovieGridQueryService grid = new(dbFactory);
+
     // Shared, never-modified stand-ins for a movie's clips: the filters and sorts only count them (and scenes' favorite
     // flag), so a movie holds references to these rather than a full row per clip.
     private static readonly Scene FavoriteSceneStub = new() { IsFavorite = true };
@@ -129,6 +143,15 @@ public class ActorDetailQueryService(IDbContextFactory<AppDbContext> dbFactory) 
         // Same poster versions as the Movies grid, so a cropped cover isn't the browser's cached old one.
         await PosterVersion.ApplyAsync(db, movies, ct);
         return movies;
+    }
+
+    public async Task<ActorFilmographyWindow> GetWindowAsync(int actorId, int start, int count, CancellationToken ct = default)
+    {
+        var filter = new MovieGridFilter(ActorIds: [actorId]);
+        var counts = await grid.GetStatusCountsAsync(filter, ct);
+        // Movies were removed since the start was saved: show the last ones.
+        if (start >= counts.TotalCount) start = Math.Max(0, counts.TotalCount - count);
+        return new(await grid.GetRangeAsync(filter, DefaultSort, start, count, ct), start, counts);
     }
 
     public async Task<int> GetPhotoCountAsync(int actorId, CancellationToken ct = default)

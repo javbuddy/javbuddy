@@ -1,7 +1,5 @@
-using System.IO.Compression;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
 
 namespace Javbuddy.Components.Pages.MoviesSections;
@@ -39,33 +37,11 @@ public sealed record MoviesPersistedState(
 {
     public const string Key = "movies-initial-state";
 
-    // Persisted as compressed bytes rather than through PersistAsJson's own serializer: that escapes every non-ASCII
-    // character as \uXXXX (six bytes for one Japanese character, against three as UTF-8) and repeats every property
-    // name per movie, and a first window of long Japanese titles and casts came to ~160KB, over the hub's 128KB, that way.
-    // Relaxed escaping is safe here: the JSON is only ever compressed, base64-encoded and data-protected into the
-    // page, never embedded in HTML or script as it is.
-    private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web)
-    {
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-    };
-
     /// <summary>The bytes to persist (PersistentComponentState.PersistAsJson of a byte[]).</summary>
-    public byte[] ToBytes()
-    {
-        using var output = new MemoryStream();
-        using (var brotli = new BrotliStream(output, CompressionLevel.Optimal))
-        {
-            JsonSerializer.Serialize(brotli, this, SerializerOptions);
-        }
-        return output.ToArray();
-    }
+    public byte[] ToBytes() => CompressedJson.ToBytes(this);
 
     /// <summary>The state <see cref="ToBytes"/> wrote.</summary>
-    public static MoviesPersistedState? FromBytes(byte[] bytes)
-    {
-        using var brotli = new BrotliStream(new MemoryStream(bytes), CompressionMode.Decompress);
-        return JsonSerializer.Deserialize<MoviesPersistedState>(brotli, SerializerOptions);
-    }
+    public static MoviesPersistedState? FromBytes(byte[] bytes) => CompressedJson.FromBytes<MoviesPersistedState>(bytes);
 
     // A trimmed-down projection of just the fields the grid actually renders (see PosterCard's
     // usage in Movies.razor, MoviePosterOptions.MetaSubLines and MoviePosterText) — NOT the full
