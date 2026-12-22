@@ -28,4 +28,22 @@ public static class SafeEvent
             }
         }
     }
+
+    /// <summary>The <see cref="Action{T}"/> form of <see cref="Raise(Action?, ILogger, string)"/>: hands each subscriber
+    /// <paramref name="argument"/>.</summary>
+    public static void Raise<T>(Action<T>? handlers, T argument, ILogger logger, string eventName)
+    {
+        if (handlers is null) return;
+        foreach (var handler in handlers.GetInvocationList().Cast<Action<T>>())
+        {
+            try
+            {
+                handler(argument);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "A {EventName} subscriber failed", eventName);
+            }
+        }
+    }
 }

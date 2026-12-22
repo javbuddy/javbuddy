@@ -1,5 +1,5 @@
 @using Javbuddy.Models
-@implements IAsyncDisposable
+@implements IDisposable
 @rendermode InteractiveServer
 
 <input type="checkbox" title="Navigation menu" class="navbar-toggler" />
@@ -155,11 +155,16 @@
     private int activeTorrentCount;
     private ScheduledTaskRun? activeTask;
     private TaskActivity? manualActivity;
+    // Run starts/ends are rare, but several can land together (a task ends and the next queued one starts): one
+    // reload in flight at a time, with at most one more after it.
+    private readonly RefreshCoalescer activeTaskReload = new();
 
     protected override async Task OnInitializedAsync()
     {
         TorrentChangeNotifier.Changed += OnTorrentsChangedElsewhere;
         ScheduledTaskChangeNotifier.Changed += OnScheduledTasksChangedElsewhere;
+        ScheduledTaskChangeNotifier.ProgressChanged += OnScheduledTaskProgress;
+        ScheduledTaskChangeNotifier.ActivityChanged += OnTaskActivityChanged;
         // NavMenu now persists across enhanced navigations as one interactive circuit component
         // instead of being freshly re-rendered per request, so the section-active/sub-items
         // computed properties below (which read Nav.Uri) go stale after a navigation unless we
@@ -170,7 +175,8 @@
         discoveryEnabled = await DiscoverySettings.IsAnyEnabledAsync();
     }
 
-    // Re-read on navigation so enabling discovery in Settings shows the Discover link without a reload.
+    // Re-read on navigation so enabling discovery in Settings shows the Discover link without a reload. Served from
+    // memory (DiscoveryEnabledCache) except right after a save.
     private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => _ = InvokeAsync(async () =>
     {
         try
@@ -210,15 +216,18 @@
         });
     }
 
-    // Both persisted scheduled runs and short-lived detail-page scans notify open circuits.
+    // A run row was added, started, ended or cancelled: the active run may be a different one now.
     private void OnScheduledTasksChangedElsewhere()
     {
         _ = InvokeAsync(async () =>
         {
             try
             {
-                await LoadActiveTaskAsync();
-                StateHasChanged();
+                await activeTaskReload.RunAsync(async () =>
+                {
+                    await LoadActiveTaskAsync();
+                    StateHasChanged();
+                });
             }
             catch (Exception ex)
             {
@@ -226,6 +235,28 @@
             }
         });
     }
+
+    // About once a second per running task: the shown run's new progress comes with the event, so no query. Progress
+    // of another run (a hidden task, or one started before the shown one) doesn't change what's shown.
+    private void OnScheduledTaskProgress(ScheduledTaskProgressUpdate update) => UiGuard.Dispatch(InvokeAsync, () =>
+    {
+        if (activeTask is { } run && run.Id == update.RunId)
+        {
+            run.ProgressCurrent = update.Current;
+            run.ProgressTotal = update.Total;
+            run.ProgressStage = update.Stage;
+            StateHasChanged();
+        }
+        return Task.CompletedTask;
+    }, Logger, "Updating the sidebar's task progress");
+
+    // Short-lived activities live in memory (TaskActivityTracker), so a change needs no query either.
+    private void OnTaskActivityChanged() => UiGuard.Dispatch(InvokeAsync, () =>
+    {
+        manualActivity = TaskActivities.Current;
+        StateHasChanged();
+        return Task.CompletedTask;
+    }, Logger, "Updating the sidebar's task activity");
 
     private async Task LoadActiveTaskAsync()
     {
@@ -255,12 +286,14 @@
         return string.IsNullOrWhiteSpace(run.ProgressStage) ? ActiveTaskText() : $"{run.ProgressStage} — {ActiveTaskText()}";
     }
 
-    public async ValueTask DisposeAsync()
+    public void Dispose()
     {
         TorrentChangeNotifier.Changed -= OnTorrentsChangedElsewhere;
         ScheduledTaskChangeNotifier.Changed -= OnScheduledTasksChangedElsewhere;
+        ScheduledTaskChangeNotifier.ProgressChanged -= OnScheduledTaskProgress;
+        ScheduledTaskChangeNotifier.ActivityChanged -= OnTaskActivityChanged;
         Nav.LocationChanged -= OnLocationChanged;
-        await Task.CompletedTask;
+        activeTaskReload.Dispose();
     }
 
     private bool MoviesSectionActive

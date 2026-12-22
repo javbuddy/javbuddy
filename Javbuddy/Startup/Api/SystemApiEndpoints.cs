@@ -13,7 +13,7 @@ public static class SystemApiEndpoints
 
         system.MapGet("/status", GetStatusAsync)
             .WithSummary("Version, start time, migration state and each integration's health")
-            .WithDescription("Tests the connection to every configured integration, so it takes as long as the slowest of them.")
+            .WithDescription("Tests the connection to every configured integration, so it takes as long as the slowest of them. The result is reused for 30 seconds: calls within that window get the same answer without testing again.")
             .Produces<SystemStatus>();
 
         system.MapGet("/tasks", GetTasksAsync)
@@ -37,8 +37,8 @@ public static class SystemApiEndpoints
             .Produces<IReadOnlyList<DiskSpaceItem>>();
     }
 
-    public static async Task<IResult> GetStatusAsync(ISystemStatusService systemStatus, CancellationToken ct) =>
-        TypedResults.Ok(await ApiSystemOperations.GetStatusAsync(systemStatus, ct));
+    public static async Task<IResult> GetStatusAsync(SystemStatusCache statusCache, CancellationToken ct) =>
+        TypedResults.Ok(await ApiSystemOperations.GetStatusAsync(statusCache, ct));
 
     public static async Task<IResult> GetTasksAsync(IScheduledTaskOverviewService overview, CancellationToken ct) =>
         TypedResults.Ok(ApiMappers.ToTaskList(await overview.GetOverviewAsync(ct)));

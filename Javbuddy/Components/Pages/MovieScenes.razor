@@ -272,6 +272,9 @@
     private bool showFilterDropdown;
     private bool showSortDropdown;
     private readonly Debouncer textDebouncer = new();
+    // A backfill raises Generated once per clip asset, often several a second for one movie: those reloads of the
+    // loaded window are folded into at most one a second.
+    private readonly RefreshCoalescer mediaReload = new(TimeSpan.FromSeconds(1));
     private IJSObjectReference? jsModule;
     private IJSObjectReference? clipCardModule;
     private IJSObjectReference? hoverPreviews;
@@ -819,10 +822,14 @@
                 _ => cards.Select(c => c.MovieId),
             };
             if (!shown.Contains(movieId)) return;
-            if (await LoadWindowAsync(windowStart, WindowCount, queueMissingMedia: false))
+            await mediaReload.RunAsync(async () =>
             {
-                StateHasChanged();
-            }
+                if (disposed) return;
+                if (await LoadWindowAsync(windowStart, WindowCount, queueMissingMedia: false))
+                {
+                    StateHasChanged();
+                }
+            });
         }, Logger, "Refreshing clips after media was generated");
     }
 
@@ -892,6 +899,7 @@
     {
         disposed = true;
         textDebouncer.Dispose();
+        mediaReload.Dispose();
         SceneMediaQueue.Generated -= OnMediaGenerated;
         try
         {

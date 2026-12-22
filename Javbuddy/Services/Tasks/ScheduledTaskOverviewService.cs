@@ -41,12 +41,15 @@ public class ScheduledTaskOverviewService(
         var visibleTasks = scheduledTasks.Where(t => t.ShowInTasksUi).ToList();
         // The scheduler stores these on its first tick; until then a never-run task counts from this process's start.
         var baselines = await ScheduledTaskSchedule.LoadBaselinesAsync(db, ct);
+        // One query for every task's last runs, not one or two per task: this reloads whenever a run starts or ends.
+        var lastRunsByTask = await ScheduledTaskSchedule.LoadLastRunsAsync(
+            db, [.. visibleTasks.Where(t => t.RecordRunHistory).Select(t => t.Name)], ct);
 
         var rows = new List<ScheduledTaskRow>();
         foreach (var task in visibleTasks)
         {
-            var (lastRun, persisted) = task.RecordRunHistory
-                ? await ScheduledTaskSchedule.LoadLastRunsAsync(db, task.Name, ct)
+            var (lastRun, persisted) = lastRunsByTask.TryGetValue(task.Name, out var stored)
+                ? stored
                 : (null, ScheduledTaskLastRuns.None);
             var lastRuns = tracker.Merge(task.Name, persisted);
 
@@ -68,7 +71,7 @@ public class ScheduledTaskOverviewService(
                 lastOutcome = lastRuns.LastFinished?.Outcome;
             }
 
-            var firstSeen = baselines.TryGetValue(task.Name, out var stored) ? stored : tracker.StartedUtc;
+            var firstSeen = baselines.TryGetValue(task.Name, out var baseline) ? baseline : tracker.StartedUtc;
             var nextExecution = ScheduledTaskSchedule.NextDueUtc(lastRuns, firstSeen, interval, task.RunImmediatelyWhenNeverRun);
 
             rows.Add(new ScheduledTaskRow(task.Name, task.Description, interval, lastExecution, lastDuration, nextExecution, lastOutcome));

@@ -204,6 +204,36 @@ public class NavMenuTests : BunitContext
     }
 
     [Fact]
+    public async Task AProgressUpdateOfTheShownRun_ChangesItsProgressInPlace_WithoutAQuery()
+    {
+        var taskNotifier = new ScheduledTaskChangeNotifier();
+        using var factory = SetUpServices(taskNotifier: taskNotifier, tasks: new FakeTask("Image Cache"));
+        int runId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var run = new ScheduledTaskRun { TaskName = "Image Cache", QueuedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow, ProgressCurrent = 1, ProgressTotal = 10 };
+            db.ScheduledTaskRuns.Add(run);
+            await db.SaveChangesAsync();
+            runId = run.Id;
+        }
+        var cut = Render<NavMenu>();
+        cut.WaitForAssertion(() => Assert.Contains("(1/10)", cut.Find(".active-task-status").TextContent));
+
+        // The stored row now says something else: a reload would show it, the in-place update doesn't.
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            (await db.ScheduledTaskRuns.SingleAsync()).ProgressCurrent = 99;
+            await db.SaveChangesAsync();
+        }
+        await cut.InvokeAsync(() => taskNotifier.NotifyProgress(new ScheduledTaskProgressUpdate(runId, 5, 10, null)));
+        cut.WaitForAssertion(() => Assert.Contains("(5/10)", cut.Find(".active-task-status").TextContent));
+
+        // Another run's progress leaves it alone.
+        await cut.InvokeAsync(() => taskNotifier.NotifyProgress(new ScheduledTaskProgressUpdate(runId + 1, 7, 10, null)));
+        Assert.Contains("(5/10)", cut.Find(".active-task-status").TextContent);
+    }
+
+    [Fact]
     public async Task ManualScan_ShowsProgressThenFailureInTheSameSidebarIndicator()
     {
         using var factory = SetUpServices();

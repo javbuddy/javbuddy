@@ -66,6 +66,22 @@ public sealed class BackupServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task TryList_ListsLikeListAsync_ButGivesUpAtOnceWhileABackupOperationRuns()
+    {
+        var entry = await env.Service.CreateAsync(BackupKind.Manual);
+        Assert.Equal(entry.FileName, Assert.Single(env.Service.TryList()!).FileName);
+
+        // An import holds the lock while it reads its upload, which here never ends.
+        using var cts = new CancellationTokenSource();
+        var import = env.Service.ImportAsync(Javbuddy.Tests.TestSupport.ControlledStream.Blocking(), cts.Token);
+        Assert.Null(env.Service.TryList());
+
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => import);
+        Assert.NotNull(env.Service.TryList());
+    }
+
+    [Fact]
     public async Task PruneAsync_RemovesOnlyAutomaticBackupsPastRetention_AndKeepsTheNewestAutomatic()
     {
         await env.Settings.SaveAsync(new Javbuddy.Models.BackupSettings { RetentionDays = 5, FrequencyDays = 1 });

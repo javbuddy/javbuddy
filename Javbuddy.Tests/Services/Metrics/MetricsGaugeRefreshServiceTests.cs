@@ -30,7 +30,7 @@ public class MetricsGaugeRefreshServiceTests
 
         var backups = Substitute.For<IBackupService>();
         var newest = new DateTime(2026, 11, 19, 4, 0, 0, DateTimeKind.Utc);
-        backups.ListAsync(Arg.Any<CancellationToken>()).Returns(
+        backups.TryList().Returns(
         [
             new BackupEntry("a.zip", BackupKind.Auto, 1, new BackupManifest("1", newest.AddDays(-3), "m", 0, 0, 0, 0)),
             new BackupEntry("b.zip", BackupKind.Manual, 1, new BackupManifest("1", newest, "m", 0, 0, 0, 0)),
@@ -89,7 +89,7 @@ public class MetricsGaugeRefreshServiceTests
     {
         using var factory = new TestDbContextFactory();
         var backups = Substitute.For<IBackupService>();
-        backups.ListAsync(Arg.Any<CancellationToken>()).Returns<Task<IReadOnlyList<BackupEntry>>>(_ => throw new IOException("disk gone"));
+        backups.TryList().Returns<IReadOnlyList<BackupEntry>?>(_ => throw new IOException("disk gone"));
         var cache = Substitute.For<IImageCacheMaintenanceService>();
         cache.GetStatsAsync(Arg.Any<CancellationToken>()).Returns(new ImageCacheStats(0, 0, 3, 1000, 0, 0));
         var services = new ServiceCollection()
@@ -148,7 +148,7 @@ public class MetricsGaugeRefreshServiceTests
         resolver.FfprobePath.Returns("/usr/bin/ffprobe");
         resolver.IsAvailable.Returns(true);
         var backups = Substitute.For<IBackupService>();
-        backups.ListAsync(Arg.Any<CancellationToken>()).Returns([]);
+        backups.TryList().Returns([]);
         var cache = Substitute.For<IImageCacheMaintenanceService>();
         cache.GetStatsAsync(Arg.Any<CancellationToken>()).Returns(new ImageCacheStats(0, 0, 0, 0, 0, 0));
         var services = new ServiceCollection()
@@ -200,7 +200,7 @@ public class MetricsGaugeRefreshServiceTests
         var resolver = Substitute.For<IFfmpegBinaryResolver>();
         resolver.IsAvailable.Returns(false);
         var backups = Substitute.For<IBackupService>();
-        backups.ListAsync(Arg.Any<CancellationToken>()).Returns([]);
+        backups.TryList().Returns([]);
         var cache = Substitute.For<IImageCacheMaintenanceService>();
         cache.GetStatsAsync(Arg.Any<CancellationToken>()).Returns(new ImageCacheStats(0, 0, 0, 0, 0, 0));
         var services = new ServiceCollection()
@@ -371,7 +371,7 @@ public class MetricsGaugeRefreshServiceTests
 
         var newest = new DateTime(2026, 11, 19, 4, 0, 0, DateTimeKind.Utc);
         var backups = Substitute.For<IBackupService>();
-        backups.ListAsync(Arg.Any<CancellationToken>()).Returns([new BackupEntry("b.zip", BackupKind.Manual, 1, new BackupManifest("1", newest, "m", 0, 0, 0, 0))]);
+        backups.TryList().Returns([new BackupEntry("b.zip", BackupKind.Manual, 1, new BackupManifest("1", newest, "m", 0, 0, 0, 0))]);
         var cache = Substitute.For<IImageCacheMaintenanceService>();
         cache.GetStatsAsync(Arg.Any<CancellationToken>()).Returns<Task<ImageCacheStats>>(_ => throw new IOException("cache dir gone"));
         var services = new ServiceCollection()
@@ -405,5 +405,102 @@ public class MetricsGaugeRefreshServiceTests
         Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_library_video_files_by_codec" && (string)m.Tags["codec"]! == "hevc" && (int)m.Value! == 1);
         Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_scheduled_task_last_success_timestamp_seconds" && (string)m.Tags["task"]! == "sync");
         Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_movies" && (string)m.Tags["status"]! == "Got" && (int)m.Value! == 1);
+    }
+
+    [Fact]
+    public async Task TheExpensiveGauges_AreRefreshedAtMostHourly_TheCountsEveryPass()
+    {
+        using var factory = new TestDbContextFactory();
+        var backups = Substitute.For<IBackupService>();
+        backups.TryList().Returns([]);
+        var cache = Substitute.For<IImageCacheMaintenanceService>();
+        cache.GetStatsAsync(Arg.Any<CancellationToken>()).Returns(new ImageCacheStats(0, 0, 0, 0, 0, 0));
+        var services = new ServiceCollection()
+            .AddSingleton<Microsoft.EntityFrameworkCore.IDbContextFactory<Javbuddy.Data.AppDbContext>>(factory)
+            .AddSingleton(backups)
+            .AddSingleton(cache)
+            .BuildServiceProvider();
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        using var metrics = new JavbuddyMetrics();
+        using var recorder = new MetricsRecorder(metrics);
+        using var service = new MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance, time);
+
+        await service.RefreshAsync(CancellationToken.None);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Movies.Add(new Movie { Code = "ABC-001", Status = MovieStatus.Got });
+            await db.SaveChangesAsync();
+        }
+        time.Advance(TimeSpan.FromMinutes(59));
+        await service.RefreshAsync(CancellationToken.None);
+
+        await cache.Received(1).GetStatsAsync(Arg.Any<CancellationToken>());
+        backups.Received(1).TryList();
+        recorder.SampleGauges();
+        Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_movies" && (int)m.Value! == 1 && (string?)m.Tags["status"] == "Got");
+
+        time.Advance(TimeSpan.FromMinutes(1));
+        await service.RefreshAsync(CancellationToken.None);
+        await cache.Received(2).GetStatsAsync(Arg.Any<CancellationToken>());
+        backups.Received(2).TryList();
+    }
+
+    [Fact]
+    public async Task ABackupInProgress_LeavesTheLastBackupGaugeAsItWas_WithoutWaiting()
+    {
+        using var factory = new TestDbContextFactory();
+        var backups = Substitute.For<IBackupService>();
+        backups.TryList().Returns((IReadOnlyList<BackupEntry>?)null);
+        var cache = Substitute.For<IImageCacheMaintenanceService>();
+        cache.GetStatsAsync(Arg.Any<CancellationToken>()).Returns(new ImageCacheStats(0, 0, 0, 0, 0, 0));
+        var services = new ServiceCollection()
+            .AddSingleton<Microsoft.EntityFrameworkCore.IDbContextFactory<Javbuddy.Data.AppDbContext>>(factory)
+            .AddSingleton(backups)
+            .AddSingleton(cache)
+            .BuildServiceProvider();
+        using var metrics = new JavbuddyMetrics();
+        using var recorder = new MetricsRecorder(metrics);
+        using var service = new MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance);
+
+        await service.RefreshAsync(CancellationToken.None);
+
+        recorder.SampleGauges();
+        Assert.DoesNotContain(recorder.Measurements, m => m.InstrumentName == "javbuddy_last_backup_age_seconds");
+        await backups.DidNotReceive().ListAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task AnExpensiveGaugeThatFailedOrWasSkipped_IsTriedAgainOnTheNextPass_NotAnHourLater()
+    {
+        using var factory = new TestDbContextFactory();
+        var newest = new DateTime(2026, 11, 19, 4, 0, 0, DateTimeKind.Utc);
+        var backups = Substitute.For<IBackupService>();
+        backups.TryList().Returns(null, [new BackupEntry("b.zip", BackupKind.Manual, 1, new BackupManifest("1", newest, "m", 0, 0, 0, 0))]);
+        var cache = Substitute.For<IImageCacheMaintenanceService>();
+        cache.GetStatsAsync(Arg.Any<CancellationToken>()).Returns(
+            _ => throw new IOException("cache volume gone"),
+            _ => new ImageCacheStats(0, 0, 3, 1000, 0, 0));
+        var services = new ServiceCollection()
+            .AddSingleton<Microsoft.EntityFrameworkCore.IDbContextFactory<Javbuddy.Data.AppDbContext>>(factory)
+            .AddSingleton(backups)
+            .AddSingleton(cache)
+            .BuildServiceProvider();
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        using var metrics = new JavbuddyMetrics();
+        using var recorder = new MetricsRecorder(metrics);
+        using var service = new MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance, time);
+
+        await service.RefreshAsync(CancellationToken.None);
+        time.Advance(TimeSpan.FromMinutes(1));
+        await service.RefreshAsync(CancellationToken.None);
+        // Both succeeded on the second pass, so a third one within the hour leaves them alone.
+        time.Advance(TimeSpan.FromMinutes(1));
+        await service.RefreshAsync(CancellationToken.None);
+
+        await cache.Received(2).GetStatsAsync(Arg.Any<CancellationToken>());
+        backups.Received(2).TryList();
+        recorder.SampleGauges();
+        Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_image_cache_files" && (int)m.Value! == 3);
+        Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_last_backup_age_seconds");
     }
 }

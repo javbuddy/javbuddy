@@ -234,6 +234,7 @@ public static class ServiceRegistration
                 sp.GetRequiredService<IHttpClientFactory>(),
                 sp.GetService<ILogger<UpTimelyDiscoverySource>>()));
         services.AddScoped<IMovieDiscoveryService, MovieDiscoveryService>();
+        services.AddSingleton<DiscoveryEnabledCache>();
         services.AddScoped<IDiscoverySettingsService, DiscoverySettingsService>();
         services.AddScoped<IActorDiscoveryService, ActorDiscoveryService>();
         services.AddScoped<IActorService, ActorService>();
@@ -321,6 +322,7 @@ public static class ServiceRegistration
                 .AddAuthenticationSchemes(ApiEndpoints.AuthenticationScheme)
                 .RequireAuthenticatedUser());
         services.AddScoped<ApiTaskSlugs>();
+        services.AddSingleton<SystemStatusCache>();
         services.AddSingleton<ApiHandoffCache>();
         // Lets the API branch's status-code pages and exception handler (Program.cs) write ProblemDetails.
         services.AddProblemDetails();

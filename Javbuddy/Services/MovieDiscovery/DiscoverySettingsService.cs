@@ -20,8 +20,12 @@ public interface IDiscoverySettingsService
     Task SaveAsync(IReadOnlyDictionary<string, bool> enabledBySource, CancellationToken ct = default);
 }
 
-/// <summary>Settings &gt; Metadata &gt; Discovery: which studio sources the discovery scan runs.</summary>
-public class DiscoverySettingsService(IEnumerable<IStudioDiscoverySource> sources, IDbContextFactory<AppDbContext> dbFactory) : IDiscoverySettingsService
+/// <summary>Settings &gt; Metadata &gt; Discovery: which studio sources the discovery scan runs. With
+/// <paramref name="enabledCache"/>, <see cref="IsAnyEnabledAsync"/> is answered from memory until the next save.</summary>
+public class DiscoverySettingsService(
+    IEnumerable<IStudioDiscoverySource> sources,
+    IDbContextFactory<AppDbContext> dbFactory,
+    DiscoveryEnabledCache? enabledCache = null) : IDiscoverySettingsService
 {
     private readonly List<IStudioDiscoverySource> sources = sources.ToList();
 
@@ -32,7 +36,10 @@ public class DiscoverySettingsService(IEnumerable<IStudioDiscoverySource> source
         return sources.Select(s => new DiscoverySourceStatus(s.SourceName, s.Logo?.Url, enabled.Contains(s.SourceName))).ToList();
     }
 
-    public async Task<bool> IsAnyEnabledAsync(CancellationToken ct = default) =>
+    public Task<bool> IsAnyEnabledAsync(CancellationToken ct = default) =>
+        enabledCache is null ? LoadAnyEnabledAsync(ct) : enabledCache.GetOrLoadAsync(LoadAnyEnabledAsync, ct);
+
+    private async Task<bool> LoadAnyEnabledAsync(CancellationToken ct) =>
         (await GetSourcesAsync(ct)).Any(s => s.Enabled);
 
     public async Task SaveAsync(IReadOnlyDictionary<string, bool> enabledBySource, CancellationToken ct = default)
@@ -56,6 +63,7 @@ public class DiscoverySettingsService(IEnumerable<IStudioDiscoverySource> source
             }
         }
         await db.SaveChangesAsync(ct);
+        enabledCache?.Invalidate();
     }
 
     /// <summary>Names of sources switched on; the scan runs exactly these (a source with no row is off).</summary>

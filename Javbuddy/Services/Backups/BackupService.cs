@@ -7,6 +7,10 @@ public interface IBackupService
 {
     Task<IReadOnlyList<BackupEntry>> ListAsync(CancellationToken ct = default);
 
+    /// <summary>The backups as <see cref="ListAsync"/> lists them, or null at once, without waiting, while a backup
+    /// operation (creating, importing, deleting, pruning) is under way.</summary>
+    IReadOnlyList<BackupEntry>? TryList();
+
     /// <summary>Snapshots the database into a new backup archive, then deletes automatic backups past retention.</summary>
     Task<BackupEntry> CreateAsync(BackupKind kind, CancellationToken ct = default);
 
@@ -45,6 +49,19 @@ public sealed class BackupService(
     public async Task<IReadOnlyList<BackupEntry>> ListAsync(CancellationToken ct = default)
     {
         await gate.WaitAsync(ct);
+        try
+        {
+            return List();
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    public IReadOnlyList<BackupEntry>? TryList()
+    {
+        if (!gate.Wait(0)) return null;
         try
         {
             return List();

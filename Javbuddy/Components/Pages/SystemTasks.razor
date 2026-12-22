@@ -194,7 +194,11 @@ else
     private string? justQueued;
     private string? alreadyRunningNotice;
     private string? actionError;
-    private CancellationTokenSource? pollCts;
+    // Run starts/ends/cancels can land together (a task ends and the next queued one starts): one reload in flight at
+    // a time, with at most one more after it.
+    private readonly RefreshCoalescer reload = new();
+    // The "already running" notice goes after a few seconds even when no update comes, as it did when the page polled.
+    private readonly Debouncer noticeExpiry = new(TimeSpan.FromSeconds(5));
 
     private const int LoadingRowCount = 5;
 
@@ -207,6 +211,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         ScheduledTaskChangeNotifier.Changed += OnScheduledTasksChangedElsewhere;
+        ScheduledTaskChangeNotifier.ProgressChanged += OnScheduledTaskProgress;
         if (PrerenderedOverview is { } prerendered)
         {
             PrerenderedOverview = null;
@@ -216,68 +221,29 @@ else
         {
             await LoadAsync();
         }
-        StartPollingIfNeeded();
-    }
-
-    private bool IsAnyRunActive => history?.Any(r => r.EndedAt is null) ?? false;
-
-    // Polls every couple seconds while a run is in flight, so a long task like ImageCacheTask
-    // shows live "X / Y" progress instead of a static "Running" row until it finishes — and stops
-    // itself once nothing's running, rather than polling this page forever while it's left open.
-    private void StartPollingIfNeeded()
-    {
-        if (pollCts is not null || !IsAnyRunActive) return;
-
-        pollCts = new CancellationTokenSource();
-        _ = PollLoopAsync(pollCts.Token);
-    }
-
-    // A failed refresh is logged and retried on the next tick, so one transient error doesn't freeze the page on
-    // a stale "Running".
-    private async Task PollLoopAsync(CancellationToken ct)
-    {
-        try
-        {
-            await UiGuard.PollAsync(TimeSpan.FromSeconds(2), async _ =>
-            {
-                await InvokeAsync(async () =>
-                {
-                    await LoadAsync();
-                    StateHasChanged();
-                });
-                return IsAnyRunActive;
-            }, Logger, "Polling task progress", ct);
-        }
-        finally
-        {
-            var finished = pollCts;
-            pollCts = null;
-            finished?.Dispose();
-        }
     }
 
     public void Dispose()
     {
         ScheduledTaskChangeNotifier.Changed -= OnScheduledTasksChangedElsewhere;
-        try
-        {
-            pollCts?.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-            // The poll loop finished and disposed it first.
-        }
+        ScheduledTaskChangeNotifier.ProgressChanged -= OnScheduledTaskProgress;
+        reload.Dispose();
+        noticeExpiry.Dispose();
     }
 
+    // A run row was added, started, ended or cancelled: re-read both tables. Live progress doesn't come through here
+    // but through OnScheduledTaskProgress, so the page needs no polling while a task runs.
     private void OnScheduledTasksChangedElsewhere()
     {
         _ = InvokeAsync(async () =>
         {
             try
             {
-                await LoadAsync();
-                StartPollingIfNeeded();
-                StateHasChanged();
+                await reload.RunAsync(async () =>
+                {
+                    await LoadAsync();
+                    StateHasChanged();
+                });
             }
             catch (Exception ex)
             {
@@ -285,6 +251,22 @@ else
             }
         });
     }
+
+    // About once a second per running task: the new values come with the event, so the run's queue row is updated in
+    // place without a query. A run not in the table (a hidden task) is ignored.
+    private void OnScheduledTaskProgress(ScheduledTaskProgressUpdate update) => UiGuard.Dispatch(InvokeAsync, () =>
+    {
+        if (history?.FirstOrDefault(r => r.Id == update.RunId) is { EndedAt: null } run)
+        {
+            run.ProgressCurrent = update.Current;
+            run.ProgressTotal = update.Total;
+            run.ProgressStage = update.Stage;
+            // Like a reload, the running task's next update clears the "already running" notice.
+            alreadyRunningNotice = null;
+            StateHasChanged();
+        }
+        return Task.CompletedTask;
+    }, Logger, "Updating a task's progress");
 
     private async Task CancelRun(int runId)
     {
@@ -357,9 +339,17 @@ else
             // The "queued" row exists now, so the refresh finds it.
             runningTasks.Remove(taskName);
             await LoadAsync();
-            // After the load, which clears the notice: it stays until the next refresh, i.e. the running task's next update.
-            if (!queued) alreadyRunningNotice = $"{taskName} is already running.";
-            StartPollingIfNeeded();
+            // After the load, which clears the notice: it stays until the running task's next update, or 5 s at most.
+            if (!queued)
+            {
+                alreadyRunningNotice = $"{taskName} is already running.";
+                _ = noticeExpiry.RunAsync(_ =>
+                {
+                    alreadyRunningNotice = null;
+                    StateHasChanged();
+                    return Task.CompletedTask;
+                });
+            }
         }, Logger, e => actionError = e, $"Could not run {taskName}");
         runningTasks.Remove(taskName);
     }
