@@ -332,8 +332,12 @@ public class MovieCoverCropService(
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 logger.LogWarning(ex, "Failed to write cropped poster for {Code} to {Path}", code, targetPath);
-                BestEffortFile.TryDeleteFile(tmpPath);
                 return MovieCoverCropSaveResult.Fail($"Could not write {PosterFileName} to the movie folder: {ex.Message}");
+            }
+            finally
+            {
+                // Also when the save was cancelled mid-write; after the move there is nothing left to delete.
+                BestEffortFile.TryDeleteFile(tmpPath);
             }
 
             posterInfo = new FileInfo(targetPath);

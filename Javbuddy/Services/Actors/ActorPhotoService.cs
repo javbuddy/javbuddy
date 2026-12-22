@@ -775,9 +775,9 @@ public sealed class ActorPhotoService(
                 return true;
             }
         }
-        catch
+        catch (Exception ex) when (ImageConverter.IsUnreadableImage(ex))
         {
-            // Ignore corrupted or unreadable files
+            // A missing or unreadable file has no ratio; a corrupt one just gives no codec.
         }
 
         aspectRatio = default;
@@ -795,9 +795,9 @@ public sealed class ActorPhotoService(
                 return true;
             }
         }
-        catch
+        catch (Exception ex) when (ImageConverter.IsUnreadableImage(ex))
         {
-            // Ignore
+            // Corrupt bytes just give no codec.
         }
 
         aspectRatio = default;
