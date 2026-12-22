@@ -4,7 +4,6 @@ using Javbuddy.Services.Tasks;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Tasks;
@@ -37,10 +36,29 @@ public class QBittorrentSyncTaskTests
             await db.SaveChangesAsync();
         }
 
+        /// <summary>A second grab of the seeded movie.</summary>
+        public async Task AddRowAsync(Action<TorrentDownload> configure)
+        {
+            await using var db = await Factory.CreateDbContextAsync();
+            var row = new TorrentDownload { MovieId = (await db.Movies.SingleAsync()).Id, MovieCode = "ABC-123" };
+            configure(row);
+            db.TorrentDownloads.Add(row);
+            await db.SaveChangesAsync();
+        }
+
+        public async Task<List<TorrentDownload>> RunAllAsync(params QBittorrentTorrentDto[] live)
+        {
+            Client.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true, [.. live]));
+            var task = new QBittorrentSyncTask(Client, Factory, Notifier);
+            await task.RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+            await using var db = await Factory.CreateDbContextAsync();
+            return await db.TorrentDownloads.OrderBy(d => d.Id).ToListAsync();
+        }
+
         public async Task<TorrentDownload> RunAsync(params QBittorrentTorrentDto[] live)
         {
             Client.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true, [.. live]));
-            var task = new QBittorrentSyncTask(Client, Factory, new ConfigurationBuilder().Build(), Notifier);
+            var task = new QBittorrentSyncTask(Client, Factory, Notifier);
             await task.RunAsync(CancellationToken.None, new Progress<TaskProgress>());
             await using var db = await Factory.CreateDbContextAsync();
             return await db.TorrentDownloads.SingleAsync();
@@ -49,7 +67,7 @@ public class QBittorrentSyncTaskTests
         public async Task<string?> RunFailedAsync()
         {
             Client.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(QBittorrentTorrentsResult.Failure("down"));
-            var task = new QBittorrentSyncTask(Client, Factory, new ConfigurationBuilder().Build(), Notifier);
+            var task = new QBittorrentSyncTask(Client, Factory, Notifier);
             return await task.RunAsync(CancellationToken.None, new Progress<TaskProgress>());
         }
 
@@ -94,6 +112,92 @@ public class QBittorrentSyncTaskTests
         Assert.Equal(1, f.Notifications);
     }
 
+    private static QBittorrentTorrentDto Tagged(string hash, long addedOn) =>
+        new() { Hash = hash, State = "downloading", Tags = "ABC-123", AddedOn = addedOn };
+
+    [Fact]
+    public async Task RunAsync_SecondGrabOfAMovie_DoesNotTakeTheFirstOnesTorrent()
+    {
+        using var f = new Fixture();
+        await f.SeedAsync(r => { r.Hash = "OLD"; r.Status = TorrentDownloadStatus.Downloading; });
+        await f.AddRowAsync(_ => { });
+
+        var rows = await f.RunAllAsync(Tagged("old", 1), Tagged("new", 2));
+
+        Assert.Equal(["OLD", "new"], rows.Select(r => r.Hash));
+    }
+
+    [Fact]
+    public async Task RunAsync_OnlyAnotherRowsTorrentTagged_LeavesTheNewRowWaiting()
+    {
+        using var f = new Fixture();
+        await f.SeedAsync(r => { r.Hash = "old"; r.Status = TorrentDownloadStatus.Downloading; });
+        await f.AddRowAsync(_ => { });
+
+        var rows = await f.RunAllAsync(Tagged("old", 1));
+
+        Assert.Null(rows[1].Hash);
+        Assert.Null(rows[1].RemovedFromClientAt);
+    }
+
+    [Fact]
+    public async Task RunAsync_TwoWaitingRows_PairNewestGrabWithNewestTorrent()
+    {
+        using var f = new Fixture();
+        await f.SeedAsync(r => r.GrabbedAt = DateTime.UtcNow.AddMinutes(-2));
+        await f.AddRowAsync(_ => { });
+
+        var rows = await f.RunAllAsync(Tagged("first", 1), Tagged("second", 2));
+
+        Assert.Equal(["first", "second"], rows.Select(r => r.Hash));
+    }
+
+    [Fact]
+    public async Task RunAsync_GrabbedWhileTheListWasFetched_DoesNotTakeTheEarlierGrabsTorrent()
+    {
+        using var f = new Fixture();
+        await f.SeedAsync(r => r.GrabbedAt = DateTime.UtcNow.AddSeconds(-30));
+        f.Client.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            // The second grab lands after qBittorrent built its answer, before the rows are read.
+            await f.AddRowAsync(r => r.GrabbedAt = DateTime.UtcNow.AddSeconds(1));
+            return new QBittorrentTorrentsResult(true, [Tagged("first", 1)]);
+        });
+
+        await new QBittorrentSyncTask(f.Client, f.Factory, f.Notifier).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+
+        await using var db = await f.Factory.CreateDbContextAsync();
+        var rows = await db.TorrentDownloads.OrderBy(d => d.Id).ToListAsync();
+        Assert.Equal(["first", null], rows.Select(r => r.Hash));
+        Assert.Null(rows[1].RemovedFromClientAt);
+    }
+
+    [Fact]
+    public async Task RunAsync_NeverCorrelated_IsGivenUpOnAfterTheTimeout()
+    {
+        using var f = new Fixture();
+        await f.SeedAsync(r => r.GrabbedAt = DateTime.UtcNow - QBittorrentSyncTask.CorrelationTimeout - TimeSpan.FromMinutes(1));
+
+        var row = await f.RunAsync();
+
+        Assert.NotNull(row.RemovedFromClientAt);
+        Assert.Equal(TorrentDownloadStatus.Error, row.Status);
+        Assert.Contains("ABC-123", row.ErrorMessage);
+        Assert.Equal(1, f.Notifications);
+    }
+
+    [Fact]
+    public async Task RunAsync_OldUncorrelatedRowWhoseTorrentIsThere_IsCorrelatedNotGivenUpOn()
+    {
+        using var f = new Fixture();
+        await f.SeedAsync(r => r.GrabbedAt = DateTime.UtcNow.AddDays(-1));
+
+        var row = await f.RunAsync(Tagged("h1", 1));
+
+        Assert.Equal("h1", row.Hash);
+        Assert.Null(row.RemovedFromClientAt);
+    }
+
     [Fact]
     public async Task RunAsync_RemovedFromClient_Notifies()
     {
@@ -124,8 +228,9 @@ public class QBittorrentSyncTaskTests
         using var f = new Fixture();
         await f.SeedAsync(r => r.Status = TorrentDownloadStatus.Queued);
 
-        await f.RunAsync();
+        var row = await f.RunAsync();
 
+        Assert.Null(row.RemovedFromClientAt);
         Assert.Equal(0, f.Notifications);
     }
 

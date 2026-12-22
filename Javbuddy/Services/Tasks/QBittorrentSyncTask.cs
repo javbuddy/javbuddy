@@ -1,5 +1,5 @@
 using Javbuddy.Data;
-using Javbuddy.Services.Infrastructure;
+using Javbuddy.Models;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Torrents;
 using Microsoft.EntityFrameworkCore;
@@ -8,23 +8,25 @@ namespace Javbuddy.Services.Tasks;
 
 /// <summary>Reconciles TorrentDownload rows against qBittorrent's live torrent list: fills in
 /// the Hash for freshly-grabbed rows (correlated by the movie-code tag set at grab time — see
-/// TorrentGrabService), updates progress/speed/ETA/status for already-matched rows, and marks a
-/// row RemovedFromClientAt once qBittorrent no longer reports it (in the configured category or, for a torrent taken
-/// over from Activity &gt; Torrents, looked up by hash outside it) — which is what keeps Activity
-/// &gt; History accurate even after a torrent is removed or the app restarts. Runs on the
-/// existing shared 1-minute ScheduledTaskHostedService loop, so — regardless of GetInterval below
-/// — this effectively runs at most once a minute automatically; the Activity &gt; Queue page also
-/// triggers it on demand via its Refresh button (same "run now" pattern as System &gt; Tasks),
-/// and separately live-polls qBittorrent directly for sub-minute progress while it's open.</summary>
-public class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration, TorrentChangeNotifier changeNotifier) : IScheduledTask
+/// TorrentGrabService — never taking a torrent another row already tracks, the newest added first), updates
+/// progress/speed/ETA/status for already-matched rows, and marks a row RemovedFromClientAt once qBittorrent no longer
+/// reports it (in the configured category or, for a torrent taken over from Activity &gt; Torrents, looked up by hash
+/// outside it) — which is what keeps Activity &gt; History accurate even after a torrent is removed or the app restarts.
+/// A grabbed row still without a torrent after <see cref="CorrelationTimeout"/> is given up on. Runs once a minute, on
+/// the shared ScheduledTaskHostedService loop; the Activity &gt; Queue page also triggers it on demand via its Refresh
+/// button, and separately live-polls qBittorrent directly for sub-minute progress while it's open.</summary>
+public class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContextFactory<AppDbContext> dbFactory, TorrentChangeNotifier changeNotifier, TimeProvider? timeProvider = null) : IScheduledTask
 {
-    private static readonly TimeSpan DefaultInterval = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan MinimumInterval = TimeSpan.FromSeconds(10);
+    /// <summary>Shorter than the scheduler's 1-minute tick, so the task is due on every tick.</summary>
+    private static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long after a grab its torrent may stay missing from qBittorrent before the row is given up on.</summary>
+    public static readonly TimeSpan CorrelationTimeout = TimeSpan.FromHours(1);
 
     private readonly IQBittorrentClient qBittorrentClient = qBittorrentClient;
     private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
-    private readonly IConfiguration configuration = configuration;
     private readonly TorrentChangeNotifier changeNotifier = changeNotifier;
+    private readonly TimeProvider time = timeProvider ?? TimeProvider.System;
 
     public const string TaskName = "qBittorrent Sync";
 
@@ -34,7 +36,7 @@ public class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContex
         "Reconciles tracked torrent downloads against qBittorrent's live torrent list — fills in hashes, " +
         "progress, and removal status for Activity > Queue.";
 
-    // Runs every ~10-30s rather than the hours/minutes-scale interval System > Tasks is meant
+    // Runs every minute rather than the hours/minutes-scale interval System > Tasks is meant
     // for — keep it off that page (Activity > Queue is where its effects actually show up).
     public bool ShowInTasksUi => false;
 
@@ -42,11 +44,11 @@ public class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContex
     // row and a "Running scheduled task" log line for every single run would just be noise.
     public bool RecordRunHistory => false;
 
-    public TimeSpan GetInterval() =>
-        EnvConfig.GetInterval(configuration, "QBittorrent:SyncIntervalSeconds", TimeSpan.FromSeconds, DefaultInterval, MinimumInterval);
+    public TimeSpan GetInterval() => Interval;
 
     public async Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress)
     {
+        var listedAt = time.GetUtcNow().UtcDateTime;
         var liveResult = await qBittorrentClient.GetTorrentsAsync(ct);
         if (!liveResult.Success)
         {
@@ -88,19 +90,41 @@ public class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContex
         var removed = 0;
         var meaningfulChange = false;
 
-        foreach (var row in tracked)
+        // Each torrent belongs to at most one row: a second grab of a movie must not take the first one's torrent.
+        var claimed = tracked
+            .Where(r => r.Hash is not null)
+            .Select(r => r.Hash!)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var now = time.GetUtcNow().UtcDateTime;
+
+        // Newest grab first, so that rows of one movie still waiting pair up with its torrents newest to newest.
+        foreach (var row in tracked.OrderByDescending(r => r.GrabbedAt).ThenByDescending(r => r.Id))
         {
             if (row.Hash is null)
             {
+                // Grabbed while the list was being fetched, so its torrent may be missing from it: matching now could
+                // take an earlier grab's torrent. The next sync has a list that covers it.
+                if (row.GrabbedAt > listedAt) continue;
+
                 // Freshly grabbed — correlate by the movie-code tag set at grab time.
-                var match = liveTorrents.FirstOrDefault(t =>
-                    t.Tags is not null
-                    && t.Tags.Split(',', StringSplitOptions.TrimEntries).Contains(row.MovieCode, StringComparer.OrdinalIgnoreCase));
+                var match = liveTorrents
+                    .Where(t => t.Hash is not null && !claimed.Contains(t.Hash) && HasTag(t, row.MovieCode))
+                    .OrderByDescending(t => t.AddedOn)
+                    .FirstOrDefault();
                 if (match is not null)
                 {
                     row.Hash = match.Hash;
+                    claimed.Add(match.Hash!);
                     TorrentLiveProgress.ApplyLiveState(row, match);
                     correlated++;
+                    meaningfulChange = true;
+                }
+                else if (now - row.GrabbedAt >= CorrelationTimeout)
+                {
+                    row.RemovedFromClientAt = now;
+                    row.Status = TorrentDownloadStatus.Error;
+                    row.ErrorMessage = $"No new torrent tagged {row.MovieCode} showed up in qBittorrent (in the configured category) within {CorrelationTimeout.TotalMinutes:0} minutes of the grab.";
+                    removed++;
                     meaningfulChange = true;
                 }
                 continue;
@@ -115,7 +139,7 @@ public class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContex
             }
             else
             {
-                row.RemovedFromClientAt = DateTime.UtcNow;
+                row.RemovedFromClientAt = now;
                 removed++;
                 meaningfulChange = true;
             }
@@ -128,4 +152,8 @@ public class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContex
         }
         return $"correlated {correlated}, updated {updated}, removed {removed}";
     }
+
+    private static bool HasTag(QBittorrentTorrentDto torrent, string tag) =>
+        torrent.Tags is not null
+        && torrent.Tags.Split(',', StringSplitOptions.TrimEntries).Contains(tag, StringComparer.OrdinalIgnoreCase);
 }
