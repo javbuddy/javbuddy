@@ -2212,6 +2212,39 @@ public class NfoSyncServiceTests
     }
 
     [Fact]
+    public async Task PushNfoDriftAsync_ReconcilesEveryLinkedActor_InTheFileAndTheCastText()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        var (service, _, movieId, nfoPath) = await SeedDriftMovieAsync(factory, root);
+        using (var db = factory.CreateDbContext())
+        {
+            var movie = db.Movies.Single();
+            movie.MetaActresses = "Yua Mikami";
+            // One the .nfo doesn't list, and an unidentified performer, whose made-up name never goes into the file.
+            movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "Yui", LastName = "Hatano" } });
+            movie.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "Redhead", PlaceholderMovieId = movieId } });
+            db.SaveChanges();
+        }
+        // Listed twice under other spellings, next to someone Javbuddy doesn't link; the encoding isn't UTF-8.
+        const string before = "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?>\n<movie>\n  <title>Title A</title>\n  <plot>Plot é</plot>\n"
+            + "  <actor><name>Yua Mikami</name></actor>\n  <actor><name>Mikami Yua2</name><role>Lead</role></actor>\n  <actor><name>Someone Else</name></actor>\n</movie>";
+        await File.WriteAllTextAsync(nfoPath, before, System.Text.Encoding.Latin1);
+        UpdateMovie(factory, movieId, m => m.MetaDescription = "Plot é");
+        await service.CheckMovieNfoConflictAsync(movieId);
+
+        var result = await service.PushNfoDriftAsync([movieId], includeExternal: true);
+
+        Assert.Equal(1, result.Written);
+        var written = XDocument.Load(nfoPath, LoadOptions.PreserveWhitespace).Root!;
+        Assert.Equal("Plot é", written.Element("plot")!.Value);
+        Assert.Equal(["Mikami Yua", "Someone Else", "Hatano Yui"], written.Elements("actor").Select(a => a.Element("name")!.Value));
+        Assert.Equal("Lead", written.Elements("actor").First().Element("role")?.Value);
+        Assert.StartsWith("\n  <title>Title A</title>\n  <plot>", string.Concat(written.Nodes()));
+        Assert.Equal("Mikami Yua, Hatano Yui", Reload(factory, movieId).MetaActresses);
+    }
+
+    [Fact]
     public async Task TagsAddedToAMovieWhoseNfoHadNoGenres_AreDetectedAsDrift_AndPushedIntoTheFile()
     {
         using var factory = new TestDbContextFactory();
