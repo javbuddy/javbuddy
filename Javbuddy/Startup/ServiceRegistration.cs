@@ -322,6 +322,7 @@ public static class ServiceRegistration
                 .AddAuthenticationSchemes(ApiEndpoints.AuthenticationScheme)
                 .RequireAuthenticatedUser());
         services.AddScoped<ApiTaskSlugs>();
+        services.AddSingleton<SystemStatusCache>();
         services.AddSingleton<ApiHandoffCache>();
         // Lets the API branch's status-code pages and exception handler (Program.cs) write ProblemDetails.
         services.AddProblemDetails();

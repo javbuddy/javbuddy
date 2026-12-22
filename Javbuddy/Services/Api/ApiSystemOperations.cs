@@ -19,8 +19,12 @@ public static class ApiSystemOperations
 
     public static readonly DateTime StartedAt = Process.GetCurrentProcess().StartTime.ToUniversalTime();
 
+    /// <summary>Version, start time, migrations and each integration's health, as tested at most
+    /// <see cref="SystemStatusCache.Lifetime"/> ago.</summary>
+    public static Task<SystemStatus> GetStatusAsync(SystemStatusCache cache, CancellationToken ct) => cache.GetAsync(ct);
+
     /// <summary>Version, start time, migrations and a live connection test of each integration.</summary>
-    public static async Task<SystemStatus> GetStatusAsync(ISystemStatusService systemStatus, CancellationToken ct)
+    public static async Task<SystemStatus> ComputeStatusAsync(ISystemStatusService systemStatus, CancellationToken ct)
     {
         var report = await systemStatus.GetHealthReportAsync(ct);
         var integrations = await systemStatus.GetSubServiceHealthAsync(report.Configured, ct);

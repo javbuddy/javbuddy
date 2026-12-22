@@ -11,7 +11,7 @@ namespace Javbuddy.Services.Mcp;
 /// <see cref="ApiSystemOperations"/> the REST system routes use.</summary>
 [McpServerToolType]
 public sealed class McpSystemTools(
-    ISystemStatusService systemStatus,
+    SystemStatusCache statusCache,
     IScheduledTaskOverviewService overview,
     ApiTaskSlugs slugs,
     ScheduledTaskLauncher launcher,
@@ -19,10 +19,10 @@ public sealed class McpSystemTools(
 {
     [McpServerTool(Name = "get_system_status", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(SystemStatus))]
-    [Description("Javbuddy's version, start time, database migration state and each integration's health (javinizer-go, Prowlarr, qBittorrent, Jellyfin, ...). Tests every configured connection, so it takes as long as the slowest.")]
+    [Description("Javbuddy's version, start time, database migration state and each integration's health (javinizer-go, Prowlarr, qBittorrent, Jellyfin, ...). Tests every configured connection, so it takes as long as the slowest; the result is reused for 30 seconds.")]
     public async Task<CallToolResult> GetSystemStatus(CancellationToken ct = default)
     {
-        var status = await ApiSystemOperations.GetStatusAsync(systemStatus, ct);
+        var status = await ApiSystemOperations.GetStatusAsync(statusCache, ct);
         var unhealthy = status.Integrations.Count(i => i.Configured && !i.Healthy);
         return McpToolResults.Ok(status, $"Javbuddy {status.Version}: {status.Integrations.Count(i => i.Configured)} integrations configured, {unhealthy} unhealthy, {status.Migrations.Pending.Count} migrations pending.");
     }
