@@ -1,6 +1,7 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.LocalLibrary;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Settings;
@@ -26,7 +27,7 @@ public interface IConnectionSettingsSaveService
 /// single-row upsert onto its own settings table (see <see cref="SingleRowSettingsRepository{TSettings}"/>).
 /// Also serves each section's current row (or unsaved defaults) and Jellyfin's separate
 /// library-selection save, which only touches that one field.</summary>
-public class ConnectionSettingsSaveService(IDbContextFactory<AppDbContext> dbFactory) : IConnectionSettingsSaveService
+public class ConnectionSettingsSaveService(IDbContextFactory<AppDbContext> dbFactory, LocalLibraryRootPathsCache? rootPathsCache = null) : IConnectionSettingsSaveService
 {
     private readonly SingleRowSettingsRepository<JavinizerSettings> javinizer = new SingleRowSettingsRepository<JavinizerSettings>(dbFactory, db => db.JavinizerSettings, x => x.Id,
             (existing, form) =>
@@ -71,7 +72,11 @@ public class ConnectionSettingsSaveService(IDbContextFactory<AppDbContext> dbFac
     public Task SaveJavinizerAsync(JavinizerSettings settings, CancellationToken ct = default) => javinizer.SaveAsync(settings, ct);
     public Task SaveProwlarrAsync(ProwlarrSettings settings, CancellationToken ct = default) => prowlarr.SaveAsync(settings, ct);
     public Task SaveJellyfinConnectionAsync(JellyfinSettings settings, CancellationToken ct = default) => jellyfin.SaveAsync(settings, ct);
-    public Task SaveLocalLibraryAsync(LocalLibrarySettings settings, CancellationToken ct = default) => localLibrary.SaveAsync(settings, ct);
+    public async Task SaveLocalLibraryAsync(LocalLibrarySettings settings, CancellationToken ct = default)
+    {
+        await localLibrary.SaveAsync(settings, ct);
+        rootPathsCache?.Invalidate();
+    }
     public Task SaveQBittorrentAsync(QBittorrentSettings settings, CancellationToken ct = default) => qbittorrent.SaveAsync(settings, ct);
     public Task SaveFlareSolverrAsync(FlareSolverrSettings settings, CancellationToken ct = default) => flareSolverr.SaveAsync(settings, ct);
 
