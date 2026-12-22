@@ -5,7 +5,7 @@ description: Use when checking or fixing .NET formatting in Javbuddy. Covers ver
 
 # dotnet format Workflow (Javbuddy)
 
-`.editorconfig` at the repo root encodes this project's real formatting conventions (verified against the existing codebase, not aspirational defaults) plus the built-in .NET analyzers (`EnableNETAnalyzers`/`AnalysisLevel=latest` in `Javbuddy.csproj`). `AGENTS.md` requires running the check before considering any change done. This skill covers the mechanics — how to check, how to fix, and how the CI gate works — not the rules themselves (those live in `.editorconfig`; read it directly rather than guessing a rule's intent).
+`.editorconfig` at the repo root encodes this project's real formatting conventions (verified against the existing codebase, not aspirational defaults) plus the built-in .NET analyzers (`EnableNETAnalyzers`/`AnalysisLevel=latest` in `Directory.Build.props`). `AGENTS.md` requires running the check before considering any change done. This skill covers the mechanics — how to check, how to fix, and how the CI gate works — not the rules themselves (those live in `.editorconfig`; read it directly rather than guessing a rule's intent).
 
 ## When to Use This Skill
 
@@ -37,7 +37,7 @@ dotnet format Javbuddy.slnx --include Javbuddy/Services/SomeFile.cs
 
 Two independent things flow through the same command:
 1. **`.editorconfig` style rules** — e.g. `csharp_style_prefer_primary_constructors = true:warning`, `dotnet_style_readonly_field = true:warning`, `csharp_style_expression_bodied_lambdas = true:warning`, the using-directive ordering (`dotnet_sort_system_directives_first = true`, ungrouped — `dotnet_separate_import_directive_groups = false`, a deliberate deviation from the common default, verified against this codebase's actual `Services/*` convention rather than left at a tool default).
-2. **Built-in .NET analyzers** — enabled via `EnableNETAnalyzers`/`AnalysisLevel=latest` in `Javbuddy.csproj`, independent of `.editorconfig`'s own rules.
+2. **Built-in .NET analyzers** — enabled via `EnableNETAnalyzers`/`AnalysisLevel=latest` in `Directory.Build.props`, independent of `.editorconfig`'s own rules.
 
 Every rule in `.editorconfig` is set to `warning` severity or below — none are `error` — so a violation won't fail a plain `dotnet build`. It only becomes a hard failure via `--verify-no-changes`, when run locally. Don't assume a clean `dotnet build` means the formatting is clean; it doesn't check that.
 

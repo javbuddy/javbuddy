@@ -57,7 +57,7 @@ JAVBUDDY_TEST_POSTGRES="Host=localhost;Port=5432;Username=postgres;Password=post
   dotnet test Javbuddy.Tests/Javbuddy.Tests.csproj
 ```
 
-`TestDbContextFactory` then gives each test a copy of a migrated template database (`TestSupport/TestPostgres.cs`), and `ApiAppFactory` an empty one the app migrates at startup. The databases are named `jbtest_<run>_…`; whatever a run leaves behind (a test that doesn't dispose its factory, a run that was stopped) is dropped by the next run, which leaves alone the databases of runs still going. bUnit component tests stay on SQLite (`TestDbContextFactory.ForComponents()`): they rely on Microsoft.Data.Sqlite completing async calls synchronously. `[PostgresFact]` tests only run with the variable set; `[SqliteFact]` tests cover states only SQLite allows. CI runs the suite on both.
+`TestDbContextFactory` then gives each test a copy of a migrated template database (`TestSupport/TestPostgres.cs`), and `ApiAppFactory` an empty one the app migrates at startup. The databases are named `jbtest_<run>_…`; whatever a run leaves behind (a test that doesn't dispose its factory, a run that was stopped) is dropped by the next run, which leaves alone the databases of runs still going. bUnit component tests stay on SQLite (`TestDbContextFactory.ForComponents()`): they rely on Microsoft.Data.Sqlite completing async calls synchronously. `[PostgresFact]` tests only run with the variable set; `[SqliteFact]` tests cover states only SQLite allows. CI runs the suite on SQLite, and everything but the `Javbuddy.Tests.Components` namespace on PostgreSQL, so a test that needs the PostgreSQL run doesn't belong there.
 
 ## Benchmarks
 

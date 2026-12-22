@@ -105,23 +105,30 @@ public sealed class E2EFixture : IAsyncLifetime
         });
     }
 
-    private readonly List<IPage> _openPages = [];
+    private readonly List<(IPage Page, string? TracePath)> _openPages = [];
 
-    public Task<IPage> NewPageAsync() => NewPageAsync(new BrowserNewPageOptions());
+    public Task<IPage> NewPageAsync() => NewPageAsync(new BrowserNewContextOptions());
 
     /// <summary>A page with these options (e.g. a phone's viewport and touch); the base URL is always the app's.</summary>
-    public async Task<IPage> NewPageAsync(BrowserNewPageOptions options)
+    public async Task<IPage> NewPageAsync(BrowserNewContextOptions options)
     {
         await CloseOpenPagesAsync();
 
         options.BaseURL = App.ServerAddress;
-        var page = await Browser.NewPageAsync(options);
-        _openPages.Add(page);
+        // An explicit context (not Browser.NewPageAsync's own), so a test that closes its page keeps its trace.
+        var context = await Browser.NewContextAsync(options);
+        if (TestTrace.Directory is not null)
+        {
+            await context.Tracing.StartAsync(new TracingStartOptions { Screenshots = true, Snapshots = true });
+        }
+
+        var page = await context.NewPageAsync();
+        _openPages.Add((page, TestTrace.NextPath()));
         return page;
     }
 
     /// <summary>A touch-screen phone page, <paramref name="width"/> × <paramref name="height"/> CSS pixels.</summary>
-    public Task<IPage> NewPhonePageAsync(int width = 390, int height = 844) => NewPageAsync(new BrowserNewPageOptions
+    public Task<IPage> NewPhonePageAsync(int width = 390, int height = 844) => NewPageAsync(new BrowserNewContextOptions
     {
         ViewportSize = new ViewportSize { Width = width, Height = height },
         HasTouch = true,
@@ -130,18 +137,16 @@ public sealed class E2EFixture : IAsyncLifetime
 
     public async Task CloseOpenPagesAsync()
     {
-        foreach (var page in _openPages)
+        foreach (var (page, tracePath) in _openPages)
         {
             try
             {
-                if (page.Context is { } context)
+                if (tracePath is not null)
                 {
-                    await context.CloseAsync();
+                    await page.Context.Tracing.StopAsync(new TracingStopOptions { Path = tracePath });
                 }
-                else if (!page.IsClosed)
-                {
-                    await page.CloseAsync();
-                }
+
+                await page.Context.CloseAsync();
             }
             catch
             {

@@ -12,6 +12,13 @@
          ContinueOnError, and the OutDir run still works). The symlinks aren't needed by the Docker
          image, so there is nothing to act on. -->
     <NoWarn>$(NoWarn);MSB6003</NoWarn>
+    <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <!-- A moderate, high or critical advisory on any package, transitive ones included, fails restore. -->
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <WarningsAsErrors>$(WarningsAsErrors);NU1902;NU1903;NU1904</WarningsAsErrors>
+    <!-- packages.lock.json records what each project resolved; CI keys its NuGet cache on them. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
 
 </Project>

@@ -6,8 +6,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
     <DefaultItemExcludes>$(DefaultItemExcludes);publish\**</DefaultItemExcludes>
-    <EnableNETAnalyzers>true</EnableNETAnalyzers>
-    <AnalysisLevel>latest</AnalysisLevel>
     <!-- Workstation (concurrent) GC instead of the Web SDK's Server GC default: this is a
          single-user app running 24/7, so a small heap matters more than throughput. Measured
  on 4 cores, 2 runs per config, 3 bursts of 300 cold poster/fanart

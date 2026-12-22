@@ -9,8 +9,6 @@
 
   <ItemGroup>
     <PackageReference Include="bunit" />
-    <PackageReference Include="coverlet.collector" />
-    <PackageReference Include="JunitXml.TestLogger" />
     <!-- WebApplicationFactory, for the public API's endpoint and auth tests (Startup/ApiEndpointsTests). -->
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
