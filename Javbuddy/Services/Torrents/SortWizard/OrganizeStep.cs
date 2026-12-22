@@ -1,4 +1,3 @@
-
 namespace Javbuddy.Services.Torrents.SortWizard;
 
 /// <summary>Step 6 of the TorrentSort wizard: running the organize call with a live elapsed-time

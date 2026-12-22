@@ -46,7 +46,6 @@ public partial class MovieExtraFanartService(
     private const string NoLocalFolderMessage = "This movie has no local folder.";
     private const string UnsupportedFormatMessage = "Unsupported or corrupted image. Only JPEG, PNG, or WebP images are supported.";
 
-
     [GeneratedRegex(@"^fanart(\d+)\.[^.]+$", RegexOptions.IgnoreCase)]
     private static partial Regex FanartNumberPattern();
 

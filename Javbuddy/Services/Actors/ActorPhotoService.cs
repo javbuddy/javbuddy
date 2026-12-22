@@ -118,7 +118,6 @@ public sealed class ActorPhotoService(
 {
     public const string VariantOriginal = "original";
 
-
     public async Task<ActorPhotoGalleryData> GetGalleryAsync(int actorId, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);

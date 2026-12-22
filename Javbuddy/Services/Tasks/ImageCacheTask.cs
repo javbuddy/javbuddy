@@ -46,7 +46,6 @@ public class ImageCacheTask(
 {
     private static readonly TimeSpan DefaultInterval = TimeSpan.FromHours(24);
 
-
     // Under SQLite's bound-parameter limit, so one IN (...) list per statement is always valid.
     private const int DeleteBatchSize = 500;
 
