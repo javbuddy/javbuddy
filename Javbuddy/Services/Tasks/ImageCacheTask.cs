@@ -187,7 +187,7 @@ public class ImageCacheTask(
 
         foreach (var code in codes)
         {
-            if (ct.IsCancellationRequested) break;
+            ct.ThrowIfCancellationRequested();
             scanned++;
             progress.Report(new TaskProgress(scanned, codes.Count, stage));
 
@@ -242,7 +242,7 @@ public class ImageCacheTask(
             var extraFolder = extraNames.Count > 0 ? await folderResolver.ResolveMovieFolderPathAsync(code, ct) : null;
             for (var i = 0; extraFolder is not null && i < extraNames.Count; i++)
             {
-                if (ct.IsCancellationRequested) break;
+                ct.ThrowIfCancellationRequested();
 
                 switch (await CacheMovieBothAsync(code, LocalImageCacheService.RoleExtraFanart, i, ct, Path.Combine(extraFolder, "extrafanart", extraNames[i])))
                 {
@@ -272,7 +272,7 @@ public class ImageCacheTask(
 
         foreach (var actorId in actorIds)
         {
-            if (ct.IsCancellationRequested) break;
+            ct.ThrowIfCancellationRequested();
             scanned++;
             progress.Report(new TaskProgress(scanned, actorIds.Count, stage));
 
@@ -367,7 +367,7 @@ public class ImageCacheTask(
 
         foreach (var photoId in photoIds)
         {
-            if (ct.IsCancellationRequested) break;
+            ct.ThrowIfCancellationRequested();
             scanned++;
             progress.Report(new TaskProgress(scanned, photoIds.Count, stage));
 
@@ -662,7 +662,7 @@ public class ImageCacheTask(
         var deleted = 0;
         foreach (var file in files)
         {
-            if (ct.IsCancellationRequested) break;
+            ct.ThrowIfCancellationRequested();
 
             if (!kept.Contains(file.Name) && file.LastWriteTimeUtc < writtenBefore)
             {

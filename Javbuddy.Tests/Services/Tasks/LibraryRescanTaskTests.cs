@@ -544,6 +544,36 @@ public class LibraryRescanTaskTests
         Assert.Equal(0, await verifyDb.MovieFiles.CountAsync());
     }
 
+    // A movie can be deleted between the rescan finding its stale rows and removing them.
+    [Fact]
+    public async Task RunAsync_StaleVersionRowDeletedMeanwhile_StillRemovesTheOthers()
+    {
+        var beforeDelete = new BeforeDeleteInterceptor("MovieFiles");
+        using var factory = TestDbContextFactory.WithConnectionPerContext(beforeDelete);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            foreach (var code in new[] { "ABC-123", "ABC-124" })
+            {
+                var movie = new Movie { Code = code, Status = MovieStatus.Missing };
+                movie.MovieFiles.Add(new MovieFile { FileName = code + ".mkv" });
+                db.Movies.Add(movie);
+            }
+            await db.SaveChangesAsync();
+        }
+        beforeDelete.Action = () =>
+        {
+            using var db = factory.CreateDbContext();
+            db.Movies.Where(m => m.Code == "ABC-123").ExecuteDelete();
+        };
+
+        var client = CreateLocalLibraryClient(folderCodes: []);
+        await new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
+
+        Assert.Null(beforeDelete.Action);
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        Assert.Equal(0, await verifyDb.MovieFiles.CountAsync());
+    }
+
     [Fact]
     public async Task RunAsync_NoRootReachable_SkipsImportRevertAndEveryPerMoviePass()
     {
