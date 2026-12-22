@@ -23,6 +23,7 @@ public class R18DevImportTaskTests : IDisposable
         var result = await Task().RunAsync(default, new Progress<TaskProgress>());
 
         Assert.Contains("skipped", result);
+        Assert.Equal(Task().OffSummary, result);
         await importer.DidNotReceiveWithAnyArgs().ImportAsync(default!, default);
     }
 

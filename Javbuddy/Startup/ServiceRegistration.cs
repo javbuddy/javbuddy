@@ -270,6 +270,7 @@ public static class ServiceRegistration
         services.AddSingleton<ScheduledTaskChangeNotifier>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<TaskActivityTracker>();
+        services.AddSingleton<DatabaseMaintenanceGate>();
         // Application-owned execution for user-triggered jobs that must outlive their page;
         // hosted so shutdown cancels in-flight jobs and waits for them.
         services.AddSingleton<BackgroundJobRunner>();
@@ -405,7 +406,7 @@ public static class ServiceRegistration
 
         // K8s liveness/readiness probes.
         services.AddHealthChecks()
-            .AddCheck<DbHealthCheck>("db", tags: ["ready"]);
+            .AddCheck<DbHealthCheck>("db", failureStatus: null, tags: ["ready"], timeout: DbHealthCheck.Timeout);
 
         return services;
     }

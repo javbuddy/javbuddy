@@ -22,9 +22,13 @@ public class ScheduledTaskLauncherTests
         public Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress) => run(ct);
     }
 
-    private static (ScheduledTaskLauncher Launcher, BackgroundJobRunner Runner) CreateLauncher(TestDbContextFactory factory, params IScheduledTask[] tasks)
+    private static (ScheduledTaskLauncher Launcher, BackgroundJobRunner Runner) CreateLauncher(TestDbContextFactory factory, params IScheduledTask[] tasks) =>
+        CreateLauncher(factory, new DatabaseMaintenanceGate(), tasks);
+
+    private static (ScheduledTaskLauncher Launcher, BackgroundJobRunner Runner) CreateLauncher(TestDbContextFactory factory, DatabaseMaintenanceGate gate, params IScheduledTask[] tasks)
     {
         var services = new ServiceCollection();
+        services.AddSingleton(gate);
         services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         services.AddSingleton(new JavbuddyMetrics());
         services.AddSingleton(new ScheduledTaskChangeNotifier());
@@ -35,7 +39,7 @@ public class ScheduledTaskLauncherTests
         foreach (var task in tasks) services.AddSingleton(task);
         var provider = services.BuildServiceProvider();
 
-        var runner = new BackgroundJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>());
+        var runner = new BackgroundJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>(), gate);
         return (new ScheduledTaskLauncher(runner, provider.GetRequiredService<ScheduledTaskRunTracker>()), runner);
     }
 
@@ -54,6 +58,47 @@ public class ScheduledTaskLauncherTests
         Assert.Equal("Library Rescan", run.TaskName);
         Assert.True(run.Success);
         Assert.Equal("done", run.ResultSummary);
+    }
+
+    [Fact]
+    public async Task Queue_DuringAVacuum_StartsAndRecordsTheRunAfterIt()
+    {
+        using var factory = new TestDbContextFactory();
+        var gate = new DatabaseMaintenanceGate();
+        var (launcher, _) = CreateLauncher(factory, gate, new FakeTask("Library Rescan", _ => Task.FromResult<string?>("done")));
+        var vacuum = await gate.EnterExclusiveAsync();
+
+        var job = launcher.Queue("Library Rescan");
+        await Assert.ThrowsAsync<TimeoutException>(() => job.WaitAsync(TimeSpan.FromMilliseconds(200)));
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Empty(db.ScheduledTaskRuns);
+
+        vacuum.Dispose();
+        await job.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.True((await db.ScheduledTaskRuns.SingleAsync()).Success);
+    }
+
+    [Fact]
+    public async Task QueueAndWaitUntilRecorded_DuringAVacuum_ReturnsWithoutWaitingForIt()
+    {
+        using var factory = new TestDbContextFactory();
+        var gate = new DatabaseMaintenanceGate();
+        var ran = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (launcher, runner) = CreateLauncher(factory, gate, new FakeTask("Library Rescan", _ =>
+        {
+            ran.SetResult();
+            return Task.FromResult<string?>("done");
+        }));
+        var vacuum = await gate.EnterExclusiveAsync();
+
+        // A "Run now" click or API request must not hang for as long as the vacuum takes.
+        Assert.True(await launcher.QueueAndWaitUntilRecordedAsync("Library Rescan").WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.False(ran.Task.IsCompleted);
+        Assert.False(await launcher.QueueAndWaitUntilRecordedAsync("Library Rescan").WaitAsync(TimeSpan.FromSeconds(30)));
+
+        vacuum.Dispose();
+        await ran.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await runner.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30)); // lets the run finish before the database goes
     }
 
     [Fact]

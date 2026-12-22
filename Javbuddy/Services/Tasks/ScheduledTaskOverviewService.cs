@@ -72,7 +72,7 @@ public class ScheduledTaskOverviewService(
             }
 
             var firstSeen = baselines.TryGetValue(task.Name, out var baseline) ? baseline : tracker.StartedUtc;
-            var nextExecution = ScheduledTaskSchedule.NextDueUtc(lastRuns, firstSeen, interval, task.RunImmediatelyWhenNeverRun);
+            var nextExecution = ScheduledTaskSchedule.NextDueUtc(lastRuns, firstSeen, ScheduledTaskSchedule.IntervalAfter(task, lastRun), task.RunImmediatelyWhenNeverRun);
 
             rows.Add(new ScheduledTaskRow(task.Name, task.Description, interval, lastExecution, lastDuration, nextExecution, lastOutcome));
         }
