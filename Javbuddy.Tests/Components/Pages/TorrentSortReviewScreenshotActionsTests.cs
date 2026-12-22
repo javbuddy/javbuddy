@@ -104,6 +104,46 @@ public class TorrentSortReviewScreenshotActionsTests : BunitContext
         return (factory, torrentDownloadId, torrentSortService, state);
     }
 
+    [Fact]
+    public void ReviewStep_StepAndMovieHeadingsDoNotSkipLevels_AndTheFixInputIsNamed()
+    {
+        var movie = new MovieViewDto { Id = "ABC-123", Title = "A title" };
+        var (factory, torrentDownloadId, _, _) = SetUpServices(movie);
+        using var f = factory;
+
+        var cut = Render<TorrentSort>(p => p.Add(x => x.TorrentDownloadId, torrentDownloadId));
+
+        Assert.Equal("Review Matched Movies", cut.Find("h2").TextContent);
+        Assert.Equal("A title", cut.Find("h3.sort-movie-title").TextContent.Trim());
+        Assert.Empty(cut.FindAll("h4, h5"));
+        Assert.Equal("Match code for 1.mp4", cut.Find(".sort-fix-input").GetAttribute("aria-label"));
+    }
+
+    [Fact]
+    public async Task ScanStep_EachFileCheckboxIsNamedAfterItsFile()
+    {
+        var (factory, torrentDownloadId, sortService, state) = SetUpServices(new MovieViewDto { Id = "ABC-123" });
+        using var f = factory;
+        sortService.ScanAsync(torrentDownloadId, "/scratch/abc-123", Arg.Any<CancellationToken>())
+            .Returns(new TorrentScanResult(true,
+            [
+                new FileInfoDto { Name = "one.mp4", Path = "/scratch/abc-123/one.mp4" },
+                new FileInfoDto { Name = "two.txt", Path = "/scratch/abc-123/two.txt" }
+            ], null));
+        var cut = Render<TorrentSort>(p => p.Add(x => x.TorrentDownloadId, torrentDownloadId));
+
+        await cut.InvokeAsync(async () =>
+        {
+            state.Step = WizardStep.Scan;
+            state.Scan.ScanPath = "/scratch/abc-123";
+            await state.Scan.ScanAsync();
+        });
+
+        cut.WaitForAssertion(() => Assert.Equal(
+            ["Select one.mp4", "Select two.txt"],
+            cut.FindAll(".sort-file-row input[type=checkbox]").Select(c => c.GetAttribute("aria-label"))));
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]

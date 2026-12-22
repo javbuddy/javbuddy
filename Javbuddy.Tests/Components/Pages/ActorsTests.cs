@@ -37,6 +37,16 @@ public class ActorsTests : BunitContext
     }
 
     [Fact]
+    public void TheNameFilter_HasAnAccessibleName()
+    {
+        ServeCards([new(1, "Aoi", 1, true)]);
+
+        var cut = Render<Actors>();
+
+        Assert.Equal("Filter by name", cut.Find("input[type='search']").GetAttribute("aria-label"));
+    }
+
+    [Fact]
     public void FilterChange_AsksTheServiceForTheFilteredPage()
     {
         ServeCards(

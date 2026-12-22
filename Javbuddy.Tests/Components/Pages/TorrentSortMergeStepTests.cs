@@ -155,4 +155,17 @@ public class TorrentSortMergeStepTests : BunitContext
             Arg.Any<IProgress<FfmpegProgress>>(),
             Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public void MergeStep_EachPartCheckboxIsNamedAfterItsFile()
+    {
+        var (factory, torrentDownloadId, _) = SetUpServices();
+        using var f = factory;
+
+        var cut = Render<TorrentSort>(p => p.Add(x => x.TorrentDownloadId, torrentDownloadId));
+
+        Assert.Equal(
+            ["Include release_1.mp4 in the merge", "Include release_2.mp4 in the merge", "Include release_3.mp4 in the merge"],
+            cut.FindAll("div.sort-merge-file-row input[type=checkbox]").Select(c => c.GetAttribute("aria-label")));
+    }
 }
