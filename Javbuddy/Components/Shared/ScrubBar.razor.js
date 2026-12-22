@@ -518,7 +518,7 @@ export function bindTransport({ root, video, classPrefix, playBtn, muteBtn, volu
 // Fullscreen for a player column: the button, the `f` key, double-clicking the video (above its
 // bottom `controlsStripPx`, where native controls sit) and the video's own fullscreen request all
 // toggle `container`, so the controls under the video stay visible. `root` gets `fullscreenClass`
-// while it's fullscreen. Entering fullscreen moves focus to <body>, so leaving it hands focus back
+// while it's fullscreen. Focus moves into `container` for that time, and leaving it hands focus back
 // to whatever had it — the player's Esc-to-close handler (VideoPlayerShell.razor.js) listens on the backdrop
 //. Returns the teardown. Also used by ClipControls.razor.js.
 export function bindFullscreen(root, container, video, button, fullscreenClass, controlsStripPx) {
@@ -531,11 +531,34 @@ export function bindFullscreen(root, container, video, button, fullscreenClass, 
     };
 
     let focusBeforeFullscreen = null;
+    // The browser drops focus to <body> when the focused element is outside the fullscreen one, where a player modal's
+    // own keys (N, P, Esc, handled by a keydown listener on its backdrop, an ancestor of the column) would never arrive.
+    const focusContainer = () => {
+        if (!container.hasAttribute('tabindex')) {
+            container.setAttribute('tabindex', '-1');
+            addedTabindex = true;
+        }
+        container.style.outline = 'none';
+        container.focus({ preventScroll: true });
+    };
+    const releaseFocus = () => {
+        if (addedTabindex) container.removeAttribute('tabindex');
+        addedTabindex = false;
+        container.style.outline = '';
+        if (focusBeforeFullscreen?.isConnected) focusBeforeFullscreen.focus({ preventScroll: true });
+        focusBeforeFullscreen = null;
+    };
     const requestFullscreen = (options, fallback) => {
         const req = container?.requestFullscreen || container?.webkitRequestFullscreen;
         if (!req) return fallback ? fallback(options) : Promise.resolve();
         focusBeforeFullscreen = document.activeElement;
-        return req.call(container, options);
+        // Before asking, not on fullscreenchange: that fires a frame or more after the column went fullscreen, and a key
+        // pressed in between was lost.
+        focusContainer();
+        return Promise.resolve(req.call(container, options)).catch((error) => {
+            if (!isFullscreen()) releaseFocus();
+            throw error;
+        });
     };
 
     const toggleFullscreen = () => {
@@ -574,29 +597,13 @@ export function bindFullscreen(root, container, video, button, fullscreenClass, 
         const fs = isFullscreen();
         if (wasFullscreen && !fs && !container?.isConnected) armResume();
         wasFullscreen = fs;
-        // Entering fullscreen leaves focus on <body>, where a player modal's own keys (N, P, Esc,
-        // handled by a keydown listener on its backdrop, an ancestor of the column) would never arrive.
-        if (fs && container) {
-            if (!container.hasAttribute('tabindex')) {
-                container.setAttribute('tabindex', '-1');
-                addedTabindex = true;
-            }
-            container.style.outline = 'none';
-            container.focus({ preventScroll: true });
-        } else if (!fs && container) {
-            if (addedTabindex) container.removeAttribute('tabindex');
-            addedTabindex = false;
-            container.style.outline = '';
-        }
+        if (fs) focusContainer();
         root.classList.toggle(fullscreenClass, fs);
         if (button) {
             button.setAttribute('title', fs ? 'Exit fullscreen (Esc, double-click)' : 'Toggle fullscreen (f, double-click video)');
             button.setAttribute('aria-label', fs ? 'Exit fullscreen' : 'Toggle fullscreen');
         }
-        if (!fs && focusBeforeFullscreen) {
-            if (focusBeforeFullscreen.isConnected) focusBeforeFullscreen.focus({ preventScroll: true });
-            focusBeforeFullscreen = null;
-        }
+        if (!fs && container) releaseFocus();
     };
     document.addEventListener('fullscreenchange', onFullscreenChange);
 

@@ -211,6 +211,24 @@ public class HighlightFlowTests
         await Expect(page.Locator(".video-player-modal-backdrop")).ToBeVisibleAsync();
     }
 
+    /// <summary>play() clears `paused` at once but fires its play event later. A timeupdate or an animation frame in
+    /// between sees a playing video at the clip's end, which mustn't count as having played to it.</summary>
+    [Fact]
+    public async Task HighlightWall_PlayingFromTheClipsEnd_WithATimeUpdateBeforeThePlayEvent_StillRestartsIt()
+    {
+        var movie = await SeedPlayableMovieAsync("E2E-HILITE-12");
+        var page = await OpenWallClipAsync(movie, 0.3, 2.8, "Late clip", loop: false);
+
+        await page.EvaluateAsync($"() => {{ const v = document.querySelector('{Video}'); v.pause(); v.currentTime = 2.8; }}");
+        await page.WaitForFunctionAsync($"() => {{ const v = document.querySelector('{Video}'); return !v.seeking && v.currentTime >= 2.75; }}");
+
+        await page.EvaluateAsync($"() => {{ const v = document.querySelector('{Video}'); v.play(); v.dispatchEvent(new Event('timeupdate')); }}");
+
+        // Null once the player has closed, which fails here as a timeout instead of a script error.
+        await page.WaitForFunctionAsync($"() => {{ const v = document.querySelector('{Video}'); return v && !v.paused && v.currentTime < 1.0; }}");
+        await Expect(page.Locator(".video-player-modal-backdrop")).ToBeVisibleAsync();
+    }
+
     // Two highlights in two movies, found by a search token no other test uses, then Play all.
     private async Task<IPage> PlayAllAsync(string token, string codePrefix, double firstEnd, double secondEnd)
     {

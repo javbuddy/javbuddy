@@ -65,4 +65,41 @@ public class MoviesPlaylistKeysFlowTests
             await page.CloseAsync();
         }
     }
+
+    /// <summary>The browser reports the column as fullscreen a moment before it fires fullscreenchange. A key pressed
+    /// in between goes to whatever has focus then, which has to be inside the player already.</summary>
+    [Fact]
+    public async Task Next_PressedJustAsFullscreenStarts_IsNotLost()
+    {
+        await SeedAsync("E2E-PLFS-1");
+        await SeedAsync("E2E-PLFS-2");
+        var page = await fixture.NewPageAsync();
+        try
+        {
+            await page.GotoInteractiveAsync("/");
+            await page.Locator("main input[type=search]").First.FillAsync("E2E-PLFS");
+            await Expect(page.Locator(".poster-card")).ToHaveCountAsync(2);
+            await page.GetByRole(Microsoft.Playwright.AriaRole.Button, new() { Name = "Play all" }).ClickAsync();
+            var code = page.Locator(".video-player-modal-code");
+            await Expect(code).ToBeVisibleAsync();
+            await page.WaitForFunctionAsync("() => document.querySelector('.scrub-bar-thumb')?.style.width !== ''");
+            var first = (await code.TextContentAsync())!;
+            await page.WaitForSelectorAsync(".video-player-modal-backdrop[data-keys-bound]", new() { State = Microsoft.Playwright.WaitForSelectorState.Attached });
+            // Capturing on window, so it runs before the player's own fullscreenchange handler.
+            await page.EvaluateAsync("""
+                () => window.addEventListener('fullscreenchange',
+                    () => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true })),
+                    { capture: true, once: true })
+                """);
+
+            await page.Keyboard.PressAsync("f");
+
+            await Expect(code).Not.ToHaveTextAsync(first);
+            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+        }
+        finally
+        {
+            await page.CloseAsync();
+        }
+    }
 }
