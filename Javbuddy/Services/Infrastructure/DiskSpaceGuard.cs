@@ -9,18 +9,21 @@ public static class DiskSpaceGuard
 
     /// <summary>Returns <paramref name="errorMessage"/> when the drive holding
     /// <paramref name="folderPath"/> has less than <paramref name="requiredBytes"/> plus headroom
-    /// free, otherwise null.</summary>
+    /// free, otherwise null. A folder that doesn't exist yet is measured by its nearest existing parent.</summary>
     public static string? CheckFreeSpace(string folderPath, long requiredBytes, string errorMessage)
     {
         try
         {
             // Elsewhere than on Windows a DriveInfo takes any folder and measures the volume it is on; the path's root would be
             // "/", which says nothing about a volume mounted below it (a Docker volume, a NAS share).
-            var volume = OperatingSystem.IsWindows() ? Path.GetPathRoot(folderPath) : Path.GetFullPath(folderPath);
+            // Symbolic links are followed.
+            var folder = Path.GetFullPath(folderPath);
+            var volume = OperatingSystem.IsWindows() ? Path.GetPathRoot(folder) : NearestExistingFolder(folder);
             if (string.IsNullOrEmpty(volume)) return null;
 
             var drive = new DriveInfo(volume);
-            if (drive.IsReady && drive.AvailableFreeSpace < requiredBytes * HeadroomFactor)
+            // Some network and FUSE file systems don't report their size (0 bytes in total), which doesn't mean they're full.
+            if (drive.IsReady && drive.TotalSize > 0 && drive.AvailableFreeSpace < requiredBytes * HeadroomFactor)
             {
                 return errorMessage;
             }
@@ -30,6 +33,12 @@ public static class DiskSpaceGuard
         }
 
         return null;
+    }
+
+    private static string? NearestExistingFolder(string? folder)
+    {
+        while (folder is not null && !Directory.Exists(folder)) folder = Path.GetDirectoryName(folder);
+        return folder;
     }
 
     /// <summary>The mounted volume holding <paramref name="path"/> (the drive whose root is the longest prefix of it,

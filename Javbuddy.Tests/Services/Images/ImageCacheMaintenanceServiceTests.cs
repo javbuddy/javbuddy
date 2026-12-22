@@ -3,6 +3,7 @@ using Javbuddy.Services.DeoVr;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -389,5 +390,36 @@ public class ImageCacheMaintenanceServiceTests
         for (var i = 0; i < 200 && File.Exists(path); i++) await Task.Delay(25);
         Assert.False(File.Exists(path));
         await worker.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Eviction_KeepsAnEntryRewrittenSinceTheScan()
+    {
+        // A cropped cover saved under its existing storage id may exist nowhere but in the cache.
+        var rewrite = new BeforeDeleteInterceptor("CachedImages");
+        using var factory = new TestDbContextFactory(rewrite);
+        using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { MaxSizeBytes = 10 } };
+        var image = new CachedImage { Code = "ABC-123", Role = "poster", Variant = "thumb", StorageId = Guid.NewGuid(), UpdatedAt = DateTime.UtcNow.AddDays(-1) };
+        using (var db = factory.CreateDbContext())
+        {
+            db.CachedImages.Add(image);
+            db.SaveChanges();
+        }
+        var path = cache.GetStoragePath(image.StorageId);
+        await File.WriteAllTextAsync(path, new string('x', 20));
+        SetLastUsed(path, DateTime.UtcNow.AddDays(-1));
+        rewrite.Action = () =>
+        {
+            File.WriteAllText(path, "cropped");
+            using var db = factory.CreateDbContext();
+            db.CachedImages.ExecuteUpdate(set => set.SetProperty(c => c.UpdatedAt, DateTime.UtcNow));
+        };
+
+        await ReportAndEvictAsync(new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker()), 0);
+
+        Assert.Null(rewrite.Action);
+        using var verifyDb = factory.CreateDbContext();
+        Assert.Single(verifyDb.CachedImages);
+        Assert.Equal("cropped", await File.ReadAllTextAsync(path));
     }
 }

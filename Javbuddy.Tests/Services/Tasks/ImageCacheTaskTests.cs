@@ -5,6 +5,7 @@ using Javbuddy.Services.Images;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using SkiaSharp;
 
@@ -83,7 +84,8 @@ public class ImageCacheTaskTests
         IActorPhotoService? actorPhotoService = null,
         IDeoVrSettingsService? deoVrSettingsService = null,
         IDeoVrThumbnailService? deoVrThumbnailService = null,
-        IDeoVrTimelineService? deoVrTimelineService = null)
+        IDeoVrTimelineService? deoVrTimelineService = null,
+        IActorImageDataStore? dataStore = null)
     {
         if (movieImageCacheService is null)
         {
@@ -115,7 +117,7 @@ public class ImageCacheTaskTests
                 .Returns(((string?)null, (string?)null));
         }
 
-        return new ImageCacheTask(localLibraryClient, movieImageCacheService, actorImageCacheService, cache, factory, actorPhotoService: actorPhotoService,
+        return new ImageCacheTask(localLibraryClient, movieImageCacheService, actorImageCacheService, cache, factory, dataStore, actorPhotoService: actorPhotoService,
             deoVrSettingsService: deoVrSettingsService, deoVrThumbnailService: deoVrThumbnailService, deoVrTimelineService: deoVrTimelineService);
     }
 
@@ -1043,5 +1045,68 @@ public class ImageCacheTaskTests
         using var verifyDb = factory.CreateDbContext();
         Assert.Equal(1150, verifyDb.CachedImages.Count(c => c.Code == "ABC-123"));
         Assert.All(rows, row => Assert.Equal(row.Code == "ABC-123", File.Exists(cache.GetStoragePath(row.StorageId))));
+    }
+
+    [Fact]
+    public async Task RunAsync_ActorImageMergedIntoAnotherActorDuringCleanup_KeepsItAndItsOriginal()
+    {
+        var merge = new BeforeDeleteInterceptor("ActorImages");
+        using var factory = new TestDbContextFactory(merge);
+        using var cache = new TempCacheRoot();
+        var target = new Actor { FirstName = "Target" };
+        var moved = new ActorImage { ActorId = 9999, SourceMovieCode = "custom", Variant = "thumb", StorageId = Guid.NewGuid(), SourceStorageId = Guid.NewGuid(), SourceExtension = ".jpg" };
+        var orphan = new ActorImage { ActorId = 9998, SourceMovieCode = "custom", Variant = "thumb", StorageId = Guid.NewGuid(), SourceStorageId = Guid.NewGuid(), SourceExtension = ".jpg" };
+        using (var db = factory.CreateDbContext())
+        {
+            db.Actors.Add(target);
+            db.ActorImages.AddRange(moved, orphan);
+            db.SaveChanges();
+        }
+        foreach (var image in new[] { moved, orphan }) await WriteOldFileAsync(cache.GetStoragePath(image.StorageId), "portrait");
+        merge.Action = () =>
+        {
+            using var db = factory.CreateDbContext();
+            db.ActorImages.Where(a => a.Id == moved.Id).ExecuteUpdate(set => set.SetProperty(a => a.ActorId, target.Id));
+        };
+        var dataStore = Substitute.For<IActorImageDataStore>();
+
+        await CreateTask(factory, cache, dataStore: dataStore).RunAsync(CancellationToken.None, NoopProgress);
+
+        Assert.Null(merge.Action);
+        using var verifyDb = factory.CreateDbContext();
+        Assert.Equal(moved.Id, Assert.Single(verifyDb.ActorImages).Id);
+        Assert.True(File.Exists(cache.GetStoragePath(moved.StorageId)));
+        Assert.False(File.Exists(cache.GetStoragePath(orphan.StorageId)));
+        await dataStore.DidNotReceive().DeleteAsync(moved.SourceStorageId!.Value, Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        await dataStore.Received(1).DeleteAsync(orphan.SourceStorageId!.Value, ".jpg", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RunAsync_ImageReconvertedDuringCleanup_KeepsItsRowAndFile()
+    {
+        var reconvert = new BeforeDeleteInterceptor("CachedImages");
+        using var factory = new TestDbContextFactory(reconvert);
+        using var cache = new TempCacheRoot();
+        var image = new CachedImage { Code = "GONE-001", Role = "poster", Variant = "thumb", StorageId = Guid.NewGuid(), UpdatedAt = DateTime.UtcNow.AddDays(-1) };
+        using (var db = factory.CreateDbContext())
+        {
+            db.CachedImages.Add(image);
+            db.SaveChanges();
+        }
+        var path = cache.GetStoragePath(image.StorageId);
+        await WriteOldFileAsync(path, "old");
+        reconvert.Action = () =>
+        {
+            File.WriteAllText(path, "new");
+            using var db = factory.CreateDbContext();
+            db.CachedImages.ExecuteUpdate(set => set.SetProperty(c => c.UpdatedAt, DateTime.UtcNow));
+        };
+
+        await CreateTask(factory, cache).RunAsync(CancellationToken.None, NoopProgress);
+
+        Assert.Null(reconvert.Action);
+        using var verifyDb = factory.CreateDbContext();
+        Assert.Single(verifyDb.CachedImages);
+        Assert.Equal("new", await File.ReadAllTextAsync(path));
     }
 }

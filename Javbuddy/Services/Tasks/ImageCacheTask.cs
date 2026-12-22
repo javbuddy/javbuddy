@@ -457,23 +457,31 @@ public class ImageCacheTask(
             if (rows.Count == 0) return (rowsPruned, filesPruned);
             lastId = rows[^1].Id;
 
-            var staleIds = new List<int>();
+            var stale = new List<CachedImage>();
             foreach (var row in rows)
             {
-                if (!await IsStaleAsync(row))
-                {
-                    kept.Add(row.StorageId, ILocalImageCache.FileExtension(row.Variant));
-                    continue;
-                }
-                staleIds.Add(row.Id);
-                if (BestEffortFile.TryDeleteFile(imageCache.GetStoragePath(row))) filesPruned++;
+                if (await IsStaleAsync(row)) stale.Add(row);
+                else kept.Add(row.StorageId, ILocalImageCache.FileExtension(row.Variant));
             }
 
-            foreach (var ids in staleIds.Chunk(DeleteBatchSize))
+            // Rows first, and only those not rewritten since they were read: a reconversion keeps the storage id, so its new
+            // file would be deleted as the old one.
+            foreach (var batch in stale.Chunk(DeleteBatchSize))
             {
-                await db.CachedImages.Where(row => ids.Contains(row.Id)).ExecuteDeleteAsync(ct);
+                var ids = batch.Select(row => row.Id).ToList();
+                await db.CachedImages.Where(row => ids.Contains(row.Id) && row.UpdatedAt < startedAt).ExecuteDeleteAsync(ct);
+                var rewritten = (await db.CachedImages.Where(row => ids.Contains(row.Id)).Select(row => row.Id).ToListAsync(ct)).ToHashSet();
+                foreach (var row in batch)
+                {
+                    if (rewritten.Contains(row.Id))
+                    {
+                        kept.Add(row.StorageId, ILocalImageCache.FileExtension(row.Variant));
+                        continue;
+                    }
+                    rowsPruned++;
+                    if (BestEffortFile.TryDeleteFile(imageCache.GetStoragePath(row))) filesPruned++;
+                }
             }
-            rowsPruned += staleIds.Count;
         }
     }
 
@@ -509,21 +517,28 @@ public class ImageCacheTask(
             lastId = rows[^1].Id;
 
             var orphanedActorIds = await FindDeletedActorsAsync(db, liveActorIdSet, rows.Select(row => row.ActorId), ct);
-            var orphans = rows.Where(row => orphanedActorIds.Contains(row.ActorId)).ToList();
+            // Rows first, and only those whose actor is still gone in that same statement: a merge can have moved one to
+            // another actor since it was read, and its files, the durable original included, go with it.
+            var surviving = new HashSet<int>();
+            foreach (var ids in rows.Where(row => orphanedActorIds.Contains(row.ActorId)).Select(row => row.Id).Chunk(DeleteBatchSize))
+            {
+                await db.ActorImages.Where(row => ids.Contains(row.Id) && !db.Actors.Any(a => a.Id == row.ActorId)).ExecuteDeleteAsync(ct);
+                surviving.UnionWith(await db.ActorImages.Where(row => ids.Contains(row.Id)).Select(row => row.Id).ToListAsync(ct));
+            }
+
+            var sources = new List<(Guid Id, string? Extension)>();
             foreach (var row in rows)
             {
-                if (!orphanedActorIds.Contains(row.ActorId)) kept.Add(row.StorageId, KeptFiles.StillExtension);
-            }
-            foreach (var row in orphans)
-            {
+                if (!orphanedActorIds.Contains(row.ActorId) || surviving.Contains(row.Id))
+                {
+                    kept.Add(row.StorageId, KeptFiles.StillExtension);
+                    continue;
+                }
+                rowsPruned++;
                 if (BestEffortFile.TryDeleteFile(imageCache.GetStoragePath(row.StorageId))) filesPruned++;
-                if (row.SourceStorageId is { } sourceStorageId && dataStore is not null) await dataStore.DeleteAsync(sourceStorageId, row.SourceExtension, ct);
+                if (row.SourceStorageId is { } sourceStorageId) sources.Add((sourceStorageId, row.SourceExtension));
             }
-            foreach (var ids in orphans.Select(row => row.Id).Chunk(DeleteBatchSize))
-            {
-                await db.ActorImages.Where(row => ids.Contains(row.Id)).ExecuteDeleteAsync(ct);
-            }
-            rowsPruned += orphans.Count;
+            await DeleteUnreferencedSourcesAsync(db, sources, ct);
         }
     }
 
@@ -545,24 +560,47 @@ public class ImageCacheTask(
             lastId = rows[^1].Id;
 
             var orphanedActorIds = await FindDeletedActorsAsync(db, liveActorIdSet, rows.Select(row => row.ActorId), ct);
-            var orphans = rows.Where(row => orphanedActorIds.Contains(row.ActorId)).ToList();
+            // As for the portraits: a photo merged into another actor since it was read stays.
+            var surviving = new HashSet<int>();
+            foreach (var ids in rows.Where(row => orphanedActorIds.Contains(row.ActorId)).Select(row => row.Id).Chunk(DeleteBatchSize))
+            {
+                await db.ActorPhotos.Where(row => ids.Contains(row.Id) && !db.Actors.Any(a => a.Id == row.ActorId)).ExecuteDeleteAsync(ct);
+                surviving.UnionWith(await db.ActorPhotos.Where(row => ids.Contains(row.Id)).Select(row => row.Id).ToListAsync(ct));
+            }
+
+            var sources = new List<(Guid Id, string? Extension)>();
             foreach (var row in rows)
             {
-                if (orphanedActorIds.Contains(row.ActorId)) continue;
-                kept.Add(row.ThumbStorageId, KeptFiles.StillExtension);
-                kept.Add(row.FullStorageId, KeptFiles.StillExtension);
+                if (!orphanedActorIds.Contains(row.ActorId) || surviving.Contains(row.Id))
+                {
+                    kept.Add(row.ThumbStorageId, KeptFiles.StillExtension);
+                    kept.Add(row.FullStorageId, KeptFiles.StillExtension);
+                    continue;
+                }
+                rowsPruned++;
+                if (BestEffortFile.TryDeleteFile(imageCache.GetStoragePath(row.ThumbStorageId))) filesPruned++;
+                if (BestEffortFile.TryDeleteFile(imageCache.GetStoragePath(row.FullStorageId))) filesPruned++;
+                if (row.SourceStorageId is { } sourceStorageId) sources.Add((sourceStorageId, row.SourceExtension));
             }
-            foreach (var photo in orphans)
+            await DeleteUnreferencedSourcesAsync(db, sources, ct);
+        }
+    }
+
+    /// <summary>Deletes the durable originals of pruned rows that no remaining portrait or photo uses. One left behind by a
+    /// cancelled run is deleted by <see cref="LibraryMaintenanceTask"/>.</summary>
+    private async Task DeleteUnreferencedSourcesAsync(AppDbContext db, List<(Guid Id, string? Extension)> sources, CancellationToken ct)
+    {
+        if (dataStore is null) return;
+        foreach (var batch in sources.DistinctBy(source => source.Id).Chunk(DeleteBatchSize))
+        {
+            var ids = batch.Select(source => (Guid?)source.Id).ToList();
+            var referenced = (await db.ActorImages.Where(image => ids.Contains(image.SourceStorageId)).Select(image => image.SourceStorageId).ToListAsync(ct))
+                .Concat(await db.ActorPhotos.Where(photo => ids.Contains(photo.SourceStorageId)).Select(photo => photo.SourceStorageId).ToListAsync(ct))
+                .ToHashSet();
+            foreach (var (id, extension) in batch)
             {
-                if (BestEffortFile.TryDeleteFile(imageCache.GetStoragePath(photo.ThumbStorageId))) filesPruned++;
-                if (BestEffortFile.TryDeleteFile(imageCache.GetStoragePath(photo.FullStorageId))) filesPruned++;
-                if (photo.SourceStorageId is { } sourceStorageId && dataStore is not null) await dataStore.DeleteAsync(sourceStorageId, photo.SourceExtension, ct);
+                if (!referenced.Contains(id)) await dataStore.DeleteAsync(id, extension, ct);
             }
-            foreach (var ids in orphans.Select(row => row.Id).Chunk(DeleteBatchSize))
-            {
-                await db.ActorPhotos.Where(row => ids.Contains(row.Id)).ExecuteDeleteAsync(ct);
-            }
-            rowsPruned += orphans.Count;
         }
     }
 

@@ -133,6 +133,7 @@ public class ImageCacheMaintenanceService(ILocalImageCache imageCache, IDbContex
 
     private async Task ScanAndEvictAsync(long maxSizeBytes, CancellationToken ct)
     {
+        var startedAt = DateTime.UtcNow;
         var snapshot = sizeTracker.TrackedBytes;
         var totalBytes = 0L;
         var entries = new List<CacheEntry>();
@@ -180,11 +181,14 @@ public class ImageCacheMaintenanceService(ILocalImageCache imageCache, IDbContex
 
                 // Rows first: an image requested in between is then converted under a new storage id, rather than back to
                 // the file about to be deleted. If this is cut short, the files left without a row are swept or evicted later.
+                // An entry rewritten under its storage id since the scan stays, row and file: a cropped cover saved without a
+                // movie folder exists nowhere else.
                 var storageIds = batch.Select(entry => entry.StorageId).ToList();
-                await db.CachedImages.Where(image => storageIds.Contains(image.StorageId)).ExecuteDeleteAsync(ct);
+                await db.CachedImages.Where(image => storageIds.Contains(image.StorageId) && image.UpdatedAt < startedAt).ExecuteDeleteAsync(ct);
                 foreach (var entry in batch)
                 {
                     var path = Path.ChangeExtension(imageCache.GetStoragePath(entry.StorageId), entry.Extension);
+                    if (File.GetLastWriteTimeUtc(path) > entry.LastUsedUtc) continue;
                     if (BestEffortFile.TryDeleteFile(path) || !File.Exists(path)) totalBytes -= entry.Length;
                 }
             }
