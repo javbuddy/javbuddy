@@ -4,7 +4,6 @@ using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Trickplay;
-using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.Net.Http.Headers;
 
 namespace Javbuddy.Startup;
@@ -191,7 +190,4 @@ public static class MediaEndpoints
         ".mp4" => "video/mp4",
         _ => "application/octet-stream",
     };
-
-    // Endpoint metadata the status code pages middleware (UseStatusCodePagesWithReExecute) checks to leave a response alone.
-    private sealed class SkipStatusCodePages : ISkipStatusCodePagesMetadata;
 }
