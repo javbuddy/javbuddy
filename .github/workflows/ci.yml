@@ -11,6 +11,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Jobs that need more than reading the repository elevate for themselves below.
+permissions:
+  contents: read
+
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
@@ -18,32 +22,45 @@ env:
 jobs:
   format:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          dotnet-version: 11.0.x
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      # All four projects, so a change that breaks one no other job compiles (the benchmarks) fails here.
+      - run: dotnet build Javbuddy.slnx -warnaserror
       - run: dotnet format Javbuddy.slnx --verify-no-changes
 
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          dotnet-version: 11.0.x
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fontconfig
-      - run: dotnet test Javbuddy.Tests/Javbuddy.Tests.csproj --logger "trx;LogFileName=unit.trx" --results-directory TestResults/unit
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      - run: dotnet test Javbuddy.Tests/Javbuddy.Tests.csproj --blame-hang-timeout 5m --blame-hang-dump-type none --logger "trx;LogFileName=unit.trx" --results-directory TestResults/unit
       - if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-results-unit
           path: TestResults/unit/*.trx
           if-no-files-found: ignore
 
   # The DB-backed unit tests again, on PostgreSQL (see docs/database-workflow.md, "Testing on PostgreSQL").
+  # The bUnit component tests are left out: they always run on SQLite.
   test-postgres:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:18
@@ -59,14 +76,17 @@ jobs:
     env:
       JAVBUDDY_TEST_POSTGRES: Host=localhost;Port=5432;Username=postgres;Password=postgres
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          dotnet-version: 11.0.x
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fontconfig
-      - run: dotnet test Javbuddy.Tests/Javbuddy.Tests.csproj --logger "trx;LogFileName=unit-postgres.trx" --results-directory TestResults/unit-postgres
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+      - run: dotnet test Javbuddy.Tests/Javbuddy.Tests.csproj --filter "FullyQualifiedName!~Javbuddy.Tests.Components" --blame-hang-timeout 5m --blame-hang-dump-type none --logger "trx;LogFileName=unit-postgres.trx" --results-directory TestResults/unit-postgres
       - if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-results-unit-postgres
           path: TestResults/unit-postgres/*.trx
@@ -74,21 +94,47 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          dotnet-version: 11.0.x
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fontconfig
       - run: dotnet build Javbuddy.E2ETests/Javbuddy.E2ETests.csproj
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('Directory.Packages.props') }}
       - run: pwsh Javbuddy.E2ETests/bin/Debug/net11.0/playwright.ps1 install --with-deps chromium
-      - run: dotnet test Javbuddy.E2ETests/Javbuddy.E2ETests.csproj --no-build --logger "trx;LogFileName=e2e.trx" --results-directory TestResults/e2e
+      - run: dotnet test Javbuddy.E2ETests/Javbuddy.E2ETests.csproj --no-build --blame-hang-timeout 5m --blame-hang-dump-type none --logger "trx;LogFileName=e2e.trx" --results-directory TestResults/e2e
+        env:
+          E2E_TRACE_DIR: ${{ github.workspace }}/TestResults/e2e/traces
+      # A Playwright trace is recorded for every page; drop those of tests that passed before uploading.
+      - name: Keep only the traces of failed tests
+        if: failure()
+        run: |
+          shopt -s nullglob
+          for trace in TestResults/e2e/traces/*.zip; do
+            test=$(basename "${trace%-*}")
+            result="testName=\"${test//./\\.}(\\(|\")[^>]*outcome="
+            if grep -qE "$result\"Passed\"" TestResults/e2e/e2e.trx && ! grep -qE "$result\"Failed\"" TestResults/e2e/e2e.trx; then
+              rm "$trace"
+            fi
+          done
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-traces
+          path: TestResults/e2e/traces/*.zip
+          if-no-files-found: ignore
+          retention-days: 7
       - if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-results-e2e
           path: TestResults/e2e/*.trx
@@ -99,29 +145,30 @@ jobs:
     needs: [test, test-postgres, e2e]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       checks: write
       pull-requests: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: artifacts
           pattern: test-results-*
       - name: Unit test results
-        uses: EnricoMi/publish-unit-test-result-action@v2
+        uses: EnricoMi/publish-unit-test-result-action@da5b7be67623cd59bbbd1a0ce4f022050a55605f # v2.26.0
         with:
           check_name: Unit test results
           comment_title: Unit test results
           files: artifacts/test-results-unit/*.trx
       - name: Unit test results (PostgreSQL)
-        uses: EnricoMi/publish-unit-test-result-action@v2
+        uses: EnricoMi/publish-unit-test-result-action@da5b7be67623cd59bbbd1a0ce4f022050a55605f # v2.26.0
         with:
           check_name: Unit test results (PostgreSQL)
           comment_title: Unit test results (PostgreSQL)
           files: artifacts/test-results-unit-postgres/*.trx
       - name: E2E test results
-        uses: EnricoMi/publish-unit-test-result-action@v2
+        uses: EnricoMi/publish-unit-test-result-action@da5b7be67623cd59bbbd1a0ce4f022050a55605f # v2.26.0
         with:
           check_name: E2E test results
           comment_title: E2E test results
@@ -140,24 +187,27 @@ jobs:
           - platform: linux/arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - if: matrix.platform == 'linux/amd64'
-        uses: hadolint/hadolint-action@v3.5.0
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
           dockerfile: Dockerfile
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - if: github.event_name != 'pull_request'
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/javbuddy/javbuddy
           # The image holds more than Javbuddy's MIT code: name FFmpeg's and BusyBox's licenses instead
@@ -166,7 +216,7 @@ jobs:
           labels: |
             org.opencontainers.image.licenses=MIT AND LGPL-2.1-or-later AND GPL-2.0-only AND LicenseRef-Third-Party-Notices
       - id: build
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: ${{ matrix.platform }}
@@ -182,7 +232,7 @@ jobs:
           digest="${{ steps.build.outputs.digest }}"
           touch "${RUNNER_TEMP}/digests/${digest#sha256:}"
       - if: github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: digests-${{ matrix.runner }}
           path: ${{ runner.temp }}/digests/*
@@ -193,6 +243,7 @@ jobs:
     if: github.event_name != 'pull_request'
     needs: docker-build
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
@@ -200,7 +251,9 @@ jobs:
       # A release's tag must match <Version> in Directory.Build.props, so the image's tags and the
       # app's reported version agree. Runs on releases only; main pushes (:edge) are untouched.
       - if: github.event_name == 'release'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Check the release tag matches <Version>
         if: github.event_name == 'release'
         env:
@@ -211,13 +264,13 @@ jobs:
             echo "::error::Release tag '$TAG' does not match <Version> '$version' in Directory.Build.props (expected 'v$version')."
             exit 1
           fi
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: ${{ runner.temp }}/digests
           pattern: digests-*
           merge-multiple: true
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -227,7 +280,7 @@ jobs:
       # A pre-release (e.g. v1.0.0-rc.1) gets only its full version tag: metadata-action extends only
       # {{version}} for pre-releases, and the explicit latest rule below is gated on !prerelease.
       - id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/javbuddy/javbuddy
           flavor: |
