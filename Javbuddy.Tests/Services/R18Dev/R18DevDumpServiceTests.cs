@@ -61,12 +61,12 @@ public class R18DevDumpServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task DeleteDumpAsync_RemovesTheFile_ClearsAndSavesTheBookkeeping_AndKeepsTheRest()
+    public async Task DeleteDumpAsync_RemovesTheFile_ClearsTheSavedBookkeeping_AndKeepsTheRest()
     {
         CreateDump();
-        var settings = ImportedSettings(enabled: true);
+        await settingsService.SaveAsync(ImportedSettings(enabled: true));
 
-        await service.DeleteDumpAsync(settings);
+        await service.DeleteDumpAsync();
 
         Assert.False(File.Exists(dumpPath));
         var loaded = await settingsService.GetStoredAsync();

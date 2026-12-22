@@ -248,6 +248,11 @@ else
 
     private R18DevRelatedReleases related = R18DevRelatedReleases.None;
     private string? loadedRouteCode;
+    // Bumped by every load and by a change of movie, so a load that was overtaken drops what it still gets back
+    // instead of showing one movie's scenes or cast on another's page, or older data over newer.
+    private int loadVersion;
+    // What the loads since the last finished one were asked to read: the load overtaking another reads its parts too.
+    private MovieParts pendingParts;
 
     // A [PersistentState] value is supplied again with every parameter update, so clearing it doesn't stick: without
     // this flag a later reload would take the prerender's (by then stale) data again. Taken once per instance.
@@ -279,8 +284,12 @@ else
             ApplyFirstScreen(prerendered);
             return;
         }
+        var code = RouteCode;
         await LoadAsync(MovieParts.All);
-        related = await ReleaseBrowseService.GetRelatedAsync(RouteCode, RelatedReleaseCount);
+        if (code != RouteCode) return;
+        var foundRelated = await ReleaseBrowseService.GetRelatedAsync(code, RelatedReleaseCount);
+        if (code != RouteCode) return;
+        related = foundRelated;
         if (!RendererInfo.IsInteractive)
         {
             var screen = new MovieDetailFirstScreen(
@@ -321,6 +330,8 @@ else
     // dialogs keep themselves (a busy flag, an open menu) goes with them while the loading frame replaces them.
     private void ResetForNewMovie()
     {
+        loadVersion++;
+        pendingParts = MovieParts.Core;
         loaded = false;
         movie = null;
         preview = null;
@@ -406,51 +417,75 @@ else
 
     private async Task LoadAsync(MovieParts parts)
     {
+        var version = ++loadVersion;
+        pendingParts |= parts;
         var previous = movie;
-        movie = await MovieDetailQuery.GetByCodeAsync(RouteCode);
+        var current = await MovieDetailQuery.GetByCodeAsync(RouteCode);
+        if (version != loadVersion) return;
+        movie = current;
         loaded = true;
 
-        if (movie is null)
+        if (current is null)
         {
-            preview = await ReleaseBrowseService.GetPreviewAsync(RouteCode);
+            var found = await ReleaseBrowseService.GetPreviewAsync(RouteCode);
+            if (version != loadVersion) return;
+            preview = found;
+            pendingParts = MovieParts.Core;
             return;
         }
 
+        // The link only changes with the movie's Jellyfin ids, so an edit that leaves them alone keeps it.
+        if (previous?.JellyfinItemId != current.JellyfinItemId || previous?.JellyfinServerId != current.JellyfinServerId)
+        {
+            pendingParts |= MovieParts.Jellyfin;
+        }
+        parts = pendingParts;
+
         if (parts.HasFlag(MovieParts.Poster))
         {
-            posterVersion = string.IsNullOrWhiteSpace(movie.Code) ? null : await ImageServing.GetPosterVersionAsync(movie.Code);
+            var poster = string.IsNullOrWhiteSpace(current.Code) ? null : await ImageServing.GetPosterVersionAsync(current.Code);
+            if (version != loadVersion) return;
+            posterVersion = poster;
         }
 
         if (parts.HasFlag(MovieParts.Clips))
         {
-            (scenes, highlights, apexes) = await ClipService.GetClipsAsync(movie.Id);
+            var clips = await ClipService.GetClipsAsync(current.Id);
+            if (version != loadVersion) return;
+            (scenes, highlights, apexes) = clips;
         }
         if (parts.HasFlag(MovieParts.SceneCast))
         {
-            sceneCast = await SceneService.GetCastOptionsAsync(movie.Id);
+            var options = await SceneService.GetCastOptionsAsync(current.Id);
+            if (version != loadVersion) return;
+            sceneCast = options;
         }
         if (parts.HasFlag(MovieParts.Clips))
         {
             RecountScenes();
             // Generated in the background; MovieScenesSection reloads the cards as each is written.
-            await ClipMediaQueue.EnsureQueuedAsync(movie.Id, scenes, highlights, apexes);
+            await ClipMediaQueue.EnsureQueuedAsync(current.Id, scenes, highlights, apexes);
+            if (version != loadVersion) return;
         }
 
-        // The link only changes with the movie's Jellyfin ids, so an edit that leaves them alone keeps it.
-        if (parts.HasFlag(MovieParts.Jellyfin)
-            || previous?.JellyfinItemId != movie.JellyfinItemId || previous?.JellyfinServerId != movie.JellyfinServerId)
+        if (parts.HasFlag(MovieParts.Jellyfin))
         {
-            jellyfinWebUrl = movie is { JellyfinItemId: not null, JellyfinServerId: not null }
-                ? await JellyfinClient.GetWebUrlAsync(movie.JellyfinItemId, movie.JellyfinServerId)
+            var webUrl = current is { JellyfinItemId: not null, JellyfinServerId: not null }
+                ? await JellyfinClient.GetWebUrlAsync(current.JellyfinItemId, current.JellyfinServerId)
                 : null;
+            if (version != loadVersion) return;
+            jellyfinWebUrl = webUrl;
         }
 
         if (parts.HasFlag(MovieParts.Cast))
         {
-            castEntries = await MovieDetailQuery.GetCastAsync(movie);
+            var cast = await MovieDetailQuery.GetCastAsync(current);
+            if (version != loadVersion) return;
+            castEntries = cast;
         }
 
         if (parts.HasFlag(MovieParts.Images)) imagesRefresh++;
+        pendingParts = MovieParts.Core;
     }
 
     // A tag was added or removed: the tag chips, the genre text and the NFO drift badge change, nothing else.
@@ -563,8 +598,11 @@ else
         // The player's Movie tags and Movie actors editors change the
         // movie without telling the page.
         if (movie is null) return;
+        // Taken first: another movie can be opened (which clears the field) while these load.
+        var movieId = movie.Id;
         await ReloadMovieTagsAsync(movie);
-        castEntries = await MovieDetailQuery.GetCastAsync(movie.Id);
+        var cast = await MovieDetailQuery.GetCastAsync(movieId);
+        if (movie?.Id == movieId) castEntries = cast;
     }
 
     private Task OnStillsSavedAsync() => imagesSection?.ReloadAsync() ?? Task.CompletedTask;

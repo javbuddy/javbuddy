@@ -1,6 +1,6 @@
 @page "/actors/add/import"
-@using Javbuddy.Services.Tasks
-@inject IActorDiscoveryService DiscoveryService
+@inject ActorDiscoveryLauncher Launcher
+@inject ILogger<ActorImport> Logger
 @rendermode InteractiveServer
 @implements IDisposable
 
@@ -19,22 +19,22 @@
                 <select id="import-source-select"
                         class="form-select"
                         @bind="selectedSource"
-                        disabled="@(scanning || importing)">
+                        disabled="@Launcher.IsRunning">
                     <option value="@ActorDiscoverySource.LocalLibrary">Local Library (.nfo / filesystem)</option>
                 </select>
             </div>
             <div class="col-sm-auto d-flex align-items-center gap-2">
-                <button class="btn btn-primary import-btn" @onclick="ScanAsync" disabled="@(scanning || importing)">
+                <button class="btn btn-primary import-btn" @onclick="Scan" disabled="@Launcher.IsRunning">
                     <svg class="import-btn-icon" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
                         <path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z" />
                         <path d="M7.646 11.854a.5.5 0 0 0 .708 0l3-3a.5.5 0 0 0-.708-.708L8.5 10.293V1.5a.5.5 0 0 0-1 0v8.793L5.354 8.146a.5.5 0 1 0-.708.708l3 3z" />
                     </svg>
-                    @(scanning ? "Scanning…" : "Scan Local Library for Actors")
+                    @(Launcher.IsScanning ? "Scanning…" : "Scan Local Library for Actors")
                 </button>
-                @if (scanning && activeProgress is not null)
+                @if (Launcher.IsScanning)
                 {
-                    <span class="scan-progress-label text-muted small ms-1">@ProgressLabel</span>
-                    <button type="button" class="btn btn-outline-danger btn-sm ms-1" @onclick="CancelOperation">
+                    <span class="scan-progress-label text-muted small ms-1">@Launcher.ProgressLabel</span>
+                    <button type="button" class="btn btn-outline-danger btn-sm ms-1" @onclick="Launcher.Cancel">
                         Cancel
                     </button>
                 }
@@ -44,13 +44,13 @@
             Scans movie directories for local <code>.nfo</code> files, movie cast lists (<code>MetaActresses</code>), and portrait headshots in local <code>.actors/</code> folders.
         </div>
     </div>
-    @if (scanning)
+    @if (Launcher.IsScanning)
     {
         <div class="progress scan-inline-progress" style="height: 4px; border-radius: 0;">
             <div class="progress-bar progress-bar-striped progress-bar-animated bg-info"
                  role="progressbar"
-                 style="width: @ProgressPercentage%"
-                 aria-valuenow="@ProgressPercentage"
+                 style="width: @Launcher.ProgressPercentage%"
+                 aria-valuenow="@Launcher.ProgressPercentage"
                  aria-valuemin="0"
                  aria-valuemax="100">
             </div>
@@ -71,12 +71,18 @@
 </div>
 
 
-@if (errorMessage is not null)
+@{
+    var candidates = Launcher.Candidates;
+    var scanResult = Launcher.ScanResult;
+    var lastImportResult = Launcher.LastImport;
+}
+
+@if (Launcher.ErrorMessage is { } errorMessage)
 {
     <div class="alert alert-danger mt-3" style="max-width: 800px;">@errorMessage</div>
 }
 
-@if (infoMessage is not null)
+@if (Launcher.InfoMessage is { } infoMessage)
 {
     <div class="alert alert-info mt-3" style="max-width: 800px;">@infoMessage</div>
 }
@@ -139,41 +145,41 @@
                        class="form-check-input"
                        checked="@AllSelected"
                        @onchange="ToggleSelectAll"
-                       disabled="@(importing || scanning)" />
+                       disabled="@Launcher.IsRunning" />
                 <label for="select-all-candidates" class="form-check-label user-select-none">
                     Select All (@candidates.Count)
                 </label>
             </div>
 
             <div class="d-flex align-items-center gap-2">
-                @if (importing && activeProgress is not null)
+                @if (Launcher.IsImporting)
                 {
-                    <span class="candidate-progress-label text-muted small me-1">@ProgressLabel</span>
-                    <button type="button" class="btn btn-outline-danger btn-sm me-1" @onclick="CancelOperation">
+                    <span class="candidate-progress-label text-muted small me-1">@Launcher.ProgressLabel</span>
+                    <button type="button" class="btn btn-outline-danger btn-sm me-1" @onclick="Launcher.Cancel">
                         Cancel
                     </button>
                 }
                 <button type="button"
                         class="btn btn-primary btn-sm"
-                        @onclick="ImportSelectedAsync"
-                        disabled="@(selectedKeys.Count == 0 || importing || scanning)">
-                    @(importing ? "Importing…" : $"Import Selected ({selectedKeys.Count})")
+                        @onclick="ImportSelected"
+                        disabled="@(selectedKeys.Count == 0 || Launcher.IsRunning)">
+                    @(Launcher.IsImporting ? "Importing…" : $"Import Selected ({selectedKeys.Count})")
                 </button>
                 <button type="button"
                         class="btn btn-outline-primary btn-sm"
-                        @onclick="ImportAllAsync"
-                        disabled="@(importing || scanning)">
-                    @(importing ? "Importing…" : $"Import All ({candidates.Count})")
+                        @onclick="ImportAll"
+                        disabled="@Launcher.IsRunning">
+                    @(Launcher.IsImporting ? "Importing…" : $"Import All ({candidates.Count})")
                 </button>
             </div>
         </div>
-        @if (importing)
+        @if (Launcher.IsImporting)
         {
             <div class="progress candidate-inline-progress" style="height: 4px; border-radius: 0;">
                 <div class="progress-bar progress-bar-striped progress-bar-animated bg-info"
                      role="progressbar"
-                     style="width: @ProgressPercentage%"
-                     aria-valuenow="@ProgressPercentage"
+                     style="width: @Launcher.ProgressPercentage%"
+                     aria-valuenow="@Launcher.ProgressPercentage"
                      aria-valuemin="0"
                      aria-valuemax="100">
                 </div>
@@ -203,7 +209,7 @@
                                        class="form-check-input candidate-checkbox"
                                        checked="@isSelected"
                                        @onchange="() => ToggleSelect(candidate.Key)"
-                                       disabled="@(importing || scanning)" />
+                                       disabled="@Launcher.IsRunning" />
                             </td>
                             <td>
                                 <div class="candidate-avatar @(candidate.ThumbnailDataUrl != null ? "candidate-avatar-photo" : "")">
@@ -248,8 +254,8 @@
                             <td style="text-align: right;">
                                 <button type="button"
                                         class="btn btn-outline-secondary btn-sm"
-                                        @onclick="() => ImportSingleAsync(candidate)"
-                                        disabled="@(importing || scanning)">
+                                        @onclick="() => ImportSingle(candidate)"
+                                        disabled="@Launcher.IsRunning">
                                     Import
                                 </button>
                             </td>
@@ -261,11 +267,11 @@
     </div>
 }
 
-@if (recentlyImportedNames.Count > 0)
+@if (Launcher.ImportedNames.Count > 0)
 {
-    <h2 class="import-section-title">Imported this session</h2>
+    <h2 class="import-section-title">Imported since the last scan</h2>
     <ul class="import-result-list">
-        @foreach (var name in recentlyImportedNames)
+        @foreach (var name in Launcher.ImportedNames)
         {
             <li><a href="@($"/actors/{Uri.EscapeDataString(name)}")">@name</a></li>
         }
@@ -274,175 +280,53 @@
 
 @code {
     private ActorDiscoverySource selectedSource = ActorDiscoverySource.LocalLibrary;
-    private bool scanning;
-    private bool importing;
-    private string? errorMessage;
-    private string? infoMessage;
-    private ActorScanResult? scanResult;
-    private List<DiscoveredActorCandidate> candidates = new();
     private readonly SelectionSet<string> selectedKeys = new();
-    private ActorImportResult? lastImportResult;
-    private List<string> recentlyImportedNames = new();
+    private ActorScanResult? seenScan;
+    private bool disposed;
 
-    private TaskProgress? activeProgress;
-    private CancellationTokenSource? activeCts;
+    private bool AllSelected => selectedKeys.AllSelected([.. Launcher.Candidates.Select(c => c.Key)]);
 
-    private bool AllSelected => selectedKeys.AllSelected([.. candidates.Select(c => c.Key)]);
-
-    private string ProgressLabel
+    // The scan, the import and their results belong to the launcher, not to this page: they go on (and are shown
+    // again) when the user leaves and comes back.
+    protected override void OnInitialized()
     {
-        get
+        seenScan = Launcher.ScanResult;
+        Launcher.Changed += OnLauncherChanged;
+    }
+
+    private void OnLauncherChanged()
+    {
+        if (disposed) return;
+        UiGuard.Dispatch(InvokeAsync, () =>
         {
-            if (activeProgress is { } p)
+            if (disposed) return Task.CompletedTask;
+            if (!ReferenceEquals(seenScan, Launcher.ScanResult))
             {
-                var stage = !string.IsNullOrWhiteSpace(p.Stage)
-                    ? p.Stage
-                    : (scanning ? "Scanning" : "Importing");
-                return p.Total is { } total && total > 0
-                    ? $"{stage} ({p.Current}/{total})…"
-                    : $"{stage}…";
+                seenScan = Launcher.ScanResult;
+                selectedKeys.Clear();
             }
-            return scanning ? "Scanning…" : "Importing…";
-        }
+            selectedKeys.RetainOnly(Launcher.Candidates.Select(c => c.Key));
+            StateHasChanged();
+            return Task.CompletedTask;
+        }, Logger, "Refreshing the actor import");
     }
 
-    private int ProgressPercentage
-    {
-        get
-        {
-            if (activeProgress is { Total: { } total, Current: var current } && total > 0)
-            {
-                return Math.Clamp((int)Math.Round((double)current / total * 100), 0, 100);
-            }
-            return 100;
-        }
-    }
-
-    private async Task ScanAsync()
-    {
-        activeCts?.Cancel();
-        activeCts?.Dispose();
-        activeCts = new CancellationTokenSource();
-        var ct = activeCts.Token;
-
-        scanning = true;
-        errorMessage = null;
-        infoMessage = null;
-        lastImportResult = null;
-        activeProgress = new TaskProgress(0, null, "Scanning movies");
-
-        var progress = new Progress<TaskProgress>(p =>
-        {
-            activeProgress = p;
-            _ = InvokeAsync(StateHasChanged);
-        });
-
-        try
-        {
-            scanResult = await DiscoveryService.ScanAsync(selectedSource, progress, ct);
-            candidates = scanResult.Candidates.ToList();
-            selectedKeys.Clear();
-        }
-        catch (OperationCanceledException)
-        {
-            infoMessage = "Scan was cancelled.";
-        }
-        catch (Exception ex)
-        {
-            errorMessage = $"Failed to scan local library for actors: {ex.Message}";
-        }
-        finally
-        {
-            scanning = false;
-            activeProgress = null;
-        }
-    }
-
-    private void CancelOperation()
-    {
-        activeCts?.Cancel();
-    }
+    private void Scan() => Launcher.TryScan(selectedSource);
 
     private void ToggleSelectAll(ChangeEventArgs e) =>
-        selectedKeys.SetAll(candidates.Select(c => c.Key), e.Value as bool? ?? false);
+        selectedKeys.SetAll(Launcher.Candidates.Select(c => c.Key), e.Value as bool? ?? false);
 
     private void ToggleSelect(string key) => selectedKeys.Toggle(key);
 
-    private async Task ImportSelectedAsync()
-    {
-        var toImport = candidates.Where(c => selectedKeys.Contains(c.Key)).ToList();
-        if (toImport.Count == 0) return;
+    private void ImportSelected() => Launcher.TryImport([.. Launcher.Candidates.Where(c => selectedKeys.Contains(c.Key))]);
 
-        await RunImportAsync(toImport);
-    }
+    private void ImportAll() => Launcher.TryImport(Launcher.Candidates);
 
-    private async Task ImportAllAsync()
-    {
-        if (candidates.Count == 0) return;
-        await RunImportAsync(candidates.ToList());
-    }
-
-    private async Task ImportSingleAsync(DiscoveredActorCandidate candidate)
-    {
-        await RunImportAsync([candidate]);
-    }
-
-    private async Task RunImportAsync(IReadOnlyList<DiscoveredActorCandidate> toImport)
-    {
-        activeCts?.Cancel();
-        activeCts?.Dispose();
-        activeCts = new CancellationTokenSource();
-        var ct = activeCts.Token;
-
-        importing = true;
-        errorMessage = null;
-        infoMessage = null;
-        lastImportResult = null;
-        activeProgress = new TaskProgress(0, toImport.Count, "Importing actors");
-        StateHasChanged();
-
-        var progress = new Progress<TaskProgress>(p =>
-        {
-            activeProgress = p;
-            _ = InvokeAsync(StateHasChanged);
-        });
-
-        try
-        {
-            var result = await DiscoveryService.ImportCandidatesAsync(toImport, progress, ct);
-            lastImportResult = result;
-
-            var importedKeys = toImport.Select(c => c.Key).ToHashSet();
-            candidates.RemoveAll(c => importedKeys.Contains(c.Key));
-            selectedKeys.SetAll(importedKeys, false);
-
-            foreach (var name in result.ImportedNames)
-            {
-                if (!recentlyImportedNames.Contains(name, StringComparer.OrdinalIgnoreCase))
-                {
-                    recentlyImportedNames.Add(name);
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            infoMessage = "Import was cancelled.";
-        }
-        catch (Exception ex)
-        {
-            errorMessage = $"Failed to import actors: {ex.Message}";
-        }
-        finally
-        {
-            importing = false;
-            activeProgress = null;
-            StateHasChanged();
-        }
-    }
+    private void ImportSingle(DiscoveredActorCandidate candidate) => Launcher.TryImport([candidate]);
 
     public void Dispose()
     {
-        activeCts?.Cancel();
-        activeCts?.Dispose();
+        disposed = true;
+        Launcher.Changed -= OnLauncherChanged;
     }
 }
