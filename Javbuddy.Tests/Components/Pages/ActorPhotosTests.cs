@@ -3,6 +3,7 @@ using Javbuddy.Components.Pages;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Pages;
@@ -17,6 +18,8 @@ public class ActorPhotosTests : BunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         JSInterop.SetupModule("./Components/Shared/ImageZoomControls.razor.js").Mode = JSRuntimeMode.Loose;
         Services.AddSingleton(photoService);
+        // A test that drives the debounce registers a FakeTimeProvider after this, which wins.
+        Services.AddSingleton(TimeProvider.System);
     }
 
     // Stands in for the service's SQL filtering and sorting, so the page's own wiring (which filter it asks for) is
@@ -166,7 +169,7 @@ public class ActorPhotosTests : BunitContext
     }
 
     [Fact]
-    public void ResetFilters_DuringAPendingTextFilter_ClearsTheBoxAndDropsTheFilter()
+    public async Task ResetFilters_DuringAPendingTextFilter_ClearsTheBoxAndDropsTheFilter()
     {
         var photos = new List<GlobalActorPhotoItem>
         {
@@ -177,8 +180,12 @@ public class ActorPhotosTests : BunitContext
         photoService.GetActorsWithPhotosAsync(Arg.Any<CancellationToken>())
             .Returns(new List<ActorWithPhotoCountSummary>());
 
+        var time = new FakeTimeProvider();
+        Services.AddSingleton<TimeProvider>(time);
+
         var cut = Render<ActorPhotos>();
         cut.Find("input[type='search']").Input("Fukada");
+        time.Advance(Debouncer.DefaultDelay);
         cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".actor-photo-tile")));
         cut.Find("input[type='search']").Input("zzz");
 
@@ -187,7 +194,10 @@ public class ActorPhotosTests : BunitContext
 
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".actor-photo-tile").Count));
         Assert.Equal("", cut.Find("input[type='search']").GetAttribute("value") ?? "");
-        Thread.Sleep(500);
+        photoService.ClearReceivedCalls();
+        time.Advance(TimeSpan.FromSeconds(1));
+        await cut.InvokeAsync(() => { });
+        Assert.Empty(photoService.ReceivedCalls());
         Assert.Equal(2, cut.FindAll(".actor-photo-tile").Count);
     }
 

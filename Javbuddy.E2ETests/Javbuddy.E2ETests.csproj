@@ -24,6 +24,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The isolation settings shared with the unit tests' ApiAppFactory, so the two can't drift. -->
+    <Compile Include="..\Javbuddy.Tests\TestSupport\IsolatedAppSettings.cs" Link="Fixtures\IsolatedAppSettings.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- On-disk fixture movie folders for LibraryImportFlowTests — LocalLibraryClient reads
          real directories via System.IO, so these need to exist in the build output, not just
          the source tree. -->

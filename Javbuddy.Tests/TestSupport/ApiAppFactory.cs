@@ -1,15 +1,14 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.Configuration;
 
 namespace Javbuddy.Tests.TestSupport;
 
 /// <summary>Hosts the real app in memory (WebApplicationFactory's TestServer) with the public API's key set to
-/// <see cref="Key"/>, for endpoint and auth tests. The same isolation as Javbuddy.E2ETests' JavbuddyAppFactory: a
-/// throwaway SQLite file (or Postgres database, see <see cref="TestPostgres"/>), and every integration setting blanked so a developer's appsettings.Development.json can't
-/// leak in. Every folder the app writes to (image cache, object store, backups, DataProtection keys) is under one temp
-/// directory too, since the content root is the Javbuddy project folder and Database Backup runs at startup.</summary>
+/// <see cref="Key"/>, for endpoint and auth tests. Isolated as
+/// Javbuddy.E2ETests' JavbuddyAppFactory is (<see cref="IsolatedAppSettings"/>): a throwaway SQLite file (or Postgres
+/// database, see <see cref="TestPostgres"/>), one temp directory for everything the app writes, and no integration
+/// settings from the developer's machine.</summary>
 public class ApiAppFactory : WebApplicationFactory<Program>
 {
     public const string Key = "test-api-key";
@@ -22,61 +21,16 @@ public class ApiAppFactory : WebApplicationFactory<Program>
     /// <summary>The key the app is configured with; blank turns the API off.</summary>
     protected virtual string ConfiguredKey => Key;
 
-    private static readonly IReadOnlyDictionary<string, string> BlankIntegrationSettings = new Dictionary<string, string>
-    {
-        ["Javinizer:BaseUrl"] = "",
-        ["Javinizer:ExternalUrl"] = "",
-        ["Javinizer:ApiKey"] = "",
-        ["Javinizer:ApiToken"] = "",
-        ["Prowlarr:BaseUrl"] = "",
-        ["Prowlarr:ExternalUrl"] = "",
-        ["Prowlarr:ApiKey"] = "",
-        ["Jellyfin:BaseUrl"] = "",
-        ["Jellyfin:ExternalUrl"] = "",
-        ["Jellyfin:ApiKey"] = "",
-        ["QBittorrent:BaseUrl"] = "",
-        ["QBittorrent:ExternalUrl"] = "",
-        ["QBittorrent:ApiKey"] = "",
-        ["QBittorrent:Category"] = "",
-        ["LocalLibrary:RootPaths"] = "",
-        ["R18Dev:DumpSourceOverride"] = "",
-    };
-
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        Directory.CreateDirectory(root);
+        IsolatedAppSettings.Apply(builder, root);
         if (postgresConnectionString is not null)
         {
             // An empty database, so the app's own startup migration runs on Postgres too.
             builder.UseSetting("Database:Provider", "Postgres");
             builder.UseSetting("ConnectionStrings:Default", postgresConnectionString);
-            builder.UseSetting("Data:Path", root);
         }
-        else
-        {
-            builder.UseSetting("ConnectionStrings:Default", $"Data Source={Path.Combine(root, "api-tests.db")}");
-        }
-        builder.UseSetting("ImageCache:Path", Path.Combine(root, "image-cache"));
-        builder.UseSetting("ObjectStore:Path", Path.Combine(root, "objects"));
-        builder.UseSetting("Backup:Path", Path.Combine(root, "backups"));
-        builder.UseSetting("DataProtection:KeysPath", Path.Combine(root, "keys"));
         builder.UseSetting("Api:Key", ConfiguredKey);
-
-        // Array settings bind as child keys ("...:0"), which UseSetting on the parent can't remove.
-        builder.ConfigureAppConfiguration((context, config) =>
-        {
-            var childOverrides = context.Configuration.GetSection("LocalLibrary:RootPaths").GetChildren()
-                .ToDictionary(child => child.Path, _ => (string?)"");
-            if (childOverrides.Count > 0)
-            {
-                config.AddInMemoryCollection(childOverrides);
-            }
-        });
-
-        foreach (var (key, value) in BlankIntegrationSettings)
-        {
-            builder.UseSetting(key, value);
-        }
     }
 
     protected override void Dispose(bool disposing)

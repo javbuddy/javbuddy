@@ -13,7 +13,7 @@ public class MediaProbeGateTests
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
-        for (var i = 0; i < 300 && !condition(); i++) await Task.Delay(10);
+        for (var i = 0; i < 1000 && !condition(); i++) await Task.Delay(10);
         Assert.True(condition());
     }
 

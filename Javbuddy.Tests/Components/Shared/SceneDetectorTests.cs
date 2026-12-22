@@ -62,7 +62,7 @@ public class SceneDetectorTests : BunitContext
 
         done.SetResult(VideoRepairResult.Ok("x"));
 
-        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".scene-detector-item").Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".scene-detector-item").Count));
         Assert.Contains("fade to black", cut.FindAll(".scene-detector-item")[0].TextContent);
         Assert.Contains("hard cut", cut.FindAll(".scene-detector-item")[1].TextContent);
         Assert.Equal(2, reported[^1].Count);
@@ -82,7 +82,7 @@ public class SceneDetectorTests : BunitContext
 
         cut.Find(".scene-detector-start-btn").Click();
 
-        cut.WaitForAssertion(() => Assert.Equal("No new scene boundaries found.", cut.Find(".scene-detector-note").TextContent), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal("No new scene boundaries found.", cut.Find(".scene-detector-note").TextContent));
     }
 
     [Fact]
@@ -224,7 +224,7 @@ public class SceneDetectorTests : BunitContext
 
         // The scan stores suggestions as it goes; the list and the timeline follow.
         Volatile.Write(ref stored, Two);
-        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".scene-detector-item").Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".scene-detector-item").Count));
         Assert.Contains("40%", cut.Find(".scene-detector-status").TextContent);
         Assert.Equal("2 suggested boundaries so far", cut.Find(".scene-detector-heading").TextContent);
         Assert.Equal(2, reported[^1].Count);
@@ -241,7 +241,7 @@ public class SceneDetectorTests : BunitContext
 
         // It found something, so finishing with an empty list doesn't claim nothing was found.
         done.SetResult(VideoRepairResult.Ok("x"));
-        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".scene-detector-status")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".scene-detector-status")));
         Assert.Empty(cut.FindAll(".scene-detector-note"));
         Assert.NotNull(cut.Find(".scene-detector-start-btn"));
     }

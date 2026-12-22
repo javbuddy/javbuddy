@@ -103,7 +103,7 @@ public class MovieStillsGenerateModalTests : BunitContext
 
         cut.FindAll("button").First(b => b.TextContent.Contains("Save 2 selected")).Click();
 
-        await cut.WaitForAssertionAsync(() => Assert.Equal(1, closedCount), TimeSpan.FromSeconds(3));
+        await cut.WaitForAssertionAsync(() => Assert.Equal(1, closedCount));
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public class MovieStillsGenerateModalTests : BunitContext
         {
             Assert.Equal(1, closedCount);
             Assert.Empty(cut.FindAll(".stills-saving"));
-        }, TimeSpan.FromSeconds(5));
+        });
     }
 
     [Fact]

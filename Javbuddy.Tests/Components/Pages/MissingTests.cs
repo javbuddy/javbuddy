@@ -198,8 +198,7 @@ public class MissingTests : BunitContext
         cut.Find(".missing-sortable").Click();
 
         cut.WaitForAssertion(
-            () => Assert.Contains(JSInterop.Invocations, inv => inv.Identifier == "lsJsonCookie.set" && inv.Arguments.Any(a => a?.ToString() == "javbuddy-missing-view")),
-            TimeSpan.FromSeconds(2));
+            () => Assert.Contains(JSInterop.Invocations, inv => inv.Identifier == "lsJsonCookie.set" && inv.Arguments.Any(a => a?.ToString() == "javbuddy-missing-view")));
     }
 
     [Fact]
@@ -217,7 +216,6 @@ public class MissingTests : BunitContext
         cut.Find(".missing-sortable").Click();
 
         cut.WaitForAssertion(
-            () => Assert.Contains(JSInterop.Invocations, inv => inv.Identifier == "lsJsonCookie.set"),
-            TimeSpan.FromSeconds(2));
+            () => Assert.Contains(JSInterop.Invocations, inv => inv.Identifier == "lsJsonCookie.set"));
     }
 }

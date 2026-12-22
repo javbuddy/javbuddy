@@ -5,6 +5,7 @@ using Javbuddy.Services.Movies;
 using Javbuddy.Services.R18Dev;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Layout;
@@ -20,13 +21,14 @@ public class SearchBoxTests : BunitContext
 {
     private readonly IR18DevReleaseBrowseService catalog = Substitute.For<IR18DevReleaseBrowseService>();
 
-    private ISearchService SetUpServices(SearchResults results)
+    private ISearchService SetUpServices(SearchResults results, TimeProvider? time = null)
     {
         var searchService = Substitute.For<ISearchService>();
         searchService.SearchAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(results));
         Services.AddSingleton(searchService);
         Services.AddSingleton(catalog);
+        Services.AddSingleton(time ?? TimeProvider.System);
         catalog.SuggestAsync(default!, default, default).ReturnsForAnyArgs(Array.Empty<R18DevReleaseRow>());
         return searchService;
     }
@@ -44,7 +46,7 @@ public class SearchBoxTests : BunitContext
         {
             var img = cut.Find("img.search-result-poster");
             Assert.Equal("/image-cache/AAA-001/poster/thumb", img.GetAttribute("src"));
-        }, TimeSpan.FromSeconds(2));
+        });
     }
 
     [Fact]
@@ -60,7 +62,7 @@ public class SearchBoxTests : BunitContext
         {
             Assert.Empty(cut.FindAll("img.search-result-poster"));
             Assert.Equal("AA", cut.Find(".search-result-poster-placeholder").TextContent);
-        }, TimeSpan.FromSeconds(2));
+        });
     }
 
     [Fact]
@@ -77,7 +79,7 @@ public class SearchBoxTests : BunitContext
             var img = cut.Find("img.search-result-avatar-image");
             Assert.Equal("/actor-image/42/thumb", img.GetAttribute("src"));
             Assert.Equal("Yui Hatano", img.GetAttribute("alt"));
-        }, TimeSpan.FromSeconds(2));
+        });
     }
 
     [Fact]
@@ -93,7 +95,7 @@ public class SearchBoxTests : BunitContext
         {
             Assert.Empty(cut.FindAll("img.search-result-avatar-image"));
             Assert.Equal("YH", cut.Find(".search-result-avatar").TextContent);
-        }, TimeSpan.FromSeconds(2));
+        });
     }
 
     // Enter in the search box goes straight to the filtered Movies grid.
@@ -152,14 +154,17 @@ public class SearchBoxTests : BunitContext
     [Fact]
     public async Task LosingFocus_BeforeThePendingSearchRuns_DoesNotSearchAfterwards()
     {
-        var searchService = SetUpServices(new SearchResults([new Movie { Code = "ABP-001" }], []));
+        var time = new FakeTimeProvider();
+        var searchService = SetUpServices(new SearchResults([new Movie { Code = "ABP-001" }], []), time);
 
         var cut = Render<SearchBox>();
         cut.Find("input.search-input").Input("ABP");
         cut.Find("input.search-input").FocusOut();
         cut.Find("input.search-input").Focus();
 
-        await Task.Delay(500);
+        // Past the debounce; anything it left to run is on the renderer's dispatcher ahead of this no-op.
+        time.Advance(TimeSpan.FromSeconds(1));
+        await cut.InvokeAsync(() => { });
 
         await searchService.DidNotReceive().SearchAsync(Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
         Assert.Empty(cut.FindAll(".search-result"));
@@ -179,7 +184,7 @@ public class SearchBoxTests : BunitContext
         var cut = Render<SearchBox>();
         cut.Find("input.search-input").Input("SSIS");
 
-        cut.WaitForAssertion(() => Assert.Contains("r18.dev Catalog", cut.Markup), TimeSpan.FromSeconds(2));
+        cut.WaitForAssertion(() => Assert.Contains("r18.dev Catalog", cut.Markup));
         var link = cut.FindAll("a.search-result").Single(a => a.TextContent.Contains("SSIS-002"));
         Assert.Equal("/movies/SSIS-002", link.GetAttribute("href"));
         Assert.DoesNotContain(cut.FindAll("a.search-result"), a => a.TextContent.Contains("SSIS-001"));
@@ -193,7 +198,7 @@ public class SearchBoxTests : BunitContext
         var cut = Render<SearchBox>();
         cut.Find("input.search-input").Input("SSIS");
 
-        cut.WaitForAssertion(() => catalog.Received().SuggestAsync("SSIS", Arg.Any<int>(), Arg.Any<CancellationToken>()), TimeSpan.FromSeconds(2));
+        cut.WaitForAssertion(() => catalog.Received().SuggestAsync("SSIS", Arg.Any<int>(), Arg.Any<CancellationToken>()));
         Assert.DoesNotContain("r18.dev Catalog", cut.Markup);
     }
 }

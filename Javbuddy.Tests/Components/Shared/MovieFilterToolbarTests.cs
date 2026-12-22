@@ -115,7 +115,7 @@ public class MovieFilterToolbarTests : BunitContext
         {
             Assert.Equal(1, changes);
             Assert.Equal("IPX", state.Text);
-        }, TimeSpan.FromSeconds(2));
+        });
         // Typing in the search box replaces a code-prefix navigation target.
         Assert.Null(state.CodePrefix);
     }
