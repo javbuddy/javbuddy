@@ -270,7 +270,6 @@ public class MovieCleanupTests : BunitContext
     [Theory]
     [InlineData(".cleanup-snooze-btn")]
     [InlineData(".cleanup-blacklist-btn")]
-    [InlineData(".cleanup-skip-btn")]
     public void TheSecondClickOfADoubleClick_DoesNothingToTheNextMovie(string button)
     {
         var cleanupService = Substitute.For<IMovieCleanupService>();
@@ -292,6 +291,26 @@ public class MovieCleanupTests : BunitContext
         cleanupService.Received(1).AdvanceSession(Arg.Any<Movie>(), Arg.Any<CleanupOutcome>());
         _ = cleanupService.DidNotReceive().SnoozeAsync(2, Arg.Any<CancellationToken>());
         _ = cleanupService.DidNotReceive().BlacklistAsync(2, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void ClickingSkipQuickly_SkipsOneMoviePerClick()
+    {
+        var cleanupService = Substitute.For<IMovieCleanupService>();
+        cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
+        Queued([
+            new Movie { Id = 1, Code = "FAST-1", Status = MovieStatus.Got },
+            new Movie { Id = 2, Code = "FAST-2", Status = MovieStatus.Got },
+            new Movie { Id = 3, Code = "FAST-3", Status = MovieStatus.Got },
+        ]));
+        using var factory = SetUpServices(cleanupService);
+        var cut = Render<MovieCleanup>();
+
+        cut.Find(".cleanup-skip-btn").Click(new MouseEventArgs { Detail = 1 });
+        cut.Find(".cleanup-skip-btn").Click(new MouseEventArgs { Detail = 2 });
+
+        Assert.Contains("FAST-3", cut.Find(".cleanup-code").TextContent);
+        cleanupService.Received(2).AdvanceSession(Arg.Any<Movie>(), CleanupOutcome.Kept);
     }
 
     [Theory]
