@@ -124,6 +124,22 @@ public sealed record NfoSyncResult(
 /// outside Javbuddy (overwriting those edits; the replaced .nfo is kept in its history).</summary>
 public sealed record NfoPushRequest(IReadOnlyList<int>? MovieIds = null, MovieQueryFilter? Filter = null, bool IncludeExternal = false);
 
-/// <summary>POST /nfo/push: the push is running in the background over <c>movieCount</c> movies (for a filter, those
-/// drifting in an included direction now). It reports in the app's activity list; there's no API route to poll.</summary>
-public sealed record NfoPushAccepted(int MovieCount, bool IncludeExternal);
+/// <summary>POST /nfo/push and GET /nfo/push/{id}: one bulk .nfo push over <c>movieCount</c> movies (for a filter, those
+/// drifting in an included direction when it started). <c>status</c> is <c>running</c>, then <c>succeeded</c> or
+/// <c>failed</c>; <c>processed</c> is how many movies it's done with. The counts are null until it has succeeded:
+/// <c>written</c>, <c>skippedExternal</c> (edited outside Javbuddy, without <c>includeExternal</c>),
+/// <c>stillDrifting</c> and <c>failed</c> (movies whose .nfo couldn't be written). <c>error</c> says why the push as a
+/// whole failed; the movies before that were written.</summary>
+public sealed record NfoPushJob(
+    string Id,
+    TaskRunStatus Status,
+    int MovieCount,
+    bool IncludeExternal,
+    DateTime StartedAt,
+    DateTime? EndedAt,
+    int Processed,
+    int? Written,
+    int? SkippedExternal,
+    int? StillDrifting,
+    int? Failed,
+    string? Error);

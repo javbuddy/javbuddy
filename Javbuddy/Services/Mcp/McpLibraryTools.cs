@@ -49,9 +49,9 @@ public sealed class McpLibraryTools(
         CancellationToken ct = default)
     {
         var actor = await McpResolvers.ResolveActorAsync(id, name, actors, ct);
-        if (actor.Error is { } error) return McpToolResults.Error(error);
+        if (!actor.IsSuccess) return McpToolResults.Error(actor.Error);
         return McpToolResults.From(
-            await ApiActorOperations.GetDetailAsync(actor.Value!.Id, actors, PathBase, ct),
+            await ApiActorOperations.GetDetailAsync(actor.Value.Id, actors, PathBase, ct),
             a => $"{a.Name} (id {a.Id}){(a.IsFavorite ? ", favorite" : "")}.");
     }
 
@@ -151,7 +151,7 @@ public sealed class McpLibraryTools(
         CancellationToken ct = default)
     {
         var outcome = await ApiDiscoveryOperations.AddAsync(id, discovery, ct);
-        return outcome.Error is { } error ? McpToolResults.Error(error) : await McpMovieWriteTools.AddedAsync(outcome.Value!, http, details, ct);
+        return !outcome.IsSuccess ? McpToolResults.Error(outcome.Error) : await McpMovieWriteTools.AddedAsync(outcome.Value, http, details, ct);
     }
 
     [McpServerTool(Name = "dismiss_discovery_candidate", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -162,8 +162,8 @@ public sealed class McpLibraryTools(
         CancellationToken ct = default)
     {
         var outcome = await ApiDiscoveryOperations.DismissAsync(id, discovery, ct);
-        return outcome.Error is { } error
-            ? McpToolResults.Error(error)
+        return !outcome.IsSuccess
+            ? McpToolResults.Error(outcome.Error)
             : McpToolResults.Ok(new McpDiscoveryDismiss(id, true), $"Dismissed release {id}.");
     }
 }

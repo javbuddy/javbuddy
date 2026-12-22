@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Movies;
 
 namespace Javbuddy.Services.Api;
 
@@ -39,13 +40,81 @@ public static class ApiActorOperations
         {
             return ApiError.Invalid("value", "value must be true or false.");
         }
-        if (await actors.GetByIdAsync(id, ct) is null)
+        if (!await actors.ExistsAsync(id, ct))
         {
             return ApiError.ActorNotFound(id);
         }
         var result = await actors.SetFavoriteAsync(id, value, ct);
         return result.Success ? await GetDetailAsync(id, actors, pathBase, ct) : ApiError.Unprocessable(result.ErrorMessage);
     }
+
+    /// <summary>One page of the library's movies the actor is in.</summary>
+    public static async Task<ApiOutcome<Page<MovieSummary>>> GetMoviesAsync(int id, string? sort, bool? desc, int? skip, int? take, IActorService actors, IMovieGridQueryService grid, string pathBase, CancellationToken ct)
+    {
+        ApiPaging.TryResolve(skip, take, out var resolvedSkip, out var resolvedTake, out var errors);
+        ApiMovieOperations.ResolveSort(sort, desc, errors, out var gridSort);
+        if (errors.Count > 0)
+        {
+            return ApiError.Invalid(errors);
+        }
+        if (!await actors.ExistsAsync(id, ct))
+        {
+            return ApiError.ActorNotFound(id);
+        }
+        return ApiOutcome.Ok(await ApiMovieOperations.PageAsync(grid, new MovieGridFilter(ActorIds: [id]), gridSort, resolvedSkip, resolvedTake, pathBase, ct));
+    }
+
+    /// <summary>Adds an actor by name. The actor added.</summary>
+    public static async Task<ApiOutcome<ActorDetail>> CreateAsync(string? firstName, string? lastName, IActorService actors, string pathBase, CancellationToken ct)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (string.IsNullOrWhiteSpace(firstName))
+        {
+            errors["firstName"] = ["firstName is required."];
+        }
+        else if (firstName.Trim().Length > ApiMappers.MaxNameLength)
+        {
+            errors["firstName"] = [$"firstName can be at most {ApiMappers.MaxNameLength} characters."];
+        }
+        if (lastName?.Trim().Length > ApiMappers.MaxNameLength)
+        {
+            errors["lastName"] = [$"lastName can be at most {ApiMappers.MaxNameLength} characters."];
+        }
+        if (errors.Count > 0)
+        {
+            return ApiError.Invalid(errors);
+        }
+
+        var result = await actors.CreateAsync(firstName!, lastName, ct);
+        return result.Success && result.Actor is { } actor
+            ? await GetDetailAsync(actor.Id, actors, pathBase, ct)
+            : Refused(result);
+    }
+
+    /// <summary>Fills in the actor's missing profile fields from the library, as Refresh on their page does. A metadata
+    /// source that blocks the request is <see cref="ApiErrorKind.BadGateway"/>; finding nothing is
+    /// <see cref="ApiErrorKind.Unprocessable"/>.</summary>
+    public static async Task<ApiOutcome<ActorRefresh>> RefreshAsync(int id, IActorService actors, string pathBase, CancellationToken ct)
+    {
+        if (!await actors.ExistsAsync(id, ct))
+        {
+            return ApiError.ActorNotFound(id);
+        }
+
+        var result = await actors.RefreshMetadataAsync(id, ct);
+        if (result.Blocked)
+        {
+            return ApiError.BadGateway(ApiMappers.RedactPaths(result.ErrorMessage) ?? "A metadata source refused the request.");
+        }
+        if (!result.Success)
+        {
+            return ApiError.Unprocessable(result.ErrorMessage);
+        }
+        return await ToDetailAsync(id, actors, pathBase, ct) is { } detail
+            ? ApiOutcome.Ok(ApiMappers.ToActorRefresh(detail, result))
+            : ApiError.ActorNotFound(id);
+    }
+
     /// <summary>The service's refusal: a conflict naming the actor that has the name (<c>actorId</c>), else its
     /// reason.</summary>
     public static ApiError Refused(ActorOperationResult result) =>
@@ -76,7 +145,7 @@ public static class ApiActorOperations
         {
             return ApiError.Invalid("name", $"name can be at most {ApiMappers.MaxNameLength} characters.");
         }
-        if (await actors.GetByIdAsync(id, ct) is null)
+        if (!await actors.ExistsAsync(id, ct))
         {
             return ApiError.ActorNotFound(id);
         }
@@ -128,7 +197,7 @@ public static class ApiActorOperations
         {
             return ApiError.ActorNotFound(id);
         }
-        if (await actors.GetByIdAsync(targetId, ct) is null)
+        if (!await actors.ExistsAsync(targetId, ct))
         {
             return ApiError.ActorNotFound(targetId);
         }

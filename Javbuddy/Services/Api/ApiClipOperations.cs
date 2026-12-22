@@ -101,6 +101,23 @@ public static class ApiClipOperations
         return ApiOutcome.Ok(new Page<ClipSummary>(items, total, skip, take));
     }
 
+    /// <summary>The filter values the clips of one kind offer.</summary>
+    public static async Task<ApiOutcome<ClipOptions>> GetOptionsAsync(string? kind, ISceneWallQueryService wall, CancellationToken ct)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (ResolveKind(kind, errors) is not { } clipKind)
+        {
+            return ApiError.Invalid(errors);
+        }
+        var options = clipKind switch
+        {
+            ClipType.Highlight => await wall.GetHighlightOptionsAsync(ct),
+            ClipType.Apex => await wall.GetApexOptionsAsync(ct),
+            _ => await wall.GetOptionsAsync(includeHidden: false, ct),
+        };
+        return ApiOutcome.Ok(ApiMappers.ToClipOptions(options, clipKind));
+    }
+
     /// <summary>scene, highlight or apex (any case), adding an error for anything else.</summary>
     public static ClipType? ResolveKind(string? kind, Dictionary<string, string[]> errors)
     {

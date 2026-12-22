@@ -521,20 +521,38 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     }
 
     [Fact]
-    public async Task NfoPush_ByIds_Is202WithTheCount()
+    public async Task NfoPush_ByIds_Is202_WithALocationToPollUntilItSucceeded()
     {
         var movie = await SeedAsync(new Movie { Code = "APIPUSH-1" });
         var launcher = factory.Services.GetRequiredService<NfoDriftPushLauncher>();
+        var client = Client();
 
-        var accepted = await JsonAsync(
-            await Client().PostAsync("/api/v1/nfo/push", Body(JsonSerializer.Serialize(new { movieIds = new[] { movie.Id, movie.Id } }))),
-            HttpStatusCode.Accepted);
+        var response = await client.PostAsync("/api/v1/nfo/push", Body(JsonSerializer.Serialize(new { movieIds = new[] { movie.Id, movie.Id } })));
+        var accepted = await JsonAsync(response, HttpStatusCode.Accepted);
 
         Assert.Equal(1, accepted.GetProperty("movieCount").GetInt32());
         Assert.False(accepted.GetProperty("includeExternal").GetBoolean());
-        // Let the push end, so another test's push isn't refused as already running.
-        for (var i = 0; i < 100 && launcher.IsRunning; i++) await Task.Delay(50);
+        Assert.Equal("running", accepted.GetProperty("status").GetString());
+        Assert.Equal($"/api/v1/nfo/push/{accepted.GetProperty("id").GetString()}", response.Headers.Location?.OriginalString);
+
+        // Until it has ended, so another test's push isn't refused as already running.
+        var job = await JsonAsync(await client.GetAsync(response.Headers.Location));
+        for (var i = 0; i < 100 && (launcher.IsRunning || job.GetProperty("status").GetString() == "running"); i++)
+        {
+            await Task.Delay(50);
+            job = await JsonAsync(await client.GetAsync(response.Headers.Location));
+        }
+        Assert.Equal("succeeded", job.GetProperty("status").GetString());
+        Assert.Equal(1, job.GetProperty("processed").GetInt32());
+        Assert.Equal(0, job.GetProperty("written").GetInt32());
+        Assert.NotEqual(JsonValueKind.Null, job.GetProperty("endedAt").ValueKind);
         Assert.False(launcher.IsRunning);
+    }
+
+    [Fact]
+    public async Task NfoPush_AnUnknownJob_Is404()
+    {
+        await ProblemAsync(await Client().GetAsync("/api/v1/nfo/push/no-such-push"), HttpStatusCode.NotFound);
     }
 
     [Theory]

@@ -68,7 +68,7 @@ public static class MovieApiEndpoints
 
         movies.MapGet("/{id:int}/nfo", GetNfoAsync)
             .WithSummary("The movie's .nfo checked against Javbuddy's metadata, with the .nfo Javbuddy would write")
-            .WithDescription("Re-checks the drift and records it on the movie (as a metadata edit does), so the Movies page's .nfo drift filter sees it; never writes the .nfo.")
+            .WithDescription("Compares them now and changes nothing. POST /movies/{id}/nfo/check does the same and records the drift it finds.")
             .Produces<NfoStatus>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
@@ -78,10 +78,8 @@ public static class MovieApiEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
-    internal static string PathBase(HttpContext http) => http.Request.PathBase.Value ?? "";
-
     public static Task<IResult> GetStatusesAsync(HttpContext http, CodeStatusRequest? request, ILibraryCodeStatusService statuses, CancellationToken ct) =>
-        ApiMovieOperations.GetStatusesAsync(request?.Codes, statuses, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiMovieOperations.GetStatusesAsync(request?.Codes, statuses, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="status">wanted or got.</param>
     /// <param name="q">Text in the code or title.</param>
@@ -114,20 +112,11 @@ public static class MovieApiEndpoints
             new MovieListQuery(status, q, studio, genre, actorId, tagId, favorite, sort, desc, skip, take),
             grid,
             tags,
-            PathBase(http),
+            http.ApiPathBase(),
             ct).ToResultAsync(TypedResults.Ok);
 
-    public static async Task<IResult> QueryAsync(HttpContext http, MovieQueryRequest? request, IMovieGridQueryService grid, CancellationToken ct)
-    {
-        request ??= new MovieQueryRequest();
-        ApiPaging.TryResolve(request.Skip, request.Take, out var skip, out var take, out var errors);
-        ApiMovieOperations.ResolveSort(request.Sort, request.Desc, errors, out var sort);
-        if (errors.Count > 0)
-        {
-            return TypedResults.ValidationProblem(errors);
-        }
-        return TypedResults.Ok(await ApiMovieOperations.PageAsync(grid, ApiMappers.ToGridFilter(request.Filter), sort, skip, take, PathBase(http), ct));
-    }
+    public static Task<IResult> QueryAsync(HttpContext http, MovieQueryRequest? request, IMovieGridQueryService grid, CancellationToken ct) =>
+        ApiMovieOperations.QueryAsync(request, grid, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     public static async Task<IResult> GetOptionsAsync(IMovieGridQueryService grid, CancellationToken ct) =>
         TypedResults.Ok(ApiMappers.ToMovieOptions(await grid.GetLibraryOptionsAsync(ct)));
@@ -136,38 +125,27 @@ public static class MovieApiEndpoints
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> GetMissingAsync(HttpContext http, bool? desc, int? skip, int? take, IMovieGridQueryService grid, CancellationToken ct) =>
-        ApiMovieOperations.GetMissingAsync(desc, skip, take, grid, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiMovieOperations.GetMissingAsync(desc, skip, take, grid, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="code">The release code to look up.</param>
     public static Task<IResult> LookupAsync(HttpContext http, string? code, IMovieLookupService lookup, CancellationToken ct) =>
-        ApiMovieOperations.LookupAsync(code, lookup, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiMovieOperations.LookupAsync(code, lookup, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> GetByCodeAsync(HttpContext http, string code, ILibraryCodeMatcher matcher, IMovieDetailQueryService details, CancellationToken ct) =>
-        ApiMovieOperations.GetByCodeAsync(code, matcher, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiMovieOperations.GetByCodeAsync(code, matcher, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> GetByIdAsync(HttpContext http, int id, IMovieDetailQueryService details, CancellationToken ct) =>
-        ApiMovieOperations.GetDetailAsync(id, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiMovieOperations.GetDetailAsync(id, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
-    public static async Task<IResult> GetFilesAsync(int id, IMovieDetailQueryService details, CancellationToken ct) =>
-        await details.GetByIdAsync(id, ct) is { } movie
-            ? TypedResults.Ok(ApiMappers.ToMovieVersions(movie.MovieFiles))
-            : ApiError.MovieNotFound(id).ToProblem();
+    public static Task<IResult> GetFilesAsync(int id, IMovieDetailQueryService details, CancellationToken ct) =>
+        ApiMovieOperations.GetVersionsAsync(id, details, ct).ToResultAsync(TypedResults.Ok);
 
-    public static async Task<IResult> GetCastAsync(HttpContext http, int id, IMovieDetailQueryService details, CancellationToken ct)
-    {
-        if (await details.GetByIdAsync(id, ct) is not { } movie)
-        {
-            return ApiError.MovieNotFound(id).ToProblem();
-        }
-        var cast = await details.GetCastAsync(movie, ct);
-        return TypedResults.Ok(cast.Select(c => ApiMappers.ToCastMember(c, PathBase(http))).ToList());
-    }
+    public static Task<IResult> GetCastAsync(HttpContext http, int id, IMovieDetailQueryService details, CancellationToken ct) =>
+        ApiMovieOperations.GetCastAsync(id, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> GetNfoAsync(int id, IMovieDetailQueryService details, INfoSyncService nfo, CancellationToken ct) =>
-        ApiMovieOperations.GetNfoStatusAsync(id, details, nfo, ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> GetNfoAsync(int id, INfoSyncService nfo, CancellationToken ct) =>
+        ApiMovieOperations.GetNfoStatusAsync(id, record: false, nfo, ct).ToResultAsync(TypedResults.Ok);
 
-    public static async Task<IResult> GetDeletePreviewAsync(int id, IMovieDetailQueryService details, IMovieService movies, CancellationToken ct) =>
-        await details.GetByIdAsync(id, ct) is null
-            ? ApiError.MovieNotFound(id).ToProblem()
-            : TypedResults.Ok(ApiMappers.ToDeletePreview(await movies.GetFolderDeletePreviewAsync(id, ct)));
+    public static Task<IResult> GetDeletePreviewAsync(int id, IMovieDetailQueryService details, IMovieService movies, CancellationToken ct) =>
+        ApiMovieOperations.GetDeletePreviewAsync(id, details, movies, ct).ToResultAsync(TypedResults.Ok);
 }

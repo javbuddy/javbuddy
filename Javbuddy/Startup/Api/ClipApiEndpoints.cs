@@ -32,10 +32,8 @@ public static class ClipApiEndpoints
             .ProducesValidationProblem();
     }
 
-    private static string PathBase(HttpContext http) => http.Request.PathBase.Value ?? "";
-
     public static Task<IResult> GetMovieClipsAsync(HttpContext http, int id, IMovieDetailQueryService details, IMovieClipService clips, CancellationToken ct) =>
-        ApiClipOperations.GetMovieClipsAsync(id, details, clips, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiClipOperations.GetMovieClipsAsync(id, details, clips, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="kind">scene, highlight or apex (required).</param>
     /// <param name="actorId">A tracked actor among the clip's actors (its own, else inherited).</param>
@@ -59,23 +57,10 @@ public static class ClipApiEndpoints
         ISceneWallQueryService wall,
         ITagService tags,
         CancellationToken ct) =>
-        ApiClipOperations.ListAsync(new ClipListQuery(kind, actorId, tagId, movieId, favorite, sort, skip, take), wall, tags, PathBase(http), ct)
+        ApiClipOperations.ListAsync(new ClipListQuery(kind, actorId, tagId, movieId, favorite, sort, skip, take), wall, tags, http.ApiPathBase(), ct)
             .ToResultAsync(TypedResults.Ok);
 
     /// <param name="kind">scene, highlight or apex (required).</param>
-    public static async Task<IResult> GetOptionsAsync(string? kind, ISceneWallQueryService wall, CancellationToken ct)
-    {
-        var errors = new Dictionary<string, string[]>();
-        if (ApiClipOperations.ResolveKind(kind, errors) is not { } clipKind)
-        {
-            return TypedResults.ValidationProblem(errors);
-        }
-        var options = clipKind switch
-        {
-            ClipType.Highlight => await wall.GetHighlightOptionsAsync(ct),
-            ClipType.Apex => await wall.GetApexOptionsAsync(ct),
-            _ => await wall.GetOptionsAsync(includeHidden: false, ct),
-        };
-        return TypedResults.Ok(ApiMappers.ToClipOptions(options, clipKind));
-    }
+    public static Task<IResult> GetOptionsAsync(string? kind, ISceneWallQueryService wall, CancellationToken ct) =>
+        ApiClipOperations.GetOptionsAsync(kind, wall, ct).ToResultAsync(TypedResults.Ok);
 }

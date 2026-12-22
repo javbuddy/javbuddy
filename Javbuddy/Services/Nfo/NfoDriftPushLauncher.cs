@@ -5,41 +5,90 @@ using Javbuddy.Services.Tasks;
 
 namespace Javbuddy.Services.Nfo;
 
+/// <summary>One bulk .nfo push, as it stood when read. Running until <see cref="EndedAt"/> is set; then either
+/// <see cref="Result"/> or <see cref="ErrorMessage"/> says how it ended. <see cref="Processed"/> is how many of the
+/// <see cref="MovieCount"/> movies it's done with.</summary>
+public sealed record NfoDriftPushJob(
+    string Id,
+    int MovieCount,
+    bool IncludeExternal,
+    DateTime StartedAt,
+    DateTime? EndedAt = null,
+    int Processed = 0,
+    NfoDriftPushResult? Result = null,
+    string? ErrorMessage = null);
+
 /// <summary>Queues the Movies page's "Write Javbuddy metadata to .nfo" bulk push on
 /// <see cref="BackgroundJobRunner"/>, so it keeps running (and reporting to the sidebar via
 /// <see cref="TaskActivityTracker"/>) after the user navigates away — the same pattern as
 /// ActorBatchEnrichmentLauncher. One push at a time: a second request while one is running is
-/// refused rather than queued, since both would race to write the same files.</summary>
-public sealed class NfoDriftPushLauncher(BackgroundJobRunner jobs, TaskActivityTracker activities, MovieChangeNotifier movieChanges)
+/// refused rather than queued, since both would race to write the same files. The last
+/// <see cref="KeptJobs"/> pushes can be looked up by id (the API's POST /nfo/push hands it out); in
+/// memory only, so a restart forgets them.</summary>
+public sealed class NfoDriftPushLauncher(BackgroundJobRunner jobs, TaskActivityTracker activities, MovieChangeNotifier movieChanges, TimeProvider timeProvider)
 {
     public const string ActivityName = "Write Javbuddy metadata to .nfo";
+
+    /// <summary>How many pushes, the newest ones, <see cref="FindJob"/> knows.</summary>
+    public const int KeptJobs = 20;
 
     private readonly BackgroundJobRunner jobs = jobs;
     private readonly TaskActivityTracker activities = activities;
     private readonly MovieChangeNotifier movieChanges = movieChanges;
+    private readonly TimeProvider timeProvider = timeProvider;
+    private readonly Lock gate = new();
+    private readonly List<NfoDriftPushJob> history = [];
     private int running;
 
     public bool IsRunning => Volatile.Read(ref running) == 1;
 
+    /// <summary>The push with this id, or null when it's unknown, too old or from before a restart.</summary>
+    public NfoDriftPushJob? FindJob(string id)
+    {
+        lock (gate)
+        {
+            return history.Find(j => string.Equals(j.Id, id, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
     /// <summary>Starts the push over <paramref name="movieIds"/> (a snapshot taken when the user
     /// confirmed) and returns the job, or null when a push is already running.</summary>
-    public Task? TryQueue(IReadOnlyList<int> movieIds, bool includeExternal)
+    public Task? TryQueue(IReadOnlyList<int> movieIds, bool includeExternal) => TryQueue(movieIds, includeExternal, out _);
+
+    /// <summary><see cref="TryQueue(IReadOnlyList{int}, bool)"/>, also giving the push as it starts, whose id
+    /// <see cref="FindJob"/> follows it by (null when none was started).</summary>
+    public Task? TryQueue(IReadOnlyList<int> movieIds, bool includeExternal, out NfoDriftPushJob? started)
     {
+        started = null;
         if (Interlocked.CompareExchange(ref running, 1, 0) != 0) return null;
+
+        var job = new NfoDriftPushJob(Guid.NewGuid().ToString("N"), movieIds.Count, includeExternal, timeProvider.GetUtcNow().UtcDateTime);
+        started = job;
+        lock (gate)
+        {
+            history.Add(job);
+            if (history.Count > KeptJobs) history.RemoveAt(0);
+        }
 
         var activityId = activities.Start(ActivityName, "Starting…");
         return jobs.Enqueue(ActivityName, async (services, ct) =>
         {
             var progress = new Progress<TaskProgress>(p =>
-                activities.Update(activityId, p.Total is { } total ? $"Writing .nfo {p.Current} of {total}…" : "Writing .nfo files…"));
+            {
+                // Reported as a movie is started, and callbacks may arrive out of order or after the end.
+                Update(job.Id, j => j.EndedAt is null ? j with { Processed = Math.Max(j.Processed, p.Current - 1) } : j);
+                activities.Update(activityId, p.Total is { } total ? $"Writing .nfo {p.Current} of {total}…" : "Writing .nfo files…");
+            });
             try
             {
                 var result = await services.GetRequiredService<INfoSyncService>()
                     .PushNfoDriftAsync(movieIds, includeExternal, progress, ct);
+                Update(job.Id, j => j with { EndedAt = timeProvider.GetUtcNow().UtcDateTime, Processed = j.MovieCount, Result = result });
                 activities.Complete(activityId, Summary(result));
             }
             catch (Exception ex)
             {
+                Update(job.Id, j => j with { EndedAt = timeProvider.GetUtcNow().UtcDateTime, ErrorMessage = ex.Message });
                 activities.Complete(activityId, $"Writing .nfo files failed: {ex.Message}", failed: true);
                 throw;
             }
@@ -49,6 +98,15 @@ public sealed class NfoDriftPushLauncher(BackgroundJobRunner jobs, TaskActivityT
                 movieChanges.NotifyChanged();
             }
         });
+    }
+
+    private void Update(string id, Func<NfoDriftPushJob, NfoDriftPushJob> change)
+    {
+        lock (gate)
+        {
+            var index = history.FindIndex(j => j.Id == id);
+            if (index >= 0) history[index] = change(history[index]);
+        }
     }
 
     public static string Summary(NfoDriftPushResult result)

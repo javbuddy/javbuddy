@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Api;
 using Javbuddy.Services.Movies;
@@ -148,6 +147,12 @@ public static class MovieWriteApiEndpoints
             .ProducesProblem(StatusCodes.Status410Gone)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        movies.MapPost("/{id:int}/nfo/check", CheckNfoAsync)
+            .WithSummary("Check the movie's .nfo against Javbuddy's metadata and record the drift on the movie")
+            .WithDescription("Answers what GET /movies/{id}/nfo does, and also records the drift (as a metadata edit does), so nfoDrift and the Movies page's .nfo drift filter see it. Never writes the .nfo.")
+            .Produces<NfoStatus>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         movies.MapPost("/{id:int}/nfo/sync", SyncNfoAsync)
             .WithSummary("Write Javbuddy's metadata into the movie's existing .nfo")
             .WithDescription("The replaced .nfo is kept in its history. Writes nothing when the movie has no .nfo or it's read-only.")
@@ -157,10 +162,17 @@ public static class MovieWriteApiEndpoints
         api.MapPost("/nfo/push", PushNfoAsync)
             .WithTags("Movies")
             .WithSummary("Write Javbuddy's metadata into the .nfo of many drifting movies, in the background")
-            .WithDescription("Answers 202 once the push is queued; a push already running is a 409. It reports in the app's activity list.")
-            .Produces<NfoPushAccepted>(StatusCodes.Status202Accepted)
+            .WithDescription("Answers 202 once the push is queued, with Location pointing at the push to poll; a push already running is a 409.")
+            .Produces<NfoPushJob>(StatusCodes.Status202Accepted)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status409Conflict);
+
+        api.MapGet("/nfo/push/{id}", GetNfoPush)
+            .WithTags("Movies")
+            .WithSummary("How a POST /nfo/push is doing: running, succeeded with its counts, or failed")
+            .WithDescription($"The last {NfoDriftPushLauncher.KeptJobs} pushes are kept, until Javbuddy restarts; an older or unknown id is a 404.")
+            .Produces<NfoPushJob>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
     private static void MapReview(RouteGroupBuilder movies, string action, string summary) =>
@@ -171,21 +183,14 @@ public static class MovieWriteApiEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-    /// <summary>422: the service refused, with its reason and no server path.</summary>
-    internal static IResult Failed(string? error) => ApiError.Unprocessable(error).ToProblem();
-
     internal static IResult Invalid(string field, string message) => ApiError.Invalid(field, message).ToProblem();
-
-    private static string PathBase(HttpContext http) => MovieApiEndpoints.PathBase(http);
 
     public static async Task<IResult> AddAsync(HttpContext http, MovieAddRequest? request, IMovieAddService adds, IMovieDetailQueryService details, CancellationToken ct)
     {
         var outcome = await ApiMovieWriteOperations.AddAsync(request?.Code, adds, ct);
-        if (outcome.Error is { } error)
-        {
-            return error.ToProblem();
-        }
-        return await CreatedAsync(http, outcome.Value!, details, ct);
+        return outcome.IsSuccess
+            ? await CreatedAsync(http, outcome.Value, details, ct)
+            : outcome.Error.ToProblem();
     }
 
     /// <summary>201 with the movie just added, or 409 naming the movie the library already had.</summary>
@@ -196,8 +201,8 @@ public static class MovieWriteApiEndpoints
             return ApiMovieWriteOperations.AlreadyTracked(existing).ToProblem();
         }
         var id = outcome.Added!.Movie.Id;
-        var location = $"{PathBase(http)}{ApiEndpoints.Root}/movies/{id}";
-        return await ApiMovieOperations.GetDetailAsync(id, details, PathBase(http), ct)
+        var location = $"{http.ApiPathBase()}{ApiEndpoints.Root}/movies/{id}";
+        return await ApiMovieOperations.GetDetailAsync(id, details, http.ApiPathBase(), ct)
             .ToResultAsync(movie => TypedResults.Created(location, movie));
     }
 
@@ -209,16 +214,16 @@ public static class MovieWriteApiEndpoints
         ApiMovieWriteOperations.DeleteAsync(id, deleteFiles == true, movies, details, ct).ToResultAsync(_ => TypedResults.NoContent());
 
     public static Task<IResult> SetStatusAsync(HttpContext http, int id, MovieStatusRequest? request, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
-        ApiMovieWriteOperations.SetStatusAsync(id, request?.Status, movies, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiMovieWriteOperations.SetStatusAsync(id, request?.Status, movies, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> SetFavoriteAsync(HttpContext http, int id, FlagRequest? request, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
-        ApiMovieWriteOperations.SetFavoriteAsync(id, request?.Value, movies, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiMovieWriteOperations.SetFavoriteAsync(id, request?.Value, movies, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> SetBrokenBFramesAsync(HttpContext http, int id, FlagRequest? request, IMovieCleanupService cleanup, IMovieDetailQueryService details, CancellationToken ct) =>
-        ApiMovieWriteOperations.SetBrokenBFramesAsync(id, request?.Value, cleanup, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiMovieWriteOperations.SetBrokenBFramesAsync(id, request?.Value, cleanup, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> SetBlacklistedAsync(HttpContext http, int id, FlagRequest? request, IMovieCleanupService cleanup, IMovieDetailQueryService details, CancellationToken ct) =>
-        ApiMovieWriteOperations.SetBlacklistedAsync(id, request?.Value, cleanup, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiMovieWriteOperations.SetBlacklistedAsync(id, request?.Value, cleanup, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     /// <summary>The request's JSON body, or null when it isn't JSON. A PATCH body is read here rather than bound, so
     /// a field left out and a field sent as null differ, and the route's <c>Accepts</c> stays its documented schema.</summary>
@@ -247,17 +252,17 @@ public static class MovieWriteApiEndpoints
         {
             return NotJson();
         }
-        return await ApiMovieWriteOperations.PatchMetadataAsync(current, body, createMissingNfo: true, movies, details, PathBase(http), ct)
+        return await ApiMovieWriteOperations.PatchMetadataAsync(current, body, createMissingNfo: true, movies, details, http.ApiPathBase(), ct)
             .ToResultAsync(TypedResults.Ok);
     }
 
     public static async Task<IResult> PatchFileAsync(HttpContext http, int id, int fileId, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct)
     {
-        if (await details.GetByIdAsync(id, ct) is not { } movie)
+        if (await details.GetFilesAsync(id, ct) is not { } files)
         {
             return ApiError.MovieNotFound(id).ToProblem();
         }
-        if (ApiMovieWriteOperations.VersionNotFound(movie, fileId) is { } versionNotFound)
+        if (ApiMovieWriteOperations.VersionNotFound(id, files, fileId) is { } versionNotFound)
         {
             return versionNotFound.ToProblem();
         }
@@ -271,26 +276,26 @@ public static class MovieWriteApiEndpoints
     public static Task<IResult> AddActorAsync(HttpContext http, int id, MovieActorRequest? request, IMovieService movies, IActorService actors, IMovieDetailQueryService details, CancellationToken ct) =>
         request?.ActorId is not { } actorId
             ? Task.FromResult(Invalid("actorId", "actorId is required."))
-            : ApiMovieWriteOperations.AddActorAsync(id, actorId, movies, actors, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+            : ApiMovieWriteOperations.AddActorAsync(id, actorId, movies, actors, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> RemoveActorAsync(HttpContext http, int id, int actorId, IMovieService movies, IActorService actors, IMovieDetailQueryService details, CancellationToken ct) =>
-        ApiMovieWriteOperations.RemoveActorAsync(id, actorId, movies, actors, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiMovieWriteOperations.RemoveActorAsync(id, actorId, movies, actors, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="name">The cast name to remove, as /movies/{id}/cast lists it.</param>
     public static Task<IResult> RemoveCastNameAsync(HttpContext http, int id, string? name, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
         string.IsNullOrWhiteSpace(name)
             ? Task.FromResult(Invalid("name", "name is required."))
-            : ApiMovieWriteOperations.RemoveCastNameAsync(id, name.Trim(), movies, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+            : ApiMovieWriteOperations.RemoveCastNameAsync(id, name.Trim(), movies, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> AddTagAsync(HttpContext http, int id, MovieTagRequest? request, ITagService tags, IMovieDetailQueryService details, CancellationToken ct) =>
         request?.TagId is not { } tagId
             ? Task.FromResult(Invalid("tagId", "tagId is required."))
-            : ApiMovieWriteOperations.AddTagAsync(id, tagId, tags, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+            : ApiMovieWriteOperations.AddTagAsync(id, tagId, tags, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="includeClips">Also take it off the movie's scenes, highlights and apexes, so a tag the movie only
     /// has through them goes too (default false).</param>
     public static Task<IResult> RemoveTagAsync(HttpContext http, int id, int tagId, bool? includeClips, ITagService tags, IMovieDetailQueryService details, CancellationToken ct) =>
-        ApiMovieWriteOperations.RemoveTagAsync(id, tagId, includeClips == true, tags, details, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiMovieWriteOperations.RemoveTagAsync(id, tagId, includeClips == true, tags, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> RescanAsync(int id, IMovieRescanService rescan, IMovieDetailQueryService details, CancellationToken ct) =>
         ApiMovieWriteOperations.RescanAsync(id, rescan, details, ct).ToResultAsync(TypedResults.Ok);
@@ -299,50 +304,20 @@ public static class MovieWriteApiEndpoints
         ApiMovieWriteOperations.FetchJavinizerAsync(id, movies, details, handoffs, ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> ApplyJavinizerAsync(HttpContext http, int id, JavinizerApplyRequest? request, IMovieService movies, IMovieDetailQueryService details, ApiHandoffCache handoffs, CancellationToken ct) =>
-        ApiMovieWriteOperations.ApplyJavinizerAsync(id, request?.FetchId, request?.Fields, movies, details, handoffs, PathBase(http), ct)
+        ApiMovieWriteOperations.ApplyJavinizerAsync(id, request?.FetchId, request?.Fields, movies, details, handoffs, http.ApiPathBase(), ct)
             .ToResultAsync(TypedResults.Ok);
 
-    public static async Task<IResult> SyncNfoAsync(int id, INfoSyncService nfo, IMovieDetailQueryService details, CancellationToken ct)
-    {
-        if (await details.GetByIdAsync(id, ct) is null)
-        {
-            return ApiError.MovieNotFound(id).ToProblem();
-        }
-        var written = await nfo.SyncMovieMetadataToNfoAsync(id, ct);
-        return await details.GetByIdAsync(id, ct) is { } movie
-            ? TypedResults.Ok(new NfoSyncResult(id, written, ApiMappers.ToApiNfoDrift(movie.NfoDriftKind)))
-            : ApiError.MovieNotFound(id).ToProblem();
-    }
+    public static Task<IResult> CheckNfoAsync(int id, INfoSyncService nfo, CancellationToken ct) =>
+        ApiMovieOperations.GetNfoStatusAsync(id, record: true, nfo, ct).ToResultAsync(TypedResults.Ok);
 
-    public static async Task<IResult> PushNfoAsync(NfoPushRequest? request, IMovieGridQueryService grid, NfoDriftPushLauncher launcher, CancellationToken ct)
-    {
-        var errors = new Dictionary<string, string[]>();
-        if (request is null || (request.MovieIds is null) == (request.Filter is null))
-        {
-            errors[""] = ["Send either movieIds or filter, not both."];
-        }
-        else if (request.MovieIds is { } ids && (ids.Count == 0 || ids.Count > MaxBulkMovies))
-        {
-            errors["movieIds"] = [$"movieIds must hold between 1 and {MaxBulkMovies} ids; use filter for more."];
-        }
-        if (errors.Count > 0)
-        {
-            return TypedResults.ValidationProblem(errors);
-        }
+    public static Task<IResult> SyncNfoAsync(int id, INfoSyncService nfo, IMovieDetailQueryService details, CancellationToken ct) =>
+        ApiMovieWriteOperations.SyncNfoAsync(id, nfo, details, ct).ToResultAsync(TypedResults.Ok);
 
-        // As the Movies page's push: Javbuddy-changed drift, plus outside edits when asked. Explicit ids are checked
-        // against the same directions by the push itself.
-        NfoDriftKind[] kinds = request!.IncludeExternal
-            ? [NfoDriftKind.JavbuddyChanged, NfoDriftKind.ExternalEdit, NfoDriftKind.BothChanged]
-            : [NfoDriftKind.JavbuddyChanged];
-        IReadOnlyList<int> movieIds = request.MovieIds is { } given
-            ? [.. given.Distinct()]
-            : await grid.GetNfoDriftMovieIdsAsync(ApiMappers.ToGridFilter(request.Filter), kinds, ct);
+    public static Task<IResult> PushNfoAsync(HttpContext http, NfoPushRequest? request, IMovieGridQueryService grid, NfoDriftPushLauncher launcher, CancellationToken ct) =>
+        ApiMovieWriteOperations.PushNfoAsync(request, MaxBulkMovies, grid, launcher, ct)
+            .ToResultAsync(job => TypedResults.Accepted($"{http.ApiPathBase()}{ApiEndpoints.Root}/nfo/push/{job.Id}", job));
 
-        if (launcher.TryQueue(movieIds, request.IncludeExternal) is null)
-        {
-            return TypedResults.Problem(statusCode: StatusCodes.Status409Conflict, detail: "A write to .nfo files is already running.");
-        }
-        return TypedResults.Accepted((string?)null, new NfoPushAccepted(movieIds.Count, request.IncludeExternal));
-    }
+    /// <param name="id">The id POST /nfo/push answered.</param>
+    public static IResult GetNfoPush(string id, NfoDriftPushLauncher launcher) =>
+        ApiMovieWriteOperations.GetNfoPush(id, launcher).ToResult(TypedResults.Ok);
 }
