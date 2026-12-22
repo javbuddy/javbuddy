@@ -193,6 +193,7 @@ try
         var copy = Path.Combine(work.FullName, "restore.db");
         File.Copy(restoreFrom, copy);
         var restore = Stopwatch.StartNew();
+        await BackupDatabase.CheckRestorableIntoPostgresAsync(copy, options.Connection, default);
         var restored = await BackupDatabase.RestoreIntoPostgresAsync(copy, options.Connection, default);
         Log($"Restore SQLite backup into Postgres: {restore.Elapsed.TotalSeconds:F1} s ({restored:N0} rows, {restored / restore.Elapsed.TotalSeconds:N0} rows/s)");
     }

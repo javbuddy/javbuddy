@@ -454,7 +454,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
                 t.ParentTagName))
             .OrderByDescending(c => c.IsSuggested)
             .ThenByDescending(c => c.MovieCount)
-            .ThenBy(c => c.Name)
+            .ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
 
