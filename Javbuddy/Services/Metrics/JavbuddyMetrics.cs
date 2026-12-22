@@ -251,8 +251,8 @@ public class JavbuddyMetrics : IDisposable
     private IEnumerable<Measurement<int>> ObserveMovies()
     {
         MarkObserved();
-        yield return new Measurement<int>(Volatile.Read(ref moviesGot), new KeyValuePair<string, object?>("status", "Got"));
-        yield return new Measurement<int>(Volatile.Read(ref moviesMissing), new KeyValuePair<string, object?>("status", "Missing"));
+        yield return new Measurement<int>(Volatile.Read(ref moviesGot), new KeyValuePair<string, object?>("status", "got"));
+        yield return new Measurement<int>(Volatile.Read(ref moviesMissing), new KeyValuePair<string, object?>("status", "wanted"));
     }
 
     private IEnumerable<Measurement<int>> ObserveFfmpegBinaryAvailable()
