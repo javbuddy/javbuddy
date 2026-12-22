@@ -1,4 +1,5 @@
 @using System.Globalization
+@using System.Text.Json
 @using Javbuddy.Models
 @inject IServiceProvider ServiceProvider
 @inject IJSRuntime JS
@@ -226,16 +227,53 @@
             isGalleryExpanded = false;
             ResetVisibleTiles();
             CloseLightbox();
+            if (!handoverTaken && PrerenderedGallery is { } handed && handed.ActorId == ActorId)
+            {
+                handoverTaken = true;
+                reloadVersion++;
+                gallery = handed.Gallery;
+                galleryLoadedFor = ActorId;
+                ApplyFilter();
+                return;
+            }
             await ReloadAsync();
+            if (!RendererInfo.IsInteractive && galleryLoadedFor == ActorId)
+            {
+                var handover = new PhotoGalleryHandover(ActorId, gallery);
+                PrerenderedGallery = JsonSerializer.SerializeToUtf8Bytes(handover, JsonSerializerOptions.Web).Length <= HandoverBudgetBytes
+                    ? handover
+                    : null;
+            }
         }
     }
+
+    // A [PersistentState] value is supplied again with every parameter update, so clearing it doesn't stick: without
+    // this flag a later reload would take the prerender's (by then stale) data again. Taken once per instance.
+    private bool handoverTaken;
+
+    /// <summary>The prerender's albums and photo list, handed to the interactive render so it doesn't query them again.</summary>
+    [PersistentState(AllowUpdates = true)]
+    public PhotoGalleryHandover? PrerenderedGallery { get; set; }
+
+    // Shares the page's persisted-state blob (and the circuit's 128 KB start message, see Program.cs) with Actor
+    // Detail's header: a gallery of more than about 240 photos is loaded again behind the section's frame instead.
+    private const int HandoverBudgetBytes = 32 * 1024;
+
+    public sealed record PhotoGalleryHandover(int ActorId, ActorPhotoGalleryData Gallery);
+
+    // Bumped by every reload, so one that was overtaken (another actor, a newer reload) is dropped when it lands.
+    private int reloadVersion;
 
     private async Task ReloadAsync()
     {
         if (ActorId <= 0) return;
         if (photoService is null) return;
-        gallery = await photoService.GetGalleryAsync(ActorId);
-        galleryLoadedFor = ActorId;
+        var version = ++reloadVersion;
+        var actorId = ActorId;
+        var loaded = await photoService.GetGalleryAsync(actorId);
+        if (version != reloadVersion) return;
+        gallery = loaded;
+        galleryLoadedFor = actorId;
         ApplyFilter();
     }
 
@@ -342,12 +380,14 @@
     private async Task CreateAlbumAsync()
     {
         if (photoService is null) return;
-        var created = await photoService.CreateAlbumAsync(ActorId, newAlbumName);
+        var actorId = ActorId;
+        var created = await photoService.CreateAlbumAsync(actorId, newAlbumName);
         errorMessage = created.Result.Success ? null : created.Result.ErrorMessage;
         if (!created.Result.Success) return;
         newAlbumName = string.Empty;
         await ReloadAsync();
-        if (created.Album is not null) SelectAlbum(created.Album);
+        // Not when another actor was opened meanwhile: the album isn't theirs.
+        if (created.Album is not null && actorId == ActorId) SelectAlbum(created.Album);
     }
 
     private async Task RenameAlbumAsync()

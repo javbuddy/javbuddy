@@ -404,7 +404,8 @@ public class MetricsGaugeRefreshServiceTests
         Assert.Equal(3600d, recorder.Measurements.First(m => m.InstrumentName == "javbuddy_last_backup_age_seconds").Value);
         Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_library_video_files_by_codec" && (string)m.Tags["codec"]! == "hevc" && (int)m.Value! == 1);
         Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_scheduled_task_last_success_timestamp_seconds" && (string)m.Tags["task"]! == "sync");
-        Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_movies" && (string)m.Tags["status"]! == "Got" && (int)m.Value! == 1);
+        Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_movies" && (string)m.Tags["status"]! == "got" && (int)m.Value! == 1);
+        Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_movies" && (string)m.Tags["status"]! == "wanted");
     }
 
     [Fact]
@@ -437,7 +438,7 @@ public class MetricsGaugeRefreshServiceTests
         await cache.Received(1).GetStatsAsync(Arg.Any<CancellationToken>());
         backups.Received(1).TryList();
         recorder.SampleGauges();
-        Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_movies" && (int)m.Value! == 1 && (string?)m.Tags["status"] == "Got");
+        Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_movies" && (int)m.Value! == 1 && (string?)m.Tags["status"] == "got");
 
         time.Advance(TimeSpan.FromMinutes(1));
         await service.RefreshAsync(CancellationToken.None);

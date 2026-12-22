@@ -24,6 +24,9 @@ public interface IR18DevSettingsService
 
     Task SaveAsync(R18DevSettings settings, CancellationToken ct = default);
 
+    /// <summary>Clears only what the saved row records about the last import, for a dump that was deleted.</summary>
+    Task ClearImportBookkeepingAsync(CancellationToken ct = default);
+
     /// <summary>Whether <c>Enabled</c> is set by its environment variable, so the Settings form
     /// shows it read-only.</summary>
     bool IsEnabledSetByEnvironment { get; }
@@ -31,7 +34,7 @@ public interface IR18DevSettingsService
 
 /// <summary>Settings &gt; Metadata's r18.dev tile: a single-row upsert onto <see cref="R18DevSettings"/>.
 /// A save overwrites every field, including the import bookkeeping the page clears when the
-/// source is disabled or its dump deleted.</summary>
+/// source is disabled.</summary>
 public class R18DevSettingsService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : IR18DevSettingsService
 {
     private readonly SingleRowSettingsRepository<R18DevSettings> repository = new(dbFactory, db => db.R18DevSettings, x => x.Id,
@@ -54,6 +57,9 @@ public class R18DevSettingsService(IDbContextFactory<AppDbContext> dbFactory, IC
     public Task<R18DevSettings> GetStoredAsync(CancellationToken ct = default) => repository.GetAsync(() => new R18DevSettings(), ct);
 
     public Task SaveAsync(R18DevSettings settings, CancellationToken ct = default) => repository.SaveAsync(settings, ct);
+
+    public Task ClearImportBookkeepingAsync(CancellationToken ct = default) =>
+        repository.UpdateAsync(() => new R18DevSettings(), s => s.ClearImportBookkeeping(), ct);
 
     public bool IsEnabledSetByEnvironment => R18DevEnvConfig.GetEnabled(configuration) is not null;
 }

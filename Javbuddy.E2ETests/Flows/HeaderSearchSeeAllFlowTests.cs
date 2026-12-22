@@ -74,6 +74,8 @@ public class HeaderSearchSeeAllFlowTests(E2EFixture fixture)
     {
         await DbSeeding.SeedMovieAsync(fixture.DbFactory, $"{prefix}-001");
         await DbSeeding.SeedMovieAsync(fixture.DbFactory, $"{prefix}-002");
+        // With no actors at all, /actors is only an empty-state paragraph and never looks interactive.
+        await DbSeeding.SeedActorAsync(fixture.DbFactory, $"HeaderSearch{Guid.NewGuid():N}");
 
         var page = await fixture.NewPageAsync();
         await page.GotoInteractiveAsync(startPath);

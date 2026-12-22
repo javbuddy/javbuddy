@@ -451,6 +451,92 @@ public class SettingsMetadataTests : InteractiveBunitContext
         Assert.Equal(new Dictionary<string, bool> { ["S1"] = true, ["Moodyz"] = false }, rows);
     }
 
+    // The r18.dev drawer open on an enabled source with an imported dump.
+    private async Task<(IRenderedComponent<SettingsMetadata> Cut, IR18DevDumpStore Store, TestDbContextFactory Factory)> OpenR18DevDrawerAsync()
+    {
+        var factory = TestDbContextFactory.ForComponents();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.R18DevSettings.Add(new R18DevSettings { Enabled = true, DumpSourceOverride = "/dumps/saved.sql", LastImportedAt = DateTime.UtcNow, LastImportSummary = "10 rows" });
+            await db.SaveChangesAsync();
+        }
+        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
+        var store = Substitute.For<IR18DevDumpStore>();
+        store.IsAvailable().Returns(true);
+        store.When(s => s.DeleteDump()).Do(_ => store.IsAvailable().Returns(false));
+        Services.AddSingleton(store);
+        var configuration = new ConfigurationBuilder().Build();
+        Services.AddSingleton<IConfiguration>(configuration);
+        Services.AddSingleton<IMinnanoAvSettingsService>(new MinnanoAvSettingsService(factory));
+        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, configuration));
+        Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
+        Services.AddSingleton<IDiscoverySettingsService>(new DiscoverySettingsService(TwoSources(), factory));
+        Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
+        Services.AddSingleton(NewTaskActivityTracker());
+        JSInterop.AllowModalShell();
+        var cut = Render<SettingsMetadata>();
+        cut.FindAll(".status-tile").First(t => t.TextContent.Contains("r18.dev")).Click();
+        return (cut, store, factory);
+    }
+
+    private static async Task<R18DevSettings> StoredR18DevAsync(TestDbContextFactory factory)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        return await db.R18DevSettings.AsNoTracking().SingleAsync();
+    }
+
+    [Fact]
+    public async Task DeleteDump_AsksFirst_AndLeavesTheFormsUnsavedEditsUnsaved()
+    {
+        var (cut, store, factory) = await OpenR18DevDrawerAsync();
+        cut.Find("input[placeholder^='Default: https://r18.dev']").Change("/dumps/typed.sql");
+
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Delete dump").Click();
+        cut.WaitForElement(".delete-confirm-cancel-btn").Click();
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".delete-confirm-confirm-btn")));
+        store.DidNotReceive().DeleteDump();
+
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Delete dump").Click();
+        cut.WaitForElement(".delete-confirm-confirm-btn").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("Dump deleted.", cut.Markup));
+        store.Received(1).DeleteDump();
+        Assert.Contains("Never imported.", cut.Markup);
+        Assert.Equal("/dumps/typed.sql", cut.Find("input[placeholder^='Default: https://r18.dev']").GetAttribute("value"));
+        var stored = await StoredR18DevAsync(factory);
+        Assert.True(stored.Enabled);
+        Assert.Equal("/dumps/saved.sql", stored.DumpSourceOverride);
+        Assert.Null(stored.LastImportedAt);
+        Assert.Null(stored.LastImportSummary);
+    }
+
+    [Theory]
+    [InlineData("Save")]
+    [InlineData("Import now")]
+    public async Task SwitchingTheSourceOff_SaysTheDumpIsDeleted_BeforeItSaves(string button)
+    {
+        var (cut, store, factory) = await OpenR18DevDrawerAsync();
+        cut.Find("#r18dev-enabled").Change(false);
+        // Closing the drawer doesn't save, so it's still the saved state the next save is compared with.
+        cut.Find(".slide-over-drawer-close-btn").Click();
+        cut.FindAll(".status-tile").First(t => t.TextContent.Contains("r18.dev")).Click();
+
+        if (button == "Save") cut.Find("#r18dev-enabled").Closest("form")!.Submit();
+        else cut.FindAll("button").First(b => b.TextContent.Trim() == button).Click();
+
+        Assert.Contains("Disabling deletes the imported dump", cut.WaitForElement(".delete-confirm-message").TextContent);
+        store.DidNotReceive().DeleteDump();
+        Assert.True((await StoredR18DevAsync(factory)).Enabled);
+        if (button != "Save") return;
+
+        cut.Find(".delete-confirm-confirm-btn").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
+        Assert.Empty(cut.FindAll(".delete-confirm-message"));
+        store.Received(1).DeleteDump();
+        Assert.False((await StoredR18DevAsync(factory)).Enabled);
+    }
+
     [Fact]
     public void TheHandedOverFirstScreen_RoundTripsThroughJson()
     {

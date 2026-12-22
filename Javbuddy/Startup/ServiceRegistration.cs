@@ -278,6 +278,8 @@ public static class ServiceRegistration
         services.AddSingleton<ActorBatchEnrichmentLauncher>();
         services.AddSingleton<NfoDriftPushLauncher>();
         services.AddSingleton<TagLibraryPassLauncher>();
+        services.AddSingleton<ActorDiscoveryLauncher>();
+        services.AddSingleton<MovieDiscoveryLauncher>();
         services.AddSingleton<JavbuddyMetrics>();
         services.AddHostedService<MetricsGaugeRefreshService>();
 
