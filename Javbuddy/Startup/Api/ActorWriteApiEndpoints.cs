@@ -79,87 +79,37 @@ public static class ActorWriteApiEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
-    private static string PathBase(HttpContext http) => MovieApiEndpoints.PathBase(http);
-
-    public static async Task<IResult> CreateAsync(HttpContext http, ActorCreateRequest? request, IActorService actors, CancellationToken ct)
-    {
-        var errors = new Dictionary<string, string[]>();
-        if (string.IsNullOrWhiteSpace(request?.FirstName))
-        {
-            errors["firstName"] = ["firstName is required."];
-        }
-        else if (request.FirstName.Trim().Length > ApiMappers.MaxNameLength)
-        {
-            errors["firstName"] = [$"firstName can be at most {ApiMappers.MaxNameLength} characters."];
-        }
-        if (request?.LastName?.Trim().Length > ApiMappers.MaxNameLength)
-        {
-            errors["lastName"] = [$"lastName can be at most {ApiMappers.MaxNameLength} characters."];
-        }
-        if (errors.Count > 0)
-        {
-            return TypedResults.ValidationProblem(errors);
-        }
-
-        var result = await actors.CreateAsync(request!.FirstName!, request.LastName, ct);
-        if (!result.Success || result.Actor is not { } actor)
-        {
-            return ApiActorOperations.Refused(result).ToProblem();
-        }
-        if (await ActorApiEndpoints.ToDetailAsync(http, actor.Id, actors, ct) is not { } detail)
-        {
-            return ActorApiEndpoints.ActorNotFound(actor.Id);
-        }
-        return TypedResults.Created($"{MovieApiEndpoints.PathBase(http)}{ApiEndpoints.Root}/actors/{actor.Id}", detail);
-    }
+    public static Task<IResult> CreateAsync(HttpContext http, ActorCreateRequest? request, IActorService actors, CancellationToken ct) =>
+        ApiActorOperations.CreateAsync(request?.FirstName, request?.LastName, actors, http.ApiPathBase(), ct)
+            .ToResultAsync(actor => TypedResults.Created($"{http.ApiPathBase()}{ApiEndpoints.Root}/actors/{actor.Id}", actor));
 
     public static async Task<IResult> PatchAsync(HttpContext http, int id, IActorService actors, CancellationToken ct)
     {
         if (await actors.GetByIdAsync(id, ct) is not { } current)
         {
-            return ActorApiEndpoints.ActorNotFound(id);
+            return ApiError.ActorNotFound(id).ToProblem();
         }
         if (await MovieWriteApiEndpoints.ReadJsonBodyAsync(http, ct) is not { } body)
         {
             return MovieWriteApiEndpoints.NotJson();
         }
-        return await ApiActorOperations.PatchAsync(current, body, actors, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        return await ApiActorOperations.PatchAsync(current, body, actors, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
     }
 
     public static Task<IResult> SetFavoriteAsync(HttpContext http, int id, FlagRequest? request, IActorService actors, CancellationToken ct) =>
-        ApiActorOperations.SetFavoriteAsync(id, request?.Value, actors, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiActorOperations.SetFavoriteAsync(id, request?.Value, actors, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
-    public static async Task<IResult> RefreshAsync(HttpContext http, int id, IActorService actors, CancellationToken ct)
-    {
-        if (await actors.GetByIdAsync(id, ct) is null)
-        {
-            return ActorApiEndpoints.ActorNotFound(id);
-        }
-
-        var result = await actors.RefreshMetadataAsync(id, ct);
-        if (result.Blocked)
-        {
-            return TypedResults.Problem(
-                statusCode: StatusCodes.Status502BadGateway,
-                detail: ApiMappers.RedactPaths(result.ErrorMessage) ?? "A metadata source refused the request.");
-        }
-        if (!result.Success)
-        {
-            return MovieWriteApiEndpoints.Failed(result.ErrorMessage);
-        }
-        return await ActorApiEndpoints.ToDetailAsync(http, id, actors, ct) is { } detail
-            ? TypedResults.Ok(ApiMappers.ToActorRefresh(detail, result))
-            : ActorApiEndpoints.ActorNotFound(id);
-    }
+    public static Task<IResult> RefreshAsync(HttpContext http, int id, IActorService actors, CancellationToken ct) =>
+        ApiActorOperations.RefreshAsync(id, actors, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> AddAliasAsync(HttpContext http, int id, ActorAliasRequest? request, IActorService actors, CancellationToken ct) =>
-        ApiActorOperations.AddAliasAsync(id, request?.Name, actors, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiActorOperations.AddAliasAsync(id, request?.Name, actors, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> RemoveAliasAsync(HttpContext http, int id, int aliasId, IActorService actors, CancellationToken ct) =>
-        ApiActorOperations.RemoveAliasAsync(id, aliasId, actors, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiActorOperations.RemoveAliasAsync(id, aliasId, actors, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> MergeAsync(HttpContext http, int id, ActorMergeRequest? request, IActorService actors, CancellationToken ct) =>
-        ApiActorOperations.MergeAsync(id, request?.TargetActorId, request?.UpdateNfoOnDisk == true, actors, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiActorOperations.MergeAsync(id, request?.TargetActorId, request?.UpdateNfoOnDisk == true, actors, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> DeleteAsync(int id, IActorService actors, CancellationToken ct) =>
         ApiActorOperations.DeleteAsync(id, actors, ct).ToResultAsync(_ => TypedResults.NoContent());

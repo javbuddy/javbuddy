@@ -34,7 +34,7 @@ public enum ClientTorrentState
     [JsonStringEnumMemberName("other")] Other,
 }
 
-/// <summary>GET /movies/{id}/releases: Prowlarr's results for the movie's code, most seeders first. Each release's
+/// <summary>POST /movies/{id}/releases/search: Prowlarr's results for the movie's code, most seeders first. Each release's
 /// <c>releaseId</c> grabs it through POST /movies/{id}/grab until <c>expiresAt</c> (30 minutes; null when nothing was
 /// found). <c>disabledIndexers</c> are the indexers Prowlarr skipped.</summary>
 public sealed record ReleaseSearch(
@@ -63,7 +63,7 @@ public sealed record ReleaseItem(
 /// failures.</summary>
 public sealed record DisabledIndexer(int Id, string Name, string Reason, DateTime? DisabledUntil);
 
-/// <summary>POST /movies/{id}/grab: a <c>releaseId</c> from GET /movies/{id}/releases for the same movie.</summary>
+/// <summary>POST /movies/{id}/grab: a <c>releaseId</c> from POST /movies/{id}/releases/search for the same movie.</summary>
 public sealed record ReleaseGrabRequest(string? ReleaseId);
 
 /// <summary>The release sent to qBittorrent for the movie. It shows in GET /queue at once, as <c>queued</c> until the next

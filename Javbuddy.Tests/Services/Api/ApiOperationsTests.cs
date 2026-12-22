@@ -26,6 +26,17 @@ public class ApiOperationsTests
         Assert.Equal(status, ApiOutcomeResults.StatusCode(kind));
 
     [Fact]
+    public void IsSuccess_TellsAValueFromAnError_AlsoForANullOrDefaultValue()
+    {
+        ApiOutcome<int?> failed = ApiError.NotFound("No.");
+
+        Assert.True(ApiOutcome.Ok<int?>(null).IsSuccess);
+        Assert.True(ApiOutcome.Ok(0).IsSuccess);
+        Assert.False(failed.IsSuccess);
+        Assert.Equal("No.", failed.Error.Message);
+    }
+
+    [Fact]
     public void ToProblem_InvalidIsAValidationProblem_WithTheFieldErrors()
     {
         var result = Assert.IsType<ValidationProblem>(ApiError.Invalid("code", "code is required.").ToProblem());
@@ -125,7 +136,7 @@ public class ApiOperationsTests
     {
         var cleanup = Substitute.For<IMovieCleanupService>();
         var details = Substitute.For<IMovieDetailQueryService>();
-        details.GetByIdAsync(1, Arg.Any<CancellationToken>()).Returns(new Movie { Id = 1, Code = "ABP-1" });
+        details.ExistsAsync(1, Arg.Any<CancellationToken>()).Returns(true);
         cleanup.StampReviewedAsync(1, Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
 
         var outcome = await ApiMovieWriteOperations.ReviewAsync(1, " Reviewed ", cleanup, details, default);
@@ -202,7 +213,7 @@ public class ApiOperationsTests
     {
         var actors = Substitute.For<IActorService>();
         actors.GetByIdAsync(1, Arg.Any<CancellationToken>()).Returns(new Actor { Id = 1, FirstName = "Unidentified 1", LastName = "ABP-1", PlaceholderMovieId = 9 });
-        actors.GetByIdAsync(2, Arg.Any<CancellationToken>()).Returns(new Actor { Id = 2, FirstName = "Target" });
+        actors.ExistsAsync(2, Arg.Any<CancellationToken>()).Returns(true);
         actors.MergeAsync(1, 2, Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(ActorOperationResult.Fail("stop here"));
 
         await ApiActorOperations.MergeAsync(1, 2, updateNfoOnDisk: true, actors, "", default);

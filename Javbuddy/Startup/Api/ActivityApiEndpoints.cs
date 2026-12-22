@@ -79,10 +79,8 @@ public static class ActivityApiEndpoints
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
     }
 
-    private static string PathBase(HttpContext http) => MovieApiEndpoints.PathBase(http);
-
     public static async Task<IResult> GetQueueAsync(HttpContext http, ITorrentQueueService queue, CancellationToken ct) =>
-        TypedResults.Ok(await ApiDownloadOperations.GetQueueAsync(queue, PathBase(http), ct));
+        TypedResults.Ok(await ApiDownloadOperations.GetQueueAsync(queue, http.ApiPathBase(), ct));
 
     public static async Task<IResult> GetQueueStatusAsync(ITorrentQueueService queue, CancellationToken ct) =>
         TypedResults.Ok(await ApiDownloadOperations.GetQueueStatusAsync(queue, ct));
@@ -94,14 +92,14 @@ public static class ActivityApiEndpoints
         ApiDownloadOperations.RemoveAsync(request?.Ids, ApiDownloadOperations.MaxRemoveIds, queue, qBittorrent, ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> RefreshAsync(HttpContext http, ITorrentQueueService queue, IQBittorrentClient qBittorrent, CancellationToken ct) =>
-        ApiDownloadOperations.RefreshAsync(queue, qBittorrent, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiDownloadOperations.RefreshAsync(queue, qBittorrent, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="since">Only downloads sorted or removed after this ISO-8601 time.</param>
     public static Task<IResult> GetHistoryAsync(HttpContext http, string? since, int? skip, int? take, ITorrentHistoryService history, CancellationToken ct) =>
-        ApiDownloadOperations.GetHistoryAsync(since, skip, take, history, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiDownloadOperations.GetHistoryAsync(since, skip, take, history, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> GetDeletedAsync(HttpContext http, int? skip, int? take, IDeletedMovieService deleted, CancellationToken ct) =>
-        ApiDownloadOperations.GetDeletedAsync(skip, take, deleted, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiDownloadOperations.GetDeletedAsync(skip, take, deleted, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="status">all (default), downloading, finished, paused or error.</param>
     /// <param name="tracked">true: only torrents a queue download follows; false: only the others.</param>
@@ -109,5 +107,5 @@ public static class ActivityApiEndpoints
         ApiDownloadOperations.ListTorrentsAsync(status, tracked, skip, take, takeover, qBittorrent, ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> TakeOverAsync(HttpContext http, string hash, TorrentTakeoverRequest? request, ITorrentTakeoverService takeover, ILibraryCodeMatcher matcher, IQBittorrentClient qBittorrent, ITorrentQueueService queue, CancellationToken ct) =>
-        ApiDownloadOperations.TakeOverAsync(hash, request?.Code, takeover, matcher, qBittorrent, queue, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiDownloadOperations.TakeOverAsync(hash, request?.Code, takeover, matcher, qBittorrent, queue, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 }

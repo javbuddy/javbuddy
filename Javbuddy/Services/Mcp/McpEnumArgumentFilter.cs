@@ -18,9 +18,9 @@ public static class McpEnumArgumentFilter
             if (context.MatchedPrimitive is McpServerTool tool && context.Params?.Arguments is { Count: > 0 } arguments)
             {
                 var checkedArguments = Check(tool.ProtocolTool.InputSchema, arguments);
-                if (checkedArguments.Error is { } error)
+                if (!checkedArguments.IsSuccess)
                 {
-                    return McpToolResults.Error(error);
+                    return McpToolResults.Error(checkedArguments.Error);
                 }
                 context.Params.Arguments = checkedArguments.Value;
             }

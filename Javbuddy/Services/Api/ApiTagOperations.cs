@@ -91,6 +91,17 @@ public static class ApiTagOperations
         return await GetItemAsync(current.Id, tags, ct);
     }
 
+    /// <summary>Approves a tag metadata added. The tag afterwards.</summary>
+    public static async Task<ApiOutcome<TagItem>> ApproveAsync(int id, ITagService tags, CancellationToken ct)
+    {
+        if (await tags.GetTagItemAsync(id, ct) is null)
+        {
+            return ApiError.TagNotFound(id);
+        }
+        var result = await tags.ApproveAsync(id, ct);
+        return result.Success ? await GetItemAsync(id, tags, ct) : Refused(result);
+    }
+
     /// <summary>Deletes the tag, as Delete on the Tags page does: it comes off every movie and scene, whose genres are
     /// updated in Javbuddy (no .nfo is rewritten). A tag with subtags is refused. The tag's label, for a summary.</summary>
     public static async Task<ApiOutcome<string>> DeleteAsync(int id, ITagService tags, CancellationToken ct)

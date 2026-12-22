@@ -5,7 +5,6 @@ using Javbuddy.Services.Movies;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Torrents;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
@@ -13,9 +12,8 @@ namespace Javbuddy.Tests.Services.Api;
 
 /// <summary>The release and download operations the REST routes and MCP tools share, over substituted services: which
 /// error each failure is, the handoff of a release from search to grab, and what reaches the services.</summary>
-public sealed class ApiDownloadOperationsTests : IDisposable
+public sealed class ApiDownloadOperationsTests
 {
-    private readonly MemoryCache memory = new(new MemoryCacheOptions());
     private readonly FakeTimeProvider time = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
     private readonly IMovieDetailQueryService details = Substitute.For<IMovieDetailQueryService>();
     private readonly IProwlarrClient prowlarr = Substitute.For<IProwlarrClient>();
@@ -29,7 +27,7 @@ public sealed class ApiDownloadOperationsTests : IDisposable
 
     public ApiDownloadOperationsTests()
     {
-        handoffs = new ApiHandoffCache(memory, time);
+        handoffs = new ApiHandoffCache(time);
         prowlarr.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://prowlarr.test");
         prowlarr.GetDisabledIndexersAsync(Arg.Any<CancellationToken>()).Returns([]);
         qBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://qbittorrent.test");
@@ -38,8 +36,6 @@ public sealed class ApiDownloadOperationsTests : IDisposable
         matcher.MatchAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(call => new LibraryCodeMatch(call.Arg<string>(), call.Arg<string>(), null, null));
     }
-
-    public void Dispose() => memory.Dispose();
 
     private Movie GivenMovie(int id, string? code)
     {
@@ -74,6 +70,23 @@ public sealed class ApiDownloadOperationsTests : IDisposable
         Assert.Null(handoffs.Find<ReleaseResourceDto>(search.Releases[0].ReleaseId, 8));
         var indexer = Assert.Single(search.DisabledIndexers);
         Assert.Equal(("Broken", "temporarily disabled by Prowlarr after repeated failures"), (indexer.Name, indexer.Reason));
+    }
+
+    [Fact]
+    public async Task SearchReleases_Again_ReplacesTheMoviesEarlierReleaseIds_AndNoOthers()
+    {
+        GivenMovie(7, "ABP-123");
+        GivenMovie(8, "ABP-124");
+        GivenSearch("ABP-123", Release("a", 2));
+        GivenSearch("ABP-124", Release("b", 2));
+        var first = (await ApiDownloadOperations.SearchReleasesAsync(7, details, prowlarr, handoffs, CancellationToken.None)).Value!;
+        var other = (await ApiDownloadOperations.SearchReleasesAsync(8, details, prowlarr, handoffs, CancellationToken.None)).Value!;
+
+        var second = (await ApiDownloadOperations.SearchReleasesAsync(7, details, prowlarr, handoffs, CancellationToken.None)).Value!;
+
+        Assert.Null(handoffs.Find<ReleaseResourceDto>(first.Releases[0].ReleaseId, 7));
+        Assert.NotNull(handoffs.Find<ReleaseResourceDto>(second.Releases[0].ReleaseId, 7));
+        Assert.NotNull(handoffs.Find<ReleaseResourceDto>(other.Releases[0].ReleaseId, 8));
     }
 
     [Fact]

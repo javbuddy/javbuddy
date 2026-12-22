@@ -24,6 +24,11 @@ public sealed record CatalogBrowseQuery(
 /// <see cref="ApiErrorKind.Unavailable"/>.</summary>
 public static class ApiCatalogOperations
 {
+    public const int DefaultSuggestTake = 10;
+    public const int MaxSuggestTake = 50;
+    public const int DefaultRelatedTake = 20;
+    public const int MaxRelatedTake = 100;
+
     public static readonly IReadOnlyDictionary<string, R18DevCatalogStatus> Statuses = new Dictionary<string, R18DevCatalogStatus>(StringComparer.Ordinal)
     {
         ["all"] = R18DevCatalogStatus.All,
@@ -107,6 +112,52 @@ public static class ApiCatalogOperations
         }
         var match = await matcher.MatchAsync(detail.DvdId, ct);
         return ApiOutcome.Ok(ApiMappers.ToCatalogReleaseDetail(detail, match, pathBase));
+    }
+
+    /// <summary>Other releases in the same series, newest first: at most <paramref name="take"/> (1–100, default
+    /// 20).</summary>
+    public static async Task<ApiOutcome<CatalogRelated>> GetRelatedAsync(string code, int? take, IR18DevReleaseBrowseService browse, string pathBase, CancellationToken ct)
+    {
+        var resolvedTake = take ?? DefaultRelatedTake;
+        if (resolvedTake is < 1 or > MaxRelatedTake)
+        {
+            return ApiError.Invalid("take", $"take must be between 1 and {MaxRelatedTake}.");
+        }
+        if (!await IsReadyAsync(browse, ct))
+        {
+            return Unavailable();
+        }
+        if (await browse.GetPreviewAsync(code, ct) is null)
+        {
+            return ReleaseNotFound(code);
+        }
+        return ApiOutcome.Ok(ApiMappers.ToCatalogRelated(await browse.GetRelatedAsync(code, resolvedTake, ct), pathBase));
+    }
+
+    /// <summary>The releases whose code starts with <paramref name="q"/>: at most <paramref name="take"/> (1–50, default
+    /// 10).</summary>
+    public static async Task<ApiOutcome<IReadOnlyList<CatalogRelease>>> SuggestAsync(string? q, int? take, IR18DevReleaseBrowseService browse, string pathBase, CancellationToken ct)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (string.IsNullOrWhiteSpace(q))
+        {
+            errors["q"] = ["q is required."];
+        }
+        var resolvedTake = take ?? DefaultSuggestTake;
+        if (resolvedTake is < 1 or > MaxSuggestTake)
+        {
+            errors["take"] = [$"take must be between 1 and {MaxSuggestTake}."];
+        }
+        if (errors.Count > 0)
+        {
+            return ApiError.Invalid(errors);
+        }
+        if (!await IsReadyAsync(browse, ct))
+        {
+            return Unavailable();
+        }
+        var rows = await browse.SuggestAsync(q!.Trim(), resolvedTake, ct);
+        return ApiOutcome.Ok<IReadOnlyList<CatalogRelease>>([.. rows.Select(r => ApiMappers.ToCatalogRelease(r, pathBase))]);
     }
 
     /// <summary>One page of the actor's r18.dev releases the library neither tracks nor deleted, newest first.</summary>

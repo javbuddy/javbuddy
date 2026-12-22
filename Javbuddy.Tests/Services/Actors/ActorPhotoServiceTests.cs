@@ -1067,4 +1067,47 @@ public class ActorPhotoServiceTests : IDisposable
         public IAsyncEnumerable<StoredActorImageSource> ListAsync(CancellationToken ct = default) =>
             files.Keys.Select(id => new StoredActorImageSource(id, ".jpg", DateTimeOffset.UnixEpoch)).ToAsyncEnumerable();
     }
+
+    // API-8 and API-12 (#293): the API checks and answers with these instead of reading the whole gallery.
+    [Fact]
+    public async Task UploadAsync_AnswersTheIdsItAdded_WhichGetPhotosAsyncReadsBackNewestFirst()
+    {
+        using var factory = new TestDbContextFactory();
+        var (mine, other) = (new Actor { FirstName = "Yua", LastName = "Mikami" }, new Actor { FirstName = "Yui", LastName = "Hatano" });
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Actors.AddRange(mine, other);
+            await db.SaveChangesAsync();
+        }
+        var service = CreateService(factory);
+        var (_, album) = await service.CreateAlbumAsync(mine.Id, "Events");
+        await service.CreateAlbumAsync(mine.Id, "Another");
+        var earlier = await service.UploadAsync(mine.Id, [Png(20, 10)], null);
+
+        var added = await service.UploadAsync(mine.Id, [Png(20, 10), Png(10, 20)], album!.Id);
+
+        Assert.True(added.Success);
+        Assert.Equal(2, added.PhotoIds.Distinct().Count());
+        Assert.DoesNotContain(Assert.Single(earlier.PhotoIds), added.PhotoIds);
+        var gallery = await service.GetGalleryAsync(mine.Id);
+        Assert.Equal(gallery.Photos.Where(p => added.PhotoIds.Contains(p.Id)), await service.GetPhotosAsync(mine.Id, added.PhotoIds));
+        Assert.Equal(gallery.Albums, await service.GetAlbumsAsync(mine.Id));
+        Assert.Equal(["Another", "Events"], gallery.Albums.Select(a => a.Name));
+
+        Assert.True(await service.OwnsPhotoAsync(mine.Id, added.PhotoIds[0]));
+        Assert.False(await service.OwnsPhotoAsync(other.Id, added.PhotoIds[0]));
+        Assert.True(await service.OwnsAlbumAsync(mine.Id, album.Id));
+        Assert.False(await service.OwnsAlbumAsync(other.Id, album.Id));
+        Assert.Empty(await service.GetPhotosAsync(other.Id, added.PhotoIds));
+        Assert.Empty((await service.UploadAsync(mine.Id, Array.Empty<byte[]>(), null)).PhotoIds);
+    }
+
+    private static byte[] Png(int width, int height)
+    {
+        using var bitmap = new SKBitmap(width, height);
+        bitmap.Erase(SKColors.CornflowerBlue);
+        using var image = SKImage.FromBitmap(bitmap);
+        using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+        return encoded.ToArray();
+    }
 }

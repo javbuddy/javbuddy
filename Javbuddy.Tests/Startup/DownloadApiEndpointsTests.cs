@@ -112,7 +112,7 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         factory.QBittorrent.AddMagnetAsync("APIREL-1", "magnet:?xt=urn:btih:high", Arg.Any<CancellationToken>()).Returns(new QBittorrentAddResult(true, null));
         var client = Client();
 
-        var search = await JsonAsync(await client.GetAsync($"/api/v1/movies/{movie.Id}/releases"));
+        var search = await JsonAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/releases/search", content: null));
         var releases = search.GetProperty("releases").EnumerateArray().ToList();
         Assert.Equal(["high", "low"], releases.Select(r => r.GetProperty("title").GetString()));
         Assert.Equal("disabled in Prowlarr", search.GetProperty("disabledIndexers")[0].GetProperty("reason").GetString());
@@ -139,7 +139,7 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         QBittorrentConfigured();
         factory.Prowlarr.SearchAsync("APIREL-2", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true, [Release("x", 3)], null));
         var client = Client();
-        var releaseId = (await JsonAsync(await client.GetAsync($"/api/v1/movies/{searched.Id}/releases"))).GetProperty("releases")[0].GetProperty("releaseId").GetString();
+        var releaseId = (await JsonAsync(await client.PostAsync($"/api/v1/movies/{searched.Id}/releases/search", content: null))).GetProperty("releases")[0].GetProperty("releaseId").GetString();
 
         await ProblemAsync(await client.PostAsync($"/api/v1/movies/{other.Id}/grab", Body(new { releaseId })), HttpStatusCode.Gone);
         await ProblemAsync(await client.PostAsync($"/api/v1/movies/{searched.Id}/grab", Body(new { releaseId = "0123456789abcdef0123456789abcdef" })), HttpStatusCode.Gone);
@@ -154,7 +154,7 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         factory.Prowlarr.SearchAsync("APIREL-4", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true, [Release("r", 3)], null));
         factory.QBittorrent.AddMagnetAsync("APIREL-4", Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentAddResult(false, "qBittorrent said no."));
         var client = Client();
-        var releaseId = (await JsonAsync(await client.GetAsync($"/api/v1/movies/{movie.Id}/releases"))).GetProperty("releases")[0].GetProperty("releaseId").GetString();
+        var releaseId = (await JsonAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/releases/search", content: null))).GetProperty("releases")[0].GetProperty("releaseId").GetString();
 
         var problem = await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { releaseId })), HttpStatusCode.UnprocessableEntity);
 
@@ -169,7 +169,7 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         ProwlarrConfigured();
         factory.Prowlarr.SearchAsync("APIREL-5", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true, [Release("r", 3)], null));
         var client = Client();
-        var releaseId = (await JsonAsync(await client.GetAsync($"/api/v1/movies/{movie.Id}/releases"))).GetProperty("releases")[0].GetProperty("releaseId").GetString();
+        var releaseId = (await JsonAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/releases/search", content: null))).GetProperty("releases")[0].GetProperty("releaseId").GetString();
 
         await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/grab", Body(new { releaseId })), HttpStatusCode.ServiceUnavailable);
         await factory.QBittorrent.DidNotReceiveWithAnyArgs().AddMagnetAsync(default!, default!, default);
@@ -191,13 +191,22 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         var movie = await SeedAsync(new Movie { Code = "APIREL-7" });
         var client = Client();
 
-        await ProblemAsync(await client.GetAsync($"/api/v1/movies/{movie.Id}/releases"), HttpStatusCode.ServiceUnavailable);
-        await ProblemAsync(await client.GetAsync("/api/v1/movies/999999/releases"), HttpStatusCode.NotFound);
+        await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/releases/search", content: null), HttpStatusCode.ServiceUnavailable);
+        await ProblemAsync(await client.PostAsync("/api/v1/movies/999999/releases/search", content: null), HttpStatusCode.NotFound);
 
         ProwlarrConfigured();
         factory.Prowlarr.SearchAsync("APIREL-7", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(false, null, "Prowlarr returned 500: boom"));
-        var problem = await ProblemAsync(await client.GetAsync($"/api/v1/movies/{movie.Id}/releases"), HttpStatusCode.BadGateway);
+        var problem = await ProblemAsync(await client.PostAsync($"/api/v1/movies/{movie.Id}/releases/search", content: null), HttpStatusCode.BadGateway);
         Assert.Contains("boom", problem.GetProperty("detail").GetString());
+    }
+
+    // API-10 (#293): searching stores releaseIds, so it's a POST; the GET it replaced is gone.
+    [Fact]
+    public async Task Releases_TheOldGetRoute_IsGone()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIREL-8" });
+
+        await ProblemAsync(await Client().GetAsync($"/api/v1/movies/{movie.Id}/releases"), HttpStatusCode.NotFound);
     }
 
     // ---- queue ----

@@ -24,15 +24,73 @@ public static class ApiActorPhotoOperations
     public static ApiError PortraitTooLarge(ImageUploadSettings settings) =>
         ApiError.Unprocessable($"Image size exceeds {settings.MaxSizeMb} MB limit.");
 
-    /// <summary>The actor's gallery, or not found when there's no such actor (the service answers an empty gallery for
-    /// one).</summary>
-    private static async Task<ApiOutcome<ActorPhotoGalleryData>> LoadGalleryAsync(int actorId, IActorService actors, IActorPhotoService photos, CancellationToken ct) =>
-        await actors.GetByIdAsync(actorId, ct) is null
-            ? ApiError.ActorNotFound(actorId)
-            : ApiOutcome.Ok(await photos.GetGalleryAsync(actorId, ct));
+    /// <summary>The largest photo upload request accepted when the batch and image limits work out to less, so a small
+    /// batch limit still leaves room for a clip (which has no size limit of its own).</summary>
+    public const long MinPhotosRequestLimit = 4L * 1024 * 1024 * 1024;
 
-    private static ApiError? AlbumMissing(int actorId, int? albumId, ActorPhotoGalleryData gallery) =>
-        albumId is { } id && gallery.Albums.All(a => a.Id != id) ? AlbumNotFound(actorId, id) : null;
+    /// <summary>Room for the multipart framing (boundaries, headers, the album id) around the uploaded files.</summary>
+    public const long FormOverheadBytes = 1024 * 1024;
+
+    /// <summary>The most a photo upload's request may hold: a full batch of images at the size limit, and at least
+    /// <see cref="MinPhotosRequestLimit"/>. A clip counts toward it, though it isn't held to the image limit.</summary>
+    public static long PhotosRequestLimit(ImageUploadSettings settings) =>
+        Math.Max(settings.MaxBatchFiles * (decimal)settings.MaxSizeBytes, MinPhotosRequestLimit) is var bytes && bytes < long.MaxValue / 2
+            ? (long)bytes + FormOverheadBytes
+            : long.MaxValue / 2;
+
+    public static ApiError PhotosTooLarge(ImageUploadSettings settings) =>
+        ApiError.Unprocessable($"The upload is too large: one request can hold at most {PhotosRequestLimit(settings) / (1024 * 1024)} MB. Send the files in smaller batches.");
+
+    public static ApiError TooManyPhotos(ImageUploadSettings settings) =>
+        ApiError.Unprocessable($"You can upload at most {settings.MaxBatchFiles} photos at a time.");
+
+    /// <summary>Whether a photo upload of <paramref name="contentLength"/> bytes may be read at all: refused when it's
+    /// over <see cref="PhotosRequestLimit"/>, or when the volume the form is buffered on has <paramref name="freeBytes"/>
+    /// free, too little to hold it. An unknown length passes; the caller caps it with
+    /// <see cref="UnknownLengthLimit"/>.</summary>
+    public static ApiError? CheckUploadSize(long? contentLength, long freeBytes, ImageUploadSettings settings)
+    {
+        if (contentLength > PhotosRequestLimit(settings))
+        {
+            return PhotosTooLarge(settings);
+        }
+        return contentLength > Usable(freeBytes)
+            ? NoSpaceForUpload()
+            : null;
+    }
+
+    private static ApiError NoSpaceForUpload() =>
+        ApiError.Unprocessable("There isn't enough free space on the server to receive this upload.");
+
+    /// <summary>Why reading an upload stopped at its size limit: the request limit, or for one that didn't say its length
+    /// the free space, when <see cref="UnknownLengthLimit"/> was that.</summary>
+    public static ApiError UploadCutOff(long? contentLength, long freeBytes, ImageUploadSettings settings) =>
+        contentLength is null && UnknownLengthLimit(freeBytes, settings) < PhotosRequestLimit(settings)
+            ? NoSpaceForUpload()
+            : PhotosTooLarge(settings);
+
+    /// <summary>The most to read of a photo upload that doesn't say its length: the request limit, or what the volume can
+    /// hold when that's less.</summary>
+    public static long UnknownLengthLimit(long freeBytes, ImageUploadSettings settings) =>
+        Math.Min(PhotosRequestLimit(settings), Usable(freeBytes));
+
+    // The same 5% DiskSpaceGuard leaves.
+    private static long Usable(long freeBytes) => freeBytes - freeBytes / 20;
+
+    /// <summary>Not found when there's no such actor, or when <paramref name="albumId"/> or <paramref name="photoId"/> is
+    /// given and isn't one of theirs; else null.</summary>
+    private static async Task<ApiError?> FindMissingAsync(int actorId, IActorService actors, IActorPhotoService photos, CancellationToken ct, int? albumId = null, int? photoId = null)
+    {
+        if (!await actors.ExistsAsync(actorId, ct))
+        {
+            return ApiError.ActorNotFound(actorId);
+        }
+        if (photoId is { } photo && !await photos.OwnsPhotoAsync(actorId, photo, ct))
+        {
+            return PhotoNotFound(actorId, photo);
+        }
+        return albumId is { } album && !await photos.OwnsAlbumAsync(actorId, album, ct) ? AlbumNotFound(actorId, album) : null;
+    }
 
     private static ApiError? ValidateAlbumName(string? name)
     {
@@ -47,8 +105,10 @@ public static class ApiActorPhotoOperations
 
     public static async Task<ApiOutcome<ActorGallery>> GetGalleryAsync(int actorId, IActorService actors, IActorPhotoService photos, string pathBase, CancellationToken ct)
     {
-        var gallery = await LoadGalleryAsync(actorId, actors, photos, ct);
-        return gallery.Error is { } error ? error : ApiOutcome.Ok(ApiMappers.ToActorGallery(actorId, gallery.Value!, pathBase));
+        // The service answers an empty gallery for an unknown actor.
+        return await FindMissingAsync(actorId, actors, photos, ct) is { } missing
+            ? missing
+            : ApiOutcome.Ok(ApiMappers.ToActorGallery(actorId, await photos.GetGalleryAsync(actorId, ct), pathBase));
     }
 
     /// <summary>Adds the uploaded images and clips to the actor's gallery, into <paramref name="albumId"/> when given,
@@ -68,14 +128,9 @@ public static class ApiActorPhotoOperations
         {
             return ApiError.Invalid("files", "Send at least one image or clip.");
         }
-        var before = await LoadGalleryAsync(actorId, actors, photos, ct);
-        if (before.Error is { } error)
-        {
-            return error;
-        }
-        return AlbumMissing(actorId, albumId, before.Value!) is { } missing
+        return await FindMissingAsync(actorId, actors, photos, ct, albumId) is { } missing
             ? missing
-            : await UploadAsync(actorId, items, albumId, before.Value!, photos, pathBase, ct);
+            : await UploadAsync(actorId, items, albumId, photos, pathBase, ct);
     }
 
     /// <summary>Fetches one image from <paramref name="url"/> (a JPEG, PNG or WebP, within the upload size limit,
@@ -95,12 +150,7 @@ public static class ApiActorPhotoOperations
         {
             return ApiError.Invalid("url", "url is required.");
         }
-        var before = await LoadGalleryAsync(actorId, actors, photos, ct);
-        if (before.Error is { } error)
-        {
-            return error;
-        }
-        if (AlbumMissing(actorId, albumId, before.Value!) is { } missing)
+        if (await FindMissingAsync(actorId, actors, photos, ct, albumId) is { } missing)
         {
             return missing;
         }
@@ -109,14 +159,13 @@ public static class ApiActorPhotoOperations
         {
             return ApiError.Unprocessable(download.ErrorMessage ?? "The image couldn't be downloaded.");
         }
-        return await UploadAsync(actorId, [bytes], albumId, before.Value!, photos, pathBase, ct);
+        return await UploadAsync(actorId, [bytes], albumId, photos, pathBase, ct);
     }
 
     private static async Task<ApiOutcome<ActorPhotosAdded>> UploadAsync(
         int actorId,
         IReadOnlyList<ActorPhotoUploadItem> items,
         int? albumId,
-        ActorPhotoGalleryData before,
         IActorPhotoService photos,
         string pathBase,
         CancellationToken ct)
@@ -126,10 +175,8 @@ public static class ApiActorPhotoOperations
         {
             return ApiError.Unprocessable(result.ErrorMessage);
         }
-        // The service doesn't say which rows it made, so they're the photos the gallery didn't have before.
-        var existing = before.Photos.Select(p => p.Id).ToHashSet();
-        var after = await photos.GetGalleryAsync(actorId, ct);
-        return ApiOutcome.Ok(new ActorPhotosAdded([.. after.Photos.Where(p => !existing.Contains(p.Id)).Select(p => ApiMappers.ToActorPhotoItem(p, pathBase))]));
+        var added = await photos.GetPhotosAsync(actorId, result.PhotoIds, ct);
+        return ApiOutcome.Ok(new ActorPhotosAdded([.. added.Select(p => ApiMappers.ToActorPhotoItem(p, pathBase))]));
     }
 
     /// <summary>Reads a PATCH /actors/{id}/photos/{photoId} body (<see cref="ActorPhotoMoveRequest"/>): <c>albumId</c>
@@ -170,16 +217,7 @@ public static class ApiActorPhotoOperations
     /// <paramref name="albumId"/>. The photo afterwards.</summary>
     public static async Task<ApiOutcome<ActorPhotoItem>> MovePhotoAsync(int actorId, int photoId, int? albumId, IActorService actors, IActorPhotoService photos, string pathBase, CancellationToken ct)
     {
-        var gallery = await LoadGalleryAsync(actorId, actors, photos, ct);
-        if (gallery.Error is { } error)
-        {
-            return error;
-        }
-        if (gallery.Value!.Photos.All(p => p.Id != photoId))
-        {
-            return PhotoNotFound(actorId, photoId);
-        }
-        if (AlbumMissing(actorId, albumId, gallery.Value) is { } missing)
+        if (await FindMissingAsync(actorId, actors, photos, ct, albumId, photoId) is { } missing)
         {
             return missing;
         }
@@ -188,7 +226,7 @@ public static class ApiActorPhotoOperations
         {
             return ApiError.Unprocessable(result.ErrorMessage);
         }
-        return (await photos.GetGalleryAsync(actorId, ct)).Photos.FirstOrDefault(p => p.Id == photoId) is { } moved
+        return (await photos.GetPhotosAsync(actorId, [photoId], ct)).FirstOrDefault() is { } moved
             ? ApiOutcome.Ok(ApiMappers.ToActorPhotoItem(moved, pathBase))
             : PhotoNotFound(actorId, photoId);
     }
@@ -200,7 +238,7 @@ public static class ApiActorPhotoOperations
         {
             return ApiError.ActorNotFound(actorId);
         }
-        if ((await photos.GetGalleryAsync(actorId, ct)).Photos.All(p => p.Id != photoId))
+        if (!await photos.OwnsPhotoAsync(actorId, photoId, ct))
         {
             return PhotoNotFound(actorId, photoId);
         }
@@ -215,12 +253,12 @@ public static class ApiActorPhotoOperations
         {
             return invalid;
         }
-        var gallery = await LoadGalleryAsync(actorId, actors, photos, ct);
-        if (gallery.Error is { } error)
+        if (await FindMissingAsync(actorId, actors, photos, ct) is { } missing)
         {
-            return error;
+            return missing;
         }
-        if (NameTaken(gallery.Value!, name!, exceptAlbumId: null) is { } taken)
+        var albums = await photos.GetAlbumsAsync(actorId, ct);
+        if (NameTaken(albums, name!, exceptAlbumId: null) is { } taken)
         {
             return taken;
         }
@@ -235,16 +273,16 @@ public static class ApiActorPhotoOperations
         {
             return invalid;
         }
-        var gallery = await LoadGalleryAsync(actorId, actors, photos, ct);
-        if (gallery.Error is { } error)
+        if (await FindMissingAsync(actorId, actors, photos, ct) is { } missing)
         {
-            return error;
+            return missing;
         }
-        if (gallery.Value!.Albums.FirstOrDefault(a => a.Id == albumId) is not { } album)
+        var albums = await photos.GetAlbumsAsync(actorId, ct);
+        if (albums.FirstOrDefault(a => a.Id == albumId) is not { } album)
         {
             return AlbumNotFound(actorId, albumId);
         }
-        if (NameTaken(gallery.Value, name!, exceptAlbumId: albumId) is { } taken)
+        if (NameTaken(albums, name!, exceptAlbumId: albumId) is { } taken)
         {
             return taken;
         }
@@ -255,8 +293,8 @@ public static class ApiActorPhotoOperations
     }
 
     // The service compares the trimmed name exactly, as SQLite's = does.
-    private static ApiError? NameTaken(ActorPhotoGalleryData gallery, string name, int? exceptAlbumId) =>
-        gallery.Albums.FirstOrDefault(a => a.Id != exceptAlbumId && string.Equals(a.Name, name.Trim(), StringComparison.Ordinal)) is { } other
+    private static ApiError? NameTaken(IReadOnlyList<ActorPhotoAlbumSummary> albums, string name, int? exceptAlbumId) =>
+        albums.FirstOrDefault(a => a.Id != exceptAlbumId && string.Equals(a.Name, name.Trim(), StringComparison.Ordinal)) is { } other
             ? ApiError.Conflict("The actor already has an album with this name.", new Dictionary<string, object?> { ["albumId"] = other.Id })
             : null;
 
@@ -264,12 +302,12 @@ public static class ApiActorPhotoOperations
     /// with it, files and all. The album as it was, with how many photos went with it.</summary>
     public static async Task<ApiOutcome<ActorAlbumItem>> DeleteAlbumAsync(int actorId, int albumId, IActorService actors, IActorPhotoService photos, CancellationToken ct)
     {
-        var gallery = await LoadGalleryAsync(actorId, actors, photos, ct);
-        if (gallery.Error is { } error)
+        if (await FindMissingAsync(actorId, actors, photos, ct) is { } missing)
         {
-            return error;
+            return missing;
         }
-        if (gallery.Value!.Albums.FirstOrDefault(a => a.Id == albumId) is not { } album)
+        var albums = await photos.GetAlbumsAsync(actorId, ct);
+        if (albums.FirstOrDefault(a => a.Id == albumId) is not { } album)
         {
             return AlbumNotFound(actorId, albumId);
         }
@@ -288,7 +326,7 @@ public static class ApiActorPhotoOperations
         string pathBase,
         CancellationToken ct)
     {
-        if (await actors.GetByIdAsync(actorId, ct) is null)
+        if (!await actors.ExistsAsync(actorId, ct))
         {
             return ApiError.ActorNotFound(actorId);
         }
@@ -320,19 +358,14 @@ public static class ApiActorPhotoOperations
         {
             return ApiError.Invalid(hasUrl ? "photoId" : "url", hasUrl ? "Send url or photoId, not both." : "Send url or photoId.");
         }
-        var gallery = await LoadGalleryAsync(actorId, actors, photos, ct);
-        if (gallery.Error is { } error)
+        if (await FindMissingAsync(actorId, actors, photos, ct, photoId: photoId) is { } missing)
         {
-            return error;
+            return missing;
         }
 
         byte[] imageBytes;
         if (photoId is { } id)
         {
-            if (gallery.Value!.Photos.All(p => p.Id != id))
-            {
-                return PhotoNotFound(actorId, id);
-            }
             if (await photos.GetPhotoBytesAsync(actorId, id, ct) is not { } photoBytes)
             {
                 return ApiError.Unprocessable("The photo's image file is missing.");
@@ -375,7 +408,7 @@ public static class ApiActorPhotoOperations
     /// changes. The actor afterwards.</summary>
     public static async Task<ApiOutcome<ActorDetail>> ResetPortraitAsync(int actorId, IActorService actors, IActorImageCacheService images, string pathBase, CancellationToken ct)
     {
-        if (await actors.GetByIdAsync(actorId, ct) is null)
+        if (!await actors.ExistsAsync(actorId, ct))
         {
             return ApiError.ActorNotFound(actorId);
         }

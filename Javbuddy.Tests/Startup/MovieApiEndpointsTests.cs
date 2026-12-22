@@ -431,6 +431,34 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     }
 
     [Fact]
+    public async Task NfoCheck_AnswersTheStatus_AndAnUnknownMovieIs404()
+    {
+        var movie = await SeedMovieAsync(new Movie { Code = "APINF-2", Status = MovieStatus.Got });
+
+        var nfo = await JsonAsync(await Client().PostAsync($"/api/v1/movies/{movie.Id}/nfo/check", content: null));
+
+        Assert.Equal("APINF-2", nfo.GetProperty("code").GetString());
+        Assert.Equal("none", nfo.GetProperty("direction").GetString());
+        await AssertProblemAsync(await Client().PostAsync("/api/v1/movies/987654/nfo/check", content: null), HttpStatusCode.NotFound);
+    }
+
+    // API-10 (#293): the GET reports a stale recorded drift as it is now, without correcting it; the POST records it.
+    [Fact]
+    public async Task Nfo_TheGetLeavesTheRecordedDriftAlone_AndTheCheckRecordsIt()
+    {
+        var movie = await SeedMovieAsync(new Movie { Code = "APINF-3", Status = MovieStatus.Got, NfoDriftKind = NfoDriftKind.ExternalEdit, NfoConflictDetails = "stale" });
+        Task<NfoDriftKind> RecordedAsync() => ReadAsync(db => db.Movies.Where(m => m.Id == movie.Id).Select(m => m.NfoDriftKind).SingleAsync());
+
+        var read = await JsonAsync(await Client().GetAsync($"/api/v1/movies/{movie.Id}/nfo"));
+        Assert.Equal("none", read.GetProperty("direction").GetString());
+        Assert.Equal(NfoDriftKind.ExternalEdit, await RecordedAsync());
+
+        var check = await JsonAsync(await Client().PostAsync($"/api/v1/movies/{movie.Id}/nfo/check", content: null));
+        Assert.Equal("none", check.GetProperty("direction").GetString());
+        Assert.Equal(NfoDriftKind.None, await RecordedAsync());
+    }
+
+    [Fact]
     public async Task DeletePreview_WithNoFolderOnDisk_IsEmpty_AndDeletesNothing()
     {
         var movie = await SeedMovieAsync(new Movie { Code = "APIDP-1", Status = MovieStatus.Got });
