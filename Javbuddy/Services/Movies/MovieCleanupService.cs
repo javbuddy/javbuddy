@@ -504,6 +504,7 @@ public class MovieCleanupService(
         var raw = await db.Actors
             .AsNoTracking()
             .Where(a => a.FirstName != null && a.IsFavorite)
+            .AsSingleQuery()
             .Select(a => new
             {
                 a.Id,

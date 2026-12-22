@@ -37,6 +37,7 @@ public static class TrickplayMainFiles
     {
         var rows = await movies.AsNoTracking()
             .Where(m => m.Code != null && m.Code != "")
+            .AsSingleQuery()
             .Select(m => new
             {
                 m.Id,

@@ -155,17 +155,20 @@ public static class ClipAssignments
         var scenes = (await db.Scenes.AsNoTracking()
                 .Include(s => s.SceneActors).ThenInclude(sa => sa.MovieActor).ThenInclude(ma => ma.Actor)
                 .Where(s => ids.Contains(s.MovieId))
+                .AsSingleQuery()
                 .ToListAsync(ct))
             .ToLookup(s => s.MovieId);
         var highlights = (await db.MovieHighlights.AsNoTracking()
                 .Include(h => h.HighlightActors).ThenInclude(ha => ha.MovieActor).ThenInclude(ma => ma.Actor)
                 .Where(h => ids.Contains(h.MovieId))
+                .AsSingleQuery()
                 .ToListAsync(ct))
             .ToLookup(h => h.MovieId);
         var apexes = (await db.MovieApexes.AsNoTracking()
                 .Include(a => a.ApexActors).ThenInclude(aa => aa.MovieActor).ThenInclude(ma => ma.Actor)
                 .Where(a => ids.Contains(a.MovieId))
                 .OrderBy(a => a.Seconds).ThenBy(a => a.Id)
+                .AsSingleQuery()
                 .ToListAsync(ct))
             .ToLookup(a => a.MovieId);
 

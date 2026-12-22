@@ -428,6 +428,7 @@ public class LibraryRescanTask(
             // Got since the projection above isn't touched.
             var movies = await db.Movies.Include(m => m.MovieFiles)
                 .Where(m => ids.Contains(m.Id) && m.Status == MovieStatus.Got)
+                .AsSingleQuery()
                 .ToListAsync(ct);
             foreach (var movie in movies)
             {
