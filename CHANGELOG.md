@@ -154,6 +154,7 @@ Conventions:
 - **Labels, a filter name and heading levels for screen readers** in Settings › Connections and the torrent sort wizard (#308).
 - **The "queued" message on System › Tasks goes away** after a few seconds (#308).
 - **A video repair finishing late no longer shows its result** in another movie's repair dialog (#308).
+- **A double click on Skip, Snooze or Blacklist in Movie Cleanup** no longer acts on the next movie too (#308).
 
 ### Security
 

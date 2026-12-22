@@ -10,6 +10,7 @@ using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tags;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -263,6 +264,61 @@ public class MovieCleanupTests : BunitContext
         Assert.Contains("SKP-2", cut.Find(".cleanup-code").TextContent);
         _ = cleanupService.DidNotReceive().DeleteAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
         _ = cleanupService.DidNotReceive().SnoozeAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+        _ = cleanupService.DidNotReceive().BlacklistAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(".cleanup-snooze-btn")]
+    [InlineData(".cleanup-blacklist-btn")]
+    [InlineData(".cleanup-skip-btn")]
+    public void TheSecondClickOfADoubleClick_DoesNothingToTheNextMovie(string button)
+    {
+        var cleanupService = Substitute.For<IMovieCleanupService>();
+        cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
+        Queued([
+            new Movie { Id = 1, Code = "DBL-1", Status = MovieStatus.Got },
+            new Movie { Id = 2, Code = "DBL-2", Status = MovieStatus.Got },
+        ]));
+        cleanupService.SnoozeAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        cleanupService.BlacklistAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        using var factory = SetUpServices(cleanupService);
+        var cut = Render<MovieCleanup>();
+
+        // The browser counts the clicks of one double click, even when the card changed between them.
+        cut.Find(button).Click(new MouseEventArgs { Detail = 1 });
+        cut.Find(button).Click(new MouseEventArgs { Detail = 2 });
+
+        Assert.Contains("DBL-2", cut.Find(".cleanup-code").TextContent);
+        cleanupService.Received(1).AdvanceSession(Arg.Any<Movie>(), Arg.Any<CleanupOutcome>());
+        _ = cleanupService.DidNotReceive().SnoozeAsync(2, Arg.Any<CancellationToken>());
+        _ = cleanupService.DidNotReceive().BlacklistAsync(2, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(".cleanup-snooze-btn")]
+    [InlineData(".cleanup-blacklist-btn")]
+    [InlineData(".cleanup-skip-btn")]
+    public void AClickWhileAnActionRuns_DoesNothingMore(string button)
+    {
+        var cleanupService = Substitute.For<IMovieCleanupService>();
+        cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
+        Queued([
+            new Movie { Id = 1, Code = "RUN-1", Status = MovieStatus.Got },
+            new Movie { Id = 2, Code = "RUN-2", Status = MovieStatus.Got },
+        ]));
+        var pending = new TaskCompletionSource<OperationResult>();
+        cleanupService.SnoozeAsync(1, Arg.Any<CancellationToken>()).Returns(pending.Task);
+        using var factory = SetUpServices(cleanupService);
+        var cut = Render<MovieCleanup>();
+
+        // A click can be on its way before the browser has drawn the buttons disabled.
+        cut.Find(".cleanup-snooze-btn").Click();
+        cut.Find(button).Click();
+        pending.SetResult(OperationResult.Ok());
+
+        cut.WaitForAssertion(() => Assert.Contains("RUN-2", cut.Find(".cleanup-code").TextContent));
+        cleanupService.Received(1).AdvanceSession(Arg.Any<Movie>(), Arg.Any<CleanupOutcome>());
+        _ = cleanupService.Received(1).SnoozeAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
         _ = cleanupService.DidNotReceive().BlacklistAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
