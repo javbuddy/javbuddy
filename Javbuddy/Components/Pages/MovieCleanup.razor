@@ -57,7 +57,7 @@
                 }
                 <label class="cleanup-order-label" for="cleanup-order">
                     Queue order
-                    <select id="cleanup-order" @bind="selectedOrder" @bind:after="OnOrderChangedAsync">
+                    <select id="cleanup-order" @bind="selectedOrder" @bind:after="OnOrderChangedAsync" disabled="@acting">
                         <option value="Random">Random</option>
                         <option value="ByActress">By actress</option>
                         <option value="OldestAdded">Oldest added first</option>

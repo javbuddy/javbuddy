@@ -713,7 +713,9 @@
         }
         actorTagsLoadedFor = (Movie.Id, Cast, Scenes, Highlights, Apexes);
         actorTags = await ActorTagService.GetEffectiveAsync(Movie.Id);
-        actorTagLibrary = await ActorTagService.GetActorTagsAsync();
+        // The library only labels the tags in the actors' popovers: without any there is nothing to label.
+        var tagged = actorTags.Scenes.Values.Concat(actorTags.Highlights.Values).Concat(actorTags.Apexes.Values).Any(t => t.Count > 0);
+        if (tagged) actorTagLibrary = await ActorTagService.GetActorTagsAsync();
     }
 
     // A card's actors with their avatars; inheritedFrom (a highlight's "scene 2" / "the cast")

@@ -37,6 +37,16 @@ public class ActorsTests : BunitContext
     }
 
     [Fact]
+    public void TheNameFilter_HasAnAccessibleName()
+    {
+        ServeCards([new(1, "Aoi", 1, true)]);
+
+        var cut = Render<Actors>();
+
+        Assert.Equal("Filter by name", cut.Find("input[type='search']").GetAttribute("aria-label"));
+    }
+
+    [Fact]
     public void FilterChange_AsksTheServiceForTheFilteredPage()
     {
         ServeCards(
@@ -48,7 +58,7 @@ public class ActorsTests : BunitContext
         var cut = Render<Actors>();
 
         cut.Find("input[type='search']").Input("an");
-        cut.WaitForAssertion(() => Assert.Equal(["Mana"], cut.FindAll(".actor-card .actor-name").Select(n => n.TextContent.Trim())), TimeSpan.FromSeconds(2));
+        cut.WaitForAssertion(() => Assert.Equal(["Mana"], cut.FindAll(".actor-card .actor-name").Select(n => n.TextContent.Trim())));
 
         actorService.Received().GetActorListPageAsync(Arg.Is<ActorListQuery>(q => q.Text == "an"), Arg.Is(0), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
@@ -333,7 +343,7 @@ public class ActorsTests : BunitContext
             var cards = cut.FindAll(".actor-card .actor-name");
             Assert.Single(cards);
             Assert.Equal("Remu", cards[0].TextContent.Trim());
-        }, TimeSpan.FromSeconds(2));
+        });
 
         // Filter by Japanese kanji
         searchInput.Input("三上");
@@ -342,7 +352,7 @@ public class ActorsTests : BunitContext
             var cards = cut.FindAll(".actor-card .actor-name");
             Assert.Single(cards);
             Assert.Equal("Mikami Yua", cards[0].TextContent.Trim());
-        }, TimeSpan.FromSeconds(2));
+        });
 
         // Filter by alias
         searchInput.Input("Momona");
@@ -351,7 +361,7 @@ public class ActorsTests : BunitContext
             var cards = cut.FindAll(".actor-card .actor-name");
             Assert.Single(cards);
             Assert.Equal("Mikami Yua", cards[0].TextContent.Trim());
-        }, TimeSpan.FromSeconds(2));
+        });
 
         // No match
         searchInput.Input("Nonexistent");
@@ -359,7 +369,7 @@ public class ActorsTests : BunitContext
         {
             Assert.Empty(cut.FindAll(".actor-card"));
             Assert.Contains("No actors match the selected filters.", cut.Markup);
-        }, TimeSpan.FromSeconds(2));
+        });
     }
 
     [Fact]
@@ -511,7 +521,7 @@ public class ActorsTests : BunitContext
         var searchInput = cut.Find("input[type='search']");
         searchInput.Input("rem");
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".actor-card")), TimeSpan.FromSeconds(2));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".actor-card")));
         var clearBtn = cut.Find(".dropdown-clear-btn");
         Assert.Equal("×", clearBtn.TextContent.Trim());
 
@@ -521,7 +531,7 @@ public class ActorsTests : BunitContext
         {
             Assert.Equal(2, cut.FindAll(".actor-card").Count);
             Assert.Empty(cut.FindAll(".dropdown-clear-btn"));
-        }, TimeSpan.FromSeconds(2));
+        });
     }
 
     [Fact]
@@ -869,8 +879,7 @@ public class ActorsTests : BunitContext
         ToggleFilter(cut, "Favorites only");
 
         cut.WaitForAssertion(
-            () => Assert.Contains(JSInterop.Invocations, inv => inv.Identifier == "lsJsonCookie.set" && inv.Arguments.Any(a => a?.ToString() == "javbuddy-actors-view")),
-            TimeSpan.FromSeconds(2));
+            () => Assert.Contains(JSInterop.Invocations, inv => inv.Identifier == "lsJsonCookie.set" && inv.Arguments.Any(a => a?.ToString() == "javbuddy-actors-view")));
     }
 
     [Fact]

@@ -201,7 +201,8 @@ public class LocalLibraryClient(
     IMediaInfoProber mediaInfoProber,
     ILogger<LocalLibraryClient> logger,
     ITrickplayTrigger? trickplayTrigger = null,
-    IMainVideoChangeHandler? mainVideoChanged = null) : ILocalLibraryClient
+    IMainVideoChangeHandler? mainVideoChanged = null,
+    LocalLibraryRootPathsCache? rootPathsCache = null) : ILocalLibraryClient
 {
     private static readonly string[] VideoExtensions = MovieVersionParser.VideoExtensions;
 
@@ -234,6 +235,11 @@ public class LocalLibraryClient(
             return envPaths;
         }
 
+        return rootPathsCache is null ? await ReadRootPathsAsync(ct) : await rootPathsCache.GetAsync(() => ReadRootPathsAsync(ct));
+    }
+
+    private async Task<List<string>> ReadRootPathsAsync(CancellationToken ct)
+    {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var settings = await db.LocalLibrarySettings.ReadSingleRowAsync(ct);
         return ParseRootPaths(settings?.RootPaths);

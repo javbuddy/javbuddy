@@ -1,7 +1,7 @@
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.Configuration;
 
 namespace Javbuddy.E2ETests.Fixtures;
 
@@ -11,11 +11,13 @@ namespace Javbuddy.E2ETests.Fixtures;
 /// transport — <see cref="WebApplicationFactory{TEntryPoint}.UseKestrel(int)"/> below makes it
 /// bind a real Kestrel socket on a free loopback port instead.
 /// Backed by an isolated, throwaway SQLite file (never a developer's real database) that
-/// Program.cs's startup <c>db.Database.Migrate()</c> creates on first use.
+/// Program.cs's startup <c>db.Database.Migrate()</c> creates on first use, in a temp folder of its own
+/// (<see cref="IsolatedAppSettings"/>).
 /// </summary>
 public sealed class JavbuddyAppFactory : WebApplicationFactory<Program>
 {
-    private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"javbuddy-e2e-{Guid.NewGuid():N}.db");
+    // The database and everything the app writes (image cache, objects, backups, keys), deleted on dispose.
+    private readonly string _root = Path.Combine(Path.GetTempPath(), $"javbuddy-e2e-{Guid.NewGuid():N}");
 
     public JavbuddyAppFactory() => UseKestrel(0);
 
@@ -29,56 +31,11 @@ public sealed class JavbuddyAppFactory : WebApplicationFactory<Program>
     public IReadOnlyDictionary<string, string> IntegrationSettings { get; init; } = new Dictionary<string, string>();
 
     // WebApplicationFactory defaults to (and static-web-asset serving of blazor.web.js etc. only
-    // works under) the "Development" environment — see the long comment on BlankIntegrationSettings
-    // below for why that's a hazard here and how it's neutralized without changing environment.
-    private static readonly IReadOnlyDictionary<string, string> BlankIntegrationSettings = new Dictionary<string, string>
-    {
-        ["Javinizer:BaseUrl"] = "",
-        ["Javinizer:ExternalUrl"] = "",
-        ["Javinizer:ApiKey"] = "",
-        ["Javinizer:ApiToken"] = "",
-        ["Prowlarr:BaseUrl"] = "",
-        ["Prowlarr:ExternalUrl"] = "",
-        ["Prowlarr:ApiKey"] = "",
-        ["Jellyfin:BaseUrl"] = "",
-        ["Jellyfin:ExternalUrl"] = "",
-        ["Jellyfin:ApiKey"] = "",
-        ["QBittorrent:BaseUrl"] = "",
-        ["QBittorrent:ExternalUrl"] = "",
-        ["QBittorrent:ApiKey"] = "",
-        ["QBittorrent:Category"] = "",
-        ["LocalLibrary:RootPaths"] = "",
-        ["R18Dev:DumpSourceOverride"] = "",
-    };
-
+    // works under) the "Development" environment, which loads a developer's own gitignored
+    // appsettings.Development.json; IsolatedAppSettings neutralizes it without changing environment.
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseSetting("ConnectionStrings:Default", $"Data Source={_dbPath}");
-
-        // The "Development" environment (required above for static assets) loads a developer's own
-        // gitignored appsettings.Development.json, which can hold real integration credentials and paths.
-        // Blank every one of those keys first so the suite never inherits or acts on them; IntegrationSettings
-        // below then overrides the ones this run points at a fake.
-        //
-        // Array settings (LocalLibrary:RootPaths) bind as child keys
-        // ("...:0"), and UseSetting on the parent key can't remove children a lower-priority provider
-        // defined, so those child keys are blanked too.
-        builder.ConfigureAppConfiguration((context, config) =>
-        {
-            var arrayShapedKeys = new[] { "LocalLibrary:RootPaths" };
-            var childOverrides = arrayShapedKeys
-                .SelectMany(key => context.Configuration.GetSection(key).GetChildren())
-                .ToDictionary(child => child.Path, _ => (string?)"");
-            if (childOverrides.Count > 0)
-            {
-                config.AddInMemoryCollection(childOverrides);
-            }
-        });
-
-        foreach (var (key, value) in BlankIntegrationSettings)
-        {
-            builder.UseSetting(key, value);
-        }
+        IsolatedAppSettings.Apply(builder, _root);
         foreach (var (key, value) in IntegrationSettings)
         {
             builder.UseSetting(key, value);
@@ -94,8 +51,12 @@ public sealed class JavbuddyAppFactory : WebApplicationFactory<Program>
         // release the file handle on its own — deleting it straight after would otherwise fail
         // with "The process cannot access the file" on Windows.
         SqliteConnection.ClearAllPools();
-        File.Delete(_dbPath);
-        File.Delete(_dbPath + "-wal");
-        File.Delete(_dbPath + "-shm");
+        try
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 }

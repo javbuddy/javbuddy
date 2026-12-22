@@ -323,7 +323,7 @@ public class FfmpegGateTests
     /// <summary>Returns on the first true result: the condition is not evaluated again.</summary>
     private static async Task WaitForAsync(Func<bool> condition, string description)
     {
-        var timeout = TimeSpan.FromSeconds(5);
+        var timeout = TimeSpan.FromSeconds(10);
         var elapsed = Stopwatch.StartNew();
         while (!condition())
         {

@@ -13,7 +13,8 @@ public class UptimeClockTests : BunitContext
     {
         module = JSInterop.SetupModule(ModulePath);
         module.SetupVoid("start", _ => true);
-        module.SetupVoid("dispose", _ => true);
+        // Completed: disposing the context waits on the component's dispose call.
+        module.SetupVoid("dispose", _ => true).SetVoidResult();
     }
 
     [Fact]

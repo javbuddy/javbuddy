@@ -11,7 +11,9 @@ public static class DeoVrEndpoints
 {
     public static void MapDeoVrEndpoints(this WebApplication app)
     {
-        var routes = app.MapGroup(DeoVrUrls.Root).DisableAntiforgery();
+        // A bare 404, not the HTML not-found page: re-executing it for a POST runs into the page's antiforgery check,
+        // which turned the answer into a 400.
+        var routes = app.MapGroup(DeoVrUrls.Root).DisableAntiforgery().WithMetadata(new SkipStatusCodePages());
 
         // The list DeoVR opens when given just Javbuddy's address: one list per group, in order.
         routes.MapMethods("", ["GET", "POST"], async (HttpContext http, IDeoVrService deoVr, CancellationToken ct) =>

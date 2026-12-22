@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using Bunit;
 
@@ -9,8 +10,17 @@ internal static class BunitDefaults
     /// running the whole suite in parallel overshoots (a 250ms search debounce plus the reload it
     /// triggers, or a background job's continuation). A passing wait returns as soon as its
     /// condition holds, so the longer ceiling only slows down a test that fails anyway.</summary>
+    /// <remarks>Also pins the culture for the whole assembly: tests assert literal numbers and dates ("4,430 (8.5 GB)"),
+    /// which the app formats in the current culture, so they'd fail on a machine set to German or French.</remarks>
     [ModuleInitializer]
-    internal static void Initialize() => BunitContext.DefaultWaitTimeout = TimeSpan.FromSeconds(10);
+    internal static void Initialize()
+    {
+        BunitContext.DefaultWaitTimeout = TimeSpan.FromSeconds(10);
+        CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
+        CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.InvariantCulture;
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+        CultureInfo.CurrentUICulture = CultureInfo.InvariantCulture;
+    }
 }
 
 internal static class BunitJSInteropExtensions

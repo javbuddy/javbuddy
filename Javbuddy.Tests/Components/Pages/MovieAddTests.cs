@@ -34,7 +34,7 @@ public class MovieAddTests : BunitContext
 
         cut.Find("input.form-control").Input("ssis-00");
 
-        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("button.add-suggestion").Count), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll("button.add-suggestion").Count));
         Assert.Contains("2024-02-03", cut.FindAll("button.add-suggestion")[0].TextContent);
         Assert.Contains("In library (Got)", cut.FindAll("button.add-suggestion")[1].TextContent);
 
@@ -55,7 +55,7 @@ public class MovieAddTests : BunitContext
         catalog.SuggestAsync("ssis", Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new[] { Row("SSIS-001") });
         var cut = Render<MovieAdd>();
         cut.Find("input.form-control").Input("ssis");
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("button.add-suggestion")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("button.add-suggestion")));
 
         cut.Find("input.form-control").Input("");
 

@@ -200,7 +200,7 @@ public class ImageLightboxModalTests : BunitContext
         importTcs.SetResult(module);
 
         // The rest of OnAfterRenderAsync runs on the renderer's dispatcher once the import resolves.
-        for (var i = 0; i < 100 && !module.ReceivedCalls().Any(); i++) await Task.Delay(10);
+        for (var i = 0; i < 1000 && !module.ReceivedCalls().Any(); i++) await Task.Delay(10);
 
         _ = module.Received(1).DisposeAsync();
 #pragma warning disable BL0016 // NSubstitute verification, not a real JS interop call
