@@ -17,27 +17,52 @@ Test classes derive from bUnit's `BunitContext` (this project uses bUnit v2's `B
 
 ```csharp
 using Bunit;
+using Javbuddy.Components.Layout;
 using Javbuddy.Data;
+using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Monitoring;
+using Javbuddy.Services.MovieDiscovery;
+using Javbuddy.Services.QBittorrent;
+using Javbuddy.Services.Tasks;
+using Javbuddy.Services.Torrents;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 
-public class NavMenuTests : BunitContext
+public class NavMenuBadgeTests : BunitContext
 {
     private TestDbContextFactory SetUpServices()
     {
-        var factory = new TestDbContextFactory();
+        var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
+
+        // Everything else NavMenu and its services inject.
+        Services.AddSingleton(Substitute.For<IDiscoverySettingsService>());
+        Services.AddSingleton(Substitute.For<IQBittorrentClient>());
         Services.AddSingleton(Substitute.For<ILogger<NavMenu>>());
+        Services.AddSingleton(Substitute.For<ILogger<BackgroundJobRunner>>());
+        Services.AddSingleton(new TorrentChangeNotifier());
+        var taskNotifier = new ScheduledTaskChangeNotifier();
+        Services.AddSingleton(taskNotifier);
+        Services.AddSingleton(new TaskActivityTracker(taskNotifier, TimeProvider.System));
+        Services.AddSingleton<ScheduledTaskRunTracker>();
+        Services.AddSingleton<BackgroundJobRunner>();
+        Services.AddSingleton<ScheduledTaskLauncher>();
+        Services.AddScoped<ITorrentQueueService, TorrentQueueService>();
+        Services.AddScoped<IScheduledTaskOverviewService, ScheduledTaskOverviewService>();
         return factory;
     }
 }
 ```
 
+Create the factory with `TestDbContextFactory.ForComponents()`, never `new TestDbContextFactory()`: the constructor follows `JAVBUDDY_TEST_POSTGRES`, and component tests must stay on SQLite. They assert right after an event handler returns, which relies on SQLite completing async calls synchronously; Npgsql's really are asynchronous, so such a test fails or flakes on PostgreSQL. If the code under test uses several contexts at once, use `TestDbContextFactory.ForComponentsWithConnectionPerContext()`.
+
 ## Database-Backed Components
 
-Reuse `Javbuddy.Tests/TestSupport/TestDbContextFactory.cs` (an `IDbContextFactory<AppDbContext>` backed by an in-memory SQLite connection — exercises real provider behavior, unlike EF Core's `InMemory` provider) exactly as `AGENTS.md` requires. Its underlying connection must stay open for the test's lifetime, so `using`/`await using` the factory and dispose it when the test is done:
+Reuse `Javbuddy.Tests/TestSupport/TestDbContextFactory.cs` (for component tests an `IDbContextFactory<AppDbContext>` backed by an in-memory SQLite connection — exercises real provider behavior, unlike EF Core's `InMemory` provider) exactly as `AGENTS.md` requires. Its underlying connection must stay open for the test's lifetime, so `using`/`await using` the factory and dispose it when the test is done:
 
 ```csharp
 [Fact]
@@ -46,7 +71,8 @@ public async Task QueuedAndDownloadingTorrents_ShowInTheBadge()
     using var factory = SetUpServices();
     await using (var db = await factory.CreateDbContextAsync())
     {
-        db.Movies.Add(new Movie { Code = "AAA-001" });
+        var movie = new Movie { Code = "AAA-001" };
+        db.TorrentDownloads.Add(new TorrentDownload { Movie = movie, MovieCode = movie.Code, Status = TorrentDownloadStatus.Queued });
         await db.SaveChangesAsync();
     }
 

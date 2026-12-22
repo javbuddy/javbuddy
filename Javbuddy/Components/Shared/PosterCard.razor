@@ -6,8 +6,8 @@
                 @* decoding="async" keeps a poster's decode off the main thread, which matters when a
                    fast scroll mounts dozens of cards at once. The flash that gap could cause is covered
                    instead: the card already shows a blurred stand-in of the poster (PlaceholderBlurHash, painted by
-                   App.razor's script, with its average colour as the plain background), and the image fades in
-                   over it once loaded (App.razor's `poster-pending` flag). *@
+                   wwwroot/js/app-shell.js, with its average colour as the plain background), and the image fades in
+                   over it once loaded (app-shell.js's `poster-pending` flag). *@
                 @if (Loading == PosterImageLoading.Eager)
                 {
                     <img src="@ImageUrl" alt="@AltText" decoding="async" />

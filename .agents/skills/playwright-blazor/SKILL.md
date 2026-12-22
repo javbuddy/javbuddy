@@ -10,7 +10,6 @@ description: Use when writing Javbuddy browser tests with Playwright. Covers the
 Use this skill when:
 - Writing end-to-end UI tests for Blazor Server or WebAssembly applications
 - Testing interactive components, forms, and user workflows
-- Verifying authentication and authorization flows
 - Testing SignalR-based real-time updates in Blazor Server
 - Capturing screenshots for visual regression testing
 - Testing responsive designs and mobile emulation
@@ -19,11 +18,11 @@ Use this skill when:
 ## Core Principles
 
 1. **Wait for Rendering** - Blazor renders asynchronously; use proper wait strategies
-2. **Test Attributes** - Use `data-test` or `data-testid` attributes for stable selectors
+2. **Existing Selectors** - Use roles, labels, text and the CSS classes already in the markup; this codebase doesn't add `data-test`/`data-testid` attributes for tests
 3. **Headless by Default** - Run tests headless in CI, headed for local debugging
 4. **Handle Error UI** - Always check for `#blazor-error-ui` to catch unhandled exceptions
 5. **Avoid Network Wait States** - Blazor navigation doesn't trigger network loads; wait for DOM changes
-6. **Pin Browser Channels** - Use specific browser channels (msedge, chrome) for reproducibility
+6. **One Pinned Browser** - The suite runs the Chromium build Playwright pins
 
 ## Required NuGet Packages
 
@@ -39,17 +38,11 @@ This project's `Javbuddy.E2ETests` is xUnit-only — don't add `Microsoft.Playwr
 
 ## Installation
 
-Before running tests, install Playwright browsers:
-
-```bash
-pwsh -Command "playwright install --with-deps"
-```
-
-`Javbuddy.E2ETests` downloads its pinned Chromium itself. It doesn't install the OS packages Chromium needs (that takes root): on a new Linux machine, run `pwsh Javbuddy.E2ETests/bin/Debug/net11.0/playwright.ps1 install-deps chromium` once.
+`Javbuddy.E2ETests` downloads its pinned Chromium itself. It doesn't install the OS packages Chromium needs (that takes root, so leave it to the machine's owner): on a new Linux machine, run `pwsh Javbuddy.E2ETests/bin/Debug/net11.0/playwright.ps1 install-deps chromium` once.
 
 ## This Project's Real Fixture
 
-Don't write a fixture from scratch for `Javbuddy.E2ETests` — `Javbuddy.E2ETests/Fixtures/E2EFixture.cs` already provides one app instance + one headless Chromium browser + one fake server per external integration (`FakeJavinizerServer`, `FakeProwlarrServer`, `FakeJellyfinServer`, `FakeQBittorrentServer`), shared across every test in the `[Collection(E2ECollection.Name)]` collection via `Javbuddy.E2ETests/Fixtures/JavbuddyAppFactory.cs` (a `WebApplicationFactory`-based host with an isolated, throwaway SQLite file and temp data folder per run; settings shared with the unit tests' `ApiAppFactory` in `Javbuddy.Tests/TestSupport/IsolatedAppSettings.cs`). The suite runs Playwright's pinned Chromium; set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to use a system one. Each test gets its own `IPage` via `fixture.NewPageAsync()` and calls `ResetFakes()` to clear prior arrangements — see `AGENTS.md`'s Testing section for the full rule set. The generic patterns below (Patterns 2 onward) are still directly applicable against that real fixture; Pattern 1 below is generic background for how such a fixture works, not something to duplicate in this project.
+Don't write a fixture from scratch for `Javbuddy.E2ETests` — `Javbuddy.E2ETests/Fixtures/E2EFixture.cs` already provides one app instance + one headless Chromium browser + one fake server per external integration (`FakeJavinizerServer`, `FakeProwlarrServer`, `FakeJellyfinServer`, `FakeQBittorrentServer`), shared across every test in the `[Collection(E2ECollection.Name)]` collection via `Javbuddy.E2ETests/Fixtures/JavbuddyAppFactory.cs` (a `WebApplicationFactory`-based host with an isolated, throwaway SQLite file and temp data folder per run; settings shared with the unit tests' `ApiAppFactory` in `Javbuddy.Tests/TestSupport/IsolatedAppSettings.cs`). The suite runs Playwright's pinned Chromium; set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to use a system one. Each test gets its own `IPage` via `fixture.NewPageAsync()` and calls `ResetFakes()` to clear prior arrangements — see `AGENTS.md`'s Testing section for the full rule set. The generic patterns below (Pattern 2 onward) are still directly applicable against that real fixture; Pattern 1 below is generic background for how such a fixture works, not something to duplicate in this project.
 
 ## Pattern 1: Basic Playwright Setup (generic background — see above for this project's actual fixture)
 
@@ -145,131 +138,13 @@ await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 await page.WaitForSelectorAsync("h1:has-text('My Page')");
 
 // ✅ DO: Wait for element visibility
-await page.Locator("[data-test='content']").WaitForAsync();
+await page.Locator(".poster-title").First.WaitForAsync();
 
 // ✅ DO: Wait for URL change
 await page.WaitForURLAsync("**/counter");
 ```
 
-## Pattern 3: Stable Selectors with Test Attributes
-
-### In Your Blazor Components
-
-```razor
-<!-- Add data-test attributes for stable selectors -->
-<button data-test="submit-button" @onclick="HandleSubmit">
-    Submit
-</button>
-
-<input data-test="username-input" @bind="Username" />
-
-<div data-test="result-container">
-    @Result
-</div>
-```
-
-### In Your Tests
-
-```csharp
-[Fact]
-public async Task FormSubmission()
-{
-    var page = await _fixture.Browser.NewPageAsync();
-    await page.GotoAsync(baseUrl);
-
-    // Use GetByTestId for elements with data-test attributes
-    await page.GetByTestId("username-input").FillAsync("testuser");
-    await page.GetByTestId("password-input").FillAsync("password123");
-    await page.GetByTestId("submit-button").ClickAsync();
-
-    // Verify result
-    var result = await page.GetByTestId("result-container").TextContentAsync();
-    Assert.Contains("Success", result);
-}
-```
-
-## Pattern 4: Handling Authentication
-
-### Interactive Login
-
-```csharp
-[Fact]
-public async Task LoginFlow()
-{
-    var page = await _fixture.Browser.NewPageAsync();
-    await page.GotoAsync($"{baseUrl}/login");
-
-    // Fill login form
-    await page.FillAsync("input[name='username']", "alice");
-    await page.FillAsync("input[name='password']", "P@ssw0rd");
-    await page.ClickAsync("button[type='submit']");
-
-    // Wait for redirect to dashboard
-    await page.WaitForURLAsync("**/dashboard");
-
-    // Verify logged in
-    var username = await page.TextContentAsync("[data-test='user-name']");
-    Assert.Equal("alice", username);
-}
-```
-
-### Cookie Injection (Faster)
-
-```csharp
-[Fact]
-public async Task AuthenticatedAccess_ViaCookie()
-{
-    var page = await _fixture.Browser.NewPageAsync();
-
-    // Inject authentication cookie
-    await page.Context.AddCookiesAsync(new[]
-    {
-        new Cookie
-        {
-            Name = ".AspNetCore.Cookies",
-            Value = GenerateAuthCookie("alice"),
-            Url = baseUrl,
-            Secure = true,
-            HttpOnly = true
-        }
-    });
-
-    // Navigate directly to protected page
-    await page.GotoAsync($"{baseUrl}/dashboard");
-
-    // Already authenticated!
-    var username = await page.TextContentAsync("[data-test='user-name']");
-    Assert.Equal("alice", username);
-}
-
-private string GenerateAuthCookie(string username)
-{
-    // Generate a valid authentication cookie
-    // This requires access to your app's cookie encryption keys
-    // OR use a test endpoint that generates valid cookies
-    // OR perform actual login once and reuse the cookie
-}
-```
-
-### OAuth/External Provider Mocking
-
-```csharp
-// Use route interception to mock OAuth redirects
-await page.RouteAsync("**/signin-microsoft", async route =>
-{
-    // Intercept OAuth redirect and return mock response
-    await route.FulfillAsync(new()
-    {
-        Status = 302,
-        Headers = new Dictionary<string, string>
-        {
-            ["Location"] = $"{baseUrl}/signin-callback?code=mock_auth_code"
-        }
-    });
-});
-```
-
-## Pattern 5: Click Events and Touch Interactions
+## Pattern 3: Click Events and Touch Interactions
 
 ```csharp
 [Fact]
@@ -282,18 +157,18 @@ public async Task ClickInteractions()
     await page.GetByText("Click Me").ClickAsync();
 
     // Right-click
-    await page.ClickAsync("[data-test='context-menu']", new()
+    await page.ClickAsync(".context-menu-target", new()
     {
         Button = MouseButton.Right
     });
 
     // Double-click
-    await page.DblClickAsync("[data-test='item']");
+    await page.DblClickAsync(".item");
 
     // Hover then click dropdown
     var menu = page.Locator("#profile-menu");
     await menu.HoverAsync();
-    await menu.GetByText("Sign out").ClickAsync();
+    await menu.GetByText("Settings").ClickAsync();
 
     // Touch events (mobile emulation)
     await page.EmulateMediaAsync(new() { Media = Media.Screen });
@@ -301,7 +176,7 @@ public async Task ClickInteractions()
 }
 ```
 
-## Pattern 6: Form Handling
+## Pattern 4: Form Handling
 
 ```csharp
 [Fact]
@@ -311,30 +186,30 @@ public async Task ComplexForm()
     await page.GotoAsync($"{baseUrl}/form");
 
     // Text input
-    await page.FillAsync("[data-test='name']", "John Doe");
+    await page.FillAsync("#name", "John Doe");
 
     // Select dropdown
-    await page.SelectOptionAsync("[data-test='country']", "US");
+    await page.SelectOptionAsync("#country", "US");
 
     // Checkbox
-    await page.CheckAsync("[data-test='terms']");
+    await page.CheckAsync("#terms");
 
     // Radio button
-    await page.CheckAsync("[data-test='option-a']");
+    await page.CheckAsync("#option-a");
 
     // File upload
-    await page.SetInputFilesAsync("[data-test='file-input']",
+    await page.SetInputFilesAsync("input[type='file']",
         "/path/to/test-file.pdf");
 
     // Submit
-    await page.ClickAsync("[data-test='submit']");
+    await page.ClickAsync("button[type='submit']");
 
     // Wait for success message
-    await page.WaitForSelectorAsync("[data-test='success-message']");
+    await page.WaitForSelectorAsync(".alert-success");
 }
 ```
 
-## Pattern 7: Handling Blazor Error UI
+## Pattern 5: Handling Blazor Error UI
 
 Blazor shows an error overlay when unhandled exceptions occur. Always check for this:
 
@@ -357,14 +232,14 @@ public async Task Page_ShouldNotHaveErrors()
     await page.GotoAsync(baseUrl);
 
     // Perform some actions
-    await page.ClickAsync("[data-test='action-button']");
+    await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
 
     // Verify no errors occurred
     await page.AssertNoBlazorErrors();
 }
 ```
 
-## Pattern 8: Testing Real-Time Updates (SignalR)
+## Pattern 6: Testing Real-Time Updates (SignalR)
 
 Blazor Server uses SignalR for real-time communication:
 
@@ -379,24 +254,15 @@ public async Task RealTimeUpdates()
     await page1.GotoAsync($"{baseUrl}/drawing");
     await page2.GotoAsync($"{baseUrl}/drawing");
 
-    // User 1 draws something
-    await page1.ClickAsync("[data-test='draw-button']");
-    await page1.Mouse.ClickAsync(100, 100);
+    // User 1 changes something
+    await page1.GetByRole(AriaRole.Button, new() { Name = "Draw" }).ClickAsync();
 
     // User 2 should see the update
-    await page2.WaitForSelectorAsync("[data-test='drawing-canvas']");
-
-    // Verify both pages show the same content
-    var canvas1 = await page1.GetByTestId("drawing-canvas")
-        .GetAttributeAsync("data-strokes");
-    var canvas2 = await page2.GetByTestId("drawing-canvas")
-        .GetAttributeAsync("data-strokes");
-
-    Assert.Equal(canvas1, canvas2);
+    await Assertions.Expect(page2.Locator(".stroke")).ToHaveCountAsync(1);
 }
 ```
 
-## Pattern 9: Screenshot and Visual Testing
+## Pattern 7: Screenshot and Visual Testing
 
 ```csharp
 [Fact]
@@ -435,7 +301,7 @@ public async Task CaptureScreenshots()
 }
 ```
 
-## Pattern 10: Running Against HTTPS with Dev Certs
+## Pattern 8: Running Against HTTPS with Dev Certs
 
 ```csharp
 public async Task InitializeAsync()
@@ -464,9 +330,6 @@ dotnet dev-certs https --export-path cert.pfx -p YourPassword
 await page.GetByRole(AriaRole.Button, new() { Name = "Submit" });
 await page.GetByRole(AriaRole.Link, new() { Name = "Home" });
 await page.GetByRole(AriaRole.Heading, new() { Name = "Welcome" });
-
-// By test ID
-await page.GetByTestId("user-profile");
 
 // By text content
 await page.GetByText("Hello, World!");
@@ -511,8 +374,8 @@ Blazor WebAssembly doesn't have this limitation and can run fully parallel.
 
 ## Best Practices
 
-1. **Use data-test attributes** - More stable than CSS classes or IDs
-2. **Prefer semantic selectors** - Use roles, labels, and text content
+1. **Prefer semantic selectors** - Use roles, labels, and text content
+2. **Then existing CSS classes** - Don't add test-only attributes
 3. **Wait for specific elements** - Don't use blanket delays
 4. **Check for Blazor errors** - Always verify `#blazor-error-ui` is not visible
 5. **Test with multiple viewports** - Verify responsive design
@@ -520,7 +383,7 @@ Blazor WebAssembly doesn't have this limitation and can run fully parallel.
 7. **Clean up resources** - Always dispose pages and browsers
 8. **Use collections for Blazor Server** - Avoid SignalR connection saturation
 9. **Capture screenshots on failure** - Essential for debugging CI failures
-10. **Pin browser channels** - Use specific channels for reproducibility
+10. **Keep the pinned Chromium** - `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` overrides it only when you need a system one
 
 ## Advanced: Custom Wait Helpers
 

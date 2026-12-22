@@ -34,7 +34,7 @@ The lesson: once a component stops being freshly rendered per navigation, anythi
 
 ## Cross-Circuit Live Updates: the ChangeNotifier Pattern
 
-Each Blazor Server circuit is a separate component-state world — a change made in one browser tab doesn't automatically appear in another tab's already-rendered components. This codebase's pattern for "one open page should notice a change made elsewhere" is a small singleton pub/sub type, e.g. `Services/MovieChangeNotifier.cs` and `Services/TorrentChangeNotifier.cs`:
+Each Blazor Server circuit is a separate component-state world — a change made in one browser tab doesn't automatically appear in another tab's already-rendered components. This codebase's pattern for "one open page should notice a change made elsewhere" is a small singleton pub/sub type, e.g. `Services/Movies/MovieChangeNotifier.cs` and `Services/Torrents/TorrentChangeNotifier.cs`:
 
 ```csharp
 // Singleton: each circuit is a separate component-state world, so this is the one thing
@@ -44,6 +44,7 @@ public class TorrentChangeNotifier
     // Handlers run on whatever thread called NotifyChanged — a component handling this
     // must marshal back onto its own circuit via InvokeAsync before touching state.
     public event Action? Changed;
+    // The real one raises through SafeEvent, so one failing handler doesn't stop the rest.
     public void NotifyChanged() => Changed?.Invoke();
 }
 ```
@@ -61,15 +62,15 @@ private void OnChanged() => InvokeAsync(StateHasChanged);
 public void Dispose() => ChangeNotifier.Changed -= OnChanged;
 ```
 
-The publishing side just calls `ChangeNotifier.NotifyChanged()` after the mutation (see `ActivityQueue.razor` calling it after a grab). Register the notifier as a singleton in `Program.cs`, not scoped — a scoped instance would be per-circuit and defeat the point.
+The publishing side just calls `ChangeNotifier.NotifyChanged()` after the mutation (see `TorrentGrabService` calling it after a grab; `ActivityQueue.razor` subscribes). Register the notifier as a singleton in `Startup/ServiceRegistration.cs`, not scoped — a scoped instance would be per-circuit and defeat the point.
 
 ## Enhanced Navigation Drops Runtime-Injected DOM
 
 Blazor's enhanced navigation replaces `<head>` (and body content outside the interactive root) with the *server-rendered* markup of the page being navigated to. Anything a script injected into the DOM at runtime — a `<style>` or `<link>` added by JS after page load, not present in the server-rendered markup — is silently dropped on the next in-app navigation, even though nothing "removed" it explicitly.
 
 Two real examples in this codebase:
-- Monaco's editor stylesheet is injected by its own JS on first use; `Components/App.razor` declares a static `<link>` for it in `<head>` instead of relying on Monaco's runtime injection, specifically so it survives enhanced navigation (see the in-file comment above that `<link>`).
-- Monaco also generates a `<style class="monaco-colors">` element at runtime (the active theme's token colors) that has no static equivalent — `Components/App.razor`'s `restoreMonacoHead()` re-attaches the same node after enhanced navigation removes it, rather than trying to regenerate it.
+- Monaco is only loaded once the `.nfo` editor opens (`Components/Pages/MovieDetailSections/NfoEditor.razor.js`), so its stylesheet `<link>` and the `<style class="monaco-colors">` it generates at runtime (the theme's token colors) exist only in the live DOM. `restoreMonacoHead()` there remembers those nodes and re-attaches them before every open.
+- The theme, sidebar and backdrop attributes are set on `<html>` by script, so `wwwroot/js/app-shell.js` applies them again on Blazor's `enhancedload` event.
 
 If a feature seems to work on first load (full page request) but breaks after clicking around the app, suspect this before anything else — check whether something relies on JS having injected DOM/head content that a fresh server render won't include.
 

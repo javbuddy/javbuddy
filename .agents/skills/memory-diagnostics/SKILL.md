@@ -1,11 +1,11 @@
 ---
 name: memory-diagnostics
-description: Use when diagnosing .NET memory growth on Windows. Covers managed/native isolation, monitoring, dumps, and analysis.
+description: Use when diagnosing Javbuddy memory growth. Covers managed/native isolation, live counters, dumps, and analysis in the Linux container.
 ---
 
 # .NET Memory Diagnostics & Leak Profiling Skill
 
-This skill provides a complete methodology and reusable code patterns to diagnose and debug high RAM usage, memory spikes, and leaks in .NET applications on Windows.
+This skill is how to diagnose high RAM usage, memory spikes, and leaks in Javbuddy, which runs on Linux (in Docker).
 
 ## 1. Core Diagnostic Methodology
 
@@ -19,142 +19,66 @@ flowchart TD
     
     C --> C1["Check native libraries (e.g. SkiaSharp, image decoders)"]
     C --> C2["Check if GC.AddMemoryPressure is missing"]
-    C --> C3["Inspect with full minidump in WinDbg / Visual Studio"]
+    C --> C3["Compare allocations with /proc/1/smaps_rollup and take a full dump"]
     
     D --> D1["Analyze with dotnet-dump: 'dumpheap -stat'"]
     D --> D2["Find roots with: 'gcroot <address>'"]
     D --> D3["Check EF Core change tracker / long-lived event handlers / UI caches"]
 ```
 
-| Memory Area | Metric | What It Means |
+| Memory Area | `System.Runtime` counter | What It Means |
 | :--- | :--- | :--- |
-| **Working Set** | `Process.WorkingSet64` | Total physical RAM currently occupied by the process. |
-| **Private Memory** | `Process.PrivateMemorySize64` | Total committed virtual memory by the process (RAM + Pagefile). |
-| **Managed Heap** | `GC.GetTotalMemory(false)` | Managed C# objects tracked by the .NET Garbage Collector. |
-| **Native Unmanaged** | `WorkingSet64 - GC.GetTotalMemory()` | C++ libraries (Skia, SQLite), unmanaged allocators, thread stacks. |
+| **Working Set** | `dotnet.process.memory.working_set` | Physical RAM the process occupies. |
+| **Managed Heap** | `dotnet.gc.last_collection.heap.size` (sum of the generations) | Managed objects, as of the last GC. |
+| **Committed by the GC** | `dotnet.gc.last_collection.memory.committed_size` | What the GC holds from the OS, including free space. |
+| **Native / Unmanaged** | working set − committed | Native libraries (Skia, SQLite), native allocators, thread stacks. |
 
 ---
 
-## 2. Automated Memory Dump Capture (P/Invoke)
+## 2. Get the Tools into the Container
 
-Use `DbgHelp.dll`'s `MiniDumpWriteDump` to automatically capture a full crash/memory dump when RAM reaches a designated threshold (e.g., 2.0 GB).
+The image is chiseled: no SDK, no package manager, and no shell beyond `busybox`. Copy in the single-file builds of the diagnostics tools (`linux-arm64` on ARM), with `<container>` being the running Javbuddy container:
 
-```csharp
-using System.Diagnostics;
-using System.Runtime.InteropServices;
-using Microsoft.Win32.SafeHandles;
-
-public static class MemoryDumpWriter
-{
-    [Flags]
-    public enum MiniDumpType : uint
-    {
-        MiniDumpNormal = 0x00000000,
-        MiniDumpWithFullMemory = 0x00000002,
-        MiniDumpWithHandleData = 0x00000004,
-        MiniDumpWithUnloadedModules = 0x00000020,
-        MiniDumpWithThreadInfo = 0x00001000
-    }
-
-    [DllImport("Dbghelp.dll", SetLastError = true, CallingConvention = CallingConvention.Winapi)]
-    private static extern bool MiniDumpWriteDump(
-        IntPtr hProcess,
-        uint processId,
-        SafeFileHandle hFile,
-        uint dumpType,
-        IntPtr expParam,
-        IntPtr userStreamParam,
-        IntPtr callbackParam);
-
-    public static (bool Success, string? Error, long SizeBytes) CaptureFullDump(string filePath)
-    {
-        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            return (false, "Only supported on Windows.", 0);
-
-        try
-        {
-            var dir = Path.GetDirectoryName(filePath);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-
-            using var process = Process.GetCurrentProcess();
-            using var fileStream = new FileStream(filePath, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
-
-            var dumpType = (uint)(MiniDumpType.MiniDumpWithFullMemory 
-                                | MiniDumpType.MiniDumpWithHandleData 
-                                | MiniDumpType.MiniDumpWithThreadInfo 
-                                | MiniDumpType.MiniDumpWithUnloadedModules);
-
-            bool success = MiniDumpWriteDump(
-                process.Handle,
-                (uint)process.Id,
-                fileStream.SafeFileHandle,
-                dumpType,
-                IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
-
-            if (!success)
-            {
-                var err = Marshal.GetLastWin32Error();
-                return (false, $"Win32 Error: {err}", 0);
-            }
-
-            fileStream.Flush();
-            return (true, null, fileStream.Length);
-        }
-        catch (Exception ex)
-        {
-            return (false, ex.Message, 0);
-        }
-    }
-}
+```bash
+tools=$(mktemp -d)
+curl -sSfL -o "$tools/dotnet-counters" https://aka.ms/dotnet-counters/linux-x64
+curl -sSfL -o "$tools/dotnet-dump" https://aka.ms/dotnet-dump/linux-x64
+chmod +x "$tools"/dotnet-*
+docker cp "$tools/dotnet-counters" <container>:/tmp/
+docker cp "$tools/dotnet-dump" <container>:/tmp/
 ```
+
+Each `docker exec` of them needs `-e DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp/bundle`, a writable folder for the bundle to unpack into. The app is PID 1.
 
 ---
 
-## 3. Real-Time Memory Monitor Pattern
+## 3. Watch, Then Capture
 
-Run a lightweight background loop (500ms) to track memory usage and trigger a dump automatically:
+```bash
+# Live view (Ctrl+C to stop)
+docker exec -it -e DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp/bundle <container> \
+  /tmp/dotnet-counters monitor -p 1 --counters System.Runtime
 
-```csharp
-public class MemoryMonitor : IAsyncDisposable
-{
-    private readonly double thresholdMb;
-    private readonly CancellationTokenSource cts = new();
-    private readonly Task monitorTask;
-    private double nextThresholdMb;
+# Or record to a file while you reproduce
+docker exec -e DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp/bundle <container> \
+  /tmp/dotnet-counters collect -p 1 --counters System.Runtime --duration 00:05:00 -o /tmp/counters.csv
 
-    public MemoryMonitor(double thresholdGb = 2.0, int intervalMs = 500)
-    {
-        this.thresholdMb = thresholdGb * 1024.0;
-        this.nextThresholdMb = this.thresholdMb;
-        this.monitorTask = Task.Run(() => Loop(intervalMs, cts.Token));
-    }
-
-    private async Task Loop(int intervalMs, CancellationToken ct)
-    {
-        while (!ct.IsCancellationRequested)
-        {
-            using var p = Process.GetCurrentProcess();
-            var wsMb = p.WorkingSet64 / (1024.0 * 1024.0);
-            var heapMb = GC.GetTotalMemory(false) / (1024.0 * 1024.0);
-
-            if (wsMb >= nextThresholdMb)
-            {
-                nextThresholdMb += 1024.0; // +1GB for subsequent dumps
-                var dumpFile = $"dump_{DateTime.Now:yyyyMMdd_HHmmss}_{wsMb:F0}MB.dmp";
-                MemoryDumpWriter.CaptureFullDump(dumpFile);
-            }
-            await Task.Delay(intervalMs, ct);
-        }
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        cts.Cancel();
-        await monitorTask.WaitAsync(TimeSpan.FromSeconds(2));
-        cts.Dispose();
-    }
-}
+# Dump once memory is high (--type Heap is enough for managed analysis; Full also has native memory)
+docker exec -e DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp/bundle <container> \
+  /tmp/dotnet-dump collect -p 1 --type Heap -o /tmp/javbuddy.dmp
 ```
+
+To catch a spike you can't time by hand, wait for the working set to pass a limit (2 GiB here), then run the dump command:
+
+```bash
+while kb=$(docker exec <container> /usr/bin/busybox awk '/^VmRSS/ {print $2}' /proc/1/status) && [ "$kb" -lt 2097152 ]; do
+  sleep 1
+done
+```
+
+A dump is hundreds of MB or more and holds whatever was in memory, API keys and passwords included: don't attach it to an issue, and delete it when done (`docker exec <container> /usr/bin/busybox rm /tmp/javbuddy.dmp`). Recreating the container removes the copied tools and any dump left in `/tmp`.
+
+For a local `dotnet run`, install them with `dotnet tool install --global dotnet-counters` and `dotnet-dump`, and use the app's PID (`dotnet-counters ps`).
 
 ---
 
@@ -176,10 +100,14 @@ When handling bulk image decodes (e.g. 4K/8K images):
 
 ## 5. Analyzing Dumps with `dotnet-dump`
 
-```text
-# Analyze the dump file
-dotnet-dump analyze <path-to-dump.dmp>
+Analyze inside the container (nothing else to install), or copy the dump out with `docker cp` and analyze it on a machine that has the .NET runtime.
 
+```bash
+docker exec -it -e DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp/bundle <container> \
+  /tmp/dotnet-dump analyze /tmp/javbuddy.dmp
+```
+
+```text
 # Inside the dotnet-dump prompt:
 > dumpheap -stat          # View object counts and heap breakdown
 > dumpheap -min 100000    # Find all objects > 100KB
@@ -187,5 +115,3 @@ dotnet-dump analyze <path-to-dump.dmp>
 > clrthreads              # List active threads and stacks
 > exit
 ```
-
-For detailed code templates and complete class implementations, see [code-templates.md](./references/code-templates.md).

@@ -6,7 +6,7 @@ tags: [efcore, performance, patterns]
 
 # Database Performance Patterns
 
-Rewritten around this project's actual data access shape: EF Core + SQLite via `IDbContextFactory<AppDbContext>`, no Dapper, no CQRS-style per-entity read/write store split. See `docs/architecture.md`'s Data layer section and `docs/database-workflow.md` for the broader picture; this skill is the query-performance detail underneath that.
+Rewritten around this project's actual data access shape: EF Core on SQLite (default) or PostgreSQL via `IDbContextFactory<AppDbContext>`, no Dapper, no CQRS-style per-entity read/write store split. See `docs/architecture.md`'s Data layer section and `docs/database-workflow.md` for the broader picture; this skill is the query-performance detail underneath that.
 
 ## When to Use This Skill
 
@@ -25,6 +25,12 @@ Use this skill when:
 4. **Avoid N+1 queries** — use `Include`/`Select` projections instead of looping and querying per item.
 5. **Do joins in EF Core, not in application code** — let `Include`/navigation properties or a LINQ join generate the SQL join.
 6. **Constrain column sizes** — set `[StringLength]`/`HasMaxLength` explicitly rather than leaving strings unbounded.
+
+---
+
+## Both Providers
+
+Every query runs on SQLite and PostgreSQL. Case-insensitive text goes through `DbText` (never `EF.Functions.Like`), and NULL ordering and timestamp precision differ: see "Writing code for both providers" in `docs/database-workflow.md`.
 
 ---
 
@@ -61,7 +67,7 @@ var movies = await db.Movies
 // Only when you intend to mutate and SaveChangesAsync in the same context:
 var movie = await db.Movies
     .FirstOrDefaultAsync(m => m.Id == id, ct);   // tracked, on purpose
-movie.Status = MovieStatus.Owned;
+movie.Status = MovieStatus.Got;
 await db.SaveChangesAsync(ct);
 ```
 
@@ -77,7 +83,7 @@ public async Task<IReadOnlyList<MovieSummary>> GetRecentAsync(int limit, Cancell
     await using var db = await dbFactory.CreateDbContextAsync(ct);
     return await db.Movies
         .AsNoTracking()
-        .OrderByDescending(m => m.AddedAt)
+        .OrderByDescending(m => m.CreatedAt)
         .Take(limit)
         .Select(m => new MovieSummary(m.Id, m.Code, m.Title))
         .ToListAsync(ct);
@@ -99,13 +105,14 @@ foreach (var movie in movies)
 // GOOD: single query with Include
 var movies = await db.Movies
     .AsNoTracking()
-    .Include(m => m.Actors)
+    .Include(m => m.MovieActors)
+        .ThenInclude(ma => ma.Actor)
     .ToListAsync(ct);
 
 // GOOD: projection avoids loading full navigation graphs you don't need
 var summaries = await db.Movies
     .AsNoTracking()
-    .Select(m => new MovieWithActorNames(m.Id, m.Code, m.Actors.Select(a => a.Name).ToList()))
+    .Select(m => new MovieWithActorNames(m.Id, m.Code, m.MovieActors.Select(ma => ma.Actor!.DisplayName).ToList()))
     .ToListAsync(ct);
 ```
 
@@ -119,12 +126,14 @@ Let EF Core generate the SQL join via navigation properties or a LINQ `join`, in
 // BAD: application join — two full-table queries, O(n*m) in memory
 var movies = await db.Movies.ToListAsync(ct);
 var actors = await db.Actors.ToListAsync(ct);
-var result = movies.Select(m => new { Movie = m, Owner = actors.FirstOrDefault(a => a.Id == m.PrimaryActorId) });
+var links = await db.MovieActors.ToListAsync(ct);
+var result = movies.Select(m => new { Movie = m, Cast = actors.Where(a => links.Any(l => l.MovieId == m.Id && l.ActorId == a.Id)) });
 
 // GOOD: EF Core join via navigation property
 var result = await db.Movies
     .AsNoTracking()
-    .Include(m => m.PrimaryActor)
+    .Include(m => m.MovieActors)
+        .ThenInclude(ma => ma.Actor)
     .ToListAsync(ct);
 ```
 
@@ -132,14 +141,13 @@ var result = await db.Movies
 
 ## Avoid Cartesian Explosions
 
-Multiple `Include` calls on collection navigations can multiply row counts. Use `AsSplitQuery()` or an explicit projection when including more than one collection navigation on the same query.
+Multiple `Include` calls on collection navigations can multiply row counts. `JavbuddyDatabase.Configure` already makes split queries the default on both providers; use an explicit projection when you don't need the whole graph.
 
 ```csharp
-// Can multiply rows: N images * M genres per movie
+// As one SQL query this would return N files * M tags rows; split queries load each on its own.
 var movie = await db.Movies
-    .AsSplitQuery()
-    .Include(m => m.Images)
-    .Include(m => m.Genres)
+    .Include(m => m.MovieFiles)
+    .Include(m => m.MovieTags)
     .FirstOrDefaultAsync(m => m.Id == id, ct);
 ```
 
@@ -147,7 +155,7 @@ var movie = await db.Movies
 
 ## Constrain Column Sizes
 
-Set `[StringLength]` on new model properties rather than leaving them unbounded — matches this codebase's existing convention (e.g. `Models/TorrentDownload.cs`).
+Set `[StringLength]` on new model properties rather than leaving them unbounded — matches this codebase's existing convention (e.g. `Models/Torrents/TorrentDownload.cs`). Neither database enforces it (see `docs/database-workflow.md`, "String lengths"): code that needs a hard limit truncates the value itself.
 
 ```csharp
 public class TorrentDownload

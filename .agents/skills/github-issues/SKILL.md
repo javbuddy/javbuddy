@@ -22,20 +22,20 @@ The project label set supplied by the user is:
   - `Area::Settings` — Settings and its connection, metadata, and UI sections
   - `Area::TorrentSort` — TorrentSort
   - `Area::LibraryImport` — LibraryImport
-  - `Area::Activity` — ActivityHistory and ActivityQueue
+  - `Area::Activity` — ActivityHistory, ActivityQueue and ActivityTorrents
   - `Area::System` — System status, statistics, tasks, and infrastructure/deployment concerns without their own page
   - `Area::Scenes` is not in the supplied set; do not use it unless it is added. The existing `/movies/scenes` feature belongs to `Area::Movies`.
   - A proposed new page may omit an Area label until that page exists.
 - **Work type** — use applicable labels from `bug`, `Improvement`, `feature`, `Idea`, `Refactor`. GitHub already had the default lowercase `bug` label, which covers the GitLab `Bug` label. Use `brainstorm` for an issue explicitly in the brainstorming stage and `Shelved` only for work intentionally parked; these are workflow labels, not substitutes for an Area label.
 - **Domain / cross-cutting labels** — apply only when the issue materially concerns that domain: `Ai`, `Api`, `Filesystem`, `Jellyfin`, `Mobile`, `Prowlarr`, `Torrent`, `cache`, `javinizer-go`, `ui`.
 
-Potential additions to consider if they address recurring backlog items:
+Also in the repository:
 
 - `Area::Documentation` for documentation-only issues that do not fit an app page or system/deployment work.
 - `Performance` for performance work that is not clearly covered by a specific domain label.
 - `Security` for security issues and hardening work.
 
-The repository's current templates can be reviewed under `.github/ISSUE_TEMPLATE/`. When creating from the CLI, provide a body based on the actual template or use `gh issue create --template <name>`; do not assume the CLI automatically applies a web issue template.
+The repository has no issue templates. In a bug report's body, say what happened and what you expected, and give the Javbuddy version, database provider (SQLite or PostgreSQL), image tag and the relevant log lines, without API keys or passwords.
 
 ## Common commands
 

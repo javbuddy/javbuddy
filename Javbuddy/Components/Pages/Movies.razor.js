@@ -2,7 +2,7 @@
 // component.
 
 // Persists the Poster Options modal's choices across sessions — same "cookie, not localStorage"
-// approach App.razor's theme toggle uses, so the value's readable server-side (via
+// approach the theme toggle (wwwroot/js/app-shell.js) uses, so the value's readable server-side (via
 // IHttpContextAccessor) during Movies.razor's own OnInitializedAsync, on both the prerendered
 // request and the interactive circuit's reconnect, without waiting on a JS-interop round trip.
 export function setPosterOptionsCookie(json) {

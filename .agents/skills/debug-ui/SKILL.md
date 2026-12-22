@@ -1,6 +1,6 @@
 ---
 name: debug-ui
-description: Use when debugging or verifying Javbuddy UI changes. Builds the app, drives it with a browser-automation tool, and checks browser/server failures.
+description: Use when debugging or verifying Javbuddy UI changes. Builds the app, drives it with the Orca browser or Playwright, and checks browser/server failures.
 ---
 
 # Debugging the Javbuddy UI
@@ -18,113 +18,131 @@ live debugging in this repo.
 dotnet build Javbuddy.slnx
 ```
 
-**If the app is already running, this fails.** `dotnet build`/`dotnet run`
-copies a fresh apphost into `bin/Debug/net10.0/`, and Windows won't let
-it overwrite a file the running process has open — you'll see repeated
-`MSB3026`/`MSB3027 Could not copy ... apphost.exe` retries and then a hard
-failure. **Always stop the running instance before rebuilding**:
-
-```bash
-taskkill //F //IM Javbuddy.exe 2>/dev/null || true
-```
-
-Do this every time you're about to rebuild after already starting the app.
+A running instance keeps serving the old build. Stop it before you rebuild, and
+start it again afterwards.
 
 ## 2. Run it
 
-Start in Development mode so it picks up `appsettings.Development.json` (local
-dev connection settings — javinizer-go, qBittorrent, Jellyfin, and a
-`LocalLibrary:RootPaths` pointed at `test-jav/`, a local fixture library). Run it in the background so you can
-keep working:
+Run it on throwaway data unless you need what's in the dev database. From the
+repo root, in one background command (Claude Code: Bash with
+`run_in_background`):
 
 ```bash
-ASPNETCORE_ENVIRONMENT=Development dotnet run --project Javbuddy --no-launch-profile
+data=$(mktemp -d) && mkdir "$data/library" && echo "Throwaway data: $data"
+ASPNETCORE_ENVIRONMENT=Development \
+  Database__Provider=Sqlite \
+  ConnectionStrings__Default="Data Source=$data/javbuddy.db" \
+  DataProtection__KeysPath="$data/keys" \
+  ImageCache__Path="$data/cache" \
+  ObjectStore__Path="$data/objects" \
+  Backup__Path="$data/backups" \
+  LocalLibrary__RootPaths__0="$data/library" \
+  LocalLibrary__RootPaths__1= LocalLibrary__RootPaths__2= LocalLibrary__RootPaths__3= \
+  Javinizer__BaseUrl= Prowlarr__BaseUrl= QBittorrent__BaseUrl= Jellyfin__BaseUrl= \
+  dotnet run --project Javbuddy --no-launch-profile
 ```
-Start it with `terminal(background=true)` and leave `notify` unset because this
-is a long-running server, not a bounded task. Keep the returned session ID and
-use `process_manage` if you need to inspect or stop that background process.
+
+Use the `seed-dev-db` skill when the page needs rows. Without the variables, the
+app opens `Javbuddy/Javbuddy.db`, which may hold real data.
+
+Set all of those together. The app's cleanup tasks delete files in the object
+store and image cache that the database it runs on doesn't know about, so a
+throwaway database next to the dev folders destroys the dev database's files.
+
+Development mode also loads `Javbuddy/appsettings.Development.json` if you have
+one (it's git-ignored). The empty variables above switch off the integrations
+and extra library roots it may set: the app writes artwork into the folders of
+movies it finds under a root. Drop one of them only if the check needs that
+integration (see section 5), and add more `RootPaths__N=` if the file lists more
+than four roots.
+
+To run on PostgreSQL, set `Database__Provider=Postgres` and point
+`ConnectionStrings__Default` at an empty database of your own (and set
+`Data__Path="$data"`); see `docs/database-workflow.md`.
 
 `--no-launch-profile` skips `launchSettings.json` and falls back to Kestrel's
-default `http://localhost:5000`. After starting, poll for readiness rather
-than assuming a fixed startup time:
+default `http://localhost:5000`. If that port is taken, set
+`ASPNETCORE_URLS=http://localhost:5123` (or another free port) and use it below.
+After starting, poll for readiness rather than assuming a fixed startup time:
 
 ```bash
-curl -s -o /dev/null -w "%{http_code}\n" --max-time 5 http://localhost:5000/
+curl -s -o /dev/null -w "%{http_code}\n" --retry 30 --retry-delay 2 --retry-connrefused http://localhost:5000/
 ```
 
-The background process starting successfully does **not** prove the app is
-ready. Trust the separate `curl` health check. If you need to confirm the
-native process is gone after stopping it, run:
+The background command starting does **not** prove the app is ready. Trust the
+`curl` check.
+
+Stop the app when done: stop the background command, or
 
 ```bash
-tasklist //FI "IMAGENAME eq Javbuddy.exe"
+pkill -f "$PWD/Javbuddy/bin/"    # from the repo root: only this checkout's instance
+pgrep -af "$PWD/Javbuddy/bin/"   # prints nothing once it has exited
 ```
 
-Stop the app when done:
+## 3. Drive the browser
+
+**In Orca**, use its built-in browser (the `orca-cli` skill;
+`orca skills get orca-cli --reference references/browser.md` for the commands):
 
 ```bash
-taskkill //F //IM Javbuddy.exe 2>/dev/null || true
+orca tab create --url http://localhost:5000/ --json      # note result.browserPageId
+orca snapshot --page <id> --interactive                  # controls and their @eN refs
+orca click --page <id> --element @e3
+orca fill --page <id> --element @e4 --value "text"
+orca screenshot --page <id>                              # prints a PNG path: open it
+orca console --page <id> --limit 50
+orca tab close --page <id>
 ```
 
-## 3. Connect the browser
+**Outside Orca**, or if Orca's browser use is turned off, use Playwright from a
+temp folder:
 
-Use `browser_exec` with one named session for the whole verification. Batch
-navigation, waiting, extraction, and related interactions into medium-sized
-calls rather than making one call per click.
-
-1. Open the page with `new_tab("http://localhost:5000/...")`, then call
-   `wait_for_load()` and `page_info()`.
-2. Prefer DOM/accessibility discovery over guessed coordinates. Use
-   `cdp('Accessibility.getFullAXTree')` to locate a control and
-   `cdp('DOM.getBoxModel', backendNodeId=...)` when coordinates are required.
-3. Use `fill_input`, DOM-backed clicks, or `click_at_xy` only after locating the
-   target. Wait for the resulting UI state, not an arbitrary fixed delay.
-4. Call `capture_screenshot()` at meaningful checkpoints and inspect the
-   attached image directly.
-5. Read the resulting DOM and visible state back after each important action;
-   a successful click call is not proof that the UI changed.
-6. Reuse the named browser session for follow-up calls. Close disposable tabs
-   before finishing.
-
-For errors caused by subsequent interactions, install diagnostics after the
-initial page load and read them back after the action:
-
-```python
-js(r'''(() => {
-  window.__debugErrors = [];
-  window.addEventListener('error', e =>
-    window.__debugErrors.push({ type: 'error', message: e.message }));
-  window.addEventListener('unhandledrejection', e =>
-    window.__debugErrors.push({ type: 'rejection', message: String(e.reason) }));
-  const originalError = console.error;
-  console.error = (...args) => {
-    window.__debugErrors.push({ type: 'console.error', message: args.map(String).join(' ') });
-    return originalError.apply(console, args);
-  };
-  return true;
-})()''')
-print(js('window.__debugErrors || []'))
+```bash
+cd "$(mktemp -d)" && npm install playwright && npx playwright install chromium
 ```
 
-This does not recover errors emitted before instrumentation. Also inspect server
-logs and check whether `#blazor-error-ui` became visible. If Browser Use is not
-available, report the blocker after a real diagnostic attempt rather than
-claiming UI verification from code inspection.
+```js
+// drive.mjs, run with: node drive.mjs
+import { chromium } from 'playwright';
+
+const browser = await chromium.launch();
+const page = await browser.newPage();
+const errors = [];
+page.on('pageerror', e => errors.push(e.message));
+page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+
+await page.goto('http://localhost:5000/');
+await page.getByRole('link', { name: 'Actors' }).first().click();
+// Wait for the new page's content: the URL changes before it renders.
+await page.getByRole('heading', { name: 'Actors' }).waitFor();
+await page.screenshot({ path: 'actors.png' });
+console.log({ errors, errorUi: await page.locator('#blazor-error-ui').isVisible() });
+await browser.close();
+```
+
+Either way:
+
+- Find controls from the snapshot, roles and text, not guessed coordinates. Wait
+  for the resulting UI state, not an arbitrary delay.
+- A click that lands before the circuit is interactive is silently dropped. If
+  nothing happens right after a page load, try again.
+- Read the DOM or take a screenshot after each important action; a successful
+  click call is not proof that the UI changed.
+- If no browser can be started, report the blocker after a real attempt rather
+  than claiming UI verification from code inspection.
 
 ## 4. Read back what happened
 
-- **Browser errors**: read `window.__debugErrors` and the visibility/text of
-  `#blazor-error-ui` after the action that matters. Clear the diagnostics array
-  before an isolated reproduction when you need to distinguish new failures
-  from older ones.
-- **Server-side logs**: use `process_manage` to poll the background terminal
-  session or read the output path returned by the process tool. **.NET's Console
+- **Browser errors**: check the console and whether `#blazor-error-ui` became
+  visible (`orca console`, or the listeners in the script above) after the action
+  that matters.
+- **Server-side logs**: read the background command's output. **.NET's Console
   output can be block-buffered when redirected to a file instead of a real
   terminal** — a file read can look stale even while the process is producing
   output. If you need to see a log line *now*
   (e.g. diagnosing a circuit crash), add a temporary `Console.WriteLine(...);
-  Console.Out.Flush();` at the point you care about, rebuild (see the
-  stop-first hint above), and reproduce. Remove the temporary logging before
+  Console.Out.Flush();` at the point you care about, restart and rebuild, and
+  reproduce. Remove the temporary logging before
   finishing — don't leave diagnostic `Console.WriteLine`s in committed code.
 - **A circuit that connects then immediately disconnects** (`Error:
   Connection disconnected with error 'Server returned an error on close:
@@ -142,36 +160,40 @@ claiming UI verification from code inspection.
   measure the actual JSON size before assuming the logic is wrong — a page
   of 60 full `Movie` rows serializes to ~45KB, over the limit; a trimmed
   per-field projection came in under 10KB. Quick way to measure without a
-  browser round trip: query the same rows from `Javbuddy.db` with Python's
-  built-in `sqlite3` module (see below) and `json.dumps(...)` them.
+  browser round trip: query the same rows with `sqlite3` or
+  Python (see below) and `json.dumps(...)` them.
 
 ## 5. Test with real data, safely
 
-There's no `sqlite3` CLI in this environment — use Python's built-in
-`sqlite3` module for read-only inspection. This is an ad-hoc diagnostic query,
-not application data access; production code still uses EF Core:
+To inspect a SQLite database, open it read-only. This is an ad-hoc diagnostic
+query, not application data access; production code still uses EF Core:
 
 ```bash
-python -c "
+sqlite3 -readonly Javbuddy/Javbuddy.db 'SELECT COUNT(*) FROM Movies'
+```
+
+Without the `sqlite3` CLI, use Python's built-in module with a `mode=ro` URI:
+
+```bash
+python3 -c "
 import sqlite3
 from pathlib import Path
 db = (Path.cwd() / 'Javbuddy' / 'Javbuddy.db').resolve()
 con = sqlite3.connect(f'file:{db.as_posix()}?mode=ro', uri=True)
-cur = con.cursor()
-cur.execute('SELECT COUNT(*) FROM Movies')
-print(cur.fetchone())
+print(con.execute('SELECT COUNT(*) FROM Movies').fetchone())
 "
 ```
 
-Run this from the repository root. URI `mode=ro` ensures an inspection cannot
-silently create or modify the database.
+Run these from the repository root (for a throwaway database, use its path).
+Read-only mode ensures an inspection cannot silently create or modify the
+database. On PostgreSQL, use `psql`.
 
-- `test-jav/` is a local-library fixture (a handful of movie
-  folders with posters/nfo/video files) and is what
-  `LocalLibrary:RootPaths` already points at in dev — safe to read from and
-  safe to add throwaway rows/folders under, since it exists purely for this.
-- **`appsettings.Development.json` points qBittorrent/javinizer-go/Jellyfin
-  at real live services, not sandboxes.** Read-only calls (scan, list,
+- `test-jav/`, where present, is a git-ignored local-library fixture (a handful of
+  movie folders with posters/nfo/video files) for running the app by hand; it
+  isn't in a fresh clone or worktree.
+- **An `appsettings.Development.json` (or saved connection settings in the dev
+  database) may point qBittorrent/javinizer-go/Jellyfin at real live services,
+  not sandboxes.** Read-only calls (scan, list,
   status/config endpoints) are safe. javinizer-go's `Organize` step *writes
   files* to whatever its `allowed_directories` are configured to, which may be
   the user's real media library and download staging — **not** related to
@@ -198,7 +220,7 @@ silently create or modify the database.
    unexpected, applying the buffering caveat above.
 5. If something's wrong and you're not sure it's your change, compare against
    the previous commit from a separate worktree and a fresh tab before theorizing.
-6. Clean up: scratch DB rows, reverted settings toggles, closed tabs, stopped
-   dev server.
+6. Clean up: stopped dev server, deleted temp folders, closed tabs, and (on a
+   database you borrowed) scratch rows and settings toggles.
 7. Re-run `dotnet test`/`dotnet format --verify-no-changes` — a live-verified
    fix should still pass the deterministic checks too.

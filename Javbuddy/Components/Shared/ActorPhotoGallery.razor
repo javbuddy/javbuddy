@@ -99,7 +99,7 @@
                 }
             </div>
             @* Plain inline <script>, not JS-interop: runs synchronously as the browser parses this
-               HTML, before the interactive circuit connects (matching App.razor's theme/sidebar
+               HTML, before the interactive circuit connects (matching app-shell.js's theme/sidebar
                flicker-prevention scripts). Loads whichever thumbnails the "show 5 rows" CSS
                collapse (ActorPhotoGallery.razor.css) currently renders within the visible grid
                height, so visible photos never wait on the circuit/JS module. It also runs when the

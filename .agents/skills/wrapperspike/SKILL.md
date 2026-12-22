@@ -7,8 +7,8 @@ description: Use when validating Javbuddy logic against real local data. Runs di
 
 Unit tests (in-memory SQLite via `TestDbContextFactory`, a `TempRoot` temp
 folder) prove logic is correct in the abstract. They don't prove it survives
-contact with the real `Javbuddy.db` and the real `D:\media\movies\jav` /
-`D:\media\movies\vr` libraries — real file permission quirks, real `.nfo`
+contact with the real `Javbuddy.db` and the real media libraries (below as
+`/srv/media/jav` / `/srv/media/vr`) — real file permission quirks, real `.nfo`
 encodings, a real corrupted file, thousands of real rows. This skill is a
 disposable console project ("wrapperspike") that references the actual
 `Javbuddy.csproj` and lets you call real service methods directly against
@@ -40,12 +40,12 @@ reuse it only while the current investigation is active. Put it at
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../Javbuddy/Javbuddy.csproj" />
+    <ProjectReference Include="../../Javbuddy/Javbuddy.csproj" />
   </ItemGroup>
 </Project>
 ```
@@ -57,18 +57,20 @@ using Javbuddy.Data;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.MediaInfo;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection; // needed for ServiceCollection
+using Microsoft.Extensions.Logging.Abstractions;
 
 var services = new ServiceCollection();
-services.AddDbContextFactory<AppDbContext>(o => o.UseSqlite("Data Source=../../../Javbuddy/Javbuddy.db"));
+// Mode=ReadWrite: a wrong path fails instead of creating an empty database.
+services.AddAppDbContextFactory(DatabaseProvider.Sqlite,
+    "Data Source=../../Javbuddy/Javbuddy.db;Mode=ReadWrite", (_, _) => { });
 var provider = services.BuildServiceProvider();
 var dbFactory = provider.GetRequiredService<IDbContextFactory<AppDbContext>>();
 
 // Apply any pending migration — this bypasses Program.cs's own startup
-// MigrateAsync() call, so the DB may be behind if you just added one.
+// MigrateAsync() call, so the DB may be behind if you just added one. There is
+// no way back down, so copy the database file first.
 await using (var migrateDb = await dbFactory.CreateDbContextAsync())
 {
     await migrateDb.Database.MigrateAsync();
@@ -77,8 +79,8 @@ await using (var migrateDb = await dbFactory.CreateDbContextAsync())
 var config = new ConfigurationBuilder()
     .AddInMemoryCollection(new Dictionary<string, string?>
     {
-        ["LocalLibrary:RootPaths:0"] = @"D:\media\movies\jav",
-        ["LocalLibrary:RootPaths:1"] = @"D:\media\movies\vr",
+        ["LocalLibrary:RootPaths:0"] = "/srv/media/jav",
+        ["LocalLibrary:RootPaths:1"] = "/srv/media/vr",
     })
     .Build();
 
@@ -92,13 +94,17 @@ var client = new LocalLibraryClient(folders, nfoStore, prober, NullLogger<LocalL
 
 Adjust the constructed service(s) to whatever you're verifying — construct
 the concrete class directly with its real dependencies (a real `IMediaInfoProber`,
-a real `IMemoryCache`, `NullLogger<T>.Instance` for any `ILogger<T>`
+a real `LibraryFolderIndexCache`, `NullLogger<T>.Instance` for any `ILogger<T>`
 parameter) rather than mocking, since the whole point is exercising real
 behavior. Check the class's current constructor signature first — it drifts
 as the codebase changes (e.g. an `ILogger<T>` parameter was added mid-session
 here).
 
-Run it with `dotnet run` from the wrapperspike directory.
+Run it with `dotnet run` from the wrapperspike directory (the database path is
+relative to it).
+
+On a PostgreSQL dev setup, pass `DatabaseProvider.Postgres` and the app's Npgsql
+connection string instead.
 
 ## 2a. Fix the "type not found" build error
 
@@ -128,6 +134,10 @@ most common first-run error.
 
 ## 4. Hazards specific to touching the real DB
 
+- **The real libraries are read-only here** (`AGENTS.md`: never create, edit or
+  delete anything in a real media library). To try a call that writes, renames
+  or deletes files, copy a sample folder into a temp directory and configure
+  that as the only root, on a copy of the database.
 - **Never revert an applied migration on the real DB once code depends on
   the data it wrote.** `dotnet ef database update <earlier-migration>` runs
   every migration's `Down()` between the current state and the target — which
@@ -137,8 +147,8 @@ most common first-run error.
   **before** it's ever applied anywhere, or a new additive migration —
   never a revert once real data depends on it.
 - **Stop the running dev server before `dotnet build`/`dotnet run --project
-  Javbuddy`** — same file-lock issue as the `debug-ui` skill
-  (`taskkill //F //IM Javbuddy.exe 2>/dev/null || true`). The
+  Javbuddy`** — as in the `debug-ui` skill
+  (a running app keeps serving the old build). The
   wrapperspike project itself doesn't lock anything, but if a live task
   triggered through the app (e.g. a scheduled rescan) is still running,
   wait for it to finish before rebuilding — killing the process mid-run
@@ -146,12 +156,11 @@ most common first-run error.
 - **A long-running real backfill is normal, not a hang.** Native probes
   (MediaInfo) or thousands-of-rows loops can legitimately take many minutes
   against a real network-share library. Poll for completion (`ScheduledTaskRuns`
-  table, or the specific row's state) with a background `terminal` process and
+  table, or the specific row's state) with a background command and
   bounded polling rather than blocking synchronously or assuming something's
   stuck.
-- **SQLite has no separate read-only mode enforced here** — a `python -c
-  "import sqlite3; ..."` one-liner is the fastest way to just *inspect* rows
-  without spinning up wrapperspike at all; reach for wrapperspike specifically
+- **To just *inspect* rows**, use the read-only `sqlite3 -readonly` command from
+  the `debug-ui` skill; reach for wrapperspike specifically
   when you need to invoke real C# business logic, not just read data.
 
 ## 5. Cleanup

@@ -22,24 +22,20 @@ Exits non-zero and lists the files/rules it would change, without writing anythi
 ## Fix: plain `dotnet format`
 
 ```bash
-dotnet format Javbuddy.slnx
+dotnet format Javbuddy.slnx --include <changed files>
 ```
 
 Applies the fixes in place. Run this when `--verify-no-changes` fails, then re-run `--verify-no-changes` (or just re-run the diff) to confirm it's now clean. Review the resulting diff before committing — `dotnet format` is generally safe (whitespace, using-directive order, expression-bodied-member conversions, etc.) but it's still a mechanical rewrite across the files it touches, worth a real look rather than a blind `git add`.
 
-To limit the fix to files you actually changed rather than the whole solution (useful if an unrelated pre-existing violation elsewhere would otherwise get swept up in your diff):
-
-```bash
-dotnet format Javbuddy.slnx --include Javbuddy/Services/SomeFile.cs
-```
+Drop `--include` only for a broad change (e.g. to `.editorconfig` or `Directory.Build.props`).
 
 ## What Gets Checked
 
 Two independent things flow through the same command:
-1. **`.editorconfig` style rules** — e.g. `csharp_style_prefer_primary_constructors = true:warning`, `dotnet_style_readonly_field = true:warning`, `csharp_style_expression_bodied_lambdas = true:warning`, the using-directive ordering (`dotnet_sort_system_directives_first = true`, ungrouped — `dotnet_separate_import_directive_groups = false`, a deliberate deviation from the common default, verified against this codebase's actual `Services/*` convention rather than left at a tool default).
+1. **`.editorconfig` style rules** — e.g. `csharp_style_prefer_primary_constructors = true:error`, `dotnet_style_readonly_field = true:warning`, `csharp_style_expression_bodied_lambdas = true:warning`, the using-directive ordering (`dotnet_sort_system_directives_first = true`, ungrouped — `dotnet_separate_import_directive_groups = false`, a deliberate deviation from the common default, verified against this codebase's actual `Services/*` convention rather than left at a tool default).
 2. **Built-in .NET analyzers** — enabled via `EnableNETAnalyzers`/`AnalysisLevel=latest` in `Directory.Build.props`, independent of `.editorconfig`'s own rules.
 
-Every rule in `.editorconfig` is set to `warning` severity or below — none are `error` — so a violation won't fail a plain `dotnet build`. It only becomes a hard failure via `--verify-no-changes`, when run locally. Don't assume a clean `dotnet build` means the formatting is clean; it doesn't check that.
+Most rules in `.editorconfig` are `warning` or below; unused usings (`IDE0005`) and primary constructors (`csharp_style_prefer_primary_constructors`) are `error`. A plain `dotnet build` doesn't check any of these style rules, so don't assume a clean build means the formatting is clean: `--verify-no-changes` does, locally and in CI's `format` job (`.github/workflows/ci.yml`), which runs it on the whole solution.
 
 ## Before Committing
 
