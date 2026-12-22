@@ -229,6 +229,8 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
             // Scene, highlight and apex rows are looked up by Role + Index (+ Variant) with no Code, which the unique index above
             // can't seek because Code leads it.
             entity.HasIndex(c => new { c.Role, c.Index, c.Variant });
+            // Eviction starts from the files on disk, which only know their storage id.
+            entity.HasIndex(c => c.StorageId);
         });
 
         modelBuilder.Entity<ActorImage>(entity =>

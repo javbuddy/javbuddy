@@ -103,7 +103,7 @@ public sealed class DeoVrTimelineServiceTests : IDisposable
         Assert.True(File.Exists(path));
         Assert.Equal([path], Directory.EnumerateFiles(imageCache.RootPath, "*", SearchOption.AllDirectories));
         Assert.DoesNotContain(stores.Get(ObjectStoreArea.Trickplay).Keys, key => !key.EndsWith(".webp", StringComparison.Ordinal));
-        await maintenance.Received(1).EnforceSizeLimitAsync(new FileInfo(path).Length, Arg.Any<CancellationToken>());
+        maintenance.Received(1).ReportWritten(new FileInfo(path).Length);
 
         // Served from the cache from then on, even if the sheets were gone.
         await stores.Get(ObjectStoreArea.Trickplay).DeleteAsync($"ABC-123/{Identity}/0.webp");
@@ -219,7 +219,7 @@ public sealed class DeoVrTimelineServiceTests : IDisposable
 
         Assert.True(await Service().PregenerateAsync("ABC-123"));
         Assert.Equal(written, File.GetLastWriteTimeUtc(path));
-        await maintenance.Received(1).EnforceSizeLimitAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+        maintenance.Received(1).ReportWritten(Arg.Any<long>());
 
         // A request afterwards is served from what was pregenerated.
         int movieId;

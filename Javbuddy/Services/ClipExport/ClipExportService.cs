@@ -78,6 +78,9 @@ public sealed class ClipExportService(
         if (resolved is not { } r) return ClipExportResult.Failed("The clip's end is unknown (the movie's duration couldn't be read).");
         if (r.End - r.Start <= 0) return ClipExportResult.Failed("The clip is empty: it ends where it starts, or past the movie's end.");
 
+        using var slot = await downloads.ExportSlot.EnterAsync(ct);
+        if (CheckFreeSpace(file.Path, r.End - r.Start, duration) is { } spaceError) return ClipExportResult.Failed(spaceError);
+
         // The container that fits the source's codecs (MP4 / WebM), else Matroska; and Matroska again if that copy fails anyway
         // (say, a second audio track in a codec the first container can't hold).
         var preferred = ClipContainer.For(probe.VideoCodec, probe.AudioCodec);
@@ -94,6 +97,20 @@ public sealed class ClipExportService(
         logger.LogInformation("Prepared {Kind} {Id} of {Code} for download ({Start:0.###}-{End:0.###} s, from {ActualStart:0.###} s) as {FileName}",
             kind, id, file.Code, r.Start, r.End, attempt.ActualStart, fileName);
         return new ClipExportResult(true, token, fileName, r.Start, attempt.ActualStart, r.End, null);
+    }
+
+    /// <summary>Kept free on top of the clip's estimated size: the estimate assumes an even bitrate, and the volume also holds the
+    /// image cache and often the database.</summary>
+    private const long SpareBytes = 512L * 1024 * 1024;
+
+    /// <summary>An error when the volume the clip is written to can't hold it, estimated as its share of the source file.</summary>
+    private string? CheckFreeSpace(string sourcePath, double seconds, double? movieSeconds)
+    {
+        var share = movieSeconds is > 0 and var total ? Math.Clamp(seconds / total, 0, 1) : 1;
+        var estimatedBytes = (long)(new FileInfo(sourcePath).Length * share);
+        Directory.CreateDirectory(downloads.Folder);
+        return DiskSpaceGuard.CheckFreeSpace(downloads.Folder, estimatedBytes + SpareBytes,
+            $"Not enough free disk space in the image cache folder to prepare this clip (about {estimatedBytes / (1024 * 1024)} MB, plus 512 MB kept free).");
     }
 
     private sealed record CopyAttempt(bool Success, string Path, ClipContainer Container, double ActualStart, string? Error);

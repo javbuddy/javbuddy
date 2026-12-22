@@ -14,5 +14,14 @@ public class DiskSpaceGuardTests
 
     [Fact]
     public void CheckFreeSpace_UnresolvableFolder_ReturnsNull() =>
-        Assert.Null(DiskSpaceGuard.CheckFreeSpace("relative-dir", long.MaxValue / 2, "full"));
+        Assert.Null(DiskSpaceGuard.CheckFreeSpace("not\0a-path", long.MaxValue / 2, "full"));
+
+    [Fact]
+    public void CheckFreeSpace_FolderThatDoesNotExistYet_MeasuresItsNearestExistingParent()
+    {
+        // Regression for #300: a DriveInfo of a missing folder is never ready, which skipped the check.
+        var missing = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "nested");
+        Assert.Equal("full", DiskSpaceGuard.CheckFreeSpace(missing, long.MaxValue / 2, "full"));
+        Assert.Null(DiskSpaceGuard.CheckFreeSpace(missing, 0, "full"));
+    }
 }

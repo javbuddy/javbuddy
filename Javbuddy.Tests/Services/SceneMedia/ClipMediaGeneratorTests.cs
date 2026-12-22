@@ -117,7 +117,7 @@ public sealed class ClipMediaGeneratorTests : IDisposable
             Assert.Equal(20_000, r.SceneEndMs);
             Assert.True(File.Exists(((ILocalImageCache)imageCache).GetStoragePath(r)));
         });
-        await maintenance.Received(1).EnforceSizeLimitAsync(Arg.Is<long>(n => n > 0), Arg.Any<CancellationToken>());
+        maintenance.Received(1).ReportWritten(Arg.Is<long>(n => n > 0));
     }
 
     [Fact]
@@ -306,7 +306,7 @@ public sealed class ClipMediaGeneratorTests : IDisposable
         Assert.Equal(ClipGenerateOutcome.Failed, outcome);
         Assert.NotNull(tempPath); // ffmpeg was asked to write somewhere
         Assert.False(File.Exists(tempPath));
-        await maintenance.DidNotReceive().EnforceSizeLimitAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+        maintenance.DidNotReceive().ReportWritten(Arg.Any<long>());
     }
 
     private async Task<ClipMediaSource> SeedVersionsAsync(string primary)
@@ -368,5 +368,22 @@ public sealed class ClipMediaGeneratorTests : IDisposable
         Assert.All(remaining, r => Assert.Equal(2, r.Index));
         Assert.Equal(2, remaining.Count);
         Assert.All(doomed, r => Assert.False(File.Exists(((ILocalImageCache)imageCache).GetStoragePath(r))));
+    }
+
+    [Fact]
+    public async Task GenerateAsync_CancelledEncode_LeavesNoTempFile()
+    {
+        await SeedMovieAsync();
+        ffmpeg.ExtractPreviewVideoAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<bool>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns<FfmpegRunResult>(call =>
+            {
+                File.WriteAllText(call.ArgAt<string>(4), "half a video");
+                throw new OperationCanceledException();
+            });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            Create().GenerateAsync("scene", 5, movieId, 10, 20, Window, [], CancellationToken.None, [SceneMediaService.VariantPreview]));
+
+        Assert.Empty(Directory.EnumerateFiles(imageCache.RootPath, "*", SearchOption.AllDirectories));
     }
 }

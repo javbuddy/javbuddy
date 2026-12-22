@@ -51,6 +51,13 @@ public class ImageCacheTask(
     // Under SQLite's bound-parameter limit, so one IN (...) list per statement is always valid.
     private const int DeleteBatchSize = 500;
 
+    // Rows read (and pruned) at a time by the cleanup, so it never holds a whole table.
+    private const int CleanupBatchSize = 1000;
+
+    // The sweep leaves files written since this long before the run started. Files written during the run may belong to rows
+    // the cleanup had already read past; the margin covers an encode that started earlier and hasn't written for a while.
+    private static readonly TimeSpan SweepMargin = TimeSpan.FromHours(1);
+
     public string Name => "Image Cache";
 
     public string Description =>
@@ -390,135 +397,257 @@ public class ImageCacheTask(
 
     /// <summary>Removes CachedImages rows for movies no longer tracked (or an extrafanart index
     /// beyond a still-live folder's current image count, or a poster/fanart row whose local source
-    /// file no longer exists even though the movie itself is still tracked — see sourcelessRoles)
-    /// ActorImages rows, and ActorPhotos rows for actors no longer tracked, then sweeps the shared storage directory
-    /// for files neither table references any more — computing one combined "kept" StorageId set
-    /// up front so this single sweep can't mistake the other kind of image for garbage the way two
-    /// separate sweeps had to guard against.</summary>
+    /// file no longer exists even though the movie itself is still tracked — see sourcelessRoles),
+    /// and ActorImages and ActorPhotos rows for actors no longer tracked, then sweeps the shared storage directory
+    /// for files no table references any more — one combined "kept" set, so this single sweep can't mistake
+    /// one kind of image for another's garbage the way separate sweeps had to guard against.
+    /// The tables are read in id-ordered batches and only the kept storage ids stay in memory: CachedImages alone
+    /// can hold hundreds of thousands of rows. Browsing, clip media and DeoVR keep writing to the cache meanwhile, so
+    /// nothing written since the run started is pruned; the next run judges it.</summary>
     private async Task<(int RowsPruned, int FilesPruned)> CleanupAsync(List<string> liveCodes, List<int> liveActorIds, HashSet<(string Code, string Role)> sourcelessRoles, bool allRootsOffline, Dictionary<string, int> extraFanartCounts, DateTime startedAt, CancellationToken ct)
     {
-        var liveCodeSet = new HashSet<string>(liveCodes, StringComparer.OrdinalIgnoreCase);
-        var liveActorIdSet = liveActorIds.ToHashSet();
+        var kept = new KeptFiles();
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        // Untracked, and only the columns the sweep reads: these tables hold a row per cached image, so
-        // tracking whole entities would pin the full set (plus snapshots) in the change tracker for the run.
-        var allCachedImages = await db.CachedImages.AsNoTracking()
-            .Select(c => new CachedImage { Id = c.Id, Code = c.Code, Role = c.Role, Index = c.Index, Variant = c.Variant, StorageId = c.StorageId, SourceUrl = c.SourceUrl, UpdatedAt = c.UpdatedAt })
-            .ToListAsync(ct);
-        var allActorImages = await db.ActorImages.AsNoTracking()
-            .Select(a => new ActorImage { Id = a.Id, ActorId = a.ActorId, StorageId = a.StorageId, SourceStorageId = a.SourceStorageId, SourceExtension = a.SourceExtension })
-            .ToListAsync(ct);
-        var allActorPhotos = await db.ActorPhotos.AsNoTracking()
-            .Select(p => new ActorPhoto { Id = p.Id, ActorId = p.ActorId, ThumbStorageId = p.ThumbStorageId, FullStorageId = p.FullStorageId, SourceStorageId = p.SourceStorageId, SourceExtension = p.SourceExtension })
-            .ToListAsync(ct);
+        var (imageRows, imageFiles) = await PruneCachedImagesAsync(db, kept, liveCodes, sourcelessRoles, allRootsOffline, extraFanartCounts, startedAt, ct);
+        var (actorImageRows, actorImageFiles) = await PruneActorImagesAsync(db, kept, liveActorIds, ct);
+        var (actorPhotoRows, actorPhotoFiles) = await PruneActorPhotosAsync(db, kept, liveActorIds, ct);
+        var sweptFiles = SweepUnreferencedFiles(kept, startedAt - SweepMargin, ct);
 
-        // Read after the cached rows, so a scene created while this ran (its media row can only be newer than
-        // the load above, or its scene was already there) is never mistaken for a deleted one.
+        return (imageRows + actorImageRows + actorPhotoRows, imageFiles + actorImageFiles + actorPhotoFiles + sweptFiles);
+    }
+
+    private async Task<(int Rows, int Files)> PruneCachedImagesAsync(AppDbContext db, KeptFiles kept, List<string> liveCodes, HashSet<(string Code, string Role)> sourcelessRoles, bool allRootsOffline, Dictionary<string, int> extraFanartCounts, DateTime startedAt, CancellationToken ct)
+    {
+        var liveCodeSet = new HashSet<string>(liveCodes, StringComparer.OrdinalIgnoreCase);
+        // The Index of a scene, highlight or apex row is that item's id, and deleting the item doesn't delete its media.
+        // One created after these are read only has rows written since the run started, which are kept anyway.
         var liveSceneIds = (await db.Scenes.Select(x => x.Id).ToListAsync(ct)).ToHashSet();
         var liveHighlightIds = (await db.MovieHighlights.Select(x => x.Id).ToListAsync(ct)).ToHashSet();
         var liveApexIds = (await db.MovieApexes.Select(x => x.Id).ToListAsync(ct)).ToHashSet();
+        // Seeded with the counts the caching pass already listed, so a code is only re-listed if that pass never reached it.
+        var extraCountsByCode = new Dictionary<string, int>(extraFanartCounts, StringComparer.OrdinalIgnoreCase);
 
-        var imagesToDelete = new List<CachedImage>(allCachedImages.Where(c => !liveCodeSet.Contains(c.Code)));
-        // The Index of a scene, highlight or apex row is that item's id, and deleting the item doesn't delete its media.
-        imagesToDelete.AddRange(allCachedImages.Except(imagesToDelete).Where(c =>
-            (c.Role == SceneMediaService.Role && !liveSceneIds.Contains(c.Index))
-            || (c.Role == HighlightMediaService.Role && !liveHighlightIds.Contains(c.Index))
-            || (c.Role == ApexMediaService.Role && !liveApexIds.Contains(c.Index))));
-        imagesToDelete.AddRange(allCachedImages.Except(imagesToDelete)
-            .Where(c => c.SourceUrl == null && sourcelessRoles.Contains((c.Code, c.Role))
-                // A DeoVR request can cache a timeline from a trickplay set saved after the movie pass found none;
-                // only one written before this run can be the stale one it saw.
-                && (c.Role != DeoVrTimeline.CacheRole || c.UpdatedAt < startedAt)));
-
-        if (!allRootsOffline)
+        async Task<bool> IsStaleAsync(CachedImage row)
         {
-            // Seeded with the counts the caching pass already listed, so a code is only re-listed if that pass never reached it.
-            var extraCountsByCode = new Dictionary<string, int>(extraFanartCounts, StringComparer.OrdinalIgnoreCase);
-            var remainingExtraFanart = allCachedImages.Except(imagesToDelete)
-                .Where(c => c.Role == LocalImageCacheService.RoleExtraFanart)
-                .GroupBy(c => c.Code, StringComparer.OrdinalIgnoreCase);
-
-            foreach (var group in remainingExtraFanart)
+            if (row.UpdatedAt >= startedAt) return false;
+            if (!liveCodeSet.Contains(row.Code)) return true;
+            if (row.SourceUrl == null && sourcelessRoles.Contains((row.Code, row.Role))) return true;
+            return row.Role switch
             {
-                if (ct.IsCancellationRequested) break;
+                SceneMediaService.Role => !liveSceneIds.Contains(row.Index),
+                HighlightMediaService.Role => !liveHighlightIds.Contains(row.Index),
+                ApexMediaService.Role => !liveApexIds.Contains(row.Index),
+                LocalImageCacheService.RoleExtraFanart when !allRootsOffline => row.Index >= await ExtraFanartCountAsync(extraCountsByCode, row.Code, ct),
+                _ => false,
+            };
+        }
 
-                if (!extraCountsByCode.TryGetValue(group.Key, out var liveCount))
+        var rowsPruned = 0;
+        var filesPruned = 0;
+        var lastId = 0;
+        while (true)
+        {
+            var rows = await db.CachedImages.AsNoTracking()
+                .Where(c => c.Id > lastId)
+                .OrderBy(c => c.Id)
+                .Take(CleanupBatchSize)
+                .Select(c => new CachedImage { Id = c.Id, Code = c.Code, Role = c.Role, Index = c.Index, Variant = c.Variant, StorageId = c.StorageId, SourceUrl = c.SourceUrl, UpdatedAt = c.UpdatedAt })
+                .ToListAsync(ct);
+            if (rows.Count == 0) return (rowsPruned, filesPruned);
+            lastId = rows[^1].Id;
+
+            var stale = new List<CachedImage>();
+            foreach (var row in rows)
+            {
+                if (await IsStaleAsync(row)) stale.Add(row);
+                else kept.Add(row.StorageId, ILocalImageCache.FileExtension(row.Variant));
+            }
+
+            // Rows first, and only those not rewritten since they were read: a reconversion keeps the storage id, so its new
+            // file would be deleted as the old one.
+            foreach (var batch in stale.Chunk(DeleteBatchSize))
+            {
+                var ids = batch.Select(row => row.Id).ToList();
+                await db.CachedImages.Where(row => ids.Contains(row.Id) && row.UpdatedAt < startedAt).ExecuteDeleteAsync(ct);
+                var rewritten = (await db.CachedImages.Where(row => ids.Contains(row.Id)).Select(row => row.Id).ToListAsync(ct)).ToHashSet();
+                foreach (var row in batch)
                 {
-                    List<string> names;
-                    try
+                    if (rewritten.Contains(row.Id))
                     {
-                        names = await localLibraryClient.ListExtraFanartFileNamesAsync(group.Key, ct) ?? new List<string>();
+                        kept.Add(row.StorageId, ILocalImageCache.FileExtension(row.Variant));
+                        continue;
                     }
-                    catch (IOException)
-                    {
-                        names = new List<string>();
-                    }
-                    liveCount = names.Count;
-                    extraCountsByCode[group.Key] = liveCount;
+                    rowsPruned++;
+                    if (BestEffortFile.TryDeleteFile(imageCache.GetStoragePath(row))) filesPruned++;
                 }
-
-                imagesToDelete.AddRange(group.Where(c => c.Index >= liveCount));
             }
         }
-
-        var actorImagesToDelete = allActorImages.Where(a => !liveActorIdSet.Contains(a.ActorId)).ToList();
-        var actorPhotosToDelete = allActorPhotos.Where(photo => !liveActorIdSet.Contains(photo.ActorId)).ToList();
-
-        // File names, not just storage ids: a hover preview written before is a .webp
-        // under its row's storage id, while the row now expects a .webm, so it's swept as stale.
-        var keptFileNames = allCachedImages.Except(imagesToDelete).Select(c => imageCache.GetStoragePath(c))
-            .Concat(allActorImages.Except(actorImagesToDelete).Select(a => imageCache.GetStoragePath(a.StorageId)))
-            .Concat(allActorPhotos.Except(actorPhotosToDelete).SelectMany(photo => new[] { imageCache.GetStoragePath(photo.ThumbStorageId), imageCache.GetStoragePath(photo.FullStorageId) }))
-            .Select(path => Path.GetFileName(path))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-        var filesPruned = 0;
-        foreach (var row in imagesToDelete)
-        {
-            if (BestEffortFile.TryDeleteFile(imageCache.GetStoragePath(row))) filesPruned++;
-        }
-        foreach (var row in actorImagesToDelete)
-        {
-            if (BestEffortFile.TryDeleteFile(imageCache.GetStoragePath(row.StorageId))) filesPruned++;
-            if (row.SourceStorageId is { } sourceStorageId && dataStore is not null) await dataStore.DeleteAsync(sourceStorageId, row.SourceExtension, ct);
-        }
-        foreach (var photo in actorPhotosToDelete)
-        {
-            if (BestEffortFile.TryDeleteFile(imageCache.GetStoragePath(photo.ThumbStorageId))) filesPruned++;
-            if (BestEffortFile.TryDeleteFile(imageCache.GetStoragePath(photo.FullStorageId))) filesPruned++;
-            if (photo.SourceStorageId is { } sourceStorageId && dataStore is not null) await dataStore.DeleteAsync(sourceStorageId, photo.SourceExtension, ct);
-        }
-
-        foreach (var ids in imagesToDelete.Select(row => row.Id).Chunk(DeleteBatchSize))
-        {
-            await db.CachedImages.Where(row => ids.Contains(row.Id)).ExecuteDeleteAsync(ct);
-        }
-        foreach (var ids in actorImagesToDelete.Select(row => row.Id).Chunk(DeleteBatchSize))
-        {
-            await db.ActorImages.Where(row => ids.Contains(row.Id)).ExecuteDeleteAsync(ct);
-        }
-        foreach (var ids in actorPhotosToDelete.Select(row => row.Id).Chunk(DeleteBatchSize))
-        {
-            await db.ActorPhotos.Where(row => ids.Contains(row.Id)).ExecuteDeleteAsync(ct);
-        }
-
-        filesPruned += SweepUnreferencedFiles(keptFileNames, ct);
-
-        return (imagesToDelete.Count + actorImagesToDelete.Count + actorPhotosToDelete.Count, filesPruned);
     }
 
-    /// <summary>Deletes any cached file under the cache root whose name (its StorageId and extension) isn't in
-    /// keptFileNames — the harmless leftover from a losing side of a concurrent cache-miss race,
-    /// since the winning side's row is what keptFileNames reflects.</summary>
-    private int SweepUnreferencedFiles(HashSet<string> keptFileNames, CancellationToken ct)
+    private async Task<int> ExtraFanartCountAsync(Dictionary<string, int> countsByCode, string code, CancellationToken ct)
+    {
+        if (countsByCode.TryGetValue(code, out var count)) return count;
+        try
+        {
+            count = (await localLibraryClient.ListExtraFanartFileNamesAsync(code, ct))?.Count ?? 0;
+        }
+        catch (IOException)
+        {
+            count = 0;
+        }
+        return countsByCode[code] = count;
+    }
+
+    private async Task<(int Rows, int Files)> PruneActorImagesAsync(AppDbContext db, KeptFiles kept, List<int> liveActorIds, CancellationToken ct)
+    {
+        var liveActorIdSet = liveActorIds.ToHashSet();
+        var rowsPruned = 0;
+        var filesPruned = 0;
+        var lastId = 0;
+        while (true)
+        {
+            var rows = await db.ActorImages.AsNoTracking()
+                .Where(a => a.Id > lastId)
+                .OrderBy(a => a.Id)
+                .Take(CleanupBatchSize)
+                .Select(a => new { a.Id, a.ActorId, a.StorageId, a.SourceStorageId, a.SourceExtension })
+                .ToListAsync(ct);
+            if (rows.Count == 0) return (rowsPruned, filesPruned);
+            lastId = rows[^1].Id;
+
+            var orphanedActorIds = await FindDeletedActorsAsync(db, liveActorIdSet, rows.Select(row => row.ActorId), ct);
+            // Rows first, and only those whose actor is still gone in that same statement: a merge can have moved one to
+            // another actor since it was read, and its files, the durable original included, go with it.
+            var surviving = new HashSet<int>();
+            foreach (var ids in rows.Where(row => orphanedActorIds.Contains(row.ActorId)).Select(row => row.Id).Chunk(DeleteBatchSize))
+            {
+                await db.ActorImages.Where(row => ids.Contains(row.Id) && !db.Actors.Any(a => a.Id == row.ActorId)).ExecuteDeleteAsync(ct);
+                surviving.UnionWith(await db.ActorImages.Where(row => ids.Contains(row.Id)).Select(row => row.Id).ToListAsync(ct));
+            }
+
+            var sources = new List<(Guid Id, string? Extension)>();
+            foreach (var row in rows)
+            {
+                if (!orphanedActorIds.Contains(row.ActorId) || surviving.Contains(row.Id))
+                {
+                    kept.Add(row.StorageId, KeptFiles.StillExtension);
+                    continue;
+                }
+                rowsPruned++;
+                if (BestEffortFile.TryDeleteFile(imageCache.GetStoragePath(row.StorageId))) filesPruned++;
+                if (row.SourceStorageId is { } sourceStorageId) sources.Add((sourceStorageId, row.SourceExtension));
+            }
+            await DeleteUnreferencedSourcesAsync(db, sources, ct);
+        }
+    }
+
+    private async Task<(int Rows, int Files)> PruneActorPhotosAsync(AppDbContext db, KeptFiles kept, List<int> liveActorIds, CancellationToken ct)
+    {
+        var liveActorIdSet = liveActorIds.ToHashSet();
+        var rowsPruned = 0;
+        var filesPruned = 0;
+        var lastId = 0;
+        while (true)
+        {
+            var rows = await db.ActorPhotos.AsNoTracking()
+                .Where(p => p.Id > lastId)
+                .OrderBy(p => p.Id)
+                .Take(CleanupBatchSize)
+                .Select(p => new { p.Id, p.ActorId, p.ThumbStorageId, p.FullStorageId, p.SourceStorageId, p.SourceExtension })
+                .ToListAsync(ct);
+            if (rows.Count == 0) return (rowsPruned, filesPruned);
+            lastId = rows[^1].Id;
+
+            var orphanedActorIds = await FindDeletedActorsAsync(db, liveActorIdSet, rows.Select(row => row.ActorId), ct);
+            // As for the portraits: a photo merged into another actor since it was read stays.
+            var surviving = new HashSet<int>();
+            foreach (var ids in rows.Where(row => orphanedActorIds.Contains(row.ActorId)).Select(row => row.Id).Chunk(DeleteBatchSize))
+            {
+                await db.ActorPhotos.Where(row => ids.Contains(row.Id) && !db.Actors.Any(a => a.Id == row.ActorId)).ExecuteDeleteAsync(ct);
+                surviving.UnionWith(await db.ActorPhotos.Where(row => ids.Contains(row.Id)).Select(row => row.Id).ToListAsync(ct));
+            }
+
+            var sources = new List<(Guid Id, string? Extension)>();
+            foreach (var row in rows)
+            {
+                if (!orphanedActorIds.Contains(row.ActorId) || surviving.Contains(row.Id))
+                {
+                    kept.Add(row.ThumbStorageId, KeptFiles.StillExtension);
+                    kept.Add(row.FullStorageId, KeptFiles.StillExtension);
+                    continue;
+                }
+                rowsPruned++;
+                if (BestEffortFile.TryDeleteFile(imageCache.GetStoragePath(row.ThumbStorageId))) filesPruned++;
+                if (BestEffortFile.TryDeleteFile(imageCache.GetStoragePath(row.FullStorageId))) filesPruned++;
+                if (row.SourceStorageId is { } sourceStorageId) sources.Add((sourceStorageId, row.SourceExtension));
+            }
+            await DeleteUnreferencedSourcesAsync(db, sources, ct);
+        }
+    }
+
+    /// <summary>Deletes the durable originals of pruned rows that no remaining portrait or photo uses. One left behind by a
+    /// cancelled run is deleted by <see cref="LibraryMaintenanceTask"/>.</summary>
+    private async Task DeleteUnreferencedSourcesAsync(AppDbContext db, List<(Guid Id, string? Extension)> sources, CancellationToken ct)
+    {
+        if (dataStore is null) return;
+        foreach (var batch in sources.DistinctBy(source => source.Id).Chunk(DeleteBatchSize))
+        {
+            var ids = batch.Select(source => (Guid?)source.Id).ToList();
+            var referenced = (await db.ActorImages.Where(image => ids.Contains(image.SourceStorageId)).Select(image => image.SourceStorageId).ToListAsync(ct))
+                .Concat(await db.ActorPhotos.Where(photo => ids.Contains(photo.SourceStorageId)).Select(photo => photo.SourceStorageId).ToListAsync(ct))
+                .ToHashSet();
+            foreach (var (id, extension) in batch)
+            {
+                if (!referenced.Contains(id)) await dataStore.DeleteAsync(id, extension, ct);
+            }
+        }
+    }
+
+    /// <summary>Which of <paramref name="actorIds"/> no longer exist. One missing from the list read when the run started is
+    /// looked up again: it may have been added since, and pruning its images would delete their durable originals too.</summary>
+    private static async Task<HashSet<int>> FindDeletedActorsAsync(AppDbContext db, HashSet<int> liveActorIds, IEnumerable<int> actorIds, CancellationToken ct)
+    {
+        var missing = actorIds.Where(id => !liveActorIds.Contains(id)).ToHashSet();
+        foreach (var ids in missing.ToList().Chunk(DeleteBatchSize))
+        {
+            missing.ExceptWith(await db.Actors.Where(a => ids.Contains(a.Id)).Select(a => a.Id).ToListAsync(ct));
+        }
+        return missing;
+    }
+
+    /// <summary>The cache files some row still references: storage ids by file extension, not storage ids alone, since a hover
+    /// preview written before is a .webp under its row's storage id, while the row now expects a .webm, so it's swept as stale.</summary>
+    private sealed class KeptFiles
+    {
+        public const string StillExtension = ".webp";
+
+        private readonly Dictionary<string, HashSet<Guid>> storageIdsByExtension = new(StringComparer.OrdinalIgnoreCase);
+
+        public void Add(Guid storageId, string extension)
+        {
+            if (!storageIdsByExtension.TryGetValue(extension, out var storageIds)) storageIdsByExtension[extension] = storageIds = [];
+            storageIds.Add(storageId);
+        }
+
+        public bool Contains(string fileName) =>
+            storageIdsByExtension.TryGetValue(Path.GetExtension(fileName), out var storageIds)
+            && Guid.TryParseExact(Path.GetFileNameWithoutExtension(fileName), "N", out var storageId)
+            && storageIds.Contains(storageId);
+    }
+
+    /// <summary>Deletes any cached file under the cache root that no row references and that was last written before
+    /// <paramref name="writtenBefore"/> — the harmless leftover from a losing side of a concurrent cache-miss race, or the temp
+    /// file of an interrupted encode. A newer one may be an encode in progress, or belong to a row added since the tables
+    /// were read.</summary>
+    private int SweepUnreferencedFiles(KeptFiles kept, DateTime writtenBefore, CancellationToken ct)
     {
         if (!Directory.Exists(imageCache.RootPath)) return 0;
 
-        IEnumerable<string> files;
+        IEnumerable<FileInfo> files;
         try
         {
-            files = ILocalImageCache.EnumerateFiles(imageCache.RootPath);
+            files = ILocalImageCache.EnumerateFileInfos(imageCache.RootPath);
         }
         catch (IOException)
         {
@@ -534,9 +663,9 @@ public class ImageCacheTask(
         {
             if (ct.IsCancellationRequested) break;
 
-            if (!keptFileNames.Contains(Path.GetFileName(file)))
+            if (!kept.Contains(file.Name) && file.LastWriteTimeUtc < writtenBefore)
             {
-                if (BestEffortFile.TryDeleteFile(file)) deleted++;
+                if (BestEffortFile.TryDeleteFile(file.FullName)) deleted++;
             }
         }
 

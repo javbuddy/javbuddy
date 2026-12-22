@@ -397,7 +397,7 @@ public class MovieCoverCropService(
                 ct: ct);
         }
 
-        await cacheMaintenance.EnforceSizeLimitAsync((long)thumbBytes.Length + fullBytes.Length, ct);
+        cacheMaintenance.ReportWritten((long)thumbBytes.Length + fullBytes.Length);
         movieChangeNotifier?.NotifyChanged();
         return new MovieCoverCropSaveResult(true, Message: message, IsWarning: isWarning);
     }

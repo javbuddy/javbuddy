@@ -102,7 +102,7 @@ public class RemotePosterCropService(IHttpClientFactory httpClientFactory, ILoca
             blurHash: BlurHashes.FromEncoded(thumbBytes),
             ct: ct);
 
-        await cacheMaintenance.EnforceSizeLimitAsync((long)thumbBytes.Length + fullBytes.Length, ct);
+        cacheMaintenance.ReportWritten((long)thumbBytes.Length + fullBytes.Length);
 
         return (destThumbPath, destFullPath);
     }

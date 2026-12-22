@@ -199,7 +199,7 @@ public class LocalImageCacheService(ILocalLibraryClient localLibraryClient, ILoc
             resultFullPath = srcPath;
         }
 
-        await cacheMaintenance.EnforceSizeLimitAsync(addedBytes, ct);
+        cacheMaintenance.ReportWritten(addedBytes);
 
         return (destThumbPath, resultFullPath);
     }

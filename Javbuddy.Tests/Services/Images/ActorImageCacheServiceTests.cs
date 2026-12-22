@@ -1202,7 +1202,7 @@ public class ActorImageCacheServiceTests
 
         Assert.NotNull(thumb);
         Assert.NotNull(full);
-        await maintenance.Received(1).EnforceSizeLimitAsync(new FileInfo(thumb).Length + new FileInfo(full).Length, Arg.Any<CancellationToken>());
+        maintenance.Received(1).ReportWritten(new FileInfo(thumb).Length + new FileInfo(full).Length);
     }
 
     private static async Task<(int ActorId, Guid SourceStorageId)> SeedActorWithSourcedImageAsync(TestDbContextFactory factory, string sourceMovieCode)
