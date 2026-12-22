@@ -7,7 +7,10 @@ namespace Javbuddy.Tests.Startup;
 
 /// <summary>Pins the metric names and labels the real app's /metrics endpoint exposes (after the OpenTelemetry
 /// Prometheus exporter's unit and <c>_total</c> suffixing), which users build dashboards and alerts on. A change here
-/// is a breaking change for them: update docs/configuration.md's "Metrics" table and the CHANGELOG with it.</summary>
+/// is a breaking change for them: update docs/configuration.md's "Metrics" table and the CHANGELOG with it.
+/// Isolated because another test's JavbuddyMetrics, disposed mid-test, would deactivate this app's shared metric
+/// streams (see <see cref="JavbuddyMeterIsolatedCollection"/>).</summary>
+[Collection(JavbuddyMeterIsolatedCollection.Name)]
 public sealed partial class PrometheusMetricsEndpointTests(ApiAppFactory factory) : IClassFixture<ApiAppFactory>
 {
     /// <summary>Every Javbuddy series: exposed name, Prometheus type, and the labels each sample carries.</summary>
