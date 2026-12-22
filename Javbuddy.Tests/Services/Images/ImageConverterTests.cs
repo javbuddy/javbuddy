@@ -157,6 +157,77 @@ public class ImageConverterTests
     }
 
     [Fact]
+    public async Task EnsureLocalPosterCroppedAsync_LeftoverTempFiles_AreNeitherInTheWayNorTouched()
+    {
+        var folder = Directory.CreateTempSubdirectory("javbuddy-poster-");
+        try
+        {
+            var poster = Path.Combine(folder.FullName, "poster.jpg");
+            await File.WriteAllBytesAsync(poster, CreateSampleImageBytes(800, 538, SKColors.Teal));
+            // What a killed process leaves behind, under the old fixed name and the current one.
+            string[] leftovers = [poster + ".tmp", $"{poster}.{Guid.NewGuid():N}.tmp"];
+            foreach (var leftover in leftovers) await File.WriteAllTextAsync(leftover, "half written");
+
+            Assert.True(await ImageConverter.EnsureLocalPosterCroppedAsync(poster));
+
+            Assert.Equal(
+                leftovers.Append(poster).Order(StringComparer.Ordinal),
+                folder.GetFiles().Select(file => file.FullName).Order(StringComparer.Ordinal));
+            foreach (var leftover in leftovers) Assert.Equal("half written", await File.ReadAllTextAsync(leftover));
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ReplaceThroughTempFile_WhenTheMoveFails_RemovesTheTempFile()
+    {
+        var folder = Directory.CreateTempSubdirectory("javbuddy-poster-");
+        try
+        {
+            // A directory can't be replaced by a file, so the write succeeds and the move fails.
+            var target = folder.CreateSubdirectory("poster.jpg");
+
+            var error = Record.Exception(() => ImageConverter.ReplaceThroughTempFile(target.FullName, [1, 2, 3]));
+
+            Assert.True(error is IOException or UnauthorizedAccessException, $"{error}");
+            Assert.Empty(folder.GetFiles());
+            Assert.True(target.Exists);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not an image")]
+    [InlineData("\u00ff\u00d8\u00ff\u00e0")]
+    public async Task EnsureLocalPosterCroppedAsync_CorruptFile_ReturnsFalseAndLeavesItAlone(string contents)
+    {
+        var folder = Directory.CreateTempSubdirectory("javbuddy-poster-");
+        try
+        {
+            var poster = Path.Combine(folder.FullName, "poster.jpg");
+            var bytes = contents.Select(c => (byte)c).ToArray();
+            await File.WriteAllBytesAsync(poster, bytes);
+
+            Assert.False(await ImageConverter.EnsureLocalPosterCroppedAsync(poster));
+            Assert.Equal(bytes, ImageConverter.ApplyExifOrientation(bytes));
+
+            Assert.Equal(bytes, await File.ReadAllBytesAsync(poster));
+            Assert.Single(folder.GetFiles());
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void ConvertBytesToBothWebP_RecordsAnImageConvertSpan()
     {
         var sourceBytes = CreateSampleImageBytes(64, 48, SKColors.CornflowerBlue);

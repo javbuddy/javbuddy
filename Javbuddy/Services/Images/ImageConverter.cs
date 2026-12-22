@@ -1,3 +1,4 @@
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Metrics;
 using SkiaSharp;
 
@@ -187,7 +188,7 @@ public static class ImageConverter
             if (codec is null || codec.EncodedOrigin == SKEncodedOrigin.TopLeft) return sourceBytes;
             origin = codec.EncodedOrigin;
         }
-        catch
+        catch (InvalidOperationException)
         {
             return sourceBytes;
         }
@@ -325,7 +326,7 @@ public static class ImageConverter
             using var codec = SKCodec.Create(posterFilePath);
             return codec is not null && codec.Info.Height > 0 && (double)codec.Info.Width / codec.Info.Height > 1.05;
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             return false;
         }
@@ -342,15 +343,31 @@ public static class ImageConverter
 
             using var cropped = Crop(original, CoverCropRect(original.Width, original.Height));
             using var data = cropped.Encode(SKEncodedImageFormat.Jpeg, 92);
+            if (data is null) return false;
 
-            var tmpFile = posterFilePath + ".tmp";
-            File.WriteAllBytes(tmpFile, data.ToArray());
-            File.Move(tmpFile, posterFilePath, overwrite: true);
+            ReplaceThroughTempFile(posterFilePath, data.ToArray());
             return true;
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             return false;
+        }
+    }
+
+    /// <summary>Replaces a file in the media library by writing a temp file next to it and moving that over it, so an
+    /// interrupted write never leaves it half written. The temp file is removed when either step fails. Its name is new
+    /// every time, so one left behind by a killed process is neither in the way nor overwritten.</summary>
+    public static void ReplaceThroughTempFile(string path, byte[] bytes)
+    {
+        var tempPath = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllBytes(tempPath, bytes);
+            File.Move(tempPath, path, overwrite: true);
+        }
+        finally
+        {
+            BestEffortFile.TryDeleteFile(tempPath);
         }
     }
 

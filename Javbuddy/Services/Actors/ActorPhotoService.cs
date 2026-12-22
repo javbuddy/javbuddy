@@ -775,9 +775,9 @@ public sealed class ActorPhotoService(
                 return true;
             }
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            // Ignore corrupted or unreadable files
+            // A missing or unreadable file has no ratio; a corrupt one just gives no codec.
         }
 
         aspectRatio = default;
@@ -795,9 +795,9 @@ public sealed class ActorPhotoService(
                 return true;
             }
         }
-        catch
+        catch (InvalidOperationException)
         {
-            // Ignore
+            // Corrupt bytes just give no codec.
         }
 
         aspectRatio = default;
