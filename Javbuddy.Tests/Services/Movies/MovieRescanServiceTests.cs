@@ -19,7 +19,7 @@ public class MovieRescanServiceTests
 {
     private static MovieRescanService CreateService(
         TestDbContextFactory factory,
-        ILocalLibraryClient? localLibraryClient = null,
+        ITestLocalLibrary? localLibraryClient = null,
         IJavinizerClient? javinizerClient = null,
         IJellyfinClient? jellyfinClient = null,
         INfoSyncService? nfoSyncService = null,
@@ -29,7 +29,7 @@ public class MovieRescanServiceTests
     {
         if (localLibraryClient is null)
         {
-            localLibraryClient = Substitute.For<ILocalLibraryClient>();
+            localLibraryClient = Substitute.For<ITestLocalLibrary>();
             localLibraryClient.TryGetMetadataAsync(Arg.Any<string>(), Arg.Any<CancellationToken>(), false)
                 .Returns(new LocalLookupResult(false, null, null, null));
             localLibraryClient.RefreshMediaInfoOnlyAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -70,6 +70,9 @@ public class MovieRescanServiceTests
         return new MovieRescanService(
             factory,
             localLibraryClient,
+            localLibraryClient,
+            localLibraryClient,
+            localLibraryClient,
             javinizerClient,
             jellyfinClient,
             nfoSyncService,
@@ -104,7 +107,7 @@ public class MovieRescanServiceTests
             movieId = movie.Id;
         }
 
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false)
             .Returns(new LocalLookupResult(true, "/media/ABC-123", new LocalMovieMetadata { VideoFileName = "ABC-123.mp4", VideoFileSizeBytes = 1000 }, null));
         localLibraryClient.RefreshMediaInfoOnlyAsync(movieId, Arg.Any<CancellationToken>())
@@ -150,7 +153,7 @@ public class MovieRescanServiceTests
             movieId = movie.Id;
         }
 
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false)
             .Returns(new LocalLookupResult(true, "/media/ABC-123", new LocalMovieMetadata { VideoFileName = "ABC-123.mp4", VideoFileSizeBytes = 1000 }, null));
         localLibraryClient.RefreshMediaInfoOnlyAsync(movieId, Arg.Any<CancellationToken>())
@@ -211,7 +214,7 @@ public class MovieRescanServiceTests
             VideoFileSizeBytes = 5000
         };
 
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false)
             .Returns(new LocalLookupResult(true, "/media/ABC-123", localMetadata, null));
         localLibraryClient.RefreshMediaInfoOnlyAsync(movieId, Arg.Any<CancellationToken>())
@@ -248,7 +251,7 @@ public class MovieRescanServiceTests
         }
 
         var localMetadata = new LocalMovieMetadata { Title = "Local Title", VideoFileName = "ABC-123.mp4", VideoFileSizeBytes = 5000 };
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false)
             .Returns(new LocalLookupResult(true, "/media/ABC-123", localMetadata, null));
         localLibraryClient.RefreshMediaInfoOnlyAsync(movieId, Arg.Any<CancellationToken>())
@@ -291,7 +294,7 @@ public class MovieRescanServiceTests
             VideoFileSizeBytes = 5000
         };
 
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false)
             .Returns(new LocalLookupResult(true, "/media/ABC-123", localMetadata, null));
         localLibraryClient.RefreshMediaInfoOnlyAsync(movieId, Arg.Any<CancellationToken>())
@@ -352,7 +355,7 @@ public class MovieRescanServiceTests
             Actresses = ["Different Actress"]
         };
 
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false)
             .Returns(new LocalLookupResult(true, "/media/ABC-123", localMetadata, null));
         localLibraryClient.RefreshMediaInfoOnlyAsync(movieId, Arg.Any<CancellationToken>())
@@ -393,7 +396,7 @@ public class MovieRescanServiceTests
             movieId = movie.Id;
         }
 
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false)
             .Returns(new LocalLookupResult(false, null, null, null));
         localLibraryClient.AnyRootReachableAsync(Arg.Any<CancellationToken>())
@@ -434,7 +437,7 @@ public class MovieRescanServiceTests
             movieId = movie.Id;
         }
 
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false)
             .Returns(new LocalLookupResult(false, null, null, null));
         localLibraryClient.AnyRootReachableAsync(Arg.Any<CancellationToken>())
@@ -475,7 +478,7 @@ public class MovieRescanServiceTests
             movieId = movie.Id;
         }
 
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false)
             .Returns(new LocalLookupResult(false, null, null, null));
         localLibraryClient.AnyRootReachableAsync(Arg.Any<CancellationToken>()).Returns(true);

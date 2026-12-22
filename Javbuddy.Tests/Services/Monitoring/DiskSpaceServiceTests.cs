@@ -1,7 +1,7 @@
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Monitoring;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
@@ -28,9 +28,9 @@ public class DiskSpaceServiceTests
         }
     }
 
-    private static ILocalLibraryClient CreateLocalLibraryClient(params string[] rootPaths)
+    private static ITestLocalLibrary CreateLocalLibraryClient(params string[] rootPaths)
     {
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         client.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns(rootPaths.ToList());
         return client;
     }
@@ -45,7 +45,7 @@ public class DiskSpaceServiceTests
     }
 
     private static DiskSpaceService CreateService(
-        ILocalLibraryClient localLibraryClient,
+        ITestLocalLibrary localLibraryClient,
         IObjectStoreProvider objectStores,
         string imageCacheRoot = "",
         string? connectionString = null,

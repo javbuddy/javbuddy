@@ -1,7 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -14,7 +13,7 @@ public sealed class NewMovieArtworkServiceTests : IDisposable
 {
     private readonly TestDbContextFactory db = new();
     private readonly INewMovieArtworkSettingsService settings = Substitute.For<INewMovieArtworkSettingsService>();
-    private readonly ILocalLibraryClient library = Substitute.For<ILocalLibraryClient>();
+    private readonly ITestLocalLibrary library = Substitute.For<ITestLocalLibrary>();
     private readonly IMovieExtraFanartStillsService stills = Substitute.For<IMovieExtraFanartStillsService>();
     private readonly IMoviePosterGenerationService posters = Substitute.For<IMoviePosterGenerationService>();
     private readonly List<string> scratchDirs = [];

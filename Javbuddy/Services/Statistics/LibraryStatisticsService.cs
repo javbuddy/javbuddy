@@ -64,7 +64,7 @@ public class LibraryStatisticsCache
 
 /// <summary>Aggregates counts across movies, scenes, highlights, apexes, actors and tags for the Statistics page,
 /// in SQL. The per-root breakdown reads Movie.LocalRootPath (no filesystem access), and the result is cached briefly.</summary>
-public class LibraryStatisticsService(IDbContextFactory<AppDbContext> dbFactory, ILocalLibraryClient localLibrary, LibraryStatisticsCache cache) : ILibraryStatisticsService
+public class LibraryStatisticsService(IDbContextFactory<AppDbContext> dbFactory, ILibraryFolderResolver folderResolver, LibraryStatisticsCache cache) : ILibraryStatisticsService
 {
     public Task<LibraryStatistics> GetAsync(CancellationToken ct = default) =>
         cache.GetOrComputeAsync(() => ComputeAsync(ct), ct);
@@ -89,7 +89,7 @@ public class LibraryStatisticsService(IDbContextFactory<AppDbContext> dbFactory,
             var (c, b) = rootCounts.GetValueOrDefault(root);
             rootCounts[root] = (c + g.Count, b + g.Bytes);
         }
-        foreach (var r in await localLibrary.GetRootPathsAsync(ct))
+        foreach (var r in await folderResolver.GetRootPathsAsync(ct))
             rootCounts.TryAdd(r, (0, 0));
 
         var byResolution = (await local

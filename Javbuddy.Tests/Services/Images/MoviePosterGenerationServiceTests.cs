@@ -1,7 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Images;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -14,7 +13,7 @@ public sealed class MoviePosterGenerationServiceTests : IDisposable
 {
     private readonly string folder = Path.Combine(Path.GetTempPath(), "javbuddy-poster-" + Guid.NewGuid().ToString("N"));
     private readonly TestDbContextFactory db = new();
-    private readonly ILocalLibraryClient library = Substitute.For<ILocalLibraryClient>();
+    private readonly ITestLocalLibrary library = Substitute.For<ITestLocalLibrary>();
     private readonly IFfmpegClient ffmpeg = Substitute.For<IFfmpegClient>();
 
     public MoviePosterGenerationServiceTests()
@@ -54,7 +53,7 @@ public sealed class MoviePosterGenerationServiceTests : IDisposable
     }
 
     private MoviePosterGenerationService CreateService() =>
-        new(db, library, ffmpeg, NullLogger<MoviePosterGenerationService>.Instance);
+        new(db, library, library, ffmpeg, NullLogger<MoviePosterGenerationService>.Instance);
 
     [Fact]
     public async Task Writes_a_portrait_poster_and_a_full_frame_fanart_and_syncs_the_image_signature()

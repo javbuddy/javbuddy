@@ -19,7 +19,7 @@ public class MovieAddServiceTests
     private static MovieAddService CreateService(
         TestDbContextFactory factory,
         IJellyfinClient? jellyfinClient = null,
-        ILocalLibraryClient? localLibraryClient = null,
+        ITestLocalLibrary? localLibraryClient = null,
         IJavinizerClient? javinizerClient = null,
         MovieChangeNotifier? notifier = null,
         ILibraryCodeMatcher? matcher = null)
@@ -33,7 +33,7 @@ public class MovieAddServiceTests
 
         if (localLibraryClient is null)
         {
-            localLibraryClient = Substitute.For<ILocalLibraryClient>();
+            localLibraryClient = Substitute.For<ITestLocalLibrary>();
             localLibraryClient.TryGetMetadataAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
                 .Returns(new LocalLookupResult(false, null, null, null));
         }
@@ -47,7 +47,7 @@ public class MovieAddServiceTests
 
         notifier ??= new MovieChangeNotifier();
         matcher ??= new LibraryCodeMatcher(new R18DevLibrarySnapshotCache(factory, TimeProvider.System, notifier));
-        return new MovieAddService(factory, jellyfinClient, localLibraryClient, javinizerClient, notifier, matcher, NullLogger<MovieAddService>.Instance);
+        return new MovieAddService(factory, jellyfinClient, localLibraryClient, localLibraryClient, javinizerClient, notifier, matcher, NullLogger<MovieAddService>.Instance);
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public class MovieAddServiceTests
     public async Task AddAsync_LocalFolderFound_FileSyncThrows_StillSucceeds()
     {
         using var factory = new TestDbContextFactory();
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>())
             .Returns(new LocalLookupResult(true, "/media/ABC-123", new LocalMovieMetadata { Title = "Local Title" }, null));
         localLibraryClient.RefreshMediaInfoOnlyAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -153,7 +153,7 @@ public class MovieAddServiceTests
     public async Task AddAsync_LocalFolderFound_SyncsTheMovieFiles()
     {
         using var factory = new TestDbContextFactory();
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>())
             .Returns(new LocalLookupResult(true, "/media/ABC-123", new LocalMovieMetadata { Title = "Local Title" }, null));
 
@@ -166,7 +166,7 @@ public class MovieAddServiceTests
     public async Task AddAsync_NoJellyfinMatch_LocalMetadataFound_AppliesLocalMetadata()
     {
         using var factory = new TestDbContextFactory();
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>())
             .Returns(new LocalLookupResult(true, "/media/ABC-123", new LocalMovieMetadata { Title = "Local Title" }, null));
 
@@ -186,7 +186,7 @@ public class MovieAddServiceTests
     public async Task AddAsync_LocalMetadataWithoutRuntime_FillsRuntimeFromVideoDurationOnlyWhenAnNfoExists(bool isGenerated, int? expectedRuntime)
     {
         using var factory = new TestDbContextFactory();
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         var metadata = new LocalMovieMetadata
         {
             Title = isGenerated ? null : "Local Title",
@@ -207,7 +207,7 @@ public class MovieAddServiceTests
     public async Task AddAsync_NoLocalMetadata_FallsBackToJavinizerScrape()
     {
         using var factory = new TestDbContextFactory();
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>())
             .Returns(new LocalLookupResult(false, null, null, null));
 
@@ -230,7 +230,7 @@ public class MovieAddServiceTests
     public async Task AddAsync_NoLocalMetadataAndScrapeFails_ReturnsMetadataNotFoundWithError()
     {
         using var factory = new TestDbContextFactory();
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>())
             .Returns(new LocalLookupResult(false, null, null, null));
 

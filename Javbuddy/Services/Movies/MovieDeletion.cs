@@ -20,7 +20,7 @@ public static class MovieDeletion
         AppDbContext db,
         Movie movie,
         bool deleteFiles,
-        ILocalLibraryClient? localLibraryClient,
+        ILibraryFolderResolver? folderResolver,
         IActorImageCacheService? actorImageCache,
         IActorPhotoService? actorPhotos,
         MovieChangeNotifier? movieChangeNotifier,
@@ -28,8 +28,8 @@ public static class MovieDeletion
     {
         if (deleteFiles)
         {
-            if (localLibraryClient is null) return OperationResult.Fail(LocalLibraryUnavailable);
-            if (await MovieFolderDeletion.DeleteAsync(localLibraryClient, db, movie.Id, movie.Code, ct) is { } error) return OperationResult.Fail(error);
+            if (folderResolver is null) return OperationResult.Fail(LocalLibraryUnavailable);
+            if (await MovieFolderDeletion.DeleteAsync(folderResolver, db, movie.Id, movie.Code, ct) is { } error) return OperationResult.Fail(error);
         }
 
         await DeletedMovieHistory.RecordAsync(db, movie, ct);

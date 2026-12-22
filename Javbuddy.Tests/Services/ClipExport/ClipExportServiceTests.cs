@@ -2,7 +2,6 @@ using Javbuddy.Models;
 using Javbuddy.Services.ClipExport;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Images;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -42,7 +41,7 @@ public sealed class ClipExportServiceTests : IDisposable
         sourcePath = Path.Combine(movieFolder, "ABC-123.mp4");
         File.WriteAllText(sourcePath, "source");
 
-        var library = Substitute.For<ILocalLibraryClient>();
+        var library = Substitute.For<ITestLocalLibrary>();
         library.ResolveMovieFolderPathAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(movieFolder);
 
         var cache = Substitute.For<ILocalImageCache>();

@@ -34,7 +34,9 @@ public sealed record ExtraFanartResult(bool Success, int AddedCount = 0, string?
 
 public partial class MovieExtraFanartService(
     IDbContextFactory<AppDbContext> dbFactory,
+    ILibraryFolderResolver folderResolver,
     ILocalLibraryClient localLibraryClient,
+    IMovieLocalRefreshService localRefresh,
     ILocalImageCache imageCache,
     IHttpClientFactory httpClientFactory,
     ImageUploadSettings? uploadSettings = null,
@@ -225,7 +227,7 @@ public partial class MovieExtraFanartService(
         var code = await db.Movies.Where(m => m.Id == movieId).Select(m => m.Code).FirstOrDefaultAsync(ct);
         if (string.IsNullOrWhiteSpace(code)) return null;
 
-        var movieFolder = await localLibraryClient.ResolveMovieFolderPathAsync(code, ct);
+        var movieFolder = await folderResolver.ResolveMovieFolderPathAsync(code, ct);
         return movieFolder is null ? null : (code, Path.Combine(movieFolder, ExtraFanartFolderName));
     }
 
@@ -277,7 +279,7 @@ public partial class MovieExtraFanartService(
             await db.SaveChangesAsync(ct);
         }
 
-        await localLibraryClient.SyncImagesSignatureAsync(movieId, ct);
+        await localRefresh.SyncImagesSignatureAsync(movieId, ct);
     }
 
     private void TryDeleteIfEmpty(string folder)

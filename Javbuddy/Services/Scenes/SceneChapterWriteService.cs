@@ -41,7 +41,8 @@ public interface ISceneChapterWriteService
 /// media server to refresh the item so it picks the chapters up.</summary>
 public class SceneChapterWriteService(
     IDbContextFactory<AppDbContext> dbFactory,
-    ILocalLibraryClient localLibraryClient,
+    ILibraryFolderResolver folderResolver,
+    IMovieLocalRefreshService localRefresh,
     IFfmpegClient ffmpegClient,
     IVideoRepairJobTracker jobTracker,
     MovieChangeNotifier? movieChangeNotifier = null,
@@ -117,7 +118,7 @@ public class SceneChapterWriteService(
     {
         try
         {
-            var refresh = await localLibraryClient.RefreshMediaInfoOnlyAsync(movieId, CancellationToken.None);
+            var refresh = await localRefresh.RefreshMediaInfoOnlyAsync(movieId, CancellationToken.None);
             if (refresh is { Success: false })
             {
                 logger?.LogWarning("Media info refresh after writing chapters for movie #{MovieId} failed: {Error}", movieId, refresh.ErrorMessage);
@@ -144,7 +145,7 @@ public class SceneChapterWriteService(
             scenes = SceneRanges.ResolveEffectiveRanges(rows, movieDuration);
         }
 
-        var file = await MovieVideoFiles.FindMainAsync(dbFactory, localLibraryClient, movieId, ct);
+        var file = await MovieVideoFiles.FindMainAsync(dbFactory, folderResolver, movieId, ct);
         if (file is null)
         {
             return (null, null, "The movie's video file couldn't be found locally.");

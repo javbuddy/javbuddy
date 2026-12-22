@@ -32,13 +32,13 @@ public sealed class TorrentSortWizardState
 {
     private readonly ITorrentSortService torrentSortService;
     private readonly IPathMappingService pathMappingService;
-    private readonly ILocalLibraryClient localLibraryClient;
+    private readonly ILibraryFolderResolver folderResolver;
     private readonly IDbContextFactory<AppDbContext> dbFactory;
 
     public TorrentSortWizardState(
         ITorrentSortService torrentSortService,
         IPathMappingService pathMappingService,
-        ILocalLibraryClient localLibraryClient,
+        ILibraryFolderResolver folderResolver,
         IDbContextFactory<AppDbContext> dbFactory,
         IConfiguration configuration,
         IVrMergeService vrMergeService,
@@ -51,7 +51,7 @@ public sealed class TorrentSortWizardState
     {
         this.torrentSortService = torrentSortService;
         this.pathMappingService = pathMappingService;
-        this.localLibraryClient = localLibraryClient;
+        this.folderResolver = folderResolver;
         this.dbFactory = dbFactory;
 
         var time = timeProvider ?? TimeProvider.System;
@@ -111,7 +111,7 @@ public sealed class TorrentSortWizardState
 
         if (!string.IsNullOrWhiteSpace(torrent.MovieCode))
         {
-            LocalRootHint = await localLibraryClient.ResolveRootForCodeAsync(torrent.MovieCode, ct);
+            LocalRootHint = await folderResolver.ResolveRootForCodeAsync(torrent.MovieCode, ct);
         }
 
         Scrape.LoadDestinationAliases();

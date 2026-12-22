@@ -1,7 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Ffmpeg;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.VideoRepair;
@@ -16,7 +15,7 @@ public sealed class SceneChapterWriteServiceTests : IDisposable
 {
     private readonly TestDbContextFactory factory = new();
     private readonly string folder = Path.Combine(Path.GetTempPath(), "javbuddy-tests-" + Guid.NewGuid().ToString("N"));
-    private readonly ILocalLibraryClient localLibrary = Substitute.For<ILocalLibraryClient>();
+    private readonly ITestLocalLibrary localLibrary = Substitute.For<ITestLocalLibrary>();
     private readonly IFfmpegClient ffmpeg = Substitute.For<IFfmpegClient>();
     private readonly VideoRepairJobTracker tracker = new();
     private readonly string videoPath;
@@ -69,7 +68,7 @@ public sealed class SceneChapterWriteServiceTests : IDisposable
     private static int CountChapters(string? metadata) =>
         metadata is null ? 0 : metadata.Split("[CHAPTER]").Length - 1;
 
-    private SceneChapterWriteService CreateService() => new(factory, localLibrary, ffmpeg, tracker);
+    private SceneChapterWriteService CreateService() => new(factory, localLibrary, localLibrary, ffmpeg, tracker);
 
     private Task<int> SeedAsync(params (double Start, double? End, string? Title)[] scenes) => SeedAsync("ABC-123", scenes);
 

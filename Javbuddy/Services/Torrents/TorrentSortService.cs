@@ -90,6 +90,7 @@ public interface ITorrentSortService
 public class TorrentSortService(
     IJavinizerClient javinizerClient,
     ILocalLibraryClient localLibraryClient,
+    IMovieLocalRefreshService localRefresh,
     IQBittorrentClient qBittorrentClient,
     IDbContextFactory<AppDbContext> dbFactory,
     TorrentChangeNotifier changeNotifier,
@@ -588,7 +589,7 @@ public class TorrentSortService(
         row.SortedAt = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
 
-        var refreshResult = await localLibraryClient.RefreshLocalMetadataAsync(row.MovieId, ct);
+        var refreshResult = await localRefresh.RefreshLocalMetadataAsync(row.MovieId, ct);
         if (refreshResult.Success)
         {
             await MovieConcurrency.RetryAsync(async () =>

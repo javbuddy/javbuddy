@@ -4,6 +4,7 @@
 @using Javbuddy.Models
 @using Javbuddy.Services.LocalLibrary
 @inject ILocalLibraryClient LocalLibraryClient
+@inject ILibraryFolderResolver FolderResolver
 @inject IMovieExtraFanartService ExtraFanartService
 @inject ILogger<MovieImagesSection> Logger
 
@@ -138,7 +139,7 @@
         }
 
         extraFanartFiles = await LocalLibraryClient.ListExtraFanartFileNamesAsync(Movie.Code);
-        hasLocalFolder = await LocalLibraryClient.ResolveMovieFolderPathAsync(Movie.Code) is not null;
+        hasLocalFolder = await FolderResolver.ResolveMovieFolderPathAsync(Movie.Code) is not null;
     }
 
     private void OpenImageUploadModal()

@@ -208,7 +208,7 @@ public class LocalImageCacheService(ILocalLibraryClient localLibraryClient, ILoc
         cached.SourceLength == srcInfo.Length && cached.SourceLastWriteUtc >= srcInfo.LastWriteTimeUtc;
 
     // Preference order: poster.* before folder.*, and within each, .jpg before .jpeg/.png/.webp —
-    // must match LocalLibraryClient's PosterFileNames/FanartFileNames ordering.
+    // must match MovieFolderFiles' PosterFileNames/FanartFileNames ordering.
     private static readonly string[] PosterCandidates =
     {
         "poster.jpg", "poster.jpeg", "poster.png", "poster.webp",

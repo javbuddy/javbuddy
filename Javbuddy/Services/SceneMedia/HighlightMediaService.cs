@@ -44,7 +44,7 @@ public interface IHighlightMediaService
 /// so playing a highlight never has to.</summary>
 public class HighlightMediaService(
     IDbContextFactory<AppDbContext> dbFactory,
-    ILocalLibraryClient localLibraryClient,
+    ILibraryFolderResolver folderResolver,
     IFfmpegClient ffmpegClient,
     ILocalImageCache imageCache,
     IImageCacheMaintenanceService cacheMaintenance,
@@ -53,7 +53,7 @@ public class HighlightMediaService(
 {
     public const string Role = "highlight";
 
-    private readonly ClipMediaGenerator generator = new(dbFactory, localLibraryClient, ffmpegClient, imageCache, cacheMaintenance);
+    private readonly ClipMediaGenerator generator = new(dbFactory, folderResolver, ffmpegClient, imageCache, cacheMaintenance);
 
     public static SceneMediaWindow Window(double startSeconds, double endSeconds, ClipMediaSource source) =>
         new(SceneMediaService.StartMs(startSeconds), SceneMediaService.StartMs(endSeconds), source);

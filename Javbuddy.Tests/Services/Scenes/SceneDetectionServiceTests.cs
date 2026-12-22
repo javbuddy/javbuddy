@@ -1,6 +1,5 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Ffmpeg;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.VideoRepair;
 using Javbuddy.Tests.TestSupport;
@@ -13,7 +12,7 @@ public sealed class SceneDetectionServiceTests : IDisposable
 {
     private readonly TestDbContextFactory factory = new();
     private readonly string folder = Path.Combine(Path.GetTempPath(), "javbuddy-tests-" + Guid.NewGuid().ToString("N"));
-    private readonly ILocalLibraryClient localLibrary = Substitute.For<ILocalLibraryClient>();
+    private readonly ITestLocalLibrary localLibrary = Substitute.For<ITestLocalLibrary>();
     private readonly IFfmpegClient ffmpeg = Substitute.For<IFfmpegClient>();
     private readonly VideoRepairJobTracker tracker = new();
     // The hard cut is ignored by the default options (camera-angle changes, see SceneDetectionOptions).

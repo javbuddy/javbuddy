@@ -1,6 +1,6 @@
 @using Javbuddy.Models
 @using Javbuddy.Services.LocalLibrary
-@inject ILocalLibraryClient LocalLibraryClient
+@inject ILocalNfoStore NfoStore
 @inject INfoSyncService NfoSyncService
 @inject INfoHistoryService HistoryService
 @inject IJSRuntime JS
@@ -264,7 +264,7 @@
             await SetLoadingAsync(true);
             try
             {
-                var raw = await LocalLibraryClient.GetRawNfoAsync(Code);
+                var raw = await NfoStore.GetRawNfoAsync(Code);
                 var proposed = MovieId > 0 ? await NfoSyncService.GenerateProposedNfoAsync(MovieId) : null;
                 if (version != openVersion) return;
                 rawNfoContent = raw;
@@ -316,7 +316,7 @@
             await SetLoadingAsync(true);
             try
             {
-                var raw = await LocalLibraryClient.GetRawNfoAsync(Code);
+                var raw = await NfoStore.GetRawNfoAsync(Code);
                 if (version != openVersion) return;
                 rawNfoContent = raw;
             }

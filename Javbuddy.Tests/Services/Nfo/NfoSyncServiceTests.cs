@@ -43,7 +43,7 @@ public class NfoSyncServiceTests
         }
     }
 
-    private static LocalLibraryClient CreateClientFor(TestDbContextFactory factory, TempRoot root)
+    private static TestLocalLibrary CreateClientFor(TestDbContextFactory factory, TempRoot root)
     {
         var inMemory = new Dictionary<string, string?>
         {
@@ -51,12 +51,11 @@ public class NfoSyncServiceTests
         };
         var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
         var mediaInfo = Substitute.For<IMediaInfoProber>();
-        return new LocalLibraryClient(
+        return new TestLocalLibrary(
             factory,
             config,
             new LibraryFolderIndexCache(),
-            mediaInfo,
-            NullLogger<LocalLibraryClient>.Instance);
+            mediaInfo);
     }
 
     /// <summary>Resolves the given genre names onto the real canonical Tags/MovieTags relation for
@@ -1057,7 +1056,7 @@ public class NfoSyncServiceTests
         using var root = new TempRoot();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance);
-        var actorService = new ActorService(factory, nfoSyncService: service);
+        var actorService = new ActorService(factory);
 
         var folder = root.AddMovieFolder("REN-001");
         var nfoPath = Path.Combine(folder, "REN-001.nfo");
@@ -2026,7 +2025,7 @@ public class NfoSyncServiceTests
 
     // ---- Baseline, direction and fast skip, through the real service + filesystem ----
 
-    private static async Task<(NfoSyncService Service, LocalLibraryClient Client, int MovieId, string NfoPath)> SeedDriftMovieAsync(
+    private static async Task<(NfoSyncService Service, TestLocalLibrary Client, int MovieId, string NfoPath)> SeedDriftMovieAsync(
         TestDbContextFactory factory, TempRoot root, string title = "Title A", string nfoTitle = "Title A")
     {
         var client = CreateClientFor(factory, root);

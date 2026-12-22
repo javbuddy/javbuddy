@@ -19,6 +19,7 @@ public sealed class McpLibraryDestructiveTools(
     IMovieService movies,
     IMovieDetailQueryService details,
     IActorService actors,
+    IActorMergeService actorMerges,
     ITagService tags)
 {
     /// <summary>The most tags one merge_tags call may merge, as for the REST bulk route.</summary>
@@ -77,7 +78,7 @@ public sealed class McpLibraryDestructiveTools(
         CancellationToken ct = default) =>
         // Never the .nfo files: rewriting them is REST-only (updateNfoOnDisk), for a person to confirm.
         McpToolResults.From(
-            await ApiActorOperations.MergeAsync(sourceId, targetId, updateNfoOnDisk: false, actors, PathBase, ct),
+            await ApiActorOperations.MergeAsync(sourceId, targetId, updateNfoOnDisk: false, actors, actorMerges, PathBase, ct),
             a => $"Merged actor {sourceId} into {a.Name} (id {a.Id}).");
 
     [McpServerTool(Name = "merge_tags", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,

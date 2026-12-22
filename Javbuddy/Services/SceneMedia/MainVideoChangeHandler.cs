@@ -20,8 +20,8 @@ public interface IMainVideoChangeHandler
     Task<bool> OnMovieFilesChangedAsync(int movieId, ClipMediaSource previous, bool pickedByUser, CancellationToken ct = default);
 }
 
-/// <summary>The media services are resolved when needed: they depend on ILocalLibraryClient, which
-/// itself calls this.</summary>
+/// <summary>The media services are resolved only when a change needs them, so a refresh that finds nothing new doesn't
+/// create them.</summary>
 public sealed class MainVideoChangeHandler(
     IDbContextFactory<AppDbContext> dbFactory,
     ITrickplayTrigger trickplayTrigger,
