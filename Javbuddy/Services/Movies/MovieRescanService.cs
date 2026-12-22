@@ -219,20 +219,22 @@ public class MovieRescanService(
             if (await jellyfinClient.IsEnabledAsync(ct))
             {
                 var lookupResult = await jellyfinClient.LookupMovieAsync(code, ct);
-                var match = lookupResult.Success ? lookupResult.Items?.FirstOrDefault() : null;
+                var match = lookupResult.Success ? JellyfinMetadataMapper.FindMatch(lookupResult.Items, code) : null;
 
                 await using var db = await dbFactory.CreateDbContextAsync(ct);
                 var movie = await db.Movies.FindAsync([movieId], ct);
                 if (movie is not null)
                 {
-                    if (match is not null && !string.IsNullOrWhiteSpace(match.Id))
+                    if (match is not null)
                     {
                         JellyfinMetadataMapper.ApplyMatch(movie, match);
                         jellyfinLinked = true;
                     }
-                    else
+                    else if (lookupResult.Success)
                     {
                         movie.JellyfinCheckedAt = DateTime.UtcNow;
+                        // A rescan usually follows a file change, so the link sync starts its back-off over.
+                        movie.JellyfinRetryAt = null;
                     }
                     await db.SaveChangesAsync(ct);
                 }

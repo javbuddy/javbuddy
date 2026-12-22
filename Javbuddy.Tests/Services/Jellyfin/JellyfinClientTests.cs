@@ -262,7 +262,7 @@ public class JellyfinClientTests
         });
 
         var client = new JellyfinClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
-        var person = await client.LookupPersonAsync("Yua Mikami");
+        var person = (await client.LookupPersonAsync("Yua Mikami", (await client.GetLookupSettingsAsync())!)).Person;
 
         Assert.NotNull(person);
         Assert.Equal("person-123", person.Id);
@@ -294,7 +294,7 @@ public class JellyfinClientTests
         });
 
         var client = new JellyfinClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
-        var person = await client.LookupPersonAsync("Yua Mikami");
+        var person = (await client.LookupPersonAsync("Yua Mikami", (await client.GetLookupSettingsAsync())!)).Person;
 
         Assert.NotNull(person);
         Assert.Equal("person-search-456", person.Id);
@@ -431,6 +431,7 @@ public class JellyfinClientTests
         Assert.Contains("enableImages=false", url);
         Assert.Contains("enableUserData=false", url);
         Assert.Contains("enableTotalRecordCount=false", url);
+        Assert.Contains("fields=Path,OriginalTitle", url);
         Assert.DoesNotContain("parentId", url);
         Assert.DoesNotContain("limit=", url);
         Assert.DoesNotContain("startIndex", url);
@@ -459,5 +460,22 @@ public class JellyfinClientTests
 
         Assert.True(result.Success);
         Assert.Empty(result.Items!);
+    }
+
+    [Theory]
+    [InlineData(System.Net.HttpStatusCode.OK, true)]
+    [InlineData(System.Net.HttpStatusCode.InternalServerError, false)]
+    public async Task LookupPersonAsync_TellsNotFoundFromAFailedSearch(System.Net.HttpStatusCode searchStatus, bool expectedSuccess)
+    {
+        var handler = new FakeHttpMessageHandler((req, _) => Task.FromResult(
+            req.RequestUri!.AbsolutePath.StartsWith("/Persons/")
+                ? new HttpResponseMessage(System.Net.HttpStatusCode.NotFound)
+                : new HttpResponseMessage(searchStatus) { Content = new StringContent("{\"Items\":[]}") }));
+        var client = await CreateLookupClientAsync(handler);
+
+        var result = await client.LookupPersonAsync("Yua Mikami", (await client.GetLookupSettingsAsync())!);
+
+        Assert.Equal(expectedSuccess, result.Success);
+        Assert.Null(result.Person);
     }
 }

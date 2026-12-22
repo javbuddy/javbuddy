@@ -267,6 +267,7 @@ public class MovieService(
         if (tracked is not null)
         {
             tracked.Status = tracked.Status == MovieStatus.Missing ? MovieStatus.Got : MovieStatus.Missing;
+            tracked.JellyfinRetryAt = null;
             await db.SaveChangesAsync(ct);
             movieChangeNotifier?.NotifyChanged();
         }

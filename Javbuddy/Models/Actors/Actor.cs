@@ -37,6 +37,13 @@ public class Actor
     [StringLength(200)]
     public string? JellyfinServerId { get; set; }
 
+    /// <summary>When the link sync last looked this actor up in Jellyfin.</summary>
+    public DateTime? JellyfinCheckedAt { get; set; }
+
+    /// <summary>When the link sync looks this actor up again after not finding them; the wait since
+    /// <see cref="JellyfinCheckedAt"/> doubles with each miss. Null: at its next run.</summary>
+    public DateTime? JellyfinRetryAt { get; set; }
+
     public int? R18DevId { get; set; }
 
     /// <summary>Overrides the name used to look up this actor's filmography on r18.dev (Missing

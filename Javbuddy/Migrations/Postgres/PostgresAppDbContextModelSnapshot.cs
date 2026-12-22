@@ -16,7 +16,7 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222123124_AddR18DevLastImportError";
+    public override string LastMigrationId => "20261222130615_AddJellyfinLookupBackoff";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -76,8 +76,14 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("JapaneseNameKanji")
                     .HasColumnType("text");
 
+                b.Property<DateTime?>("JellyfinCheckedAt")
+                    .HasColumnType("timestamp with time zone");
+
                 b.Property<string>("JellyfinPersonId")
                     .HasColumnType("text");
+
+                b.Property<DateTime?>("JellyfinRetryAt")
+                    .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("JellyfinServerId")
                     .HasColumnType("text");
@@ -1100,6 +1106,9 @@ partial class PostgresAppDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("JellyfinItemId")
                     .HasColumnType("text");
+
+                b.Property<DateTime?>("JellyfinRetryAt")
+                    .HasColumnType("timestamp with time zone");
 
                 b.Property<string>("JellyfinServerId")
                     .HasColumnType("text");

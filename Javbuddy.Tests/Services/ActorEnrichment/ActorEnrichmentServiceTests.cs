@@ -164,7 +164,8 @@ public class ActorEnrichmentServiceTests
             {
                 FirstName = "Yua",
                 LastName = "Mikami",
-                JapaneseNameKanji = "Existing Kanji"
+                JapaneseNameKanji = "Existing Kanji",
+                JellyfinRetryAt = DateTime.UtcNow.AddDays(7)
             };
             db.Actors.Add(actor);
             await db.SaveChangesAsync();
@@ -193,6 +194,7 @@ public class ActorEnrichmentServiceTests
         {
             var updatedActor = await verifyDb.Actors.SingleAsync(a => a.Id == actorId);
             Assert.Equal("Existing Kanji", updatedActor.JapaneseNameKanji);
+            Assert.NotNull(updatedActor.JellyfinRetryAt);
         }
 
         // When OverwriteExisting = true
@@ -203,6 +205,7 @@ public class ActorEnrichmentServiceTests
         {
             var updatedActor = await verifyDb.Actors.SingleAsync(a => a.Id == actorId);
             Assert.Equal("New Kanji", updatedActor.JapaneseNameKanji);
+            Assert.Null(updatedActor.JellyfinRetryAt);
         }
     }
 
