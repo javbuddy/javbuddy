@@ -164,8 +164,8 @@ Domain services are grouped into `Services/<Group>/` folders whose namespace mat
 
 Domain services (`Services/<Group>/*.cs`):
 
-| File | Responsibility |
-|---|---|
+| File | Responsibility | Tests |
+|---|---|---|
 | `ActorMatching.cs` | Match a discovered actor against already-tracked actors |
 | `ActorPhotoService.cs` | Actor gallery albums/photos, storage lifecycle, and portrait promotion |
 | `ByteSizeFormatter.cs` | Format byte counts for display |

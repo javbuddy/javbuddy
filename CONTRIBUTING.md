@@ -17,7 +17,7 @@ dotnet test Javbuddy.Tests/Javbuddy.Tests.csproj
 dotnet format Javbuddy.slnx --verify-no-changes --include <files you changed or added>
 ```
 
-CI runs the format check on the whole solution, the unit tests on SQLite and on PostgreSQL, and the E2E tests.
+CI runs the format check on the whole solution, the unit tests on SQLite, the same tests without the component tests on PostgreSQL, and the E2E tests.
 
 If your change touches queries or the database schema, run its tests on PostgreSQL too. Point them at a PostgreSQL 18+ server they may create and drop databases on (details in [Database workflow](docs/database-workflow.md#testing-on-postgresql)):
 

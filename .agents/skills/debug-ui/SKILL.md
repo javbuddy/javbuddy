@@ -30,23 +30,34 @@ repo root, in one background command (Claude Code: Bash with
 ```bash
 data=$(mktemp -d) && mkdir "$data/library" && echo "Throwaway data: $data"
 ASPNETCORE_ENVIRONMENT=Development \
+  Database__Provider=Sqlite \
   ConnectionStrings__Default="Data Source=$data/javbuddy.db" \
   DataProtection__KeysPath="$data/keys" \
   ImageCache__Path="$data/cache" \
   ObjectStore__Path="$data/objects" \
+  Backup__Path="$data/backups" \
   LocalLibrary__RootPaths__0="$data/library" \
+  LocalLibrary__RootPaths__1= LocalLibrary__RootPaths__2= LocalLibrary__RootPaths__3= \
+  Javinizer__BaseUrl= Prowlarr__BaseUrl= QBittorrent__BaseUrl= Jellyfin__BaseUrl= \
   dotnet run --project Javbuddy --no-launch-profile
 ```
 
 Use the `seed-dev-db` skill when the page needs rows. Without the variables, the
 app opens `Javbuddy/Javbuddy.db`, which may hold real data.
 
+Set all of those together. The app's cleanup tasks delete files in the object
+store and image cache that the database it runs on doesn't know about, so a
+throwaway database next to the dev folders destroys the dev database's files.
+
 Development mode also loads `Javbuddy/appsettings.Development.json` if you have
-one (it's git-ignored). It may hold connections to live services, which the
-variables above don't override: see section 5.
+one (it's git-ignored). The empty variables above switch off the integrations
+and extra library roots it may set: the app writes artwork into the folders of
+movies it finds under a root. Drop one of them only if the check needs that
+integration (see section 5), and add more `RootPaths__N=` if the file lists more
+than four roots.
 
 To run on PostgreSQL, set `Database__Provider=Postgres` and point
-`ConnectionStrings__Default` at an empty database of your own (and
+`ConnectionStrings__Default` at an empty database of your own (and set
 `Data__Path="$data"`); see `docs/database-workflow.md`.
 
 `--no-launch-profile` skips `launchSettings.json` and falls back to Kestrel's

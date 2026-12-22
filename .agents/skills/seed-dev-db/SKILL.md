@@ -99,12 +99,26 @@ found`, add `using Microsoft.Extensions.DependencyInjection;` — the most
 common first-run error (same as `wrapperspike`).
 
 Then start the app on that database, from the repo root (see the `debug-ui`
-skill for the rest). Its backups go next to the database file:
+skill for the rest), with every folder it writes to under the tool's folder too.
+Its cleanup tasks delete files that the database it runs on doesn't know about,
+so never point only the database elsewhere:
 
 ```bash
-ConnectionStrings__Default="Data Source=$PWD/.scratch/seed-dev-db/seed.db" \
-  ASPNETCORE_ENVIRONMENT=Development dotnet run --project Javbuddy --no-launch-profile
+d="$PWD/.scratch/seed-dev-db"
+ASPNETCORE_ENVIRONMENT=Development \
+  Database__Provider=Sqlite \
+  ConnectionStrings__Default="Data Source=$d/seed.db" \
+  DataProtection__KeysPath="$d/keys" \
+  ImageCache__Path="$d/cache" \
+  ObjectStore__Path="$d/objects" \
+  Backup__Path="$d/backups" \
+  LocalLibrary__RootPaths__0= LocalLibrary__RootPaths__1= \
+  LocalLibrary__RootPaths__2= LocalLibrary__RootPaths__3= \
+  Javinizer__BaseUrl= Prowlarr__BaseUrl= QBittorrent__BaseUrl= Jellyfin__BaseUrl= \
+  dotnet run --project Javbuddy --no-launch-profile
 ```
+
+With no library root, the rescan leaves the seeded `Got` movies alone.
 
 The app doesn't need to be stopped to seed more rows (with another prefix) —
 it's a separate process just writing to the SQLite file. The running app's Blazor circuit won't pick

@@ -69,7 +69,8 @@ var provider = services.BuildServiceProvider();
 var dbFactory = provider.GetRequiredService<IDbContextFactory<AppDbContext>>();
 
 // Apply any pending migration — this bypasses Program.cs's own startup
-// MigrateAsync() call, so the DB may be behind if you just added one.
+// MigrateAsync() call, so the DB may be behind if you just added one. There is
+// no way back down, so copy the database file first.
 await using (var migrateDb = await dbFactory.CreateDbContextAsync())
 {
     await migrateDb.Database.MigrateAsync();
@@ -131,6 +132,10 @@ most common first-run error.
 
 ## 4. Hazards specific to touching the real DB
 
+- **The real libraries are read-only here** (`AGENTS.md`: never create, edit or
+  delete anything in a real media library). To try a call that writes, renames
+  or deletes files, copy a sample folder into a temp directory and configure
+  that as the only root, on a copy of the database.
 - **Never revert an applied migration on the real DB once code depends on
   the data it wrote.** `dotnet ef database update <earlier-migration>` runs
   every migration's `Down()` between the current state and the target — which

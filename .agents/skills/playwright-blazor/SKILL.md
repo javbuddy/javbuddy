@@ -38,7 +38,7 @@ This project's `Javbuddy.E2ETests` is xUnit-only — don't add `Microsoft.Playwr
 
 ## Installation
 
-`Javbuddy.E2ETests` downloads its pinned Chromium itself. It doesn't install the OS packages Chromium needs (that takes root): on a new Linux machine, run `pwsh Javbuddy.E2ETests/bin/Debug/net11.0/playwright.ps1 install-deps chromium` once.
+`Javbuddy.E2ETests` downloads its pinned Chromium itself. It doesn't install the OS packages Chromium needs (that takes root, so leave it to the machine's owner): on a new Linux machine, run `pwsh Javbuddy.E2ETests/bin/Debug/net11.0/playwright.ps1 install-deps chromium` once.
 
 ## This Project's Real Fixture
 

@@ -65,10 +65,18 @@ docker exec -e DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp/bundle <container> \
 
 # Dump once memory is high (--type Heap is enough for managed analysis; Full also has native memory)
 docker exec -e DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp/bundle <container> \
-  /tmp/dotnet-dump collect -p 1 --type Heap -o /data/javbuddy.dmp
+  /tmp/dotnet-dump collect -p 1 --type Heap -o /tmp/javbuddy.dmp
 ```
 
-A dump is hundreds of MB or more and holds whatever was in memory, API keys and passwords included: don't attach it to an issue, and delete it when done (`docker exec <container> /usr/bin/busybox rm /data/javbuddy.dmp`). Recreating the container removes the copied tools.
+To catch a spike you can't time by hand, wait for the working set to pass a limit (2 GiB here), then run the dump command:
+
+```bash
+while kb=$(docker exec <container> /usr/bin/busybox awk '/^VmRSS/ {print $2}' /proc/1/status) && [ "$kb" -lt 2097152 ]; do
+  sleep 1
+done
+```
+
+A dump is hundreds of MB or more and holds whatever was in memory, API keys and passwords included: don't attach it to an issue, and delete it when done (`docker exec <container> /usr/bin/busybox rm /tmp/javbuddy.dmp`). Recreating the container removes the copied tools and any dump left in `/tmp`.
 
 For a local `dotnet run`, install them with `dotnet tool install --global dotnet-counters` and `dotnet-dump`, and use the app's PID (`dotnet-counters ps`).
 
@@ -96,7 +104,7 @@ Analyze inside the container (nothing else to install), or copy the dump out wit
 
 ```bash
 docker exec -it -e DOTNET_BUNDLE_EXTRACT_BASE_DIR=/tmp/bundle <container> \
-  /tmp/dotnet-dump analyze /data/javbuddy.dmp
+  /tmp/dotnet-dump analyze /tmp/javbuddy.dmp
 ```
 
 ```text
