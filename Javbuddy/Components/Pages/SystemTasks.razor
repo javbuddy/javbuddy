@@ -197,7 +197,7 @@ else
     // Run starts/ends/cancels can land together (a task ends and the next queued one starts): one reload in flight at
     // a time, with at most one more after it.
     private readonly RefreshCoalescer reload = new();
-    // The "already running" notice goes after a few seconds even when no update comes, as it did when the page polled.
+    // The "queued" and "already running" notices go after a few seconds even when no update comes.
     private readonly Debouncer noticeExpiry = new(TimeSpan.FromSeconds(5));
 
     private const int LoadingRowCount = 5;
@@ -325,6 +325,7 @@ else
     private async Task RunNow(string taskName)
     {
         alreadyRunningNotice = null;
+        noticeExpiry.Cancel();
         runningTasks.Add(taskName);
         justQueued = taskName;
         StateHasChanged();
@@ -340,16 +341,14 @@ else
             runningTasks.Remove(taskName);
             await LoadAsync();
             // After the load, which clears the notice: it stays until the running task's next update, or 5 s at most.
-            if (!queued)
+            if (!queued) alreadyRunningNotice = $"{taskName} is already running.";
+            _ = noticeExpiry.RunAsync(_ =>
             {
-                alreadyRunningNotice = $"{taskName} is already running.";
-                _ = noticeExpiry.RunAsync(_ =>
-                {
-                    alreadyRunningNotice = null;
-                    StateHasChanged();
-                    return Task.CompletedTask;
-                });
-            }
+                alreadyRunningNotice = null;
+                justQueued = null;
+                StateHasChanged();
+                return Task.CompletedTask;
+            });
         }, Logger, e => actionError = e, $"Could not run {taskName}");
         runningTasks.Remove(taskName);
     }

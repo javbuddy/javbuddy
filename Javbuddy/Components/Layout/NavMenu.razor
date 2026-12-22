@@ -296,36 +296,22 @@
         activeTaskReload.Dispose();
     }
 
-    private bool MoviesSectionActive
-    {
-        get
-        {
-            var path = Nav.ToBaseRelativePath(Nav.Uri).TrimEnd('/');
-            return path.Length == 0
-                || path.StartsWith("movies/", StringComparison.OrdinalIgnoreCase)
-                || path.StartsWith("add/", StringComparison.OrdinalIgnoreCase);
-        }
-    }
+    // The address's path without its query, so a section matches whole segments only ("actors", not "actorsx").
+    private string CurrentPath => Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].TrimEnd('/');
 
-    private bool MissingSectionActive =>
-        Nav.ToBaseRelativePath(Nav.Uri).TrimEnd('/').StartsWith("missing", StringComparison.OrdinalIgnoreCase);
+    private bool InSection(string section) =>
+        CurrentPath.Equals(section, StringComparison.OrdinalIgnoreCase)
+        || CurrentPath.StartsWith(section + "/", StringComparison.OrdinalIgnoreCase);
 
-    private bool ActivitySectionActive =>
-        Nav.ToBaseRelativePath(Nav.Uri).TrimEnd('/').StartsWith("activity", StringComparison.OrdinalIgnoreCase);
+    private bool MoviesSectionActive => CurrentPath.Length == 0 || InSection("movies") || InSection("add");
 
-    private bool ActorsSectionActive =>
-        Nav.ToBaseRelativePath(Nav.Uri).TrimEnd('/').StartsWith("actors", StringComparison.OrdinalIgnoreCase);
+    private bool MissingSectionActive => InSection("missing");
 
-    private bool SystemSectionActive =>
-        Nav.ToBaseRelativePath(Nav.Uri).TrimEnd('/').StartsWith("system/", StringComparison.OrdinalIgnoreCase);
+    private bool ActivitySectionActive => InSection("activity");
 
-    private bool SettingsSectionActive
-    {
-        get
-        {
-            var path = Nav.ToBaseRelativePath(Nav.Uri).TrimEnd('/');
-            return path.Equals("settings", StringComparison.OrdinalIgnoreCase)
-                || path.StartsWith("settings/", StringComparison.OrdinalIgnoreCase);
-        }
-    }
+    private bool ActorsSectionActive => InSection("actors");
+
+    private bool SystemSectionActive => InSection("system");
+
+    private bool SettingsSectionActive => InSection("settings");
 }

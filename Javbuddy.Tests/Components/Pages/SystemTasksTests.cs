@@ -207,6 +207,18 @@ public class SystemTasksTests : InteractiveBunitContext
     }
 
     [Fact]
+    public void QueuedBanner_GoesAwayAfterAFewSeconds()
+    {
+        SetUpServices();
+        var cut = Render<SystemTasks>();
+
+        cut.Find(".tasks-run-btn").Click();
+        cut.WaitForAssertion(() => Assert.Contains("Image Cache queued.", cut.Markup), TimeSpan.FromSeconds(5));
+
+        cut.WaitForAssertion(() => Assert.DoesNotContain("Image Cache queued.", cut.Markup), TimeSpan.FromSeconds(15));
+    }
+
+    [Fact]
     public async Task ScheduledTasksChangedElsewhere_RefreshesQueue()
     {
         var (factory, notifier) = SetUpServices();

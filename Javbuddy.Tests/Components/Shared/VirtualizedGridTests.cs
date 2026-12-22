@@ -1,5 +1,8 @@
 using Bunit;
 using Javbuddy.Components.Shared;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
+using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -94,5 +97,22 @@ public class VirtualizedGridTests : BunitContext
 
         var dispose = Assert.Single(module.Invocations, i => i.Identifier == "dispose");
         Assert.Equal(gridId, dispose.Arguments[0]);
+    }
+
+    [Fact]
+    public async Task Dispose_WhileTheImportIsPending_ReleasesTheModuleOnceItArrives()
+    {
+        var js = Substitute.For<IJSRuntime>();
+        var reference = Substitute.For<IJSObjectReference>();
+        var import = new TaskCompletionSource<IJSObjectReference>();
+        js.InvokeAsync<IJSObjectReference>("import", Arg.Any<object?[]>()).Returns(new ValueTask<IJSObjectReference>(import.Task));
+        Services.AddSingleton(js);
+        var cut = RenderGrid();
+
+        var disposing = cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
+        import.SetResult(reference);
+        await disposing;
+
+        await reference.Received(1).DisposeAsync();
     }
 }

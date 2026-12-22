@@ -169,6 +169,30 @@ public class VideoRepairModalTests : BunitContext
     }
 
     [Fact]
+    public async Task AJobThatEndsAfterThePageMovedToAnotherMovie_DoesNotWriteIntoItsDialog()
+    {
+        var movie = new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got };
+        var other = new Movie { Id = 2, Code = "DEF-456", Status = MovieStatus.Got };
+        var tcs = new TaskCompletionSource<VideoRepairResult>();
+        jobTracker.Get(1).Returns(new VideoRepairJob { MovieId = 1, MovieFileId = 10, MovieCode = "ABC-123", FileName = "ABC-123.mp4", Task = tcs.Task });
+        var repaired = 0;
+        var cut = Render<VideoRepairModal>(p => p
+            .Add(x => x.Movie, movie)
+            .Add(x => x.Show, true)
+            .Add(x => x.OnRepaired, () => repaired++));
+
+        cut.Render(p => p.Add(x => x.Show, false));
+        cut.Render(p => p.Add(x => x.Movie, other).Add(x => x.Show, true));
+        tcs.SetResult(VideoRepairResult.Ok("/x/ABC-123.mp4"));
+        // Let the finished job's continuation run on the renderer's dispatcher.
+        await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
+        await cut.InvokeAsync(() => { });
+
+        Assert.Empty(cut.FindAll(".alert-success"));
+        Assert.Equal(0, repaired);
+    }
+
+    [Fact]
     public async Task WhenMovieHasBrokenBFrames_ShowsUnmarkButton_AndClickingUnmarksAndCloses()
     {
         var movie = new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got, HasBrokenBFrames = true };
