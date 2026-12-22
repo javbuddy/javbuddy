@@ -24,4 +24,16 @@ public class DiskSpaceGuardTests
         Assert.Equal("full", DiskSpaceGuard.CheckFreeSpace(missing, long.MaxValue / 2, "full"));
         Assert.Null(DiskSpaceGuard.CheckFreeSpace(missing, 0, "full"));
     }
+
+    [Theory]
+    [InlineData("/data", "/data", true)]
+    [InlineData("/data/movies", "/data", true)]
+    [InlineData("/database/javbuddy.db", "/data", false)]
+    [InlineData("/database/javbuddy.db", "/", true)]
+    [InlineData("/", "/data", false)]
+    public void IsOnVolume_MatchesWholePathSegments(string path, string root, bool expected)
+    {
+        static string Native(string p) => p.Replace('/', Path.DirectorySeparatorChar);
+        Assert.Equal(expected, DiskSpaceGuard.IsOnVolume(Native(path), Native(root)));
+    }
 }
