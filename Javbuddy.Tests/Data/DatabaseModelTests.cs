@@ -43,16 +43,16 @@ public class DatabaseModelTests
     }
 
     /// <summary>Scene, highlight and apex rows are looked up by Role + Index (+ Variant) with no Code, so they need an index that
-    /// leads with those columns; the unique (Code, Role, Index, Variant) one can't be sought without a Code.</summary>
-    [Fact]
-    public void CachedImages_HasAnIndexForTheCodeLessRoleIndexLookups()
+    /// leads with those columns; the unique (Code, Role, Index, Variant) one can't be sought without a Code. Eviction deletes rows
+    /// by StorageId alone.</summary>
+    [Theory]
+    [InlineData(nameof(CachedImage.Role), nameof(CachedImage.Index), nameof(CachedImage.Variant))]
+    [InlineData(nameof(CachedImage.StorageId))]
+    public void CachedImages_HasAnIndexForTheCodeLessLookups(params string[] columns)
     {
         using var db = new SqliteDesignTimeDbContextFactory().CreateDbContext([]);
 
-        var index = db.Model.FindEntityType(typeof(CachedImage))!.GetIndexes()
-            .Single(i => !i.IsUnique);
-
-        Assert.Equal([nameof(CachedImage.Role), nameof(CachedImage.Index), nameof(CachedImage.Variant)], index.Properties.Select(p => p.Name));
+        Assert.Contains(db.Model.FindEntityType(typeof(CachedImage))!.GetIndexes(), i => i.Properties.Select(p => p.Name).SequenceEqual(columns));
     }
 
     /// <summary>Change detection compares these with the file system's timestamps to the tick, which a Postgres timestamp

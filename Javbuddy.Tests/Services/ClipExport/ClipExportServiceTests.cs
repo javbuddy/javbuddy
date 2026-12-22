@@ -300,4 +300,34 @@ public sealed class ClipExportServiceTests : IDisposable
         Assert.NotNull(entry);
         Assert.Contains("Apexes 1-2", entry.FileName);
     }
+
+    [Fact]
+    public async Task NotEnoughFreeSpace_FailsBeforeCutting()
+    {
+        // A sparse 10 TB source: half of it can't fit on the machine running the tests.
+        using (var source = new FileStream(sourcePath, FileMode.Open)) source.SetLength(10L << 40);
+        var highlight = Add(new MovieHighlight { MovieId = movieId, StartSeconds = 0, EndSeconds = MovieSeconds / 2 });
+
+        var result = await service.PrepareAsync(ClipKind.Highlight, highlight.Id);
+
+        Assert.False(result.Success);
+        Assert.Contains("Not enough free disk space", result.Error);
+        Assert.Empty(muxers);
+    }
+
+    [Fact]
+    public async Task OnlyOneExportIsCutAtATime()
+    {
+        var highlight = Add(new MovieHighlight { MovieId = movieId, StartSeconds = 10, EndSeconds = 20 });
+
+        Task<ClipExportResult> waiting;
+        using (await downloads.ExportSlot.EnterAsync(CancellationToken.None))
+        {
+            waiting = service.PrepareAsync(ClipKind.Highlight, highlight.Id);
+            await Task.Delay(100);
+            Assert.Empty(muxers);
+        }
+
+        Assert.True((await waiting).Success);
+    }
 }

@@ -1,7 +1,11 @@
 using Javbuddy.Models;
 using Javbuddy.Services.DeoVr;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.Tests.Services.Images;
 
@@ -38,6 +42,19 @@ public class ImageCacheMaintenanceServiceTests
             {
             }
         }
+    }
+
+    /// <summary>What a conversion and then the background worker do.</summary>
+    private static async Task ReportAndEvictAsync(ImageCacheMaintenanceService service, long addedBytes)
+    {
+        service.ReportWritten(addedBytes);
+        await service.EvictIfOverLimitAsync();
+    }
+
+    private static void SetLastUsed(string path, DateTime utc)
+    {
+        File.SetLastWriteTimeUtc(path, utc);
+        File.SetLastAccessTimeUtc(path, utc);
     }
 
     [Fact]
@@ -192,7 +209,7 @@ public class ImageCacheMaintenanceServiceTests
     }
 
     [Fact]
-    public async Task EnforceSizeLimitAsync_EvictsOldestFileAndItsRow()
+    public async Task Eviction_EvictsOldestFileAndItsRow()
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { MaxSizeBytes = 10 } };
@@ -206,10 +223,10 @@ public class ImageCacheMaintenanceServiceTests
         }
         await File.WriteAllTextAsync(cache.GetStoragePath(oldStorageId), "12345678");
         await File.WriteAllTextAsync(cache.GetStoragePath(newStorageId), "abcdefgh");
-        File.SetLastWriteTimeUtc(cache.GetStoragePath(oldStorageId), DateTime.UtcNow.AddMinutes(-1));
+        SetLastUsed(cache.GetStoragePath(oldStorageId), DateTime.UtcNow.AddMinutes(-1));
 
         var service = new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker());
-        await service.EnforceSizeLimitAsync(0);
+        await ReportAndEvictAsync(service, 0);
 
         Assert.False(File.Exists(cache.GetStoragePath(oldStorageId)));
         Assert.True(File.Exists(cache.GetStoragePath(newStorageId)));
@@ -219,7 +236,7 @@ public class ImageCacheMaintenanceServiceTests
     }
 
     [Fact]
-    public async Task EnforceSizeLimitAsync_EvictsOldestFilesDownToTargetRatio()
+    public async Task Eviction_EvictsOldestFilesDownToTargetRatio()
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { MaxSizeBytes = 100 } };
@@ -228,11 +245,11 @@ public class ImageCacheMaintenanceServiceTests
         {
             var path = cache.GetStoragePath(storageIds[i]);
             await File.WriteAllTextAsync(path, new string('x', 20));
-            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(i - storageIds.Count));
+            SetLastUsed(path, DateTime.UtcNow.AddMinutes(i - storageIds.Count));
         }
 
         var service = new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker());
-        await service.EnforceSizeLimitAsync(0);
+        await ReportAndEvictAsync(service, 0);
 
         // 120 bytes against a 100-byte limit: evicting to the limit would drop only the oldest file,
         // evicting to 90% of it drops the two oldest (80 bytes left).
@@ -242,7 +259,7 @@ public class ImageCacheMaintenanceServiceTests
     }
 
     [Fact]
-    public async Task EnforceSizeLimitAsync_EvictsTheRowsOfEveryEvictedFile_AcrossBatches()
+    public async Task Eviction_EvictsTheRowsOfEveryEvictedFile_AcrossBatches()
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { MaxSizeBytes = 100 } };
@@ -255,12 +272,12 @@ public class ImageCacheMaintenanceServiceTests
                 var path = cache.GetStoragePath(storageIds[i]);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 await File.WriteAllTextAsync(path, "x");
-                File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(i - storageIds.Count));
+                SetLastUsed(path, DateTime.UtcNow.AddMinutes(i - storageIds.Count));
             }
             db.SaveChanges();
         }
 
-        await new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker()).EnforceSizeLimitAsync(0);
+        await ReportAndEvictAsync(new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker()), 0);
 
         // 1100 bytes against a 100-byte limit evicts down to 90 bytes, so 1010 files and rows go.
         using var verifyDb = factory.CreateDbContext();
@@ -269,22 +286,22 @@ public class ImageCacheMaintenanceServiceTests
     }
 
     [Fact]
-    public async Task EnforceSizeLimitAsync_UnderTrackedLimit_DoesNotRescanDirectory()
+    public async Task Eviction_UnderTrackedLimit_DoesNotRescanDirectory()
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { MaxSizeBytes = 100 } };
         var service = new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker());
-        await service.EnforceSizeLimitAsync(0); // first call scans the (empty) directory for a baseline
+        await ReportAndEvictAsync(service, 0); // first call scans the (empty) directory for a baseline
 
         // A file over the limit that was never reported: a rescan would evict it, so it surviving
         // the next conversions shows they didn't enumerate the directory.
         var unreportedPath = cache.GetStoragePath(Guid.NewGuid());
         await File.WriteAllTextAsync(unreportedPath, new string('x', 200));
-        for (var i = 0; i < 9; i++) await service.EnforceSizeLimitAsync(10);
+        for (var i = 0; i < 9; i++) await ReportAndEvictAsync(service, 10);
         Assert.True(File.Exists(unreportedPath));
 
         // Tracked total 90 + 20 passes the limit, so this one rescans and evicts.
-        await service.EnforceSizeLimitAsync(20);
+        await ReportAndEvictAsync(service, 20);
         Assert.False(File.Exists(unreportedPath));
     }
 
@@ -294,7 +311,7 @@ public class ImageCacheMaintenanceServiceTests
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { MaxSizeBytes = 100 } };
         var service = new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker());
-        await service.EnforceSizeLimitAsync(0);
+        await ReportAndEvictAsync(service, 0);
 
         var unreportedPath = cache.GetStoragePath(Guid.NewGuid());
         await File.WriteAllTextAsync(unreportedPath, new string('x', 150));
@@ -302,7 +319,107 @@ public class ImageCacheMaintenanceServiceTests
 
         // Nothing reported, but the stats walk counted the unreported 150 bytes, so the tracked
         // total is over the limit and this rescans and evicts.
-        await service.EnforceSizeLimitAsync(0);
+        await ReportAndEvictAsync(service, 0);
         Assert.False(File.Exists(unreportedPath));
+    }
+
+    [Fact]
+    public async Task Eviction_KeepsAnOldFileThatWasServedRecently()
+    {
+        // Regression for #300: eviction went by write time, so a poster shown every day was evicted first for being old.
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { MaxSizeBytes = 10 } };
+        ILocalImageCache imageCache = cache;
+        var served = cache.GetStoragePath(Guid.NewGuid());
+        var unused = cache.GetStoragePath(Guid.NewGuid());
+        await File.WriteAllTextAsync(served, "12345678");
+        await File.WriteAllTextAsync(unused, "abcdefgh");
+        SetLastUsed(served, DateTime.UtcNow.AddDays(-30));
+        SetLastUsed(unused, DateTime.UtcNow.AddDays(-2));
+
+        imageCache.MarkServed(new FileInfo(served));
+        await ReportAndEvictAsync(new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker()), 0);
+
+        Assert.True(File.Exists(served));
+        Assert.False(File.Exists(unused));
+    }
+
+    [Fact]
+    public async Task MarkServed_SetsOnlyTheAccessTime_AndOnlyOfTheCachesOwnFiles()
+    {
+        using var cache = new TempCacheRoot();
+        ILocalImageCache imageCache = cache;
+        var old = new DateTime(2026, 1, 2, 3, 4, 5, 678, DateTimeKind.Utc);
+        var cached = cache.GetStoragePath(Guid.NewGuid());
+        var foreign = Path.Combine(cache.RootPath, "poster.webp");
+        foreach (var path in new[] { cached, foreign })
+        {
+            await File.WriteAllTextAsync(path, "x");
+            SetLastUsed(path, old);
+            imageCache.MarkServed(new FileInfo(path));
+        }
+
+        Assert.True(File.GetLastAccessTimeUtc(cached) > DateTime.UtcNow.AddMinutes(-5));
+        Assert.Equal(old, File.GetLastWriteTimeUtc(cached)); // the ETag is made of it
+        Assert.Equal(old, File.GetLastAccessTimeUtc(foreign));
+    }
+
+    [Fact]
+    public async Task ReportWritten_NeverEvictsItself_TheWorkerDoes()
+    {
+        // Regression for #300: the image request that crossed the limit used to walk the cache and evict before answering.
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { MaxSizeBytes = 10 } };
+        var path = cache.GetStoragePath(Guid.NewGuid());
+        await File.WriteAllTextAsync(path, new string('x', 20));
+        var tracker = new ImageCacheSizeTracker();
+        var gate = new DatabaseMaintenanceGate();
+        await using var services = new ServiceCollection()
+            .AddScoped<IImageCacheMaintenanceService>(_ => new ImageCacheMaintenanceService(cache, factory, tracker))
+            .BuildServiceProvider();
+        using var worker = new ImageCacheEvictionWorker(tracker, services.GetRequiredService<IServiceScopeFactory>(), NullLogger<ImageCacheEvictionWorker>.Instance, gate);
+
+        using (await gate.EnterExclusiveAsync())
+        {
+            await worker.StartAsync(CancellationToken.None);
+            new ImageCacheMaintenanceService(cache, factory, tracker).ReportWritten(20);
+            await Task.Delay(100);
+            Assert.True(File.Exists(path), "eviction writes the database, so it waits for the vacuum");
+        }
+
+        for (var i = 0; i < 200 && File.Exists(path); i++) await Task.Delay(25);
+        Assert.False(File.Exists(path));
+        await worker.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Eviction_KeepsAnEntryRewrittenSinceTheScan()
+    {
+        // A cropped cover saved under its existing storage id may exist nowhere but in the cache.
+        var rewrite = new BeforeDeleteInterceptor("CachedImages");
+        using var factory = new TestDbContextFactory(rewrite);
+        using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { MaxSizeBytes = 10 } };
+        var image = new CachedImage { Code = "ABC-123", Role = "poster", Variant = "thumb", StorageId = Guid.NewGuid(), UpdatedAt = DateTime.UtcNow.AddDays(-1) };
+        using (var db = factory.CreateDbContext())
+        {
+            db.CachedImages.Add(image);
+            db.SaveChanges();
+        }
+        var path = cache.GetStoragePath(image.StorageId);
+        await File.WriteAllTextAsync(path, new string('x', 20));
+        SetLastUsed(path, DateTime.UtcNow.AddDays(-1));
+        rewrite.Action = () =>
+        {
+            File.WriteAllText(path, "cropped");
+            using var db = factory.CreateDbContext();
+            db.CachedImages.ExecuteUpdate(set => set.SetProperty(c => c.UpdatedAt, DateTime.UtcNow));
+        };
+
+        await ReportAndEvictAsync(new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker()), 0);
+
+        Assert.Null(rewrite.Action);
+        using var verifyDb = factory.CreateDbContext();
+        Assert.Single(verifyDb.CachedImages);
+        Assert.Equal("cropped", await File.ReadAllTextAsync(path));
     }
 }

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
 
@@ -18,6 +19,11 @@ public sealed class ClipExportDownloads(ILocalImageCache imageCache, TimeProvide
 
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, ClipExportDownload> pending = new(StringComparer.Ordinal);
+
+    /// <summary>One export is cut at a time across the app, so two can't each pass the free-space check on the same space, or
+    /// compete for the source's disk. Its own slot rather than an ffmpeg gate: a stream copy never waits behind trickplay or
+    /// scene detection.</summary>
+    public FfmpegGate ExportSlot { get; } = new(1, "clip-export");
 
     public string Folder { get; } = System.IO.Path.Combine(imageCache.RootPath, "clip-exports");
 
