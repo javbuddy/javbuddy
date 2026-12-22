@@ -1,0 +1,118 @@
+@using Javbuddy.Models
+@inject ITagRuleService TagRuleService
+
+@* The Tags page's "Ignored Tags" panel. Always mounted and drawing nothing while another panel is up, so a
+   half-typed value is kept. *@
+@if (Active)
+{
+    <div class="card mb-3">
+        <div class="card-body">
+            <h2 class="h5">Add Ignored Tag</h2>
+            <div class="row g-2 align-items-end">
+                <div class="col-md-5">
+                    <label class="form-label small text-muted mb-1">Value</label>
+                    <input type="text" class="form-control" @bind="value" @bind:event="oninput" placeholder="e.g. Sample" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label small text-muted mb-1">Match mode</label>
+                    <select class="form-select" @bind="matchMode">
+                        <option value="@TagMatchMode.CaseInsensitive">Case-insensitive</option>
+                        <option value="@TagMatchMode.Exact">Exact</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <button type="button" class="btn btn-primary w-100" @onclick="AddIgnoredTagAsync" disabled="@State.Busy">Add</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="mb-3 d-flex flex-wrap gap-3 align-items-center">
+        <button type="button" class="btn btn-outline-secondary" @onclick="StripIgnoredFromLibraryAsync" disabled="@State.Busy">
+            @(State.Busy ? "Stripping…" : "Strip Ignored Tags from Library")
+        </button>
+        <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="autoIgnoreNonLatin" checked="@State.AutoIgnoreNonLatin" @onchange="OnAutoIgnoreNonLatinChanged" />
+            <label class="form-check-label" for="autoIgnoreNonLatin">Automatically ignore non-Latin-script tags</label>
+        </div>
+    </div>
+
+    @if (State.IgnoredTags is null)
+    {
+        <TagsLoadingRows />
+    }
+    else if (State.IgnoredTags.Count == 0)
+    {
+        <p class="text-muted">No ignored tags yet.</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Value</th>
+                        <th>Match mode</th>
+                        <th style="width: 100px;"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var ignored in State.IgnoredTags)
+                    {
+                        <tr @key="ignored.Id">
+                            <td>@ignored.Value</td>
+                            <td>@(ignored.MatchMode == TagMatchMode.Exact ? "Exact" : "Case-insensitive")</td>
+                            <td><button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => RemoveIgnoredTagAsync(ignored.Id)">Delete</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public TagsPageState State { get; set; } = null!;
+
+    /// <summary>Whether this is the panel the rail has selected.</summary>
+    [Parameter] public bool Active { get; set; }
+
+    private string value = "";
+    private TagMatchMode matchMode = TagMatchMode.CaseInsensitive;
+
+    private Task AddIgnoredTagAsync() => State.RunAsync(async () =>
+    {
+        State.Busy = true;
+        OperationResult result;
+        try
+        {
+            result = await TagRuleService.AddIgnoredTagAsync(value, matchMode);
+        }
+        finally
+        {
+            State.Busy = false;
+        }
+        State.SetStatus(result.Success ? "Added to ignore list." : result.ErrorMessage ?? "Failed to add.", !result.Success);
+        if (result.Success)
+        {
+            value = "";
+            await State.LoadIgnoredAsync();
+        }
+    }, "Could not add to the ignore list");
+
+    private Task RemoveIgnoredTagAsync(int id) => State.RunAsync(async () =>
+    {
+        await TagRuleService.RemoveIgnoredTagAsync(id);
+        await State.LoadIgnoredAsync();
+    }, "Could not remove from the ignore list");
+
+    private Task StripIgnoredFromLibraryAsync() => State.RunAsync(async () =>
+    {
+        if (await State.RunPassAsync(TagLibraryPass.StripIgnored) is not { } count) return;
+        State.SetStatus($"Stripped ignored tags across {count} movie{(count == 1 ? "" : "s")}.", false);
+        await State.LoadIgnoredAsync();
+        await State.RefreshAllTagsAsync();
+    }, "Could not reload the tags");
+
+    private Task OnAutoIgnoreNonLatinChanged(ChangeEventArgs e) => State.SetAutoIgnoreNonLatinAsync(e.Value is bool b && b);
+}

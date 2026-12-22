@@ -1,0 +1,349 @@
+@using Javbuddy.Models
+@inject ITagService TagService
+@inject MovieFilterNavigationState FilterNavigationState
+@inject NavigationManager Nav
+
+@* The Tags page's "All Tags" and "Needs Review" panel: the tag table with its search, sort, bulk actions and row
+   actions, and the dialogs they open. Always mounted and drawing nothing while another panel is up, so its search
+   and sort are kept. *@
+@if (Active)
+{
+    <div class="tags-panel-header">
+        <h2 class="h5 mb-0">@(NeedsReviewOnly ? "Needs Review" : "All Tags")</h2>
+        <p class="text-muted small mb-0">
+            @if (State.Loaded)
+            {
+                @($"{allTags.Count} tag{(allTags.Count == 1 ? "" : "s")} total, {allTags.Count(t => t.NeedsReview)} needing review")
+            }
+            else
+            {
+                <Skeleton Width="14rem" />
+            }
+        </p>
+    </div>
+
+    @if (selectedTagIds.Count > 0)
+    {
+        @if (bulkIgnoreConfirming)
+        {
+            <div class="d-flex flex-wrap gap-2 align-items-center mb-3 tags-bulk-bar">
+                <span class="small">Ignore @selectedTagIds.Count tag@(selectedTagIds.Count == 1 ? "" : "s") and strip from all movies?</span>
+                <button type="button" class="btn btn-sm btn-warning" @onclick="ConfirmBulkIgnoreAsync">Yes</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => bulkIgnoreConfirming = false">No</button>
+            </div>
+        }
+        else
+        {
+            <div class="d-flex flex-wrap gap-2 align-items-center mb-3 tags-bulk-bar">
+                <span class="fw-semibold">@selectedTagIds.Count selected</span>
+                <button type="button" class="btn btn-sm btn-outline-success" @onclick="BulkApproveAsync">Approve all</button>
+                <button type="button" class="btn btn-sm btn-outline-warning" @onclick="() => bulkIgnoreConfirming = true">Ignore all</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="OpenBulkMergeModal">Merge into…</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" @onclick="ClearSelection">Clear</button>
+            </div>
+        }
+    }
+    else
+    {
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+            <input type="text" class="form-control" style="max-width: 280px;" placeholder="Search tags…" aria-label="Search tags"
+                   value="@search" @oninput="OnSearchInput" />
+            <select class="form-select" style="max-width: 220px;" @bind="sort" @bind:after="ApplyView" aria-label="Sort tags">
+                <option value="@TagSortOrder.NameAsc">Name</option>
+                <option value="@TagSortOrder.UsageDesc">Usage (most)</option>
+                <option value="@TagSortOrder.UsageAsc">Usage (least)</option>
+                <option value="@TagSortOrder.DateAddedDesc">Date added</option>
+            </select>
+            <div class="ms-auto d-flex flex-wrap justify-content-end gap-2">
+                <button type="button" class="btn btn-primary" @onclick="OpenCreateTagModal">Create Tag</button>
+                <button type="button" class="btn btn-outline-secondary" @onclick="RunDiscoveryAsync" disabled="@State.Busy">
+                    @(State.Busy ? "Scanning…" : "Run Library Discovery")
+                </button>
+            </div>
+        </div>
+    }
+
+    @if (tags is null)
+    {
+        <TagsLoadingRows />
+    }
+    else if (tags.Count == 0)
+    {
+        <p class="text-muted">No tags found.</p>
+    }
+    else
+    {
+        @* table-responsive scrolls a table wider than a narrow window sideways in its own box, as before.
+           tags-table-scroll stops that box from also scrolling up and down (overflow-y: hidden): Virtualize
+           would otherwise take it for its scroll container and, the box being as tall as the list, render
+           every row. The page itself scrolls. *@
+        <div class="table-responsive tags-table-scroll">
+            <table class="table align-middle mb-0 movie-tags-table">
+                <thead>
+                    <tr>
+                        <th style="width: 2.5rem;">
+                            <input type="checkbox" class="form-check-input" aria-label="Select all"
+                                   checked="@selectedTagIds.AllSelected([.. tags.Select(t => t.Id)])"
+                                   @onchange="e => ToggleSelectAll((bool)(e.Value ?? false))" />
+                        </th>
+                        <th>Name</th>
+                        @* Fixed widths: sized from their content, these columns would shift as different rows
+                           scroll into the window. *@
+                        <th class="text-end movie-tags-usage" style="width: 4rem;">Usage</th>
+                        <th class="movie-tags-added" style="width: 5.75rem;">Added</th>
+                        <th class="movie-tags-actions" style="width: 220px;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <Virtualize Items="tags" Context="tag" ItemSize="TagRowHeight" SpacerElement="tr">
+                        <tr @key="tag.Id">
+                            <td>
+                                <input type="checkbox" class="form-check-input" aria-label="Select @tag.Name"
+                                       checked="@selectedTagIds.Contains(tag.Id)"
+                                       @onchange="e => selectedTagIds.Set(tag.Id, (bool)(e.Value ?? false))" />
+                            </td>
+                            <td>
+                                @if (State.RenamingTagId == tag.Id)
+                                {
+                                    <div class="d-flex gap-2">
+                                        <input type="text" class="form-control form-control-sm" style="max-width: 220px;" @bind="State.RenameValue" @bind:event="oninput" />
+                                        <button type="button" class="btn btn-sm btn-primary" @onclick="() => State.ConfirmRenameAsync(tag.Id)">Save</button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="State.CancelRename">Cancel</button>
+                                    </div>
+                                }
+                                else
+                                {
+                                    @if (tag.ParentTagName != null)
+                                    {
+                                        <span class="badge bg-secondary me-1">@tag.ParentTagName</span>
+                                    }
+                                    <span>@tag.Name</span>
+                                    @if (tag.SubtagCount > 0)
+                                    {
+                                        <span class="badge bg-dark-subtle text-body-secondary ms-1">@tag.SubtagCount subtags</span>
+                                    }
+                                    @if (tag.NeedsReview)
+                                    {
+                                        <span class="badge bg-info ms-2">Discovered</span>
+                                    }
+                                }
+                            </td>
+                            <td class="text-end">
+                                <span class="badge rounded-pill text-bg-secondary">@tag.MovieCount</span>
+                                @if (tag.SceneCount > 0)
+                                {
+                                    <span class="movie-tags-scene-count small text-muted ms-1" title="Scenes with this tag">· @tag.SceneCount @(tag.SceneCount == 1 ? "scene" : "scenes")</span>
+                                }
+                            </td>
+                            <td class="text-muted small movie-tags-added">@tag.CreatedAt.ToLocalTime().ToString("yyyy-MM-dd")</td>
+                            <td class="movie-tags-actions">
+                                @if (State.PendingConfirm.TagId == tag.Id)
+                                {
+                                    <span class="me-2 small">@State.PendingConfirm.Label</span>
+                                    <button type="button" class="btn btn-sm btn-danger" @onclick="State.ConfirmPendingAsync">Yes</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="State.CancelPending">No</button>
+                                }
+                                else
+                                {
+                                    <div class="d-flex flex-wrap gap-1">
+                                        @if (tag.NeedsReview)
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-success" title="Approve" @onclick="() => ApproveAsync(tag.Id)">
+                                                <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-approve" /></svg>
+                                            </button>
+                                        }
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" title="Filter movies by this tag" @onclick="() => FilterByTag(tag.Name)">
+                                            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-filter" /></svg>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" title="Set or change parent tag" @onclick="() => OpenParentModal(tag)">
+                                            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-folder" /></svg>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" title="Rename" @onclick="() => State.StartRename(tag.Id, tag.Name)">
+                                            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-pencil" /></svg>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" title="Merge into another tag" @onclick="() => OpenMergeModal(tag)">
+                                            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-merge" /></svg>
+                                        </button>
+                                        @if (tag.ParentTagId is null && tag.SubtagCount == 0)
+                                        {
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" title="Make an actor tag (removes it from its movies' genres)" @onclick="() => State.RequestMakeActorTag(tag)">
+                                                <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-person" /></svg>
+                                            </button>
+                                        }
+                                        <button type="button" class="btn btn-sm btn-outline-warning" title="Ignore" @onclick="() => State.RequestIgnore(tag.Id, tag.Name)">
+                                            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-ban" /></svg>
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-danger" title="Delete" @onclick="() => State.RequestDelete(tag.Id, tag.Name)">
+                                            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true"><use href="#tags-icon-trash" /></svg>
+                                        </button>
+                                    </div>
+                                }
+                            </td>
+                        </tr>
+                    </Virtualize>
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+<TagMergeModal Show="showMergeModal" SourceTag="mergeSourceTag" SourceTags="mergeSourceTags" OnClose="CloseMergeModal" OnMerged="OnMergedAsync" />
+<TagCreateModal Show="showCreateModal" OnClose="CloseCreateTagModal" OnCreated="OnTagCreatedAsync" />
+<TagParentModal Show="showParentModal" Tag="parentTargetTag" OnClose="CloseParentModal" OnUpdated="OnParentUpdatedAsync" />
+
+@code {
+    [Parameter, EditorRequired] public TagsPageState State { get; set; } = null!;
+
+    /// <summary>Whether this is the panel the rail has selected.</summary>
+    [Parameter] public bool Active { get; set; }
+
+    /// <summary>Show only the tags awaiting review (the "Needs Review" rail item).</summary>
+    [Parameter] public bool NeedsReviewOnly { get; set; }
+
+    // Virtualize's estimate for one row, in px (the buttons wrap onto two lines at desktop widths); it
+    // measures the rendered rows and takes over from there.
+    private const float TagRowHeight = 83;
+
+    // The part of the catalog the search box, the sort and Needs Review show, derived in memory (ApplyView).
+    private List<TagListItem>? tags;
+    private IReadOnlyList<TagListItem> allTags = [];
+    private string search = "";
+    private TagSortOrder sort = TagSortOrder.NameAsc;
+
+    private readonly SelectionSet<int> selectedTagIds = new();
+    private bool bulkIgnoreConfirming;
+
+    private bool showCreateModal;
+    private bool showMergeModal;
+    private Tag? mergeSourceTag;
+    private IReadOnlyList<Tag>? mergeSourceTags;
+    private bool showParentModal;
+    private TagListItem? parentTargetTag;
+
+    // Only a refreshed catalog is filtered and sorted again here, not every render of the page.
+    protected override void OnParametersSet()
+    {
+        if (State.AllTags is not { } catalog || ReferenceEquals(catalog, allTags)) return;
+        allTags = catalog;
+        ApplyView();
+    }
+
+    private void ApplyView() =>
+        tags = TagListView.Apply(allTags, search, sort, needsReviewOnly: NeedsReviewOnly);
+
+    private void OnSearchInput(ChangeEventArgs e)
+    {
+        search = e.Value?.ToString() ?? "";
+        ApplyView();
+    }
+
+    private void ToggleSelectAll(bool selected)
+    {
+        if (tags is null) return;
+        selectedTagIds.SetAll(tags.Select(t => t.Id), selected);
+    }
+
+    /// <summary>Unchecks every tag; the page calls it when the rail is clicked.</summary>
+    public void ClearSelection()
+    {
+        selectedTagIds.Clear();
+        bulkIgnoreConfirming = false;
+    }
+
+    private Task BulkApproveAsync() => State.RunAsync(async () =>
+    {
+        var count = await TagService.ApproveManyAsync(selectedTagIds.ToList());
+        State.SetStatus($"Approved {count} tag{(count == 1 ? "" : "s")}.", false);
+        ClearSelection();
+        await State.RefreshAllTagsAsync();
+    }, "Could not approve the tags");
+
+    private Task ConfirmBulkIgnoreAsync() => State.RunAsync(async () =>
+    {
+        var count = await TagService.IgnoreManyAsync(selectedTagIds.ToList());
+        State.SetStatus($"Ignored {count} tag{(count == 1 ? "" : "s")}.", false);
+        ClearSelection();
+        await State.RefreshAllTagsAsync();
+        await State.LoadIgnoredAsync();
+    }, "Could not ignore the tags");
+
+    private void OpenBulkMergeModal()
+    {
+        mergeSourceTag = null;
+        mergeSourceTags = allTags.Where(t => selectedTagIds.Contains(t.Id)).Select(t => new Tag { Id = t.Id, Name = t.Name }).ToList();
+        showMergeModal = true;
+    }
+
+    private Task ApproveAsync(int tagId) => State.RunAsync(async () =>
+    {
+        var result = await TagService.ApproveAsync(tagId);
+        State.SetStatus(result.Success ? "Tag approved." : result.ErrorMessage ?? "Failed to approve tag.", !result.Success);
+        await State.RefreshAllTagsAsync();
+    }, "Could not approve the tag");
+
+    private void FilterByTag(string tagName)
+    {
+        FilterNavigationState.SetPendingFilter(genre: tagName);
+        Nav.NavigateTo("/");
+    }
+
+    private void OpenMergeModal(TagListItem tag)
+    {
+        mergeSourceTags = null;
+        mergeSourceTag = new Tag { Id = tag.Id, Name = tag.Name };
+        showMergeModal = true;
+    }
+
+    private void CloseMergeModal()
+    {
+        showMergeModal = false;
+        mergeSourceTag = null;
+        mergeSourceTags = null;
+    }
+
+    private Task OnMergedAsync(Tag target) => State.RunAsync(async () =>
+    {
+        CloseMergeModal();
+        ClearSelection();
+        State.SetStatus($"Merged into \"{target.Name}\".", false);
+        await State.RefreshAllTagsAsync();
+        await State.LoadRulesAsync();
+    }, "Could not reload the tags");
+
+    private void OpenCreateTagModal() => showCreateModal = true;
+
+    private void CloseCreateTagModal() => showCreateModal = false;
+
+    private Task OnTagCreatedAsync(Tag tag) => State.RunAsync(async () =>
+    {
+        CloseCreateTagModal();
+        State.SetStatus($"Tag \"{tag.Name}\" created.", false);
+        await State.RefreshAllTagsAsync();
+    }, "Could not reload the tags");
+
+    private void OpenParentModal(TagListItem tag)
+    {
+        parentTargetTag = tag;
+        showParentModal = true;
+    }
+
+    private void CloseParentModal()
+    {
+        showParentModal = false;
+        parentTargetTag = null;
+    }
+
+    private Task OnParentUpdatedAsync() => State.RunAsync(async () =>
+    {
+        CloseParentModal();
+        State.SetStatus("Tag parent updated.", false);
+        await State.RefreshAllTagsAsync();
+    }, "Could not reload the tags");
+
+    private Task RunDiscoveryAsync() => State.RunAsync(async () =>
+    {
+        if (await State.RunPassAsync(TagLibraryPass.Discovery) is not { } count) return;
+        State.SetStatus($"Discovery scanned {count} movie{(count == 1 ? "" : "s")}.", false);
+        await State.RefreshAllTagsAsync();
+    }, "Could not reload the tags");
+}

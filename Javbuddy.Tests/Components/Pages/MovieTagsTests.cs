@@ -1,7 +1,9 @@
 using System.Text.RegularExpressions;
+using AngleSharp.Dom;
 using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Models;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Movies;
@@ -262,5 +264,86 @@ public class MovieTagsTests : BunitContext
 
         Assert.Contains("pick it from the results", cut.Find(".alert-danger").TextContent);
         rules.DidNotReceiveWithAnyArgs().AddReplacementRuleAsync(default!, default, default);
+    }
+
+    private static IElement RowButton(IRenderedComponent<MovieTags> cut, string tag, string title) =>
+        cut.FindAll("tbody tr").First(r => r.QuerySelector($"input[aria-label='Select {tag}']") is not null)
+            .QuerySelector($"button[title='{title}']")!;
+
+    private static void SwitchRail(IRenderedComponent<MovieTags> cut, string item) =>
+        cut.FindAll(".tags-rail-item").Single(b => b.TextContent.Contains(item)).Click();
+
+    [Theory]
+    [InlineData("Approve")]
+    [InlineData("Ignore")]
+    [InlineData("Delete")]
+    [InlineData("Rename")]
+    public void ChangingATag_ReadsTheCatalogOnce_AndUpdatesTheRailAndTheTable(string action)
+    {
+        var tagService = RegisterServices([Item(1, "Solo", review: true), Item(2, "Cosplay")]);
+        tagService.ApproveAsync(1, Arg.Any<CancellationToken>()).Returns(TagOperationResult.Ok(new Tag { Id = 1, Name = "Solo" }));
+        tagService.IgnoreAsync(1, Arg.Any<CancellationToken>()).Returns(TagOperationResult.Ok(new Tag { Id = 1, Name = "Solo" }));
+        tagService.DeleteAsync(1, Arg.Any<CancellationToken>()).Returns(TagOperationResult.Ok(new Tag { Id = 1, Name = "Solo" }));
+        tagService.RenameAsync(1, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(TagOperationResult.Ok(new Tag { Id = 1, Name = "Solo" }));
+        var cut = Render<MovieTags>();
+        cut.WaitForElement("tbody tr");
+        tagService.ClearReceivedCalls();
+        tagService.GetTagsAsync(Arg.Any<string?>(), Arg.Any<TagSortOrder>(), Arg.Any<CancellationToken>()).Returns([Item(2, "Cosplay")]);
+
+        RowButton(cut, "Solo", action).Click();
+        if (action == "Rename") cut.FindAll("tbody button").First(b => b.TextContent == "Save").Click();
+        else if (action != "Approve") cut.Find("tbody .btn-danger").Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal(["Cosplay"], RowNames(cut));
+            Assert.Equal("1", cut.FindAll(".tags-rail-count")[0].TextContent);
+            Assert.NotNull(cut.Find(".alert-success"));
+        });
+        tagService.Received(1).GetTagsAsync(Arg.Any<string?>(), Arg.Any<TagSortOrder>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void SwitchingPanels_KeepsWhatWasTypedInThem_ButClearsTheSelection()
+    {
+        RegisterServices([Item(1, "Solo"), Item(2, "Cosplay")]);
+        var cut = Render<MovieTags>();
+        cut.WaitForElement("tbody tr");
+        cut.Find("input[aria-label='Search tags']").Input("cos");
+        cut.Find("input[aria-label='Select Cosplay']").Change(true);
+        Assert.NotEmpty(cut.FindAll(".tags-bulk-bar"));
+
+        SwitchRail(cut, "Replacement Rules");
+        cut.Find("input[placeholder='e.g. Solowork']").Input("half a rule");
+        SwitchRail(cut, "Ignored Tags");
+        cut.Find("input[placeholder='e.g. Sample']").Input("half a value");
+        SwitchRail(cut, "All Tags");
+
+        cut.WaitForAssertion(() => Assert.Equal("cos", cut.Find("input[aria-label='Search tags']").GetAttribute("value")));
+        Assert.Equal(["Cosplay"], RowNames(cut));
+        Assert.Empty(cut.FindAll(".tags-bulk-bar"));
+        SwitchRail(cut, "Replacement Rules");
+        Assert.Equal("half a rule", cut.Find("input[placeholder='e.g. Solowork']").GetAttribute("value"));
+        SwitchRail(cut, "Ignored Tags");
+        Assert.Equal("half a value", cut.Find("input[placeholder='e.g. Sample']").GetAttribute("value"));
+    }
+
+    [Fact]
+    public void WhileAnIgnoredTagIsBeingAdded_TheButtonsAreDisabled_AndAFailureShowsInTheStatusLine()
+    {
+        var adding = new TaskCompletionSource<OperationResult>();
+        var rules = Substitute.For<ITagRuleService>();
+        rules.AddIgnoredTagAsync(Arg.Any<string>(), Arg.Any<TagMatchMode>(), Arg.Any<CancellationToken>()).Returns(adding.Task);
+        RegisterServices([Item(1, "Solo")], rules);
+        var cut = Render<MovieTags>();
+        cut.WaitForElement("tbody tr");
+        SwitchRail(cut, "Ignored Tags");
+
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Add").Click();
+
+        Assert.True(cut.FindAll("button").First(b => b.TextContent.Trim() == "Add").HasAttribute("disabled"));
+        adding.SetException(new InvalidOperationException("database is locked"));
+        cut.WaitForAssertion(() => Assert.Contains("database is locked", cut.Find(".alert-danger").TextContent));
+        Assert.False(cut.FindAll("button").First(b => b.TextContent.Trim() == "Add").HasAttribute("disabled"));
     }
 }

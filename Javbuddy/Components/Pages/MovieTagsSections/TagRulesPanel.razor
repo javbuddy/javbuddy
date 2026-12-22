@@ -1,0 +1,136 @@
+@using Javbuddy.Models
+@inject ITagRuleService TagRuleService
+
+@* The Tags page's "Replacement Rules" panel. Always mounted and drawing nothing while another panel is up, so a
+   half-filled rule is kept. *@
+@if (Active)
+{
+    <div class="card mb-3">
+        <div class="card-body">
+            <h2 class="h5">Add Rule</h2>
+            <div class="row g-2 align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label small text-muted mb-1">Source value</label>
+                    <input type="text" class="form-control" @bind="source" @bind:event="oninput" placeholder="e.g. Solowork" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small text-muted mb-1">Match mode</label>
+                    <select class="form-select" @bind="matchMode">
+                        <option value="@TagMatchMode.CaseInsensitive">Case-insensitive</option>
+                        <option value="@TagMatchMode.Exact">Exact</option>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small text-muted mb-1">
+                        <text>Target tag</text>
+                        @if (target is not null)
+                        {
+                            <text>: <strong class="text-body">@TagLabel.Format(target.ParentTagName, target.Name)</strong></text>
+                        }
+                    </label>
+                    <div class="tags-rule-target">
+                        <TagSearchAdd OnAddItem="PickRuleTarget" IncludeUnapproved="true" />
+                    </div>
+                </div>
+                <div class="col-md-2">
+                    <button type="button" class="btn btn-primary w-100" @onclick="AddRuleAsync" disabled="@State.Busy">Add Rule</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="mb-3">
+        <button type="button" class="btn btn-outline-secondary" @onclick="ApplyRulesToLibraryAsync" disabled="@State.Busy">
+            @(State.Busy ? "Applying…" : "Apply Rules to Library")
+        </button>
+    </div>
+
+    @if (State.Rules is null)
+    {
+        <TagsLoadingRows />
+    }
+    else if (State.Rules.Count == 0)
+    {
+        <p class="text-muted">No replacement State.Rules yet.</p>
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Source</th>
+                        <th>Match mode</th>
+                        <th>Target tag</th>
+                        <th style="width: 100px;"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var rule in State.Rules)
+                    {
+                        <tr @key="rule.Id">
+                            <td>@rule.SourceValue</td>
+                            <td>@(rule.MatchMode == TagMatchMode.Exact ? "Exact" : "Case-insensitive")</td>
+                            <td>@rule.TargetTagName</td>
+                            <td><button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => DeleteRuleAsync(rule.Id)">Delete</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public TagsPageState State { get; set; } = null!;
+
+    /// <summary>Whether this is the panel the rail has selected.</summary>
+    [Parameter] public bool Active { get; set; }
+
+    private string source = "";
+    private TagMatchMode matchMode = TagMatchMode.CaseInsensitive;
+    private TagListItem? target;
+
+    private Task AddRuleAsync() => State.RunAsync(async () =>
+    {
+        if (target is not { } targetTag)
+        {
+            State.SetStatus("Search for the tag the rule should replace with, and pick it from the results.", true);
+            return;
+        }
+
+        State.Busy = true;
+        TagOperationResult result;
+        try
+        {
+            result = await TagRuleService.AddReplacementRuleAsync(source, matchMode, targetTag.Id);
+        }
+        finally
+        {
+            State.Busy = false;
+        }
+        State.SetStatus(result.Success ? "Rule added." : result.ErrorMessage ?? "Failed to add rule.", !result.Success);
+        if (result.Success)
+        {
+            source = "";
+            target = null;
+            await State.LoadRulesAsync();
+        }
+    }, "Could not add the rule");
+
+    private void PickRuleTarget(TagListItem tag) => target = tag;
+
+    private Task DeleteRuleAsync(int ruleId) => State.RunAsync(async () =>
+    {
+        await TagRuleService.DeleteReplacementRuleAsync(ruleId);
+        await State.LoadRulesAsync();
+    }, "Could not delete the rule");
+
+    private Task ApplyRulesToLibraryAsync() => State.RunAsync(async () =>
+    {
+        if (await State.RunPassAsync(TagLibraryPass.ApplyRules) is not { } count) return;
+        State.SetStatus($"Applied rules across {count} movie{(count == 1 ? "" : "s")}.", false);
+        await State.LoadRulesAsync();
+        await State.RefreshAllTagsAsync();
+    }, "Could not reload the tags");
+}
