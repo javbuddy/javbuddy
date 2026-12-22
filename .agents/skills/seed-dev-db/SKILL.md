@@ -99,7 +99,7 @@ found`, add `using Microsoft.Extensions.DependencyInjection;` — the most
 common first-run error (same as `wrapperspike`).
 
 Then start the app on that database, from the repo root (see the `debug-ui`
-skill for the rest). Its key ring and backups go next to the database file:
+skill for the rest). Its backups go next to the database file:
 
 ```bash
 ConnectionStrings__Default="Data Source=$PWD/.scratch/seed-dev-db/seed.db" \
