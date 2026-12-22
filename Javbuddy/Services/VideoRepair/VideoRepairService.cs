@@ -52,8 +52,7 @@ public class VideoRepairService(
         if (movie.MovieFiles.Count > 0)
         {
             var candidates = movie.MovieFiles
-                .OrderByDescending(f => f.IsPrimary)
-                .ThenBy(f => f.FileName, StringComparer.OrdinalIgnoreCase)
+                .MainFirst()
                 .Select(f => new VideoRepairCandidate
                 {
                     MovieId = movie.Id,
@@ -148,8 +147,7 @@ public class VideoRepairService(
             else if (movie.MovieFiles.Count > 0)
             {
                 targets = movie.MovieFiles
-                    .OrderByDescending(f => f.IsPrimary)
-                    .ThenBy(f => f.FileName, StringComparer.OrdinalIgnoreCase)
+                    .MainFirst()
                     .Select(f => new RepairTarget(f.FileName, f.DurationSeconds ?? movie.MediaDurationSeconds ?? 0))
                     .ToList();
             }

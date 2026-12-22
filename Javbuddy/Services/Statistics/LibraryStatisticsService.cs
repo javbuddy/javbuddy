@@ -36,22 +36,22 @@ public interface ILibraryStatisticsService
 }
 
 /// <summary>Holds the last computed statistics for a few minutes. Singleton, because the service itself is scoped.</summary>
-public class LibraryStatisticsCache
+public class LibraryStatisticsCache(TimeProvider timeProvider)
 {
     private static readonly TimeSpan Ttl = TimeSpan.FromMinutes(5);
     private readonly SemaphoreSlim gate = new(1, 1);
     private LibraryStatistics? value;
-    private DateTime computedAt;
+    private long computedAt;
 
     public async Task<LibraryStatistics> GetOrComputeAsync(Func<Task<LibraryStatistics>> compute, CancellationToken ct)
     {
         await gate.WaitAsync(ct);
         try
         {
-            if (value is null || DateTime.UtcNow - computedAt > Ttl)
+            if (value is null || timeProvider.GetElapsedTime(computedAt) > Ttl)
             {
                 value = await compute();
-                computedAt = DateTime.UtcNow;
+                computedAt = timeProvider.GetTimestamp();
             }
             return value;
         }

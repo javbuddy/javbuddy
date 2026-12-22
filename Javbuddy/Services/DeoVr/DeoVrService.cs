@@ -60,10 +60,7 @@ public sealed class DeoVrService(
         if (movie is null || movie.MovieFiles.Count == 0) return null;
 
         var scenes = await db.Scenes.AsNoTracking().Where(s => s.MovieId == movieId).ToListAsync(ct);
-        var files = movie.MovieFiles
-            .OrderByDescending(f => f.IsPrimary)
-            .ThenBy(f => f.FileName, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        var files = movie.MovieFiles.MainFirst().ToList();
         var primary = files[0];
         var projection = DeoVrProjection.FromVrType(primary.VrType, primary.FileName);
 

@@ -92,6 +92,14 @@ public sealed class TrickplayStore(IDbContextFactory<AppDbContext> dbFactory, IO
         return new string(code.Trim().ToUpperInvariant().Select(c => invalid.Contains(c) || c is '/' or '\\' ? '_' : c).ToArray());
     }
 
+    /// <summary>The movies with a whole-file set stored under their code folder. The key is <see cref="CodeFolder"/>
+    /// written so it translates to SQL, so it matches ASCII codes exactly: change the two together. A set of a replaced
+    /// file stays until the Trickplay Backfill task deletes it, and one of a non-primary version counts; a highlight's
+    /// own set (SourceIdentity) doesn't.</summary>
+    public static IQueryable<Movie> WhereStored(IQueryable<Movie> movies, IQueryable<TrickplaySet> sets) =>
+        movies.Where(m => m.Code != null && sets.Any(s => s.SourceIdentity == null
+            && s.CodeFolder == m.Code.Trim().ToUpper().Replace("/", "_").Replace("\\", "_")));
+
     public static string SheetName(int index) => index.ToString(CultureInfo.InvariantCulture) + ".webp";
 
     private static string Prefix(string codeFolder, string identity) => $"{codeFolder}/{identity}/";

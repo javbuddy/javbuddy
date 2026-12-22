@@ -93,4 +93,17 @@ public sealed class McpMappersTests
             ["series"] = null,
         }, values);
     }
+
+    [Fact]
+    public void ToBody_LeavesOutNullFields_AndSendsAnEmptyOneAsNull()
+    {
+        var body = McpMappers.ToBody(new Dictionary<string, string?>
+        {
+            ["title"] = "New",
+            ["studio"] = null,
+            ["series"] = "",
+        });
+
+        Assert.Equal("""{"title":"New","series":null}""", body.GetRawText());
+    }
 }

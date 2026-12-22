@@ -2,6 +2,7 @@ using Javbuddy.Components.Shared;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
 
 namespace Javbuddy.Tests.Services.Movies;
@@ -980,15 +981,16 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     {
         using (var db = factory.CreateDbContext())
         {
-            db.Movies.AddRange(new Movie { Code = "tp-001" }, new Movie { Code = "TP-002" }, new Movie { Code = "TP-003" }, new Movie { Code = "TP/004" });
+            db.Movies.AddRange(new Movie { Code = "tp-001" }, new Movie { Code = "TP-002" }, new Movie { Code = "TP-003" }, new Movie { Code = "TP/004" }, new Movie { Code = "TP\\005" });
             db.TrickplaySets.AddRange(
-                new TrickplaySet { CodeFolder = "TP-001", Identity = "a" },
-                new TrickplaySet { CodeFolder = "TP_004", Identity = "c" },
+                new TrickplaySet { CodeFolder = TrickplayStore.CodeFolder("tp-001"), Identity = "a" },
+                new TrickplaySet { CodeFolder = TrickplayStore.CodeFolder("TP/004"), Identity = "c" },
+                new TrickplaySet { CodeFolder = TrickplayStore.CodeFolder("TP\\005"), Identity = "d" },
                 new TrickplaySet { CodeFolder = "TP-003", Identity = "b", SourceIdentity = "a" });
             db.SaveChanges();
         }
 
-        Assert.Equal(["tp-001", "TP/004"], (await FilteredCodes(new(Features: [MovieFeatureFilterOption.HasTrickplay]))).Order().ToList());
+        Assert.Equal(["TP/004", "TP\\005", "tp-001"], (await FilteredCodes(new(Features: [MovieFeatureFilterOption.HasTrickplay]))).Order(StringComparer.Ordinal).ToList());
     }
 
     [Fact]

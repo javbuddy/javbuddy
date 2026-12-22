@@ -271,8 +271,7 @@
     }
 
     private IEnumerable<MovieFile> OrderedVersions => Movie.MovieFiles
-        .OrderByDescending(f => f.IsPrimary)
-        .ThenBy(f => f.FileName, StringComparer.OrdinalIgnoreCase);
+        .MainFirst();
 
     private void ToggleVersionMenu()
     {

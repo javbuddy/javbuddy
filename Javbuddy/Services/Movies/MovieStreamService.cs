@@ -49,8 +49,7 @@ public sealed class MovieStreamService(IDbContextFactory<AppDbContext> dbFactory
 
         // The main file is the primary version (see MovieVideoFiles.FindMainAsync), else the first by name.
         var main = (await files.Select(f => new { f.FileName, f.IsPrimary, f.VrType }).ToListAsync(ct))
-            .OrderByDescending(f => f.IsPrimary)
-            .ThenBy(f => f.FileName, StringComparer.OrdinalIgnoreCase)
+            .MainFirst(f => f.IsPrimary, f => f.FileName)
             .FirstOrDefault();
         return main is not null
             ? main.VrType
@@ -62,8 +61,7 @@ public sealed class MovieStreamService(IDbContextFactory<AppDbContext> dbFactory
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var files = await db.MovieFiles.AsNoTracking().Where(f => f.MovieId == movieId).ToListAsync(ct);
         return files
-            .OrderByDescending(f => f.IsPrimary)
-            .ThenBy(f => f.FileName, StringComparer.OrdinalIgnoreCase)
+            .MainFirst()
             .Select(f => new MovieVersionOption(f.Id, MovieVersionParser.FormatVersionLabel(f), f.IsPrimary))
             .ToList();
     }

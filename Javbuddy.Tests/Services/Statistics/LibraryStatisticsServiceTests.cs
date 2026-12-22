@@ -1,17 +1,18 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Statistics;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Statistics;
 
 public class LibraryStatisticsServiceTests
 {
-    private static LibraryStatisticsService Service(TestDbContextFactory factory, ITestLocalLibrary? library = null)
+    private static LibraryStatisticsService Service(TestDbContextFactory factory, ITestLocalLibrary? library = null, TimeProvider? time = null)
     {
         library ??= Substitute.For<ITestLocalLibrary>();
         library.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns(new List<string> { "/jav", "/vr" });
-        return new LibraryStatisticsService(factory, library, new LibraryStatisticsCache());
+        return new LibraryStatisticsService(factory, library, new LibraryStatisticsCache(time ?? TimeProvider.System));
     }
 
     [Theory]
@@ -115,10 +116,11 @@ public class LibraryStatisticsServiceTests
     }
 
     [Fact]
-    public async Task Get_CachesTheResultWithinTheTtl()
+    public async Task Get_CachesTheResultForFiveMinutes()
     {
         using var factory = new TestDbContextFactory();
-        var service = Service(factory);
+        var time = new FakeTimeProvider();
+        var service = Service(factory, time: time);
 
         var first = await service.GetAsync();
         await using (var db = await factory.CreateDbContextAsync())
@@ -127,6 +129,9 @@ public class LibraryStatisticsServiceTests
             await db.SaveChangesAsync();
         }
 
+        time.Advance(TimeSpan.FromMinutes(5));
         Assert.Same(first, await service.GetAsync());
+        time.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(1, (await service.GetAsync()).Movies);
     }
 }

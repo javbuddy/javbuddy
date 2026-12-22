@@ -30,7 +30,7 @@ public sealed class McpDownloadTools(
     /// seeders.</summary>
     public const int MaxReleases = 50;
 
-    private string PathBase => http.HttpContext?.Request.PathBase.Value ?? "";
+    private string PathBase => http.PathBase();
 
     [McpServerTool(Name = "search_releases", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(McpReleaseSearch))]

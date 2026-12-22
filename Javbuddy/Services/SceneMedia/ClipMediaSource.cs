@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.Trickplay;
 using Microsoft.EntityFrameworkCore;
 
@@ -56,11 +57,7 @@ public readonly record struct ClipMediaSource(int? FileId, string? FileName, str
 
     public static ClipMediaSource From(ICollection<MovieFile> files)
     {
-        // Ordered in memory so the name comparison matches MovieVideoFiles exactly.
-        var main = files
-            .OrderByDescending(f => f.IsPrimary)
-            .ThenBy(f => f.FileName, StringComparer.OrdinalIgnoreCase)
-            .FirstOrDefault();
+        var main = files.MainFirst().FirstOrDefault();
         return main is null
             ? default
             : new ClipMediaSource(main.Id, main.FileName, TrickplayIdentity.For(main.FileName, main.DurationSeconds, main.Width, main.Height), files.Count > 1);

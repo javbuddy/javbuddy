@@ -1,5 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.LocalLibrary;
+using Javbuddy.Services.Trickplay;
 
 namespace Javbuddy.Services.Movies;
 
@@ -186,11 +187,7 @@ public static class MovieFilterPredicates
 
         if (features.Contains(MovieFeatureFilterOption.HasTrickplay) && trickplaySets is not null)
         {
-            // A whole-file set stored under the movie's code folder (TrickplayStore.CodeFolder, mirrored
-            // here so it translates to SQL, so it matches ASCII codes exactly); a set of a replaced file stays
-            // until the Trickplay Backfill task deletes it, and one of a non-primary version counts; a highlight's own set (SourceIdentity) doesn't count.
-            query = query.Where(m => m.Code != null && trickplaySets.Any(s => s.SourceIdentity == null
-                && s.CodeFolder == m.Code.Trim().ToUpper().Replace("/", "_").Replace("\\", "_")));
+            query = TrickplayStore.WhereStored(query, trickplaySets);
         }
 
         if (features.Contains(MovieFeatureFilterOption.HasSubtitles))
