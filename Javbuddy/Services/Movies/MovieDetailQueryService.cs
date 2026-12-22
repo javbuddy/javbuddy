@@ -32,6 +32,15 @@ public interface IMovieDetailQueryService
     /// <summary><see cref="GetByCodeAsync"/> by the movie's id.</summary>
     Task<Movie?> GetByIdAsync(int movieId, CancellationToken ct = default);
 
+    /// <summary>Whether there's a movie with this id, without loading it.</summary>
+    Task<bool> ExistsAsync(int movieId, CancellationToken ct = default);
+
+    /// <summary>The .nfo drift last recorded on the movie, or null when there's no such movie.</summary>
+    Task<NfoDriftKind?> GetNfoDriftAsync(int movieId, CancellationToken ct = default);
+
+    /// <summary>The movie's versions, or null when there's no such movie.</summary>
+    Task<IReadOnlyList<MovieFile>?> GetFilesAsync(int movieId, CancellationToken ct = default);
+
     /// <summary>The movie's "Open in Jellyfin" link, or null when it has no linked item or the media server is off.
     /// Built from stored ids; never contacts the server.</summary>
     Task<string?> GetJellyfinUrlAsync(Movie movie, CancellationToken ct = default);
@@ -54,6 +63,25 @@ public class MovieDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, 
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         return await WithFilesAndTags(db).FirstOrDefaultAsync(m => m.Id == movieId, ct);
+    }
+
+    public async Task<bool> ExistsAsync(int movieId, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await db.Movies.AnyAsync(m => m.Id == movieId, ct);
+    }
+
+    public async Task<NfoDriftKind?> GetNfoDriftAsync(int movieId, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await db.Movies.Where(m => m.Id == movieId).Select(m => (NfoDriftKind?)m.NfoDriftKind).FirstOrDefaultAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<MovieFile>?> GetFilesAsync(int movieId, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var files = await db.MovieFiles.AsNoTracking().Where(f => f.MovieId == movieId).ToListAsync(ct);
+        return files.Count > 0 || await db.Movies.AnyAsync(m => m.Id == movieId, ct) ? files : null;
     }
 
     private static IQueryable<Movie> WithFilesAndTags(AppDbContext db) => db.Movies

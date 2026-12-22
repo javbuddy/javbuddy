@@ -37,7 +37,7 @@ public interface IVrMergeJobTracker
     void Cancel(int torrentDownloadId);
 }
 
-public class VrMergeJobTracker(JavbuddyMetrics metrics, TaskActivityTracker? activities = null, BackgroundJobRunner? jobRunner = null) : IVrMergeJobTracker
+public class VrMergeJobTracker(JavbuddyMetrics metrics, TaskActivityTracker? activities = null, BackgroundJobRunner? jobRunner = null, ILogger<VrMergeJobTracker>? logger = null) : IVrMergeJobTracker
 {
     private readonly JavbuddyMetrics metrics = metrics;
     private readonly Dictionary<int, VrMergeJob> jobs = [];
@@ -74,7 +74,7 @@ public class VrMergeJobTracker(JavbuddyMetrics metrics, TaskActivityTracker? act
                 jobRunner,
                 $"VR merge ({movieCode})",
                 job.Cts.Token,
-                (services, ct) => RunAndRecordAsync((p, token) => runMerge(services, p, token), progress, ct, activityId));
+                (services, ct) => RunAndRecordAsync((p, token) => runMerge(services, p, token), progress, movieCode, ct, activityId));
             jobs[torrentDownloadId] = job;
             // The wizard only reattaches to a running merge and awaits the Task it already holds, so a
             // finished job is retired as soon as it ends instead of being kept for every download ever
@@ -104,6 +104,7 @@ public class VrMergeJobTracker(JavbuddyMetrics metrics, TaskActivityTracker? act
     private async Task<VrMergeResult> RunAndRecordAsync(
         Func<IProgress<FfmpegProgress>, CancellationToken, Task<VrMergeResult>> runMerge,
         IProgress<FfmpegProgress> progress,
+        string movieCode,
         CancellationToken ct,
         long? activityId)
     {
@@ -111,6 +112,10 @@ public class VrMergeJobTracker(JavbuddyMetrics metrics, TaskActivityTracker? act
         {
             var result = await runMerge(progress, ct);
             metrics.VrMergeJobs.Add(1, new KeyValuePair<string, object?>("outcome", result.Success ? "success" : "failure"));
+            if (!result.Success)
+            {
+                logger?.LogWarning("VR merge ({MovieCode}) failed: {Error}", movieCode, result.ErrorMessage);
+            }
             CompleteActivity(activityId, result.Success ? "VR video parts merged." : result.ErrorMessage ?? "VR merge failed.", !result.Success);
             return result;
         }
@@ -120,8 +125,9 @@ public class VrMergeJobTracker(JavbuddyMetrics metrics, TaskActivityTracker? act
             CompleteActivity(activityId, "VR merge cancelled.");
             throw;
         }
-        catch
+        catch (Exception ex)
         {
+            logger?.LogError(ex, "VR merge ({MovieCode}) failed.", movieCode);
             metrics.VrMergeJobs.Add(1, new KeyValuePair<string, object?>("outcome", "error"));
             CompleteActivity(activityId, "VR merge failed. Check the server logs for details.", failed: true);
             throw;

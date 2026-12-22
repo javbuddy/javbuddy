@@ -39,29 +39,21 @@ public static class ActorApiEndpoints
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
     }
 
-    private static string PathBase(HttpContext http) => http.Request.PathBase.Value ?? "";
-
-    internal static IResult ActorNotFound(int id) => ApiError.ActorNotFound(id).ToProblem();
-
-    /// <summary>The actor as /actors/{id} answers it, or null when there's no such actor.</summary>
-    internal static Task<ActorDetail?> ToDetailAsync(HttpContext http, int id, IActorService actors, CancellationToken ct) =>
-        ApiActorOperations.ToDetailAsync(id, actors, PathBase(http), ct);
-
     /// <param name="q">Text in the name, Japanese name or an alias.</param>
     /// <param name="favorite">true for favorites only, false for the others. Leave it out for every actor.</param>
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> ListAsync(HttpContext http, string? q, bool? favorite, int? skip, int? take, IActorService actors, CancellationToken ct) =>
-        ApiActorOperations.ListAsync(q, favorite, skip, take, actors, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiActorOperations.ListAsync(q, favorite, skip, take, actors, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> GetByIdAsync(HttpContext http, int id, IActorService actors, CancellationToken ct) =>
-        ApiActorOperations.GetDetailAsync(id, actors, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiActorOperations.GetDetailAsync(id, actors, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="sort">added, title, code, size, bitrate, status, release, runtime, favorites, scenes, highlights, apexes or cast (default added).</param>
     /// <param name="desc">Descending. Left out, title, code and status sort ascending (A–Z, wanted first) and every other sort descending (newest, largest or most first), whether sort is sent or left out.</param>
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
-    public static async Task<IResult> GetMoviesAsync(
+    public static Task<IResult> GetMoviesAsync(
         HttpContext http,
         int id,
         string? sort,
@@ -70,20 +62,8 @@ public static class ActorApiEndpoints
         int? take,
         IActorService actors,
         IMovieGridQueryService grid,
-        CancellationToken ct)
-    {
-        ApiPaging.TryResolve(skip, take, out var resolvedSkip, out var resolvedTake, out var errors);
-        ApiMovieOperations.ResolveSort(sort, desc, errors, out var gridSort);
-        if (errors.Count > 0)
-        {
-            return TypedResults.ValidationProblem(errors);
-        }
-        if (await actors.GetByIdAsync(id, ct) is null)
-        {
-            return ActorNotFound(id);
-        }
-        return TypedResults.Ok(await ApiMovieOperations.PageAsync(grid, new MovieGridFilter(ActorIds: [id]), gridSort, resolvedSkip, resolvedTake, PathBase(http), ct));
-    }
+        CancellationToken ct) =>
+        ApiActorOperations.GetMoviesAsync(id, sort, desc, skip, take, actors, grid, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
@@ -95,5 +75,5 @@ public static class ActorApiEndpoints
         IActorService actors,
         IActorFilmographyService filmography,
         CancellationToken ct) =>
-        ApiCatalogOperations.GetActorMissingReleasesAsync(id, skip, take, actors, filmography, PathBase(http), ct).ToResultAsync(TypedResults.Ok);
+        ApiCatalogOperations.GetActorMissingReleasesAsync(id, skip, take, actors, filmography, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 }

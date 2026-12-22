@@ -227,12 +227,11 @@ public class ApiMovieMappersTests
     }
 
     [Fact]
-    public void ToNfoStatus_TakesTheRecordedDirection_AndRedactsTheDetails()
+    public void ToNfoStatus_TakesTheDirectionFound_AndRedactsTheDetails()
     {
-        var movie = new Movie { Id = 2, Code = "ABP-1", NfoDriftKind = NfoDriftKind.Unreadable };
-        var check = new ActorNfoConflictCheckResult(2, "ABP-1", true, "Error reading .nfo: '/srv/ABP-1.nfo' is locked");
+        var drift = new MovieNfoDrift(2, "ABP-1", NfoDriftKind.Unreadable, true, "Error reading .nfo: '/srv/ABP-1.nfo' is locked");
 
-        var status = ApiMappers.ToNfoStatus(movie, check, null);
+        var status = ApiMappers.ToNfoStatus(drift, null);
 
         Assert.Equal(ApiNfoDrift.Unreadable, status.Direction);
         Assert.Equal("Error reading .nfo: '…' is locked", status.ConflictDetails);

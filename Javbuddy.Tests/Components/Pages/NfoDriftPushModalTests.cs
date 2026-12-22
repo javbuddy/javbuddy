@@ -47,7 +47,7 @@ public class NfoDriftPushModalTests : BunitContext
 
         var jobServices = new ServiceCollection().AddSingleton(nfoSync).BuildServiceProvider();
         var runner = new BackgroundJobRunner(jobServices.GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>());
-        launcher = new NfoDriftPushLauncher(runner, new TaskActivityTracker(new ScheduledTaskChangeNotifier(), TimeProvider.System), new MovieChangeNotifier());
+        launcher = new NfoDriftPushLauncher(runner, new TaskActivityTracker(new ScheduledTaskChangeNotifier(), TimeProvider.System), new MovieChangeNotifier(), TimeProvider.System);
 
         Services.AddSingleton(grid);
         Services.AddSingleton(launcher);

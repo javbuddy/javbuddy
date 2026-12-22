@@ -7,7 +7,7 @@ namespace Javbuddy.Startup.Api;
 public static class ApiOutcomeResults
 {
     public static IResult ToResult<T>(this ApiOutcome<T> outcome, Func<T, IResult> ok) =>
-        outcome.Error is { } error ? error.ToProblem() : ok(outcome.Value!);
+        outcome.IsSuccess ? ok(outcome.Value) : outcome.Error.ToProblem();
 
     public static async Task<IResult> ToResultAsync<T>(this Task<ApiOutcome<T>> outcome, Func<T, IResult> ok) =>
         (await outcome).ToResult(ok);

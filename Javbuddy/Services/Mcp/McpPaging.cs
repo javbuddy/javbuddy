@@ -24,6 +24,6 @@ public static class McpPaging
     public static async Task<CallToolResult> PageAsync<T>(int? take, Func<int, Task<ApiOutcome<Page<T>>>> list, string what)
     {
         var resolved = ResolveTake(take);
-        return resolved.Error is { } error ? McpToolResults.Error(error) : McpToolResults.FromPage(await list(resolved.Value), what);
+        return !resolved.IsSuccess ? McpToolResults.Error(resolved.Error) : McpToolResults.FromPage(await list(resolved.Value), what);
     }
 }

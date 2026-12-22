@@ -64,7 +64,7 @@ public static class McpToolResults
 
     /// <summary>The value as <see cref="Ok{T}"/>, or the outcome's error.</summary>
     public static CallToolResult From<T>(ApiOutcome<T> outcome, Func<T, string> summary) =>
-        outcome.Error is { } error ? Error(error) : Ok(outcome.Value!, summary(outcome.Value!));
+        !outcome.IsSuccess ? Error(outcome.Error) : Ok(outcome.Value, summary(outcome.Value));
 
     /// <summary>A page as <see cref="Ok{T}"/>, summarized as "n of total <paramref name="what"/>".</summary>
     public static CallToolResult FromPage<T>(ApiOutcome<Page<T>> outcome, string what) =>

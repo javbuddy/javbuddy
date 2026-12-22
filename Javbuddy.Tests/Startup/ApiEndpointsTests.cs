@@ -4,8 +4,10 @@ using System.Text.Json;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Tasks;
+using Javbuddy.Startup;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -76,6 +78,35 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
 
         Assert.Equal(HttpStatusCode.OK, header.StatusCode);
         Assert.Equal(HttpStatusCode.OK, bearer.StatusCode);
+    }
+
+    /// <summary>Every mapped /api/v1 route except the OpenAPI document, which is public.</summary>
+    private List<RouteEndpoint> ApiRoutes() =>
+        [.. factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.RawText?.StartsWith("/api/v1/", StringComparison.Ordinal) == true
+                && !e.RoutePattern.RawText.EndsWith("openapi.json", StringComparison.Ordinal))];
+
+    // API-7 (#293): a route mapped outside the group that requires the key would be public without anyone noticing.
+    [Fact]
+    public async Task EveryApiRoute_RequiresTheApiPolicy_AndAnswers401WithoutAKey()
+    {
+        var client = Client(key: null);
+        var routes = ApiRoutes();
+        Assert.NotEmpty(routes);
+
+        foreach (var route in routes)
+        {
+            var pattern = route.RoutePattern.RawText!;
+            Assert.True(route.Metadata.GetOrderedMetadata<IAuthorizeData>().Any(a => a.Policy == ApiEndpoints.AuthorizationPolicy), $"{pattern} doesn't require the Api policy");
+            Assert.True(route.Metadata.GetMetadata<IAllowAnonymous>() is null, $"{pattern} allows anonymous calls");
+            var url = System.Text.RegularExpressions.Regex.Replace(pattern, @"\{[^}]+\}", "1").TrimEnd('/');
+            foreach (var method in route.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods)
+            {
+                var response = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), url));
+                Assert.True(response.StatusCode == HttpStatusCode.Unauthorized, $"{method} {url} answered {(int)response.StatusCode} without a key");
+            }
+        }
     }
 
     // API-2 (#279): the query-string key source was dropped before 1.0, so a key in the URL can't leak into proxy
@@ -347,10 +378,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     {
         var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
 
-        var mapped = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
-            .OfType<RouteEndpoint>()
-            .Where(e => e.RoutePattern.RawText?.StartsWith("/api/v1/", StringComparison.Ordinal) == true
-                && !e.RoutePattern.RawText.EndsWith("openapi.json", StringComparison.Ordinal))
+        var mapped = ApiRoutes()
             .SelectMany(e => e.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Select(m => (Path: DocumentedPath(e.RoutePattern.RawText!), Method: m.ToLowerInvariant())))
             .ToHashSet();
         var documented = document.GetProperty("paths").EnumerateObject()
@@ -404,7 +432,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/catalog/suggest", "get")]
     [InlineData("/api/v1/discover", "get")]
     [InlineData("/api/v1/discover/{candidateId}", "get")]
-    [InlineData("/api/v1/movies/{id}/releases", "get")]
+    [InlineData("/api/v1/nfo/push/{id}", "get")]
     [InlineData("/api/v1/queue", "get")]
     [InlineData("/api/v1/queue/status", "get")]
     [InlineData("/api/v1/history", "get")]
@@ -441,6 +469,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/movies/{id}/metadata/javinizer/fetch", "post", "200")]
     [InlineData("/api/v1/movies/{id}/metadata/javinizer/apply", "post", "200")]
     [InlineData("/api/v1/movies/{id}/nfo/sync", "post", "200")]
+    [InlineData("/api/v1/movies/{id}/nfo/check", "post", "200")]
     [InlineData("/api/v1/nfo/push", "post", "202")]
     [InlineData("/api/v1/actors", "post", "201")]
     [InlineData("/api/v1/actors/{id}", "patch", "200")]
@@ -468,6 +497,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/actors/{id}/portrait", "delete", "204")]
     [InlineData("/api/v1/discover/{candidateId}/add", "post", "201")]
     [InlineData("/api/v1/discover/{candidateId}/dismiss", "post", "204")]
+    [InlineData("/api/v1/movies/{id}/releases/search", "post", "200")]
     [InlineData("/api/v1/movies/{id}/grab", "post", "200")]
     [InlineData("/api/v1/queue/{id}", "delete", "200")]
     [InlineData("/api/v1/queue/remove", "post", "200")]

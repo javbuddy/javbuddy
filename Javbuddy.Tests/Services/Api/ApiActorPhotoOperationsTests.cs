@@ -2,7 +2,6 @@ using System.Text.Json;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Api;
-using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -19,6 +18,7 @@ public class ApiActorPhotoOperationsTests
     {
         var actors = Substitute.For<IActorService>();
         actors.GetByIdAsync(id, Arg.Any<CancellationToken>()).Returns(new Actor { Id = id, FirstName = "Pic" });
+        actors.ExistsAsync(id, Arg.Any<CancellationToken>()).Returns(true);
         return actors;
     }
 
@@ -51,10 +51,9 @@ public class ApiActorPhotoOperationsTests
     {
         var actors = ActorsWith(5);
         var photos = Substitute.For<IActorPhotoService>();
-        photos.GetGalleryAsync(5, Arg.Any<CancellationToken>()).Returns(
-            new ActorPhotoGalleryData([new ActorPhotoAlbumSummary(2, "Set", 1)], [Photo(1, 2)]),
-            new ActorPhotoGalleryData([new ActorPhotoAlbumSummary(2, "Set", 2)], [Photo(9, 2), Photo(1, 2)]));
-        photos.UploadAsync(5, Arg.Any<IReadOnlyList<ActorPhotoUploadItem>>(), 2, null, Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        photos.OwnsAlbumAsync(5, 2, Arg.Any<CancellationToken>()).Returns(true);
+        photos.GetPhotosAsync(5, Arg.Is<IReadOnlyCollection<int>>(ids => ids.SequenceEqual(new[] { 9 })), Arg.Any<CancellationToken>()).Returns([Photo(9, 2)]);
+        photos.UploadAsync(5, Arg.Any<IReadOnlyList<ActorPhotoUploadItem>>(), 2, null, Arg.Any<CancellationToken>()).Returns(ActorPhotoUploadResult.Ok([9]));
         var images = Substitute.For<IActorImageCacheService>();
         images.DownloadImageFromUrlAsync("https://example.com/p.png", Arg.Any<CancellationToken>()).Returns(new ActorImageDownloadResult(true, Image, "image/png"));
 
@@ -66,13 +65,14 @@ public class ApiActorPhotoOperationsTests
         Assert.Equal("/jb/actor-photo/9/thumb", added.ThumbUrl);
         Assert.Equal("/jb/actor-photo/9/original", added.OriginalUrl);
         await photos.Received(1).UploadAsync(5, Arg.Is<IReadOnlyList<ActorPhotoUploadItem>>(items => items.Count == 1 && items[0].Length == Image.Length), 2, null, Arg.Any<CancellationToken>());
+        // The whole gallery isn't read to find out what was added (API-8, API-12).
+        await photos.DidNotReceiveWithAnyArgs().GetGalleryAsync(default, default);
     }
 
     [Fact]
     public async Task AddPhotoFromUrlAsync_IntoAnotherActorsAlbum_IsNotFound_WithoutFetchingTheUrl()
     {
         var photos = Substitute.For<IActorPhotoService>();
-        photos.GetGalleryAsync(5, Arg.Any<CancellationToken>()).Returns(new ActorPhotoGalleryData([], []));
         var images = Substitute.For<IActorImageCacheService>();
 
         var outcome = await ApiActorPhotoOperations.AddPhotoFromUrlAsync(5, "https://example.com/p.png", 77, ActorsWith(5), photos, images, "", default);
@@ -86,7 +86,6 @@ public class ApiActorPhotoOperationsTests
     public async Task AddPhotoFromUrlAsync_ADownloadThatFails_IsUnprocessable_WithItsReason()
     {
         var photos = Substitute.For<IActorPhotoService>();
-        photos.GetGalleryAsync(5, Arg.Any<CancellationToken>()).Returns(new ActorPhotoGalleryData([], []));
         var images = Substitute.For<IActorImageCacheService>();
         images.DownloadImageFromUrlAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new ActorImageDownloadResult(false, ErrorMessage: "Image not found at the specified URL (HTTP 404)."));
 
@@ -142,7 +141,7 @@ public class ApiActorPhotoOperationsTests
     {
         var images = Substitute.For<IActorImageCacheService>();
         var photos = Substitute.For<IActorPhotoService>();
-        photos.GetGalleryAsync(5, Arg.Any<CancellationToken>()).Returns(new ActorPhotoGalleryData([], [Photo(3)]));
+        photos.OwnsPhotoAsync(5, 3, Arg.Any<CancellationToken>()).Returns(true);
         photos.GetPhotoBytesAsync(5, 3, Arg.Any<CancellationToken>()).Returns(Image);
         images.SaveCustomImageAsync(5, Image, null, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("Could not decode image."));
 
@@ -156,7 +155,7 @@ public class ApiActorPhotoOperationsTests
     {
         var images = Substitute.For<IActorImageCacheService>();
         var photos = Substitute.For<IActorPhotoService>();
-        photos.GetGalleryAsync(5, Arg.Any<CancellationToken>()).Returns(new ActorPhotoGalleryData([], [Photo(3)]));
+        photos.OwnsPhotoAsync(5, 3, Arg.Any<CancellationToken>()).Returns(true);
         photos.GetPhotoBytesAsync(5, 3, Arg.Any<CancellationToken>()).Returns(Image);
         images.SaveCustomImageAsync(5, Image, null, Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("No space left on device."));
 
@@ -167,7 +166,7 @@ public class ApiActorPhotoOperationsTests
     public async Task SetPortraitAsync_AnotherActorsPhoto_IsNotFound_WithoutReadingIt()
     {
         var photos = Substitute.For<IActorPhotoService>();
-        photos.GetGalleryAsync(5, Arg.Any<CancellationToken>()).Returns(new ActorPhotoGalleryData([], [Photo(3)]));
+        photos.OwnsPhotoAsync(5, 3, Arg.Any<CancellationToken>()).Returns(true);
         var images = Substitute.For<IActorImageCacheService>();
 
         var outcome = await ApiActorPhotoOperations.SetPortraitAsync(5, null, 4, ActorsWith(5), photos, images, "", default);
@@ -175,5 +174,45 @@ public class ApiActorPhotoOperationsTests
         Assert.Equal(ApiErrorKind.NotFound, outcome.Error?.Kind);
         await photos.DidNotReceiveWithAnyArgs().GetPhotoBytesAsync(default, default, default);
         Assert.Empty(images.ReceivedCalls());
+    }
+
+    // API-6 (#293): the photo upload's request has a finite limit, derived from the batch and image limits.
+    [Fact]
+    public void PhotosRequestLimit_HoldsAFullBatch_AndLeavesRoomForAClip()
+    {
+        const long mb = 1024 * 1024;
+
+        Assert.Equal(4096 * mb + ApiActorPhotoOperations.FormOverheadBytes, ApiActorPhotoOperations.PhotosRequestLimit(new ImageUploadSettings(MaxSizeMb: 1, MaxBatchFiles: 1)));
+        Assert.Equal(200 * 100 * mb + ApiActorPhotoOperations.FormOverheadBytes, ApiActorPhotoOperations.PhotosRequestLimit(new ImageUploadSettings(MaxSizeMb: 100, MaxBatchFiles: 200)));
+        Assert.InRange(ApiActorPhotoOperations.PhotosRequestLimit(new ImageUploadSettings(MaxSizeMb: int.MaxValue, MaxBatchFiles: int.MaxValue)), 1, long.MaxValue - ApiActorPhotoOperations.FormOverheadBytes);
+    }
+
+    [Fact]
+    public void CheckUploadSize_RefusesARequestOverTheLimit_OrOverTheFreeSpace()
+    {
+        var settings = new ImageUploadSettings(MaxSizeMb: 1, MaxBatchFiles: 1);
+        var limit = ApiActorPhotoOperations.PhotosRequestLimit(settings);
+
+        Assert.Null(ApiActorPhotoOperations.CheckUploadSize(limit, long.MaxValue, settings));
+        Assert.Null(ApiActorPhotoOperations.CheckUploadSize(null, 0, settings));
+        Assert.Contains("too large", ApiActorPhotoOperations.CheckUploadSize(limit + 1, long.MaxValue, settings)!.Message);
+        Assert.Null(ApiActorPhotoOperations.CheckUploadSize(95, 100, settings));
+        var noSpace = ApiActorPhotoOperations.CheckUploadSize(96, 100, settings)!;
+        Assert.Equal(ApiErrorKind.Unprocessable, noSpace.Kind);
+        Assert.Contains("free space", noSpace.Message);
+    }
+
+    [Fact]
+    public void UnknownLengthLimit_IsTheRequestLimit_OrTheFreeSpaceWhenLess()
+    {
+        var settings = new ImageUploadSettings(MaxSizeMb: 1, MaxBatchFiles: 1);
+
+        Assert.Equal(ApiActorPhotoOperations.PhotosRequestLimit(settings), ApiActorPhotoOperations.UnknownLengthLimit(long.MaxValue, settings));
+        Assert.Equal(95, ApiActorPhotoOperations.UnknownLengthLimit(100, settings));
+
+        // The refusal names the limit that applied.
+        Assert.Contains("free space", ApiActorPhotoOperations.UploadCutOff(null, 100, settings).Message);
+        Assert.Contains("too large", ApiActorPhotoOperations.UploadCutOff(null, long.MaxValue, settings).Message);
+        Assert.Contains("too large", ApiActorPhotoOperations.UploadCutOff(50, 100, settings).Message);
     }
 }
