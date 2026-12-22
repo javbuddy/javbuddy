@@ -37,4 +37,17 @@ public sealed class BackupEndpointsTests(ApiAppFactory factory) : IClassFixture<
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
+
+    [Fact]
+    public async Task AnotherFileInTheBackupFolder_Is404()
+    {
+        using var client = factory.CreateClient();
+        var folder = factory.Services.GetRequiredService<BackupLocation>().Folder;
+        Directory.CreateDirectory(folder);
+        await File.WriteAllTextAsync(Path.Combine(folder, "notes.zip"), "not a backup");
+
+        using var response = await client.GetAsync("/downloads/backups/notes.zip");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
 }

@@ -194,8 +194,10 @@ public class ActorPhotosTests : BunitContext
 
         cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".actor-photo-tile").Count));
         Assert.Equal("", cut.Find("input[type='search']").GetAttribute("value") ?? "");
+        photoService.ClearReceivedCalls();
         time.Advance(TimeSpan.FromSeconds(1));
         await cut.InvokeAsync(() => { });
+        Assert.Empty(photoService.ReceivedCalls());
         Assert.Equal(2, cut.FindAll(".actor-photo-tile").Count);
     }
 
