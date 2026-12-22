@@ -1,5 +1,5 @@
 @* Movie Detail's Delete dialog "Delete files from disk" toggle. Unchecked by default;
-   checking it lists every file under the movie's local folder, with the space it frees, so the user
+   checking it lists every file under the movie's local folder (MovieDeleteFileList), so the user
    sees exactly what goes before confirming. The folder is looked up when the dialog opens, and the
    option stays hidden when the movie has no files on disk (e.g. a wanted movie). *@
 @inject IMovieService MovieService
@@ -13,34 +13,7 @@
 
 @if (Checked)
 {
-    @if (preview is null)
-    {
-        <p class="movie-delete-files-note">Listing files…</p>
-    }
-    else if (preview.ErrorMessage is not null)
-    {
-        <p class="movie-delete-files-error" role="alert">@preview.ErrorMessage</p>
-    }
-    else
-    {
-        <p class="movie-delete-files-warning" role="alert">This permanently deletes the folder below and everything in it from disk. It can't be undone.</p>
-        <div class="movie-delete-files-folder">@preview.FolderPath</div>
-        @if (preview.Files.Count > 0)
-        {
-            <ul class="movie-delete-files-list">
-                @foreach (var file in preview.Files)
-                {
-                    <li>
-                        <span class="movie-delete-files-name">@file.RelativePath</span>
-                        <span class="movie-delete-files-size">@ByteSizeFormatter.Format(file.SizeBytes)</span>
-                    </li>
-                }
-            </ul>
-        }
-        <div class="movie-delete-files-total">
-            @preview.Files.Count @(preview.Files.Count == 1 ? "file" : "files"), @ByteSizeFormatter.Format(preview.TotalBytes) freed
-        </div>
-    }
+    <MovieDeleteFileList Preview="preview" />
 }
 }
 

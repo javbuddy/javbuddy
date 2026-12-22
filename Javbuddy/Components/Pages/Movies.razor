@@ -8,9 +8,6 @@
 @using Javbuddy.Services.R18Dev
 @implements IAsyncDisposable
 @inject IMovieGridQueryService GridQueries
-@inject IMovieSceneService SceneService
-@inject IMovieHighlightService HighlightService
-@inject IMovieApexService ApexService
 @inject MovieChangeNotifier MovieChangeNotifier
 @inject IMovieService MovieService
 @inject TorrentChangeNotifier TorrentChangeNotifier
@@ -51,13 +48,13 @@ else
                         Excludable="true"
                         ShowMatchAll="true"
                         ShowActorAttributes="true"
-                        ReleasesBrowseMode="@BrowseActive"
-                        ReleasesActiveFilterCount="@catalogFilter.ActiveCount"
-                        HidePreviouslyDeleted="@catalogFilter.HidePreviouslyDeleted"
-                        OnToggleHidePreviouslyDeleted="() => SetCatalogFilter(catalogFilter with { HidePreviouslyDeleted = !catalogFilter.HidePreviouslyDeleted })"
+                        ReleasesBrowseMode="@browse.Active"
+                        ReleasesActiveFilterCount="@browse.Filter.ActiveCount"
+                        HidePreviouslyDeleted="@browse.Filter.HidePreviouslyDeleted"
+                        OnToggleHidePreviouslyDeleted="() => SetCatalogFilter(browse.Filter with { HidePreviouslyDeleted = !browse.Filter.HidePreviouslyDeleted })"
                         OnResetFilters="ResetFiltersAsync">
         <ReleasesFilterContent>
-            <R18DevCatalogFilterMenu Filter="@catalogFilter" Options="@catalogOptions" FilterChanged="SetCatalogFilter" />
+            <R18DevCatalogFilterMenu Filter="@browse.Filter" Options="@browse.Options" FilterChanged="SetCatalogFilter" />
         </ReleasesFilterContent>
         <ChildContent>
         <StatusFilterButtonGroup Options="@ReleasesModeOptions" />
@@ -89,21 +86,7 @@ else
         <NfoDriftPushModal Filter="@filters.ToFilter()" OnClose="() => showNfoPushModal = false" />
     }
 
-    @if (playingMovie is not null)
-    {
-        <VideoPlayerModal Show="true"
-                          Title="@playingMovie.DisplayName"
-                          Code="@playingMovie.Code"
-                          MovieId="@playingMovie.Id"
-                          DurationSeconds="@playingMovie.MediaDurationSeconds"
-                          Scenes="playerScenes"
-                          Highlights="playerHighlights"
-                          Apexes="playerApexes"
-                          CanPrevious="@(playlist!.CanGoPrevious)"
-                          OnNext="NextMovie"
-                          OnPrevious="PreviousMovie"
-                          OnClose="ClosePlayer" />
-    }
+    <MoviePlaylistPlayer @ref="player" />
 
     @if (showOptionsModal)
     {
@@ -113,14 +96,14 @@ else
     @* Only ever one of these, and neither while a *re*-filter still has the previous results on
        screen — the old grid staying put until the new one lands beats placeholder cards pushing
        it down and straight back up again. *@
-    @if (BrowseActive)
+    @if (browse.Active)
     {
         @* Kept mounted (just hidden, below) rather than swapped out: VirtualizedGrid's JS
            holds references to the grid and both spacers for the whole lifetime of the page. *@
         @* A prefix from a badge click also fills the search box with the same text, so the text is
            only sent as a free-text query when there is no prefix — otherwise the exact prefix match
            would be diluted into a "contains" match. *@
-        <MovieReleasesBrowser Filter="@EffectiveCatalogFilter" FilterChanged="SetCatalogFilter" />
+        <MovieReleasesBrowser Filter="@browse.EffectiveFilter(filters)" FilterChanged="SetCatalogFilter" />
     }
     else if (reloading && window.Visible.Count == 0)
     {
@@ -140,7 +123,7 @@ else
 
     @* Always rendered, even while empty (and only hidden in browse mode): VirtualizedGrid's JS keeps
        references to the grid and its spacers for the page's whole lifetime. *@
-    <div class="movies-grid @(BrowseActive ? "movies-grid-hidden" : "")">
+    <div class="movies-grid @(browse.Active ? "movies-grid-hidden" : "")">
         <VirtualizedGrid @ref="grid"
                          WindowStart="window.Start"
                          WindowCount="window.Visible.Count"
@@ -160,7 +143,7 @@ else
         </VirtualizedGrid>
     </div>
 
-    @if (!BrowseActive)
+    @if (!browse.Active)
     {
         <div class="movies-stats-footer">
             <div class="movies-stats-legend">
@@ -191,6 +174,7 @@ else
     [Parameter] public string? Q { get; set; }
 
     private readonly MovieGridFilterState filters = new();
+    private MovieCatalogBrowseState browse = null!;
     private MovieGridWindow window = null!;
     private MoviePosterOptions posterOptions = MoviePosterOptions.Default;
 
@@ -231,89 +215,17 @@ else
     private MovieRangeOptions rangeOptions = MovieRangeOptions.None;
 
     private bool showOptionsModal;
-    // Play all / Shuffle: the playable movies the filters match, fixed when the player opens (like the
-    // Scenes wall's playlist), and which one is on screen.
-    private Playlist<Movie>? playlist;
-    private Movie? playingMovie => playlist?.Current;
 
     // Nothing to play when no movie matches, or when only Missing ones can (the Missing status filter).
-    private bool PlayDisabled => playlistLoading || BrowseActive || window.FilteredCount == 0 || filters.Status == MovieStatus.Missing;
-    private bool playlistLoading;
+    private bool PlayDisabled => player?.Loading == true || browse.Active || window.FilteredCount == 0 || filters.Status == MovieStatus.Missing;
+    private MoviePlaylistPlayer? player;
 
-    // Got movies with a local video file, in the grid's sort order, shuffled for Shuffle. Missing
-    // movies (and Got ones with no file) have nothing to play; if none match, nothing opens.
-    private async Task PlayAllAsync(bool shuffle)
-    {
-        if (playlistLoading) return;
-        playlistLoading = true;
-        try
-        {
-            var movies = (await GridQueries.GetWithFilesAsync(filters.ToFilter(), filters.ToSort())).ToArray();
-            if (movies.Length == 0) return;
-            if (shuffle) Random.Shared.Shuffle(movies);
-            playlist = new Playlist<Movie>(movies);
-            _ = LoadPlayerMarkersAsync();
-        }
-        finally
-        {
-            playlistLoading = false;
-        }
-    }
-
-    // The playing movie's scenes, highlights and apexes for the scrub bar, loaded as each movie comes up;
-    // cleared meanwhile so the previous movie's markers never sit on the next one's timeline.
-    private IReadOnlyList<Javbuddy.Services.Scenes.SceneItem> playerScenes = [];
-    private IReadOnlyList<Javbuddy.Services.Scenes.HighlightItem> playerHighlights = [];
-    private IReadOnlyList<Javbuddy.Services.Scenes.ApexItem> playerApexes = [];
-
-    private async Task LoadPlayerMarkersAsync()
-    {
-        playerScenes = [];
-        playerHighlights = [];
-        playerApexes = [];
-        var movie = playingMovie;
-        if (movie is null) return;
-        try
-        {
-            var scenes = await SceneService.GetScenesAsync(movie.Id);
-            var highlights = await HighlightService.GetHighlightsAsync(movie.Id);
-            var apexes = await ApexService.GetApexesAsync(movie.Id);
-            if (playingMovie?.Id != movie.Id) return;
-            playerScenes = scenes;
-            playerHighlights = highlights;
-            playerApexes = apexes;
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning(ex, "Loading scene markers for movie {MovieId} failed", movie.Id);
-        }
-        await InvokeAsync(StateHasChanged);
-    }
-
-    // Next, or closing after the last movie.
-    private void NextMovie()
-    {
-        if (playlist?.TryNext() == true)
-        {
-            _ = LoadPlayerMarkersAsync();
-        }
-        else ClosePlayer();
-    }
-
-    private void PreviousMovie()
-    {
-        if (playlist?.TryPrevious() == true)
-        {
-            _ = LoadPlayerMarkersAsync();
-        }
-    }
-
-    private void ClosePlayer() => playlist = null;
+    private Task PlayAllAsync(bool shuffle) => player?.PlayAsync(filters.ToFilter(), filters.ToSort(), shuffle) ?? Task.CompletedTask;
 
     private bool showNfoPushModal;
 
     // The bulk .nfo push is only offered while the grid is narrowed to drifting movies.
-    private bool HasNfoDriftFilter => !BrowseActive && filters.NfoDriftKinds.Count > 0;
+    private bool HasNfoDriftFilter => !browse.Active && filters.NfoDriftKinds.Count > 0;
 
     /// <summary>Codes of Missing movies with a torrent that's queued, downloading, or completed
     /// (but not yet imported via javinizer-go) — shown with a yellow poster indicator instead of
@@ -326,6 +238,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        browse = new MovieCatalogBrowseState(ReleaseBrowseService);
         window = new MovieGridWindow((skip, take) => GridQueries.GetRangeAsync(filters.ToFilter(), filters.ToSort(), skip, take));
         MovieChangeNotifier.Changed += OnMoviesChangedElsewhere;
         TorrentChangeNotifier.Changed += OnTorrentsChangedElsewhere;
@@ -418,8 +331,7 @@ else
         countOptions = state.CountOptions;
         rangeOptions = state.RangeOptions;
         filters.Apply(state.Filters);
-        browseAllReleases = state.Filters.BrowseReleases;
-        catalogFilter = state.Filters.CatalogFilter ?? new();
+        browse.Restore(state.Filters);
         filters.RandomSortSeed = state.RandomSortSeed;
         initialLoadStarted = true;
     }
@@ -624,13 +536,12 @@ else
         // a studio, genre or code prefix filters the library, even when the catalog was open last.
         if (pendingFilter is { IsCatalogTarget: true })
         {
-            browseAllReleases = true;
-            catalogFilter = new R18DevCatalogFilter { Series = pendingFilter.CatalogSeries, Label = pendingFilter.CatalogLabel };
-            await LoadCatalogOptionsAsync();
+            browse.Open(new R18DevCatalogFilter { Series = pendingFilter.CatalogSeries, Label = pendingFilter.CatalogLabel });
+            await browse.LoadOptionsAsync();
         }
         else if (hasTarget)
         {
-            browseAllReleases = false;
+            browse.Close();
         }
 
         // A filter clicked on a movie's detail page (or a tag page) arrives as the only active
@@ -919,33 +830,25 @@ else
         ActorAttributes = actorAttributeOptions,
     };
 
-    // "All releases (r18.dev)" browse: swaps the local grid for the r18.dev catalog, narrowed by the
-    // search box / studio filter / prefix and its own filters. Saved in the view-state cookie with
-    // them, so coming back to the page keeps it; not reset by clearing filters —
-    // it's a view mode the user picked, not a filter.
-    private bool browseAllReleases;
-    private bool BrowseActive => browseAllReleases;
-
     private IReadOnlyList<FilterButtonOption> ReleasesModeOptions =>
     [
-        new("In library", !BrowseActive, EventCallback.Factory.Create(this, LeaveReleasesBrowse)),
-        new("All releases (r18.dev)", BrowseActive, EventCallback.Factory.Create(this, EnterReleasesBrowseAsync)),
+        new("In library", !browse.Active, EventCallback.Factory.Create(this, LeaveReleasesBrowse)),
+        new("All releases (r18.dev)", browse.Active, EventCallback.Factory.Create(this, EnterReleasesBrowseAsync)),
     ];
 
-    private MoviesViewState ViewState => filters.ToViewState() with { BrowseReleases = browseAllReleases, CatalogFilter = catalogFilter };
+    private MoviesViewState ViewState => filters.ToViewState() with { BrowseReleases = browse.Active, CatalogFilter = browse.Filter };
 
     // The Filter menu's catalog options load in the background rather than being awaited here: an
     // awaited OnInitializedAsync renders first, and that first render consumes a pending
     // MovieFilterNavigationState target before OnParametersSetAsync can read it.
     private void ApplyReleasesBrowseState(MoviesViewState state)
     {
-        browseAllReleases = state.BrowseReleases;
-        catalogFilter = state.CatalogFilter ?? new();
-        if (browseAllReleases)
+        browse.Restore(state);
+        if (browse.Active)
         {
             UiGuard.Dispatch(InvokeAsync, async () =>
             {
-                await LoadCatalogOptionsAsync();
+                await browse.LoadOptionsAsync();
                 StateHasChanged();
             }, Logger, "Loading the release catalog options");
         }
@@ -953,51 +856,27 @@ else
 
     private void LeaveReleasesBrowse()
     {
-        browseAllReleases = false;
+        browse.Close();
         _ = SaveViewStateAsync();
     }
 
     private void SetCatalogFilter(R18DevCatalogFilter filter)
     {
-        catalogFilter = filter;
+        browse.Filter = filter;
         _ = SaveViewStateAsync();
     }
-
-    // The catalog's own filters. The search box, code prefix and Studio filter are
-    // shared with the library grid and joined in by EffectiveCatalogFilter.
-    private R18DevCatalogFilter catalogFilter = new();
-    private R18DevCatalogOptions catalogOptions = R18DevCatalogOptions.None;
-    private bool catalogOptionsLoaded;
-
-    // A prefix from a badge click also fills the search box with the same text, so the text is
-    // only sent as a free-text query when there is no prefix — otherwise the exact prefix match
-    // would be diluted into a "contains" match.
-    private R18DevCatalogFilter EffectiveCatalogFilter => catalogFilter with
-    {
-        CodePrefix = filters.CodePrefix,
-        SearchText = string.IsNullOrWhiteSpace(filters.CodePrefix) ? filters.Text : null,
-        Studios = filters.Studios.ToList(),
-    };
 
     private async Task EnterReleasesBrowseAsync()
     {
-        browseAllReleases = true;
+        browse.Open();
         _ = SaveViewStateAsync();
-        await LoadCatalogOptionsAsync();
-    }
-
-    // Loaded the first time the catalog is opened: the genre list and year range for its Filter menu.
-    private async Task LoadCatalogOptionsAsync()
-    {
-        if (catalogOptionsLoaded) return;
-        catalogOptionsLoaded = true;
-        catalogOptions = await Task.Run(() => ReleaseBrowseService.GetFilterOptionsAsync());
+        await browse.LoadOptionsAsync();
     }
 
     private async Task ResetFiltersAsync()
     {
         filters.Clear();
-        catalogFilter = new();
+        browse.Filter = new();
         FilterNavigationState.Clear();
 
         await ResetAndLoadAsync();

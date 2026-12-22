@@ -1,0 +1,106 @@
+@using Javbuddy.Models
+@inject IMovieGridQueryService GridQueries
+@inject IMovieSceneService SceneService
+@inject IMovieHighlightService HighlightService
+@inject IMovieApexService ApexService
+@inject ILogger<MoviePlaylistPlayer> Logger
+
+@* The Movies page's Play all / Shuffle player: plays every movie its filters match, one after another. The page keeps
+   the buttons (they sit in its toolbar) and calls PlayAsync. *@
+@if (playingMovie is not null)
+{
+    <VideoPlayerModal Show="true"
+                      Title="@playingMovie.DisplayName"
+                      Code="@playingMovie.Code"
+                      MovieId="@playingMovie.Id"
+                      DurationSeconds="@playingMovie.MediaDurationSeconds"
+                      Scenes="playerScenes"
+                      Highlights="playerHighlights"
+                      Apexes="playerApexes"
+                      CanPrevious="@(playlist!.CanGoPrevious)"
+                      OnNext="NextMovie"
+                      OnPrevious="PreviousMovie"
+                      OnClose="ClosePlayer" />
+}
+
+@code {
+    // The playable movies the filters match, fixed when the player opens (like the Scenes wall's playlist), and
+    // which one is on screen.
+    private Playlist<Movie>? playlist;
+    private Movie? playingMovie => playlist?.Current;
+
+    /// <summary>The playlist is being read; the page disables its buttons meanwhile.</summary>
+    public bool Loading { get; private set; }
+
+    /// <summary>Plays the Got movies with a local video file that <paramref name="filter"/> matches, in the grid's sort
+    /// order, or shuffled. Missing movies (and Got ones with no file) have nothing to play; if none match, nothing
+    /// opens.</summary>
+    public async Task PlayAsync(MovieGridFilter filter, MovieGridSort sort, bool shuffle)
+    {
+        if (Loading) return;
+        Loading = true;
+        try
+        {
+            var movies = (await GridQueries.GetWithFilesAsync(filter, sort)).ToArray();
+            if (movies.Length == 0) return;
+            if (shuffle) Random.Shared.Shuffle(movies);
+            playlist = new Playlist<Movie>(movies);
+            _ = LoadPlayerMarkersAsync();
+            StateHasChanged();
+        }
+        finally
+        {
+            Loading = false;
+        }
+    }
+
+    // The playing movie's scenes, highlights and apexes for the scrub bar, loaded as each movie comes up;
+    // cleared meanwhile so the previous movie's markers never sit on the next one's timeline.
+    private IReadOnlyList<SceneItem> playerScenes = [];
+    private IReadOnlyList<HighlightItem> playerHighlights = [];
+    private IReadOnlyList<ApexItem> playerApexes = [];
+
+    private async Task LoadPlayerMarkersAsync()
+    {
+        playerScenes = [];
+        playerHighlights = [];
+        playerApexes = [];
+        var movie = playingMovie;
+        if (movie is null) return;
+        try
+        {
+            var scenes = await SceneService.GetScenesAsync(movie.Id);
+            var highlights = await HighlightService.GetHighlightsAsync(movie.Id);
+            var apexes = await ApexService.GetApexesAsync(movie.Id);
+            if (playingMovie?.Id != movie.Id) return;
+            playerScenes = scenes;
+            playerHighlights = highlights;
+            playerApexes = apexes;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Loading scene markers for movie {MovieId} failed", movie.Id);
+        }
+        await InvokeAsync(StateHasChanged);
+    }
+
+    // Next, or closing after the last movie.
+    private void NextMovie()
+    {
+        if (playlist?.TryNext() == true)
+        {
+            _ = LoadPlayerMarkersAsync();
+        }
+        else ClosePlayer();
+    }
+
+    private void PreviousMovie()
+    {
+        if (playlist?.TryPrevious() == true)
+        {
+            _ = LoadPlayerMarkersAsync();
+        }
+    }
+
+    private void ClosePlayer() => playlist = null;
+}
