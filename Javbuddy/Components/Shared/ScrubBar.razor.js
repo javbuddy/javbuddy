@@ -531,9 +531,15 @@ export function bindFullscreen(root, container, video, button, fullscreenClass, 
     };
 
     let focusBeforeFullscreen = null;
+    // Fullscreen requests the browser hasn't answered yet. Focus stays in the column until the last one is: of two quick
+    // toggles the second is refused while the first still goes through, and focus given back in between would be dropped.
+    let pendingRequests = 0;
     // The browser drops focus to <body> when the focused element is outside the fullscreen one, where a player modal's
     // own keys (N, P, Esc, handled by a keydown listener on its backdrop, an ancestor of the column) would never arrive.
+    // The element to go back to is only taken from outside: a second toggle before the browser has gone fullscreen
+    // finds focus on the column already, which can't take it back once its tabindex is gone.
     const focusContainer = () => {
+        if (document.activeElement !== container) focusBeforeFullscreen ??= document.activeElement;
         if (!container.hasAttribute('tabindex')) {
             container.setAttribute('tabindex', '-1');
             addedTabindex = true;
@@ -551,12 +557,16 @@ export function bindFullscreen(root, container, video, button, fullscreenClass, 
     const requestFullscreen = (options, fallback) => {
         const req = container?.requestFullscreen || container?.webkitRequestFullscreen;
         if (!req) return fallback ? fallback(options) : Promise.resolve();
-        focusBeforeFullscreen = document.activeElement;
         // Before asking, not on fullscreenchange: that fires a frame or more after the column went fullscreen, and a key
         // pressed in between was lost.
         focusContainer();
-        return Promise.resolve(req.call(container, options)).catch((error) => {
-            if (!isFullscreen()) releaseFocus();
+        pendingRequests++;
+        return Promise.resolve(req.call(container, options)).then((result) => {
+            pendingRequests--;
+            return result;
+        }, (error) => {
+            pendingRequests--;
+            if (pendingRequests === 0 && !isFullscreen()) releaseFocus();
             throw error;
         });
     };
@@ -603,7 +613,7 @@ export function bindFullscreen(root, container, video, button, fullscreenClass, 
             button.setAttribute('title', fs ? 'Exit fullscreen (Esc, double-click)' : 'Toggle fullscreen (f, double-click video)');
             button.setAttribute('aria-label', fs ? 'Exit fullscreen' : 'Toggle fullscreen');
         }
-        if (!fs && container) releaseFocus();
+        if (!fs && container && pendingRequests === 0) releaseFocus();
     };
     document.addEventListener('fullscreenchange', onFullscreenChange);
 

@@ -102,4 +102,58 @@ public class MoviesPlaylistKeysFlowTests
             await page.CloseAsync();
         }
     }
+
+    /// <summary>Focus moves into the column before the browser answers the fullscreen request, so it has to go back to
+    /// the player when that request is refused, or made twice before it is granted. Otherwise Esc no longer closes it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Fullscreen_RefusedOrToggledTwiceAtOnce_GivesFocusBackToThePlayer(bool refused)
+    {
+        var code = refused ? "E2E-PLFR-1" : "E2E-PLFT-1";
+        await SeedAsync(code);
+        var page = await fixture.NewPageAsync();
+        try
+        {
+            await page.GotoInteractiveAsync("/");
+            await page.Locator("main input[type=search]").First.FillAsync(code);
+            await Expect(page.Locator(".poster-card")).ToHaveCountAsync(1);
+            await page.GetByRole(Microsoft.Playwright.AriaRole.Button, new() { Name = "Play all" }).ClickAsync();
+            await Expect(page.Locator(".video-player-modal-code")).ToBeVisibleAsync();
+            await page.WaitForFunctionAsync("() => document.querySelector('.scrub-bar-thumb')?.style.width !== ''");
+            await page.WaitForSelectorAsync(".video-player-modal-backdrop[data-keys-bound]", new() { State = Microsoft.Playwright.WaitForSelectorState.Attached });
+            await page.EvaluateAsync("() => { window.focusBefore = document.activeElement; }");
+
+            if (refused)
+            {
+                await page.EvaluateAsync("""
+                    () => {
+                        const column = document.querySelector('.video-player-column');
+                        column.requestFullscreen = () => { window.asked = document.activeElement === column; return Promise.reject(new TypeError('refused')); };
+                    }
+                    """);
+                await page.Keyboard.PressAsync("f");
+                await page.WaitForFunctionAsync("() => window.asked === true");
+            }
+            else
+            {
+                await page.EvaluateAsync("""
+                    () => {
+                        for (let i = 0; i < 2; i++) document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true }));
+                    }
+                    """);
+                await page.WaitForFunctionAsync("() => document.querySelector('.scrub-bar-is-fullscreen') !== null");
+                await page.EvaluateAsync("() => document.exitFullscreen()");
+                await page.WaitForFunctionAsync("() => document.querySelector('.scrub-bar-is-fullscreen') === null");
+            }
+
+            await page.WaitForFunctionAsync("() => document.activeElement === window.focusBefore && document.activeElement !== document.body");
+            await page.Keyboard.PressAsync("Escape");
+            await Expect(page.Locator(".video-player-modal-backdrop")).ToHaveCountAsync(0);
+        }
+        finally
+        {
+            await page.CloseAsync();
+        }
+    }
 }
