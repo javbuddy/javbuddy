@@ -1,6 +1,6 @@
 <div class="poster-card-wrapper">
     <a class="poster-card" href="@Href">
-        <div class="poster-image @StatusCssClass" style="@PlaceholderStyle" data-blurhash="@ValidBlurHash">
+        <div class="poster-image @StatusCssClass" style="@placeholderStyle" data-blurhash="@validBlurHash">
             @if (!string.IsNullOrWhiteSpace(ImageUrl))
             {
                 @* decoding="async" keeps a poster's decode off the main thread, which matters when a
@@ -67,7 +67,7 @@
     {
         <button type="button"
                 class="poster-favorite @(favorite ? "active" : "")"
-                @onclick="OnToggleFavorite"
+                @onclick="ToggleFavoriteAsync"
                 title="@(favorite ? "Remove from favorites" : "Add to favorites")"
                 aria-label="@(favorite ? $"Unfavorite {TitleText}" : $"Favorite {TitleText}")"
                 aria-pressed="@(favorite ? "true" : "false")">
@@ -129,7 +129,50 @@
     [Parameter] public EventCallback OnToggleFavorite { get; set; }
 
     // Only a validated hash ever reaches the markup, and the colour is derived from it, never passed in.
-    private string? ValidBlurHash => BlurHashes.IsValid(PlaceholderBlurHash) ? PlaceholderBlurHash : null;
+    private string? validBlurHash;
+    private string? placeholderStyle;
+    private string? derivedFromBlurHash;
+    private bool blurHashDerived;
 
-    private string? PlaceholderStyle => BlurHashes.AverageColor(ValidBlurHash) is { } color ? $"background-color:{color}" : null;
+    private CardView? renderedView;
+    private string?[]? renderedMetaSubLines;
+    private bool parametersChanged = true;
+
+    // Everything the markup shows, compared by value. A parent render (a favorite toggle, a change notification, a
+    // grid window shift) re-sets every card's parameters, and Blazor treats an array or a fresh lambda as always
+    // changed, so without this every card in the window re-rendered each time; now a card re-renders only when
+    // what it shows changes. OnToggleFavorite is left out: the button calls whichever callback is current.
+    private sealed record CardView(
+        string Href, string StatusCssClass, string? ImageUrl, PosterImageLoading Loading, string? PlaceholderBlurHash,
+        string AltText, string PlaceholderText, string TitleText, string? TitleTooltip, string? MetaLine,
+        string? WarningTooltip, string? CornerBadge, string? CornerBadgeTooltip, string? EndCornerBadge, bool? IsFavorite);
+
+    protected override void OnParametersSet()
+    {
+        var view = new CardView(Href, StatusCssClass, ImageUrl, Loading, PlaceholderBlurHash, AltText, PlaceholderText,
+            TitleText, TitleTooltip, MetaLine, WarningTooltip, CornerBadge, CornerBadgeTooltip, EndCornerBadge, IsFavorite);
+        var subLinesChanged = MetaSubLines is null
+            ? renderedMetaSubLines is not null
+            : renderedMetaSubLines is null || !MetaSubLines.SequenceEqual(renderedMetaSubLines);
+        parametersChanged = view != renderedView || subLinesChanged;
+        renderedView = view;
+        if (subLinesChanged) renderedMetaSubLines = MetaSubLines?.ToArray();
+
+        if (!blurHashDerived || PlaceholderBlurHash != derivedFromBlurHash)
+        {
+            blurHashDerived = true;
+            derivedFromBlurHash = PlaceholderBlurHash;
+            validBlurHash = BlurHashes.IsValid(PlaceholderBlurHash) ? PlaceholderBlurHash : null;
+            placeholderStyle = BlurHashes.AverageColor(validBlurHash) is { } color ? $"background-color:{color}" : null;
+        }
+    }
+
+    protected override bool ShouldRender()
+    {
+        var render = parametersChanged;
+        parametersChanged = false;
+        return render;
+    }
+
+    private Task ToggleFavoriteAsync() => OnToggleFavorite.InvokeAsync();
 }

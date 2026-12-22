@@ -135,6 +135,8 @@
     private bool imageFailed;
     private bool fetchingUrl;
     private InitialImageSource? loadedInitialImage;
+    // The actor whose custom-image flag is loaded for the current opening; 0 while closed.
+    private int loadedActorId;
 
     private CropperViewport? viewport;
     private ElementReference circleCanvasRef;
@@ -148,7 +150,12 @@
     {
         if (Show && ActorId > 0)
         {
-            hasCustomImage = await ActorImageCacheService.HasCustomImageAsync(ActorId);
+            // Once per opening (or actor), not on every parameter set: the host re-renders while it's open.
+            if (ActorId != loadedActorId)
+            {
+                loadedActorId = ActorId;
+                hasCustomImage = await ActorImageCacheService.HasCustomImageAsync(ActorId);
+            }
             if (InitialImage is not null && !ReferenceEquals(InitialImage, loadedInitialImage))
             {
                 loadedInitialImage = InitialImage;
@@ -159,6 +166,7 @@
         {
             ResetSelection();
             loadedInitialImage = null;
+            loadedActorId = 0;
         }
     }
 

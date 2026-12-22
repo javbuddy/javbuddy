@@ -5,7 +5,7 @@ using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Trickplay;
-using Microsoft.AspNetCore.Components.Web;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -213,7 +213,7 @@ public class ClipEditorSceneTests : ClipEditorTestBase
         Assert.Empty(cut.FindAll(".delete-confirm-backdrop"));
 
         cut.Find(".scene-editor-delete-btn").Click();
-        cut.Find(".delete-confirm-backdrop").KeyDown(new KeyboardEventArgs { Key = "Escape" });
+        await cut.PressEscapeInModalAsync(".delete-confirm-backdrop");
         Assert.Empty(cut.FindAll(".delete-confirm-backdrop"));
 
         cut.Find(".scene-editor-delete-btn").Click();

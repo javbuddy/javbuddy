@@ -1,11 +1,18 @@
 using Bunit;
 using Javbuddy.Components.Shared;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 
 namespace Javbuddy.Tests.Components.Shared;
 
 public class ToolbarMenuButtonTests : BunitContext
 {
+
+    public ToolbarMenuButtonTests()
+    {
+        JSInterop.AllowEscapeKeys();
+    }
+
     private IRenderedComponent<ToolbarMenuButton> RenderMenu(Action? onFirst = null, bool secondDisabled = false) =>
         Render<ToolbarMenuButton>(p => p
             .Add(x => x.Label, "Tools")
@@ -72,12 +79,17 @@ public class ToolbarMenuButtonTests : BunitContext
     }
 
     [Fact]
-    public void Escape_ClosesMenu()
+    public async Task Escape_ClosesMenu()
     {
         var cut = RenderMenu();
+        Assert.Empty(JSInterop.Invocations);
 
         cut.Find("button.toolbar-menu-btn").Click();
-        cut.Find(".toolbar-menu").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
+        cut.Find("button.toolbar-menu-btn").Click();
+        cut.Find("button.toolbar-menu-btn").Click();
+        // Bound once, on the first opening: the wrapper it listens on outlives the menu.
+        Assert.Single(JSInterop.Invocations, i => i.Identifier == EscapeKeyTestExtensions.BindEscape);
+        await cut.InvokeAsync(() => cut.Instance.HandleBoundKey("Escape"));
 
         Assert.Empty(cut.FindAll(".toolbar-menu-list"));
     }

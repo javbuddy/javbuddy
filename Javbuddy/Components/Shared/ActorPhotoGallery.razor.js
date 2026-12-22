@@ -8,16 +8,14 @@
 // everything at once) for nodes it can't yet measure at insertion time. Deferring via our own
 // IntersectionObserver instead sidesteps that.
 
-let observer = null;
-let moreObserver = null;
-let dotNetRef = null;
-let pending = false;
-// The grid element can be replaced (e.g. an empty selection and back), so the load-more observer follows the latest one.
-let currentContainer = null;
+// State is kept per gallery, keyed by an id the component generates, not in one module-level slot: this
+// module is shared by every gallery instance, and enhanced navigation can bring up the next page's gallery
+// before the previous one's DisposeAsync runs, which would otherwise tear down the new one's observers
+// (see VirtualizedGrid.razor.js).
+const galleries = new Map();
 
-export function init(container, ref) {
-    dispose();
-    dotNetRef = ref ?? null;
+export function init(id, container, ref) {
+    dispose(id);
     if (!container || typeof container.querySelectorAll !== 'function') return false;
 
     if (!('IntersectionObserver' in window)) {
@@ -26,69 +24,85 @@ export function init(container, ref) {
         return true;
     }
 
-    observer = new IntersectionObserver((entries) => {
+    const state = {
+        observer: null,
+        moreObserver: null,
+        dotNetRef: ref ?? null,
+        pending: false,
+        // The grid element can be replaced (e.g. an empty selection and back), so the load-more observer
+        // follows the latest one.
+        container: null,
+    };
+
+    state.observer = new IntersectionObserver((entries) => {
         for (const entry of entries) {
             if (entry.isIntersecting) {
                 loadImage(entry.target);
-                observer.unobserve(entry.target);
+                state.observer.unobserve(entry.target);
             }
         }
     }, {
         rootMargin: '800px 0px 800px 0px'
     });
 
-    if (dotNetRef) {
+    if (state.dotNetRef) {
         // The sentinel after the expanded grid asks Blazor for the next batch of tiles, like /actors/photos.
-        moreObserver = new IntersectionObserver((entries) => {
-            if (pending || !entries.some(entry => entry.isIntersecting && entry.target.isConnected)) return;
-            requestMore(currentContainer);
+        state.moreObserver = new IntersectionObserver((entries) => {
+            if (state.pending || !entries.some(entry => entry.isIntersecting && entry.target.isConnected)) return;
+            requestMore(state);
         }, { rootMargin: '1600px 0px 1600px 0px' });
     }
 
-    observe(container);
+    galleries.set(id, state);
+    observeWithin(state, container);
     return false;
 }
 
-async function requestMore(container) {
-    const current = moreObserver;
-    const sentinel = container?.querySelector('.actor-photo-gallery-sentinel');
+async function requestMore(state) {
+    const current = state.moreObserver;
+    const sentinel = state.container?.querySelector('.actor-photo-gallery-sentinel');
     if (!current || !sentinel) return;
-    pending = true;
+    state.pending = true;
     current.disconnect();
     let failed = false;
     try {
-        await dotNetRef.invokeMethodAsync('LoadMorePhotos', Number(sentinel.dataset.generation));
+        await state.dotNetRef.invokeMethodAsync('LoadMorePhotos', Number(sentinel.dataset.generation));
     } catch {
         // A disconnected circuit can reconnect without a render, so watch the sentinel again later:
         // right away it would only fail again on every frame while the circuit is down.
         failed = true;
     } finally {
-        pending = false;
+        state.pending = false;
         const watchAgain = () => {
-            if (moreObserver === current) observeSentinel(currentContainer);
+            if (state.moreObserver === current) observeSentinel(state);
         };
         if (failed) setTimeout(watchAgain, 2000);
         else watchAgain();
     }
 }
 
-function observeSentinel(container) {
-    if (!moreObserver || pending) return;
-    const sentinel = container?.querySelector('.actor-photo-gallery-sentinel');
+function observeSentinel(state) {
+    if (!state.moreObserver || state.pending) return;
+    const sentinel = state.container?.querySelector('.actor-photo-gallery-sentinel');
     if (sentinel?.isConnected) {
         // Re-observing delivers a fresh intersection entry, so a sentinel still in range loads the next batch.
-        moreObserver.unobserve(sentinel);
-        moreObserver.observe(sentinel);
+        state.moreObserver.unobserve(sentinel);
+        state.moreObserver.observe(sentinel);
     }
 }
 
-export function observe(container) {
-    currentContainer = container;
+// Returns whether the gallery needs the load-more button, like init (which it runs when the gallery isn't
+// set up yet).
+export function observe(id, container, ref) {
+    const state = galleries.get(id);
+    if (!state) return init(id, container, ref);
+    observeWithin(state, container);
+    return false;
+}
+
+function observeWithin(state, container) {
+    state.container = container;
     if (!container || typeof container.querySelectorAll !== 'function') return;
-    if (!observer) {
-        init(container, dotNetRef);
-        return;
-    }
 
     const isExpanded = container.closest('.actor-photo-gallery')?.classList.contains('actor-photo-gallery-expanded') ?? true;
     const grid = container.querySelector('.actor-photos-justified-grid') || container;
@@ -108,11 +122,11 @@ export function observe(container) {
             }
         }
 
-        observer.unobserve(tile);
-        observer.observe(tile);
+        state.observer.unobserve(tile);
+        state.observer.observe(tile);
     }
 
-    observeSentinel(container);
+    observeSentinel(state);
 }
 
 function loadImage(tile) {
@@ -136,16 +150,13 @@ function loadAll(container) {
     }
 }
 
-export function dispose() {
-    if (observer) {
-        observer.disconnect();
-        observer = null;
-    }
-    if (moreObserver) {
-        moreObserver.disconnect();
-        moreObserver = null;
-    }
-    dotNetRef = null;
-    currentContainer = null;
-    pending = false;
+export function dispose(id) {
+    const state = galleries.get(id);
+    if (!state) return;
+    galleries.delete(id);
+    state.observer?.disconnect();
+    state.moreObserver?.disconnect();
+    state.moreObserver = null;
+    state.dotNetRef = null;
+    state.container = null;
 }

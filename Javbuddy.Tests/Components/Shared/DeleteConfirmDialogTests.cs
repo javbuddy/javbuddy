@@ -1,6 +1,6 @@
 using Bunit;
 using Javbuddy.Components.Shared;
-using Microsoft.AspNetCore.Components.Web;
+using Javbuddy.Tests.TestSupport;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -53,26 +53,26 @@ public class DeleteConfirmDialogTests : BunitContext
     }
 
     [Fact]
-    public void CancelEscapeAndBackdrop_Cancel_OtherKeysAndDialogClicksDont()
+    public async Task CancelEscapeAndBackdrop_Cancel_OtherKeysAndDialogClicksDont()
     {
         var cut = RenderDialog();
 
         cut.Find(".delete-confirm-cancel-btn").Click();
-        cut.Find(".delete-confirm-backdrop").KeyDown(new KeyboardEventArgs { Key = "Escape" });
+        await cut.PressEscapeInModalAsync(".delete-confirm-backdrop");
         cut.Find(".delete-confirm-backdrop").Click();
-        cut.Find(".delete-confirm-backdrop").KeyDown(new KeyboardEventArgs { Key = "Enter" });
+        await cut.InvokeAsync(() => cut.FindComponent<ModalShell>().Instance.HandleBoundKey("Enter"));
 
         Assert.Equal((0, 3), (confirmed, cancelled));
     }
 
     [Fact]
-    public void WhileBusy_ButtonsAreDisabledAndNothingCancels()
+    public async Task WhileBusy_ButtonsAreDisabledAndNothingCancels()
     {
         var cut = RenderDialog(busy: true);
 
         Assert.True(cut.Find(".delete-confirm-cancel-btn").HasAttribute("disabled"));
         Assert.True(cut.Find(".delete-confirm-confirm-btn").HasAttribute("disabled"));
-        cut.Find(".delete-confirm-backdrop").KeyDown(new KeyboardEventArgs { Key = "Escape" });
+        await cut.PressEscapeInModalAsync(".delete-confirm-backdrop");
         cut.Find(".delete-confirm-backdrop").Click();
 
         Assert.Equal(0, cancelled);

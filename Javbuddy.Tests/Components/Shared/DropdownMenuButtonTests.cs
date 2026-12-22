@@ -1,5 +1,6 @@
 using Bunit;
 using Javbuddy.Components.Shared;
+using Javbuddy.Tests.TestSupport;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -142,5 +143,32 @@ public class DropdownMenuButtonTests : BunitContext
         cut.Find(".dropdown-arrow-btn").Click();
         Assert.Equal(2, toggleCount);
         Assert.False(cleared);
+    }
+
+    [Fact]
+    public async Task TheOpenMenu_HearsEscapeInTheBrowser_NotThroughABlazorKeyHandler()
+    {
+        JSInterop.AllowEscapeKeys();
+        JSInterop.SetupVoid("Blazor._internal.domWrapper.focus", _ => true).SetVoidResult();
+        var closed = 0;
+        var cut = Render<DropdownMenuButton>(p => p
+            .Add(x => x.Label, "Filter")
+            .Add(x => x.ShowMenu, true)
+            .Add(x => x.OnClose, Microsoft.AspNetCore.Components.EventCallback.Factory.Create(this, () => closed++))
+            .AddChildContent("<input class=\"filter-search\" />"));
+
+        // A key handler on the menu would send every key typed into a filter's search box to the server.
+        Assert.DoesNotContain(cut.Find(".sort-dropdown-menu").Attributes, a => a.Name.Equals("blazor:onkeydown", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(JSInterop.Invocations, i => i.Identifier == EscapeKeyTestExtensions.BindEscape);
+
+        await cut.InvokeAsync(() => cut.Instance.HandleBoundKey("Escape"));
+        Assert.Equal(1, closed);
+
+        // A re-render while open doesn't bind again; a fresh opening (a new menu element) does.
+        cut.Render(p => p.Add(x => x.Label, "Filter (1)"));
+        Assert.Single(JSInterop.Invocations, i => i.Identifier == EscapeKeyTestExtensions.BindEscape);
+        cut.Render(p => p.Add(x => x.ShowMenu, false));
+        cut.Render(p => p.Add(x => x.ShowMenu, true));
+        Assert.Equal(2, JSInterop.Invocations.Count(i => i.Identifier == EscapeKeyTestExtensions.BindEscape));
     }
 }

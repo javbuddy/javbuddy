@@ -4,6 +4,7 @@ using Javbuddy.Components.Pages.MoviesSections;
 using Javbuddy.Components.Shared;
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,6 +15,7 @@ public class MovieFilterToolbarTests : BunitContext
 {
     public MovieFilterToolbarTests()
     {
+        JSInterop.AllowEscapeKeys();
         Services.AddSingleton(TimeProvider.System);
     }
 

@@ -1,4 +1,7 @@
-<div class="toolbar-menu" @onkeydown="OnKeyDown">
+@implements IDisposable
+@inject IJSRuntime JS
+
+<div class="toolbar-menu" @ref="menuRef">
     <button type="button" class="page-toolbar-btn toolbar-menu-btn" disabled="@Disabled" title="@Title"
             aria-haspopup="menu" aria-expanded="@(open ? "true" : "false")" aria-busy="@(Busy ? "true" : null)" @onclick="Toggle">
         @if (Busy)
@@ -27,7 +30,7 @@
     /// <summary>A page-toolbar button that opens a menu of <see cref="ToolbarMenuItem"/>s, so rarely
     /// used actions can share one toolbar slot. Styled to match the dark page
     /// toolbars (`.page-toolbar-btn`). The menu closes when an item is picked, on a click outside
-    /// it, or on Escape.</summary>
+    /// it, or on Escape (heard in the browser, javbuddyKeys in app-shell.js, so no other key costs a round trip).</summary>
     [Parameter, EditorRequired] public string Label { get; set; } = "";
     [Parameter] public RenderFragment? Icon { get; set; }
     [Parameter] public string? Title { get; set; }
@@ -42,6 +45,8 @@
     [CascadingParameter] private ToolbarMenuGroup? Group { get; set; }
 
     private bool open;
+    private ElementReference menuRef;
+    private DotNetObjectReference<ToolbarMenuButton>? selfRef;
 
     private void Toggle()
     {
@@ -60,9 +65,29 @@
         StateHasChanged();
     }
 
-    private void OnKeyDown(KeyboardEventArgs e)
+    // Bound on the first opening rather than the first render, so a page whose menus are never opened
+    // makes no call for them. The wrapper outlives the menu, so once is enough.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (e.Key == "Escape")
-            open = false;
+        if (!open || selfRef is not null)
+            return;
+        selfRef = DotNetObjectReference.Create(this);
+        try
+        {
+            await JS.InvokeVoidAsync("javbuddyKeys.bindEscape", menuRef, selfRef, null);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
     }
+
+    /// <summary>Called from app-shell.js (javbuddyKeys) for Escape pressed on the button or in the menu.</summary>
+    [JSInvokable]
+    public void HandleBoundKey(string key)
+    {
+        if (key == "Escape")
+            Close();
+    }
+
+    public void Dispose() => selfRef?.Dispose();
 }

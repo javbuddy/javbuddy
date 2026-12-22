@@ -4,8 +4,9 @@
 @* The chrome shared by the dark dialog modals: a dimmed backdrop (click outside or Esc closes),
    a panel with a header (title + close button), a scrolling body and an optional footer.
    The host renders it only while open and supplies the body (and footer) as child content. It focuses
-   itself when it opens so Escape works at once (unless a control inside already has focus). *@
-<div @ref="backdrop" class="modal-shell-backdrop @(Themed ? "modal-shell-themed" : "") @BackdropClass" style="@(ZIndex is null ? null : $"z-index: {ZIndex};")" data-backdrop-dismiss @onclick="CloseAsync" @onclick:stopPropagation="StopPropagation" @onkeydown="HandleKeyDown" @onkeydown:stopPropagation="StopPropagation" tabindex="0">
+   itself when it opens so Escape works at once (unless a control inside already has focus). Escape is
+   heard in the browser (javbuddyKeys in app-shell.js), so typing in the dialog's fields doesn't re-render it. *@
+<div @ref="backdrop" class="modal-shell-backdrop @(Themed ? "modal-shell-themed" : "") @BackdropClass" style="@(ZIndex is null ? null : $"z-index: {ZIndex};")" data-backdrop-dismiss @onclick="CloseAsync" @onclick:stopPropagation="StopPropagation" @onkeydown:stopPropagation="StopPropagation" tabindex="0">
     <div class="modal-shell-panel" role="dialog" aria-modal="true" aria-labelledby="@titleId" style="max-width: @MaxWidth;@(Height is null ? "" : $" --modal-shell-height: {Height};")" @onclick:stopPropagation="true">
         <div class="modal-shell-header">
             <h5 id="@titleId" class="modal-shell-title">@(TitleContent ?? (builder => builder.AddContent(0, Title)))</h5>
@@ -73,13 +74,15 @@
     [Parameter] public int? ZIndex { get; set; }
 
     /// <summary>Stops the dialog's clicks and key presses bubbling to the page or modal it is rendered inside, so Esc
-    /// or a backdrop click closes only this dialog and shortcuts behind it stay quiet.</summary>
+    /// or a backdrop click closes only this dialog and shortcuts behind it stay quiet. Read once, when the dialog
+    /// opens (the Escape binding takes it then), so set it from the start rather than changing it while open.</summary>
     [Parameter] public bool StopPropagation { get; set; }
 
     private readonly string titleId = "modal-shell-title-" + Guid.NewGuid().ToString("N");
 
     private ElementReference backdrop;
     private IJSObjectReference? jsModule;
+    private DotNetObjectReference<ModalShell>? selfRef;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -88,6 +91,10 @@
 
         try
         {
+            // Escape first, in one call with no import ahead of it: a host may focus a control of its own as the
+            // dialog opens (DeleteConfirmDialog's Cancel), and an Escape pressed then must already be heard.
+            selfRef = DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("javbuddyKeys.bindEscape", backdrop, selfRef, new { stopPropagation = StopPropagation });
             jsModule = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/ModalShell.razor.js");
             await jsModule.InvokeVoidAsync("focusUnlessInside", backdrop);
         }
@@ -98,6 +105,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        selfRef?.Dispose();
         if (jsModule is null) return;
 
         try
@@ -117,9 +125,11 @@
         }
     }
 
-    private async Task HandleKeyDown(KeyboardEventArgs e)
+    /// <summary>Called from app-shell.js (javbuddyKeys) for Escape pressed anywhere in the dialog.</summary>
+    [JSInvokable]
+    public async Task HandleBoundKey(string key)
     {
-        if (e.Key == "Escape")
+        if (key == "Escape")
         {
             await CloseAsync();
         }

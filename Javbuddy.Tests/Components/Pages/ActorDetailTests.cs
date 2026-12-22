@@ -13,7 +13,6 @@ using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Web;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -657,8 +656,7 @@ public class ActorDetailTests : InteractiveBunitContext
         Assert.Empty(cut.FindAll(".delete-confirm-backdrop"));
 
         await cut.InvokeAsync(() => deleteBtn.Click());
-        var modal = cut.Find(".delete-confirm-backdrop");
-        await cut.InvokeAsync(() => modal.KeyDown(new KeyboardEventArgs { Key = "Escape" }));
+        await cut.PressEscapeInModalAsync(".delete-confirm-backdrop");
         Assert.Empty(cut.FindAll(".delete-confirm-backdrop"));
 
         await cut.InvokeAsync(() => cut.Find("button.page-toolbar-btn-danger").Click());

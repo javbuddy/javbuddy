@@ -23,6 +23,8 @@ namespace Javbuddy.Tests.Components.Pages;
 /// actual filter controls, and assert on the rendered PosterCard titles and summary counts.</summary>
 public class ActorMissingFilterTests : InteractiveBunitContext
 {
+    public ActorMissingFilterTests() => JSInterop.AllowEscapeKeys();
+
     [Fact]
     public async Task PreviouslyDeleted_HasOwnCountAndCanBeHidden_ExcludedFromMissingAndLibraryFilters()
     {

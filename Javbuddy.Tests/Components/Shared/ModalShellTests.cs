@@ -1,7 +1,7 @@
 using Bunit;
 using Javbuddy.Components.Shared;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Web;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -13,6 +13,7 @@ public class ModalShellTests : BunitContext
     {
         module = JSInterop.SetupModule("./Components/Shared/ModalShell.razor.js");
         module.SetupVoid("focusUnlessInside", _ => true);
+        JSInterop.AllowEscapeKeys();
     }
 
     private IRenderedComponent<ModalShell> RenderShell(
@@ -91,38 +92,40 @@ public class ModalShellTests : BunitContext
     }
 
     [Fact]
-    public void CloseButton_BackdropClickAndEscape_RaiseOnClose()
+    public async Task CloseButton_BackdropClickAndEscape_RaiseOnClose()
     {
         var closed = 0;
         var cut = RenderShell(onClose: () => closed++);
 
         cut.Find(".modal-shell-close-btn").Click();
         cut.Find(".modal-shell-backdrop").Click();
-        cut.Find(".modal-shell-backdrop").KeyDown(new KeyboardEventArgs { Key = "Escape" });
+        await cut.PressEscapeInModalAsync();
 
         Assert.Equal(3, closed);
     }
 
     [Fact]
-    public void NonEscapeKey_DoesNotClose()
+    public async Task NoBlazorKeyHandler_OnlyTheForwardedEscapeCloses()
     {
         var closed = 0;
         var cut = RenderShell(onClose: () => closed++);
 
-        cut.Find(".modal-shell-backdrop").KeyDown(new KeyboardEventArgs { Key = "Enter" });
+        // Every key typed in the dialog's fields would otherwise cost a round trip and re-render it.
+        Assert.DoesNotContain(cut.Find(".modal-shell-backdrop").Attributes, a => a.Name.Equals("blazor:onkeydown", StringComparison.OrdinalIgnoreCase));
+        await cut.InvokeAsync(() => cut.Instance.HandleBoundKey("Enter"));
 
         Assert.Equal(0, closed);
     }
 
     [Fact]
-    public void Busy_BlocksEveryWayOfClosing()
+    public async Task Busy_BlocksEveryWayOfClosing()
     {
         var closed = 0;
         var cut = RenderShell(onClose: () => closed++, busy: true);
 
         Assert.True(cut.Find(".modal-shell-close-btn").HasAttribute("disabled"));
         cut.Find(".modal-shell-backdrop").Click();
-        cut.Find(".modal-shell-backdrop").KeyDown(new KeyboardEventArgs { Key = "Escape" });
+        await cut.PressEscapeInModalAsync();
 
         Assert.Equal(0, closed);
     }
@@ -140,18 +143,31 @@ public class ModalShellTests : BunitContext
     }
 
     [Fact]
-    public void FocusesItsBackdropOnOpen_AndOnlyThen()
+    public void BindsEscapeAndFocusesItsBackdropOnOpen_AndOnlyThen()
     {
         var cut = RenderShell();
 
-        var focus = Assert.Single(module.Invocations, i => i.Identifier == "focusUnlessInside");
-        Assert.Single(focus.Arguments);
+        Assert.Single(module.Invocations, i => i.Identifier == "focusUnlessInside");
+        var bind = Assert.Single(JSInterop.Invocations, i => i.Identifier == EscapeKeyTestExtensions.BindEscape);
+        Assert.Contains("stopPropagation = False", bind.Arguments[2]?.ToString());
 
         // A re-render (the host's state changing while it's open) must not pull focus back.
         cut.Render(p => p.Add(x => x.Title, "Another title"));
         cut.Render(p => p.Add(x => x.Busy, true));
 
         Assert.Single(module.Invocations, i => i.Identifier == "focusUnlessInside");
+        Assert.Single(JSInterop.Invocations, i => i.Identifier == EscapeKeyTestExtensions.BindEscape);
+    }
+
+    [Fact]
+    public void BindsEscapeBeforeImportingItsFocusModule_AndPassesStopPropagation()
+    {
+        Render<ModalShell>(p => p.Add(x => x.Title, "t").Add(x => x.StopPropagation, true));
+
+        // A host focusing a control of its own as the dialog opens must not get ahead of the binding by a module import.
+        var identifiers = JSInterop.Invocations.Select(i => i.Identifier).ToList();
+        Assert.True(identifiers.IndexOf(EscapeKeyTestExtensions.BindEscape) < identifiers.IndexOf("import"));
+        Assert.Contains("stopPropagation = True", JSInterop.Invocations.Single(i => i.Identifier == EscapeKeyTestExtensions.BindEscape).Arguments[2]?.ToString());
     }
 
     [Fact]

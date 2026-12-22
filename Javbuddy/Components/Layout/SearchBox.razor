@@ -7,18 +7,22 @@
 @rendermode InteractiveServer
 @implements IDisposable
 
-<div class="search-box">
+@* A form so Enter submits it, rather than a key handler sending every keystroke to the server on top of
+   its input event. Before the circuit starts, Enter submits it natively to the same /?q= results; required keeps
+   an empty box from submitting then (once connected, OnSubmit also ignores a blank query). *@
+<form class="search-box" role="search" action="/" method="get" @onsubmit="OnSubmit" @onsubmit:preventDefault>
     <svg class="search-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
         <circle cx="6.5" cy="6.5" r="5" fill="none" stroke="white" stroke-width="1.3" />
         <line x1="10.3" y1="10.3" x2="14.5" y2="14.5" stroke="white" stroke-width="1.3" stroke-linecap="round" />
     </svg>
     <input class="search-input"
            type="search"
+           name="q"
+           required
            placeholder="Search"
            autocomplete="off"
            value="@query"
            @oninput="OnInput"
-           @onkeydown="OnKeyDown"
            @onfocus="OnFocus"
            @onfocusout="OnFocusOut" />
 
@@ -129,7 +133,7 @@
             </a>
         </div>
     }
-</div>
+</form>
 
 @code {
     private string query = "";
@@ -149,9 +153,9 @@
 
     private void OnFocusOut() => Clear();
 
-    private void OnKeyDown(KeyboardEventArgs e)
+    private void OnSubmit()
     {
-        if (e.Key != "Enter" || string.IsNullOrWhiteSpace(query)) return;
+        if (string.IsNullOrWhiteSpace(query)) return;
         var url = SeeAllUrl(query);
         Clear();
         Nav.NavigateTo(url);

@@ -2,7 +2,7 @@ using Bunit;
 using Javbuddy.Components.Shared;
 using Javbuddy.Models;
 using Javbuddy.Services.Scenes;
-using Microsoft.AspNetCore.Components.Web;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -167,7 +167,7 @@ public class ClipEditorHighlightTests : ClipEditorTestBase
         Assert.Empty(cut.FindAll(".delete-confirm-backdrop"));
 
         cut.Find(".highlight-editor-delete-btn").Click();
-        cut.Find(".delete-confirm-backdrop").KeyDown(new KeyboardEventArgs { Key = "Escape" });
+        await cut.PressEscapeInModalAsync(".delete-confirm-backdrop");
         Assert.Empty(cut.FindAll(".delete-confirm-backdrop"));
 
         cut.Find(".highlight-editor-delete-btn").Click();

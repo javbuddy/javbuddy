@@ -226,4 +226,55 @@ public class PosterCardTests : BunitContext
     {
         Assert.Equal("async", RenderWithHash(SampleHash).Find("img").GetAttribute("decoding"));
     }
+
+    [Fact]
+    public void AParentRender_WithNothingChanged_DoesNotReRenderTheCard()
+    {
+        var cut = RenderCard(["2024", "1.2 GB"], isFavorite: false, onToggle: () => { });
+        var renders = cut.RenderCount;
+
+        // A parent render hands over a fresh array with the same lines and a fresh favorite lambda.
+        cut.Render(p => p
+            .Add(x => x.MetaSubLines, new string?[] { "2024", "1.2 GB" })
+            .Add(x => x.OnToggleFavorite, () => { }));
+
+        Assert.Equal(renders, cut.RenderCount);
+    }
+
+    [Fact]
+    public void AChangedValue_ReRendersTheCard()
+    {
+        var cut = RenderCard(["2024", "1.2 GB"], isFavorite: false, onToggle: () => { });
+
+        cut.Render(p => p.Add(x => x.MetaSubLines, new string?[] { "2024", "1.3 GB" }));
+        Assert.Contains("1.3 GB", cut.Markup);
+
+        cut.Render(p => p.Add(x => x.IsFavorite, true));
+        Assert.Contains("active", cut.Find(".poster-favorite").GetAttribute("class"));
+
+        cut.Render(p => p.Add(x => x.PlaceholderBlurHash, SampleHash));
+        Assert.Equal(SampleHash, cut.Find(".poster-image").GetAttribute("data-blurhash"));
+    }
+
+    [Fact]
+    public void TheFavoriteButton_InvokesTheCurrentCallback_EvenWhenTheCardSkippedItsRender()
+    {
+        var invoked = "";
+        var cut = RenderCard(null, isFavorite: false, onToggle: () => invoked = "first");
+        cut.Render(p => p.Add(x => x.OnToggleFavorite, () => invoked = "second"));
+
+        cut.Find(".poster-favorite").Click();
+
+        Assert.Equal("second", invoked);
+    }
+
+    private IRenderedComponent<PosterCard> RenderCard(string?[]? metaSubLines, bool isFavorite, Action onToggle) =>
+        Render<PosterCard>(p => p
+            .Add(x => x.Href, "/movies/ABC-123")
+            .Add(x => x.StatusCssClass, "status-wanted")
+            .Add(x => x.PlaceholderText, "ABC-123")
+            .Add(x => x.TitleText, "ABC-123")
+            .Add(x => x.MetaSubLines, metaSubLines)
+            .Add(x => x.IsFavorite, isFavorite)
+            .Add(x => x.OnToggleFavorite, onToggle));
 }

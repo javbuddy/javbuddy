@@ -61,6 +61,31 @@ public class ActorImageUploadModalTests : BunitContext
     }
 
     [Fact]
+    public void ActorImageUploadModal_ChecksForACustomImage_OncePerOpening_NotOnEveryParameterSet()
+    {
+        var cacheService = Substitute.For<IActorImageCacheService>();
+        cacheService.HasCustomImageAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(false);
+        Services.AddSingleton(cacheService);
+
+        var cut = Render<ActorImageUploadModal>(p => p
+            .Add(m => m.Show, true)
+            .Add(m => m.ActorId, 1)
+            .Add(m => m.ActorName, "Yua Mikami"));
+
+        // The host re-rendering while the modal is open re-sets its parameters.
+        cut.Render(p => p.Add(m => m.ActorName, "Yua Mikami (edited)"));
+        cut.Render(p => p.Add(m => m.ActorName, "Yua Mikami"));
+        cacheService.Received(1).HasCustomImageAsync(1, Arg.Any<CancellationToken>());
+
+        // Another actor while open, and a fresh opening after a close, each check again.
+        cut.Render(p => p.Add(m => m.ActorId, 2));
+        cacheService.Received(1).HasCustomImageAsync(2, Arg.Any<CancellationToken>());
+        cut.Render(p => p.Add(m => m.Show, false));
+        cut.Render(p => p.Add(m => m.Show, true));
+        cacheService.Received(2).HasCustomImageAsync(2, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task ActorImageUploadModal_CloseButton_TriggersOnClose()
     {
         var cacheService = Substitute.For<IActorImageCacheService>();

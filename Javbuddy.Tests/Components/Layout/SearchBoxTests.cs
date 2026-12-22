@@ -4,7 +4,6 @@ using Javbuddy.Models;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.R18Dev;
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
@@ -107,7 +106,7 @@ public class SearchBoxTests : BunitContext
         var cut = Render<SearchBox>();
         var input = cut.Find("input.search-input");
         input.Input("ABP 1");
-        input.KeyDown(new KeyboardEventArgs { Key = "Enter" });
+        cut.Find("form.search-box").Submit();
 
         Assert.Equal("http://localhost/?q=ABP%201", nav.Uri);
         Assert.Empty(cut.FindAll(".search-dropdown"));
