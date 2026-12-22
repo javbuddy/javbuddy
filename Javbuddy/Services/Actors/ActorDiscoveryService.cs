@@ -348,7 +348,6 @@ public class ActorDiscoveryService(
         {
             progress?.Report(new TaskProgress(0, null, "Synchronizing movie cast"));
             await MovieActorAssociation.SynchronizeAllAsync(db, ct);
-            await db.SaveChangesAsync(ct);
         }
 
         progress?.Report(new TaskProgress(totalCandidates, totalCandidates, "Scan complete"));
@@ -429,7 +428,6 @@ public class ActorDiscoveryService(
                 ct.ThrowIfCancellationRequested();
                 progress?.Report(new TaskProgress(0, null, "Linking movies to actors"));
                 await MovieActorAssociation.SynchronizeActorsAsync(db, addedActorIds, ct: ct);
-                await db.SaveChangesAsync(ct);
             }
 
             var imagesFound = 0;
@@ -485,7 +483,6 @@ public class ActorDiscoveryService(
                 {
                     await using var cleanupDb = await dbFactory.CreateDbContextAsync(CancellationToken.None);
                     await MovieActorAssociation.SynchronizeActorsAsync(cleanupDb, addedActorIds, ct: CancellationToken.None);
-                    await cleanupDb.SaveChangesAsync(CancellationToken.None);
                 }
                 catch (Exception ex)
                 {

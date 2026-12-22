@@ -11,7 +11,8 @@ namespace Javbuddy.Services.Api;
 
 /// <summary>The movie writes, shared by the REST write routes and the MCP write tools: each checks the movie exists (an
 /// unknown one is <see cref="ApiErrorKind.NotFound"/>), acts through the same service the pages use, and turns a refusal
-/// into <see cref="ApiErrorKind.Unprocessable"/> with its reason (server paths replaced). Only
+/// into <see cref="ApiErrorKind.Unprocessable"/> with its reason (server paths replaced), or into
+/// <see cref="ApiErrorKind.Conflict"/> when the movie was changed elsewhere meanwhile. Only
 /// <see cref="DeleteAsync"/> deletes anything.</summary>
 public static class ApiMovieWriteOperations
 {
@@ -73,7 +74,7 @@ public static class ApiMovieWriteOperations
             return ApiError.MovieNotFound(id);
         }
         var result = await movies.DeleteAsync(id, deleteFiles, ct);
-        return result.Success ? ApiOutcome.Ok(movie.Code ?? $"movie {id}") : ApiError.Unprocessable(result.ErrorMessage);
+        return result.Success ? ApiOutcome.Ok(movie.Code ?? $"movie {id}") : ApiError.Refused(result);
     }
 
     /// <summary>Applies one status, favorite and tag edit to up to <paramref name="maxMovies"/> movies, with a result
@@ -142,7 +143,7 @@ public static class ApiMovieWriteOperations
             return ApiError.MovieNotFound(id);
         }
         var result = flag ? await cleanup.MarkBrokenBFrameAsync(id, ct) : await cleanup.UnmarkBrokenBFrameAsync(id, ct);
-        return result.Success ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct) : ApiError.Unprocessable(result.ErrorMessage);
+        return result.Success ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct) : ApiError.Refused(result);
     }
 
     /// <summary>Leaves the movie out of the Cleanup queue for good (<paramref name="value"/> true) or puts it back
@@ -168,7 +169,7 @@ public static class ApiMovieWriteOperations
             return ApiError.MovieNotFound(id);
         }
         var result = await apply(cleanup, id, ct);
-        return result.Success ? ApiOutcome.Ok(true) : ApiError.Unprocessable(result.ErrorMessage);
+        return result.Success ? ApiOutcome.Ok(true) : ApiError.Refused(result);
     }
 
     /// <summary>Overlays a metadata PATCH body onto <paramref name="current"/> and saves it (see
@@ -188,10 +189,11 @@ public static class ApiMovieWriteOperations
             return ApiError.Invalid(errors);
         }
 
-        var result = await movies.UpdateMetadataAsync(current.Id, update, createMissingNfo, ct);
+        // The body was laid over the movie as read just before, so a field changed since then is a conflict.
+        var result = await movies.UpdateMetadataAsync(current.Id, update, createMissingNfo, ApiMappers.ToMetadataUpdate(current), ct);
         if (!result.Success)
         {
-            return ApiError.Unprocessable(result.ErrorMessage);
+            return ApiError.Refused(result);
         }
         if (await details.GetByIdAsync(current.Id, ct) is not { } movie)
         {
@@ -219,15 +221,15 @@ public static class ApiMovieWriteOperations
         // In the metadata editor's order: content type, then VR format; then primary, which syncs the movie from it.
         if (edit.ContentType is { } contentType && await movies.SetFileContentTypeAsync(id, fileId, contentType, ct) is { Success: false } typeFailed)
         {
-            return ApiError.Unprocessable(typeFailed.ErrorMessage);
+            return ApiError.Refused(typeFailed);
         }
         if ((edit.SetVrType || edit.DetectVr) && await movies.SetVrTypeAsync(id, fileId, edit.VrType, edit.DetectVr, ct) is { Success: false } vrFailed)
         {
-            return ApiError.Unprocessable(vrFailed.ErrorMessage);
+            return ApiError.Refused(vrFailed);
         }
         if (edit.SetPrimary && await movies.SetPrimaryFileAsync(id, fileId, ct) is { Success: false } primaryFailed)
         {
-            return ApiError.Unprocessable(primaryFailed.ErrorMessage);
+            return ApiError.Refused(primaryFailed);
         }
 
         return await ApiMovieOperations.GetVersionsAsync(id, details, ct);
@@ -265,7 +267,7 @@ public static class ApiMovieWriteOperations
             return notFound;
         }
         var result = await write();
-        return result.Success ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct) : ApiError.Unprocessable(result.ErrorMessage);
+        return result.Success ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct) : ApiError.Refused(result);
     }
 
     private static Func<Task<ApiError?>> ActorExists(int actorId, IActorService actors, CancellationToken ct) =>
@@ -285,7 +287,7 @@ public static class ApiMovieWriteOperations
 
     public static Task<ApiOutcome<MovieDetail>> AddTagAsync(int id, int tagId, ITagService tags, IMovieDetailQueryService details, string pathBase, CancellationToken ct) =>
         WriteAsync(id, details, pathBase, TagExists(tagId, tags, ct), async () => await tags.AddTagToMovieAsync(id, tagId, ct) is { Success: false } refused
-            ? new OperationResult(false, refused.ErrorMessage)
+            ? new OperationResult(false, refused.ErrorMessage) { IsConflict = refused.IsConflict }
             : new OperationResult(true), ct);
 
     /// <summary>Takes the tag off the movie; with <paramref name="includeClips"/>, off its scenes, highlights and
@@ -366,7 +368,7 @@ public static class ApiMovieWriteOperations
 
         var options = MovieMetadataFetchDiff.ToImportOptions(fields!.Select(ApiMappers.ToMovieMetadataField));
         var result = await movies.ApplyJavinizerMetadataAsync(id, scraped, options, ct);
-        return result.Success ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct) : ApiError.Unprocessable(result.ErrorMessage);
+        return result.Success ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct) : ApiError.Refused(result);
     }
 
     /// <summary>Writes Javbuddy's metadata into the movie's existing .nfo.</summary>

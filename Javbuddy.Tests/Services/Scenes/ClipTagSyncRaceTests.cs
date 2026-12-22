@@ -74,4 +74,28 @@ public sealed class ClipTagSyncRaceTests : IDisposable
         var link = await check.MovieTags.SingleAsync();
         Assert.True(link.FromClips);
     }
+
+    [Fact]
+    public async Task ChangingALink_RaisesTheMoviesVersion_AndLeavesTheMovieUntracked()
+    {
+        int movieId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "RACE-001" };
+            var tag = new Tag { Name = "Blonde" };
+            db.AddRange(movie, tag);
+            await db.SaveChangesAsync();
+            // A clip link nothing backs any more: the refresh removes it.
+            db.MovieTags.Add(new MovieTag { MovieId = movie.Id, TagId = tag.Id, FromClips = true });
+            await db.SaveChangesAsync();
+            movieId = movie.Id;
+        }
+
+        await using var refreshing = await factory.CreateDbContextAsync();
+        var before = await refreshing.Movies.Where(m => m.Id == movieId).Select(m => m.Version).SingleAsync();
+        Assert.True(await ClipTagSync.RefreshAsync(refreshing, movieId, CancellationToken.None));
+
+        Assert.Equal(before + 1, await refreshing.Movies.Where(m => m.Id == movieId).Select(m => m.Version).SingleAsync());
+        Assert.Empty(refreshing.ChangeTracker.Entries<Movie>());
+    }
 }

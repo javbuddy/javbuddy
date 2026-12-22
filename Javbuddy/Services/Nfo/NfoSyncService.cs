@@ -458,11 +458,8 @@ public class NfoSyncService(
                 }
 
                 // Update timestamps and MetaActresses in database
-                movie.MediaNfoLastWriteUtc = written.LastWriteUtc;
-                UpdateMovieMetaActresses(movie, nameMatcher, canonicalName);
-                RecordWrite(movie, preWrite, root, written);
-                await NfoHistoryService.AddGenerationAsync(db, movie.Id, written.PreviousContent, newContent: null, NfoWriteTrigger.ActorSync, ct);
-                await db.SaveChangesAsync(ct);
+                await SaveWriteAsync(db, movie, preWrite, root, written, written.PreviousContent, NfoWriteTrigger.ActorSync,
+                    m => UpdateMovieMetaActresses(m, nameMatcher, canonicalName), ct);
 
                 updatedCount++;
                 results.Add(new ActorNfoMovieResult(movie.Id, movie.Code, nfoPath, ActorNfoMovieStatus.UpToDate, "Updated successfully."));
@@ -470,6 +467,8 @@ public class NfoSyncService(
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
+                // Its unsaved changes mustn't fail the next movie's save too.
+                db.StopTracking([movie.Id]);
                 failedCount++;
                 results.Add(new ActorNfoMovieResult(movie.Id, movie.Code, nfoPath, ActorNfoMovieStatus.Error, ex.Message));
                 logger.LogWarning(ex, "Failed to synchronize actor name in {Code} ({NfoPath})", movie.Code, nfoPath);
@@ -557,6 +556,7 @@ public class NfoSyncService(
 
                 var preWrite = NfoDriftDetector.ReadNfo(root);
                 bool nfoModified = false;
+                var renames = new List<(HashSet<string> Matcher, string Name)>();
 
                 foreach (var (actor, matcher) in actorMatchers)
                 {
@@ -577,7 +577,7 @@ public class NfoSyncService(
                     if (alreadyUpToDate) continue;
 
                     ConsolidateAndUpdateActorElements(matchingActors, canonicalName);
-                    UpdateMovieMetaActresses(movie, matcher, canonicalName);
+                    renames.Add((matcher, canonicalName));
                     totalActorsUpdated++;
                     nfoModified = true;
                 }
@@ -591,15 +591,17 @@ public class NfoSyncService(
                         errors.Add($"{movie.Code}: .nfo is {written.Status}");
                         continue;
                     }
-                    movie.MediaNfoLastWriteUtc = written.LastWriteUtc;
-                    RecordWrite(movie, preWrite, root, written);
-                    await NfoHistoryService.AddGenerationAsync(db, movie.Id, written.PreviousContent, newContent: null, NfoWriteTrigger.ActorSync, ct);
-                    await db.SaveChangesAsync(ct);
+                    await SaveWriteAsync(db, movie, preWrite, root, written, written.PreviousContent, NfoWriteTrigger.ActorSync, m =>
+                    {
+                        foreach (var (matcher, name) in renames) UpdateMovieMetaActresses(m, matcher, name);
+                    }, ct);
                     totalNfosUpdated++;
                 }
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
+                // Its unsaved changes mustn't fail the next movie's save too.
+                db.StopTracking([movie.Id]);
                 failedCount++;
                 errors.Add($"{movie.Code}: {ex.Message}");
                 logger.LogWarning(ex, "Failed to align actor names in {Code} .nfo", movie.Code);
@@ -620,6 +622,21 @@ public class NfoSyncService(
             : new ActorNfoConflictCheckResult(movieId, "", false, null);
 
     public async Task<MovieNfoDrift?> CheckMovieNfoDriftAsync(int movieId, bool record, CancellationToken ct = default)
+    {
+        try
+        {
+            // The drift is worked out from the movie as read, so it's checked again when the movie changed before the save.
+            return await MovieConcurrency.RetryAsync(() => CheckMovieNfoDriftCoreAsync(movieId, record, ct));
+        }
+        catch (MovieConflictException ex)
+        {
+            // Every change of a movie is followed by a check of its own, and a rescan checks them all.
+            logger.LogDebug(ex, "The .nfo drift of movie {MovieId} wasn't recorded: the movie kept changing", movieId);
+            return await CheckMovieNfoDriftCoreAsync(movieId, record: false, ct);
+        }
+    }
+
+    private async Task<MovieNfoDrift?> CheckMovieNfoDriftCoreAsync(int movieId, bool record, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies
@@ -709,7 +726,12 @@ public class NfoSyncService(
 
             if (anyDirty)
             {
-                await db.SaveChangesAsync(ct);
+                // A movie changed elsewhere while its chunk was checked is checked again on its own.
+                foreach (var movieId in await db.SaveSkippingConflictsAsync(ct))
+                {
+                    conflicts.RemoveAll(c => c.MovieId == movieId);
+                    if (await CheckMovieNfoConflictAsync(movieId, ct) is { HasConflict: true } conflict) conflicts.Add(conflict);
+                }
             }
 
             lastId = movies[^1].Id;
@@ -815,6 +837,63 @@ public class NfoSyncService(
         ApplyOutcome(movie, outcome, written.LastWriteUtc!.Value, written.Size!.Value);
     }
 
+    /// <summary>Stores what writing <paramref name="writtenRoot"/> to a movie's .nfo changed: the file's stamp, the cast
+    /// text (<paramref name="updateCast"/>), the drift it left and the content it replaced. The file is written already, so
+    /// when the movie was changed elsewhere meanwhile the same is recorded on the movie as it is now, on a context of its
+    /// own, and the drift says what the file lacks of the other change. Returns the movie as saved.</summary>
+    private async Task<Movie> SaveWriteAsync(AppDbContext db, Movie movie, NfoFieldValues preWrite, XElement writtenRoot, NfoWriteResult written,
+        string? previousContent, NfoWriteTrigger trigger, Action<Movie> updateCast, CancellationToken ct)
+    {
+        async Task SaveAsync(AppDbContext context, Movie target)
+        {
+            target.MediaNfoLastWriteUtc = written.LastWriteUtc;
+            updateCast(target);
+            RecordWrite(target, preWrite, writtenRoot, written);
+            await NfoHistoryService.AddGenerationAsync(context, target.Id, previousContent, newContent: null, trigger, ct);
+            await context.SaveChangesAsync(ct);
+        }
+
+        try
+        {
+            await SaveAsync(db, movie);
+            return movie;
+        }
+        catch (MovieConflictException)
+        {
+            db.StopTracking([movie.Id]);
+        }
+
+        return await MovieConcurrency.RetryAsync(async () =>
+        {
+            await using var retryDb = await dbFactory.CreateDbContextAsync(ct);
+            // Deleted meanwhile: nothing left to record it on.
+            if (await LoadForDriftAsync(retryDb, movie.Id, ct) is not { } current) return movie;
+            await SaveAsync(retryDb, current);
+            return current;
+        });
+    }
+
+    /// <summary>Puts each linked actor's main name into the cast text, for the names the .nfo now has.</summary>
+    private static void NameLinkedActors(Movie movie)
+    {
+        foreach (var actor in movie.MovieActors.Select(ma => ma.Actor).Where(a => a != null && a.HasName).ToList())
+        {
+            UpdateMovieMetaActresses(movie, CreateNameMatcher(actor, null), actor.DisplayName);
+        }
+    }
+
+    /// <summary>The movie, tracked, with the actors and tags a drift check compares.</summary>
+    private static Task<Movie?> LoadForDriftAsync(AppDbContext db, int movieId, CancellationToken ct) =>
+        db.Movies
+            .AsSplitQuery()
+            .Include(m => m.MovieActors)
+            .ThenInclude(ma => ma.Actor)
+            .ThenInclude(a => a.Aliases)
+            .Include(m => m.MovieTags)
+            .ThenInclude(mt => mt.Tag)
+            .ThenInclude(t => t.ParentTag)
+            .FirstOrDefaultAsync(m => m.Id == movieId, ct);
+
     public async Task<ActorNfoSyncResult> SyncMovieNfoAsync(int movieId, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
@@ -863,6 +942,7 @@ public class NfoSyncService(
             .ToList();
 
         var preWrite = NfoDriftDetector.ReadNfo(root);
+        var renames = new List<(HashSet<string> Matcher, string Name)>();
         bool modified = false;
         foreach (var actor in linkedActors)
         {
@@ -873,7 +953,7 @@ public class NfoSyncService(
             {
                 var newActorEl = new XElement("actor", new XElement("name", canonicalName));
                 root.Add(newActorEl);
-                UpdateMovieMetaActresses(movie, matcher, canonicalName);
+                renames.Add((matcher, canonicalName));
                 modified = true;
                 continue;
             }
@@ -890,7 +970,7 @@ public class NfoSyncService(
             if (alreadyUpToDate) continue;
 
             ConsolidateAndUpdateActorElements(matchingActors, canonicalName);
-            UpdateMovieMetaActresses(movie, matcher, canonicalName);
+            renames.Add((matcher, canonicalName));
             modified = true;
         }
 
@@ -901,9 +981,10 @@ public class NfoSyncService(
             {
                 return new ActorNfoSyncResult(0, string.Empty, 1, 0, 0, 0, 1, [new ActorNfoMovieResult(movie.Id, movie.Code, nfoPath, ToActorNfoStatus(written.Status), "File could not be written.")]);
             }
-            movie.MediaNfoLastWriteUtc = written.LastWriteUtc;
-            RecordWrite(movie, preWrite, root, written);
-            await NfoHistoryService.AddGenerationAsync(db, movie.Id, written.PreviousContent, newContent: null, NfoWriteTrigger.ActorSync, ct);
+            await SaveWriteAsync(db, movie, preWrite, root, written, written.PreviousContent, NfoWriteTrigger.ActorSync, m =>
+            {
+                foreach (var (matcher, name) in renames) UpdateMovieMetaActresses(m, matcher, name);
+            }, ct);
         }
         else
         {
@@ -911,9 +992,8 @@ public class NfoSyncService(
             // whatever drift the file (already parsed above) really has.
             var outcome = NfoDriftDetector.Evaluate(movie, preWrite, NfoBaselineState.FromJson(movie.NfoBaselineJson));
             ApplyOutcome(movie, outcome, fileInfo.LastWriteTimeUtc, fileInfo.Length);
+            if ((await db.SaveSkippingConflictsAsync(ct)).Count > 0) await CheckMovieNfoConflictAsync(movieId, ct);
         }
-
-        await db.SaveChangesAsync(ct);
 
         return new ActorNfoSyncResult(
             0,
@@ -977,17 +1057,15 @@ public class NfoSyncService(
             changed = written.Status == NfoWriteStatus.Saved;
             if (changed)
             {
-                movie.MediaNfoLastWriteUtc = written.LastWriteUtc;
-                RecordWrite(movie, preWrite, root, written);
-                await NfoHistoryService.AddGenerationAsync(db, movie.Id, written.PreviousContent, newContent: null, NfoWriteTrigger.MetadataSync, ct);
+                await SaveWriteAsync(db, movie, preWrite, root, written, written.PreviousContent, NfoWriteTrigger.MetadataSync, _ => { }, ct);
             }
         }
 
         if (!changed)
         {
             await CheckMovieNfoConflictInMemoryAsync(movie, ct);
+            if ((await db.SaveSkippingConflictsAsync(ct)).Count > 0) await CheckMovieNfoConflictAsync(movieId, ct);
         }
-        await db.SaveChangesAsync(ct);
 
         return changed;
     }
@@ -1156,17 +1234,10 @@ public class NfoSyncService(
                     continue;
                 }
 
-                movie.MediaNfoLastWriteUtc = result.LastWriteUtc;
-                foreach (var actor in movie.MovieActors.Select(ma => ma.Actor).Where(a => a != null && a.HasName))
-                {
-                    UpdateMovieMetaActresses(movie, CreateNameMatcher(actor, null), actor.DisplayName);
-                }
-                RecordWrite(movie, preWrite, root, result);
-                await NfoHistoryService.AddGenerationAsync(db, movie.Id, result.PreviousContent, newContent: null, NfoWriteTrigger.DriftPush, ct);
-                await db.SaveChangesAsync(ct);
+                var saved = await SaveWriteAsync(db, movie, preWrite, root, result, result.PreviousContent, NfoWriteTrigger.DriftPush, NameLinkedActors, ct);
 
                 written++;
-                if (movie.NfoDriftKind != NfoDriftKind.None) stillDrifting++;
+                if (saved.NfoDriftKind != NfoDriftKind.None) stillDrifting++;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -1219,46 +1290,39 @@ public class NfoSyncService(
             return new(false, saveResult is ConditionalNfoSaveResult.FileChanged);
         }
 
-        // The write only happens when the file still matched expectedOriginalNfoContent.
-        await NfoHistoryService.AddGenerationAsync(db, movie.Id, expectedOriginalNfoContent, updatedNfoContent, NfoWriteTrigger.ConflictResolution, ct);
-
+        // Report whatever drift the accepted content still has (usually none) rather than assuming the review resolved
+        // everything. The write only happens when the file still matched expectedOriginalNfoContent.
         var nfoPath = await localLibraryClient.ResolveNfoFilePathAsync(movie.Code, ct);
-        var savedFile = nfoPath is null ? null : new FileInfo(nfoPath);
-        if (savedFile is { Exists: true })
+        if (nfoPath is not null && new FileInfo(nfoPath) is { Exists: true } savedFile)
         {
-            movie.MediaNfoLastWriteUtc = savedFile.LastWriteTimeUtc;
-        }
-
-        var linkedActors = movie.MovieActors
-            .Select(ma => ma.Actor)
-            .Where(a => a != null && a.HasName)
-            .ToList();
-
-        foreach (var actor in linkedActors)
-        {
-            var matcher = CreateNameMatcher(actor, null);
-            UpdateMovieMetaActresses(movie, matcher, actor.DisplayName);
-        }
-
-        // Report whatever drift the accepted content still has (usually none) rather than
-        // assuming the review resolved everything.
-        if (savedFile is { Exists: true })
-        {
-            var writtenValues = NfoDriftDetector.ReadNfo(updatedDoc.Root!);
-            RecordWrite(
+            await SaveWriteAsync(
+                db,
                 movie,
-                TryReadNfo(expectedOriginalNfoContent) ?? writtenValues,
+                TryReadNfo(expectedOriginalNfoContent) ?? NfoDriftDetector.ReadNfo(updatedDoc.Root!),
                 updatedDoc.Root!,
-                new NfoWriteResult(NfoWriteStatus.Saved, savedFile.LastWriteTimeUtc, savedFile.Length));
+                new NfoWriteResult(NfoWriteStatus.Saved, savedFile.LastWriteTimeUtc, savedFile.Length),
+                string.Equals(expectedOriginalNfoContent, updatedNfoContent, StringComparison.Ordinal) ? null : expectedOriginalNfoContent,
+                NfoWriteTrigger.ConflictResolution,
+                NameLinkedActors,
+                ct);
         }
-        await db.SaveChangesAsync(ct);
+        else
+        {
+            // Gone again right after the write: only what it replaced is left to keep.
+            await NfoHistoryService.AddGenerationAsync(db, movie.Id, expectedOriginalNfoContent, updatedNfoContent, NfoWriteTrigger.ConflictResolution, ct);
+            await db.SaveChangesAsync(ct);
+        }
         return new(true, false);
     }
 
-    public async Task<MovieNfoConflictResolutionResult> ImportMovieNfoAsync(
+    // Importing is asked for as "the file over what's stored", so it's done again when the movie changed meanwhile.
+    public Task<MovieNfoConflictResolutionResult> ImportMovieNfoAsync(
         int movieId,
         string expectedOnDiskNfoContent,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        MovieConcurrency.RetryAsync(() => ImportMovieNfoCoreAsync(movieId, expectedOnDiskNfoContent, ct));
+
+    private async Task<MovieNfoConflictResolutionResult> ImportMovieNfoCoreAsync(int movieId, string expectedOnDiskNfoContent, CancellationToken ct)
     {
         DateTime importedWriteUtc;
         long importedSize;
@@ -1327,7 +1391,7 @@ public class NfoSyncService(
             (importedWriteUtc, importedSize) = (after.LastWriteTimeUtc, after.Length);
         }
 
-        await RecordDriftAfterImportAsync(movieId, importedWriteUtc, importedSize, ct);
+        await MovieConcurrency.RetryAsync(() => RecordDriftAfterImportAsync(movieId, importedWriteUtc, importedSize, ct));
         return new(true, false);
     }
 

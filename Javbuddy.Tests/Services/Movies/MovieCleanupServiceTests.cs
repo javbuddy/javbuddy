@@ -6,7 +6,6 @@ using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -44,7 +43,7 @@ public class MovieCleanupServiceTests
             .AddInMemoryCollection(new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = root.Path })
             .Build();
         var localLibraryClient = new LocalLibraryClient(
-            factory, config, new MemoryCache(new MemoryCacheOptions()),
+            factory, config, new LibraryFolderIndexCache(),
             Substitute.For<IMediaInfoProber>(), NullLogger<LocalLibraryClient>.Instance);
         return (new MovieCleanupService(factory, localLibraryClient), root);
     }

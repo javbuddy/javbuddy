@@ -7,7 +7,6 @@ using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -55,7 +54,7 @@ public class NfoSyncServiceTests
         return new LocalLibraryClient(
             factory,
             config,
-            new MemoryCache(new MemoryCacheOptions()),
+            new LibraryFolderIndexCache(),
             mediaInfo,
             NullLogger<LocalLibraryClient>.Instance);
     }

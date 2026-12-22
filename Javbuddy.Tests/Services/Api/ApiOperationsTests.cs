@@ -221,6 +221,38 @@ public class ApiOperationsTests
         await actors.Received(1).MergeAsync(1, 2, false, Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task AMovieChangedElsewhere_IsAConflict_OverRestAndMcp()
+    {
+        var details = Substitute.For<IMovieDetailQueryService>();
+        details.ExistsAsync(5, Arg.Any<CancellationToken>()).Returns(true);
+        var cleanup = Substitute.For<IMovieCleanupService>();
+        cleanup.MarkBrokenBFrameAsync(5, Arg.Any<CancellationToken>()).Returns(OperationResult.ChangedElsewhere());
+
+        var outcome = await ApiMovieWriteOperations.SetBrokenBFramesAsync(5, true, cleanup, details, "", default);
+
+        Assert.Equal(409, Assert.IsType<ProblemHttpResult>(outcome.Error!.ToProblem()).StatusCode);
+        var text = Assert.IsType<ModelContextProtocol.Protocol.TextContentBlock>(Assert.Single(Javbuddy.Services.Mcp.McpToolResults.Error(outcome.Error!).Content)).Text;
+        Assert.Equal($"Conflict: {OperationResult.ChangedElsewhereMessage}", text);
+    }
+
+    [Fact]
+    public async Task AnActorEditThatKeepsLosing_IsAConflict_OnEveryActorWrite()
+    {
+        var actors = Substitute.For<IActorService>();
+        var lost = ActorOperationResult.Fail("Changed elsewhere.") with { IsConflict = true };
+        actors.GetByIdAsync(1, Arg.Any<CancellationToken>()).Returns(new Actor { Id = 1, FirstName = "Aika" });
+        actors.ExistsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(true);
+        actors.AddAliasAsync(1, "Rin", Arg.Any<CancellationToken>()).Returns(lost);
+        actors.MergeAsync(1, 2, Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(lost);
+
+        var alias = await ApiActorOperations.AddAliasAsync(1, "Rin", actors, "", default);
+        var merge = await ApiActorOperations.MergeAsync(1, 2, false, actors, "", default);
+
+        Assert.Equal(ApiErrorKind.Conflict, ApiActorOperations.Refused(lost).Kind);
+        Assert.Equal((ApiErrorKind.Conflict, ApiErrorKind.Conflict), (alias.Error!.Kind, merge.Error!.Kind));
+    }
+
     [Theory]
     [InlineData("""{"tagIds":[1],"action":"merge"}""", "targetTagId")]
     [InlineData("""{"tagIds":[]}""", "tagIds")]

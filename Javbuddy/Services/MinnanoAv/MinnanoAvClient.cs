@@ -23,10 +23,11 @@ public partial class MinnanoAvClient(
     IDbContextFactory<AppDbContext> dbFactory,
     ILogger<MinnanoAvClient>? logger = null,
     IChallengeSolverClient? challengeSolver = null,
-    IConfiguration? configuration = null)
+    IConfiguration? configuration = null,
+    ScrapeThrottle? throttle = null)
     : ThrottledScrapeClientBase<MinnanoAvSettings>(
         httpClientFactory, dbFactory, db => db.MinnanoAvSettings, DefaultBaseUrl, DefaultRequestDelayMs,
-        "minnano-av.com", "MinnanoAv", logger ?? NullLogger<MinnanoAvClient>.Instance, challengeSolver, configuration), IMinnanoAvClient
+        "minnano-av.com", "MinnanoAv", logger ?? NullLogger<MinnanoAvClient>.Instance, challengeSolver, configuration, throttle), IMinnanoAvClient
 {
     public const string DefaultBaseUrl = "https://www.minnano-av.com";
     private const int DefaultRequestDelayMs = 750;

@@ -308,7 +308,6 @@ public class ActorEnrichmentService(
             else
             {
                 await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, ct);
-                await db.SaveChangesAsync(ct);
             }
         }
 
@@ -392,7 +391,6 @@ public class ActorEnrichmentService(
                 {
                     await using var syncDb = await dbFactory.CreateDbContextAsync(CancellationToken.None);
                     await MovieActorAssociation.SynchronizeAllAsync(syncDb, CancellationToken.None);
-                    await syncDb.SaveChangesAsync(CancellationToken.None);
                 }
                 catch (Exception ex)
                 {

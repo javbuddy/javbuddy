@@ -9,6 +9,27 @@ namespace Javbuddy.Services.Scenes;
 /// apex that no longer overlaps just leaves its group, and rejoins once the windows overlap again.</summary>
 internal static class ApexGroupMaintenance
 {
+    private static readonly SemaphoreSlim EditLock = new(1, 1);
+
+    /// <summary>Held by everything that changes apex times, windows or grouping, from its first read to its commit: a
+    /// grouping is worked out from all of a movie's apexes, and on Postgres a transaction doesn't keep another from
+    /// changing them in between. Release it before anything that takes another lock, such as ClipTagSync.</summary>
+    public static async Task<IDisposable> LockAsync(CancellationToken ct)
+    {
+        await EditLock.WaitAsync(ct);
+        return new Lease();
+    }
+
+    private sealed class Lease : IDisposable
+    {
+        private int released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref released, 1) == 0) EditLock.Release();
+        }
+    }
+
     public static async Task RecomputeMovieAsync(AppDbContext db, int movieId, ApexWindow defaultWindow, CancellationToken ct)
     {
         var duration = await db.Movies
@@ -32,10 +53,11 @@ internal static class ApexGroupMaintenance
         }
     }
 
+    /// <summary>Regroups every movie that has grouped apexes. Call it with <see cref="LockAsync"/> held, taken before
+    /// <paramref name="defaultWindow"/> was read, so neither an apex edit nor a newer window can be overwritten.</summary>
     public static async Task RecomputeAllGroupedMoviesAsync(AppDbContext db, ApexWindow defaultWindow, CancellationToken ct)
     {
-        // Read and write under one write lock (EF's SQLite transactions BEGIN IMMEDIATE), so an apex edit committed
-        // between the read and the save can't be overwritten with a grouping worked out from its old time.
+        // All movies are regrouped, or none.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Without an opt-in nothing can be grouped, so only those movies can change.
         var movieIds = await db.MovieApexes
