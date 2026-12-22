@@ -894,6 +894,7 @@ public class ActorService(
             if (string.IsNullOrWhiteSpace(target.JapaneseNameKanji) && !string.IsNullOrWhiteSpace(source.JapaneseNameKanji))
             {
                 target.JapaneseNameKanji = source.JapaneseNameKanji.Trim();
+                target.JellyfinRetryAt = null;
             }
             if (string.IsNullOrWhiteSpace(target.JapaneseNameKana) && !string.IsNullOrWhiteSpace(source.JapaneseNameKana))
             {

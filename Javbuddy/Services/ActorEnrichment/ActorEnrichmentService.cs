@@ -155,6 +155,7 @@ public class ActorEnrichmentService(
             && !string.Equals(actor.JapaneseNameKanji, result.JapaneseNameKanji, StringComparison.Ordinal))
         {
             actor.JapaneseNameKanji = result.JapaneseNameKanji.Trim();
+            actor.JellyfinRetryAt = null; // a new name for the link sync to look up
             updatedFields.Add(nameof(actor.JapaneseNameKanji));
         }
 

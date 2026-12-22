@@ -498,6 +498,62 @@ public class JellyfinLinkSyncTaskTests
     }
 
     [Fact]
+    public async Task RunAsync_AMiss_StoresTheFullWait_HoweverLongTheRunTook()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Movies.Add(new Movie { Code = "AAA-001", Status = MovieStatus.Got });
+            db.Actors.Add(new Actor { FirstName = "Yua" });
+            await db.SaveChangesAsync();
+        }
+        var jellyfinClient = ReachableJellyfin();
+        jellyfinClient.LookupMovieAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
+            .Returns(async _ => { await Task.Delay(50); return new MediaServerLookupResult(true, [], null); });
+        jellyfinClient.LookupPersonAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
+            .Returns(async _ => { await Task.Delay(50); return new JellyfinPersonLookupResult(true, null); });
+
+        await RunAsync(jellyfinClient, factory);
+
+        // The next miss doubles the time between the two, so it must not lose what the lookups took.
+        await using var verify = await factory.CreateDbContextAsync();
+        var movie = await verify.Movies.SingleAsync();
+        var actor = await verify.Actors.SingleAsync();
+        Assert.Equal(TimeSpan.FromHours(6), movie.JellyfinRetryAt!.Value - movie.JellyfinCheckedAt!.Value);
+        Assert.Equal(TimeSpan.FromHours(6), actor.JellyfinRetryAt!.Value - actor.JellyfinCheckedAt!.Value);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunAsync_AnActorChangedDuringTheirLookup_IsLookedUpAgainNextRun(bool renamed)
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Actors.Add(new Actor { FirstName = "Before" });
+            await db.SaveChangesAsync();
+        }
+        var jellyfinClient = ReachableJellyfin();
+        jellyfinClient.LookupPersonAsync("Before", Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
+            .Returns(async _ =>
+            {
+                await using var db = await factory.CreateDbContextAsync();
+                var actor = await db.Actors.Include(a => a.Aliases).SingleAsync();
+                if (renamed) actor.FirstName = "After";
+                else if (actor.Aliases.Count == 0) actor.Aliases.Add(new ActorAlias { Name = "After" });
+                await db.SaveChangesAsync();
+                return new JellyfinPersonLookupResult(true, null);
+            });
+
+        await RunAsync(jellyfinClient, factory);
+        await jellyfinClient.DidNotReceive().LookupPersonAsync("After", Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>());
+        await RunAsync(jellyfinClient, factory);
+
+        await jellyfinClient.Received(1).LookupPersonAsync("After", Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task RunAsync_FailedLookups_AreNotRecordedAsMisses_AndStopTheActorPass()
     {
         using var factory = new TestDbContextFactory();

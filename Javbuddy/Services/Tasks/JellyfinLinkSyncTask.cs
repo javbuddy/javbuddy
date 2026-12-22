@@ -62,8 +62,8 @@ public class JellyfinLinkSyncTask(
         var runStartedAt = DateTime.UtcNow;
         var dueBy = runStartedAt + RetrySlack;
 
-        // A Missing movie has no file, so Jellyfin can't have it either. Only Id + Code are needed to look each movie up; matches are reloaded and saved in
-        // their own short-lived context below.
+        // A Missing movie has no file, so Jellyfin can't have it either. Matches are reloaded and saved in their own
+        // short-lived context below.
         List<LinkTarget> targets;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
@@ -100,12 +100,13 @@ public class JellyfinLinkSyncTask(
             await using var db = await dbFactory.CreateDbContextAsync(ct);
             if (match is null)
             {
-                var checkedAt = DateTime.UtcNow;
+                // Both times count from the run's start: the wait between them is what the next miss doubles, so it mustn't
+                // shrink by how long the run took to get here.
                 var retryAt = runStartedAt + NextRetryDelay(movie.CheckedAt, movie.RetryAt, dueBy);
                 await db.Movies
                     .Where(m => m.Id == movie.Id && m.Status == MovieStatus.Got && m.JellyfinItemId == null)
                     .ExecuteUpdateAsync(s => s
-                        .SetProperty(m => m.JellyfinCheckedAt, checkedAt)
+                        .SetProperty(m => m.JellyfinCheckedAt, runStartedAt)
                         .SetProperty(m => m.JellyfinRetryAt, retryAt), ct);
                 continue;
             }
@@ -166,6 +167,8 @@ public class JellyfinLinkSyncTask(
 
         // A backed-off actor is looked up early when something changed since their last check: a new alias to search by,
         // or one of their movies got linked, which means Jellyfin now has a movie they are credited in.
+        // The checks count from here, not from each lookup, so an alias added or a movie linked during the pass is still newer.
+        var actorPassStartedAt = DateTime.UtcNow;
         List<ActorTarget> unlinkedActors;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
@@ -211,12 +214,13 @@ public class JellyfinLinkSyncTask(
             await using var db = await dbFactory.CreateDbContextAsync(ct);
             if (person is null)
             {
-                var checkedAt = DateTime.UtcNow;
-                var retryAt = runStartedAt + NextRetryDelay(actor.CheckedAt, actor.RetryAt, dueBy);
+                var retryAt = actorPassStartedAt + NextRetryDelay(actor.CheckedAt, actor.RetryAt, dueBy);
+                // Not for an actor renamed since the pass started: the new name hasn't been looked up.
                 await db.Actors
-                    .Where(a => a.Id == actor.Id && (a.JellyfinPersonId == null || a.JellyfinPersonId == ""))
+                    .Where(a => a.Id == actor.Id && (a.JellyfinPersonId == null || a.JellyfinPersonId == "")
+                        && a.FirstName == actor.FirstName && a.LastName == actor.LastName && a.JapaneseNameKanji == actor.JapaneseNameKanji)
                     .ExecuteUpdateAsync(s => s
-                        .SetProperty(a => a.JellyfinCheckedAt, checkedAt)
+                        .SetProperty(a => a.JellyfinCheckedAt, actorPassStartedAt)
                         .SetProperty(a => a.JellyfinRetryAt, retryAt), ct);
                 continue;
             }
