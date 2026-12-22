@@ -20,7 +20,7 @@ public sealed class McpActorPhotoDestructiveTools(IHttpContextAccessor http, IAc
         UseStructuredContent = true, OutputSchemaType = typeof(McpDeleted))]
     [Description("Delete one of an actor's gallery photos, with the image Javbuddy stored for it. Nothing in the media library is touched.")]
     public async Task<CallToolResult> DeleteActorPhoto(
-        [Description("The actor's id.")] int actorId,
+        [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The photo's id, from get_actor_photos.")] int photoId,
         CancellationToken ct = default)
     {
@@ -34,7 +34,7 @@ public sealed class McpActorPhotoDestructiveTools(IHttpContextAccessor http, IAc
         UseStructuredContent = true, OutputSchemaType = typeof(McpDeleted))]
     [Description("Delete one of an actor's photo albums as the gallery's Delete Album does: the photos in it are deleted with it, not moved out. To keep some, move them out with move_actor_photo first. Nothing in the media library is touched.")]
     public async Task<CallToolResult> DeleteActorAlbum(
-        [Description("The actor's id.")] int actorId,
+        [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The album's id, from get_actor_photos.")] int albumId,
         CancellationToken ct = default)
     {
@@ -50,7 +50,7 @@ public sealed class McpActorPhotoDestructiveTools(IHttpContextAccessor http, IAc
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
     [Description("Remove an actor's uploaded portrait, as the portrait dialog's Revert to Library Photo does, so the picture from their movies' library folders or their metadata shows again. Without an uploaded portrait, nothing changes. Returns the actor afterwards.")]
     public async Task<CallToolResult> ResetActorPortrait(
-        [Description("The actor's id.")] int actorId,
+        [Description("The actor's id (id in actor results).")] int actorId,
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiActorPhotoOperations.ResetPortraitAsync(actorId, actors, images, PathBase, ct),

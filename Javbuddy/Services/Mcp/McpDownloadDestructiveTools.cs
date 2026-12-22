@@ -44,9 +44,16 @@ public sealed class McpDownloadDestructiveTools(
         UseStructuredContent = true, OutputSchemaType = typeof(QueueRemoval))]
     [Description("Take downloads out of the queue and their torrents out of qBittorrent. Downloaded files stay on disk; a taken-over torrent stays in qBittorrent and is only no longer followed. Every id must be in the queue (get_download_queue), or nothing is removed.")]
     public async Task<CallToolResult> RemoveDownload(
-        [Description("The queue ids to remove (1-200).")] int[] ids,
-        CancellationToken ct = default) =>
-        McpToolResults.From(
-            await ApiDownloadOperations.RemoveAsync(ids, MaxRemoveDownloads, queue, qBittorrent, ct),
+        [Description("The ids of the downloads to remove (1-200; id in get_download_queue).")] int[] downloadIds,
+        CancellationToken ct = default)
+    {
+        // Checked here so the error names this tool's argument, not the REST route's ids.
+        if (downloadIds is not { Length: > 0 } || downloadIds.Length > MaxRemoveDownloads)
+        {
+            return McpToolResults.Error(ApiError.Invalid("downloadIds", $"downloadIds must hold between 1 and {MaxRemoveDownloads} ids."));
+        }
+        return McpToolResults.From(
+            await ApiDownloadOperations.RemoveAsync(downloadIds, MaxRemoveDownloads, queue, qBittorrent, ct),
             removal => $"Removed {removal.Removed.Count} downloads from the queue and qBittorrent; their files are kept.");
+    }
 }

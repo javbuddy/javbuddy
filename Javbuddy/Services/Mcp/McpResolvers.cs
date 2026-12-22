@@ -23,7 +23,7 @@ public static class McpResolvers
         var hasCode = !string.IsNullOrWhiteSpace(code);
         if (id is null == !hasCode)
         {
-            return ApiError.Invalid("", "Send either id or code, not both.");
+            return ApiError.Invalid("", "Send either movieId or code, not both.");
         }
         if (id is { } movieId)
         {
@@ -48,7 +48,7 @@ public static class McpResolvers
         var hasName = !string.IsNullOrWhiteSpace(name);
         if (id is null == !hasName)
         {
-            return ApiError.Invalid("", "Send either an actor id or an actor name, not both.");
+            return ApiError.Invalid("", "Send either actorId or the actor's name, not both.");
         }
         if (id is { } actorId)
         {
@@ -82,7 +82,7 @@ public static class McpResolvers
         var hasName = !string.IsNullOrWhiteSpace(name);
         if (id is null == !hasName)
         {
-            return ApiError.Invalid("", "Send either a tag id or a tag name, not both.");
+            return ApiError.Invalid("", "Send either tagId or the tag's name, not both.");
         }
 
         TagListItem? tag;
