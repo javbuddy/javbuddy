@@ -406,49 +406,6 @@ public class NfoSyncServiceTests
     }
 
     [Fact]
-    public async Task SyncAllActorsAsync_ScansAndAlignsLibraryWide()
-    {
-        using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
-        var client = CreateClientFor(factory, root);
-        var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance);
-
-        var folder1 = root.AddMovieFolder("MOV-001");
-        await File.WriteAllTextAsync(Path.Combine(folder1, "MOV-001.nfo"), "<movie><actor><name>Hatano, Yui</name></actor></movie>");
-
-        var folder2 = root.AddMovieFolder("MOV-002");
-        await File.WriteAllTextAsync(Path.Combine(folder2, "MOV-002.nfo"), "<movie><actor><name>Yua Mikami</name></actor></movie>");
-
-        using (var db = factory.CreateDbContext())
-        {
-            var a1 = new Actor { FirstName = "Yui", LastName = "Hatano" };
-            a1.Aliases.Add(new ActorAlias { Name = "Hatano, Yui" });
-            var a2 = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            a2.Aliases.Add(new ActorAlias { Name = "Yua Mikami" });
-            db.Actors.AddRange(a1, a2);
-            db.Movies.AddRange(
-                new Movie { Code = "MOV-001", MetaActresses = "Hatano, Yui" },
-                new Movie { Code = "MOV-002", MetaActresses = "Yua Mikami" });
-            db.SaveChanges();
-        }
-
-        var batchResult = await service.SyncAllActorsAsync();
-
-        Assert.Equal(2, batchResult.TotalMoviesChecked);
-        Assert.Equal(2, batchResult.TotalNfosUpdated);
-        Assert.Equal(2, batchResult.TotalActorsUpdated);
-        Assert.Equal(0, batchResult.FailedCount);
-
-        var nfo1 = await File.ReadAllTextAsync(Path.Combine(folder1, "MOV-001.nfo"));
-        var nfo2 = await File.ReadAllTextAsync(Path.Combine(folder2, "MOV-002.nfo"));
-
-        Assert.Contains("<name>Hatano Yui</name>", nfo1);
-        Assert.Contains("<name>Mikami Yua</name>", nfo2);
-        Assert.Equal([(NfoWriteTrigger.ActorSync, "<movie><actor><name>Hatano, Yui</name></actor></movie>")], NfoHistory(factory, "MOV-001"));
-        Assert.Equal([(NfoWriteTrigger.ActorSync, "<movie><actor><name>Yua Mikami</name></actor></movie>")], NfoHistory(factory, "MOV-002"));
-    }
-
-    [Fact]
     public async Task CheckMovieNfoConflictAsync_DetectsNameDivergence()
     {
         using var factory = new TestDbContextFactory();
@@ -582,7 +539,7 @@ public class NfoSyncServiceTests
     }
 
     [Fact]
-    public async Task SyncMovieNfoAsync_UpdatesNfoAndClearsConflict()
+    public async Task SyncActorAsync_UpdatesNfoAndClearsConflict()
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
@@ -604,6 +561,7 @@ public class NfoSyncServiceTests
         await File.WriteAllTextAsync(nfoPath, nfo);
 
         int movieId;
+        int actorId;
         using (var db = factory.CreateDbContext())
         {
             var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
@@ -613,11 +571,12 @@ public class NfoSyncServiceTests
             db.Movies.Add(movie);
             db.SaveChanges();
             movieId = movie.Id;
+            actorId = actor.Id;
             db.MovieActors.Add(new MovieActor { MovieId = movieId, ActorId = actor.Id });
             db.SaveChanges();
         }
 
-        var syncResult = await service.SyncMovieNfoAsync(movieId);
+        var syncResult = await service.SyncActorAsync(actorId);
 
         Assert.Equal(1, syncResult.UpdatedCount);
 
@@ -1188,7 +1147,7 @@ public class NfoSyncServiceTests
         }
 
         // 4. Update .nfo pushes Javbuddy's authoritative data to disk and clears the conflict
-        var syncResult = await service.SyncMovieNfoAsync(movieId);
+        var syncResult = await service.SyncActorAsync(actorId);
         Assert.Equal(1, syncResult.UpdatedCount);
 
         var updatedXml = await File.ReadAllTextAsync(nfoPath);
@@ -1688,7 +1647,7 @@ public class NfoSyncServiceTests
     }
 
     [Fact]
-    public async Task CheckMovieMetadataConflictAsync_ScalarFieldDiffers_FlagsConflict_WithoutWritingToDisk()
+    public async Task CheckMovieNfoConflictAsync_ScalarFieldDiffers_FlagsConflict_WithoutWritingToDisk()
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
@@ -1712,7 +1671,7 @@ public class NfoSyncServiceTests
             movieId = movie.Id;
         }
 
-        var result = await service.CheckMovieMetadataConflictAsync(movieId);
+        var result = await service.CheckMovieNfoConflictAsync(movieId);
 
         Assert.True(result.HasConflict);
         Assert.Contains("Studio: .nfo has 'Old Studio', canonical is 'New Studio'", result.ConflictDetails);
@@ -1725,7 +1684,7 @@ public class NfoSyncServiceTests
     }
 
     [Fact]
-    public async Task CheckMovieMetadataConflictAsync_ElementPresentButBlank_FlagsConflict()
+    public async Task CheckMovieNfoConflictAsync_ElementPresentButBlank_FlagsConflict()
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
@@ -1744,14 +1703,14 @@ public class NfoSyncServiceTests
             movieId = movie.Id;
         }
 
-        var result = await service.CheckMovieMetadataConflictAsync(movieId);
+        var result = await service.CheckMovieNfoConflictAsync(movieId);
 
         Assert.True(result.HasConflict);
         Assert.Contains("Director: .nfo has '(none)', canonical is 'New Director'", result.ConflictDetails);
     }
 
     [Fact]
-    public async Task CheckMovieMetadataConflictAsync_NoElementAtAll_FlagsConflict()
+    public async Task CheckMovieNfoConflictAsync_NoElementAtAll_FlagsConflict()
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
@@ -1770,14 +1729,14 @@ public class NfoSyncServiceTests
             movieId = movie.Id;
         }
 
-        var result = await service.CheckMovieMetadataConflictAsync(movieId);
+        var result = await service.CheckMovieNfoConflictAsync(movieId);
 
         Assert.True(result.HasConflict);
         Assert.Contains("Label: .nfo has '(none)', canonical is 'New Label'", result.ConflictDetails);
     }
 
     [Fact]
-    public async Task CheckMovieMetadataConflictAsync_ReleaseDateAndRuntimeMissingFromNfo_FlagConflict()
+    public async Task CheckMovieNfoConflictAsync_ReleaseDateAndRuntimeMissingFromNfo_FlagConflict()
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
@@ -1802,7 +1761,7 @@ public class NfoSyncServiceTests
             movieId = movie.Id;
         }
 
-        var result = await service.CheckMovieMetadataConflictAsync(movieId);
+        var result = await service.CheckMovieNfoConflictAsync(movieId);
 
         Assert.True(result.HasConflict);
         Assert.Contains("Release date: .nfo has '(none)', canonical is '2024-06-01'", result.ConflictDetails);
@@ -1810,7 +1769,7 @@ public class NfoSyncServiceTests
     }
 
     [Fact]
-    public async Task CheckMovieMetadataConflictAsync_ValuesAlreadyMatch_NoConflict()
+    public async Task CheckMovieNfoConflictAsync_ValuesAlreadyMatch_NoConflict()
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
@@ -1829,7 +1788,7 @@ public class NfoSyncServiceTests
             movieId = movie.Id;
         }
 
-        var result = await service.CheckMovieMetadataConflictAsync(movieId);
+        var result = await service.CheckMovieNfoConflictAsync(movieId);
 
         Assert.False(result.HasConflict);
         await using var verifyDb = await factory.CreateDbContextAsync();
@@ -1838,7 +1797,7 @@ public class NfoSyncServiceTests
     }
 
     [Fact]
-    public async Task CheckMovieMetadataConflictAsync_RatingDriftWithNoNfoElement_IsNotFlagged()
+    public async Task CheckMovieNfoConflictAsync_RatingDriftWithNoNfoElement_IsNotFlagged()
     {
         // Rating/rating votes aren't editable through the metadata editor modal and the sync never
         // writes them, so a missing <rating> must not be drift — otherwise every movie whose .nfo
@@ -1860,13 +1819,13 @@ public class NfoSyncServiceTests
             movieId = movie.Id;
         }
 
-        var result = await service.CheckMovieMetadataConflictAsync(movieId);
+        var result = await service.CheckMovieNfoConflictAsync(movieId);
 
         Assert.False(result.HasConflict);
     }
 
     [Fact]
-    public async Task CheckMovieMetadataConflictAsync_MissingMovieStatus_NoOp()
+    public async Task CheckMovieNfoConflictAsync_MissingMovieStatus_NoOp()
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
@@ -1885,13 +1844,13 @@ public class NfoSyncServiceTests
             movieId = movie.Id;
         }
 
-        var result = await service.CheckMovieMetadataConflictAsync(movieId);
+        var result = await service.CheckMovieNfoConflictAsync(movieId);
 
         Assert.False(result.HasConflict);
     }
 
     [Fact]
-    public async Task CheckMovieMetadataConflictAsync_NoLocalNfo_NoOp()
+    public async Task CheckMovieNfoConflictAsync_NoLocalNfo_NoOp()
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
@@ -1907,7 +1866,7 @@ public class NfoSyncServiceTests
             movieId = movie.Id;
         }
 
-        var result = await service.CheckMovieMetadataConflictAsync(movieId);
+        var result = await service.CheckMovieNfoConflictAsync(movieId);
 
         Assert.False(result.HasConflict);
     }
@@ -2197,24 +2156,26 @@ public class NfoSyncServiceTests
     }
 
     [Fact]
-    public async Task SyncMovieNfoAsync_ReportsDriftThePartialWriteLeftBehind_AsJavbuddyChanged()
+    public async Task SyncActorAsync_ReportsDriftThePartialWriteLeftBehind_AsJavbuddyChanged()
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
         var (service, _, movieId, nfoPath) = await SeedDriftMovieAsync(factory, root);
         await service.CheckMovieNfoConflictAsync(movieId);
 
-        // Javbuddy renames the actor and edits the title; SyncMovieNfoAsync only syncs actors.
+        int actorId;
+        // Javbuddy renames the actor and edits the title; SyncActorAsync only syncs the actor's name.
         using (var db = factory.CreateDbContext())
         {
             var actor = db.Actors.Single();
+            actorId = actor.Id;
             actor.LastName = "Mikami2";
             db.ActorAliases.Add(new ActorAlias { ActorId = actor.Id, Name = "Mikami Yua" });
             db.Movies.Single(m => m.Id == movieId).MetaTitle = "Title B";
             db.SaveChanges();
         }
 
-        var sync = await service.SyncMovieNfoAsync(movieId);
+        var sync = await service.SyncActorAsync(actorId);
 
         Assert.Equal(1, sync.UpdatedCount);
         Assert.Contains("<name>Mikami2 Yua</name>", await File.ReadAllTextAsync(nfoPath));
@@ -2336,7 +2297,7 @@ public class NfoSyncServiceTests
         UpdateMovie(factory, movieId, m => m.MetaRatingScore = 5);
         await service.CheckMovieNfoConflictAsync(movieId);
         UpdateMovie(factory, movieId, m => m.MetaRatingScore = 8);
-        await service.CheckMovieMetadataConflictAsync(movieId);
+        await service.CheckMovieNfoConflictAsync(movieId);
         Assert.Equal(NfoDriftKind.JavbuddyChanged, Reload(factory, movieId).NfoDriftKind);
         var before = await File.ReadAllTextAsync(nfoPath);
 
@@ -2376,7 +2337,7 @@ public class NfoSyncServiceTests
     }
 
     [Fact]
-    public async Task SyncAllActorsAsync_LeavesAnUnidentifiedPerformersNameOutOfEveryNfo()
+    public async Task SyncActorAsync_LeavesAnUnidentifiedPerformersNameOutOfTheNfo()
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
@@ -2385,6 +2346,7 @@ public class NfoSyncServiceTests
         var folder = root.AddMovieFolder("MOV-009");
         // The name on disk is one the placeholder answers to: a real actor would be renamed to their canonical name.
         await File.WriteAllTextAsync(Path.Combine(folder, "MOV-009.nfo"), "<movie><actor><name>Alt</name></actor></movie>");
+        int placeholderId;
         using (var db = factory.CreateDbContext())
         {
             var movie = new Movie { Code = "MOV-009", MetaActresses = "Alt" };
@@ -2394,11 +2356,14 @@ public class NfoSyncServiceTests
             placeholder.Aliases.Add(new ActorAlias { Name = "Alt" });
             db.Actors.Add(placeholder);
             db.SaveChanges();
+            db.MovieActors.Add(new MovieActor { MovieId = movie.Id, ActorId = placeholder.Id });
+            db.SaveChanges();
+            placeholderId = placeholder.Id;
         }
 
-        var result = await service.SyncAllActorsAsync();
+        var result = await service.SyncActorAsync(placeholderId);
 
-        Assert.Equal(0, result.TotalActorsUpdated);
+        Assert.Equal(0, result.UpdatedCount);
         Assert.DoesNotContain("Redhead", await File.ReadAllTextAsync(Path.Combine(folder, "MOV-009.nfo")));
     }
 }
