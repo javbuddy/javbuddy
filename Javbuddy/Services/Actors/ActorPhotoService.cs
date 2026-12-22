@@ -259,7 +259,7 @@ public sealed class ActorPhotoService(
 
         // The display name (a one-name actor sorts under her name, a placeholder under its label) has no SQL form.
         // OrderBy is stable, so each actor's photos stay newest first.
-        return sort == "actor" ? [.. items.OrderBy(p => p.ActorDisplayName, StringComparer.CurrentCultureIgnoreCase)] : items;
+        return sort == "actor" ? [.. items.OrderBy(p => p.ActorDisplayName, StringComparer.OrdinalIgnoreCase)] : items;
     }
 
     public async Task<IReadOnlyList<ActorWithPhotoCountSummary>> GetActorsWithPhotosAsync(CancellationToken ct = default)
@@ -284,7 +284,7 @@ public sealed class ActorPhotoService(
                 g.ActorId,
                 ActorDisplayName.For(g.FirstName, g.LastName, g.PlaceholderMovieId),
                 g.Count))
-            .OrderBy(a => a.DisplayName)
+            .OrderBy(a => a.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
 

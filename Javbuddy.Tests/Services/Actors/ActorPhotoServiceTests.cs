@@ -1,3 +1,4 @@
+using System.Globalization;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Ffmpeg;
@@ -511,6 +512,35 @@ public class ActorPhotoServiceTests : IDisposable
 
         Assert.Equal(["Fukada Eimi", "Madonna", "Mikami Yua", "Mikami Yua"], photos.Select(p => p.ActorDisplayName));
         Assert.Equal([3.0, 1.0], photos.Skip(2).Select(p => p.AspectRatio));
+    }
+
+    // English sorts "Ä" next to "A"; the actor names sort the same whatever the server's language is.
+    [Fact]
+    public async Task ActorNames_SortDoesNotDependOnTheServersLanguage()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var accented = new Actor { FirstName = "Änne" };
+            var plain = new Actor { FirstName = "Zoe" };
+            db.Actors.AddRange(accented, plain);
+            await db.SaveChangesAsync();
+            db.ActorPhotos.AddRange(new ActorPhoto { ActorId = accented.Id }, new ActorPhoto { ActorId = plain.Id });
+            await db.SaveChangesAsync();
+        }
+        var service = CreateService(factory);
+
+        var previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+        try
+        {
+            Assert.Equal(["Zoe", "Änne"], (await service.GetGlobalPhotosAsync(new GlobalPhotoFilter(Sort: "actor"))).Select(p => p.ActorDisplayName));
+            Assert.Equal(["Zoe", "Änne"], (await service.GetActorsWithPhotosAsync()).Select(a => a.DisplayName));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 
     [Fact]
