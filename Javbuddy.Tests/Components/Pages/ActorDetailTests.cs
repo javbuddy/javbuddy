@@ -1922,7 +1922,7 @@ public class ActorDetailTests : InteractiveBunitContext
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
         cut.WaitForAssertion(() => Assert.Contains("No photos in this selection yet.", cut.Markup));
 
-        // Simulate an enrichment importing a photo (ActorService.ImportOrEnrichFromMinnanoAvAsync
+        // Simulate an enrichment importing a photo (ActorImportService.ImportOrEnrichFromMinnanoAvAsync
         // would have written this row) and then raising the same OnEnriched callback EnrichActor fires.
         photos.Add(new ActorPhotoSummary(1, null, DateTime.UtcNow));
         var searchModal = cut.FindComponent<MinnanoAvMetadataSearchModal>();

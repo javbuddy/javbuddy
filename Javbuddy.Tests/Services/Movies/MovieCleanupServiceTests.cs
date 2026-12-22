@@ -341,7 +341,7 @@ public class MovieCleanupServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
         using var elsewhere = new TempRoot();
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.ResolveMovieFolderPathAsync("OUT-1", Arg.Any<CancellationToken>()).Returns(elsewhere.AddMovieFolder("OUT-1"));
         localLibraryClient.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns([root.Path]);
         var refused = new Movie { Code = "OUT-1", Status = MovieStatus.Got };

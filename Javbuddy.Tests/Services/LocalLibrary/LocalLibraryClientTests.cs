@@ -2072,7 +2072,7 @@ public class LocalLibraryClientTests
     }
 
     [Fact]
-    public async Task FindMovieFolderAsync_ResolvesNestedDirectoriesAndDiscoversCodes()
+    public async Task ResolveMovieFolderPathAsync_ResolvesNestedDirectoriesAndDiscoversCodes()
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
@@ -2085,7 +2085,7 @@ public class LocalLibraryClientTests
 
         var client = CreateClientFor(factory, root);
 
-        // FindMovieFolderAsync should find nested directory
+        // ResolveMovieFolderPathAsync should find nested directory
         var resolvedDir = await client.ResolveLiveLocalFilePathAsync("BBB-002", "poster.jpg");
         // Also ListMovieCodesAsync should discover BBB-002
         var codes = await client.ListMovieCodesAsync();
