@@ -101,7 +101,8 @@ public static class BackupDatabase
 
     /// <summary>Migrates the backup at <paramref name="backupPath"/> to the current schema and throws, naming every
     /// problem, if Postgres would refuse some of its rows (see <see cref="DatabaseCopier.FindIncompatibleValuesAsync"/>).
-    /// Reads nothing from the Postgres database itself.</summary>
+    /// Reads nothing from the Postgres database itself. Call it before <see cref="RestoreIntoPostgresAsync"/>, which
+    /// doesn't check again.</summary>
     public static async Task CheckRestorableIntoPostgresAsync(string backupPath, string postgresConnectionString, CancellationToken ct)
     {
         await using var source = OpenContext(backupPath);

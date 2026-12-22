@@ -86,7 +86,7 @@ public class DatabaseCopierTests
     }
 
     [PostgresFact]
-    public async Task CopyAll_IntoPostgres_RefusesANulCharacter_WithoutWritingAnything()
+    public async Task ThrowIfIncompatible_NamesANulCharacterPostgresRefuses()
     {
         using var sqlite = SqliteFactory();
         await using (var db = sqlite.CreateDbContext())
@@ -101,9 +101,8 @@ public class DatabaseCopierTests
         {
             await using var from = sqlite.CreateDbContext();
             await using var to = PostgresContext(postgres);
-            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => DatabaseCopier.CopyAllAsync(from, to));
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => DatabaseCopier.ThrowIfIncompatibleAsync(from, to.Model));
             Assert.Contains("Movies.Title (1 row(s) containing a NUL character)", ex.Message);
-            Assert.Equal(0, await to.Tags.CountAsync());
         }
         finally
         {
