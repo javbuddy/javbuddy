@@ -271,7 +271,7 @@ public sealed class McpMovieWriteTools(
         // The same approved-only rule as tag_movie, for every tag it would add.
         foreach (var tagId in addTagIds?.Distinct() ?? [])
         {
-            if ((await McpResolvers.ResolveTagAsync(tagId, null, approvedOnly: true, tags, ct)).Error is { } tagError)
+            if (await McpResolvers.CheckApprovedTagAsync(tagId, tags, ct) is { } tagError)
             {
                 return McpToolResults.Error(tagError);
             }
