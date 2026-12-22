@@ -12,6 +12,14 @@ public class MediaServerItemDto
 
     [JsonPropertyName("Name")]
     public string? Name { get; set; }
+
+    /// <summary>Only returned when the lookup asks for it (<c>fields=</c>), as is <see cref="Path"/>.</summary>
+    [JsonPropertyName("OriginalTitle")]
+    public string? OriginalTitle { get; set; }
+
+    /// <summary>The item's file path on the media server.</summary>
+    [JsonPropertyName("Path")]
+    public string? Path { get; set; }
 }
 
 public record MediaServerLookupResult(bool Success, IReadOnlyList<MediaServerItemDto>? Items, string? ErrorMessage);

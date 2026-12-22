@@ -275,7 +275,7 @@ public class ActorServiceTests
         await using (var db = await factory.CreateDbContextAsync())
         {
             var movie = new Movie { Code = "TEST-001", MetaActresses = "Mikami Yua, 新木希空" };
-            var actor = new Actor { FirstName = "Old", LastName = "Name" };
+            var actor = new Actor { FirstName = "Old", LastName = "Name", JellyfinRetryAt = DateTime.UtcNow.AddDays(7) };
             db.Movies.Add(movie);
             db.Actors.Add(actor);
             await db.SaveChangesAsync();
@@ -307,6 +307,7 @@ public class ActorServiceTests
             Assert.Equal("みかみ ゆあ", updated.JapaneseNameKana);
             Assert.Equal("Yua Mikami", updated.R18DevName);
             Assert.Equal("guid-1234", updated.JellyfinPersonId);
+            Assert.Null(updated.JellyfinRetryAt);
             Assert.Equal(200, updated.R18DevId);
 
             // Verified that MovieActor association was synchronized

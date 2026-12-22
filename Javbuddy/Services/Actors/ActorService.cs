@@ -390,6 +390,11 @@ public class ActorService(
             }
         }
 
+        if (namesChanged || !string.Equals(actor.JellyfinPersonId, jellyfinPersonId, StringComparison.Ordinal))
+        {
+            // Whatever the link sync didn't find was under the old names (or link), so it looks again at its next run.
+            actor.JellyfinRetryAt = null;
+        }
         actor.FirstName = firstName;
         actor.LastName = lastName;
         actor.JapaneseNameKanji = kanji;

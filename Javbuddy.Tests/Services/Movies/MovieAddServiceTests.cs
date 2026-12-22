@@ -118,7 +118,11 @@ public class MovieAddServiceTests
         using var factory = new TestDbContextFactory();
         var jellyfinClient = Substitute.For<IJellyfinClient>();
         jellyfinClient.LookupMovieAsync("ABC-123", Arg.Any<CancellationToken>())
-            .Returns(new MediaServerLookupResult(true, [new JellyfinItemDto { Id = "item-1", ServerId = "server-1" }], null));
+            .Returns(new MediaServerLookupResult(true,
+                [
+                    new JellyfinItemDto { Id = "wrong", ServerId = "server-1", Name = "ABC-1234" },
+                    new JellyfinItemDto { Id = "item-1", ServerId = "server-1", Name = "ABC-123" },
+                ], null));
 
         await CreateService(factory, jellyfinClient: jellyfinClient).AddAsync("ABC-123");
 

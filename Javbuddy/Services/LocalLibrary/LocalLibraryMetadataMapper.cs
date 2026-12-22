@@ -178,6 +178,8 @@ public static class LocalLibraryMetadataMapper
         movie.MediaNfoLastWriteUtc = null;
         movie.MediaImagesSignature = null;
         movie.FileAddedAt = null;
+        // When a file comes back, the Jellyfin link sync looks it up at once instead of waiting out an old back-off.
+        movie.JellyfinRetryAt = null;
 
         movie.MediaContainerFormat = null;
         movie.MediaContainerFormatProfile = null;

@@ -66,8 +66,9 @@
         <hr />
         <h6>Background link sync</h6>
         <p class="text-muted mb-1">
-            Every @(linkSyncIntervalHours) hours, looks up any movie or actor not yet linked to Jellyfin and
-            stores the link if found. The interval is configurable via the
+            Every @(linkSyncIntervalHours) hours, looks up movies you have and actors not yet linked to Jellyfin and
+            stores the link if found. One Jellyfin doesn't have is tried again less and less often, down to
+            once every @(JellyfinLinkSyncTask.MaximumRetryDelay.Days) days. The interval is configurable via the
             <code>Jellyfin__LinkSyncIntervalHours</code> environment variable.
         </p>
         @if (lastLinkSyncAt is null)
