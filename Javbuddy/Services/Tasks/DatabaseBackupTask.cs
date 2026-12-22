@@ -15,6 +15,8 @@ public sealed class DatabaseBackupTask(IBackupService backups, IBackupSettingsSe
     /// a fresh install shouldn't go its first day (or week) without one.</summary>
     public bool RunImmediatelyWhenNeverRun => true;
 
+    public string? OffSummary => "automatic backups are off";
+
     /// <summary>The configured frequency, or a daily check while automatic backups are off so that turning them on
     /// takes effect within a day.</summary>
     public TimeSpan GetInterval()
@@ -27,7 +29,7 @@ public sealed class DatabaseBackupTask(IBackupService backups, IBackupSettingsSe
     {
         if (!(await settings.GetEffectiveAsync(ct)).Enabled)
         {
-            return "automatic backups are off";
+            return OffSummary;
         }
 
         progress.Report(new TaskProgress(0, 1, "Backing up the database"));

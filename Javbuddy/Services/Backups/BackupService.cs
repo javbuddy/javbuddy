@@ -1,4 +1,5 @@
 using Javbuddy.Services.Common;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Metrics;
 
 namespace Javbuddy.Services.Backups;
@@ -37,7 +38,8 @@ public sealed class BackupService(
     IBackupSettingsService settingsService,
     TimeProvider time,
     ILogger<BackupService> logger,
-    JavbuddyMetrics? metrics = null) : IBackupService
+    JavbuddyMetrics? metrics = null,
+    DatabaseMaintenanceGate? maintenanceGate = null) : IBackupService
 {
     /// <summary>The largest import accepted, and the largest database taken out of an archive.</summary>
     public const long MaxArchiveBytes = 4L * 1024 * 1024 * 1024;
@@ -94,6 +96,8 @@ public sealed class BackupService(
 
     public async Task<BackupEntry> CreateAsync(BackupKind kind, CancellationToken ct = default)
     {
+        // Before the backup lock, so the list can still be read while a backup waits for a vacuum.
+        using var access = maintenanceGate is null ? null : await maintenanceGate.EnterSharedAsync(ct);
         await gate.WaitAsync(ct);
         try
         {

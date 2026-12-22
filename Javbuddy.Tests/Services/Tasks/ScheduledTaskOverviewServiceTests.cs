@@ -35,6 +35,35 @@ public class ScheduledTaskOverviewServiceTests
         await db.SaveChangesAsync();
     }
 
+    [Theory]
+    [InlineData("it's off", 1)]
+    [InlineData("imported 5", 7)]
+    public async Task GetOverviewAsync_AfterARunThatFoundItsFeatureOff_TheTaskIsDueWithinADay(string summary, int expectedDays)
+    {
+        using var factory = new TestDbContextFactory();
+        var endedAt = new DateTime(2026, 9, 1, 12, 0, 0, DateTimeKind.Utc);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.ScheduledTaskRuns.Add(new ScheduledTaskRun
+            {
+                TaskName = "import",
+                QueuedAt = endedAt,
+                StartedAt = endedAt,
+                EndedAt = endedAt,
+                Success = true,
+                Outcome = ScheduledTaskOutcome.Succeeded,
+                ResultSummary = summary,
+            });
+            await db.SaveChangesAsync();
+        }
+        var task = Task("import", TimeSpan.FromDays(7));
+        task.OffSummary.Returns("it's off");
+
+        var overview = await new ScheduledTaskOverviewService(factory, [task], new ScheduledTaskRunTracker()).GetOverviewAsync();
+
+        Assert.Equal(endedAt.AddDays(expectedDays), Assert.Single(overview.Rows).NextExecution);
+    }
+
     [Fact]
     public async Task GetOverviewAsync_RowUsesLastFinishedRunForLastExecutionDurationAndNextDue()
     {

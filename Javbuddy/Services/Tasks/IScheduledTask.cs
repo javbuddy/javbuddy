@@ -44,6 +44,16 @@ public interface IScheduledTask
     /// matters (database backups) opts out.</summary>
     bool RunImmediatelyWhenNeverRun => false;
 
+    /// <summary>The exact summary <see cref="RunAsync"/> returns when it did nothing because the task's feature is off;
+    /// null for a task that can't be off. After such a run the task is due again within a day
+    /// (<see cref="ScheduledTaskSchedule.OffRecheckInterval"/>) rather than a full interval later, so turning the feature
+    /// on takes effect within a day.</summary>
+    string? OffSummary => null;
+
+    /// <summary>True for a task that takes the exclusive access to the <c>DatabaseMaintenanceGate</c> itself (Database
+    /// Maintenance), which it would wait for forever if its run already held shared access, as every other task's does.</summary>
+    bool EntersMaintenanceGateItself => false;
+
     TimeSpan GetInterval();
 
     /// <summary>Does the work and returns a short human-readable summary (e.g. "checked 3623,

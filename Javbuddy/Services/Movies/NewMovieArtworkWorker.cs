@@ -1,4 +1,5 @@
 using System.Threading.Channels;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Metrics;
 
 namespace Javbuddy.Services.Movies;
@@ -22,7 +23,8 @@ public sealed class NewMovieArtworkWorker(
     IServiceScopeFactory scopeFactory,
     NewMovieArtworkSignal signal,
     ILogger<NewMovieArtworkWorker> logger,
-    TimeSpan? retryDelay = null) : BackgroundService
+    TimeSpan? retryDelay = null,
+    DatabaseMaintenanceGate? maintenanceGate = null) : BackgroundService
 {
     private readonly TimeSpan retryDelay = retryDelay ?? TimeSpan.FromSeconds(30);
 
@@ -52,6 +54,7 @@ public sealed class NewMovieArtworkWorker(
     // One pass, as one trace; a failure is recorded on it before the loop's handler retries.
     private async Task GeneratePendingAsync(CancellationToken ct)
     {
+        using var access = maintenanceGate is null ? null : await maintenanceGate.EnterSharedAsync(ct);
         using var span = JavbuddyTracing.StartRoot("new movie artwork");
         try
         {

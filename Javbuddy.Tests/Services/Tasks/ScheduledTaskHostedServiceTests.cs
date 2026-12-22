@@ -18,7 +18,7 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
     private static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan Failsafe = TimeSpan.FromSeconds(30);
 
-    private sealed class CountingTask(string name, TimeSpan interval, bool recordRunHistory = true, bool runImmediately = true, Func<int>? onInterval = null) : IScheduledTask
+    private sealed class CountingTask(string name, TimeSpan interval, bool recordRunHistory = true, bool runImmediately = true, Func<int>? onInterval = null, string? offSummary = null) : IScheduledTask
     {
         private int runs;
         private readonly SemaphoreSlim ran = new(0);
@@ -27,6 +27,7 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
         public string Description => "";
         public bool RecordRunHistory { get; } = recordRunHistory;
         public bool RunImmediatelyWhenNeverRun { get; } = runImmediately;
+        public string? OffSummary { get; } = offSummary;
         public int Runs => Volatile.Read(ref runs);
 
         public TimeSpan GetInterval()
@@ -154,6 +155,55 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
         Assert.Equal(1, weekly.Runs);
         await using var check = await factory.CreateDbContextAsync();
         Assert.Equal(firstSeen, (await check.ScheduledTaskBaselines.SingleAsync()).FirstSeenAt, TimeSpan.FromMicroseconds(1));
+    }
+
+    [Fact]
+    public async Task TasksFirstSeenTogether_GetTheirFirstRunsStaggered_ExceptFrequentAndImmediateOnes()
+    {
+        await StartAsync(
+            new CountingTask("Daily A", TimeSpan.FromDays(1), runImmediately: false),
+            new CountingTask("Frequent", TimeSpan.FromSeconds(30), runImmediately: false),
+            new CountingTask("Daily B", TimeSpan.FromDays(1), runImmediately: false),
+            new CountingTask("Immediate", TimeSpan.FromDays(1)),
+            new CountingTask("Daily C", TimeSpan.FromDays(1), runImmediately: false));
+
+        await time.AdvanceWhenWaitingAsync(Minute);
+        await time.WaitForTimerAsync();
+
+        await using var db = await factory.CreateDbContextAsync();
+        var seen = await db.ScheduledTaskBaselines.ToDictionaryAsync(b => b.TaskName, b => b.FirstSeenAt);
+        var stagger = ScheduledTaskSchedule.FirstRunStagger;
+        Assert.Equal(seen["Daily A"], seen["Frequent"]);
+        Assert.Equal(seen["Daily A"], seen["Immediate"]);
+        Assert.Equal(stagger, seen["Daily B"] - seen["Daily A"]);
+        Assert.Equal(stagger * 2, seen["Daily C"] - seen["Daily A"]);
+    }
+
+    [Fact]
+    public async Task ATaskWhoseLastRunFoundItsFeatureOff_RunsAgainADayLater_NotAFullIntervalLater()
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.ScheduledTaskRuns.Add(new ScheduledTaskRun
+            {
+                TaskName = "Weekly",
+                QueuedAt = now.AddDays(-1),
+                StartedAt = now.AddDays(-1),
+                EndedAt = now.AddDays(-1),
+                Success = true,
+                Outcome = ScheduledTaskOutcome.Succeeded,
+                ResultSummary = "it's off",
+            });
+            await db.SaveChangesAsync();
+        }
+        var weekly = new CountingTask("Weekly", TimeSpan.FromDays(7), runImmediately: false, offSummary: "it's off");
+        await StartAsync(weekly);
+
+        await time.AdvanceWhenWaitingAsync(Minute);
+        await weekly.WaitForRunAsync();
+
+        Assert.Equal(1, weekly.Runs);
     }
 
     [Fact]

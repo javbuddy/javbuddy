@@ -16,6 +16,7 @@ public class MovieDiscoveryScanTaskTests
         var summary = await new MovieDiscoveryScanTask(discovery, settings).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
 
         Assert.Contains("off", summary);
+        Assert.Equal(new MovieDiscoveryScanTask(discovery, settings).OffSummary, summary);
         await discovery.DidNotReceiveWithAnyArgs().RunScanAsync(default, default);
     }
 
