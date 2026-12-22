@@ -84,6 +84,25 @@ public class ActorImageDataStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task DefaultStaging_IsPerInstance_SoAnotherStartingUpDoesNotPurgeAnInFlightUpload()
+    {
+        // Two apps on one host (or two a test run hosts) share the OS temp directory; the second one starting up
+        // used to purge the first's staged original between staging and commit (#359).
+        var stores = new ObjectStoreProvider(new FileSystemObjectStore(testDir), testDir);
+        using var first = new ActorImageDataStore(stores);
+        var storageId = Guid.NewGuid();
+        var bytes = CreateValidPngBytes();
+        var extension = await first.StageAsync(storageId, bytes);
+
+        using (new ActorImageDataStore(stores))
+        {
+        }
+        await first.CommitAsync(storageId);
+
+        Assert.Equal(bytes, await first.ReadAsync(storageId, extension));
+    }
+
+    [Fact]
     public async Task ExistingFile_IsFoundWhateverItsExtension()
     {
         // A file moved in from the old actor images folder keeps its extension.

@@ -8,7 +8,8 @@ namespace Javbuddy.Services.Images;
 /// <c>actor-images/&lt;2 hex&gt;/&lt;guid&gt;.&lt;ext&gt;</c>, separately from the disposable
 /// WebP cache. Staging for in-flight
 /// uploads always lives under the local OS temp directory, never the store, so staged writes don't
-/// hit a network-mounted volume; committing writes the staged bytes to the store.
+/// hit a network-mounted volume; committing writes the staged bytes to the store. Each instance stages
+/// in a folder of its own, since the temp directory is shared with every other process on the host.
 /// Writing and staging return the extension the bytes are kept under; callers record it next to the
 /// storage id and pass it back so each access is a single request against the exact key
 ///. A null extension (rows from before it was recorded) falls back to listing
@@ -47,19 +48,25 @@ public interface IActorImageDataStore
 
 public sealed record StoredActorImageSource(Guid StorageId, string Extension, DateTimeOffset LastModified);
 
-public sealed class ActorImageDataStore : IActorImageDataStore
+public sealed class ActorImageDataStore : IActorImageDataStore, IDisposable
 {
     private readonly IObjectStore store;
     private string TempPath { get; }
 
-    /// <summary>stagingPath defaults to a fixed folder under the OS temp directory; tests pass their
-    /// own, since the constructor purges it.</summary>
+    /// <summary>stagingPath defaults to a new folder under the OS temp directory, unique to this instance: a fixed
+    /// one was shared by every Javbuddy process on the host (and every app a test run hosts), so one starting up
+    /// purged another's in-flight uploads between staging and commit, and the photo was saved without its original.
+    /// Leftovers of a killed run are swept at the next start (StartupTempFiles, the javbuddy-* entries). Tests pass
+    /// their own path, which the constructor purges.</summary>
     public ActorImageDataStore(IObjectStoreProvider stores, string? stagingPath = null)
     {
         store = stores.Get(ObjectStoreArea.ActorImages);
-        TempPath = stagingPath ?? Path.Combine(Path.GetTempPath(), "javbuddy-actor-image-staging");
+        TempPath = stagingPath ?? Path.Combine(Path.GetTempPath(), $"javbuddy-actor-image-staging-{Guid.NewGuid():N}");
         PurgeStaging();
     }
+
+    /// <summary>Removes this instance's staging folder when the app shuts down.</summary>
+    public void Dispose() => PurgeStaging();
 
     public async Task<string> StageAsync(Guid storageId, ReadOnlyMemory<byte> bytes, CancellationToken ct = default)
     {
