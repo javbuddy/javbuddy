@@ -21,7 +21,11 @@ namespace Javbuddy.Tests.Components.Pages;
 /// plain DB seed, which already covers the extracted components' wiring.</summary>
 public class ActorMissingTests : InteractiveBunitContext
 {
-    public ActorMissingTests() => JSInterop.AllowEscapeKeys();
+    public ActorMissingTests()
+    {
+        JSInterop.AllowEscapeKeys();
+        JSInterop.SetupModule("./Components/Shared/VirtualizedGrid.razor.js").Mode = JSRuntimeMode.Loose;
+    }
 
     private TestDbContextFactory SetUpServices(IR18DevDumpStore? dumpStore = null)
     {

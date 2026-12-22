@@ -1,6 +1,5 @@
 using Bunit;
 using Javbuddy.Components.Pages;
-using Javbuddy.Components.Pages.MovieDiscoverSections;
 using Javbuddy.Components.Shared;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
@@ -504,7 +503,7 @@ public class MovieDiscoverTests : BunitContext
         var cut = Render<MovieDiscover>();
 
         var cards = cut.FindAll("article.discover-candidate-card");
-        Assert.Equal(DiscoverSectionWindow.InitialSize, cards.Count);
+        Assert.Equal(MovieDiscover.InitialSectionSize, cards.Count);
         Assert.Contains("SIVR-001", cards[0].TextContent);
         // The header still counts the whole section, and the grid reserves the height of all of it.
         Assert.Contains("40 new", cut.Find(".discover-studio-count").TextContent);
@@ -532,7 +531,7 @@ public class MovieDiscoverTests : BunitContext
         Assert.Equal(8, moodyzCards.Count);
         Assert.Contains("SIVR-119", moodyzCards[0].TextContent); // index 18 of a section starting at id 101
         Assert.Equal("18", sections[1].QuerySelector(".virtualized-grid-spacer")!.GetAttribute("data-window-start"));
-        Assert.Equal(DiscoverSectionWindow.InitialSize, sections[0].QuerySelectorAll("article.discover-candidate-card").Count());
+        Assert.Equal(MovieDiscover.InitialSectionSize, sections[0].QuerySelectorAll("article.discover-candidate-card").Count());
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 
 namespace Javbuddy.Tests.Services.Actors;
@@ -72,6 +73,44 @@ public class ActorDetailQueryServiceTests
     }
 
     // A crop rewrites the movie's cached poster, so its thumbnail URL must change with it.
+    [Fact]
+    public async Task GetWindowAsync_IsTheSliceOfTheLoadedFilmographyInItsDefaultOrder_WithItsCounts()
+    {
+        using var factory = new TestDbContextFactory();
+        int actorId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+            var movies = Enumerable.Range(1, 30).Select(i => new Movie
+            {
+                Code = $"WIN-{i:000}",
+                Status = i % 3 == 0 ? MovieStatus.Missing : MovieStatus.Got,
+                // Ties and missing dates, which the primary key and the nulls-last rule have to order the same way.
+                MetaReleaseDate = i % 5 == 0 ? null : new DateTime(2020 + i % 4, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            }).ToList();
+            db.Movies.AddRange(movies);
+            db.Movies.Add(new Movie { Code = "OTH-001", Status = MovieStatus.Got });
+            db.Actors.Add(actor);
+            await db.SaveChangesAsync();
+            db.MovieActors.AddRange(movies.Select(m => new MovieActor { MovieId = m.Id, ActorId = actor.Id }));
+            await db.SaveChangesAsync();
+            actorId = actor.Id;
+        }
+        var service = new ActorDetailQueryService(factory);
+        var loaded = MovieSortOrders.Apply((await service.GetMoviesAsync(actorId)).AsQueryable(), ActorDetailQueryService.DefaultSort, m => m.CreatedAt).ToList();
+
+        var window = await service.GetWindowAsync(actorId, 10, 8);
+
+        Assert.Equal(loaded.Skip(10).Take(8).Select(m => m.Code), window.Movies.Select(m => m.Code));
+        Assert.Equal(10, window.Start);
+        Assert.Equal(new MovieStatusCounts(30, 10, 20), window.Counts);
+
+        var pastTheEnd = await service.GetWindowAsync(actorId, 500, 8);
+
+        Assert.Equal(22, pastTheEnd.Start);
+        Assert.Equal(loaded.Skip(22).Select(m => m.Code), pastTheEnd.Movies.Select(m => m.Code));
+    }
+
     [Fact]
     public async Task GetMoviesAsync_PosterVersionChangesWhenCachedPosterIsRewritten()
     {

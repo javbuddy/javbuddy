@@ -1,5 +1,6 @@
 using Bunit;
 using Javbuddy.Components.Pages;
+using Javbuddy.Components.Pages.ActorDetailSections;
 using Javbuddy.Components.Shared;
 using Javbuddy.Data;
 using Javbuddy.Models;
@@ -7,6 +8,7 @@ using Javbuddy.Services.ActorEnrichment;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Jellyfin;
 using Javbuddy.Services.MinnanoAv;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.SceneMedia;
@@ -242,9 +244,10 @@ public class ActorDetailTests : InteractiveBunitContext
             await db.SaveChangesAsync();
         }
 
-        var module = JSInterop.SetupModule("./Components/Pages/ActorDetailSections/ActorMoviesSection.razor.js");
+        var module = JSInterop.SetupModule("./Components/Shared/VirtualizedGrid.razor.js");
+        module.Setup<bool>("init", _ => true).SetResult(true);
         List<string?> TrackedKeys() => module.Invocations
-            .Where(i => i.Identifier == "trackScroll").Select(i => i.Arguments[0]?.ToString()).ToList();
+            .Where(i => i.Identifier == "init").Select(i => i.Arguments[5]!.GetType().GetProperty("scrollStorageKey")!.GetValue(i.Arguments[5])?.ToString()).ToList();
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
         cut.WaitForAssertion(() => Assert.Equal(["javbuddy-actor-detail-scroll-Mikami Yua"], TrackedKeys()));
@@ -1191,7 +1194,7 @@ public class ActorDetailTests : InteractiveBunitContext
     }
 
     [Fact]
-    public async Task ActorDetail_LargeFilmography_RendersOnlyFirstBatchEager_RestAsJsLazy()
+    public async Task ActorDetail_LargeFilmography_RendersOneWindow_WithEveryPostersImageInTheMarkup()
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
@@ -1199,7 +1202,7 @@ public class ActorDetailTests : InteractiveBunitContext
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
-        const int movieCount = 32;
+        const int movieCount = 300;
         var baseTime = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         var movies = Enumerable.Range(0, movieCount)
             .Select(i => new Movie
@@ -1230,22 +1233,126 @@ public class ActorDetailTests : InteractiveBunitContext
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
         var images = cut.FindAll(".poster-card img");
-        Assert.Equal(movieCount, images.Count);
+        Assert.Equal(GridWindow.InitialSize, images.Count);
+        Assert.All(images, img => Assert.NotNull(img.GetAttribute("src")));
+        Assert.Contains("(300)", cut.Find(".actor-detail-movies-count").TextContent);
+    }
 
-        for (var i = 0; i < movieCount; i++)
+    private (IActorDetailQueryService Query, TaskCompletionSource<List<Movie>> AllMovies) SetUpHandoverPage(int windowStart = 0, string? windowCookie = null)
+    {
+        var factory = TestDbContextFactory.ForComponents();
+        Services.AddSingleton<IDbContextFactory<AppDbContext>>(_ => factory);
+        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
+        var actorService = Substitute.For<IActorService>();
+        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" });
+        Services.AddSingleton(actorService);
+        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
+        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        var allMovies = new TaskCompletionSource<List<Movie>>();
+        var query = Substitute.For<IActorDetailQueryService>();
+        query.GetMoviesAsync(1, Arg.Any<CancellationToken>()).Returns(allMovies.Task);
+        query.GetDownloadingCodesAsync(Arg.Any<CancellationToken>()).Returns(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "AAA-002", "ZZZ-999" });
+        query.GetWindowAsync(1, windowStart, GridWindow.InitialSize, Arg.Any<CancellationToken>())
+            .Returns(new ActorFilmographyWindow(Filmography(2), windowStart, new MovieStatusCounts(300, 100, 200)));
+        Services.AddSingleton(query);
+        if (windowCookie is not null)
         {
-            if (i < 30)
-            {
-                Assert.NotNull(images[i].GetAttribute("src"));
-                Assert.Null(images[i].GetAttribute("data-src"));
-            }
-            else
-            {
-                Assert.Null(images[i].GetAttribute("src"));
-                Assert.NotNull(images[i].GetAttribute("data-src"));
-                Assert.Contains("js-lazy-poster-img", images[i].GetAttribute("class"));
-            }
+            var http = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+            http.Request.Headers.Cookie = windowCookie;
+            Services.AddSingleton<Microsoft.AspNetCore.Http.IHttpContextAccessor>(new Microsoft.AspNetCore.Http.HttpContextAccessor { HttpContext = http });
         }
+        return (query, allMovies);
+    }
+
+    // bUnit doesn't supply [PersistentState] values, so the component starts with them.
+    private IRenderedComponent<ActorDetail> RenderHandedOver(byte[] movies)
+    {
+        ComponentFactories.Add(() => new ActorDetail
+        {
+            PrerenderedHeader = new(
+                "Mikami Yua", new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" }, new ActorPortraitInfo(false, false, false), 0, false, null, 300, true),
+            PrerenderedMovies = movies,
+        });
+        return Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
+    }
+
+    private static List<Movie> Filmography(int count) =>
+        [.. Enumerable.Range(1, count).Select(i => new Movie { Id = i, Code = $"AAA-{i:000}", Status = MovieStatus.Missing })];
+
+    [Fact]
+    public async Task ThePrerender_LoadsAndHandsOverOnlyTheWindowTheUserLeft()
+    {
+        Interactive = false;
+        var (query, _) = SetUpHandoverPage(windowStart: 120, windowCookie: "javbuddy-actor-movies-window-start=120:Mikami%20Yua");
+
+        var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
+
+        Assert.Equal(2, cut.FindAll(".poster-card").Count);
+        Assert.Equal("120", cut.Find(".virtualized-grid-spacer").GetAttribute("data-window-start"));
+        Assert.Equal("300", cut.Find(".virtualized-grid-spacer").GetAttribute("data-total-count"));
+        Assert.Contains("300 movies", cut.Find(".actor-hero-meta").TextContent);
+        await query.DidNotReceive().GetMoviesAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+        var handedOver = Javbuddy.Services.Infrastructure.CompressedJson.FromBytes<PersistedFilmography>(cut.Instance.PrerenderedMovies!)!;
+        Assert.Equal(("Mikami Yua", 120, 300), (handedOver.RouteName, handedOver.Start, handedOver.Counts.TotalCount));
+        Assert.Equal(["AAA-002"], handedOver.DownloadingCodes);
+    }
+
+    [Fact]
+    public void AnotherActorsSavedWindow_IsNotUsed()
+    {
+        Interactive = false;
+        SetUpHandoverPage(windowStart: 0, windowCookie: "javbuddy-actor-movies-window-start=120:Araki%20Noa");
+
+        var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
+
+        Assert.Equal("0", cut.Find(".virtualized-grid-spacer").GetAttribute("data-window-start"));
+        Assert.Equal(2, cut.FindAll(".poster-card").Count);
+    }
+
+    [Fact]
+    public async Task TheHandedOverWindow_ShowsUntilTheFilmographyIsLoaded_ThenGivesWayToTheRangeTheGridAskedFor()
+    {
+        var (query, allMovies) = SetUpHandoverPage();
+        var window = new ActorFilmographyWindow(Filmography(2), 0, new MovieStatusCounts(300, 100, 200));
+
+        var cut = RenderHandedOver(PersistedFilmography.From("Mikami Yua", window, new HashSet<string> { "AAA-002" }).ToBytes()!);
+
+        Assert.Equal(2, cut.FindAll(".poster-card").Count);
+        Assert.Single(cut.FindAll(".poster-image.status-downloading"));
+        Assert.Empty(cut.FindAll(".actor-detail-movies .skeleton-card"));
+        Assert.Contains("All (300)", cut.Find(".actor-detail-movies").TextContent);
+        await cut.InvokeAsync(() => cut.FindComponent<VirtualizedGrid>().Instance.SetVisibleRange(120, 30, 6));
+        Assert.Equal(2, cut.FindAll(".poster-card").Count);
+
+        await cut.InvokeAsync(() => allMovies.SetResult(Filmography(300)));
+
+        cut.WaitForAssertion(() => Assert.Equal(30, cut.FindAll(".poster-card").Count));
+        Assert.Equal("120", cut.Find(".virtualized-grid-spacer").GetAttribute("data-window-start"));
+        await query.Received(1).GetMoviesAsync(1, Arg.Any<CancellationToken>());
+        await query.DidNotReceive().GetWindowAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void AFilmographyThatLoadsAtOnce_StillStartsAtTheHandedOverWindow()
+    {
+        var (_, allMovies) = SetUpHandoverPage();
+        allMovies.SetResult(Filmography(300));
+
+        var cut = RenderHandedOver(PersistedFilmography.From(
+            "Mikami Yua", new ActorFilmographyWindow(Filmography(2), 120, new MovieStatusCounts(300, 100, 200)), new HashSet<string>()).ToBytes()!);
+
+        Assert.Equal("120", cut.Find(".virtualized-grid-spacer").GetAttribute("data-window-start"));
+        Assert.Equal(GridWindow.InitialSize, cut.FindAll(".poster-card").Count);
+    }
+
+    [Fact]
+    public void UnreadableHandedOverMovies_OnlyLeaveThePlaceholder()
+    {
+        SetUpHandoverPage();
+
+        var cut = RenderHandedOver([1, 2, 3]);
+
+        Assert.NotEmpty(cut.FindAll(".actor-detail-movies .skeleton-card"));
     }
 
     [Fact]

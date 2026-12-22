@@ -17,7 +17,7 @@ public class ActorDetailScrollRestoreFlowTests(E2EFixture fixture)
     {
         fixture.ResetFakes();
         var actor = await DbSeeding.SeedActorAsync(fixture.DbFactory, "ScrollBack Actor");
-        await DbSeeding.SeedManyMoviesAsync(fixture.DbFactory, 80, "SCROLLBACK");
+        await DbSeeding.SeedManyMoviesAsync(fixture.DbFactory, 400, "SCROLLBACK");
         // Photos above the filmography, as most actors have: the gallery's inline script also runs when the circuit
         // re-renders the page, and measuring the grid before the rest of the page was back used to clamp the scroll.
         await DbSeeding.SeedActorPhotosAsync(fixture.DbFactory, actor.Id, 40,
@@ -35,8 +35,17 @@ public class ActorDetailScrollRestoreFlowTests(E2EFixture fixture)
             var actorPath = $"/actors/{Uri.EscapeDataString(routeName)}";
             var page = await fixture.NewPageAsync();
             await page.SetViewportSizeAsync(1280, 720);
+            // A typed URL with a trailing slash is the same page, and its grid follows the scrolling too.
+            await page.GotoInteractiveAsync(actorPath + "/");
+            await page.EvaluateAsync("() => window.scrollTo({ top: 8000, behavior: 'instant' })");
+            await page.WaitForFunctionAsync("() => document.querySelector('.actor-detail-movies .virtualized-grid-spacer').dataset.windowStart !== '0'");
+
             await page.GotoInteractiveAsync(actorPath);
-            var saved = await ScrollUntilSavedAsync(page, $"javbuddy-actor-detail-scroll-{routeName}", 2500);
+            var saved = await ScrollUntilSavedAsync(page, $"javbuddy-actor-detail-scroll-{routeName}", 8000);
+            // Far enough down that the windowed grid has moved on from its first cards.
+            await page.WaitForFunctionAsync("() => document.querySelector('.actor-detail-movies .virtualized-grid-spacer').dataset.windowStart !== '0'");
+            var cards = await page.Locator(".actor-detail-movies .poster-card").CountAsync();
+            Assert.True(cards < 300, $"{cards} of 400 cards rendered: the grid isn't windowed.");
 
             // A poster already on screen, as a user would click: Playwright scrolls one that isn't into view first, and
             // the page would come back where that left it, not at the saved position.
@@ -176,6 +185,8 @@ public class ActorDetailScrollRestoreFlowTests(E2EFixture fixture)
             Assert.True(maxScroll > 200, $"The page needs to scroll for this test; it only scrolls {maxScroll}px.");
 
             // Saved while the page was taller (the gallery expanded, say): the page can't reach it any more.
+            // Set from another page: the grid saves its own position when it starts and as the page is left, over this one.
+            await page.GotoInteractiveAsync("/system/status");
             await page.EvaluateAsync(
                 "([key, top]) => sessionStorage.setItem(key, String(top))",
                 new object[] { $"javbuddy-actor-detail-scroll-{routeName}", maxScroll + 400 });
