@@ -716,7 +716,7 @@ public class ActorImageCacheService(
                 uri!,
                 uploadSettings.MaxSizeBytes,
                 ct,
-                isAcceptableMediaType: mediaType => mediaType is null || mediaType.StartsWith("image/") || mediaType == "application/octet-stream");
+                isAcceptableMediaType: RemoteImageDownloader.IsImageMediaType);
 
         if (!download.Success)
         {

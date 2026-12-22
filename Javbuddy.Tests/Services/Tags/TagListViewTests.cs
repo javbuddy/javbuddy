@@ -1,3 +1,4 @@
+using System.Globalization;
 using Javbuddy.Services.Tags;
 
 namespace Javbuddy.Tests.Services.Tags;
@@ -71,5 +72,24 @@ public class TagListViewTests
         TagListView.Apply(Catalog, "cos", TagSortOrder.UsageDesc, needsReviewOnly: true);
 
         Assert.Equal(before, Catalog.Select(t => t.Id));
+    }
+
+    // English sorts "Ä" next to "A" and Swedish after "Z"; tags sort the same whatever the server's language is.
+    [Theory]
+    [InlineData(TagSortOrder.NameAsc)]
+    [InlineData(TagSortOrder.UsageDesc)]
+    [InlineData(TagSortOrder.UsageAsc)]
+    public void Sort_ByName_DoesNotDependOnTheServersLanguage(TagSortOrder sort)
+    {
+        var previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+        try
+        {
+            Assert.Equal(["Zoom", "Ägypten"], TagListView.Sort([Tag(1, "Ägypten"), Tag(2, "Zoom")], sort).Select(t => t.Name));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 }

@@ -236,7 +236,7 @@ public sealed record ApexGroup(int LeaderId, IReadOnlyList<ApexItem> Members, do
 
     /// <summary>Distinct own tags across all members, ordered by name.</summary>
     public IReadOnlyList<SceneTagItem> CombinedTags => IsGroup
-        ? [.. Members.SelectMany(m => m.Tags).DistinctBy(t => t.TagId).OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)]
+        ? [.. Members.SelectMany(m => m.Tags).DistinctBy(t => t.TagId).OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)]
         : Leader.Tags;
 
     /// <summary>Title for a single apex (<see cref="ApexItem.DisplayLabel"/>) or a grouped unit

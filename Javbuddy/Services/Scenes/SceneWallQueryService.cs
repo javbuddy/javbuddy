@@ -406,7 +406,7 @@ public sealed partial class SceneWallQueryService(
         {
             // Ordered by name, as Movie Detail lists them.
             var actors = actorsById[p.Id].OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
-            var tags = tagsById[p.Id].OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            var tags = tagsById[p.Id].OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ToList();
             var highlightActors = effective[p.MovieId].Highlights.GetValueOrDefault(p.Id) ?? EffectiveActors.None;
             return new HighlightWallCard(
                 p.Id,

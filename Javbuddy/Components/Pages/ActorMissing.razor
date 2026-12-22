@@ -345,7 +345,7 @@ else
                 .Select(r => r.Movie.MakerName)
                 .Where(m => !string.IsNullOrWhiteSpace(m))
                 .Distinct()
-                .OrderBy(m => m)
+                .OrderBy(m => m, StringComparer.OrdinalIgnoreCase)
                 .ToList()!;
 
             availableYears = rawFilmography

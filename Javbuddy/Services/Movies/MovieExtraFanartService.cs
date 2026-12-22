@@ -141,7 +141,7 @@ public partial class MovieExtraFanartService(
                 uri!,
                 uploadSettings.MaxSizeBytes,
                 ct,
-                isAcceptableMediaType: mediaType => mediaType is null || mediaType.StartsWith("image/") || mediaType == "application/octet-stream");
+                isAcceptableMediaType: RemoteImageDownloader.IsImageMediaType);
         if (!download.Success) return ExtraFanartResult.Fail(RemoteImageDownloadMessages.Describe(download, uploadSettings.MaxSizeMb));
 
         var bytes = download.Bytes!;

@@ -175,7 +175,7 @@
             .Where(m => !string.IsNullOrWhiteSpace(m.MetaStudio))
             .Select(m => m.MetaStudio!)
             .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(s => s)
+            .OrderBy(s => s, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         // Sourced from the canonical Tags/MovieTags relation (the movies are loaded with it

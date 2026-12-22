@@ -104,6 +104,6 @@
         var actorNames = Model.ActorIds is { } own
             ? Cast.Where(a => own.Contains(a.ActorId)).Select(a => a.Name)
             : Inherited().Actors.Select(a => a.Name);
-        return HighlightRanges.DisplayTitle(null, Position, ActorTagLabel.ActorsToName(actorNames, Cast.Count), Model.Tags.OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase).Select(t => t.Name));
+        return HighlightRanges.DisplayTitle(null, Position, ActorTagLabel.ActorsToName(actorNames, Cast.Count), Model.Tags.OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase).Select(t => t.Name));
     }
 }

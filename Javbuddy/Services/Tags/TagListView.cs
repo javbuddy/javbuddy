@@ -27,8 +27,8 @@ public static class TagListView
 
     public static List<TagListItem> Sort(IEnumerable<TagListItem> tags, TagSortOrder sort) => sort switch
     {
-        TagSortOrder.UsageDesc => [.. tags.OrderByDescending(t => t.MovieCount).ThenBy(t => t.Name).ThenBy(t => t.Id)],
-        TagSortOrder.UsageAsc => [.. tags.OrderBy(t => t.MovieCount).ThenBy(t => t.Name).ThenBy(t => t.Id)],
+        TagSortOrder.UsageDesc => [.. tags.OrderByDescending(t => t.MovieCount).ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ThenBy(t => t.Id)],
+        TagSortOrder.UsageAsc => [.. tags.OrderBy(t => t.MovieCount).ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ThenBy(t => t.Id)],
         TagSortOrder.DateAddedDesc => [.. tags.OrderByDescending(t => t.CreatedAt).ThenBy(t => t.Id)],
         _ => [.. tags.OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ThenBy(t => t.Id)]
     };

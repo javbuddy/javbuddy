@@ -75,7 +75,7 @@ public sealed partial class SceneWallQueryService
 
         return [.. rows.Select(r => new WallPlaylistClip(r.Id, r.MovieId, r.Code ?? string.Empty,
             HighlightRanges.DisplayTitle(r.Title, positions.GetValueOrDefault(r.Id, 1), actors[r.Id],
-                tags[r.Id].OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase)),
+                tags[r.Id].OrderBy(n => n, StringComparer.OrdinalIgnoreCase)),
             r.StartSeconds, r.EndSeconds, r.JellyfinItemId, r.JellyfinServerId, r.MediaDurationSeconds))];
     }
 
@@ -120,7 +120,7 @@ public sealed partial class SceneWallQueryService
                 .SelectMany(m => tags[m.Id])
                 .DistinctBy(t => t.TagId)
                 .Select(t => t.Name)
-                .OrderBy(n => n, StringComparer.CurrentCultureIgnoreCase);
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase);
             // The wall names the actors even in a solo movie, like its cards.
             var title = ApexGroup.FormatTitle(groupMembers.Count, groupActors, groupTags);
             return new WallPlaylistClip(r.Id, r.MovieId, r.Code ?? string.Empty, title, start, end, r.JellyfinItemId, r.JellyfinServerId, r.MediaDurationSeconds);
