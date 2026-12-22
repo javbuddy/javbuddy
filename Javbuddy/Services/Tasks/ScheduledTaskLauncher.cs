@@ -30,7 +30,8 @@ public sealed class ScheduledTaskLauncher(BackgroundJobRunner jobs, ScheduledTas
 
     /// <summary>Queues the run and returns once its "queued" row is saved, so a page that reloads the
     /// run list right after is sure to find it. Also returns when the job ends first (an unknown task
-    /// name, or a failure before the row). Returns false, queueing nothing, when the task is already running.</summary>
+    /// name, or a failure before the row), or when the run has to wait for a database vacuum: its row then follows the
+    /// vacuum, and the change notifier announces it. Returns false, queueing nothing, when the task is already running.</summary>
     public async Task<bool> QueueAndWaitUntilRecordedAsync(string taskName)
     {
         var recorded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

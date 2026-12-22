@@ -17,7 +17,8 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
     private static readonly TimeSpan RunRetention = TimeSpan.FromDays(90);
 
     /// <param name="onRecorded">Called once the run's "queued" row is saved (at once for a task that records no
-    /// history), so the caller that queued it knows a refresh will find it.</param>
+    /// history), so the caller that queued it knows a refresh will find it. Called earlier too when the run first has to wait
+    /// for a database vacuum, which can take minutes: its row is only saved after that.</param>
     /// <param name="alreadyClaimed">True when the caller already claimed the task on the run tracker (the launcher does,
     /// so a second request is refused before it is queued); the claim is released here when the run ends.</param>
     /// <returns>False when the task is already running (from any caller): nothing is run or recorded.</returns>
@@ -35,7 +36,7 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
         try
         {
             // Before the queued row is saved, which a running vacuum would block too.
-            using var access = maintenanceGate is not null && !task.EntersMaintenanceGateItself ? await maintenanceGate.EnterSharedAsync(ct) : null;
+            using var access = maintenanceGate is not null && !task.EntersMaintenanceGateItself ? await EnterGateAsync(maintenanceGate, onRecorded, ct) : null;
             completion = await RunClaimedAsync(task, ct, onRecorded);
         }
         finally
@@ -44,6 +45,13 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
             else tracker.Release(task.Name);
         }
         return true;
+    }
+
+    private static async Task<IDisposable> EnterGateAsync(DatabaseMaintenanceGate gate, Action? onWaiting, CancellationToken ct)
+    {
+        var entering = gate.EnterSharedAsync(ct);
+        if (!entering.IsCompleted) onWaiting?.Invoke();
+        return await entering;
     }
 
     /// <summary>Cancelled by <paramref name="appToken"/> (the app is stopping) is an interrupted run; by the run's own

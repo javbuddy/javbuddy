@@ -25,8 +25,8 @@ public class ScheduledTaskHostedService(IServiceScopeFactory scopeFactory, Sched
 
     // A task that has never run (a new task, or a fresh/reset database) doesn't fire on the first tick, which would be
     // surprising for a long task like ImageCacheTask on a large library: it waits a full interval from when the
-    // scheduler first saw it (plus an offset per task, so they don't all start together). That time is stored (ScheduledTaskBaseline), so an app restarted more often than the
-    // interval still runs it eventually. A task that fell overdue while the app was off still catches up right after
+    // scheduler first saw it (plus an offset per task, so they don't all start together). That time is stored
+    // (ScheduledTaskBaseline), so an app restarted more often than the interval still runs it eventually. A task that fell overdue while the app was off still catches up right after
     // restart. Baselines never change once stored, so they're read once and kept here.
     private readonly Dictionary<string, DateTime> baselines = new(StringComparer.Ordinal);
 

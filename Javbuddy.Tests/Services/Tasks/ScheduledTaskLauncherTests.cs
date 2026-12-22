@@ -79,6 +79,29 @@ public class ScheduledTaskLauncherTests
     }
 
     [Fact]
+    public async Task QueueAndWaitUntilRecorded_DuringAVacuum_ReturnsWithoutWaitingForIt()
+    {
+        using var factory = new TestDbContextFactory();
+        var gate = new DatabaseMaintenanceGate();
+        var ran = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (launcher, runner) = CreateLauncher(factory, gate, new FakeTask("Library Rescan", _ =>
+        {
+            ran.SetResult();
+            return Task.FromResult<string?>("done");
+        }));
+        var vacuum = await gate.EnterExclusiveAsync();
+
+        // A "Run now" click or API request must not hang for as long as the vacuum takes.
+        Assert.True(await launcher.QueueAndWaitUntilRecordedAsync("Library Rescan").WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.False(ran.Task.IsCompleted);
+        Assert.False(await launcher.QueueAndWaitUntilRecordedAsync("Library Rescan").WaitAsync(TimeSpan.FromSeconds(30)));
+
+        vacuum.Dispose();
+        await ran.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await runner.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30)); // lets the run finish before the database goes
+    }
+
+    [Fact]
     public async Task Queue_UnknownTaskName_DoesNothing()
     {
         using var factory = new TestDbContextFactory();
