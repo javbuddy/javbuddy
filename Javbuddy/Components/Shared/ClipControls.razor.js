@@ -122,6 +122,11 @@ export function init(root, dotnet, options, newClip, key) {
         if (options.playlist && !state.done) handOver('NextAsync');
     };
 
+    // Set by the play event (onPlay), cleared on pause. play() clears video.paused at once but fires its event later, so
+    // a timeupdate or a frame in between would take a clip started from its end for one that just played to it, and end
+    // it before onPlay could restart it.
+    let playing = false;
+
     // While playing, keeps the playhead inside the clip. Not before the video's metadata is in or while a
     // seek is under way: the playhead then still reads 0 (or the last clip's spot), and setting it every
     // frame would restart the seek's range request each time and stall playback.
@@ -144,14 +149,17 @@ export function init(root, dotnet, options, newClip, key) {
         if (state.done) return;
         // A frame still pending after a pause mustn't end the clip, e.g. when paused and then seeked
         // to its end.
-        if (!video.paused) checkRange();
+        if (playing && !video.paused) checkRange();
         render();
         if (!video.paused) frame = requestAnimationFrame(tick);
     };
     const onTimeUpdate = () => {
         if (state.done) return;
-        if (!video.paused) checkRange();
+        if (playing && !video.paused) checkRange();
         render();
+    };
+    const onPause = () => {
+        playing = false;
     };
     // Playing from the clip's end (seeked there while paused) restarts the clip, as a native player
     // restarts a finished video, rather than ending it straight away.
@@ -159,6 +167,7 @@ export function init(root, dotnet, options, newClip, key) {
         if (state.done) return;
         const e = end();
         if (e != null && video.currentTime >= e - 0.05) video.currentTime = start;
+        playing = true;
         if (!frame) frame = requestAnimationFrame(tick);
         render();
     };
@@ -211,6 +220,7 @@ export function init(root, dotnet, options, newClip, key) {
 
     const listeners = [
         [video, 'play', onPlay],
+        [video, 'pause', onPause],
         [video, 'timeupdate', onTimeUpdate],
         [video, 'ended', reachEnd],
         ...(previousBtn ? [[previousBtn, 'click', previous]] : []),

@@ -9,6 +9,7 @@ namespace Javbuddy.Tests.Services.Tags;
 
 /// <summary>The whole-library and batch paths of <see cref="TagNormalization"/> give what the per-movie call gives,
 /// without loading the whole library's links at once.</summary>
+[Collection(TagCatalogIsolatedCollection.Name)]
 public class TagNormalizationBatchTests
 {
     private const int MovieCount = 600; // More than one library chunk (500).
