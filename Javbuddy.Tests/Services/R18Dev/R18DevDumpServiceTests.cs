@@ -48,6 +48,7 @@ public class R18DevDumpServiceTests : IDisposable
         LastImportedAt = DateTime.UtcNow,
         LastImportSourceDate = "2026-09-01",
         LastImportSummary = "10 rows",
+        LastImportError = "boom",
     };
 
     [Fact]
@@ -75,6 +76,7 @@ public class R18DevDumpServiceTests : IDisposable
         Assert.Null(loaded.LastImportedAt);
         Assert.Null(loaded.LastImportSourceDate);
         Assert.Null(loaded.LastImportSummary);
+        Assert.Null(loaded.LastImportError);
     }
 
     [Fact]
@@ -90,6 +92,7 @@ public class R18DevDumpServiceTests : IDisposable
         Assert.False(loaded.Enabled);
         Assert.Null(loaded.LastImportedAt);
         Assert.Null(loaded.LastImportSummary);
+        Assert.Null(loaded.LastImportError);
     }
 
     [Theory]

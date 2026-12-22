@@ -115,16 +115,17 @@ public class R18DevDumpImporterTests : IDisposable
     }
 
     [Theory]
-    [InlineData(4, false)]
-    [InlineData(5, true)]
-    public async Task ImportAsync_RefusesLessThanHalfTheImportedMovies(int newCount, bool accepted)
+    [InlineData(10, 4, false)]
+    [InlineData(10, 5, true)]
+    [InlineData(11, 5, false)]
+    public async Task ImportAsync_RefusesLessThanHalfTheImportedMovies(int importedCount, int newCount, bool accepted)
     {
-        Assert.True((await ImportTextAsync(DumpWithVideos(10))).Success);
+        Assert.True((await ImportTextAsync(DumpWithVideos(importedCount))).Success);
 
         var result = await ImportTextAsync(DumpWithVideos(newCount));
 
         Assert.Equal(accepted, result.Success);
-        Assert.Equal(accepted ? newCount : 10, LiveVideoCount());
+        Assert.Equal(accepted ? newCount : importedCount, LiveVideoCount());
     }
 
     [Fact]
@@ -141,6 +142,27 @@ public class R18DevDumpImporterTests : IDisposable
 
         Assert.True(result.Success, result.ErrorMessage);
         Assert.Equal(3, result.VideoCount);
+    }
+
+    [Fact]
+    public async Task ImportAsync_CutOffGzip_FailsAndKeepsTheImportedOne()
+    {
+        Assert.True((await ImportTextAsync(DumpWithVideos(2))).Success);
+        var compressed = new MemoryStream();
+        using (var gzip = new GZipStream(compressed, CompressionMode.Compress, leaveOpen: true))
+        {
+            gzip.Write(Encoding.UTF8.GetBytes(DumpWithVideos(5_000)));
+        }
+        // GZipStream reports no error for a missing end by default, so the parser has to notice.
+        var path = Path.Combine(tempDir, "cut-off.sql.gz");
+        File.WriteAllBytes(path, compressed.ToArray()[..(int)(compressed.Length / 2)]);
+
+        var result = await CreateImporter(Substitute.For<IHttpClientFactory>(), path)
+            .ImportAsync(new ImmediateProgress<TaskProgress>(_ => { }));
+
+        Assert.False(result.Success);
+        Assert.Contains("middle of the derived_video table", result.ErrorMessage);
+        Assert.Equal(2, LiveVideoCount());
     }
 
     [Fact]

@@ -185,7 +185,7 @@ public class R18DevDumpImporter(IHttpClientFactory httpClientFactory, IDbContext
         }
 
         var previousCount = await CountImportedVideosAsync(dbPath, ct);
-        if (videoCount < previousCount / 2)
+        if (videoCount * 2L < previousCount)
         {
             throw new InvalidDataException(
                 $"the dump holds only {videoCount:N0} movies, less than half of the {previousCount:N0} imported now. " +
