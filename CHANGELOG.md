@@ -157,6 +157,7 @@ Conventions:
 - **The disk space checks before an upgrade's backup or a database vacuum measure the right volume (#308).** With a volume mounted at `/data`, a folder such as `/database` was counted as part of it.
 - **A bulk .nfo push started while Javbuddy shuts down ends as failed instead of staying "running" (#308).**
 - **An oversized or malformed page from minnano-av.com or a studio site can no longer tie up memory or a CPU core (#308).** A minnano-av.com page over 5 MB is refused, and matching a pattern in a page from either gives up after 5 seconds.
+- **Searching the tag tree and ignoring or merging tags disregard upper and lower case in every system language (#308).** With a Turkish locale, `BIKINI` didn't find `bikini`.
 
 ### Security
 
