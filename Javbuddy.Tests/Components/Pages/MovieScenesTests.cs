@@ -200,8 +200,7 @@ public class MovieScenesTests : BunitContext
         cut.WaitForAssertion(() => wall.Received(1).GetPageAsync(
             Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()));
         cut.WaitForAssertion(() => wall.Received(2).GetPageAsync(
-            Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()),
-            TimeSpan.FromSeconds(5));
+            Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()));
         // Nothing more after it.
         await Task.Delay(TimeSpan.FromSeconds(1.5));
         await wall.Received(2).GetPageAsync(

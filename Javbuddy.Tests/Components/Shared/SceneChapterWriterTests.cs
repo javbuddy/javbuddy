@@ -76,7 +76,7 @@ public class SceneChapterWriterTests : BunitContext
 
         Assert.Contains("42%", cut.Find(".scene-chapter-writer-status").TextContent);
         done.SetResult(VideoRepairResult.Ok("/x/ABC-123.mp4"));
-        cut.WaitForAssertion(() => Assert.Equal("Chapters written into ABC-123.mp4.", cut.Find(".scene-chapter-writer-done").TextContent), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal("Chapters written into ABC-123.mp4.", cut.Find(".scene-chapter-writer-done").TextContent));
     }
 
     [Fact]

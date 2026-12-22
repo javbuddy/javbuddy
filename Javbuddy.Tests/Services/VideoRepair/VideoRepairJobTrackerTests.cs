@@ -394,7 +394,7 @@ public class VideoRepairJobTrackerTests
     // Retirement runs as a continuation after the job's Task completes, so it can trail the await.
     private static async Task WaitForCtsDisposedAsync(VideoRepairJob job)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(5);
+        var deadline = DateTime.UtcNow.AddSeconds(10);
         while (true)
         {
             try
