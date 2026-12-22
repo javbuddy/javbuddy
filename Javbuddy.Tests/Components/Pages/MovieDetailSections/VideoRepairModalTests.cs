@@ -185,7 +185,7 @@ public class VideoRepairModalTests : BunitContext
         cut.Render(p => p.Add(x => x.Movie, other).Add(x => x.Show, true));
         tcs.SetResult(VideoRepairResult.Ok("/x/ABC-123.mp4"));
         // Let the finished job's continuation run on the renderer's dispatcher.
-        await Task.Delay(100, Xunit.TestContext.Current.CancellationToken);
+        await Task.Delay(100);
         await cut.InvokeAsync(() => { });
 
         Assert.Empty(cut.FindAll(".alert-success"));

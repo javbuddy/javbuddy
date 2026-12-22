@@ -34,7 +34,7 @@ else
 
 @code {
     /// <summary>Toggle-button + arrow + dropdown-menu-container chrome shared by the sort, filter and
-    /// column dropdowns. The caller owns the open state (<see cref="ShowMenu"/>), opens the menu in
+    /// column dropdowns. The caller owns the open state (<see cref="ShowMenu"/>, from a <see cref="ToolbarMenus"/>), opens the menu in
     /// <see cref="OnToggle"/> (closing its sibling dropdowns there, so only one is open) and renders ONE
     /// page-level `.dropdown-backdrop` while any of them is open, as a sibling before the
     /// `.sort-dropdown-wrapper`s: a click outside the menus closes them, and a click on another toggle

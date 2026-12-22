@@ -2,6 +2,7 @@ using Bunit;
 using Javbuddy.Components.Shared;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
+using Javbuddy.Services.Images;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -12,6 +13,7 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
 {
     public ActorPhotoGalleryTests()
     {
+        Services.AddSingleton(ImageUploadSettings.Default);
         // The gallery's lazy-loading and hover modules only log a JSException; an unplanned call in Strict mode would throw.
         JSInterop.Mode = JSRuntimeMode.Loose;
         JSInterop.SetupModule("./Components/Shared/ImageZoomControls.razor.js").Mode = JSRuntimeMode.Loose;

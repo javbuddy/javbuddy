@@ -105,7 +105,9 @@ public class VirtualizedGridTests : BunitContext
         var js = Substitute.For<IJSRuntime>();
         var reference = Substitute.For<IJSObjectReference>();
         var import = new TaskCompletionSource<IJSObjectReference>();
+#pragma warning disable BL0016 // Stubbing the call, not making it.
         js.InvokeAsync<IJSObjectReference>("import", Arg.Any<object?[]>()).Returns(new ValueTask<IJSObjectReference>(import.Task));
+#pragma warning restore BL0016
         Services.AddSingleton(js);
         var cut = RenderGrid();
 

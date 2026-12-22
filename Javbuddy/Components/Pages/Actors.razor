@@ -35,9 +35,9 @@ else
                value="@filter.Text"
                @oninput="OnTextFilterInput" />
 
-        @if (showFilterDropdown || showSortDropdown || showColumnsDropdown)
+        @if (menus.AnyOpen)
         {
-            <div class="dropdown-backdrop" @onclick="CloseDropdowns"></div>
+            <div class="dropdown-backdrop" @onclick="menus.Close"></div>
         }
         <div class="sort-dropdown-wrapper">
             <DropdownMenuButton Label="@($"Filter{(filter.ActiveFilterCount > 0 ? $" ({filter.ActiveFilterCount})" : "")}")"
@@ -46,9 +46,9 @@ else
                                 OnClear="ResetFilters"
                                 ClearTitle="Reset all filters"
                                 ClearAriaLabel="Reset all filters"
-                                ShowMenu="showFilterDropdown"
-                                OnToggle="ToggleFilterDropdown"
-                                OnClose="CloseDropdowns">
+                                ShowMenu="menus.IsOpen(ToolbarMenu.Filter)"
+                                OnToggle="@(() => menus.Toggle(ToolbarMenu.Filter))"
+                                OnClose="menus.Close">
                 <DropdownToggleItem Label="@filter.MovieFilterLabel" Active="@(filter.Movies != ActorMovieFilter.All)" OnClick="() => ApplyFilterAsync(filter.CycleMovies)" />
                 <DropdownToggleItem Label="@filter.PhotoFilterLabel" Active="@(filter.Photo != ActorPhotoFilter.All)" OnClick="() => ApplyFilterAsync(filter.CyclePhoto)" />
                 <DropdownToggleItem Label="@filter.ImageFilterLabel" Active="@(filter.Images != ActorImageFilter.All)" OnClick="() => ApplyFilterAsync(filter.CycleImages)" />
@@ -76,9 +76,9 @@ else
         <div class="sort-dropdown-wrapper">
             <DropdownMenuButton Label="@($"Sort: {ActorCardText.SortFieldLabel(filter.SortField)}")"
                                 Arrow="@(filter.SortDescending ? "▼" : "▲")"
-                                ShowMenu="showSortDropdown"
-                                OnToggle="ToggleSortDropdown"
-                                OnClose="CloseDropdowns">
+                                ShowMenu="menus.IsOpen(ToolbarMenu.Sort)"
+                                OnToggle="@(() => menus.Toggle(ToolbarMenu.Sort))"
+                                OnClose="menus.Close">
                 @foreach (var field in ActorListFilter.SortFields)
                 {
                     <button type="button" class="sort-dropdown-item @(filter.SortField == field ? "active" : "")" @onclick="() => SetSort(field)">
@@ -101,9 +101,9 @@ else
             {
                 <div class="sort-dropdown-wrapper">
                     <DropdownMenuButton Label="Columns"
-                                        ShowMenu="showColumnsDropdown"
-                                        OnToggle="ToggleColumnsDropdown"
-                                        OnClose="CloseDropdowns">
+                                        ShowMenu="menus.IsOpen(ToolbarMenu.Columns)"
+                                        OnToggle="@(() => menus.Toggle(ToolbarMenu.Columns))"
+                                        OnClose="menus.Close">
                         @foreach (var column in ActorCardText.TableColumns.Where(c => c.Optional))
                         {
                             var shown = IsColumnVisible(column);
@@ -344,9 +344,7 @@ else
     private bool jellyfinEnabled;
     private readonly ActorListFilter filter = new();
     private readonly Debouncer textFilterDebouncer = new();
-    private bool showSortDropdown;
-    private bool showFilterDropdown;
-    private bool showColumnsDropdown;
+    private readonly ToolbarMenus menus = new();
     private ActorViewMode viewMode = ActorViewMode.Grid;
     private int sizeStep = ActorsViewState.DefaultSizeStep;
     private bool showOptionsModal;
@@ -565,22 +563,8 @@ else
     {
         textFilterDebouncer.Cancel();
         filter.Clear();
-        showFilterDropdown = false;
+        menus.Close();
         await ResetWindow();
-    }
-
-    private void ToggleFilterDropdown()
-    {
-        showFilterDropdown = !showFilterDropdown;
-        showSortDropdown = false;
-        showColumnsDropdown = false;
-    }
-
-    private void CloseDropdowns()
-    {
-        showFilterDropdown = false;
-        showSortDropdown = false;
-        showColumnsDropdown = false;
     }
 
     // Debounced (unlike an eager field update): every committed text filter change re-filters the
@@ -596,24 +580,10 @@ else
         await textFilterDebouncer.RunAsync(_ => ApplyFilterAsync(() => filter.Text = value));
     }
 
-    private void ToggleSortDropdown()
-    {
-        showSortDropdown = !showSortDropdown;
-        showFilterDropdown = false;
-        showColumnsDropdown = false;
-    }
-
-    private void ToggleColumnsDropdown()
-    {
-        showColumnsDropdown = !showColumnsDropdown;
-        showSortDropdown = false;
-        showFilterDropdown = false;
-    }
-
     private async Task SetSort(string field)
     {
         filter.SetSort(field);
-        showSortDropdown = false;
+        menus.Close();
         await ResetWindow();
     }
 
@@ -648,7 +618,7 @@ else
     {
         if (viewMode == mode) return;
         viewMode = mode;
-        showColumnsDropdown = false;
+        menus.Close();
         await ResetWindow();
     }
 

@@ -3,72 +3,12 @@ import { isShortcutBlocked } from './ScrubBar.razor.js';
 // Player access for ClipEditor and the scene timeline: reading the video's
 // current time for "Set from player", seeking to a scene, playing just a highlight's clip
 //, and the editor's playhead shortcuts (Review mode's scene keys, extended to
-// highlights and apexes in). Also the video's own length, for the player's scrub bar
-// when the movie has no stored duration.
+// highlights and apexes in).
 
 export function currentTime(selector) {
     const video = document.querySelector(selector);
     if (!video || !(video.readyState > 0)) return null;
     return video.currentTime;
-}
-
-export function duration(selector) {
-    const video = document.querySelector(selector);
-    return video && Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null;
-}
-
-// Shows the video's index-th subtitle track and hides the rest; null hides them all, clearing any
-// cue still on screen (Blink/WebKit can leave the last one frozen over the next video).
-export function setSubtitleTrack(selector, index) {
-    const video = document.querySelector(selector);
-    if (!video) return;
-    Array.from(video.textTracks).forEach((track, i) => {
-        if (i === index) {
-            track.mode = "showing";
-            return;
-        }
-        // A disabled track exposes no cues, so remove them while it is merely hidden.
-        if (track.mode === "showing") {
-            track.mode = "hidden";
-            Array.from(track.activeCues ?? []).forEach(cue => track.removeCue(cue));
-        }
-        track.mode = "disabled";
-    });
-}
-
-const SUBTITLE_PREFS_KEY = "javbuddy-subtitles";
-const SUBTITLE_DEFAULTS = { enabled: true, size: "medium", background: "transparent" };
-const SUBTITLE_SIZES = { small: "75%", medium: "100%", large: "150%", xlarge: "200%" };
-const SUBTITLE_BACKGROUNDS = { transparent: "transparent", translucent: "rgba(0, 0, 0, 0.55)", solid: "#000" };
-
-// The remembered subtitle preferences; localStorage may be unavailable (private mode, blocked).
-export function subtitlePrefs() {
-    try {
-        const saved = JSON.parse(localStorage.getItem(SUBTITLE_PREFS_KEY) ?? "{}");
-        return {
-            enabled: typeof saved.enabled === "boolean" ? saved.enabled : SUBTITLE_DEFAULTS.enabled,
-            size: Object.hasOwn(SUBTITLE_SIZES, saved.size) ? saved.size : SUBTITLE_DEFAULTS.size,
-            background: Object.hasOwn(SUBTITLE_BACKGROUNDS, saved.background) ? saved.background : SUBTITLE_DEFAULTS.background,
-        };
-    } catch {
-        return { ...SUBTITLE_DEFAULTS };
-    }
-}
-
-export function saveSubtitlePrefs(prefs) {
-    try {
-        localStorage.setItem(SUBTITLE_PREFS_KEY, JSON.stringify(prefs));
-    } catch {
-        // Not remembered, but the choice still applies to this player.
-    }
-}
-
-// Sets the custom properties the video's ::cue rule reads.
-export function applySubtitleStyle(selector, size, background) {
-    const video = document.querySelector(selector);
-    if (!video) return;
-    video.style.setProperty("--video-subtitle-font-size", SUBTITLE_SIZES[size] ?? SUBTITLE_SIZES.medium);
-    video.style.setProperty("--video-subtitle-background", SUBTITLE_BACKGROUNDS[background] ?? "transparent");
 }
 
 // Starts a browser download of url (a prepared clip export; the server names the file in Content-Disposition).

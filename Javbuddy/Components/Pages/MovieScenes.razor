@@ -54,18 +54,18 @@
                    value="@textFilter"
                    @oninput="HandleTextInput" />
 
-            @if (showFilterDropdown || showSortDropdown)
+            @if (menus.AnyOpen)
             {
-                <div class="dropdown-backdrop" @onclick="CloseDropdowns"></div>
+                <div class="dropdown-backdrop" @onclick="menus.Close"></div>
             }
             <div class="sort-dropdown-wrapper">
                 <DropdownMenuButton Label="@($"Filter{(ActiveFilterCount > 0 ? $" ({ActiveFilterCount})" : "")}")"
                                     Active="ActiveFilterCount > 0"
                                     ShowClear="HasFilters"
                                     OnClear="ResetFiltersAsync"
-                                    ShowMenu="showFilterDropdown"
+                                    ShowMenu="menus.IsOpen(ToolbarMenu.Filter)"
                                     MenuMinWidth="260px"
-                                    OnToggle="ToggleFilterDropdown" OnClose="CloseDropdowns">
+                                    OnToggle="@(() => menus.Toggle(ToolbarMenu.Filter))" OnClose="menus.Close">
                     @if (options.Tags.Count > 0)
                     {
                         <MultiSelectFilterGroup GroupLabel="Tag" Options="@TagOptions" Searchable="true"
@@ -133,7 +133,7 @@
             </div>
 
             <div class="sort-dropdown-wrapper">
-                <DropdownMenuButton Label="@($"Sort: {SortLabel(sort)}")" Arrow="" ShowMenu="showSortDropdown" OnToggle="ToggleSortDropdown" OnClose="CloseDropdowns">
+                <DropdownMenuButton Label="@($"Sort: {SortLabel(sort)}")" Arrow="" ShowMenu="menus.IsOpen(ToolbarMenu.Sort)" OnToggle="@(() => menus.Toggle(ToolbarMenu.Sort))" OnClose="menus.Close">
                     @foreach (var option in Enum.GetValues<SceneWallSort>())
                     {
                         <button type="button" class="sort-dropdown-item @(sort == option ? "active" : "")" @onclick="() => SelectSortAsync(option)">
@@ -269,8 +269,7 @@
     private int randomSeed = Random.Shared.Next(1, int.MaxValue);
     private bool loading;
     private bool disposed;
-    private bool showFilterDropdown;
-    private bool showSortDropdown;
+    private readonly ToolbarMenus menus = new();
     private readonly Debouncer textDebouncer = new();
     // A backfill raises Generated once per clip asset, often several a second for one movie: those reloads of the
     // loaded window are folded into at most one a second.
@@ -639,7 +638,7 @@
         if (CurrentView == WallView.Scenes) showHidden = false;
         textFilter = "";
         textDebouncer.Cancel();
-        showFilterDropdown = false;
+        menus.Close();
         if (hadHidden)
         {
             await ReloadOptionsAsync();
@@ -666,27 +665,9 @@
 
     private Task SelectSortAsync(SceneWallSort value)
     {
-        showSortDropdown = false;
+        menus.Close();
         sort = value;
         return FiltersChangedAsync();
-    }
-
-    private void ToggleFilterDropdown()
-    {
-        showFilterDropdown = !showFilterDropdown;
-        showSortDropdown = false;
-    }
-
-    private void ToggleSortDropdown()
-    {
-        showSortDropdown = !showSortDropdown;
-        showFilterDropdown = false;
-    }
-
-    private void CloseDropdowns()
-    {
-        showFilterDropdown = false;
-        showSortDropdown = false;
     }
 
     /// <summary>Starts the wall over at the top with the current view, filters and sort.</summary>
