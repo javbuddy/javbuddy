@@ -36,7 +36,10 @@ public interface IMovieRescanService
 /// 4. Look the movie up in Jellyfin and store its "Open in Jellyfin" link.</summary>
 public class MovieRescanService(
     IDbContextFactory<AppDbContext> dbFactory,
+    ILibraryFolderResolver folderResolver,
     ILocalLibraryClient localLibraryClient,
+    ILocalNfoStore nfoStore,
+    IMovieLocalRefreshService localRefresh,
     IJavinizerClient javinizerClient,
     IJellyfinClient jellyfinClient,
     INfoSyncService nfoSyncService,
@@ -94,9 +97,9 @@ public class MovieRescanService(
                     }
                 }
 
-                var mediaResult = await localLibraryClient.RefreshMediaInfoOnlyAsync(movieId, ct);
+                var mediaResult = await localRefresh.RefreshMediaInfoOnlyAsync(movieId, ct);
                 mediaInfoProbed = mediaResult.Success;
-                await localLibraryClient.SyncImagesSignatureAsync(movieId, ct);
+                await localRefresh.SyncImagesSignatureAsync(movieId, ct);
 
                 // Each step below that saves the movie starts over when it was changed meanwhile.
                 await MovieConcurrency.RetryAsync(async () =>
@@ -131,7 +134,7 @@ public class MovieRescanService(
                             rawGenres = local.Metadata.IsGenerated ? null : local.Metadata.Genres;
                         }
 
-                        var nfoPath = await localLibraryClient.ResolveNfoFilePathAsync(code, ct);
+                        var nfoPath = await nfoStore.ResolveNfoFilePathAsync(code, ct);
                         if (nfoPath is not null && File.Exists(nfoPath))
                         {
                             movie.MediaNfoLastWriteUtc = File.GetLastWriteTimeUtc(nfoPath);
@@ -148,14 +151,14 @@ public class MovieRescanService(
             }
             else
             {
-                if (await localLibraryClient.AnyRootReachableAsync(ct))
+                if (await folderResolver.AnyRootReachableAsync(ct))
                 {
                     await MovieConcurrency.RetryAsync(async () =>
                     {
                         await using var db = await dbFactory.CreateDbContextAsync(ct);
                         var movie = await db.Movies.Include(m => m.MovieFiles).FirstOrDefaultAsync(m => m.Id == movieId, ct);
                         // A movie that may sit on an offline root isn't known to be gone — leave it alone.
-                        var unreachableRoots = new UnreachableRoots(await localLibraryClient.GetUnreachableRootPathsAsync(ct));
+                        var unreachableRoots = new UnreachableRoots(await folderResolver.GetUnreachableRootPathsAsync(ct));
                         if (movie is not null && !unreachableRoots.MayHide(movie.LocalRootPath))
                         {
                             if (movie.Status == MovieStatus.Got)

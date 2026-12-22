@@ -232,7 +232,7 @@ public sealed class SceneActorsAndTagsTests : IDisposable
 
         // Merge Aika into Yua: Yua is already on the movie and the scene gets Yua (once).
         await sceneService.AddSceneActorAsync(seed.SceneId, seed.YuaId);
-        var merged = await new ActorService(factory, Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>())
+        var merged = await new ActorMergeService(factory, Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>())
             .MergeAsync(seed.AikaId, seed.YuaId);
 
         Assert.True(merged.Success);
@@ -245,7 +245,7 @@ public sealed class SceneActorsAndTagsTests : IDisposable
         var seed = await SeedAsync();
         await sceneService.AddSceneActorAsync(seed.SceneId, seed.AikaId);
 
-        var merged = await new ActorService(factory, Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>())
+        var merged = await new ActorMergeService(factory, Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>())
             .MergeAsync(seed.AikaId, seed.YuaId);
 
         Assert.True(merged.Success);

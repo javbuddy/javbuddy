@@ -1,0 +1,195 @@
+using Javbuddy.Data;
+using Javbuddy.Models;
+using Javbuddy.Services.Common;
+using Javbuddy.Services.Images;
+using Javbuddy.Services.MinnanoAv;
+using Javbuddy.Services.Movies;
+using Microsoft.EntityFrameworkCore;
+
+namespace Javbuddy.Services.Actors;
+
+/// <summary>Creating or enriching an actor from a scraped performer.</summary>
+public interface IActorImportService
+{
+    Task<Actor?> FindMatchingActorAsync(string name, string? japaneseName = null, IReadOnlyList<string>? aliases = null, CancellationToken ct = default);
+    Task<ActorOperationResult> ImportOrEnrichFromMinnanoAvAsync(MinnanoAvPerformerDetail detail, int? targetActorId = null, MinnanoAvImportOptions? options = null, CancellationToken ct = default);
+}
+
+public class ActorImportService(
+    IDbContextFactory<AppDbContext> dbFactory,
+    IActorImageCacheService? imageCacheService = null) : IActorImportService
+{
+    public async Task<Actor?> FindMatchingActorAsync(string name, string? japaneseName = null, IReadOnlyList<string>? aliases = null, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+
+        if (!string.IsNullOrWhiteSpace(japaneseName))
+        {
+            // CompactName() spelled out, since a C# helper can't be translated to SQL.
+            var compact = japaneseName.CompactName();
+            var kanjiMatch = await db.Actors
+                .AsNoTracking()
+                .Include(a => a.Aliases)
+                .FirstOrDefaultAsync(a => a.PlaceholderMovieId == null && a.JapaneseNameKanji != null && a.JapaneseNameKanji.Replace(" ", "").Replace("　", "").ToLower() == compact.ToLower(), ct);
+            if (kanjiMatch is not null) return kanjiMatch;
+        }
+
+        var cleanName = name.Trim();
+        // Only the names matching needs, not whole actor rows; the match is then loaded by ID.
+        var identities = await db.Actors
+            .AsNoTracking()
+            .Where(a => a.PlaceholderMovieId == null)
+            .OrderBy(a => a.Id)
+            .Select(a => new { a.Id, a.FirstName, a.LastName, Aliases = a.Aliases.Select(al => al.Name).ToList() })
+            .ToListAsync(ct);
+
+        var matched = identities.FirstOrDefault(actor =>
+        {
+            var displayName = ActorDisplayName.Format(actor.FirstName ?? string.Empty, actor.LastName);
+            if (string.Equals(displayName, cleanName, StringComparison.OrdinalIgnoreCase)) return true;
+
+            if (!string.IsNullOrWhiteSpace(actor.LastName))
+            {
+                var reversed = ActorDisplayName.WesternOrder(actor.FirstName, actor.LastName);
+                if (string.Equals(reversed, cleanName, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+
+            if (actor.Aliases.Any(al => string.Equals(al, cleanName, StringComparison.OrdinalIgnoreCase))) return true;
+
+            return aliases is not null && aliases.Any(alias =>
+                string.Equals(displayName, alias, StringComparison.OrdinalIgnoreCase)
+                || actor.Aliases.Any(al => string.Equals(al, alias, StringComparison.OrdinalIgnoreCase)));
+        });
+
+        return matched is null
+            ? null
+            : await db.Actors.AsNoTracking().Include(a => a.Aliases).FirstOrDefaultAsync(a => a.Id == matched.Id, ct);
+    }
+
+    public Task<ActorOperationResult> ImportOrEnrichFromMinnanoAvAsync(
+        MinnanoAvPerformerDetail detail,
+        int? targetActorId = null,
+        MinnanoAvImportOptions? options = null,
+        CancellationToken ct = default)
+    {
+        options ??= new MinnanoAvImportOptions();
+        return ActorEdits.RunAsync(() => ImportOrEnrichAsync(
+            targetActorId,
+            (detail.Romaji ?? detail.Name, detail.Name, detail.Aliases),
+            detail.ToImportedData(),
+            ImportSelection.From(options),
+            () => MinnanoAvNewActorNames(detail),
+            options.ImportImage && !string.IsNullOrWhiteSpace(detail.ImageUrl)
+                ? (_, actorId, token) => ImportMinnanoAvImageAsync(actorId, detail.ImageUrl, token)
+                : null,
+            ct));
+    }
+
+    /// <summary>The shared import skeleton for a scraped performer: enrich the target actor (or the
+    /// one matching the performer's names), else create a new actor, then relink movie casts.
+    /// <paramref name="importPhotos"/> runs after the actor is saved and returns a warning message
+    /// (or null); the overall import still counts as successful if it warns.</summary>
+    private async Task<ActorOperationResult> ImportOrEnrichAsync(
+        int? targetActorId,
+        (string Name, string? JapaneseName, IReadOnlyList<string> Aliases) matchNames,
+        ImportedActorData data,
+        ImportSelection selection,
+        Func<(string FirstName, string? LastName)> deriveNewActorNames,
+        Func<AppDbContext, int, CancellationToken, Task<string?>>? importPhotos,
+        CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+
+        Actor? actor = null;
+        if (targetActorId.HasValue)
+        {
+            actor = await db.Actors.Include(a => a.Aliases).FirstOrDefaultAsync(a => a.Id == targetActorId.Value, ct);
+            if (actor is null) return ActorOperationResult.Fail("Target actor not found.");
+        }
+        else
+        {
+            var matched = await FindMatchingActorAsync(matchNames.Name, matchNames.JapaneseName, matchNames.Aliases, ct);
+            if (matched is not null)
+            {
+                actor = await db.Actors.Include(a => a.Aliases).FirstOrDefaultAsync(a => a.Id == matched.Id, ct);
+            }
+        }
+
+        // An existing actor's names can change, so what they answer to and are linked to now is read first.
+        var syncScopeBefore = actor is not null
+            ? await MovieActorAssociation.CaptureScopeAsync(db, [actor.Id], ct)
+            : null;
+
+        var takenAliases = selection.Aliases
+            ? await ActorImportApplier.GetAliasesTakenByOtherActorsAsync(db, actor?.Id, data.Aliases, ct)
+            : new HashSet<string>();
+        if (actor is not null)
+        {
+            ActorImportApplier.ApplyToExisting(db, actor, data, selection, takenAliases);
+        }
+        else
+        {
+            var (firstName, lastName) = deriveNewActorNames();
+            actor = ActorImportApplier.CreateNew(firstName, lastName, data, selection, takenAliases);
+            db.Actors.Add(actor);
+        }
+
+        await db.SaveChangesAsync(ct);
+
+        var photoWarning = importPhotos is null ? null : await importPhotos(db, actor.Id, ct);
+
+        await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, ct);
+        return photoWarning is null ? ActorOperationResult.Ok(actor) : ActorOperationResult.OkWithWarning(actor, photoWarning);
+    }
+
+    // minnano-av.com's romaji reading is family-name-first (e.g. "Tohno Miho" for 通野未帆),
+    // matching Javbuddy's own LastName-FirstName DisplayName convention directly.
+    private static (string FirstName, string? LastName) MinnanoAvNewActorNames(MinnanoAvPerformerDetail detail)
+    {
+        var romajiParts = (detail.Romaji ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return romajiParts.Length switch
+        {
+            >= 2 => (NormalizeNameCasing(string.Join(" ", romajiParts.Skip(1))), NormalizeNameCasing(romajiParts[0])),
+            1 => (NormalizeNameCasing(romajiParts[0]), null),
+            _ => (detail.Name, null),
+        };
+    }
+
+    /// <summary>Downloads the performer's minnano-av.com image and saves it as the actor's portrait,
+    /// replacing any existing one. Returns null on success, or a warning message on failure.</summary>
+    private async Task<string?> ImportMinnanoAvImageAsync(int actorId, string imageUrl, CancellationToken ct)
+    {
+        if (imageCacheService is null) return "The image could not be saved from minnano-av.com.";
+
+        var download = await imageCacheService.DownloadImageFromUrlAsync(imageUrl, ct);
+        if (!download.Success || download.Bytes is not { Length: > 0 })
+        {
+            return $"The image could not be downloaded from minnano-av.com: {download.ErrorMessage ?? "empty response"}";
+        }
+
+        try
+        {
+            await imageCacheService.SaveCustomImageAsync(actorId, download.Bytes, cropRect: null, ct);
+        }
+        catch (Exception ex)
+        {
+            return $"The image from minnano-av.com could not be saved: {ex.Message}";
+        }
+
+        return null;
+    }
+
+    private static string NormalizeNameCasing(string input)
+    {
+        var trimmed = input.Trim();
+        if (trimmed.Length <= 1) return trimmed.ToUpperInvariant();
+
+        if (trimmed.All(c => !char.IsLetter(c) || char.IsUpper(c)))
+        {
+            var words = trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return string.Join(" ", words.Select(w => char.ToUpperInvariant(w[0]) + w[1..].ToLowerInvariant()));
+        }
+
+        return trimmed;
+    }
+}

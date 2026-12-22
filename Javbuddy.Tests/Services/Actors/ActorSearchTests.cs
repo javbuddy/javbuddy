@@ -68,7 +68,7 @@ public class ActorSearchTests
             sourceId = source.Id;
         }
 
-        var candidates = await new ActorService(factory).GetMergeCandidatesAsync(sourceId, "Hatano Yui");
+        var candidates = await new ActorMergeService(factory).GetMergeCandidatesAsync(sourceId, "Hatano Yui");
 
         Assert.Equal(["Hatano Yui"], candidates.Select(c => c.DisplayName));
     }

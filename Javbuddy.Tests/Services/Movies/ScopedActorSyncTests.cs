@@ -170,7 +170,7 @@ public class ScopedActorSyncTests
             "Hatano Yui", "Mori Kaoru, Araki Noa", "森薫", "Hatano Yui, Mori Kaoru", "Noise");
         using var _ = factory;
 
-        var result = await new ActorService(factory).MergeAsync(ids["Kaoru"], ids["Yui"]);
+        var result = await new ActorMergeService(factory).MergeAsync(ids["Kaoru"], ids["Yui"]);
 
         Assert.True(result.Success);
         await AssertScopedMatchesFullAsync(factory);

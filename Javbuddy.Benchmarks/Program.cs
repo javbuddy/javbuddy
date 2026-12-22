@@ -7,7 +7,6 @@ using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Backups;
 using Javbuddy.Services.LocalLibrary;
-using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Scenes;
@@ -96,9 +95,9 @@ var cachedGrid = new MovieGridQueryService(factory, new MovieLibraryOptionsCache
 var search = new SearchService(factory);
 var detail = new MovieDetailQueryService(factory);
 var actors = new ActorService(factory);
-var localLibrary = new LocalLibraryClient(factory, new ConfigurationBuilder().Build(), new LibraryFolderIndexCache(),
-    new MediaInfoProber(factory), NullLogger<LocalLibraryClient>.Instance);
-var tags = new TagService(factory, new NfoSyncService(factory, localLibrary, NullLogger<NfoSyncService>.Instance));
+var folderResolver = new LibraryFolderResolver(factory, new ConfigurationBuilder().Build(), new LibraryFolderIndexCache());
+var nfoStore = new LocalNfoStore(folderResolver, NullLogger<LocalNfoStore>.Instance);
+var tags = new TagService(factory, new NfoSyncService(factory, nfoStore, NullLogger<NfoSyncService>.Instance));
 var scenes = new SceneWallQueryService(factory, new MovieSceneService(factory));
 var byAdded = new MovieGridSort("added", true, 0);
 

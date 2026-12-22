@@ -7,6 +7,7 @@ namespace Javbuddy.Services.ActorEnrichment.Sources;
 
 public class LocalActorMetadataSource(
     ILocalLibraryClient localLibraryClient,
+    ILocalNfoStore nfoStore,
     IDbContextFactory<AppDbContext> dbFactory) : IActorMetadataSource
 {
     public const string SourceNameConstant = "Local";
@@ -53,7 +54,7 @@ public class LocalActorMetadataSource(
         {
             ct.ThrowIfCancellationRequested();
 
-            var movieActors = await localLibraryClient.GetMovieActorsAsync(code, ct);
+            var movieActors = await nfoStore.GetMovieActorsAsync(code, ct);
             foreach (var meta in movieActors)
             {
                 if (MatchesActor(meta, nameMatcher))

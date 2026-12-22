@@ -1,5 +1,4 @@
 using Javbuddy.Models;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Statistics;
 using Javbuddy.Tests.TestSupport;
 using NSubstitute;
@@ -8,9 +7,9 @@ namespace Javbuddy.Tests.Services.Statistics;
 
 public class LibraryStatisticsServiceTests
 {
-    private static LibraryStatisticsService Service(TestDbContextFactory factory, ILocalLibraryClient? library = null)
+    private static LibraryStatisticsService Service(TestDbContextFactory factory, ITestLocalLibrary? library = null)
     {
-        library ??= Substitute.For<ILocalLibraryClient>();
+        library ??= Substitute.For<ITestLocalLibrary>();
         library.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns(new List<string> { "/jav", "/vr" });
         return new LibraryStatisticsService(factory, library, new LibraryStatisticsCache());
     }
@@ -76,7 +75,7 @@ public class LibraryStatisticsServiceTests
             await db.SaveChangesAsync();
         }
 
-        var library = Substitute.For<ILocalLibraryClient>();
+        var library = Substitute.For<ITestLocalLibrary>();
         var stats = await Service(factory, library).GetAsync();
 
         Assert.Equal(0, stats.ByRoot.Single(r => r.Label == "/jav").Count);

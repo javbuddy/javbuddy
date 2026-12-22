@@ -1,7 +1,7 @@
 @using Javbuddy.Models
 @using Javbuddy.Services.MinnanoAv
 @inject IMinnanoAvClient MinnanoAvClient
-@inject IActorService ActorService
+@inject IActorImportService ActorImportService
 
 @if (Show && Actor is not null)
 {
@@ -368,7 +368,7 @@
 
         try
         {
-            var res = await ActorService.ImportOrEnrichFromMinnanoAvAsync(selectedDetail, Actor.Id, importOptions);
+            var res = await ActorImportService.ImportOrEnrichFromMinnanoAvAsync(selectedDetail, Actor.Id, importOptions);
             if (res.Success)
             {
                 await OnEnriched.InvokeAsync();

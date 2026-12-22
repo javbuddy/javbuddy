@@ -56,6 +56,7 @@ public interface IMovieExtraFanartStillsService
 /// the libwebp encoder (no JPEG), and the extrafanart folder accepts WebP.</summary>
 public class MovieExtraFanartStillsService(
     IDbContextFactory<AppDbContext> dbFactory,
+    ILibraryFolderResolver folderResolver,
     ILocalLibraryClient localLibraryClient,
     IFfmpegClient ffmpegClient,
     IMovieExtraFanartService extraFanartService,
@@ -83,7 +84,7 @@ public class MovieExtraFanartStillsService(
         var movie = await db.Movies.AsNoTracking().FirstOrDefaultAsync(m => m.Id == movieId, ct);
         if (movie is null || string.IsNullOrWhiteSpace(movie.Code)) return Fail("Movie not found.");
 
-        var folder = await localLibraryClient.ResolveMovieFolderPathAsync(movie.Code, ct);
+        var folder = await folderResolver.ResolveMovieFolderPathAsync(movie.Code, ct);
         if (folder is null) return Fail("No local folder found for this movie.");
 
         if (mode == ExtraFanartStillsMode.OnlyIfNone && (await localLibraryClient.ListExtraFanartFileNamesAsync(movie.Code, ct)).Count > 0)
@@ -91,7 +92,7 @@ public class MovieExtraFanartStillsService(
             return Fail("The movie already has extrafanart images.");
         }
 
-        var main = await MovieVideoFiles.FindMainAsync(dbFactory, localLibraryClient, movieId, ct);
+        var main = await MovieVideoFiles.FindMainAsync(dbFactory, folderResolver, movieId, ct);
         var video = main?.Path;
         if (video is null || movie.MediaDurationSeconds is not > 0)
         {

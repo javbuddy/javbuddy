@@ -12,7 +12,7 @@ namespace Javbuddy.Tests.Services.Actors;
 public class ActorDiscoveryServiceCastImportTests : IDisposable
 {
     private readonly TestDbContextFactory factory = new();
-    private readonly ILocalLibraryClient localLibrary = Substitute.For<ILocalLibraryClient>();
+    private readonly ITestLocalLibrary localLibrary = Substitute.For<ITestLocalLibrary>();
     private readonly IActorImageCacheService imageCache = Substitute.For<IActorImageCacheService>();
 
     public ActorDiscoveryServiceCastImportTests()
@@ -27,7 +27,7 @@ public class ActorDiscoveryServiceCastImportTests : IDisposable
 
     public void Dispose() => factory.Dispose();
 
-    private ActorDiscoveryService Service() => new(factory, localLibrary, imageCache);
+    private ActorDiscoveryService Service() => new(factory, localLibrary, localLibrary, imageCache);
 
     private async Task<int> AddMovieAsync(string cast)
     {

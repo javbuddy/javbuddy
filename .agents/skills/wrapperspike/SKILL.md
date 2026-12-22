@@ -85,7 +85,9 @@ var config = new ConfigurationBuilder()
     .Build();
 
 var prober = new MediaInfoProber(dbFactory);
-var client = new LocalLibraryClient(dbFactory, config, new LibraryFolderIndexCache(), prober, NullLogger<LocalLibraryClient>.Instance);
+var folders = new LibraryFolderResolver(dbFactory, config, new LibraryFolderIndexCache());
+var nfoStore = new LocalNfoStore(folders, NullLogger<LocalNfoStore>.Instance);
+var client = new LocalLibraryClient(folders, nfoStore, prober, NullLogger<LocalLibraryClient>.Instance);
 
 // ... call the real method(s) under test, print what happened ...
 ```

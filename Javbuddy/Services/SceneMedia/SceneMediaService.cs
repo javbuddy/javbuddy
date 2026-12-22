@@ -53,7 +53,7 @@ public interface ISceneMediaService
 /// ffmpeg and cache work is ClipMediaGenerator's, shared with HighlightMediaService.</summary>
 public class SceneMediaService(
     IDbContextFactory<AppDbContext> dbFactory,
-    ILocalLibraryClient localLibraryClient,
+    ILibraryFolderResolver folderResolver,
     IFfmpegClient ffmpegClient,
     ILocalImageCache imageCache,
     IImageCacheMaintenanceService cacheMaintenance,
@@ -74,7 +74,7 @@ public class SceneMediaService(
     public static SceneMediaWindow Window(double startSeconds, double? effectiveEndSeconds, ClipMediaSource source) =>
         new(StartMs(startSeconds), effectiveEndSeconds is { } end ? StartMs(end) : null, source);
 
-    private readonly ClipMediaGenerator generator = new(dbFactory, localLibraryClient, ffmpegClient, imageCache, cacheMaintenance);
+    private readonly ClipMediaGenerator generator = new(dbFactory, folderResolver, ffmpegClient, imageCache, cacheMaintenance);
 
     private IReadOnlyList<string> EnabledVariants => generator.EnabledVariants;
 

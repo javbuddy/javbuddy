@@ -46,7 +46,7 @@ namespace Javbuddy.Services.Tasks;
 /// extrafanart, poster and fanart, per the "New movie artwork" settings.
 ///
 /// Steps 4 and 5 use a null-stored-value-means-"never observed, establish the baseline, don't log or
-/// re-apply" rule (see each LocalLibraryClient method) specifically so rolling this feature out to
+/// re-apply" rule (see each MovieLocalRefreshService method) specifically so rolling this feature out to
 /// an already-fully-scanned library doesn't fire a false "changed" event. Info in Javbuddy is authoritative.
 ///
 /// Steps 1 to 3 all hinge on knowing which folders currently exist — if every configured root is
@@ -56,7 +56,9 @@ namespace Javbuddy.Services.Tasks;
 /// share comes back (every per-movie folder lookup would only fail anyway).</summary>
 public class LibraryRescanTask(
     IDbContextFactory<AppDbContext> dbFactory,
+    ILibraryFolderResolver folderResolver,
     ILocalLibraryClient localLibraryClient,
+    IMovieLocalRefreshService localRefresh,
     ILogger<LibraryRescanTask> logger,
     INfoSyncService? nfoSyncService = null,
     MovieChangeNotifier? movieChangeNotifier = null,
@@ -78,7 +80,7 @@ public class LibraryRescanTask(
 
     public async Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress)
     {
-        if (!await localLibraryClient.AnyRootReachableAsync(ct))
+        if (!await folderResolver.AnyRootReachableAsync(ct))
         {
             // No folder can be resolved, so every per-movie pass would only fail its lookup (one filesystem
             // round trip per movie per pass); there is nothing to detect or probe.
@@ -94,10 +96,10 @@ public class LibraryRescanTask(
         // previous stage's label stuck on screen.
         // Taken before the scan: a root that was offline while scanning but remounted afterwards would
         // otherwise read as reachable, and its never-scanned movies would be reverted.
-        var unreachableRoots = new UnreachableRoots(await localLibraryClient.GetUnreachableRootPathsAsync(ct));
+        var unreachableRoots = new UnreachableRoots(await folderResolver.GetUnreachableRootPathsAsync(ct));
 
         progress.Report(new TaskProgress(0, null, "Scanning local library folders"));
-        var folderCodes = await localLibraryClient.ListMovieCodesAsync(ct);
+        var folderCodes = await folderResolver.ListMovieCodesAsync(ct);
         var folders = new FolderCodeMatcher(folderCodes);
 
         // Before import, so a folder that belongs to a Missing movie is never imported as a second one,
@@ -129,7 +131,7 @@ public class LibraryRescanTask(
     /// per-movie Rescan does (MovieRescanService): the folder's .nfo is imported over the metadata stored
     /// while the movie was Missing, since that could only ever have been a guess. The folder listing
     /// pre-filters the candidates, so only a Missing movie that plausibly has a folder costs a lookup —
-    /// a miss is the expensive case (see LocalLibraryClient's root folder index). Media info, the folder
+    /// a miss is the expensive case (see LibraryFolderResolver's root folder index). Media info, the folder
     /// state and LocalRootPath are left to the per-movie passes that follow in the same run. Returns each
     /// promoted movie with whether its folder had an .nfo, for FillPromotedRuntimesAsync.</summary>
     private async Task<List<(int Id, bool NfoIsGenerated)>> PromoteFoundMissingMoviesAsync(FolderCodeMatcher folders, IProgress<TaskProgress> progress, CancellationToken ct)
@@ -404,7 +406,7 @@ public class LibraryRescanTask(
             ct.ThrowIfCancellationRequested();
             try
             {
-                if (string.IsNullOrWhiteSpace(await localLibraryClient.ResolveMovieFolderPathAsync(candidate.Code, ct)))
+                if (string.IsNullOrWhiteSpace(await folderResolver.ResolveMovieFolderPathAsync(candidate.Code, ct)))
                 {
                     gone.Add(candidate);
                 }
@@ -474,7 +476,7 @@ public class LibraryRescanTask(
     /// that exception would fail the shared Task.WhenAll below and abort probing for every other
     /// movie in the batch too — one bad folder is counted as failed instead (see RunPerMovieAsync).</summary>
     private async Task<string> ProbeMediaInfoAsync(IProgress<TaskProgress> progress, CancellationToken ct) =>
-        await RunPerMovieAsync(progress, ct, localLibraryClient.RefreshMediaInfoOnlyAsync, "Probing MediaInfo", "probed", "MediaInfo for");
+        await RunPerMovieAsync(progress, ct, localRefresh.RefreshMediaInfoOnlyAsync, "Probing MediaInfo", "probed", "MediaInfo for");
 
     /// <summary>One pass over every Got movie that, with the folder resolved once, recomputes the sidecar
     /// subtitle and trailer flags (every run — a file can appear at any time, independent of
@@ -483,7 +485,7 @@ public class LibraryRescanTask(
     /// on rollout), and detects a poster/fanart/extrafanart change — actually recaching is left to
     /// ImageCacheTask's own daily freshness check.</summary>
     private async Task<string> SyncFolderStateAsync(IProgress<TaskProgress> progress, CancellationToken ct) =>
-        await RunPerMovieAsync(progress, ct, localLibraryClient.RefreshFolderStateAsync, "Syncing subtitles, trailers, .nfo files and images", "checked", "folder contents for");
+        await RunPerMovieAsync(progress, ct, localRefresh.RefreshFolderStateAsync, "Syncing subtitles, trailers, .nfo files and images", "checked", "folder contents for");
 
     private async Task<string?> DetectConflictsAsync(IProgress<TaskProgress> progress, CancellationToken ct)
     {
@@ -553,7 +555,7 @@ public class LibraryRescanTask(
     }
 
     /// <summary>Whether a movie code has a folder in a set of codes, compared the way
-    /// LocalLibraryClient finds a movie's folder: case-insensitively, then zero-padding tolerant
+    /// LibraryFolderResolver finds a movie's folder: case-insensitively, then zero-padding tolerant
     /// (CodeNormalization.GetZeroPaddingToleranceKey), so "SAVR-1195" and a "SAVR-01195" folder are the
     /// same movie in every step of this task.</summary>
     private sealed class FolderCodeMatcher

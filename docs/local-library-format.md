@@ -1,6 +1,6 @@
 # Local Library Format
 
-Local directories are the metadata source: the app scans configured root paths (`LocalLibrary:RootPaths`) directly, rather than gathering metadata through Jellyfin's API (an earlier approach that was deliberately removed — see `docs/jellyfin-integration.md` for what Jellyfin is still used for instead). This doc is the reference for that on-disk format; the real parsing lives in `Services/LocalLibrary/LocalNfoParser.cs` (the `.nfo`) and `LocalLibraryClient.cs` (the folder scan), which this doc is kept in sync with.
+Local directories are the metadata source: the app scans configured root paths (`LocalLibrary:RootPaths`) directly, rather than gathering metadata through Jellyfin's API (an earlier approach that was deliberately removed — see `docs/jellyfin-integration.md` for what Jellyfin is still used for instead). This doc is the reference for that on-disk format; the real parsing lives in `Services/LocalLibrary/LocalNfoParser.cs` (the `.nfo`), `LibraryFolderResolver.cs` (finding the folders) and `LocalLibraryClient.cs` (what a folder holds), which this doc is kept in sync with.
 
 ## Root paths
 

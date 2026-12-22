@@ -2,7 +2,6 @@ using System.Net;
 using Javbuddy.Models;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
@@ -15,7 +14,7 @@ public class ActorImageCacheServiceTests
     public async Task GetOrCreateBothAsync_ActorNotFound_ReturnsNull()
     {
         using var factory = new TestDbContextFactory();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
@@ -37,7 +36,7 @@ public class ActorImageCacheServiceTests
             await db.SaveChangesAsync();
         }
 
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
@@ -62,7 +61,7 @@ public class ActorImageCacheServiceTests
             db.MovieActors.Add(new MovieActor { MovieId = movie.Id, Actor = placeholder });
             await db.SaveChangesAsync();
         }
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var service = new ActorImageCacheService(client, Substitute.For<ILocalImageCache>(), factory, Substitute.For<IImageCacheMaintenanceService>());
 
         var (thumb, full) = await service.GetOrCreateBothAsync(1);
@@ -87,7 +86,7 @@ public class ActorImageCacheServiceTests
             await db.SaveChangesAsync();
         }
 
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var release = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var resolveCalls = 0;
         client.ResolveActorImagePathAsync("FGAN-188", Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
@@ -125,7 +124,7 @@ public class ActorImageCacheServiceTests
             await db.SaveChangesAsync();
         }
 
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
@@ -163,7 +162,7 @@ public class ActorImageCacheServiceTests
             await db.SaveChangesAsync();
         }
 
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
@@ -221,7 +220,7 @@ public class ActorImageCacheServiceTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
         int actorId;
@@ -259,7 +258,7 @@ public class ActorImageCacheServiceTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
         int actorId;
@@ -294,7 +293,7 @@ public class ActorImageCacheServiceTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
         int actorId;
@@ -327,7 +326,7 @@ public class ActorImageCacheServiceTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
         int actorId;
@@ -366,7 +365,7 @@ public class ActorImageCacheServiceTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
         int sourceId, targetId;
@@ -400,7 +399,7 @@ public class ActorImageCacheServiceTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
         int actorId;
@@ -455,7 +454,7 @@ public class ActorImageCacheServiceTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
         int actorId;
@@ -493,7 +492,7 @@ public class ActorImageCacheServiceTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
         int actorId;
@@ -539,7 +538,7 @@ public class ActorImageCacheServiceTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
         int actorId;
@@ -572,7 +571,7 @@ public class ActorImageCacheServiceTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
         int actorId;
@@ -651,7 +650,7 @@ public class ActorImageCacheServiceTests
             await db.SaveChangesAsync();
         }
 
-        var service = new ActorImageCacheService(Substitute.For<ILocalLibraryClient>(), cache, factory,
+        var service = new ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory,
             Substitute.For<IImageCacheMaintenanceService>(), dataStore: dataStore);
         await service.TransferImagesAsync(sourceId, targetId);
 
@@ -664,7 +663,7 @@ public class ActorImageCacheServiceTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
         int sourceId, targetId;
@@ -726,7 +725,7 @@ public class ActorImageCacheServiceTests
     public async Task DownloadImageFromUrlAsync_EmptyOrWhitespaceUrl_ReturnsError(string? url)
     {
         using var factory = new TestDbContextFactory();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
@@ -744,7 +743,7 @@ public class ActorImageCacheServiceTests
     public async Task DownloadImageFromUrlAsync_InvalidUrl_ReturnsError(string url)
     {
         using var factory = new TestDbContextFactory();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
@@ -759,7 +758,7 @@ public class ActorImageCacheServiceTests
     public async Task DownloadImageFromUrlAsync_DefunctDomain_ReturnsErrorWithoutMakingHttpRequest()
     {
         using var factory = new TestDbContextFactory();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
@@ -783,7 +782,7 @@ public class ActorImageCacheServiceTests
     public async Task DownloadImageFromUrlAsync_HttpClientFactoryNull_ReturnsError()
     {
         using var factory = new TestDbContextFactory();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
@@ -798,7 +797,7 @@ public class ActorImageCacheServiceTests
     public async Task DownloadImageFromUrlAsync_NotFound_Returns404Error()
     {
         using var factory = new TestDbContextFactory();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
@@ -816,7 +815,7 @@ public class ActorImageCacheServiceTests
     public async Task DownloadImageFromUrlAsync_HttpError_ReturnsGenericHttpError()
     {
         using var factory = new TestDbContextFactory();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
@@ -834,7 +833,7 @@ public class ActorImageCacheServiceTests
     public async Task DownloadImageFromUrlAsync_HtmlContentType_ReturnsNotAnImageError()
     {
         using var factory = new TestDbContextFactory();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
@@ -856,7 +855,7 @@ public class ActorImageCacheServiceTests
     public async Task DownloadImageFromUrlAsync_ContentLengthExceeds20Mb_ReturnsLimitError()
     {
         using var factory = new TestDbContextFactory();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
@@ -882,7 +881,7 @@ public class ActorImageCacheServiceTests
     public async Task DownloadImageFromUrlAsync_ContentLengthExceedsConfiguredLimit_ReturnsLimitError()
     {
         using var factory = new TestDbContextFactory();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
@@ -909,7 +908,7 @@ public class ActorImageCacheServiceTests
     public async Task DownloadImageFromUrlAsync_CorruptOrUnsupportedImage_ReturnsError()
     {
         using var factory = new TestDbContextFactory();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
@@ -935,7 +934,7 @@ public class ActorImageCacheServiceTests
     public async Task DownloadImageFromUrlAsync_ValidPngImage_ReturnsSuccessWithBytesAndContentType()
     {
         using var factory = new TestDbContextFactory();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
@@ -964,7 +963,7 @@ public class ActorImageCacheServiceTests
     public async Task DownloadImageFromUrlAsync_ValidJpegImage_ReturnsSuccessWithBytesAndContentType()
     {
         using var factory = new TestDbContextFactory();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
@@ -997,7 +996,7 @@ public class ActorImageCacheServiceTests
     public async Task DownloadImageFromUrlAsync_HttpRequestException_ReturnsErrorMessage()
     {
         using var factory = new TestDbContextFactory();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
@@ -1048,7 +1047,7 @@ public class ActorImageCacheServiceTests
                 await db.SaveChangesAsync();
             }
 
-            var client = Substitute.For<ILocalLibraryClient>();
+            var client = Substitute.For<ITestLocalLibrary>();
             var cache = Substitute.For<ILocalImageCache>();
             var maintenance = Substitute.For<IImageCacheMaintenanceService>();
             var dataStore = Substitute.For<IActorImageDataStore>();
@@ -1101,7 +1100,7 @@ public class ActorImageCacheServiceTests
                 await db.SaveChangesAsync();
             }
 
-            var client = Substitute.For<ILocalLibraryClient>();
+            var client = Substitute.For<ITestLocalLibrary>();
             var cache = Substitute.For<ILocalImageCache>();
             cache.GetStoragePath(thumbStorageId).Returns(tempThumbFile);
             cache.GetStoragePath(fullStorageId).Returns(tempFullFile);
@@ -1130,7 +1129,7 @@ public class ActorImageCacheServiceTests
         var dataStore = Substitute.For<IActorImageDataStore>();
         var (actorId, previousSourceId) = await SeedActorWithSourcedImageAsync(factory, previousSourceCode);
 
-        var service = new ActorImageCacheService(Substitute.For<ILocalLibraryClient>(), cache, factory,
+        var service = new ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory,
             Substitute.For<IImageCacheMaintenanceService>(), dataStore: dataStore);
         await service.SaveCustomImageAsync(actorId, CreateSampleImageBytes(400, 400));
 
@@ -1145,7 +1144,7 @@ public class ActorImageCacheServiceTests
         var stores = new InMemoryObjectStoreProvider();
         var (actorId, _) = await SeedActorWithSourcedImageAsync(factory, "ABP-123");
 
-        var service = new ActorImageCacheService(Substitute.For<ILocalLibraryClient>(), cache, factory,
+        var service = new ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory,
             Substitute.For<IImageCacheMaintenanceService>(), dataStore: new ActorImageDataStore(stores, Path.Combine(Path.GetTempPath(), $"javbuddy-test-staging-{Guid.NewGuid():N}")));
         await service.SaveCustomImageAsync(actorId, CreateSampleImageBytes(400, 400));
 
@@ -1178,7 +1177,7 @@ public class ActorImageCacheServiceTests
         var httpFactory = new FakeHttpClientFactory(new FakeHttpMessageHandler((_, _) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(sampleBytes) })));
 
-        var service = new ActorImageCacheService(Substitute.For<ILocalLibraryClient>(), cache, factory,
+        var service = new ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory,
             Substitute.For<IImageCacheMaintenanceService>(), httpFactory, dataStore: dataStore);
         var (thumbPath, _) = await service.DownloadAndCacheRemoteImageAsync(actorId, "https://pics.dmm.co.jp/mono/actjpgs/araki_noa.jpg");
 
@@ -1191,7 +1190,7 @@ public class ActorImageCacheServiceTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
         var (actorId, sourceStorageId) = await SeedActorWithSourcedImageAsync(factory, ActorImageCacheService.SourceMovieCodeCustom);
         var dataStore = Substitute.For<IActorImageDataStore>();
@@ -1231,7 +1230,7 @@ public class ActorImageCacheServiceTests
     }
 
     private static ActorImageCacheService DownloadService(HttpMessageHandler handler, ImageUploadSettings? uploadSettings = null) =>
-        new(Substitute.For<ILocalLibraryClient>(), Substitute.For<ILocalImageCache>(), new TestDbContextFactory(),
+        new(Substitute.For<ITestLocalLibrary>(), Substitute.For<ILocalImageCache>(), new TestDbContextFactory(),
             Substitute.For<IImageCacheMaintenanceService>(), new FakeHttpClientFactory(handler), uploadSettings: uploadSettings);
 
     private static FakeHttpMessageHandler Responding(Func<HttpContent> content) =>
@@ -1348,7 +1347,7 @@ public class ActorImageCacheServiceTests
         var http = Substitute.For<IHttpClientFactory>();
         http.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(new FakeHttpMessageHandler((_, _) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) }))));
-        var service = new ActorImageCacheService(Substitute.For<ILocalLibraryClient>(), Substitute.For<ILocalImageCache>(), factory,
+        var service = new ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), Substitute.For<ILocalImageCache>(), factory,
             Substitute.For<IImageCacheMaintenanceService>(), http);
 
         await service.DownloadImageFromUrlAsync("https://example.com/a.jpg");
@@ -1373,7 +1372,7 @@ public class ActorImageCacheServiceTests
         var http = Substitute.For<IHttpClientFactory>();
         http.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(new FakeHttpMessageHandler((_, _) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(sampleBytes) }))));
-        var service = new ActorImageCacheService(Substitute.For<ILocalLibraryClient>(), cache, factory,
+        var service = new ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory,
             Substitute.For<IImageCacheMaintenanceService>(), http);
 
         await service.DownloadAndCacheRemoteImageAsync(actorId, "https://pics.dmm.co.jp/mono/actjpgs/araki_noa.jpg");

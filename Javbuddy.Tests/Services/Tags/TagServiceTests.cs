@@ -51,12 +51,11 @@ public class TagServiceTests
     {
         var inMemory = new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = root.Path };
         var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
-        var localLibraryClient = new LocalLibraryClient(
+        var localLibraryClient = new TestLocalLibrary(
             factory,
             config,
             new LibraryFolderIndexCache(),
-            Substitute.For<IMediaInfoProber>(),
-            NullLogger<LocalLibraryClient>.Instance);
+            Substitute.For<IMediaInfoProber>());
         var nfoSync = new NfoSyncService(factory, localLibraryClient, NullLogger<NfoSyncService>.Instance);
         return (new TagService(factory, nfoSync), nfoSync);
     }
