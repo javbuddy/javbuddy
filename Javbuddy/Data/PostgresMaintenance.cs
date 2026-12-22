@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -29,27 +30,53 @@ public static class PostgresMaintenance
         return database.ExecuteSqlRawAsync(sql, ct);
     }
 
-    /// <summary>Moves every identity column's sequence past the largest key now in its table, since rows copied in with
-    /// their original keys don't advance it, and the next insert would otherwise collide with one of them.</summary>
-    public static async Task ResetIdentitySequencesAsync(DatabaseFacade database, IModel model, CancellationToken ct)
+    /// <summary>The highest key each identity column has ever given out, by table name, which can be past the highest one
+    /// still in the table. A table whose sequence hasn't been used isn't listed.</summary>
+    public static async Task<IReadOnlyDictionary<string, long>> GetLastKeysAsync(DatabaseFacade database, IModel model, CancellationToken ct)
     {
-        foreach (var entityType in model.GetEntityTypes())
+        var lastKeys = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var (table, column, _) in IdentityColumns(model))
         {
-            if (entityType.FindPrimaryKey()?.Properties is not [{ ValueGenerated: ValueGenerated.OnAdd } key]
-                || (key.ClrType != typeof(int) && key.ClrType != typeof(long)))
+            // Null for a sequence that hasn't been used. Built from the model's own names, never from input.
+            var sql = "SELECT (SELECT last_value FROM pg_sequences WHERE format('%I.%I', schemaname, sequencename) = "
+                + $"{SequenceOf(table, column)}) AS \"Value\"";
+            if (await database.SqlQueryRaw<long?>(sql).SingleAsync(ct) is { } last)
             {
-                continue;
+                lastKeys[table] = last;
             }
+        }
+        return lastKeys;
+    }
 
-            var table = Quote(entityType.GetTableName()!);
-            var column = Quote(key.GetColumnName());
-            // Built from the model's own names, never from input. pg_get_serial_sequence parses its table argument as SQL
-            // (so it's quoted) and takes the column as a plain name.
-            var sql = $"SELECT setval(pg_get_serial_sequence('{table.Replace("'", "''")}', '{key.GetColumnName().Replace("'", "''")}'), "
-                + $"COALESCE(MAX({column}), 0) + 1, false) FROM {table};";
+    /// <summary>Moves every identity column's sequence past the largest key now in its table, since rows copied in with
+    /// their original keys don't advance it, and the next insert would otherwise collide with one of them. A table with a
+    /// higher key in <paramref name="lastKeys"/> (by table name) continues after that one, so the key of a row deleted
+    /// before the backup isn't given to a new one; an empty table without one starts at 1.</summary>
+    public static async Task ResetIdentitySequencesAsync(
+        DatabaseFacade database, IModel model, CancellationToken ct, IReadOnlyDictionary<string, long>? lastKeys = null)
+    {
+        foreach (var (table, column, maxKey) in IdentityColumns(model))
+        {
+            // One the sequence can't take, or that would leave it no key to give, is only possible in a damaged backup.
+            var given = lastKeys is not null && lastKeys.TryGetValue(table, out var key) && key > 0 && key < maxKey ? key : 0;
+            // Built from the model's own names and a number, never from input. The last argument says the value has been
+            // given out, so the next one follows it, and GetLastKeysAsync reads it back.
+            var last = $"GREATEST(COALESCE(MAX({Quote(column)}), 0), {given.ToString(CultureInfo.InvariantCulture)})";
+            var sql = $"SELECT setval({SequenceOf(table, column)}, GREATEST({last}, 1), {last} > 0) FROM {Quote(table)};";
             await database.ExecuteSqlRawAsync(sql, ct);
         }
     }
+
+    private static IEnumerable<(string Table, string Column, long MaxKey)> IdentityColumns(IModel model) =>
+        from entityType in model.GetEntityTypes()
+        let key = entityType.FindPrimaryKey()?.Properties
+        where key is [{ ValueGenerated: ValueGenerated.OnAdd }] && (key[0].ClrType == typeof(int) || key[0].ClrType == typeof(long))
+        select (entityType.GetTableName()!, key[0].GetColumnName(), key[0].ClrType == typeof(int) ? int.MaxValue : long.MaxValue);
+
+    /// <summary>The SQL for the name of a column's sequence. pg_get_serial_sequence parses its table argument as SQL (so
+    /// it's quoted) and takes the column as a plain name.</summary>
+    private static string SequenceOf(string table, string column) =>
+        $"pg_get_serial_sequence('{Quote(table).Replace("'", "''")}', '{column.Replace("'", "''")}')";
 
     private static string Quote(string identifier) => "\"" + identifier.Replace("\"", "\"\"") + "\"";
 }
