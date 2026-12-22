@@ -190,7 +190,7 @@ Conventions:
 
 - **The link of a grabbed release is no longer saved, and the links already saved are removed (#308).** A Prowlarr download link can contain Prowlarr's API key, and nothing used the saved copy; the downloads themselves stay in the queue and history. Copies can remain in these places:
   - Backups made before this update, and the pre-upgrade backup this update makes of a SQLite database. Delete them once you no longer need them.
-  - On SQLite, the unused space in the database file, which every new backup copies too. A vacuum clears it, but Database Maintenance only does one when at least 10% of the file is free, even when you start it yourself on System → Tasks, and nothing in Javbuddy forces one.
+  - On SQLite, the free pages of the database file, where this update leaves the old rows, links included, until something else is stored there. Every new backup copies them too. A vacuum clears them, but Database Maintenance only does one when at least 10% of the file is free, even when you start it yourself on System → Tasks, and nothing in Javbuddy forces one.
   - On PostgreSQL, the server's own data files, until someone runs `VACUUM FULL "TorrentDownloads"` on the database, which Javbuddy never does. New Javbuddy backups, the pre-upgrade one included, don't contain the links.
 
   Regenerating the API key in Prowlarr makes every remaining copy of the key useless; do that if you ever shared a backup.
