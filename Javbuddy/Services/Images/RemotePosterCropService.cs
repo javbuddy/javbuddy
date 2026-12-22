@@ -1,5 +1,6 @@
 using Javbuddy.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Javbuddy.Services.Images;
 
@@ -16,12 +17,15 @@ public interface IRemotePosterCropService
 {
     /// <summary>Returns the absolute path to the cached (and up to date) cropped-poster WebP file
     /// for this movie/variant, downloading and cropping it first if needed. Null if the cover
-    /// couldn't be downloaded or decoded.</summary>
+    /// couldn't be downloaded or decoded, now or in the last few minutes (a failing URL isn't retried on every request).</summary>
     Task<string?> GetOrCreateAsync(string code, string coverUrl, string variant, CancellationToken ct = default);
 }
 
-public class RemotePosterCropService(IHttpClientFactory httpClientFactory, ILocalImageCache imageCache, IDbContextFactory<AppDbContext> dbFactory, IImageCacheMaintenanceService cacheMaintenance, InFlightImageConversions inFlightConversions) : IRemotePosterCropService
+public class RemotePosterCropService(IHttpClientFactory httpClientFactory, ILocalImageCache imageCache, IDbContextFactory<AppDbContext> dbFactory, IImageCacheMaintenanceService cacheMaintenance, InFlightImageConversions inFlightConversions, IMemoryCache memoryCache) : IRemotePosterCropService
 {
+    /// <summary>How long a cover that couldn't be downloaded or decoded is left alone before it is tried again.</summary>
+    private static readonly TimeSpan FailureLifetime = TimeSpan.FromMinutes(10);
+
     private readonly IHttpClientFactory httpClientFactory = httpClientFactory;
     private readonly ILocalImageCache imageCache = imageCache;
     private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
@@ -53,13 +57,20 @@ public class RemotePosterCropService(IHttpClientFactory httpClientFactory, ILoca
 
     private async Task<(string ThumbPath, string FullPath)?> DownloadAndCropBothAsync(string code, string coverUrl, CancellationToken ct)
     {
+        var failureKey = $"remote-poster-failed:{coverUrl}";
+        if (memoryCache.TryGetValue(failureKey, out _)) return null;
+
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
         var existingList = await db.CachedImages.AsNoTracking().Where(c =>
             c.Code == code && c.Role == LocalImageCacheService.RolePoster && c.Index == 0).ToListAsync(ct);
 
         var download = await RemoteImageDownloader.DownloadProviderImageAsync(httpClientFactory.CreateClient(RemoteImageDownloader.ImportClientName), coverUrl, ct);
-        if (download.Bytes is not { } sourceBytes) return null;
+        if (download.Bytes is not { } sourceBytes)
+        {
+            memoryCache.Set(failureKey, true, FailureLifetime);
+            return null;
+        }
 
         byte[] thumbBytes;
         byte[] fullBytes;
@@ -70,6 +81,7 @@ public class RemotePosterCropService(IHttpClientFactory httpClientFactory, ILoca
         }
         catch (InvalidOperationException)
         {
+            memoryCache.Set(failureKey, true, FailureLifetime);
             return null;
         }
 

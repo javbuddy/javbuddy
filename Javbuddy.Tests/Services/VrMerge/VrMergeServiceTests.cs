@@ -48,6 +48,26 @@ public class VrMergeServiceTests : IDisposable
         };
 
     [Fact]
+    public async Task MergeAsync_PartNameWithALineBreak_FailsWithoutRunningFfmpeg()
+    {
+        if (OperatingSystem.IsWindows()) return; // not a legal file name there
+        var ffmpegClient = Substitute.For<IFfmpegClient>();
+        const string name = "release_2\ninpoint 5.mp4";
+
+        var result = await new VrMergeService(ffmpegClient).MergeAsync(new VrMergeRequest
+        {
+            FolderPath = tempFolder,
+            CodeBase = "TEST-001",
+            OrderedParts = [Part(WritePart("release_1.mp4"), "release_1.mp4"), Part(WritePart(name), name)],
+        }, null);
+
+        Assert.False(result.Success);
+        Assert.Contains("control character", result.ErrorMessage);
+        await ffmpegClient.DidNotReceiveWithAnyArgs().ConcatWithChaptersAsync(default!, default, default);
+        AssertNoStagingFileLeft();
+    }
+
+    [Fact]
     public async Task DetectAsync_FolderDoesNotExist_ReturnsNull()
     {
         var ffmpegClient = Substitute.For<IFfmpegClient>();

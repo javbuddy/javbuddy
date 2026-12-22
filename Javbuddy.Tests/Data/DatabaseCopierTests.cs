@@ -151,6 +151,50 @@ public class DatabaseCopierTests
         Assert.Equal(4, problems.Count);
     }
 
+    [Fact]
+    public async Task FindIncompatibleValues_AcceptsEveryReferenceThatExists_ALaterParentTagIncluded()
+    {
+        using var sqlite = SqliteFactory();
+        await SeedAsync(sqlite);
+        await using var target = new PostgresDesignTimeDbContextFactory().CreateDbContext([]);
+        await using var from = sqlite.CreateDbContext();
+
+        Assert.Empty(await DatabaseCopier.FindIncompatibleValuesAsync(from, target.Model));
+    }
+
+    [Fact]
+    public async Task FindIncompatibleValues_NamesEveryKindOfMissingReference()
+    {
+        using var sqlite = SqliteFactory();
+        await SeedAsync(sqlite);
+        await using (var db = sqlite.CreateDbContext())
+        {
+            var movie = await db.Movies.SingleAsync();
+            var actor = await db.Actors.SingleAsync();
+            var scene = await db.Scenes.SingleAsync();
+            await db.Database.OpenConnectionAsync();
+            await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = OFF");
+            // To the same table, more than one row to one missing key, and to a two-column key of which each half exists.
+            db.Tags.AddRange(new Tag { Name = "A", ParentTagId = 777 }, new Tag { Name = "B", ParentTagId = 777 }, new Tag { Name = "C", ParentTagId = 778 });
+            var other = new Actor { FirstName = "Rin" };
+            db.Actors.Add(other);
+            await db.SaveChangesAsync();
+            db.SceneActors.Add(new SceneActor { SceneId = scene.Id, MovieId = movie.Id, ActorId = other.Id });
+            db.SceneActors.Add(new SceneActor { SceneId = 555, MovieId = movie.Id, ActorId = actor.Id });
+            await db.SaveChangesAsync();
+
+            await using var target = new PostgresDesignTimeDbContextFactory().CreateDbContext([]);
+            await using var from = sqlite.CreateDbContext();
+            Assert.Equal(
+                [
+                    "SceneActors (MovieId, ActorId): 1 row(s) refer to a MovieActors row that doesn't exist (" + $"{movie.Id}/{other.Id})",
+                    "SceneActors (SceneId): 1 row(s) refer to a Scenes row that doesn't exist (555)",
+                    "Tags (ParentTagId): 3 row(s) refer to a Tags row that doesn't exist (777, 778)",
+                ],
+                (await DatabaseCopier.FindIncompatibleValuesAsync(from, target.Model)).Order(StringComparer.Ordinal));
+        }
+    }
+
     [PostgresFact]
     public async Task UnspecifiedOrLocalDateTimes_AreStoredAsTheSameUtcInstant()
     {

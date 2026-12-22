@@ -195,7 +195,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
         return await RunInstrumentedAsync("concat", null, totalDuration, new RunIo([.. request.Parts.Select(p => p.AbsolutePath)], request.OutputPath), ct, scope => ConcatCoreAsync(scope, ffmpegPath, request, totalDuration, progress, ct), r => r.Success);
     }
 
-    private static async Task<FfmpegRunResult> ConcatCoreAsync(FfmpegRunScope scope, string ffmpegPath, FfmpegConcatRequest request, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct)
+    private async Task<FfmpegRunResult> ConcatCoreAsync(FfmpegRunScope scope, string ffmpegPath, FfmpegConcatRequest request, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct)
     {
         var concatListPath = Path.Combine(Path.GetTempPath(), $"javbuddy-vr-merge-{Guid.NewGuid():N}.concat.txt");
         var metadataPath = Path.Combine(Path.GetTempPath(), $"javbuddy-vr-merge-{Guid.NewGuid():N}.metadata.txt");
@@ -308,7 +308,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
         return await RunInstrumentedAsync("remux_chapters", null, totalDuration, new RunIo([inputPath], outputPath), ct, scope => RemuxChaptersCoreAsync(scope, ffmpegPath, inputPath, ffMetadata, outputPath, totalDuration, progress, ct), r => r.Success);
     }
 
-    private static async Task<FfmpegRunResult> RemuxChaptersCoreAsync(FfmpegRunScope scope, string ffmpegPath, string inputPath, string ffMetadata, string outputPath, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct)
+    private async Task<FfmpegRunResult> RemuxChaptersCoreAsync(FfmpegRunScope scope, string ffmpegPath, string inputPath, string ffMetadata, string outputPath, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct)
     {
         var metadataPath = Path.Combine(Path.GetTempPath(), $"javbuddy-chapters-{Guid.NewGuid():N}.metadata.txt");
         try
@@ -541,7 +541,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
             request.StartSeconds is null ? null : timeouts.ForClip(request.LengthSeconds ?? 0), inputPath, TimedOutResult);
     }
 
-    private static async Task<FfmpegRunResult> GenerateTrickplayCoreAsync(FfmpegRunScope scope, string ffmpegPath, string inputPath, FfmpegTrickplayRequest request, string outputDirectory, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct)
+    private async Task<FfmpegRunResult> GenerateTrickplayCoreAsync(FfmpegRunScope scope, string ffmpegPath, string inputPath, FfmpegTrickplayRequest request, string outputDirectory, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct)
     {
         var startInfo = new ProcessStartInfo(ffmpegPath)
         {
@@ -871,7 +871,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
         return await RunInstrumentedAsync("remux_dts2pts", null, totalDuration, new RunIo([inputPath], outputPath), ct, scope => RemuxDts2PtsCoreAsync(scope, ffmpegPath, inputPath, outputPath, totalDuration, progress, ct), r => r.Success);
     }
 
-    private static async Task<FfmpegRunResult> RemuxDts2PtsCoreAsync(FfmpegRunScope scope, string ffmpegPath, string inputPath, string outputPath, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct)
+    private async Task<FfmpegRunResult> RemuxDts2PtsCoreAsync(FfmpegRunScope scope, string ffmpegPath, string inputPath, string outputPath, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct)
     {
         var startInfo = new ProcessStartInfo(ffmpegPath)
         {
@@ -906,18 +906,25 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
             : FfmpegRunResult.Failed($"ffmpeg exited with code {process.ExitCode}.");
     }
 
-    private static async Task ReadStderrForProgressAsync(FfmpegRunScope scope, Process process, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct,
+    private async Task ReadStderrForProgressAsync(FfmpegRunScope scope, Process process, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct,
         Func<string, TimeSpan, FfmpegProgress?>? parseLine = null)
     {
         parseLine ??= ParseProgressLine;
+        var reporting = progress is not null && totalDuration > TimeSpan.Zero;
         string? line;
         while ((line = await process.StandardError.ReadLineAsync(ct)) is not null)
         {
             scope.Observe(line);
-            if (progress is not null && totalDuration > TimeSpan.Zero)
+            if (!reporting) continue;
+            try
             {
-                var parsed = parseLine(line, totalDuration);
-                if (parsed is not null) progress.Report(parsed);
+                if (parseLine(line, totalDuration) is { } parsed) progress!.Report(parsed);
+            }
+            catch (Exception ex)
+            {
+                // Keep reading: ffmpeg blocks for good once the unread stderr pipe is full.
+                reporting = false;
+                logger.LogWarning(ex, "Reporting ffmpeg progress failed; the run continues without progress updates.");
             }
         }
     }

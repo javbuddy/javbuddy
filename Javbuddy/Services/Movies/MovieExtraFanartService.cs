@@ -90,6 +90,8 @@ public partial class MovieExtraFanartService(
 
                 var extension = DetectExtension(bytes);
                 if (extension is null) return ExtraFanartResult.Fail(UnsupportedFormatMessage);
+                // Refused now: it could be stored, but never converted to be shown.
+                if (ExceedsPixelLimit(bytes)) return ExtraFanartResult.Fail("An image has too many pixels. Please provide a smaller one.");
 
                 Directory.CreateDirectory(folder);
                 var tmpPath = Path.Combine(folder, $".upload-{Guid.NewGuid():N}.tmp");
@@ -239,6 +241,13 @@ public partial class MovieExtraFanartService(
             }
         }
         return highest + 1;
+    }
+
+    private static bool ExceedsPixelLimit(byte[] bytes)
+    {
+        using var stream = new MemoryStream(bytes);
+        using var codec = SKCodec.Create(stream);
+        return codec is not null && ImageConverter.ExceedsPixelLimit(codec);
     }
 
     private static string? DetectExtension(byte[] bytes)

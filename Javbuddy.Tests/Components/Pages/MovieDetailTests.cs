@@ -879,7 +879,7 @@ public class MovieDetailTests : InteractiveBunitContext
 
         await cut.InvokeAsync(() => conflictBadge.Click());
 
-        await nfoSync.DidNotReceive().SyncMovieNfoAsync(movieId, Arg.Any<CancellationToken>());
+        await nfoSync.DidNotReceive().SyncMovieMetadataToNfoAsync(movieId, Arg.Any<CancellationToken>());
     }
 
     [Fact]
