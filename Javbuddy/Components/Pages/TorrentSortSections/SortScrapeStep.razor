@@ -1,0 +1,27 @@
+@using Javbuddy.Services.Javinizer
+@using Javbuddy.Services.Torrents.SortWizard
+
+@* Step 4: the scrape's progress while javinizer-go works. *@
+
+<p>Scraping @(Job?.TotalFiles ?? SelectedFileCount) file(s)…</p>
+<div class="sort-progress">
+    <div class="sort-progress-bar" style="width: @((Job?.Progress ?? 0).ToString("0"))%"></div>
+</div>
+<p class="text-muted">@(Job?.Completed ?? 0) completed, @(Job?.Failed ?? 0) failed</p>
+
+@if (Step.ScrapeError is not null)
+{
+    <div class="alert alert-danger mt-3" style="max-width: 640px;">
+        @Step.ScrapeError
+        <div class="mt-2"><button class="btn btn-outline-danger btn-sm" @onclick="Step.RetryPolling">Retry</button></div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public ScrapeStep Step { get; set; } = null!;
+
+    [Parameter] public BatchJobResponseDto? Job { get; set; }
+
+    /// <summary>Shown as the file count until the job reports its own.</summary>
+    [Parameter] public int SelectedFileCount { get; set; }
+}

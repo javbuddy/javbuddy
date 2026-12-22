@@ -1,0 +1,88 @@
+@using Javbuddy.Services.Torrents.SortWizard
+
+@* Step 2: scanning the download folder and picking the files to sort. *@
+
+@if (MergedFilePath is not null)
+{
+    <div class="alert alert-success">Merged parts into <code>@MergedFilePath</code>. Exclude the original source parts below before continuing.</div>
+}
+<label class="sort-label" for="scanPath">Folder or file to scan (as javinizer-go sees it)</label>
+<input id="scanPath" class="form-control sort-input" @bind="Step.ScanPath" @bind:event="oninput" placeholder="e.g. /scratch/torrent/javinizarr/SNOS-100" />
+@if (Step.ScanPathMapped)
+{
+    <p class="text-muted sort-hint">Pre-filled from qBittorrent's content path, translated using your configured <a href="/settings/connections">path mapping</a>. Edit it if the scan below comes back empty or wrong.</p>
+}
+else
+{
+    <p class="text-muted sort-hint">Pre-filled from qBittorrent's content path — this may not be the same path javinizer-go's own process sees. Edit it if the scan below comes back empty or wrong, or add a <a href="/settings/connections">path mapping</a> so future torrents pre-fill correctly.</p>
+}
+
+<div class="d-flex gap-2">
+    <button class="btn btn-outline-secondary" @onclick="OnBack">Back</button>
+    <button class="btn btn-primary" @onclick="() => Step.ScanAsync()" disabled="@(Step.Scanning || string.IsNullOrWhiteSpace(Step.ScanPath))">
+        @(Step.Scanning ? "Scanning…" : "Scan")
+    </button>
+</div>
+
+@if (Step.ScanError is not null)
+{
+    <div class="alert alert-danger mt-3" style="max-width: 640px;">@Step.ScanError</div>
+}
+
+@if (Step.ScannedFiles is not null)
+{
+    var nonDirFiles = Step.ScannedFiles.Where(f => !f.IsDir).ToList();
+    @if (nonDirFiles.Count == 0)
+    {
+        <div class="alert alert-info mt-3" style="max-width: 640px;">No files found at this path.</div>
+    }
+    else
+    {
+        var filteredFiles = string.IsNullOrWhiteSpace(Step.ScanFileFilter)
+            ? nonDirFiles
+            : nonDirFiles.Where(f => (f.Name ?? "").Contains(Step.ScanFileFilter, StringComparison.OrdinalIgnoreCase) || (f.Path ?? "").Contains(Step.ScanFileFilter, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        <div class="sort-file-header-toolbar mt-3">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <span class="text-muted small"><strong>@Step.SelectedFilePaths.Count</strong> of @nonDirFiles.Count file(s) selected</span>
+                <input class="form-control form-control-sm sort-filter-input" placeholder="Filter files…" @bind="Step.ScanFileFilter" @bind:event="oninput" />
+            </div>
+            <div class="btn-group btn-group-sm">
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="Step.SelectMatchedFiles">Select matched</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="Step.SelectVideoFiles">Video files only</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="Step.SelectAllFiles">Select all</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="Step.DeselectAllFiles">Deselect all</button>
+            </div>
+        </div>
+
+        <div class="sort-file-list">
+            @foreach (var f in filteredFiles)
+            {
+                var path = f.Path ?? "";
+                var isSelected = Step.SelectedFilePaths.Contains(path);
+                <div class="sort-file-row @(isSelected ? "" : "sort-file-row-unselected")" @key="f">
+                    <span>
+                        <input type="checkbox" aria-label="Select @f.Name" checked="@isSelected" @onchange="e => Step.ToggleFileSelection(path, (bool)e.Value!)" />
+                    </span>
+                    <span class="sort-file-name" title="@f.Name">@f.Name</span>
+                    <span class="sort-badge @(f.Matched ? "sort-badge-matched" : "sort-badge-unmatched")">@(f.Matched ? "Matched" : "Unmatched")</span>
+                    <span class="text-muted">@(f.MovieId ?? "—")</span>
+                    <span class="text-muted">@ByteSizeFormatter.Format(f.Size)</span>
+                </div>
+            }
+        </div>
+
+        <button class="btn btn-primary mt-3" @onclick="Step.GoToDestination" disabled="@(Step.SelectedFilePaths.Count == 0)">
+            Continue (@Step.SelectedFilePaths.Count file@(Step.SelectedFilePaths.Count == 1 ? "" : "s") selected)
+        </button>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public ScanStep Step { get; set; } = null!;
+
+    /// <summary>The file the Merge step produced, if it ran.</summary>
+    [Parameter] public string? MergedFilePath { get; set; }
+
+    [Parameter] public EventCallback OnBack { get; set; }
+}

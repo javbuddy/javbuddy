@@ -1,0 +1,108 @@
+@using Javbuddy.Models
+@using Javbuddy.Services.Javinizer
+@using Javbuddy.Services.Torrents.SortWizard
+
+@* Step 7: done; offers to delete the torrent and its files. *@
+
+<div class="alert alert-success">Successfully organized and added to your library!</div>
+@foreach (var preview in Previews)
+{
+    <p class="text-muted"><code>@preview.FullPath</code></p>
+}
+
+@if (!string.IsNullOrWhiteSpace(Torrent.Hash))
+{
+    <div class="mt-3">
+        @if (Step.CleanupSucceeded)
+        {
+            <div class="alert alert-success mb-0">Source cleaned up.</div>
+        }
+        else if (!Step.EligibilityChecked)
+        {
+            <p class="text-muted">Checking your library…</p>
+        }
+        else if (!Step.CleanupAllowed)
+        {
+            <div class="alert alert-warning mb-0">
+                Deleting the torrent's files isn't offered: @Step.CleanupBlockedReason
+                <div class="mt-2"><button class="btn btn-outline-secondary btn-sm" @onclick="() => Step.RecheckEligibilityAsync()">Check again</button></div>
+            </div>
+        }
+        else if (!Step.CleanupPreviewActive)
+        {
+            <button class="btn btn-outline-danger" @onclick="() => Step.StartCleanupPreviewAsync()">
+                Delete via qBittorrent
+            </button>
+        }
+        else if (Step.PreviewingCleanup)
+        {
+            <p class="text-muted">Listing files…</p>
+        }
+        else if (Step.CleanupPreviewError is not null)
+        {
+            <div class="alert alert-danger">
+                @Step.CleanupPreviewError
+                <div class="mt-2"><button class="btn btn-outline-secondary btn-sm" @onclick="Step.CancelCleanupPreview">Back</button></div>
+            </div>
+        }
+        else
+        {
+            <p class="text-muted mb-1">
+                @if (string.IsNullOrWhiteSpace(Step.CleanupPreviewResolvedPath))
+                {
+                    <text>This will permanently delete the torrent and its @Step.CleanupPreviewEntries!.Count file(s):</text>
+                }
+                else
+                {
+                    <text>This will permanently delete the torrent and its @Step.CleanupPreviewEntries!.Count file(s) in
+                    <code>@Step.CleanupPreviewResolvedPath</code> (as qBittorrent sees it):</text>
+                }
+            </p>
+            <div class="sort-file-list mb-2">
+                @foreach (var entry in Step.CleanupPreviewEntries!)
+                {
+                    <div><code>@entry</code></div>
+                }
+            </div>
+            @if (Step.CleanupError is not null)
+            {
+                <div class="alert alert-danger">@Step.CleanupError</div>
+            }
+            @if (Step.RequiresExternalAcknowledgement)
+            {
+                <div class="alert alert-warning">
+                    This torrent was added to qBittorrent outside Javbuddy. You may still be seeding it.
+                    <label class="form-check mt-2 mb-0">
+                        <input class="form-check-input" type="checkbox" @bind="Step.ExternalTorrentAcknowledged" />
+                        <span class="form-check-label">Delete it and its files anyway</span>
+                    </label>
+                </div>
+            }
+            <div class="d-flex gap-2">
+                <button class="btn btn-danger" @onclick="() => Step.ConfirmCleanupAsync()" disabled="@(!Step.CanConfirmCleanup)">
+                    @(Step.CleaningUp ? "Deleting…" : "Confirm Delete")
+                </button>
+                <button class="btn btn-outline-secondary" @onclick="Step.CancelCleanupPreview" disabled="@Step.CleaningUp">Cancel</button>
+            </div>
+        }
+    </div>
+}
+
+<div class="d-flex gap-2 mt-3">
+    <a class="btn btn-primary" href="@($"/movies/{Uri.EscapeDataString(Torrent.MovieCode)}")">Go to Movie</a>
+    <a class="btn btn-outline-secondary" href="@BackHref">@BackLabel</a>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CleanupStep Step { get; set; } = null!;
+
+    [Parameter, EditorRequired] public TorrentDownload Torrent { get; set; } = null!;
+
+    /// <summary>What was organized.</summary>
+    [Parameter, EditorRequired] public IReadOnlyCollection<OrganizePreviewResponseDto> Previews { get; set; } = [];
+
+    /// <summary>Where the wizard was opened from.</summary>
+    [Parameter, EditorRequired] public string BackHref { get; set; } = "";
+
+    [Parameter, EditorRequired] public string BackLabel { get; set; } = "";
+}

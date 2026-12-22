@@ -1,0 +1,258 @@
+.sort-badge {
+    display: inline-block;
+    padding: 0.15rem 0.5rem;
+    border-radius: 10px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #ffffff;
+    white-space: nowrap;
+    background-color: var(--jb-muted);
+}
+
+.sort-badge-matched {
+    background-color: var(--jb-status-got);
+}
+
+.sort-badge-unmatched {
+    background-color: var(--jb-danger);
+}
+
+.sort-quality-badge {
+    background-color: #ffc107;
+    color: #212529;
+    cursor: help;
+}
+
+/* Movie Review Cards */
+.sort-movie-card {
+    border: 1px solid var(--jb-border);
+    border-radius: 6px;
+    background-color: #ffffff;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.sort-movie-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.6rem 0.9rem;
+    background-color: #f8f9fa;
+    border-bottom: 1px solid var(--jb-border);
+}
+
+.sort-movie-header-info {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.sort-movie-header-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.sort-fix-input {
+    width: 130px;
+}
+
+.sort-movie-body {
+    display: flex;
+    gap: 1.25rem;
+    padding: 1rem;
+}
+
+.sort-movie-poster-col {
+    flex-shrink: 0;
+    width: 150px;
+}
+
+.sort-movie-poster-img {
+    width: 100%;
+    aspect-ratio: 2 / 3;
+    border-radius: 4px;
+    object-fit: cover;
+    object-position: right center;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+}
+
+.sort-movie-poster-placeholder {
+    width: 100%;
+    aspect-ratio: 2 / 3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: #e9ecef;
+    color: var(--jb-muted);
+    font-size: 0.85rem;
+    font-weight: 600;
+    border-radius: 4px;
+    text-align: center;
+    padding: 0.5rem;
+}
+
+.sort-movie-info-col {
+    flex-grow: 1;
+    min-width: 0;
+}
+
+.sort-movie-title {
+    font-size: 1.15rem;
+    font-weight: 600;
+    margin-bottom: 0.25rem;
+    line-height: 1.35;
+}
+
+.sort-movie-meta-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    font-size: 0.85rem;
+    color: var(--jb-muted);
+    margin-bottom: 0.5rem;
+}
+
+.sort-movie-badges-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-bottom: 0.6rem;
+}
+
+.sort-badge-pill {
+    display: inline-block;
+    padding: 0.15rem 0.5rem;
+    border-radius: 3px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    background-color: #e9ecef;
+    color: #495057;
+}
+
+.sort-badge-pill-code {
+    background-color: var(--jb-info);
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.sort-movie-cast-row {
+    font-size: 0.85rem;
+    margin-bottom: 0.5rem;
+    color: #495057;
+}
+
+.sort-movie-genres-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    margin-bottom: 0.6rem;
+}
+
+.sort-genre-tag {
+    display: inline-block;
+    padding: 0.1rem 0.45rem;
+    border-radius: 12px;
+    font-size: 0.72rem;
+    background-color: #f1f3f5;
+    color: #495057;
+    border: 1px solid var(--jb-border);
+}
+
+.sort-movie-description {
+    font-size: 0.85rem;
+    color: var(--jb-muted);
+    line-height: 1.4;
+    margin-bottom: 0;
+    max-height: 80px;
+    overflow-y: auto;
+}
+
+/* Excluded Section */
+.sort-excluded-section {
+    border-top: 1px dashed var(--jb-border);
+    padding-top: 0.75rem;
+}
+
+.sort-excluded-list {
+    background-color: #f8f9fa;
+    border: 1px solid var(--jb-border);
+    border-radius: 4px;
+    padding: 0.5rem 0.75rem;
+}
+
+.sort-excluded-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0.25rem 0;
+    border-bottom: 1px solid #eee;
+}
+
+.sort-excluded-row:last-child {
+    border-bottom: none;
+}
+
+.sort-movie-poster-img.sort-poster-uncropped {
+    object-fit: contain;
+    object-position: center;
+}
+
+:root[data-theme="dark"] .sort-movie-card {
+    background-color: var(--jb-dark-surface);
+    border-color: var(--jb-dark-border);
+    color: var(--jb-dark-text);
+}
+
+:root[data-theme="dark"] .sort-movie-header {
+    background-color: var(--jb-dark-bg);
+    border-bottom-color: var(--jb-dark-border);
+}
+
+:root[data-theme="dark"] .sort-movie-poster-placeholder {
+    background-color: var(--jb-dark-border);
+    color: var(--jb-dark-text-dim);
+}
+
+:root[data-theme="dark"] .sort-badge-pill {
+    background-color: var(--jb-dark-border);
+    color: var(--jb-dark-text);
+}
+
+:root[data-theme="dark"] .sort-genre-tag {
+    background-color: var(--jb-dark-raised-cool);
+    border-color: var(--jb-dark-border);
+    color: var(--jb-dark-text);
+}
+
+:root[data-theme="dark"] .sort-movie-cast-row {
+    color: #cfd3de;
+}
+
+:root[data-theme="dark"] .sort-movie-description {
+    color: #a0a6b5;
+}
+
+:root[data-theme="dark"] .sort-excluded-list {
+    background-color: var(--jb-dark-bg);
+    border-color: var(--jb-dark-border);
+}
+
+:root[data-theme="dark"] .sort-excluded-row {
+    border-bottom-color: var(--jb-dark-border);
+}
+
+@media (max-width: 640.98px) {
+    .sort-movie-body {
+        flex-direction: column;
+    }
+
+    .sort-movie-poster-col {
+        width: 100%;
+        max-width: 200px;
+    }
+}
