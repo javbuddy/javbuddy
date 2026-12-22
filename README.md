@@ -85,6 +85,7 @@ services:
       - ./objects:/objects  # Actor photos and trickplay — bulk storage, NFS is fine
       - /path/to/your/library:/media
     restart: unless-stopped
+    stop_grace_period: 35s   # Javbuddy takes up to 30 s to shut down; Docker would kill it after 10
 ```
 
 Create the three folders yourself first, as the user that should own them; if Docker creates a missing bind-mount folder it is owned by root and Javbuddy can't write to it. Then start it:
