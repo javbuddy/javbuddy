@@ -151,12 +151,11 @@ Conventions:
 - **Jumping far down a long poster grid stays where you jumped to (#363).** After dragging the scrollbar or a similar jump, the browser could move the page on by hundreds to thousands of pixels as the cards there loaded.
 - **API: adding photos answers exactly the photos that request added (#293).** The response was worked out by comparing the gallery before and after, so photos added by someone else at the same moment could be listed too.
 - **PostgreSQL: a save no longer fails with a deadlock while the stored clip actors refresh in the background (#365).** The refresh locks up to 100 movies at a time in no fixed order, so editing several movies, deleting or merging an actor, or **Apply Rules to Library** at the same moment could each end up waiting for the other, and PostgreSQL then aborted one of them, sometimes yours. The refresh and the tag-rule passes now take movies in the same order as every other save, and a write PostgreSQL still aborts for a deadlock is run again instead of failing. SQLite was never affected.
-- **After a restore, a new clip can no longer show a deleted clip's picture for a while (#308).** On PostgreSQL a restored database gave the ids of deleted rows out again, and images are looked up by id. Backups made on PostgreSQL from now on, and any made on SQLite, keep track of the ids already used.
-- **The weekly database maintenance no longer times out on a large PostgreSQL database (#308).** It had to finish within 30 seconds.
+- **The weekly database maintenance no longer times out on a large PostgreSQL database (#308).** It had to finish within 30 seconds. Each step of a restore into PostgreSQL, the final commit included, now gets 10 minutes instead of those 30 seconds too.
 - **Grabbing a torrent qBittorrent already has says so (#308).** It used to show only "qBittorrent returned 409".
 - **The disk space checks before an upgrade's backup or a database vacuum measure the right volume (#308).** With a volume mounted at `/data`, a folder such as `/database` was counted as part of it.
 - **A bulk .nfo push started while Javbuddy shuts down ends as failed instead of staying "running" (#308).**
-- **An oversized or malformed page from minnano-av.com or a studio site can no longer tie up memory or a CPU core (#308).** A minnano-av.com page over 5 MB is refused, and matching a pattern in a page from either gives up after 5 seconds.
+- **A malformed page from minnano-av.com or a studio site can no longer tie up a CPU core, nor an oversized one from minnano-av.com the memory (#308).** Matching a pattern in a page gives up after 5 seconds, and a minnano-av.com page over 5 MB is refused.
 - **Searching the tag tree and ignoring or merging tags disregard upper and lower case in every system language (#308).** With a Turkish locale, `BIKINI` didn't find `bikini`.
 
 ### Security

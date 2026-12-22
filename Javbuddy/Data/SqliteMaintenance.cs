@@ -4,8 +4,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 namespace Javbuddy.Data;
 
 /// <summary>Whole-database SQLite upkeep that EF Core has no API for: refreshing the query planner's statistics and
-/// rebuilding the file to reclaim the free pages deletes leave behind; and carrying the AUTOINCREMENT counters through a
-/// backup.</summary>
+/// rebuilding the file to reclaim the free pages deletes leave behind.</summary>
 public static class SqliteMaintenance
 {
     /// <summary>Runs <c>PRAGMA optimize</c> over every table (0x10000), analyzing those whose statistics are missing
@@ -42,28 +41,6 @@ public static class SqliteMaintenance
     public static async Task<long> GetSizeBytesAsync(DatabaseFacade database, CancellationToken ct) =>
         await database.SqlQueryRaw<long>("SELECT page_count * page_size AS \"Value\" FROM pragma_page_count(), pragma_page_size()")
             .SingleAsync(ct);
-
-    /// <summary>The highest key each AUTOINCREMENT table has ever given out, by table name, which can be past the highest one
-    /// still in it. A table that never had a row is 0 or not listed.</summary>
-    public static async Task<IReadOnlyDictionary<string, long>> GetLastKeysAsync(DatabaseFacade database, CancellationToken ct) =>
-        (await database.SqlQueryRaw<TableSequence>("SELECT name AS \"Name\", seq AS \"Seq\" FROM sqlite_sequence").ToListAsync(ct))
-        .ToDictionary(s => s.Name, s => s.Seq, StringComparer.Ordinal);
-
-    /// <summary>Raises the AUTOINCREMENT counters to at least <paramref name="lastKeys"/> (by table name), so a key that was
-    /// given out before isn't given out again.</summary>
-    public static async Task RaiseLastKeysAsync(DatabaseFacade database, IReadOnlyDictionary<string, long> lastKeys, CancellationToken ct)
-    {
-        foreach (var (table, last) in lastKeys)
-        {
-            // A table without rows so far has no counter to update yet; the table SQLite keeps them in has no unique key to upsert on.
-            if (await database.ExecuteSqlAsync($"UPDATE sqlite_sequence SET seq = MAX(seq, {last}) WHERE name = {table}", ct) == 0)
-            {
-                await database.ExecuteSqlAsync($"INSERT INTO sqlite_sequence (name, seq) VALUES ({table}, {last})", ct);
-            }
-        }
-    }
-
-    private sealed record TableSequence(string Name, long Seq);
 
     /// <summary>The bytes taken by free pages, which <see cref="VacuumAsync"/> reclaims.</summary>
     public static async Task<long> GetFreeBytesAsync(DatabaseFacade database, CancellationToken ct) =>
