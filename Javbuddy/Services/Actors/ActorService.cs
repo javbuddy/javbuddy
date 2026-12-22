@@ -4,9 +4,7 @@ using Javbuddy.Services.ActorEnrichment;
 using Javbuddy.Services.ActorEnrichment.Sources;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
-using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Jellyfin;
-using Javbuddy.Services.MinnanoAv;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
 using Microsoft.EntityFrameworkCore;
@@ -82,15 +80,6 @@ public record ActorOperationResult(bool Success, string? ErrorMessage = null, Ac
     public static ActorOperationResult Duplicate(int existingActorId, string error) => new(false, error, null) { DuplicateOfId = existingActorId };
 }
 
-public record ActorMergeCandidate(
-    int Id,
-    string DisplayName,
-    string? JapaneseNameKanji,
-    string? JapaneseNameKana,
-    int MovieCount,
-    bool HasImage,
-    bool IsSuggested);
-
 /// <summary>One candidate in the Movie Detail page's "add actor to cast" search — deliberately
 /// minimal (no movie count/suggestion fields like ActorMergeCandidate) since the caller only needs
 /// an id, a name, and enough to render the same avatar-or-initials treatment as the header search
@@ -157,9 +146,7 @@ public interface IActorService
     Task DeleteAsync(int id, CancellationToken ct = default);
     Task<bool> HasImageAsync(int actorId, CancellationToken ct = default);
     Task<ActorPortraitInfo> GetPortraitInfoAsync(int actorId, CancellationToken ct = default);
-    Task<IReadOnlyList<ActorMergeCandidate>> GetMergeCandidatesAsync(int sourceActorId, string? search = null, CancellationToken ct = default);
     Task<IReadOnlyList<ActorSearchItem>> SearchActorsAsync(string search, CancellationToken ct = default);
-    Task<ActorOperationResult> MergeAsync(int sourceActorId, int targetActorId, bool updateNfoOnDisk = false, CancellationToken ct = default);
     Task<IReadOnlyList<ActorCardModel>> GetActorCardsAsync(CancellationToken ct = default);
 
     /// <summary>One actor's card (<see cref="GetActorCardsAsync"/>), or null when there's no such actor.</summary>
@@ -194,14 +181,11 @@ public interface IActorService
 
     Task<ActorOperationResult> AddAliasAsync(int actorId, string aliasName, CancellationToken ct = default);
     Task<ActorOperationResult> RemoveAliasAsync(int actorId, int aliasId, CancellationToken ct = default);
-    Task<Actor?> FindMatchingActorAsync(string name, string? japaneseName = null, IReadOnlyList<string>? aliases = null, CancellationToken ct = default);
-    Task<ActorOperationResult> ImportOrEnrichFromMinnanoAvAsync(MinnanoAvPerformerDetail detail, int? targetActorId = null, MinnanoAvImportOptions? options = null, CancellationToken ct = default);
 }
 
 public class ActorService(
     IDbContextFactory<AppDbContext> dbFactory,
     IActorImageCacheService? imageCacheService = null,
-    INfoSyncService? nfoSyncService = null,
     IActorEnrichmentService? actorEnrichmentService = null,
     IActorPhotoService? actorPhotoService = null,
     IActorImageDataStore? dataStore = null,
@@ -246,23 +230,8 @@ public class ActorService(
             .FirstOrDefaultAsync(a => a.Id == id, ct);
     }
 
-    /// <summary>Runs an edit again, from the start, when it lost to another one, so its own checks see what the other one
-    /// saved: a name or alias taken meanwhile is reported as the duplicate it now is, and a renamed actor's movies are
-    /// read again.</summary>
-    private static async Task<ActorOperationResult> RunAsync(Func<Task<ActorOperationResult>> attempt)
-    {
-        try
-        {
-            return await MovieConcurrency.RetryAsync(attempt);
-        }
-        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || DbConstraintErrors.IsDuplicateKey(ex))
-        {
-            return ActorOperationResult.Fail("The actor or one of their movies was changed elsewhere in the meantime. Reload and try again.") with { IsConflict = true };
-        }
-    }
-
     public Task<ActorOperationResult> UpdateAsync(ActorUpdateModel model, CancellationToken ct = default) =>
-        RunAsync(() => UpdateCoreAsync(model, ct));
+        ActorEdits.RunAsync(() => UpdateCoreAsync(model, ct));
 
     private async Task<ActorOperationResult> UpdateCoreAsync(ActorUpdateModel model, CancellationToken ct)
     {
@@ -496,7 +465,7 @@ public class ActorService(
     }
 
     public Task<ActorOperationResult> CreateAsync(string firstName, string? lastName, CancellationToken ct = default) =>
-        RunAsync(() => CreateCoreAsync(firstName, lastName, ct));
+        ActorEdits.RunAsync(() => CreateCoreAsync(firstName, lastName, ct));
 
     private async Task<ActorOperationResult> CreateCoreAsync(string firstName, string? lastName, CancellationToken ct)
     {
@@ -583,7 +552,7 @@ public class ActorService(
     }
 
     public Task<ActorOperationResult> AddAliasAsync(int actorId, string aliasName, CancellationToken ct = default) =>
-        RunAsync(() => AddAliasCoreAsync(actorId, aliasName, ct));
+        ActorEdits.RunAsync(() => AddAliasCoreAsync(actorId, aliasName, ct));
 
     private async Task<ActorOperationResult> AddAliasCoreAsync(int actorId, string aliasName, CancellationToken ct)
     {
@@ -696,7 +665,7 @@ public class ActorService(
     }
 
     public Task<ActorOperationResult> RemoveAliasAsync(int actorId, int aliasId, CancellationToken ct = default) =>
-        RunAsync(() => RemoveAliasCoreAsync(actorId, aliasId, ct));
+        ActorEdits.RunAsync(() => RemoveAliasCoreAsync(actorId, aliasId, ct));
 
     private async Task<ActorOperationResult> RemoveAliasCoreAsync(int actorId, int aliasId, CancellationToken ct)
     {
@@ -763,7 +732,7 @@ public class ActorService(
             // The MovieActor links to this actor cascade-delete automatically (FK), but that
             // doesn't recompute HasUnmatchedActors/UnmatchedActorNames on the movies that
             // referenced it — those still list the deleted actor's name in MetaActresses, which
-            // is now unmatched. Same re-sync MergeAsync/RenameAsync already do after their own
+            // is now unmatched. Same re-sync ActorMergeService and UpdateAsync already do after their own
             // actor-affecting changes.
             await MovieActorAssociation.SynchronizeActorsAsync(db, [], syncScopeBefore, ct);
         }
@@ -772,6 +741,11 @@ public class ActorService(
     public async Task<bool> HasImageAsync(int actorId, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await HasImageAsync(db, actorId, ct);
+    }
+
+    internal static async Task<bool> HasImageAsync(AppDbContext db, int actorId, CancellationToken ct)
+    {
         var actorExists = await db.Actors.AnyAsync(a => a.Id == actorId, ct);
         if (!actorExists) return false;
 
@@ -806,61 +780,6 @@ public class ActorService(
             ImageVersion: images.Max(a => a.UpdatedAt).Ticks);
     }
 
-    public async Task<IReadOnlyList<ActorMergeCandidate>> GetMergeCandidatesAsync(int sourceActorId, string? search = null, CancellationToken ct = default)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-
-        var source = await db.Actors.AsNoTracking().Include(a => a.Aliases).FirstOrDefaultAsync(a => a.Id == sourceActorId, ct);
-        if (source is null) return [];
-
-        var sourceTokens = GetNameTokens(source);
-
-        var query = db.Actors
-            .AsNoTracking()
-            .Where(a => a.Id != sourceActorId && a.FirstName != null && a.PlaceholderMovieId == null);
-
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            query = query.Where(ActorSearch.Matches(search));
-        }
-
-        var actors = await query
-            .Select(a => new
-            {
-                a.Id,
-                a.FirstName,
-                a.LastName,
-                a.JapaneseNameKanji,
-                a.JapaneseNameKana,
-                MovieCount = a.MovieActors.Count,
-                HasCustomOrCachedImage = db.ActorImages.Any(ai => ai.ActorId == a.Id)
-            })
-            .OrderBy(a => a.LastName)
-            .ThenBy(a => a.FirstName)
-            .Take(50)
-            .ToListAsync(ct);
-
-        return actors.Select(a =>
-        {
-            var displayName = ActorDisplayName.Format(a.FirstName!, a.LastName);
-            var hasImage = a.HasCustomOrCachedImage;
-            // A placeholder's label and movie code say nothing about who they are, so nobody is suggested for them.
-            var isSuggested = !source.IsPlaceholder && IsSuggestedMatch(sourceTokens, a.FirstName!, a.LastName, a.JapaneseNameKanji, a.JapaneseNameKana);
-            return new ActorMergeCandidate(
-                a.Id,
-                displayName,
-                a.JapaneseNameKanji,
-                a.JapaneseNameKana,
-                a.MovieCount,
-                hasImage,
-                isSuggested);
-        })
-        .OrderByDescending(c => c.IsSuggested)
-        .ThenByDescending(c => c.MovieCount)
-        .ThenBy(c => c.DisplayName)
-        .ToList();
-    }
-
     public async Task<IReadOnlyList<ActorSearchItem>> SearchActorsAsync(string search, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(search)) return [];
@@ -886,260 +805,6 @@ public class ActorService(
         return actors
             .Select(a => new ActorSearchItem(a.Id, ActorDisplayName.Format(a.FirstName!, a.LastName), a.HasImage))
             .ToList();
-    }
-
-    public Task<ActorOperationResult> MergeAsync(
-        int sourceActorId,
-        int targetActorId,
-        bool updateNfoOnDisk = false,
-        CancellationToken ct = default) =>
-        RunAsync(() => MergeCoreAsync(sourceActorId, targetActorId, updateNfoOnDisk, ct));
-
-    private async Task<ActorOperationResult> MergeCoreAsync(int sourceActorId, int targetActorId, bool updateNfoOnDisk, CancellationToken ct)
-    {
-        if (sourceActorId == targetActorId)
-        {
-            return ActorOperationResult.Fail("Cannot merge an actor into themselves.");
-        }
-
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-
-        var source = await db.Actors
-            .Include(a => a.Aliases)
-            .Include(a => a.CupSizePeriods)
-            .FirstOrDefaultAsync(a => a.Id == sourceActorId, ct);
-        var target = await db.Actors
-            .Include(a => a.Aliases)
-            .Include(a => a.CupSizePeriods)
-            .FirstOrDefaultAsync(a => a.Id == targetActorId, ct);
-
-        if (source is null) return ActorOperationResult.Fail("Source actor not found.");
-        if (target is null) return ActorOperationResult.Fail("Target actor not found.");
-        if (target.IsPlaceholder) return ActorOperationResult.Fail("Cannot merge into an unidentified placeholder.");
-
-        // What both actors answer to and are linked to now, before the merge moves any of it, so the sync below
-        // reaches every movie the source's names or links touched. A placeholder is synced on its one movie instead.
-        var syncScopeBefore = source.IsPlaceholder
-            ? null
-            : await MovieActorAssociation.CaptureScopeAsync(db, [source.Id, target.Id], ct);
-
-        // 1. Consolidate metadata into target where target fields are missing. An unidentified performer carries only
-        // tags and a photo, so there is nothing of theirs to copy over (and nothing they might wrongly overwrite).
-        if (!source.IsPlaceholder)
-        {
-            if (string.IsNullOrWhiteSpace(target.JapaneseNameKanji) && !string.IsNullOrWhiteSpace(source.JapaneseNameKanji))
-            {
-                target.JapaneseNameKanji = source.JapaneseNameKanji.Trim();
-                target.JellyfinRetryAt = null;
-            }
-            if (string.IsNullOrWhiteSpace(target.JapaneseNameKana) && !string.IsNullOrWhiteSpace(source.JapaneseNameKana))
-            {
-                target.JapaneseNameKana = source.JapaneseNameKana.Trim();
-            }
-            if (string.IsNullOrWhiteSpace(target.R18DevName) && !string.IsNullOrWhiteSpace(source.R18DevName))
-            {
-                target.R18DevName = source.R18DevName.Trim();
-            }
-            target.R18DevId ??= source.R18DevId;
-            if (string.IsNullOrWhiteSpace(target.JellyfinPersonId) && !string.IsNullOrWhiteSpace(source.JellyfinPersonId))
-            {
-                target.JellyfinPersonId = source.JellyfinPersonId.Trim();
-                target.JellyfinServerId = source.JellyfinServerId;
-            }
-            if (!target.IsFavorite && source.IsFavorite)
-            {
-                target.IsFavorite = true;
-                target.FavoritedAt = source.FavoritedAt ?? DateTime.UtcNow;
-            }
-            target.HeightCm ??= source.HeightCm;
-            if (string.IsNullOrWhiteSpace(target.CupSize) && ActorPhysicalAttributesHelper.StandardCupSizeOrNull(source.CupSize) is { } sourceCupSize)
-            {
-                target.CupSize = sourceCupSize;
-            }
-            if (target.CupSizePeriods.Count == 0)
-            {
-                foreach (var period in source.CupSizePeriods)
-                {
-                    target.CupSizePeriods.Add(new ActorCupSizePeriod { EffectiveFrom = period.EffectiveFrom, CupSize = period.CupSize });
-                }
-            }
-            target.Bust ??= source.Bust;
-            target.Waist ??= source.Waist;
-            target.Hips ??= source.Hips;
-            if (ActorPhysicalAttributesHelper.IsAllowedBirthDate(source.BirthDate))
-            {
-                target.BirthDate ??= source.BirthDate;
-            }
-            target.IsRetired |= source.IsRetired;
-            target.IsTransgender |= source.IsTransgender;
-        }
-
-        // 2. Consolidate and create aliases on target
-        var targetKnownNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        void RegisterTargetName(string? n)
-        {
-            if (!string.IsNullOrWhiteSpace(n)) targetKnownNames.Add(n.Trim());
-        }
-        RegisterTargetName(target.DisplayName);
-        if (!string.IsNullOrWhiteSpace(target.LastName))
-        {
-            RegisterTargetName($"{target.FirstName} {target.LastName}");
-        }
-        RegisterTargetName(target.JapaneseNameKanji);
-        RegisterTargetName(target.JapaneseNameKana);
-        RegisterTargetName(target.R18DevName);
-        foreach (var a in target.Aliases) RegisterTargetName(a.Name);
-
-        var sourceCandidateNames = new List<string>();
-        if (!string.IsNullOrWhiteSpace(source.DisplayName)) sourceCandidateNames.Add(source.DisplayName);
-        if (!string.IsNullOrWhiteSpace(source.LastName))
-        {
-            sourceCandidateNames.Add(source.WesternOrderName);
-        }
-        if (!string.IsNullOrWhiteSpace(source.JapaneseNameKanji)) sourceCandidateNames.Add(source.JapaneseNameKanji);
-        if (!string.IsNullOrWhiteSpace(source.JapaneseNameKana)) sourceCandidateNames.Add(source.JapaneseNameKana);
-        if (!string.IsNullOrWhiteSpace(source.R18DevName)) sourceCandidateNames.Add(source.R18DevName);
-        foreach (var a in source.Aliases)
-        {
-            if (!string.IsNullOrWhiteSpace(a.Name)) sourceCandidateNames.Add(a.Name);
-        }
-
-        // A placeholder's name is only a label, so it isn't kept as an alias of the real actor.
-        if (source.IsPlaceholder) sourceCandidateNames.Clear();
-
-        foreach (var name in sourceCandidateNames)
-        {
-            var trimmed = name.Trim();
-            if (trimmed.Length > 0 && !targetKnownNames.Contains(trimmed))
-            {
-                var newAlias = new ActorAlias
-                {
-                    ActorId = target.Id,
-                    Name = trimmed,
-                    CreatedAt = DateTime.UtcNow
-                };
-                target.Aliases.Add(newAlias);
-                db.ActorAliases.Add(newAlias);
-                targetKnownNames.Add(trimmed);
-            }
-        }
-
-        // 3. Re-point MovieActor links
-        await LinkRepointer.RepointAsync(db.MovieActors, m => m.ActorId == source.Id, m => m.ActorId == target.Id,
-            m => m.MovieId, m => new MovieActor { MovieId = m.MovieId, ActorId = target.Id }, ct);
-
-        // Scene actors hang off the source's cast links and would cascade away
-        // with them; move them onto the target's link for the same movie.
-        await LinkRepointer.RepointAsync(db.SceneActors, sa => sa.ActorId == source.Id, sa => sa.ActorId == target.Id,
-            sa => sa.SceneId, sa => new SceneActor { SceneId = sa.SceneId, MovieId = sa.MovieId, ActorId = target.Id }, ct);
-
-        // Apex actors hang off the cast links the same way.
-        await LinkRepointer.RepointAsync(db.ApexActors, aa => aa.ActorId == source.Id, aa => aa.ActorId == target.Id,
-            aa => aa.ApexId, aa => new ApexActor { ApexId = aa.ApexId, MovieId = aa.MovieId, ActorId = target.Id }, ct);
-
-        // And so do highlight actors.
-        await LinkRepointer.RepointAsync(db.HighlightActors, ha => ha.ActorId == source.Id, ha => ha.ActorId == target.Id,
-            ha => ha.HighlightId, ha => new HighlightActor { HighlightId = ha.HighlightId, MovieId = ha.MovieId, ActorId = target.Id }, ct);
-
-        // Actor tags hang off the cast links too; the target keeps its own and gains the source's.
-        await RepointActorTagsAsync(db, source.Id, target.Id, ct);
-
-        // A placeholder is linked outside the cast text, so the real actor has to be named there or the sync below
-        // drops their link.
-        Movie? placeholderMovie = null;
-        if (source.PlaceholderMovieId is { } placeholderMovieId)
-        {
-            placeholderMovie = await db.Movies.FindAsync([placeholderMovieId], ct);
-            if (placeholderMovie is not null)
-            {
-                NfoActorMatching.UpdateMovieMetaActresses(placeholderMovie, NfoActorMatching.CreateNameMatcher(target, null), target.DisplayName);
-            }
-        }
-
-        // 4. Transfer cached and custom images
-        var discardPlaceholderPortrait = false;
-        if (imageCacheService is not null)
-        {
-            // An unidentified performer's photo only fills a gap: a target who has an image keeps theirs.
-            if (source.IsPlaceholder && await HasImageAsync(target.Id, ct))
-            {
-                discardPlaceholderPortrait = true;
-            }
-            else
-            {
-                await imageCacheService.TransferImagesAsync(source.Id, target.Id, ct);
-            }
-        }
-
-        // The source's gallery is handed to the target, the albums that share a name merged. Removing the source
-        // would otherwise cascade-delete its albums and photos and leak their files.
-        await MoveGalleryAsync(db, source.Id, target.Id, ct);
-
-        // 5. Remove source actor (ActorAliases cascades delete)
-        db.Actors.Remove(source);
-
-        await db.SaveChangesAsync(ct);
-
-        // Their portrait is only discarded once the merge is saved, so a failed merge leaves them as they were.
-        if (discardPlaceholderPortrait && imageCacheService is not null)
-        {
-            await imageCacheService.DeleteAllForActorAsync(source.Id, ct);
-        }
-
-        // 6. Synchronize movie-actor associations. An unidentified performer changed one movie's cast and nothing else.
-        if (placeholderMovie is not null)
-        {
-            await db.SaveDerivedAsync(async _ =>
-            {
-                // Read again only after a conflict; until then it's the tracked movie.
-                if (await db.Movies.FindAsync([placeholderMovie.Id], ct) is { } movie) await MovieActorAssociation.SynchronizeAsync(db, movie, ct);
-            }, ct);
-        }
-        else
-        {
-            await MovieActorAssociation.SynchronizeActorsAsync(db, [target.Id], syncScopeBefore, ct);
-        }
-
-        // The movie's cast text now names the target, which its .nfo may not: flag the drift now, as adding an actor does.
-        if (placeholderMovie is not null && nfoSyncService is not null)
-        {
-            await nfoSyncService.CheckMovieNfoConflictAsync(placeholderMovie.Id, ct);
-        }
-        if (placeholderMovie is not null) movieChangeNotifier?.NotifyChanged();
-
-        // 7. Synchronize actor name in linked movie .nfo files if requested
-        if (updateNfoOnDisk && !source.IsPlaceholder && nfoSyncService is not null)
-        {
-            await nfoSyncService.SyncActorAsync(target.Id, sourceCandidateNames, ct);
-        }
-
-        return ActorOperationResult.Ok(target);
-    }
-
-    private static async Task MoveGalleryAsync(AppDbContext db, int sourceActorId, int targetActorId, CancellationToken ct)
-    {
-        var targetAlbums = await db.ActorAlbums.Where(album => album.ActorId == targetActorId).ToListAsync(ct);
-        var albumIds = new Dictionary<int, int>();
-        foreach (var album in await db.ActorAlbums.Where(album => album.ActorId == sourceActorId).ToListAsync(ct))
-        {
-            // The (actor, name) pair is unique, so an album the target already has absorbs this one.
-            var same = targetAlbums.FirstOrDefault(other => string.Equals(other.Name, album.Name, StringComparison.OrdinalIgnoreCase));
-            if (same is null)
-            {
-                album.ActorId = targetActorId;
-            }
-            else
-            {
-                albumIds[album.Id] = same.Id;
-                db.ActorAlbums.Remove(album);
-            }
-        }
-
-        foreach (var photo in await db.ActorPhotos.Where(photo => photo.ActorId == sourceActorId).ToListAsync(ct))
-        {
-            photo.ActorId = targetActorId;
-            if (photo.AlbumId is { } albumId && albumIds.TryGetValue(albumId, out var merged)) photo.AlbumId = merged;
-        }
     }
 
     public async Task<IReadOnlyList<ActorCardModel>> GetActorCardsAsync(CancellationToken ct = default)
@@ -1329,234 +994,5 @@ public class ActorService(
             actorId,
             options: new ActorEnrichmentOptions { Source = LocalActorMetadataSource.SourceNameConstant },
             ct);
-    }
-
-    private static HashSet<string> GetNameTokens(Actor actor)
-    {
-        var tokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        void AddTokens(string? str)
-        {
-            if (string.IsNullOrWhiteSpace(str)) return;
-            tokens.Add(str.Trim());
-            var parts = str.Split([' ', ',', '、'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            foreach (var p in parts)
-            {
-                if (p.Length > 1) tokens.Add(p);
-            }
-        }
-
-        AddTokens(actor.FirstName);
-        AddTokens(actor.LastName);
-        AddTokens(actor.JapaneseNameKanji);
-        AddTokens(actor.JapaneseNameKana);
-        AddTokens(actor.R18DevName);
-        foreach (var al in actor.Aliases) AddTokens(al.Name);
-
-        return tokens;
-    }
-
-    private static bool IsSuggestedMatch(HashSet<string> sourceTokens, string firstName, string? lastName, string? kanji, string? kana)
-    {
-        if (sourceTokens.Contains(firstName)) return true;
-        if (!string.IsNullOrWhiteSpace(lastName) && sourceTokens.Contains(lastName)) return true;
-        if (!string.IsNullOrWhiteSpace(kanji))
-        {
-            if (sourceTokens.Contains(kanji)) return true;
-            var compact = kanji.CompactName();
-            if (sourceTokens.Any(t => t.CompactName().Equals(compact, StringComparison.OrdinalIgnoreCase))) return true;
-        }
-        if (!string.IsNullOrWhiteSpace(kana))
-        {
-            if (sourceTokens.Contains(kana)) return true;
-            var compact = kana.CompactName();
-            if (sourceTokens.Any(t => t.CompactName().Equals(compact, StringComparison.OrdinalIgnoreCase))) return true;
-        }
-        return false;
-    }
-
-    public async Task<Actor?> FindMatchingActorAsync(string name, string? japaneseName = null, IReadOnlyList<string>? aliases = null, CancellationToken ct = default)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-
-        if (!string.IsNullOrWhiteSpace(japaneseName))
-        {
-            // CompactName() spelled out, since a C# helper can't be translated to SQL.
-            var compact = japaneseName.CompactName();
-            var kanjiMatch = await db.Actors
-                .AsNoTracking()
-                .Include(a => a.Aliases)
-                .FirstOrDefaultAsync(a => a.PlaceholderMovieId == null && a.JapaneseNameKanji != null && a.JapaneseNameKanji.Replace(" ", "").Replace("　", "").ToLower() == compact.ToLower(), ct);
-            if (kanjiMatch is not null) return kanjiMatch;
-        }
-
-        var cleanName = name.Trim();
-        // Only the names matching needs, not whole actor rows; the match is then loaded by ID.
-        var identities = await db.Actors
-            .AsNoTracking()
-            .Where(a => a.PlaceholderMovieId == null)
-            .OrderBy(a => a.Id)
-            .Select(a => new { a.Id, a.FirstName, a.LastName, Aliases = a.Aliases.Select(al => al.Name).ToList() })
-            .ToListAsync(ct);
-
-        var matched = identities.FirstOrDefault(actor =>
-        {
-            var displayName = ActorDisplayName.Format(actor.FirstName ?? string.Empty, actor.LastName);
-            if (string.Equals(displayName, cleanName, StringComparison.OrdinalIgnoreCase)) return true;
-
-            if (!string.IsNullOrWhiteSpace(actor.LastName))
-            {
-                var reversed = ActorDisplayName.WesternOrder(actor.FirstName, actor.LastName);
-                if (string.Equals(reversed, cleanName, StringComparison.OrdinalIgnoreCase)) return true;
-            }
-
-            if (actor.Aliases.Any(al => string.Equals(al, cleanName, StringComparison.OrdinalIgnoreCase))) return true;
-
-            return aliases is not null && aliases.Any(alias =>
-                string.Equals(displayName, alias, StringComparison.OrdinalIgnoreCase)
-                || actor.Aliases.Any(al => string.Equals(al, alias, StringComparison.OrdinalIgnoreCase)));
-        });
-
-        return matched is null
-            ? null
-            : await db.Actors.AsNoTracking().Include(a => a.Aliases).FirstOrDefaultAsync(a => a.Id == matched.Id, ct);
-    }
-
-    public Task<ActorOperationResult> ImportOrEnrichFromMinnanoAvAsync(
-        MinnanoAvPerformerDetail detail,
-        int? targetActorId = null,
-        MinnanoAvImportOptions? options = null,
-        CancellationToken ct = default)
-    {
-        options ??= new MinnanoAvImportOptions();
-        return RunAsync(() => ImportOrEnrichAsync(
-            targetActorId,
-            (detail.Romaji ?? detail.Name, detail.Name, detail.Aliases),
-            detail.ToImportedData(),
-            ImportSelection.From(options),
-            () => MinnanoAvNewActorNames(detail),
-            options.ImportImage && !string.IsNullOrWhiteSpace(detail.ImageUrl)
-                ? (_, actorId, token) => ImportMinnanoAvImageAsync(actorId, detail.ImageUrl, token)
-                : null,
-            ct));
-    }
-
-    /// <summary>The shared import skeleton for a scraped performer: enrich the target actor (or the
-    /// one matching the performer's names), else create a new actor, then relink movie casts.
-    /// <paramref name="importPhotos"/> runs after the actor is saved and returns a warning message
-    /// (or null); the overall import still counts as successful if it warns.</summary>
-    private async Task<ActorOperationResult> ImportOrEnrichAsync(
-        int? targetActorId,
-        (string Name, string? JapaneseName, IReadOnlyList<string> Aliases) matchNames,
-        ImportedActorData data,
-        ImportSelection selection,
-        Func<(string FirstName, string? LastName)> deriveNewActorNames,
-        Func<AppDbContext, int, CancellationToken, Task<string?>>? importPhotos,
-        CancellationToken ct)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-
-        Actor? actor = null;
-        if (targetActorId.HasValue)
-        {
-            actor = await db.Actors.Include(a => a.Aliases).FirstOrDefaultAsync(a => a.Id == targetActorId.Value, ct);
-            if (actor is null) return ActorOperationResult.Fail("Target actor not found.");
-        }
-        else
-        {
-            var matched = await FindMatchingActorAsync(matchNames.Name, matchNames.JapaneseName, matchNames.Aliases, ct);
-            if (matched is not null)
-            {
-                actor = await db.Actors.Include(a => a.Aliases).FirstOrDefaultAsync(a => a.Id == matched.Id, ct);
-            }
-        }
-
-        // An existing actor's names can change, so what they answer to and are linked to now is read first.
-        var syncScopeBefore = actor is not null
-            ? await MovieActorAssociation.CaptureScopeAsync(db, [actor.Id], ct)
-            : null;
-
-        var takenAliases = selection.Aliases
-            ? await ActorImportApplier.GetAliasesTakenByOtherActorsAsync(db, actor?.Id, data.Aliases, ct)
-            : new HashSet<string>();
-        if (actor is not null)
-        {
-            ActorImportApplier.ApplyToExisting(db, actor, data, selection, takenAliases);
-        }
-        else
-        {
-            var (firstName, lastName) = deriveNewActorNames();
-            actor = ActorImportApplier.CreateNew(firstName, lastName, data, selection, takenAliases);
-            db.Actors.Add(actor);
-        }
-
-        await db.SaveChangesAsync(ct);
-
-        var photoWarning = importPhotos is null ? null : await importPhotos(db, actor.Id, ct);
-
-        await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, ct);
-        return photoWarning is null ? ActorOperationResult.Ok(actor) : ActorOperationResult.OkWithWarning(actor, photoWarning);
-    }
-
-    // minnano-av.com's romaji reading is family-name-first (e.g. "Tohno Miho" for 通野未帆),
-    // matching Javbuddy's own LastName-FirstName DisplayName convention directly.
-    private static (string FirstName, string? LastName) MinnanoAvNewActorNames(MinnanoAvPerformerDetail detail)
-    {
-        var romajiParts = (detail.Romaji ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        return romajiParts.Length switch
-        {
-            >= 2 => (NormalizeNameCasing(string.Join(" ", romajiParts.Skip(1))), NormalizeNameCasing(romajiParts[0])),
-            1 => (NormalizeNameCasing(romajiParts[0]), null),
-            _ => (detail.Name, null),
-        };
-    }
-
-    /// <summary>Downloads the performer's minnano-av.com image and saves it as the actor's portrait,
-    /// replacing any existing one. Returns null on success, or a warning message on failure.</summary>
-    private async Task<string?> ImportMinnanoAvImageAsync(int actorId, string imageUrl, CancellationToken ct)
-    {
-        if (imageCacheService is null) return "The image could not be saved from minnano-av.com.";
-
-        var download = await imageCacheService.DownloadImageFromUrlAsync(imageUrl, ct);
-        if (!download.Success || download.Bytes is not { Length: > 0 })
-        {
-            return $"The image could not be downloaded from minnano-av.com: {download.ErrorMessage ?? "empty response"}";
-        }
-
-        try
-        {
-            await imageCacheService.SaveCustomImageAsync(actorId, download.Bytes, cropRect: null, ct);
-        }
-        catch (Exception ex)
-        {
-            return $"The image from minnano-av.com could not be saved: {ex.Message}";
-        }
-
-        return null;
-    }
-
-    private static string NormalizeNameCasing(string input)
-    {
-        var trimmed = input.Trim();
-        if (trimmed.Length <= 1) return trimmed.ToUpperInvariant();
-
-        if (trimmed.All(c => !char.IsLetter(c) || char.IsUpper(c)))
-        {
-            var words = trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            return string.Join(" ", words.Select(w => char.ToUpperInvariant(w[0]) + w[1..].ToLowerInvariant()));
-        }
-
-        return trimmed;
-    }
-
-    private static async Task RepointActorTagsAsync(AppDbContext db, int sourceId, int targetId, CancellationToken ct)
-    {
-        await LinkRepointer.RepointAsync(db.MovieActorTags, t => t.ActorId == sourceId, t => t.ActorId == targetId,
-            t => (t.MovieId, t.TagId), t => new MovieActorTag { MovieId = t.MovieId, ActorId = targetId, TagId = t.TagId }, ct);
-        await LinkRepointer.RepointAsync(db.SceneActorTags, t => t.ActorId == sourceId, t => t.ActorId == targetId,
-            t => (t.SceneId, t.TagId), t => new SceneActorTag { SceneId = t.SceneId, MovieId = t.MovieId, ActorId = targetId, TagId = t.TagId }, ct);
-        await LinkRepointer.RepointAsync(db.HighlightActorTags, t => t.ActorId == sourceId, t => t.ActorId == targetId,
-            t => (t.HighlightId, t.TagId), t => new HighlightActorTag { HighlightId = t.HighlightId, MovieId = t.MovieId, ActorId = targetId, TagId = t.TagId }, ct);
-        await LinkRepointer.RepointAsync(db.ApexActorTags, t => t.ActorId == sourceId, t => t.ActorId == targetId,
-            t => (t.ApexId, t.TagId), t => new ApexActorTag { ApexId = t.ApexId, MovieId = t.MovieId, ActorId = targetId, TagId = t.TagId }, ct);
     }
 }

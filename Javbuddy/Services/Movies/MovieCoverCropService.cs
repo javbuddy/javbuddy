@@ -50,7 +50,9 @@ public interface IMovieCoverCropService
 
 public class MovieCoverCropService(
     IDbContextFactory<AppDbContext> dbFactory,
+    ILibraryFolderResolver folderResolver,
     ILocalLibraryClient localLibraryClient,
+    IMovieLocalRefreshService localRefresh,
     ILocalImageCache imageCache,
     IImageCacheMaintenanceService cacheMaintenance,
     IHttpClientFactory httpClientFactory,
@@ -67,7 +69,6 @@ public class MovieCoverCropService(
     };
 
     private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
-    private readonly ILocalLibraryClient localLibraryClient = localLibraryClient;
     private readonly ILocalImageCache imageCache = imageCache;
     private readonly IImageCacheMaintenanceService cacheMaintenance = cacheMaintenance;
     private readonly IHttpClientFactory httpClientFactory = httpClientFactory;
@@ -84,7 +85,7 @@ public class MovieCoverCropService(
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies.AsNoTracking().FirstOrDefaultAsync(m => m.Code == code, ct);
-        var folder = await localLibraryClient.ResolveMovieFolderPathAsync(code, ct);
+        var folder = await folderResolver.ResolveMovieFolderPathAsync(code, ct);
         var sources = new List<MovieCropSource>();
 
         var hasFanart = false;
@@ -311,7 +312,7 @@ public class MovieCoverCropService(
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies.AsNoTracking().FirstOrDefaultAsync(m => m.Code == code, ct);
-        var folder = await localLibraryClient.ResolveMovieFolderPathAsync(code, ct);
+        var folder = await folderResolver.ResolveMovieFolderPathAsync(code, ct);
         var isLocal = folder != null && Directory.Exists(folder);
 
         // The library file is written before the cache: if the disk write fails, the cache must
@@ -378,7 +379,7 @@ public class MovieCoverCropService(
 
             if (movie != null)
             {
-                await localLibraryClient.SyncImagesSignatureAsync(movie.Id, ct);
+                await localRefresh.SyncImagesSignatureAsync(movie.Id, ct);
             }
         }
         else

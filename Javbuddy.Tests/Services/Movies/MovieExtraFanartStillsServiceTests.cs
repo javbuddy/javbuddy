@@ -1,6 +1,5 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Ffmpeg;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -13,7 +12,7 @@ public sealed class MovieExtraFanartStillsServiceTests : IDisposable
 {
     private readonly string folder = Path.Combine(Path.GetTempPath(), "javbuddy-stills-" + Guid.NewGuid().ToString("N"));
     private readonly TestDbContextFactory db = new();
-    private readonly ILocalLibraryClient library = Substitute.For<ILocalLibraryClient>();
+    private readonly ITestLocalLibrary library = Substitute.For<ITestLocalLibrary>();
     private readonly IFfmpegClient ffmpeg = Substitute.For<IFfmpegClient>();
     private readonly IMovieExtraFanartService extraFanart = Substitute.For<IMovieExtraFanartService>();
     private readonly List<double> requestedSeconds = [];
@@ -57,7 +56,7 @@ public sealed class MovieExtraFanartStillsServiceTests : IDisposable
     }
 
     private MovieExtraFanartStillsService CreateService() =>
-        new(db, library, ffmpeg, extraFanart, NullLogger<MovieExtraFanartStillsService>.Instance);
+        new(db, library, library, ffmpeg, extraFanart, NullLogger<MovieExtraFanartStillsService>.Instance);
 
     [Fact]
     public void SlotCandidateTimes_give_each_slot_two_times_inside_it_and_skip_the_first_and_last_tenth()
@@ -204,7 +203,7 @@ public sealed class MovieExtraFanartStillsServiceTests : IDisposable
     {
         var id = await AddMovieAsync();
         library.ListExtraFanartFileNamesAsync("abc-001", Arg.Any<CancellationToken>()).Returns(new List<string> { "fanart1.jpg" });
-        var service = new MovieExtraFanartStillsService(db, library, ffmpeg, extraFanart, NullLogger<MovieExtraFanartStillsService>.Instance,
+        var service = new MovieExtraFanartStillsService(db, library, library, ffmpeg, extraFanart, NullLogger<MovieExtraFanartStillsService>.Instance,
             new Javbuddy.Services.Images.ImageUploadSettings(MaxSizeMb: 1, MaxBatchFiles: 500) with { });
         using var preview = (await service.PreviewAsync(id, 1, ExtraFanartStillsMode.ReplaceAll)).Preview!;
         // Replace the frame with noise so it can't compress under 1 MB.

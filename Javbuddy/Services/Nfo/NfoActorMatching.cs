@@ -8,7 +8,7 @@ namespace Javbuddy.Services.Nfo;
 
 /// <summary>How an .nfo's &lt;actor&gt; elements are matched to a tracked actor's names, consolidated onto the
 /// canonical name, and mirrored into <c>Movie.MetaActresses</c> — pure functions shared by NfoSyncService,
-/// NfoDriftDetector, MovieService and ActorService.</summary>
+/// NfoDriftDetector, MovieService, ActorService and ActorMergeService.</summary>
 public static partial class NfoActorMatching
 {
     public static HashSet<string> CreateNameMatcher(Actor actor, IReadOnlyList<string>? extraNames)

@@ -2,7 +2,6 @@ using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Models;
 using Javbuddy.Services.Ffmpeg;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Metrics;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Services.VrMerge;
@@ -58,7 +57,7 @@ public class TorrentSortMergeStepTests : BunitContext
         pathMappingService.TranslateToAppPathAsync("/downloads/devr-041", Arg.Any<CancellationToken>()).Returns(tempFolder);
         pathMappingService.TranslateAsync("/downloads/devr-041", Arg.Any<CancellationToken>()).Returns("/scratch/devr-041");
 
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
 
         var ffmpegResolver = Substitute.For<IFfmpegBinaryResolver>();
         ffmpegResolver.IsAvailable.Returns(true);

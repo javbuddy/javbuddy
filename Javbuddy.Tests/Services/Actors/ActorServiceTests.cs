@@ -459,7 +459,7 @@ public class ActorServiceTests
             sourceId = source.Id;
         }
 
-        var service = new ActorService(factory);
+        var service = new ActorMergeService(factory);
         var candidates = await service.GetMergeCandidatesAsync(sourceId);
 
         Assert.Equal(2, candidates.Count);
@@ -536,7 +536,7 @@ public class ActorServiceTests
     public async Task MergeAsync_Fails_WhenMergingIntoSelf()
     {
         using var factory = new TestDbContextFactory();
-        var service = new ActorService(factory);
+        var service = new ActorMergeService(factory);
 
         var result = await service.MergeAsync(1, 1);
         Assert.False(result.Success);
@@ -565,10 +565,11 @@ public class ActorServiceTests
             (sourceId, emptyTargetId, datedTargetId) = (source.Id, emptyTarget.Id, datedTarget.Id);
         }
         var service = new ActorService(factory);
+        var merges = new ActorMergeService(factory);
 
-        Assert.True((await service.MergeAsync(sourceId, emptyTargetId)).Success);
+        Assert.True((await merges.MergeAsync(sourceId, emptyTargetId)).Success);
         var source2Id = (await service.GetByRouteNameAsync("Source2"))!.Id;
-        Assert.True((await service.MergeAsync(source2Id, datedTargetId)).Success);
+        Assert.True((await merges.MergeAsync(source2Id, datedTargetId)).Success);
 
         Assert.Equal(["F"], (await service.GetByRouteNameAsync("Empty"))!.CupSizePeriods.Select(p => p.CupSize));
         Assert.Equal(["D"], (await service.GetByRouteNameAsync("Dated"))!.CupSizePeriods.Select(p => p.CupSize));
@@ -590,7 +591,7 @@ public class ActorServiceTests
             (sourceId, targetId) = (source.Id, target.Id);
         }
 
-        Assert.True((await new ActorService(factory).MergeAsync(sourceId, targetId)).Success);
+        Assert.True((await new ActorMergeService(factory).MergeAsync(sourceId, targetId)).Success);
 
         await using var check = await factory.CreateDbContextAsync();
         var merged = await check.Actors.SingleAsync();
@@ -642,7 +643,7 @@ public class ActorServiceTests
         }
 
         var imageCacheService = NSubstitute.Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>();
-        var service = new ActorService(factory, imageCacheService);
+        var service = new ActorMergeService(factory, imageCacheService);
 
         var result = await service.MergeAsync(sourceId, targetId);
 
@@ -939,7 +940,7 @@ public class ActorServiceTests
             sharedApexId = shared.Id;
         }
 
-        var result = await new ActorService(factory, Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>()).MergeAsync(sourceId, targetId);
+        var result = await new ActorMergeService(factory, Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>()).MergeAsync(sourceId, targetId);
 
         Assert.True(result.Success);
         await using (var db = await factory.CreateDbContextAsync())
@@ -976,7 +977,7 @@ public class ActorServiceTests
             sharedId = shared.Id;
         }
 
-        var result = await new ActorService(factory, Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>()).MergeAsync(sourceId, targetId);
+        var result = await new ActorMergeService(factory, Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>()).MergeAsync(sourceId, targetId);
 
         Assert.True(result.Success);
         await using (var db = await factory.CreateDbContextAsync())
@@ -1021,7 +1022,7 @@ public class ActorServiceTests
             await db.SaveChangesAsync();
         }
 
-        var result = await new ActorService(factory, Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>()).MergeAsync(sourceId, targetId);
+        var result = await new ActorMergeService(factory, Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>()).MergeAsync(sourceId, targetId);
 
         Assert.True(result.Success);
         await using (var db = await factory.CreateDbContextAsync())
@@ -1048,7 +1049,7 @@ public class ActorServiceTests
             targetId = target.Id;
         }
 
-        var service = new ActorService(factory);
+        var service = new ActorMergeService(factory);
         var result = await service.MergeAsync(sourceId, targetId);
 
         Assert.True(result.Success);
@@ -1689,7 +1690,7 @@ public class ActorServiceTests
             targetId = target.Id;
         }
 
-        var service = new ActorService(factory);
+        var service = new ActorMergeService(factory);
         var result = await service.MergeAsync(sourceId, targetId);
 
         Assert.True(result.Success);
@@ -1740,7 +1741,7 @@ public class ActorServiceTests
             targetId = target.Id;
         }
 
-        var service = new ActorService(factory);
+        var service = new ActorMergeService(factory);
         var result = await service.MergeAsync(sourceId, targetId);
 
         Assert.True(result.Success);

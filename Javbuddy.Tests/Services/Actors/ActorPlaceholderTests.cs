@@ -217,6 +217,7 @@ public class ActorPlaceholderTests
             targetId = target.Id;
         }
         var service = new ActorService(factory);
+        var merges = new ActorMergeService(factory);
         var placeholderId = (await service.CreatePlaceholderAsync(movieId)).Actor!.Id;
         int tagId;
         await using (var db = await factory.CreateDbContextAsync())
@@ -229,7 +230,7 @@ public class ActorPlaceholderTests
             await db.SaveChangesAsync();
         }
 
-        var result = await service.MergeAsync(placeholderId, targetId);
+        var result = await merges.MergeAsync(placeholderId, targetId);
 
         Assert.True(result.Success);
         await using var check = await factory.CreateDbContextAsync();
@@ -265,9 +266,10 @@ public class ActorPlaceholderTests
         }
         var images = NSubstitute.Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>();
         var service = new ActorService(factory, images);
+        var merges = new ActorMergeService(factory, images);
         var placeholderId = (await service.CreatePlaceholderAsync(movieId)).Actor!.Id;
 
-        var result = await service.MergeAsync(placeholderId, targetId);
+        var result = await merges.MergeAsync(placeholderId, targetId);
 
         Assert.True(result.Success);
         await images.Received(transfers).TransferImagesAsync(placeholderId, targetId, Arg.Any<CancellationToken>());
@@ -288,9 +290,10 @@ public class ActorPlaceholderTests
             realId = real.Id;
         }
         var service = new ActorService(factory);
+        var merges = new ActorMergeService(factory);
         var placeholderId = (await service.CreatePlaceholderAsync(movieId)).Actor!.Id;
 
-        var result = await service.MergeAsync(realId, placeholderId);
+        var result = await merges.MergeAsync(realId, placeholderId);
 
         Assert.False(result.Success);
     }
@@ -309,9 +312,10 @@ public class ActorPlaceholderTests
             realId = real.Id;
         }
         var service = new ActorService(factory);
+        var merges = new ActorMergeService(factory);
         await service.CreatePlaceholderAsync(movieId);
 
-        Assert.Empty(await service.GetMergeCandidatesAsync(realId));
+        Assert.Empty(await merges.GetMergeCandidatesAsync(realId));
         Assert.Empty(await service.SearchActorsAsync("Unidentified"));
         await using var db2 = await factory.CreateDbContextAsync();
         Assert.Single(await ActorMatching.LoadActorLookupsAsync(db2));
@@ -457,10 +461,11 @@ public class ActorPlaceholderTests
             targetId = target.Id;
         }
         var nfo = Substitute.For<INfoSyncService>();
-        var service = new ActorService(factory, nfoSyncService: nfo);
+        var service = new ActorService(factory);
+        var merges = new ActorMergeService(factory, nfoSyncService: nfo);
         var placeholderId = (await service.CreatePlaceholderAsync(movieId)).Actor!.Id;
 
-        await service.MergeAsync(placeholderId, targetId, updateNfoOnDisk: true);
+        await merges.MergeAsync(placeholderId, targetId, updateNfoOnDisk: true);
 
         await nfo.Received(1).CheckMovieNfoConflictAsync(movieId, Arg.Any<CancellationToken>());
         await nfo.DidNotReceiveWithAnyArgs().SyncActorAsync(default, default!, default);
@@ -472,6 +477,7 @@ public class ActorPlaceholderTests
         using var factory = new TestDbContextFactory();
         var movieId = await AddMovieAsync(factory);
         var service = new ActorService(factory);
+        var imports = new ActorImportService(factory);
         var placeholder = (await service.CreatePlaceholderAsync(movieId, "Redhead")).Actor!;
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -479,8 +485,8 @@ public class ActorPlaceholderTests
             await db.SaveChangesAsync();
         }
 
-        Assert.Null(await service.FindMatchingActorAsync("Redhead", "素人"));
-        Assert.Null(await service.FindMatchingActorAsync("ABC-123 Redhead"));
+        Assert.Null(await imports.FindMatchingActorAsync("Redhead", "素人"));
+        Assert.Null(await imports.FindMatchingActorAsync("ABC-123 Redhead"));
     }
 
     [Fact]
@@ -490,7 +496,7 @@ public class ActorPlaceholderTests
         var movieId = await AddMovieAsync(factory);
         await new ActorService(factory).CreatePlaceholderAsync(movieId, "Redhead");
 
-        var cast = await new MovieCleanupService(factory, Substitute.For<Javbuddy.Services.LocalLibrary.ILocalLibraryClient>()).GetMovieActorsAsync(movieId, null);
+        var cast = await new MovieCleanupService(factory, Substitute.For<ITestLocalLibrary>()).GetMovieActorsAsync(movieId, null);
 
         var entry = Assert.Single(cast);
         Assert.Equal("Redhead (ABC-123)", entry.Name);

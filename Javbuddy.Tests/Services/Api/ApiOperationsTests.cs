@@ -214,13 +214,14 @@ public class ApiOperationsTests
     public async Task MergeAsync_AnUnidentifiedPerformer_NeverRewritesNfoFiles()
     {
         var actors = Substitute.For<IActorService>();
+        var merges = Substitute.For<IActorMergeService>();
         actors.GetByIdAsync(1, Arg.Any<CancellationToken>()).Returns(new Actor { Id = 1, FirstName = "Unidentified 1", LastName = "ABP-1", PlaceholderMovieId = 9 });
         actors.ExistsAsync(2, Arg.Any<CancellationToken>()).Returns(true);
-        actors.MergeAsync(1, 2, Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(ActorOperationResult.Fail("stop here"));
+        merges.MergeAsync(1, 2, Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(ActorOperationResult.Fail("stop here"));
 
-        await ApiActorOperations.MergeAsync(1, 2, updateNfoOnDisk: true, actors, "", default);
+        await ApiActorOperations.MergeAsync(1, 2, updateNfoOnDisk: true, actors, merges, "", default);
 
-        await actors.Received(1).MergeAsync(1, 2, false, Arg.Any<CancellationToken>());
+        await merges.Received(1).MergeAsync(1, 2, false, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -257,14 +258,15 @@ public class ApiOperationsTests
     public async Task AnActorEditThatKeepsLosing_IsAConflict_OnEveryActorWrite()
     {
         var actors = Substitute.For<IActorService>();
+        var merges = Substitute.For<IActorMergeService>();
         var lost = ActorOperationResult.Fail("Changed elsewhere.") with { IsConflict = true };
         actors.GetByIdAsync(1, Arg.Any<CancellationToken>()).Returns(new Actor { Id = 1, FirstName = "Aika" });
         actors.ExistsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(true);
         actors.AddAliasAsync(1, "Rin", Arg.Any<CancellationToken>()).Returns(lost);
-        actors.MergeAsync(1, 2, Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(lost);
+        merges.MergeAsync(1, 2, Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(lost);
 
         var alias = await ApiActorOperations.AddAliasAsync(1, "Rin", actors, "", default);
-        var merge = await ApiActorOperations.MergeAsync(1, 2, false, actors, "", default);
+        var merge = await ApiActorOperations.MergeAsync(1, 2, false, actors, merges, "", default);
 
         Assert.Equal(ApiErrorKind.Conflict, ApiActorOperations.Refused(lost).Kind);
         Assert.Equal((ApiErrorKind.Conflict, ApiErrorKind.Conflict), (alias.Error!.Kind, merge.Error!.Kind));

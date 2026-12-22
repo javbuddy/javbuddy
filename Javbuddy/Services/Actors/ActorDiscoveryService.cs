@@ -186,6 +186,7 @@ public class DiscoveredActorCandidate
 public class ActorDiscoveryService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILocalLibraryClient localLibraryClient,
+    ILocalNfoStore nfoStore,
     IActorImageCacheService imageCacheService,
     ILogger<ActorDiscoveryService>? logger = null) : IActorDiscoveryService
 {
@@ -231,7 +232,7 @@ public class ActorDiscoveryService(
                 try
                 {
                     movieActorLists[index] = movie.Code is not null
-                        ? await localLibraryClient.GetMovieActorsAsync(movie.Code, ct)
+                        ? await nfoStore.GetMovieActorsAsync(movie.Code, ct)
                         : [];
                 }
                 finally
@@ -513,7 +514,7 @@ public class ActorDiscoveryService(
         var candidate = DiscoveredActorCandidate.FromName(name, movie.Code);
         if (!string.IsNullOrWhiteSpace(movie.Code))
         {
-            var nfoEntry = (await localLibraryClient.GetMovieActorsAsync(movie.Code, ct))
+            var nfoEntry = (await nfoStore.GetMovieActorsAsync(movie.Code, ct))
                 .Select(meta => DiscoveredActorCandidate.FromMetadata(meta, movie.Code))
                 .FirstOrDefault(other => CandidateMatchesCandidate(candidate, other));
             if (nfoEntry is not null)

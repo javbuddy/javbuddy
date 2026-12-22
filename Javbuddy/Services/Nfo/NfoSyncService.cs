@@ -159,7 +159,7 @@ public interface INfoSyncService
 
 public class NfoSyncService(
     IDbContextFactory<AppDbContext> dbFactory,
-    ILocalLibraryClient localLibraryClient,
+    ILocalNfoStore nfoStore,
     ILogger<NfoSyncService> logger) : INfoSyncService
 {
     public async Task<ActorNfoSyncPreviewResult> PreviewSyncActorAsync(
@@ -200,7 +200,7 @@ public class NfoSyncService(
         {
             if (string.IsNullOrWhiteSpace(movie.Code)) continue;
 
-            var nfoPath = await localLibraryClient.ResolveNfoFilePathAsync(movie.Code, ct);
+            var nfoPath = await nfoStore.ResolveNfoFilePathAsync(movie.Code, ct);
             if (nfoPath is null || !File.Exists(nfoPath))
             {
                 previews.Add(new ActorNfoMoviePreview(
@@ -346,7 +346,7 @@ public class NfoSyncService(
                 continue;
             }
 
-            var nfoPath = await localLibraryClient.ResolveNfoFilePathAsync(movie.Code, ct);
+            var nfoPath = await nfoStore.ResolveNfoFilePathAsync(movie.Code, ct);
             if (nfoPath is null || !File.Exists(nfoPath))
             {
                 skippedCount++;
@@ -544,7 +544,7 @@ public class NfoSyncService(
     private async Task<(ActorNfoConflictCheckResult result, bool changed)> CheckMovieNfoConflictInMemoryAsync(
         Movie movie, CancellationToken ct)
     {
-        var nfoPath = await localLibraryClient.ResolveNfoFilePathAsync(movie.Code!, ct);
+        var nfoPath = await nfoStore.ResolveNfoFilePathAsync(movie.Code!, ct);
         var info = nfoPath is null ? null : new FileInfo(nfoPath);
         if (info is null || !info.Exists)
         {
@@ -707,7 +707,7 @@ public class NfoSyncService(
             return false;
         }
 
-        var nfoPath = await localLibraryClient.ResolveNfoFilePathAsync(movie.Code, ct);
+        var nfoPath = await nfoStore.ResolveNfoFilePathAsync(movie.Code, ct);
         if (nfoPath is null || !File.Exists(nfoPath))
         {
             return false;
@@ -778,7 +778,7 @@ public class NfoSyncService(
 
         if (movie is null || string.IsNullOrWhiteSpace(movie.Code)) return null;
 
-        var nfoPath = await localLibraryClient.ResolveNfoFilePathAsync(movie.Code, ct);
+        var nfoPath = await nfoStore.ResolveNfoFilePathAsync(movie.Code, ct);
         if (nfoPath is null || !File.Exists(nfoPath)) return null;
 
         XDocument doc;
@@ -884,7 +884,7 @@ public class NfoSyncService(
 
             try
             {
-                var nfoPath = await localLibraryClient.ResolveNfoFilePathAsync(movie.Code, ct);
+                var nfoPath = await nfoStore.ResolveNfoFilePathAsync(movie.Code, ct);
                 if (nfoPath is null || !File.Exists(nfoPath))
                 {
                     failed++;
@@ -954,7 +954,7 @@ public class NfoSyncService(
             return new(false, false);
         }
 
-        var saveResult = await localLibraryClient.SaveRawNfoIfUnchangedAsync(movie.Code, expectedOriginalNfoContent, updatedNfoContent, ct);
+        var saveResult = await nfoStore.SaveRawNfoIfUnchangedAsync(movie.Code, expectedOriginalNfoContent, updatedNfoContent, ct);
         if (saveResult is not ConditionalNfoSaveResult.Saved)
         {
             return new(false, saveResult is ConditionalNfoSaveResult.FileChanged);
@@ -962,7 +962,7 @@ public class NfoSyncService(
 
         // Report whatever drift the accepted content still has (usually none) rather than assuming the review resolved
         // everything. The write only happens when the file still matched expectedOriginalNfoContent.
-        var nfoPath = await localLibraryClient.ResolveNfoFilePathAsync(movie.Code, ct);
+        var nfoPath = await nfoStore.ResolveNfoFilePathAsync(movie.Code, ct);
         if (nfoPath is not null && new FileInfo(nfoPath) is { Exists: true } savedFile)
         {
             await SaveWriteAsync(
@@ -1005,7 +1005,7 @@ public class NfoSyncService(
                 return new(false, false);
             }
 
-            var nfoPath = await localLibraryClient.ResolveNfoFilePathAsync(movie.Code, ct);
+            var nfoPath = await nfoStore.ResolveNfoFilePathAsync(movie.Code, ct);
             if (nfoPath is null) return new(false, false);
 
             // The file is stat'ed before and after it is read: if it moved in between, what was parsed
@@ -1018,7 +1018,7 @@ public class NfoSyncService(
                 before = new FileInfo(nfoPath);
                 if (!before.Exists) return new(false, false);
 
-                current = await localLibraryClient.GetRawNfoAsync(movie.Code, ct);
+                current = await nfoStore.GetRawNfoAsync(movie.Code, ct);
                 if (current is null) return new(false, false);
                 if (!string.Equals(current, expectedOnDiskNfoContent, StringComparison.Ordinal)) return new(false, true);
 

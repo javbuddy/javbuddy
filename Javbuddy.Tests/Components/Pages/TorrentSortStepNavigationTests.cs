@@ -3,7 +3,6 @@ using Javbuddy.Components.Pages;
 using Javbuddy.Models;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Javinizer;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Services.VrMerge;
 using Javbuddy.Tests.TestSupport;
@@ -36,7 +35,7 @@ public class TorrentSortStepNavigationTests : BunitContext
         var pathMapping = Substitute.For<IPathMappingService>();
         pathMapping.TranslateAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call => call.Arg<string>());
         var state = new TorrentSortWizardState(
-            Substitute.For<ITorrentSortService>(), pathMapping, Substitute.For<ILocalLibraryClient>(), factory,
+            Substitute.For<ITorrentSortService>(), pathMapping, Substitute.For<ITestLocalLibrary>(), factory,
             new ConfigurationBuilder().Build(), Substitute.For<IVrMergeService>(), Substitute.For<IVrMergeJobTracker>(),
             Substitute.For<IFfmpegBinaryResolver>());
         Services.AddSingleton(state);

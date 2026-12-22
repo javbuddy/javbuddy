@@ -20,7 +20,7 @@ public interface INewMovieArtworkService
 public class NewMovieArtworkService(
     IDbContextFactory<AppDbContext> dbFactory,
     INewMovieArtworkSettingsService settingsService,
-    ILocalLibraryClient localLibraryClient,
+    ILibraryFolderResolver folderResolver,
     IMovieExtraFanartStillsService stillsService,
     IMoviePosterGenerationService posterGeneration,
     ILogger<NewMovieArtworkService> logger) : INewMovieArtworkService
@@ -40,7 +40,7 @@ public class NewMovieArtworkService(
         if (ids.Count == 0) return 0;
 
         // An unmounted share would otherwise fail every movie at once and clear all their markers.
-        if (!await localLibraryClient.AnyRootReachableAsync(ct))
+        if (!await folderResolver.AnyRootReachableAsync(ct))
         {
             logger.LogWarning("No library root is reachable, so artwork for {Count} new movie(s) waits for a later pass", ids.Count);
             return 0;
@@ -56,7 +56,7 @@ public class NewMovieArtworkService(
                 var settings = await settingsService.GetEffectiveAsync(ct);
                 if (settings.GenerateExtraFanart || settings.GeneratePosterAndFanart)
                 {
-                    if (await localLibraryClient.ResolveMovieFolderPathAsync(code, ct) is null)
+                    if (await folderResolver.ResolveMovieFolderPathAsync(code, ct) is null)
                     {
                         logger.LogWarning("No folder found for new movie {Code}; its artwork waits for a later pass", code);
                         continue;

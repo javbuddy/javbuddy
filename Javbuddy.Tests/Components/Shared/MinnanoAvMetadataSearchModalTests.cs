@@ -17,7 +17,7 @@ public class MinnanoAvMetadataSearchModalTests : BunitContext
     public void Modal_WhenShowFalse_RendersNothing()
     {
         var client = Substitute.For<IMinnanoAvClient>();
-        var actorService = Substitute.For<IActorService>();
+        var actorService = Substitute.For<IActorImportService>();
         Services.AddSingleton(client);
         Services.AddSingleton(actorService);
 
@@ -33,7 +33,7 @@ public class MinnanoAvMetadataSearchModalTests : BunitContext
     public async Task Modal_WhenInitialSelectedPathProvided_SkipsSearchAndLoadsThatCandidateDirectly()
     {
         var client = Substitute.For<IMinnanoAvClient>();
-        var actorService = Substitute.For<IActorService>();
+        var actorService = Substitute.For<IActorImportService>();
 
         var performerDetail = new MinnanoAvPerformerDetail
         {
@@ -70,7 +70,7 @@ public class MinnanoAvMetadataSearchModalTests : BunitContext
     public async Task Modal_WhenShowTrue_SearchesAndAutoSelectsExactMatch()
     {
         var client = Substitute.For<IMinnanoAvClient>();
-        var actorService = Substitute.For<IActorService>();
+        var actorService = Substitute.For<IActorImportService>();
 
         var searchResult = new MinnanoAvSearchResult(
             Name: "通野未帆",
@@ -140,7 +140,7 @@ public class MinnanoAvMetadataSearchModalTests : BunitContext
     public async Task Modal_WhenEnrichClicked_CallsActorServiceAndInvokesCallback()
     {
         var client = Substitute.For<IMinnanoAvClient>();
-        var actorService = Substitute.For<IActorService>();
+        var actorService = Substitute.For<IActorImportService>();
 
         var searchResult = new MinnanoAvSearchResult(
             Name: "通野未帆",
@@ -200,7 +200,7 @@ public class MinnanoAvMetadataSearchModalTests : BunitContext
     public async Task Modal_UserDecidesFieldsToImport_OnlySelectedFieldsPassedToActorService()
     {
         var client = Substitute.For<IMinnanoAvClient>();
-        var actorService = Substitute.For<IActorService>();
+        var actorService = Substitute.For<IActorImportService>();
 
         var searchResult = new MinnanoAvSearchResult(
             Name: "通野未帆",
@@ -285,7 +285,7 @@ public class MinnanoAvMetadataSearchModalTests : BunitContext
     public async Task Modal_WhenExactMatchHasAllUnknownAttributes_DoesNotPreselectForImport()
     {
         var client = Substitute.For<IMinnanoAvClient>();
-        var actorService = Substitute.For<IActorService>();
+        var actorService = Substitute.For<IActorImportService>();
 
         var searchResult = new MinnanoAvSearchResult(
             Name: "伊藤はる",
@@ -361,7 +361,7 @@ public class MinnanoAvMetadataSearchModalTests : BunitContext
     public async Task Modal_WhenCloseClicked_InvokesOnClose()
     {
         var client = Substitute.For<IMinnanoAvClient>();
-        var actorService = Substitute.For<IActorService>();
+        var actorService = Substitute.For<IActorImportService>();
 
         client.SearchPerformersAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(new List<MinnanoAvSearchResult>());
@@ -386,7 +386,7 @@ public class MinnanoAvMetadataSearchModalTests : BunitContext
     public void Modal_WhenProviderConnectionRefused_ShowsReachabilityErrorWithoutNoMatchesText()
     {
         var client = Substitute.For<IMinnanoAvClient>();
-        var actorService = Substitute.For<IActorService>();
+        var actorService = Substitute.For<IActorImportService>();
 
         client.SearchPerformersAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns<IReadOnlyList<MinnanoAvSearchResult>>(_ => throw new HttpRequestException("Connection refused (www.minnano-av.com:443)"));
@@ -408,7 +408,7 @@ public class MinnanoAvMetadataSearchModalTests : BunitContext
     public void Modal_WhenDetailLoadReturnsNull_ShowsErrorMessage()
     {
         var client = Substitute.For<IMinnanoAvClient>();
-        var actorService = Substitute.For<IActorService>();
+        var actorService = Substitute.For<IActorImportService>();
 
         client.GetPerformerDetailAsync("actress630532.html", Arg.Any<CancellationToken>())
             .Returns((MinnanoAvPerformerDetail?)null);
@@ -431,7 +431,7 @@ public class MinnanoAvMetadataSearchModalTests : BunitContext
     public async Task Modal_WhenSelectingSecondCandidateThrowsHttpRequestException_ClearsPreviousDetailAndSelection()
     {
         var client = Substitute.For<IMinnanoAvClient>();
-        var actorService = Substitute.For<IActorService>();
+        var actorService = Substitute.For<IActorImportService>();
 
         var first = new MinnanoAvSearchResult("通野未帆", "とおのみほ", "Tohno Miho", "actress1.html", null, null, true, []);
         var second = new MinnanoAvSearchResult("みさ（同人モデル）", "みさ", "Misa", "actress630532.html", null, null, false, []);

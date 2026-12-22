@@ -21,7 +21,8 @@ public interface IMoviePosterGenerationService
 /// <summary>For a movie that came without artwork (no scraper has covers for most uncensored releases).</summary>
 public class MoviePosterGenerationService(
     IDbContextFactory<AppDbContext> dbFactory,
-    ILocalLibraryClient localLibraryClient,
+    ILibraryFolderResolver folderResolver,
+    IMovieLocalRefreshService localRefresh,
     IFfmpegClient ffmpegClient,
     ILogger<MoviePosterGenerationService> logger) : IMoviePosterGenerationService
 {
@@ -38,7 +39,7 @@ public class MoviePosterGenerationService(
             return OperationResult.Fail("Movie not found.");
         }
 
-        var folder = await localLibraryClient.ResolveMovieFolderPathAsync(movie.Code, ct);
+        var folder = await folderResolver.ResolveMovieFolderPathAsync(movie.Code, ct);
         if (folder is null)
         {
             return OperationResult.Fail("No local folder found for this movie.");
@@ -130,7 +131,7 @@ public class MoviePosterGenerationService(
             try { Directory.Delete(scratch, recursive: true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
 
-        await localLibraryClient.SyncImagesSignatureAsync(movieId, ct);
+        await localRefresh.SyncImagesSignatureAsync(movieId, ct);
         return OperationResult.Ok();
     }
 

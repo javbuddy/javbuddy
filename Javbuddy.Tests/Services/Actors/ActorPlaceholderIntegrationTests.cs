@@ -1,7 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Images;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Statistics;
@@ -48,7 +47,7 @@ public class ActorPlaceholderIntegrationTests
             db.MovieActors.Add(new MovieActor { MovieId = movie.Id, Actor = real });
             await db.SaveChangesAsync();
         }
-        var library = Substitute.For<ILocalLibraryClient>();
+        var library = Substitute.For<ITestLocalLibrary>();
         library.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns(new List<string>());
 
         var stats = await new LibraryStatisticsService(factory, library, new LibraryStatisticsCache()).GetAsync();
@@ -146,7 +145,7 @@ public class ActorPlaceholderIntegrationTests
             await db.SaveChangesAsync();
         }
 
-        var result = await new ActorService(factory).MergeAsync(placeholderId, targetId);
+        var result = await new ActorMergeService(factory).MergeAsync(placeholderId, targetId);
 
         Assert.True(result.Success);
         await using var check = await factory.CreateDbContextAsync();
@@ -173,7 +172,7 @@ public class ActorPlaceholderIntegrationTests
             targetId = target.Id;
         }
 
-        await new ActorService(factory).MergeAsync(placeholderId, targetId);
+        await new ActorMergeService(factory).MergeAsync(placeholderId, targetId);
 
         await using var check = await factory.CreateDbContextAsync();
         var merged = await check.Actors.SingleAsync();
@@ -269,7 +268,7 @@ public class ActorPlaceholderIntegrationTests
         var (movieId, placeholderId) = await SeedAsync(factory);
         var images = Substitute.For<IActorImageCacheService>();
         var photos = Substitute.For<IActorPhotoService>();
-        var service = new MovieCleanupService(factory, Substitute.For<ILocalLibraryClient>(), actorImageCache: images, actorPhotos: photos);
+        var service = new MovieCleanupService(factory, Substitute.For<ITestLocalLibrary>(), actorImageCache: images, actorPhotos: photos);
 
         await service.DeleteAsync(movieId);
 
@@ -300,7 +299,7 @@ public class ActorPlaceholderIntegrationTests
             await db.SaveChangesAsync();
         }
 
-        var candidates = await new ActorService(factory).GetMergeCandidatesAsync(placeholderId);
+        var candidates = await new ActorMergeService(factory).GetMergeCandidatesAsync(placeholderId);
 
         var candidate = Assert.Single(candidates);
         Assert.False(candidate.IsSuggested);
@@ -331,7 +330,7 @@ public class ActorPlaceholderIntegrationTests
             await db.SaveChangesAsync();
         }
 
-        var result = await new ActorService(factory).MergeAsync(placeholderId, targetId);
+        var result = await new ActorMergeService(factory).MergeAsync(placeholderId, targetId);
 
         Assert.True(result.Success);
         await using var check = await factory.CreateDbContextAsync();
@@ -364,7 +363,7 @@ public class ActorPlaceholderIntegrationTests
             await db.SaveChangesAsync();
         }
 
-        var result = await new ActorService(factory).MergeAsync(sourceId, targetId);
+        var result = await new ActorMergeService(factory).MergeAsync(sourceId, targetId);
 
         Assert.True(result.Success);
         await using var check = await factory.CreateDbContextAsync();
@@ -379,7 +378,7 @@ public class ActorPlaceholderIntegrationTests
         using var factory = new TestDbContextFactory();
         var (_, placeholderId) = await SeedAsync(factory);
         var images = Substitute.For<IActorImageCacheService>();
-        var service = new ActorService(factory, images);
+        var service = new ActorMergeService(factory, images);
 
         // The target doesn't exist, so the merge fails before anything is saved.
         var result = await service.MergeAsync(placeholderId, 9999);

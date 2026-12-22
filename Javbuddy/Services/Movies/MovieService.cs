@@ -182,7 +182,8 @@ public class MovieService(
     INfoSyncService? nfoSyncService = null,
     IJavinizerClient? javinizerClient = null,
     IMainVideoChangeHandler? mainVideoChanged = null,
-    ILocalLibraryClient? localLibraryClient = null,
+    ILibraryFolderResolver? folderResolver = null,
+    ILocalNfoStore? nfoStore = null,
     IActorImageCacheService? actorImageCache = null,
     IActorPhotoService? actorPhotos = null) : IMovieService
 {
@@ -335,15 +336,15 @@ public class MovieService(
         var tracked = await db.Movies.FindAsync([movieId], ct);
         if (tracked is null) return OperationResult.Ok();
 
-        return await MovieDeletion.DeleteAsync(db, tracked, deleteFiles, localLibraryClient, actorImageCache, actorPhotos, movieChangeNotifier, ct);
+        return await MovieDeletion.DeleteAsync(db, tracked, deleteFiles, folderResolver, actorImageCache, actorPhotos, movieChangeNotifier, ct);
     }
 
     public async Task<MovieFolderDeletePreview> GetFolderDeletePreviewAsync(int movieId, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var code = await db.Movies.Where(m => m.Id == movieId).Select(m => m.Code).FirstOrDefaultAsync(ct);
-        if (localLibraryClient is null) return new MovieFolderDeletePreview(null, [], 0, MovieDeletion.LocalLibraryUnavailable);
-        var (folder, error) = await MovieFolderDeletion.ResolveAsync(localLibraryClient, db, movieId, code, ct);
+        if (folderResolver is null) return new MovieFolderDeletePreview(null, [], 0, MovieDeletion.LocalLibraryUnavailable);
+        var (folder, error) = await MovieFolderDeletion.ResolveAsync(folderResolver, db, movieId, code, ct);
         if (error is not null || folder is null) return new MovieFolderDeletePreview(null, [], 0, error);
 
         try
@@ -541,9 +542,9 @@ public class MovieService(
         // already only ever touch the DB. The one exception is a folder with no .nfo at all: there is
         // nothing to conflict with, so the first save creates it.
         string? nfoWarning = null;
-        if (createMissingNfo && localLibraryClient is not null && code is not null
-            && await localLibraryClient.ResolveNfoFilePathAsync(code, ct) is null
-            && await localLibraryClient.ResolveMovieFolderPathAsync(code, ct) is not null)
+        if (createMissingNfo && nfoStore is not null && folderResolver is not null && code is not null
+            && await nfoStore.ResolveNfoFilePathAsync(code, ct) is null
+            && await folderResolver.ResolveMovieFolderPathAsync(code, ct) is not null)
         {
             var created = await CreateNfoAsync(movieId, ct);
             if (!created.Success)
@@ -608,7 +609,7 @@ public class MovieService(
 
     public async Task<OperationResult> CreateNfoAsync(int movieId, CancellationToken ct = default)
     {
-        if (localLibraryClient is null)
+        if (nfoStore is null)
         {
             return OperationResult.Fail("The local library isn't configured.");
         }
@@ -624,7 +625,7 @@ public class MovieService(
             return OperationResult.Fail("Movie not found.");
         }
 
-        if (!await localLibraryClient.CreateNfoAsync(movie.Code, MovieNfoBuilder.Build(movie), ct))
+        if (!await nfoStore.CreateNfoAsync(movie.Code, MovieNfoBuilder.Build(movie), ct))
         {
             return OperationResult.Fail("Couldn't create the .nfo: the movie's folder wasn't found, isn't writable, or already has one.");
         }

@@ -30,7 +30,7 @@ public record DiskSpaceInfo(string Location, long FreeBytes, long TotalBytes, st
 }
 
 public class DiskSpaceService(
-    ILocalLibraryClient localLibraryClient,
+    ILibraryFolderResolver folderResolver,
     IObjectStoreProvider objectStores,
     ILocalImageCache imageCache,
     IConfiguration configuration,
@@ -49,7 +49,7 @@ public class DiskSpaceService(
     public async Task<List<DiskSpaceInfo>> GetDiskSpaceAsync(string dataDirectory, string imageCachePath, CancellationToken ct = default)
     {
         var locations = new List<(string Path, string? Label, string Name)> { (dataDirectory, null, "Data") };
-        var roots = (await localLibraryClient.GetRootPathsAsync(ct)).ToList();
+        var roots = (await folderResolver.GetRootPathsAsync(ct)).ToList();
         locations.AddRange(roots.Select((path, i) => (path, (string?)null, roots.Count > 1 ? $"Library {i + 1}" : "Library")));
         locations.Add((imageCachePath, "Image Cache", "Image Cache"));
         if (objectStores.LocalRoot is { } objectStoreRoot) locations.Add((objectStoreRoot, "Object Store", "Object Store"));

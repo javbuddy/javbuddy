@@ -54,6 +54,9 @@ public class ActorDetailTests : InteractiveBunitContext
         Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton(Substitute.For<IJellyfinClient>());
         Services.AddSingleton(Substitute.For<IMinnanoAvClient>());
+        // Injected by the page's merge and MinnanoAV search modals.
+        Services.AddSingleton(Substitute.For<IActorMergeService>());
+        Services.AddSingleton(Substitute.For<IActorImportService>());
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Movies.IMovieService>());
         JSInterop.Mode = JSRuntimeMode.Loose;
     }
@@ -546,11 +549,13 @@ public class ActorDetailTests : InteractiveBunitContext
             LastName = "Mikami"
         };
 
+        var mergeService = Substitute.For<IActorMergeService>();
         var actorService = Substitute.For<IActorService>();
         actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
             .Returns(actor);
-        actorService.GetMergeCandidatesAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        mergeService.GetMergeCandidatesAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(new List<ActorMergeCandidate>());
+        Services.AddSingleton(mergeService);
         Services.AddSingleton(actorService);
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
         Services.AddSingleton(Substitute.For<INfoSyncService>());
@@ -1917,7 +1922,7 @@ public class ActorDetailTests : InteractiveBunitContext
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
         cut.WaitForAssertion(() => Assert.Contains("No photos in this selection yet.", cut.Markup));
 
-        // Simulate an enrichment importing a photo (ActorService.ImportOrEnrichFromMinnanoAvAsync
+        // Simulate an enrichment importing a photo (ActorImportService.ImportOrEnrichFromMinnanoAvAsync
         // would have written this row) and then raising the same OnEnriched callback EnrichActor fires.
         photos.Add(new ActorPhotoSummary(1, null, DateTime.UtcNow));
         var searchModal = cut.FindComponent<MinnanoAvMetadataSearchModal>();
