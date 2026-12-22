@@ -5,101 +5,97 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
-using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 
 #nullable disable
 
-namespace Javbuddy.Migrations.Postgres;
+namespace Javbuddy.Migrations.Sqlite;
 
-[DbContext(typeof(PostgresAppDbContext))]
-[Migration("20261222123406_AddJellyfinLookupBackoff")]
-partial class _20261222123406_AddJellyfinLookupBackoff
+[DbContext(typeof(AppDbContext))]
+[Migration("20261222123054_AddR18DevLastImportError")]
+partial class _20261222123054_AddR18DevLastImportError
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
-        modelBuilder
-            .HasAnnotation("ProductVersion", "11.0.1")
-            .HasAnnotation("Relational:MaxIdentifierLength", 63);
-
-        NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "citext");
-        NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+        modelBuilder.HasAnnotation("ProductVersion", "11.0.1");
 
         modelBuilder.Entity("Javbuddy.Models.Actor", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime?>("BirthDate")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<int?>("Bust")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime>("CreatedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("CupSize")
-                    .HasColumnType("text");
+                    .HasMaxLength(10)
+                    .HasColumnType("TEXT");
 
                 b.Property<DateTime?>("FavoritedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("FirstName")
                     .IsRequired()
-                    .HasColumnType("citext");
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT")
+                    .UseCollation("NOCASE");
 
                 b.Property<int?>("HeightCm")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int?>("Hips")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsFavorite")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsRetired")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsTransgender")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("JapaneseNameKana")
-                    .HasColumnType("text");
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("JapaneseNameKanji")
-                    .HasColumnType("text");
-
-                b.Property<DateTime?>("JellyfinCheckedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("JellyfinPersonId")
-                    .HasColumnType("text");
-
-                b.Property<DateTime?>("JellyfinRetryAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("JellyfinServerId")
-                    .HasColumnType("text");
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("LastName")
-                    .HasColumnType("citext");
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT")
+                    .UseCollation("NOCASE");
 
                 b.Property<int?>("PlaceholderMovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int?>("R18DevId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("R18DevName")
-                    .HasColumnType("text");
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
 
                 b.Property<int?>("Waist")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("Id");
 
@@ -128,21 +124,20 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.ActorAlbum", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("ActorId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime>("CreatedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Name")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -154,21 +149,21 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.ActorAlias", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("ActorId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime>("CreatedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Name")
                     .IsRequired()
-                    .HasColumnType("citext");
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT")
+                    .UseCollation("NOCASE");
 
                 b.HasKey("Id");
 
@@ -180,21 +175,20 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.ActorCupSizePeriod", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("ActorId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("CupSize")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(10)
+                    .HasColumnType("TEXT");
 
                 b.Property<DateTime>("EffectiveFrom")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -206,55 +200,58 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.ActorImage", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("ActorId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<double?>("CropHeight")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<double?>("CropWidth")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<double?>("CropX")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<double?>("CropY")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<string>("SourceExtension")
-                    .HasColumnType("text");
+                    .HasMaxLength(10)
+                    .HasColumnType("TEXT");
 
-                b.Property<long>("SourceLastWriteUtc")
-                    .HasColumnType("bigint");
+                b.Property<DateTime>("SourceLastWriteUtc")
+                    .HasColumnType("TEXT");
 
                 b.Property<long>("SourceLength")
-                    .HasColumnType("bigint");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("SourceMovieCode")
                     .IsRequired()
-                    .HasColumnType("citext");
+                    .HasMaxLength(50)
+                    .HasColumnType("TEXT")
+                    .UseCollation("NOCASE");
 
                 b.Property<Guid?>("SourceStorageId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("SourceUrl")
-                    .HasColumnType("text");
+                    .HasMaxLength(2000)
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("StorageId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<DateTime>("UpdatedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Variant")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -266,39 +263,39 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.ActorPhoto", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("ActorId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int?>("AlbumId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<double?>("AspectRatio")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<Guid>("FullStorageId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaKind")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("SourceExtension")
-                    .HasColumnType("text");
+                    .HasMaxLength(10)
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid?>("SourceStorageId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("ThumbStorageId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<DateTime>("UploadedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -312,13 +309,13 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.ApexActor", b =>
             {
                 b.Property<int>("ApexId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("ActorId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("ApexId", "ActorId");
 
@@ -330,16 +327,16 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.ApexActorTag", b =>
             {
                 b.Property<int>("ApexId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("ActorId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("TagId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("ApexId", "ActorId", "TagId");
 
@@ -353,13 +350,13 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.ApexEffectiveActor", b =>
             {
                 b.Property<int>("ApexId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("ActorId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("ApexId", "ActorId");
 
@@ -373,16 +370,16 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.ApexEffectiveActorTag", b =>
             {
                 b.Property<int>("ApexId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("ActorId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("TagId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("ApexId", "ActorId", "TagId");
 
@@ -396,13 +393,13 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.ApexInheritedTag", b =>
             {
                 b.Property<int>("ApexId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("TagId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("ApexId", "TagId");
 
@@ -415,17 +412,15 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.ApexPlaybackSettings", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<double>("LeadInSeconds")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<double>("TailSeconds")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.HasKey("Id");
 
@@ -435,10 +430,10 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.ApexTag", b =>
             {
                 b.Property<int>("ApexId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("TagId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("ApexId", "TagId");
 
@@ -450,13 +445,13 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.ApexTagExclusion", b =>
             {
                 b.Property<int>("ApexId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("TagId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("ApexId", "TagId");
 
@@ -469,20 +464,18 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.BackupSettings", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("Enabled")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("FrequencyDays")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("RetentionDays")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("Id");
 
@@ -491,56 +484,62 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.CachedImage", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("BlurHash")
-                    .HasColumnType("text");
+                    .HasMaxLength(40)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Code")
                     .IsRequired()
-                    .HasColumnType("citext");
+                    .HasMaxLength(50)
+                    .HasColumnType("TEXT")
+                    .UseCollation("NOCASE");
 
                 b.Property<int>("Index")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("PreviewCodec")
-                    .HasColumnType("text");
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Role")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
 
                 b.Property<long?>("SceneEndMs")
-                    .HasColumnType("bigint");
+                    .HasColumnType("INTEGER");
 
                 b.Property<long?>("SceneStartMs")
-                    .HasColumnType("bigint");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("SourceIdentity")
-                    .HasColumnType("text");
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT");
 
-                b.Property<long>("SourceLastWriteUtc")
-                    .HasColumnType("bigint");
+                b.Property<DateTime>("SourceLastWriteUtc")
+                    .HasColumnType("TEXT");
 
                 b.Property<long>("SourceLength")
-                    .HasColumnType("bigint");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("SourceUrl")
-                    .HasColumnType("text");
+                    .HasMaxLength(2000)
+                    .HasColumnType("TEXT");
 
                 b.Property<Guid>("StorageId")
-                    .HasColumnType("uuid");
+                    .HasColumnType("TEXT");
 
                 b.Property<DateTime>("UpdatedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Variant")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -554,36 +553,39 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.DeletedMovie", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("CanonicalKey")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(50)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Code")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(50)
+                    .HasColumnType("TEXT");
 
                 b.Property<DateTime>("DeletedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MetaTitle")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("NormalizedCode")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(50)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("PreviousStatus")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Title")
-                    .HasColumnType("text");
+                    .HasMaxLength(300)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -599,29 +601,29 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.DeoVrGroup", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("FilterJson")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Name")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("Position")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("SortDescending")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("SortField")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -641,14 +643,12 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.DeoVrSettings", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("Enabled")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("Id");
 
@@ -657,54 +657,60 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.DiscoveredMovieCandidate", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("ActressNames")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Code")
                     .IsRequired()
-                    .HasColumnType("citext");
+                    .HasMaxLength(50)
+                    .HasColumnType("TEXT")
+                    .UseCollation("NOCASE");
 
                 b.Property<string>("CoverImageUrl")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<DateTime>("FirstSeenAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("GalleryImageUrls")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(8000)
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("IsUpcoming")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime>("LastSeenAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<DateTime?>("ReleaseDate")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("SourceName")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(50)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Status")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Studio")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Title")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(300)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -716,18 +722,17 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.DiscoverySourceSetting", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("Enabled")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("SourceName")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -739,17 +744,16 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.FlareSolverrSettings", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("BaseUrl")
-                    .HasColumnType("text");
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("MaxTimeoutMs")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("Id");
 
@@ -759,13 +763,13 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.HighlightActor", b =>
             {
                 b.Property<int>("HighlightId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("ActorId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("HighlightId", "ActorId");
 
@@ -777,16 +781,16 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.HighlightActorTag", b =>
             {
                 b.Property<int>("HighlightId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("ActorId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("TagId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("HighlightId", "ActorId", "TagId");
 
@@ -800,13 +804,13 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.HighlightEffectiveActor", b =>
             {
                 b.Property<int>("HighlightId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("ActorId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("HighlightId", "ActorId");
 
@@ -820,19 +824,19 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.HighlightEffectiveActorTag", b =>
             {
                 b.Property<int>("HighlightId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("ActorId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("TagId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsRolledUp")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("HighlightId", "ActorId", "TagId");
 
@@ -846,13 +850,13 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.HighlightInheritedTag", b =>
             {
                 b.Property<int>("HighlightId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("TagId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("HighlightId", "TagId");
 
@@ -866,13 +870,13 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.HighlightTag", b =>
             {
                 b.Property<int>("HighlightId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("TagId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("PropagatesDown")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("HighlightId", "TagId");
 
@@ -884,13 +888,13 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.HighlightTagExclusion", b =>
             {
                 b.Property<int>("HighlightId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("TagId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("HighlightId", "TagId");
 
@@ -903,22 +907,22 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.IgnoredTag", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime>("CreatedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MatchMode")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Value")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -930,20 +934,21 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.JavinizerSettings", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("ApiToken")
-                    .HasColumnType("text");
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("BaseUrl")
-                    .HasColumnType("text");
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("ExternalUrl")
-                    .HasColumnType("text");
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -952,32 +957,33 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.JellyfinSettings", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("ApiKey")
-                    .HasColumnType("text");
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("BaseUrl")
-                    .HasColumnType("text");
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("Enabled")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("ExternalUrl")
-                    .HasColumnType("text");
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
 
                 b.Property<DateTime?>("LastLinkSyncAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<int?>("LastLinkSyncChecked")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int?>("LastLinkSyncMatched")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("Id");
 
@@ -986,14 +992,13 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.LocalLibrarySettings", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("RootPaths")
-                    .HasColumnType("text");
+                    .HasMaxLength(2000)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -1002,14 +1007,12 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.MediaInfoSettings", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("Enabled")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("Id");
 
@@ -1018,32 +1021,32 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.MinnanoAvSettings", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("BaseUrl")
-                    .HasColumnType("text");
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("Enabled")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("LastEnrichSummary")
-                    .HasColumnType("text");
+                    .HasMaxLength(300)
+                    .HasColumnType("TEXT");
 
                 b.Property<DateTime?>("LastEnrichedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("OverwriteExisting")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("RequestDelayMs")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("UseChallengeSolver")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("Id");
 
@@ -1052,342 +1055,347 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.Movie", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("CleanupBlacklisted")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime?>("CleanupSnoozedUntil")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("ClipActorsStale")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Code")
                     .IsRequired()
-                    .HasColumnType("citext");
+                    .HasMaxLength(50)
+                    .HasColumnType("TEXT")
+                    .UseCollation("NOCASE");
 
                 b.Property<int>("ContentType")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime>("CreatedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<DateTime>("DateAdded")
-                    .HasColumnType("timestamp with time zone")
-                    .HasComputedColumnSql("COALESCE(\"FileAddedAt\", \"CreatedAt\")", true);
+                    .HasColumnType("TEXT")
+                    .HasComputedColumnSql("COALESCE(\"FileAddedAt\", \"CreatedAt\")", false);
 
                 b.Property<DateTime?>("FavoritedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<DateTime?>("FileAddedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("FileCount")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("HasBrokenBFrames")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("HasUnmatchedActors")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsFavorite")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime?>("JellyfinCheckedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("JellyfinItemId")
-                    .HasColumnType("text");
-
-                b.Property<DateTime?>("JellyfinRetryAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("JellyfinServerId")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<DateTime?>("LastReviewedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<long?>("LocalFileSizeBytes")
-                    .HasColumnType("bigint");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("LocalRootPath")
-                    .HasColumnType("text");
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaAspectRatio")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<int?>("MediaAudioAlternateGroup")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int?>("MediaAudioBitRateKbps")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("MediaAudioBitRateMode")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaAudioChannelLayout")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<int?>("MediaAudioChannels")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("MediaAudioCodec")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaAudioCodecId")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaAudioCompressionMode")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<bool?>("MediaAudioDefault")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("MediaAudioFormatInfo")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaAudioFormatSettings")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<double?>("MediaAudioFrameRate")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<int?>("MediaAudioSamplingRateHz")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("MediaAudioStreamId")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<long?>("MediaAudioStreamSizeBytes")
-                    .HasColumnType("bigint");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int?>("MediaBitDepth")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<double?>("MediaBitsPerPixelFrame")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<string>("MediaChromaSubsampling")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaCodecConfigurationBox")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaColorPrimaries")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaColorRange")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaColorSpace")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaContainerCodecId")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaContainerCodecIdCompatible")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaContainerFormat")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaContainerFormatProfile")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<double?>("MediaDurationSeconds")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<string>("MediaEncodingSettings")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<double?>("MediaFrameRate")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<double?>("MediaFrameRateMax")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<double?>("MediaFrameRateMin")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<string>("MediaFrameRateMode")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("MediaHasSubtitleFile")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("MediaHasTrailerFile")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int?>("MediaHeight")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("MediaImagesSignature")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaMatrixCoefficients")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
-                b.Property<long?>("MediaNfoLastWriteUtc")
-                    .HasColumnType("bigint");
+                b.Property<DateTime?>("MediaNfoLastWriteUtc")
+                    .HasColumnType("TEXT");
 
                 b.Property<int?>("MediaOverallBitRateKbps")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("MediaScanError")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaScanType")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaScanWarning")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<DateTime?>("MediaScannedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<int?>("MediaSubtitleCount")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("MediaTransferCharacteristics")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<int?>("MediaVideoBitRateKbps")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("MediaVideoCodec")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaVideoCodecId")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaVideoCodecIdInfo")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
-                b.Property<long?>("MediaVideoFileLastWriteUtc")
-                    .HasColumnType("bigint");
+                b.Property<DateTime?>("MediaVideoFileLastWriteUtc")
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaVideoFileName")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaVideoFormatInfo")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaVideoFormatSettings")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaVideoProfile")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaVideoStreamId")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<long?>("MediaVideoStreamSizeBytes")
-                    .HasColumnType("bigint");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int?>("MediaWidth")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("MediaWritingApplication")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MediaWritingLibrary")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MetaActresses")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MetaBackdropUrl")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MetaCoverUrl")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MetaDescription")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MetaDirector")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<DateTime?>("MetaFetchedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MetaGenres")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MetaLabel")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MetaOriginalTitle")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<double?>("MetaRatingScore")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<int?>("MetaRatingVotes")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime?>("MetaReleaseDate")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<int?>("MetaRuntimeMinutes")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("MetaSeries")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MetaSourceName")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MetaSourceUrl")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MetaStudio")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MetaTitle")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("NewArtworkPending")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("NfoBaselineJson")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
-                b.Property<long?>("NfoBaselineLastWriteUtc")
-                    .HasColumnType("bigint");
+                b.Property<DateTime?>("NfoBaselineLastWriteUtc")
+                    .HasColumnType("TEXT");
 
                 b.Property<long?>("NfoBaselineSize")
-                    .HasColumnType("bigint");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("NfoConflictDetails")
-                    .HasColumnType("text");
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("NfoDriftKind")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Notes")
-                    .HasColumnType("text");
+                    .HasMaxLength(2000)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Status")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Title")
-                    .HasColumnType("text");
+                    .HasMaxLength(300)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("UnmatchedActorNames")
-                    .HasColumnType("text");
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("VrType")
-                    .HasColumnType("text");
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -1414,10 +1422,10 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.MovieActor", b =>
             {
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("ActorId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("MovieId", "ActorId");
 
@@ -1429,13 +1437,13 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.MovieActorTag", b =>
             {
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("ActorId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("TagId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("MovieId", "ActorId", "TagId");
 
@@ -1446,38 +1454,36 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.MovieApex", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime>("CreatedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<DateTime?>("FavoritedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<int?>("GroupLeaderId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("GroupWithPrevious")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsFavorite")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<double?>("LeadInSeconds")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<double>("Seconds")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<double?>("TailSeconds")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.HasKey("Id");
 
@@ -1490,220 +1496,223 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.MovieFile", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("AspectRatio")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<int?>("AudioAlternateGroup")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int?>("AudioBitRateKbps")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("AudioBitRateMode")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("AudioChannelLayout")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<int?>("AudioChannels")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("AudioCodec")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("AudioCodecId")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("AudioCompressionMode")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<bool?>("AudioDefault")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("AudioFormatInfo")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("AudioFormatSettings")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<double?>("AudioFrameRate")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<int?>("AudioSamplingRateHz")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("AudioStreamId")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<long?>("AudioStreamSizeBytes")
-                    .HasColumnType("bigint");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int?>("BitDepth")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<double?>("BitsPerPixelFrame")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<string>("ChromaSubsampling")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("CodecConfigurationBox")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("ColorPrimaries")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("ColorRange")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("ColorSpace")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("ContainerCodecId")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("ContainerCodecIdCompatible")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("ContainerFormat")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("ContainerFormatProfile")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("ContentType")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<double?>("DurationSeconds")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<string>("EncodingSettings")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<DateTime?>("FileAddedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("FileName")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
 
                 b.Property<long>("FileSizeBytes")
-                    .HasColumnType("bigint");
+                    .HasColumnType("INTEGER");
 
                 b.Property<double?>("FrameRate")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<double?>("FrameRateMax")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<double?>("FrameRateMin")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<string>("FrameRateMode")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<int?>("Height")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsPrimary")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsPrimaryPinned")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("JasnaContentTypeApplied")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("JasnaRestoration")
-                    .HasColumnType("text");
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("JasnaSettingsJson")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("JasnaVersion")
-                    .HasColumnType("text");
+                    .HasMaxLength(32)
+                    .HasColumnType("TEXT");
 
-                b.Property<long?>("LastWriteUtc")
-                    .HasColumnType("bigint");
+                b.Property<DateTime?>("LastWriteUtc")
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MatrixCoefficients")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("MediaProbeRevision")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("MediaScanError")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<DateTime?>("MediaScannedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int?>("OverallBitRateKbps")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("ScanType")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<int?>("SubtitleCount")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("TransferCharacteristics")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("VersionTag")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
 
                 b.Property<int?>("VideoBitRateKbps")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("VideoCodec")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("VideoCodecId")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("VideoCodecIdInfo")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("VideoFormatInfo")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("VideoFormatSettings")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("VideoProfile")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("VideoStreamId")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<long?>("VideoStreamSizeBytes")
-                    .HasColumnType("bigint");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("VrType")
-                    .HasColumnType("text");
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("VrTypePinned")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int?>("Width")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("WritingApplication")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("WritingLibrary")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -1715,32 +1724,31 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.MovieHighlight", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime>("CreatedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<double>("EndSeconds")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<DateTime?>("FavoritedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("IsFavorite")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<double>("StartSeconds")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<string>("Title")
-                    .HasColumnType("text");
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -1752,19 +1760,19 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.MovieTag", b =>
             {
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("TagId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("FromClips")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsExplicit")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("PropagatesDown")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("MovieId", "TagId");
 
@@ -1775,17 +1783,15 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.NewMovieArtworkSettings", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("GenerateExtraFanart")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("GeneratePosterAndFanart")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("Id");
 
@@ -1794,25 +1800,24 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.NfoGeneration", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Content")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime>("ReplacedAtUtc")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Trigger")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -1823,22 +1828,23 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.PathMapping", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("AppPrefix")
-                    .HasColumnType("text");
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("JavinizerPrefix")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("QBittorrentPrefix")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -1850,20 +1856,21 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.ProwlarrSettings", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("ApiKey")
-                    .HasColumnType("text");
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("BaseUrl")
-                    .HasColumnType("text");
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("ExternalUrl")
-                    .HasColumnType("text");
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -1872,23 +1879,25 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.QBittorrentSettings", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("ApiKey")
-                    .HasColumnType("text");
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("BaseUrl")
-                    .HasColumnType("text");
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Category")
-                    .HasColumnType("text");
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("ExternalUrl")
-                    .HasColumnType("text");
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -1897,26 +1906,30 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.R18DevSettings", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("DumpSourceOverride")
-                    .HasColumnType("text");
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("Enabled")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("LastImportError")
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("LastImportSourceDate")
-                    .HasColumnType("text");
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("LastImportSummary")
-                    .HasColumnType("text");
+                    .HasMaxLength(300)
+                    .HasColumnType("TEXT");
 
                 b.Property<DateTime?>("LastImportedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -1925,35 +1938,34 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.Scene", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime>("CreatedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<double?>("EndSeconds")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<DateTime?>("FavoritedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("IsFavorite")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsHiddenFromOverview")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<double>("StartSeconds")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<string>("Title")
-                    .HasColumnType("text");
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -1968,13 +1980,13 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.SceneActor", b =>
             {
                 b.Property<int>("SceneId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("ActorId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("SceneId", "ActorId");
 
@@ -1986,16 +1998,16 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.SceneActorTag", b =>
             {
                 b.Property<int>("SceneId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("ActorId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("TagId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("SceneId", "ActorId", "TagId");
 
@@ -2009,13 +2021,13 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.SceneEffectiveActor", b =>
             {
                 b.Property<int>("SceneId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("ActorId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("SceneId", "ActorId");
 
@@ -2029,19 +2041,19 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.SceneEffectiveActorTag", b =>
             {
                 b.Property<int>("SceneId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("ActorId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("TagId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("IsRolledUp")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("SceneId", "ActorId", "TagId");
 
@@ -2055,13 +2067,13 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.SceneInheritedTag", b =>
             {
                 b.Property<int>("SceneId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("TagId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("SceneId", "TagId");
 
@@ -2074,30 +2086,29 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.SceneSuggestion", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime>("CreatedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("Dismissed")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<double>("Score")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<double>("Seconds")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<string>("Source")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(10)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -2109,13 +2120,13 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.SceneTag", b =>
             {
                 b.Property<int>("SceneId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("TagId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("PropagatesDown")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("SceneId", "TagId");
 
@@ -2127,13 +2138,13 @@ partial class _20261222123406_AddJellyfinLookupBackoff
         modelBuilder.Entity("Javbuddy.Models.SceneTagExclusion", b =>
             {
                 b.Property<int>("SceneId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("TagId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("SceneId", "TagId");
 
@@ -2146,18 +2157,17 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.ScheduledTaskBaseline", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime>("FirstSeenAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("TaskName")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -2169,45 +2179,48 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.ScheduledTaskRun", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime?>("EndedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("ErrorMessage")
-                    .HasColumnType("text");
+                    .HasMaxLength(2000)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Outcome")
-                    .HasColumnType("text");
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
 
                 b.Property<int?>("ProgressCurrent")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("ProgressStage")
-                    .HasColumnType("text");
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
 
                 b.Property<int?>("ProgressTotal")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime>("QueuedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("ResultSummary")
-                    .HasColumnType("text");
+                    .HasMaxLength(2000)
+                    .HasColumnType("TEXT");
 
                 b.Property<DateTime?>("StartedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("Success")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("TaskName")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -2220,27 +2233,27 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.Tag", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime>("CreatedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<bool>("IsActorTag")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Name")
                     .IsRequired()
-                    .HasColumnType("citext");
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT")
+                    .UseCollation("NOCASE");
 
                 b.Property<bool>("NeedsReview")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int?>("ParentTagId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("Id");
 
@@ -2254,25 +2267,25 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.TagReplacementRule", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime>("CreatedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MatchMode")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("SourceValue")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("TargetTagId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("Id");
 
@@ -2286,14 +2299,12 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.TagSettings", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("AutoIgnoreNonLatinTags")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("Id");
 
@@ -2302,73 +2313,82 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.TorrentDownload", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("AddedOutsideJavbuddy")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime?>("CompletedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("ContentPath")
-                    .HasColumnType("text");
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
 
                 b.Property<long?>("DownloadSpeedBytesPerSec")
-                    .HasColumnType("bigint");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("ErrorMessage")
-                    .HasColumnType("text");
+                    .HasMaxLength(2000)
+                    .HasColumnType("TEXT");
 
                 b.Property<long?>("EtaSeconds")
-                    .HasColumnType("bigint");
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime>("GrabbedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Hash")
-                    .HasColumnType("text");
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Indexer")
-                    .HasColumnType("text");
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("JavinizerBatchJobId")
-                    .HasColumnType("text");
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("MovieCode")
                     .IsRequired()
-                    .HasColumnType("citext");
+                    .HasMaxLength(50)
+                    .HasColumnType("TEXT")
+                    .UseCollation("NOCASE");
 
                 b.Property<int>("MovieId")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<double?>("Progress")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<string>("ReleaseTitle")
-                    .HasColumnType("text");
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
 
                 b.Property<DateTime?>("RemovedFromClientAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("SavePath")
-                    .HasColumnType("text");
+                    .HasMaxLength(1000)
+                    .HasColumnType("TEXT");
 
                 b.Property<long?>("Size")
-                    .HasColumnType("bigint");
+                    .HasColumnType("INTEGER");
 
                 b.Property<DateTime?>("SortedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("SourceUrl")
-                    .HasColumnType("text");
+                    .HasMaxLength(2000)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Status")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasMaxLength(20)
+                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
@@ -2379,59 +2399,57 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.TrickplaySet", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("CodeFolder")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<double>("DurationSeconds")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<string>("FileName")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<DateTime>("GeneratedAt")
-                    .HasColumnType("timestamp with time zone");
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("Height")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Identity")
                     .IsRequired()
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<int>("IntervalMs")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("KeyframeOnly")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("LeftEyeOnly")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("SourceIdentity")
-                    .HasColumnType("text");
+                    .HasColumnType("TEXT");
 
                 b.Property<double>("StartSeconds")
-                    .HasColumnType("double precision");
+                    .HasColumnType("REAL");
 
                 b.Property<int>("ThumbnailCount")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("TileHeight")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("TileWidth")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.Property<int>("Width")
-                    .HasColumnType("integer");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("Id");
 
@@ -2443,17 +2461,15 @@ partial class _20261222123406_AddJellyfinLookupBackoff
 
         modelBuilder.Entity("Javbuddy.Models.TrickplaySettings", b =>
             {
-                var id = b.Property<int>("Id")
+                b.Property<int>("Id")
                     .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("GenerateForNewFiles")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.Property<bool>("KeyframeOnly")
-                    .HasColumnType("boolean");
+                    .HasColumnType("INTEGER");
 
                 b.HasKey("Id");
 

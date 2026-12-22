@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Javbuddy.Data;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Metrics;
 using Javbuddy.Services.Nfo;
 using Microsoft.EntityFrameworkCore;
@@ -14,7 +15,8 @@ public sealed class ClipActorRefreshWorker(
     IDbContextFactory<AppDbContext> dbFactory,
     ClipActorRefreshSignal signal,
     ILogger<ClipActorRefreshWorker> logger,
-    IServiceScopeFactory? scopeFactory = null) : BackgroundService
+    IServiceScopeFactory? scopeFactory = null,
+    DatabaseMaintenanceGate? maintenanceGate = null) : BackgroundService
 {
     // Below this a pass is routine (an edit or two); above it, worth one line in the log.
     private const int LogThreshold = 50;
@@ -44,6 +46,7 @@ public sealed class ClipActorRefreshWorker(
 
     private async Task RefreshAsync(CancellationToken ct)
     {
+        using var access = maintenanceGate is null ? null : await maintenanceGate.EnterSharedAsync(ct);
         var started = Stopwatch.GetTimestamp();
         using var span = JavbuddyTracing.StartRoot("clip actor refresh");
         int count;

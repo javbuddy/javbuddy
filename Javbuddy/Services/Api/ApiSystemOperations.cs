@@ -42,7 +42,8 @@ public static class ApiSystemOperations
         return ApiOutcome.Ok(ApiMappers.ToTaskDetail(name, await overview.GetRunStateAsync(name, ct)));
     }
 
-    /// <summary>Queues a run of the task and answers it once recorded. An unknown slug is not found; a task already
+    /// <summary>Queues a run of the task and answers it once recorded (or, during a database vacuum, at once: the
+    /// run is recorded after it, so the answer doesn't show it yet). An unknown slug is not found; a task already
     /// running is a conflict.</summary>
     public static async Task<ApiOutcome<TaskDetail>> RunTaskAsync(string slug, ApiTaskSlugs slugs, ScheduledTaskLauncher launcher, IScheduledTaskOverviewService overview, CancellationToken ct)
     {

@@ -2,10 +2,10 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
-namespace Javbuddy.Migrations.Postgres;
+namespace Javbuddy.Migrations.Sqlite;
 
 /// <inheritdoc />
-public partial class _20261222123406_AddJellyfinLookupBackoff : Migration
+public partial class _20261222130612_AddJellyfinLookupBackoff : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -13,19 +13,19 @@ public partial class _20261222123406_AddJellyfinLookupBackoff : Migration
         migrationBuilder.AddColumn<DateTime>(
             name: "JellyfinRetryAt",
             table: "Movies",
-            type: "timestamp with time zone",
+            type: "TEXT",
             nullable: true);
 
         migrationBuilder.AddColumn<DateTime>(
             name: "JellyfinCheckedAt",
             table: "Actors",
-            type: "timestamp with time zone",
+            type: "TEXT",
             nullable: true);
 
         migrationBuilder.AddColumn<DateTime>(
             name: "JellyfinRetryAt",
             table: "Actors",
-            type: "timestamp with time zone",
+            type: "TEXT",
             nullable: true);
     }
 

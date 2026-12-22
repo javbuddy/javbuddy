@@ -119,6 +119,10 @@
                     <div class="text-muted">Last imported: @settings.LastImportedAt.Value.ToLocalTime().ToString("MMM d, yyyy, h:mm tt")</div>
                     <div class="text-muted">Dump dated: @FormatDumpDate(settings.LastImportSourceDate) · @settings.LastImportSummary</div>
                 }
+                @if (settings.LastImportError is not null)
+                {
+                    <div class="text-danger">Last import failed: @settings.LastImportError</div>
+                }
             </div>
 
             <div class="d-flex gap-2">
