@@ -45,6 +45,7 @@ public class R18DevSettingsService(IDbContextFactory<AppDbContext> dbFactory, IC
             existing.LastImportedAt = form.LastImportedAt;
             existing.LastImportSourceDate = form.LastImportSourceDate;
             existing.LastImportSummary = form.LastImportSummary;
+            existing.LastImportError = form.LastImportError;
         });
 
     public async Task<R18DevSettings> GetEffectiveAsync(CancellationToken ct = default)

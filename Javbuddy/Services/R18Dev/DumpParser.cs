@@ -13,7 +13,8 @@ public sealed record DumpRow(string Table, IReadOnlyList<string> Columns, IReadO
 /// "COPY public.&lt;table&gt; (&lt;cols&gt;) FROM stdin;" headers, each followed by tab-separated data
 /// lines and terminated by a lone "\." line; NULL is the literal two-character "\N" and other
 /// special characters are backslash-escaped (\n \t \r \b \f \v \\). Mirrors javinizer-go's own
-/// r18.dev dump importer (internal/r18devdump/parse.go), reimplemented for .NET.</summary>
+/// r18.dev dump importer (internal/r18devdump/parse.go), reimplemented for .NET. A stream that ends inside
+/// a COPY block throws <see cref="InvalidDataException"/> after its last row.</summary>
 public static class DumpParser
 {
     public static async IAsyncEnumerable<DumpRow> ParseAsync(
@@ -63,6 +64,11 @@ public static class DumpParser
             }
 
             yield return new DumpRow(table!, columns!, values);
+        }
+
+        if (inCopy)
+        {
+            throw new InvalidDataException($"the dump ends in the middle of the {table} table (cut off or incomplete)");
         }
     }
 

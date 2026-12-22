@@ -457,7 +457,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
         var factory = TestDbContextFactory.ForComponents();
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.R18DevSettings.Add(new R18DevSettings { Enabled = true, DumpSourceOverride = "/dumps/saved.sql", LastImportedAt = DateTime.UtcNow, LastImportSummary = "10 rows" });
+            db.R18DevSettings.Add(new R18DevSettings { Enabled = true, DumpSourceOverride = "/dumps/saved.sql", LastImportedAt = DateTime.UtcNow, LastImportSummary = "10 rows", LastImportError = "dump host unreachable" });
             await db.SaveChangesAsync();
         }
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
@@ -483,6 +483,16 @@ public class SettingsMetadataTests : InteractiveBunitContext
     {
         await using var db = await factory.CreateDbContextAsync();
         return await db.R18DevSettings.AsNoTracking().SingleAsync();
+    }
+
+    [Fact]
+    public async Task R18DevDrawer_ShowsAFailedImportBesideTheLastSuccessfulOne()
+    {
+        var (cut, _, _) = await OpenR18DevDrawerAsync();
+
+        var status = cut.Find(".metadata-modal-status").TextContent;
+        Assert.Contains("10 rows", status);
+        Assert.Contains("Last import failed: dump host unreachable", status);
     }
 
     [Fact]

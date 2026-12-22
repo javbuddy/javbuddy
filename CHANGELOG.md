@@ -85,6 +85,9 @@ Conventions:
 
 ### Fixed
 
+- **A failed or truncated r18.dev import no longer replaces the good catalog (#299).** The import now fails, and the imported dump stays, when the download is cut off, holds no movies (an error page, or a changed dump format) or holds less than half as many movies as the imported one; if a much smaller dump is what you want, delete the dump first. Gzip is recognized by content rather than by the URL ending in `.gz`.
+- **A failed r18.dev import keeps "Last imported" and the dump date (#299).** It used to stamp the failure with the current time and clear the dump date. Settings > Metadata now shows the failure on its own line.
+- **A stalled r18.dev download no longer blocks every scheduled task (#299).** The import gives up after 2 minutes without data, instead of holding up backups, the qBittorrent sync and library rescans until a restart. It also reports progress every 10,000 rows rather than every row.
 - **A second grab of a movie no longer takes over the first grab's torrent (#297).** The new download is matched to the newest torrent with the movie's tag that no other download tracks. A grab whose torrent never shows up in qBittorrent leaves the queue (and the sidebar count) after an hour and is listed as Error in Activity > History.
 - **A failed VR merge is logged and shown in the sort wizard (#297).** An unexpected error used to leave the Merge step without a message and nothing in the server log.
 - **Two Javbuddy instances on one host no longer lose each other's uploaded gallery photos (#359).** Gallery uploads were staged in one fixed folder under the system temp directory, which every instance emptied when it started, so starting a second instance while the first was adding actor photos could save a photo without its original: it then showed no image, and setting it as the portrait failed with "The photo's image file is missing". Each instance now stages in a temp folder of its own.

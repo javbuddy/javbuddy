@@ -31,9 +31,18 @@ public class R18DevImportTask(IR18DevDumpImporter importer, IR18DevSettingsServi
 
         // Save the stored row, not the effective one, so R18Dev__Enabled never leaks into the database.
         var settings = await settingsService.GetStoredAsync(ct);
-        settings.LastImportedAt = DateTime.UtcNow;
-        settings.LastImportSourceDate = result.SourceDate;
-        settings.LastImportSummary = result.Summary;
+        if (result.Success)
+        {
+            settings.LastImportedAt = DateTime.UtcNow;
+            settings.LastImportSourceDate = result.SourceDate;
+            settings.LastImportSummary = result.Summary;
+            settings.LastImportError = null;
+        }
+        else
+        {
+            // The other fields keep describing the dump that is still in place.
+            settings.LastImportError = result.Summary;
+        }
         await settingsService.SaveAsync(settings, ct);
 
         if (!result.Success)
