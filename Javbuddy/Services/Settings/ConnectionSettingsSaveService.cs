@@ -74,8 +74,15 @@ public class ConnectionSettingsSaveService(IDbContextFactory<AppDbContext> dbFac
     public Task SaveJellyfinConnectionAsync(JellyfinSettings settings, CancellationToken ct = default) => jellyfin.SaveAsync(settings, ct);
     public async Task SaveLocalLibraryAsync(LocalLibrarySettings settings, CancellationToken ct = default)
     {
-        await localLibrary.SaveAsync(settings, ct);
-        rootPathsCache?.Invalidate();
+        try
+        {
+            await localLibrary.SaveAsync(settings, ct);
+        }
+        finally
+        {
+            // Also when it throws: a save cancelled or cut off late may have been committed.
+            rootPathsCache?.Invalidate();
+        }
     }
     public Task SaveQBittorrentAsync(QBittorrentSettings settings, CancellationToken ct = default) => qbittorrent.SaveAsync(settings, ct);
     public Task SaveFlareSolverrAsync(FlareSolverrSettings settings, CancellationToken ct = default) => flareSolverr.SaveAsync(settings, ct);

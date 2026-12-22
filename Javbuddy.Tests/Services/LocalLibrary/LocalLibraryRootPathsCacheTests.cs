@@ -3,6 +3,7 @@ using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.Settings;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -31,6 +32,30 @@ public class LocalLibraryRootPathsCacheTests
 
         await settings.SaveLocalLibraryAsync(new LocalLibrarySettings { RootPaths = "/third" });
         Assert.Equal(["/third"], await Client(factory, cache).GetRootPathsAsync());
+    }
+
+    [Fact]
+    public async Task ASaveThatFailsAfterItsCommit_StillDropsTheKeptRoots()
+    {
+        var failure = new FailAfterCommit();
+        using var factory = new TestDbContextFactory(failure);
+        var cache = new LocalLibraryRootPathsCache();
+        var settings = new ConnectionSettingsSaveService(factory, cache);
+        await settings.SaveLocalLibraryAsync(new LocalLibrarySettings { RootPaths = "/first" });
+        Assert.Equal(["/first"], await Client(factory, cache).GetRootPathsAsync());
+
+        failure.Armed = true;
+        await Assert.ThrowsAsync<OperationCanceledException>(() => settings.SaveLocalLibraryAsync(new LocalLibrarySettings { RootPaths = "/second" }));
+
+        Assert.Equal(["/second"], await Client(factory, cache).GetRootPathsAsync());
+    }
+
+    private sealed class FailAfterCommit : SaveChangesInterceptor
+    {
+        public bool Armed { get; set; }
+
+        public override ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default) =>
+            Armed ? throw new OperationCanceledException() : ValueTask.FromResult(result);
     }
 
     [Fact]
