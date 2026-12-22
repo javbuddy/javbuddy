@@ -91,6 +91,8 @@ Conventions:
 
 ### Fixed
 
+- **`ImageCache__Mode=Thumbnails` no longer converts every poster, fanart and extrafanart again on each Image Cache run (#308).** A cached thumbnail that is still current is kept, and the full-size copy that mode doesn't store is no longer made first and then deleted.
+- **A `poster.jfif`, `folder.jfif` or `fanart.jfif` in a movie's folder is shown (#308).** The library scan already counted it as the movie's artwork, but the image cache didn't look for it.
 - **A Library Rescan no longer fails when a movie is deleted while it removes leftover version rows (#308).** An Image Cache run cancelled while it deletes unused files now ends as cancelled, not as finished.
 - **VR part detection no longer fails on full-width digits or very long numbers in file names (#301).** A part named with `１`, `２` or a hash-like run of 20 or more digits stopped the detection with an error; such parts are now put in number order like any other.
 - **A cover that can't be downloaded no longer holds up every page that shows it (#301).** A wanted or untracked movie's cover whose host is down or answers with an error was downloaded again, for up to 30 seconds, on each request. It is now left alone for 10 minutes after a failure.

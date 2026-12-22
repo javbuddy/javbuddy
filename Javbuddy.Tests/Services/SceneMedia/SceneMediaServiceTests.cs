@@ -518,4 +518,33 @@ public sealed class SceneMediaServiceTests : IDisposable
         await scenes.DeleteSceneAsync(addedId);
         media.Received(3).NoteScenesChanged(movieId);
     }
+
+    [Fact]
+    public async Task GetFilePathAsync_ReadsTheSceneAndItsCacheRowInTwoQueries_AndSamplesUpToTheNextScene()
+    {
+        var selects = new SelectCommandCounter();
+        using var counted = new TestDbContextFactory(selects);
+        int sceneId;
+        await using (var db = await counted.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "ABC-123", MediaDurationSeconds = 3600 };
+            movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mp4", IsPrimary = true });
+            var scene = new Scene { StartSeconds = 600 };
+            movie.Scenes.Add(scene);
+            movie.Scenes.Add(new Scene { StartSeconds = 0 });
+            movie.Scenes.Add(new Scene { StartSeconds = 1200 });
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+            sceneId = scene.Id;
+        }
+        var service = new SceneMediaService(counted, localLibrary, ffmpeg, imageCache, maintenance, queue);
+        await service.GenerateAsync(sceneId);
+
+        selects.Reset();
+        Assert.NotNull(await service.GetFilePathAsync(sceneId, SceneMediaService.VariantThumb));
+
+        Assert.Equal(2, selects.Count);
+        await using var verifyDb = await counted.CreateDbContextAsync();
+        Assert.All(await verifyDb.CachedImages.ToListAsync(), row => Assert.Equal(1_200_000, row.SceneEndMs));
+    }
 }

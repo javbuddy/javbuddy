@@ -155,10 +155,15 @@ public class LocalImageCacheService(ILocalLibraryClient localLibraryClient, ILoc
             return (existingThumbPath, existingFullPath);
         }
 
-        // Generate both in a single decode pass
+        var thumbnailsOnly = imageCache.Settings.Mode == ImageCacheMode.Thumbnails;
+        if (thumbnailsOnly && existingThumbPath is not null) return (existingThumbPath, srcPath);
+
+        // Generate both in a single decode pass. The full variant isn't kept in thumbnails mode, so it is made no larger
+        // than the thumbnail there rather than decoded and encoded at full size only to be thrown away.
+        var fullMaxEdge = thumbnailsOnly ? ImageConverter.ThumbMaxEdge : ImageConverter.FullMaxEdge;
         var (thumbBytes, fullBytes) = await ImageConversionGate.RunAsync(() => role == RolePoster
-            ? ImageConverter.ConvertPosterToBothWebP(srcPath, qualityFull: imageCache.QualityFull, qualityThumb: imageCache.QualityThumb)
-            : ImageConverter.ConvertToBothWebP(srcPath, qualityFull: imageCache.QualityFull, qualityThumb: imageCache.QualityThumb), ct);
+            ? ImageConverter.ConvertPosterToBothWebP(srcPath, fullMaxEdge: fullMaxEdge, qualityFull: imageCache.QualityFull, qualityThumb: imageCache.QualityThumb)
+            : ImageConverter.ConvertToBothWebP(srcPath, fullMaxEdge: fullMaxEdge, qualityFull: imageCache.QualityFull, qualityThumb: imageCache.QualityThumb), ct);
 
         var thumbStorageId = thumbCached?.StorageId ?? Guid.NewGuid();
         var fullStorageId = fullCached?.StorageId ?? Guid.NewGuid();
@@ -170,7 +175,7 @@ public class LocalImageCacheService(ILocalLibraryClient localLibraryClient, ILoc
         Directory.CreateDirectory(Path.GetDirectoryName(destFullPath)!);
 
         await ILocalImageCache.WriteFileAtomicallyAsync(destThumbPath, thumbBytes, ct);
-        await ILocalImageCache.WriteFileAtomicallyAsync(destFullPath, fullBytes, ct);
+        if (!thumbnailsOnly) await ILocalImageCache.WriteFileAtomicallyAsync(destFullPath, fullBytes, ct);
         metrics.ImageCacheConversions.Add(1);
 
         var updatedAt = DateTime.UtcNow;
@@ -186,13 +191,13 @@ public class LocalImageCacheService(ILocalLibraryClient localLibraryClient, ILoc
             blurHash: role == RolePoster ? BlurHashes.FromEncoded(thumbBytes) : null,
             ct: ct);
 
-
         var resultFullPath = destFullPath;
         var addedBytes = (long)thumbBytes.Length + fullBytes.Length;
-        if (imageCache.Settings.Mode == ImageCacheMode.Thumbnails)
+        if (thumbnailsOnly)
         {
-            File.Delete(destFullPath);
             addedBytes = thumbBytes.Length;
+            // The row the upsert just wrote, and the file of a full variant cached before the mode was changed.
+            File.Delete(destFullPath);
             await db.CachedImages.Where(image =>
                 image.Code == code && image.Role == role && image.Index == index && image.Variant == VariantFull)
                 .ExecuteDeleteAsync(ct);
@@ -207,22 +212,13 @@ public class LocalImageCacheService(ILocalLibraryClient localLibraryClient, ILoc
     private static bool IsFresh(CachedImage cached, FileInfo srcInfo) =>
         cached.SourceLength == srcInfo.Length && cached.SourceLastWriteUtc >= srcInfo.LastWriteTimeUtc;
 
-    // Preference order: poster.* before folder.*, and within each, .jpg before .jpeg/.png/.webp —
-    // must match MovieFolderFiles' PosterFileNames/FanartFileNames ordering.
-    private static readonly string[] PosterCandidates =
-    {
-        "poster.jpg", "poster.jpeg", "poster.png", "poster.webp",
-        "folder.jpg", "folder.jpeg", "folder.png", "folder.webp",
-    };
-    private static readonly string[] FanartCandidates = { "fanart.jpg", "fanart.jpeg", "fanart.png", "fanart.webp" };
-
     // One folder lookup for the whole candidate list, not one per candidate — see
     // ILocalLibraryClient.ResolveFirstExistingLocalFilePathAsync for why that difference is worth
     // a dedicated method.
     public async Task<string?> ResolveSourcePathAsync(string code, string role, int index, CancellationToken ct = default) => role switch
     {
-        RolePoster => await localLibraryClient.ResolveFirstExistingLocalFilePathAsync(code, PosterCandidates, ct),
-        RoleFanart => await localLibraryClient.ResolveFirstExistingLocalFilePathAsync(code, FanartCandidates, ct),
+        RolePoster => await localLibraryClient.ResolveFirstExistingLocalFilePathAsync(code, MovieFolderFiles.PosterFileNames, ct),
+        RoleFanart => await localLibraryClient.ResolveFirstExistingLocalFilePathAsync(code, MovieFolderFiles.FanartFileNames, ct),
         RoleExtraFanart => await ResolveExtraFanartSourceAsync(code, index, ct),
         _ => null,
     };

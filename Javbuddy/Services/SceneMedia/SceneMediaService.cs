@@ -87,18 +87,16 @@ public class SceneMediaService(
         if (!ServesVariant(variant)) return null;
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var movieId = await db.Scenes.Where(s => s.Id == sceneId).Select(s => (int?)s.MovieId).FirstOrDefaultAsync(ct);
-        if (movieId is null) return null;
+        if (await LoadSceneAsync(db, sceneId, ct) is not { } scene) return null;
 
-        var window = (await ResolveWindowsAsync(db, [movieId.Value], ct)).First(w => w.SceneId == sceneId).Window;
         var row = await db.CachedImages.AsNoTracking()
             .FirstOrDefaultAsync(c => c.Role == Role && c.Index == sceneId && c.Variant == variant, ct);
-        if (row is not null && IsCurrent(row, window))
+        if (row is not null && IsCurrent(row, scene.Window))
         {
             return imageCache.GetStoragePath(row);
         }
 
-        queue.Enqueue(sceneId, movieId.Value, window);
+        queue.Enqueue(sceneId, scene.MovieId, scene.Window);
         return null;
     }
 
@@ -134,39 +132,43 @@ public class SceneMediaService(
         if (variants.Count == 0) return null;
 
         List<CachedImage> rows;
-        int movieId;
-        double? duration;
-        List<Scene> siblings;
-        List<MovieFile> files;
+        SceneToSample scene;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            // The scene, its siblings (for its effective end) and the movie's files in one query: this runs for every
-            // scene the worker generates.
-            var target = await db.Scenes.AsNoTracking()
-                .Where(s => s.Id == sceneId)
-                // The app splits queries by default.
-                .AsSingleQuery()
-                .Select(s => new
-                {
-                    s.MovieId,
-                    s.Movie.MediaDurationSeconds,
-                    Siblings = s.Movie.Scenes.ToList(),
-                    Files = s.Movie.MovieFiles.AsQueryable().Select(ClipMediaSource.Columns).ToList(),
-                })
-                .FirstOrDefaultAsync(ct);
-            if (target is null) return null;
-            (movieId, duration, siblings, files) = (target.MovieId, target.MediaDurationSeconds, target.Siblings, target.Files);
+            if (await LoadSceneAsync(db, sceneId, ct) is not { } loaded) return null;
+            scene = loaded;
             rows = await db.CachedImages.AsNoTracking().Where(c => c.Role == Role && c.Index == sceneId).ToListAsync(ct);
         }
 
-        var scene = siblings.First(s => s.Id == sceneId);
-        var resolved = SceneRanges.ResolveEffectiveRanges(siblings, duration);
-        var source = ClipMediaSource.From(files);
-        var resolvedEnd = resolved.FirstOrDefault(r => r.Scene.Id == sceneId)?.EffectiveEndSeconds;
-        var window = Window(scene.StartSeconds, resolvedEnd, source);
-        var outcome = await generator.GenerateAsync(Role, sceneId, movieId, scene.StartSeconds, resolvedEnd, window, rows, ct);
-        if (outcome.FailedAny) queue.MarkFailed(sceneId, window);
-        return outcome.WroteAny ? movieId : null;
+        var outcome = await generator.GenerateAsync(Role, sceneId, scene.MovieId, scene.StartSeconds, scene.EndSeconds, scene.Window, rows, ct);
+        if (outcome.FailedAny) queue.MarkFailed(sceneId, scene.Window);
+        return outcome.WroteAny ? scene.MovieId : null;
+    }
+
+    /// <summary>One scene with its effective end and current sample window.</summary>
+    private sealed record SceneToSample(int MovieId, double StartSeconds, double? EndSeconds, SceneMediaWindow Window);
+
+    /// <summary>The scene, its siblings (for its effective end) and the movie's files in one query: this runs for every
+    /// scene image served and every scene the worker generates. Null when the scene is gone.</summary>
+    private static async Task<SceneToSample?> LoadSceneAsync(AppDbContext db, int sceneId, CancellationToken ct)
+    {
+        var target = await db.Scenes.AsNoTracking()
+            .Where(s => s.Id == sceneId)
+            // The app splits queries by default.
+            .AsSingleQuery()
+            .Select(s => new
+            {
+                s.MovieId,
+                s.Movie.MediaDurationSeconds,
+                Siblings = s.Movie.Scenes.ToList(),
+                Files = s.Movie.MovieFiles.AsQueryable().Select(ClipMediaSource.Columns).ToList(),
+            })
+            .FirstOrDefaultAsync(ct);
+        if (target is null) return null;
+
+        var resolved = SceneRanges.ResolveEffectiveRanges(target.Siblings, target.MediaDurationSeconds).First(r => r.Scene.Id == sceneId);
+        var (start, end) = (resolved.Scene.StartSeconds, resolved.EffectiveEndSeconds);
+        return new SceneToSample(target.MovieId, start, end, Window(start, end, ClipMediaSource.From(target.Files)));
     }
 
     /// <summary>Where to sample a scene: the preview runs for up to four seconds

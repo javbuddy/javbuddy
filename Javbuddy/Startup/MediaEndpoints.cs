@@ -183,7 +183,7 @@ public static class MediaEndpoints
 
     private static string ImageContentType(string pathOrKey) => Path.GetExtension(pathOrKey).ToLowerInvariant() switch
     {
-        ".jpg" or ".jpeg" => "image/jpeg",
+        ".jpg" or ".jpeg" or ".jfif" => "image/jpeg",
         ".png" => "image/png",
         ".webp" => "image/webp",
         ".gif" => "image/gif",
