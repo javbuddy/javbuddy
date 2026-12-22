@@ -275,11 +275,9 @@
     (function () {
         // Lazy images (data-src, given a src by their component's IntersectionObserver module) lose it whenever Blazor
         // inserts a new element for them: when the circuit starts, it replaces the prerendered page with its own render.
-        // The photo gallery's tiles and the lazy posters would go blank until their module runs again, then fade in a
-        // second time. An image this page has already shown gets its src back as soon as it's inserted, before the
+        // The photo gallery's tiles would go blank until their module runs again, then fade in a second time. An image this page has already shown gets its src back as soon as it's inserted, before the
         // next paint, so it stays on screen; nothing that wasn't shown is loaded.
-        // Actor Detail's photo gallery and its lazy posters (PosterImageLoading.JsLazy, only used there).
-        var LAZY = '.actor-photo-gallery img.actor-photo-tile-img, img.js-lazy-poster-img';
+        var LAZY = '.actor-photo-gallery img.actor-photo-tile-img';
         var shown = new Set();
         document.addEventListener('load', function (e) {
             var img = e.target;
@@ -379,50 +377,68 @@
                 window.lsSidebar.apply();
                 window.lsMovieBackdrop.apply();
                 restoreGridScrollEarly();
-                restoreScrollEarly();
             });
         }
     });
 
-    // A back-navigation's markup arrives with spacers of height 0 (the server can't know the
-    // row height), so the page is too short to scroll until VirtualizedGrid.razor.js has
-    // loaded and measured - and the viewport sat at the top meanwhile. Reuse
-    // the spacer heights and scroll position that module saved last time to restore at once;
-    // it still re-measures and corrects both when it starts.
-    function restoreGridScrollEarly() {
+    // A windowed grid's markup arrives with spacers of height 0 (the server can't know the row height), so the page
+    // is too short to scroll until VirtualizedGrid.razor.js has loaded and measured. Reuse the spacer heights and
+    // scroll position that module saved last time instead; it still re-measures and corrects both when it starts.
+    // Returns the saved position, or 0 when there is nothing to reuse.
+    function sizeGridEarly(leading) {
         try {
-            var leading = document.querySelector('.virtualized-grid-spacer[data-scroll-storage-key]');
-            if (!leading) return;
+            // Markup left over from the previous page (another actor's grid, kept in place until the circuit re-renders
+            // it) must not restore that page's position here. An empty grid's module may never start.
+            if (decodePath(location.pathname) !== decodePath(leading.getAttribute('data-active-path'))) return 0;
+            if (!Number(leading.getAttribute('data-total-count'))) return 0;
             var key = leading.getAttribute('data-scroll-storage-key');
             var saved = Number(sessionStorage.getItem(key));
             var spacers = JSON.parse(sessionStorage.getItem(key + ':spacers'));
-            if (!saved || !spacers || String(spacers.windowStart) !== leading.getAttribute('data-window-start')) return;
-            var trailing = leading.parentElement.querySelector('.virtualized-grid-spacer:last-child');
+            if (!saved || !spacers || String(spacers.windowStart) !== leading.getAttribute('data-window-start')) return 0;
+            var trailing = leading.parentElement.querySelector(':scope > .virtualized-grid-spacer:last-child');
+            if (!trailing || trailing === leading) return 0; // Still being parsed.
             leading.style.height = spacers.leading;
             trailing.style.height = spacers.trailing;
-            window.scrollTo({ top: saved, behavior: 'instant' });
-        } catch (e) { }
+            return saved;
+        } catch (e) { return 0; }
     }
 
-    // The same for a page whose content arrives at its full height (Actor Detail's filmography): the markup
-    // names the sessionStorage key its own module saves the position under, so the page can go back there
-    // before it is painted rather than after its circuit has started and the module has loaded. The module
-    // still restores again once it starts, for a page that grows afterwards, and clears data-scroll-restoring
-    // (app.css), which keeps scroll anchoring from moving the page while the circuit re-renders it.
-    function restoreScrollEarly() {
+    function decodePath(path) {
+        path = path.replace(/\/+$/, '');
+        try { return decodeURIComponent(path); } catch (e) { return path; }
+    }
+
+    // A back-navigation: go back to the saved position before the page is painted. data-scroll-restoring (app.css)
+    // keeps scroll anchoring from moving the page while the circuit re-renders it; the grid's module clears it.
+    function restoreGridScrollEarly() {
         var root = document.documentElement;
         root.removeAttribute('data-scroll-restoring');
-        try {
-            var el = document.querySelector('[data-scroll-restore-key]');
-            // Markup left over from the previous page (another actor's section, kept in place until the circuit
-            // re-renders it) would restore that page's position here. Without a filmography the module never starts,
-            // so nothing would clear the flag or restore anyway. A path that doesn't match just leaves it to the module.
-            if (!el || !el.querySelector('.poster-card')) return;
-            if (decodeURIComponent(location.pathname) !== el.getAttribute('data-scroll-restore-path')) return;
-            var saved = Number(sessionStorage.getItem(el.getAttribute('data-scroll-restore-key')));
-            if (!saved) return;
-            root.setAttribute('data-scroll-restoring', '');
-            window.scrollTo({ top: Math.min(saved, root.scrollHeight - window.innerHeight), behavior: 'instant' });
-        } catch (e) { }
+        var leading = document.querySelector('.virtualized-grid-spacer[data-scroll-storage-key]');
+        var saved = leading ? sizeGridEarly(leading) : 0;
+        if (!saved) return;
+        root.setAttribute('data-scroll-restoring', '');
+        window.scrollTo({ top: saved, behavior: 'instant' });
     }
+
+    // The same for a grid that is inserted later: by the parser on a page load (so a reload scrolled down the page has
+    // the height to go back to), and by the circuit when it starts and replaces the server-rendered grid with its own,
+    // which would otherwise collapse the page until the module has measured it. Runs before the next paint.
+    new MutationObserver(function (records) {
+        for (var i = 0; i < records.length; i++) {
+            for (var j = 0; j < records[i].addedNodes.length; j++) {
+                var node = records[i].addedNodes[j];
+                if (node.nodeType !== 1 || !node.isConnected) continue;
+                var spacer = node.matches('.virtualized-grid-spacer') ? node : node.querySelector('.virtualized-grid-spacer');
+                var leading = spacer && spacer.parentElement.querySelector(':scope > .virtualized-grid-spacer[data-scroll-storage-key]');
+                if (!leading || leading.style.height) continue;
+                var saved = sizeGridEarly(leading);
+                if (!saved) continue;
+                // A page load goes back to the saved position too (the module restores it on every start).
+                if (document.readyState === 'loading') document.documentElement.setAttribute('data-scroll-restoring', '');
+                if (document.documentElement.hasAttribute('data-scroll-restoring')) {
+                    window.scrollTo({ top: saved, behavior: 'instant' });
+                }
+            }
+        }
+    }).observe(document, { childList: true, subtree: true });
 })();

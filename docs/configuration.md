@@ -148,7 +148,7 @@ Add either one next to Javbuddy in Compose (Trawl is a self-hosted alternative t
 | `Jellyfin:BaseUrl` | `Jellyfin__BaseUrl` | *(none)* | Base URL of the Jellyfin instance (e.g. `http://jellyfin:8096`). |
 | `Jellyfin:ExternalUrl` | `Jellyfin__ExternalUrl` | *(none)* | Optional browser-facing URL if different from `BaseUrl`. |
 | `Jellyfin:ApiKey` | `Jellyfin__ApiKey` | *(none)* | API key created in Jellyfin Dashboard -> Advanced -> API Keys. |
-| `Jellyfin:LinkSyncIntervalHours` | `Jellyfin__LinkSyncIntervalHours` | `6` | Background interval in hours for linking movies and actors not yet linked to Jellyfin. |
+| `Jellyfin:LinkSyncIntervalHours` | `Jellyfin__LinkSyncIntervalHours` | `6` | Background interval in hours for linking movies you have and actors not yet linked to Jellyfin. One that Jellyfin doesn't have is looked up again after this interval, then after twice as long each time, up to 7 days. |
 
 #### qBittorrent (Download Client)
 

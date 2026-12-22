@@ -663,7 +663,8 @@ public class MovieRescanServiceTests
         jellyfinClient.LookupMovieAsync("ABC-123", Arg.Any<CancellationToken>())
             .Returns(new MediaServerLookupResult(true, new List<MediaServerItemDto>
             {
-                new JellyfinItemDto { Id = "jf-123", ServerId = "srv-456" }
+                new JellyfinItemDto { Id = "wrong", ServerId = "srv-456", Name = "ABC-1234" },
+                new JellyfinItemDto { Id = "jf-123", ServerId = "srv-456", Name = "ABC-123" }
             }, null));
 
         var service = CreateService(factory, jellyfinClient: jellyfinClient);
@@ -678,6 +679,38 @@ public class MovieRescanServiceTests
         Assert.Equal("jf-123", updated.JellyfinItemId);
         Assert.Equal("srv-456", updated.JellyfinServerId);
         Assert.NotNull(updated.JellyfinCheckedAt);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RescanAsync_NoVerifiedJellyfinMatch_LinksNothing_AndCountsAsACheckOnlyWhenJellyfinAnswered(bool answered)
+    {
+        using var factory = new TestDbContextFactory();
+        var checkedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        int movieId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinCheckedAt = checkedAt, JellyfinRetryAt = checkedAt.AddDays(7) };
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+            movieId = movie.Id;
+        }
+        var jellyfinClient = Substitute.For<IJellyfinClient>();
+        jellyfinClient.IsEnabledAsync(Arg.Any<CancellationToken>()).Returns(true);
+        jellyfinClient.LookupMovieAsync("ABC-123", Arg.Any<CancellationToken>())
+            .Returns(answered
+                ? new MediaServerLookupResult(true, [new JellyfinItemDto { Id = "wrong", Name = "ABC-1234" }], null)
+                : new MediaServerLookupResult(false, null, "timed out"));
+
+        var result = await CreateService(factory, jellyfinClient: jellyfinClient).RescanAsync(movieId);
+
+        Assert.False(result.JellyfinLinked);
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        var updated = await verifyDb.Movies.SingleAsync(m => m.Id == movieId);
+        Assert.Null(updated.JellyfinItemId);
+        Assert.Null(updated.JellyfinRetryAt);
+        Assert.Equal(answered, updated.JellyfinCheckedAt > checkedAt);
     }
 
     [Fact]

@@ -40,24 +40,6 @@ public class PosterCardTests : BunitContext
     }
 
     [Fact]
-    public void JsLazyLoading_RendersDataSrcWithNoSrcOrLoadingAttribute()
-    {
-        var cut = Render<PosterCard>(p => p
-            .Add(x => x.Href, "/x")
-            .Add(x => x.StatusCssClass, "status-missing")
-            .Add(x => x.ImageUrl, "https://example.test/poster.jpg")
-            .Add(x => x.Loading, PosterImageLoading.JsLazy)
-            .Add(x => x.PlaceholderText, "X")
-            .Add(x => x.TitleText, "X"));
-
-        var img = cut.Find("img");
-        Assert.Equal("https://example.test/poster.jpg", img.GetAttribute("data-src"));
-        Assert.Null(img.GetAttribute("src"));
-        Assert.Null(img.GetAttribute("loading"));
-        Assert.Contains("js-lazy-poster-img", img.GetAttribute("class"));
-    }
-
-    [Fact]
     public void NoImageUrl_RendersPlaceholder()
     {
         var cut = Render<PosterCard>(p => p

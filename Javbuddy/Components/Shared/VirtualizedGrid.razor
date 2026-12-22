@@ -18,6 +18,7 @@
          data-window-start="@WindowStart"
          data-window-count="@WindowCount"
          data-total-count="@TotalCount"
+         data-active-path="@ActivePath"
          data-scroll-storage-key="@ScrollStorageKey"></div>
 
     @* Only the cards: the spacers stay, so the JS keeps its anchors while the fallback shows. *@
@@ -44,7 +45,7 @@
     /// <summary>One card inside the grid, measured for the row height. Every card must be this tall.</summary>
     [Parameter, EditorRequired] public string CardSelector { get; set; } = "";
 
-    /// <summary>The page's route. Scroll events arriving once the URL has moved on are ignored.</summary>
+    /// <summary>The page's route, unescaped. Scroll events arriving once the URL has moved on are ignored.</summary>
     [Parameter, EditorRequired] public string ActivePath { get; set; } = "";
 
     /// <summary>Optional sessionStorage key: when set, the scroll position is remembered and restored
@@ -54,6 +55,11 @@
     /// <summary>Optional session cookie the window's start is kept in, so the server can load the right
     /// window before the first render after a back-navigation.</summary>
     [Parameter] public string? WindowStartCookie { get; set; }
+
+    /// <summary>What the cookie's window start belongs to, for a page with one grid per route value (an actor):
+    /// kept in the cookie next to it, so one cookie serves them all and another's start is never used
+    /// (<see cref="ReadWindowStart"/>).</summary>
+    [Parameter] public string? WindowStartScope { get; set; }
 
     /// <summary>False until the page has rendered its first real window. The JS starts only then, so
     /// a scroll restore measures the real cards rather than a loading placeholder.</summary>
@@ -104,7 +110,7 @@
                 // Returns false when the grid has already left the DOM, so a later render
                 // can still try again if this component turns out to be staying after all.
                 gridInitialized = await module.InvokeAsync<bool>("init", gridId, dotNetRef, gridWrapperRef, leadingSpacerRef, trailingSpacerRef,
-                    new { activePath = ActivePath, gridSelector = GridSelector, cardSelector = CardSelector, scrollStorageKey = ScrollStorageKey, windowStartCookie = WindowStartCookie });
+                    new { activePath = ActivePath, gridSelector = GridSelector, cardSelector = CardSelector, scrollStorageKey = ScrollStorageKey, windowStartCookie = WindowStartCookie, windowStartScope = WindowStartScope });
             }
 
             if (gridInitialized && scrollToTopPending)
@@ -116,6 +122,14 @@
         catch (JSDisconnectedException)
         {
         }
+    }
+
+    /// <summary>The window start the JS saved in <paramref name="cookieName"/> for <paramref name="scope"/>
+    /// (<see cref="WindowStartScope"/>), or 0 when there is none or it is another scope's.</summary>
+    internal static int ReadWindowStart(IHttpContextAccessor? httpContextAccessor, string cookieName, string scope)
+    {
+        var parts = httpContextAccessor?.HttpContext?.Request.Cookies[cookieName]?.Split(':', 2);
+        return parts is [var raw, var savedScope] && savedScope == scope && int.TryParse(raw, out var start) && start > 0 ? start : 0;
     }
 
     /// <summary>Jumps to the top of the page, for a page that just replaced its list (a filter change).

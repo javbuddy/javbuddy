@@ -1,5 +1,4 @@
 @page "/movies/discover"
-@using Javbuddy.Components.Pages.MovieDiscoverSections
 @using Javbuddy.Models
 @using Javbuddy.Services.MovieDiscovery
 @inject IMovieDiscoveryService DiscoveryService
@@ -236,8 +235,13 @@ else
     private List<(string Code, string Title)> recentlyAdded = new();
     private DiscoveredMovieCandidate? selectedGalleryCandidate;
 
+    /// <summary>How many cards the prerendered response and a fresh load start every section with: about a first
+    /// viewport's worth for the top section, and small enough that the sections further down don't put the whole
+    /// list back in the DOM.</summary>
+    public const int InitialSectionSize = 12;
+
     // Each section's rendered window, by SourceName; a section with no entry yet shows its initial one.
-    private Dictionary<string, DiscoverSectionWindow> sectionWindows = new();
+    private Dictionary<string, GridWindow> sectionWindows = new();
     // Last column count each section's grid reported, to re-fit its window when the section shrinks.
     private readonly Dictionary<string, int> sectionColumns = new();
 
@@ -287,10 +291,10 @@ else
         sectionWindows = new();
     }
 
-    private DiscoverSectionWindow WindowFor(DiscoveredStudioSection section) =>
+    private GridWindow WindowFor(DiscoveredStudioSection section) =>
         sectionWindows.TryGetValue(section.SourceName, out var window)
             ? window
-            : DiscoverSectionWindow.Initial(section.Candidates.Count);
+            : GridWindow.Initial(section.Candidates.Count, InitialSectionSize);
 
     /// <summary>A section's VirtualizedGrid LoadRange: moves that section's window to the range its
     /// viewport needs. Every candidate is already in memory, so this is only a re-render.</summary>
@@ -300,7 +304,7 @@ else
         if (section is null) return Task.CompletedTask;
 
         sectionColumns[sourceName] = columns;
-        var window = DiscoverSectionWindow.Clamp(start, count, columns, section.Candidates.Count);
+        var window = GridWindow.Clamp(start, count, columns, section.Candidates.Count);
         if (window != WindowFor(section))
         {
             sectionWindows[sourceName] = window;
@@ -324,7 +328,7 @@ else
         foreach (var section in sections)
         {
             var window = WindowFor(section);
-            sectionWindows[section.SourceName] = DiscoverSectionWindow.Clamp(
+            sectionWindows[section.SourceName] = GridWindow.Clamp(
                 window.Start, window.Count, sectionColumns.GetValueOrDefault(section.SourceName, 1), section.Candidates.Count);
         }
     }

@@ -12,10 +12,6 @@
                 {
                     <img src="@ImageUrl" alt="@AltText" decoding="async" />
                 }
-                else if (Loading == PosterImageLoading.JsLazy)
-                {
-                    <img data-src="@ImageUrl" alt="@AltText" class="js-lazy-poster-img" decoding="async" />
-                }
                 else
                 {
                     <img src="@ImageUrl" alt="@AltText" loading="lazy" decoding="async" />

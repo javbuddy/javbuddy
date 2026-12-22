@@ -1,27 +1,22 @@
 @using Javbuddy.Models
 @using Javbuddy.Components.Pages.MoviesSections
+@using Javbuddy.Services.Actors
 @using Javbuddy.Services.Movies
 @inject IMovieService MovieService
-@inject IJSRuntime JS
-@inject ILogger<ActorMoviesSection> Logger
-@implements IAsyncDisposable
 
-@* Actor Detail's Movies section: the actor's filmography as a poster grid, with the Movies page's filter toolbar
-   and sort (applied in memory over the movies the page loaded), a heart on each poster, the image
-   observer that loads posters near the viewport, and the remembered scroll position. data-scroll-restore-key lets
-   app-shell.js put the page back at that position the moment a back-navigation's markup lands, before this
-   component's JS has loaded; data-scroll-restore-path tells it whether the markup is this URL's, since going from one
-   actor straight to another keeps the previous actor's section in place until the circuit re-renders it. *@
-<section class="actor-detail-movies card mb-4" data-scroll-restore-key="@ScrollStorageKey(RouteName)" data-scroll-restore-path="@($"/actors/{RouteName}")">
+@* Actor Detail's Movies section: the actor's filmography as a windowed poster grid, with the Movies page's filter
+   toolbar and sort (applied in memory over the movies the page loaded), a heart on each poster and the remembered
+   scroll position. Until the whole filmography is loaded it shows the page's FirstWindow of it. *@
+<section class="actor-detail-movies card mb-4">
     <div class="card-body">
         <div class="actor-detail-movies-header">
-            <h2 class="card-title">Movies <span class="actor-detail-movies-count">@if (Loading) { <Skeleton Width="2.5em" /> } else { @($"({Movies.Count})") }</span></h2>
+            <h2 class="card-title">Movies <span class="actor-detail-movies-count">@if (NothingToShowYet) { <Skeleton Width="2.5em" /> } else { @($"({MovieCount})") }</span></h2>
         </div>
-        @if (Loading)
+        @if (NothingToShowYet)
         {
             <div aria-busy="true"><PosterGridSkeleton /></div>
         }
-        else if (Movies.Count == 0)
+        else if (MovieCount == 0)
         {
             <p class="text-muted mb-0">No movies in your library are matched to this actor yet.</p>
         }
@@ -30,34 +25,44 @@
             <MovieFilterToolbar State="filters"
                                 OnChanged="OnFiltersChanged"
                                 Choices="FilterChoices"
-                                StatusCounts="@(new MovieStatusCounts(StatusCounts.Total, StatusCounts.Missing, StatusCounts.Got))"
+                                StatusCounts="StatusCounts"
                                 Excludable="true"
                                 ShowTrickplayFilter="false"
                                 OnResetFilters="ResetFilters" />
 
-            @if (!DisplayedMovies.Any())
+            @if (DisplayedCount == 0)
             {
                 <p class="text-muted mb-0">No movies match the active filters. <button type="button" class="btn btn-link p-0 align-baseline" @onclick="ResetFilters">Reset filters</button></p>
             }
-            else
-            {
-                <div @ref="moviesGridRef">
-                    <MoviePosterGrid Movies="DisplayedMovies"
-                                     Options="PosterOptions"
-                                     DownloadingCodes="DownloadingCodes"
-                                     HrefQuery="@($"?actor={Uri.EscapeDataString(RouteName)}")"
-                                     Loading="PosterImageLoading.JsLazy"
-                                     EagerImageCount="EagerImageCount"
-                                     OnToggleFavorite="ToggleMovieFavorite" />
-                </div>
-            }
         }
+
+        @* Always rendered, even while empty: its JS keeps references to the grid and its spacers. Keyed by the actor,
+           since the page reuses this section from one actor to the next and the grid reads its keys only once. *@
+        <VirtualizedGrid @key="RouteName"
+                         WindowStart="Window.Start"
+                         WindowCount="Window.Count"
+                         TotalCount="DisplayedCount"
+                         GridSelector=".poster-grid"
+                         CardSelector=".poster-card"
+                         ActivePath="@($"/actors/{RouteName}")"
+                         ScrollStorageKey="@ScrollStorageKey(RouteName)"
+                         WindowStartCookie="@WindowStartCookieName"
+                         WindowStartScope="@RouteName"
+                         Ready="!NothingToShowYet && MovieCount > 0"
+                         LoadRange="SetVisibleRange">
+            <MoviePosterGrid Movies="VisibleMovies"
+                             Options="PosterOptions"
+                             DownloadingCodes="DownloadingCodes"
+                             HrefQuery="@($"?actor={Uri.EscapeDataString(RouteName)}")"
+                             Loading="PosterImageLoading.NativeLazy"
+                             OnToggleFavorite="ToggleMovieFavorite" />
+        </VirtualizedGrid>
     </div>
 </section>
 
 @code {
     /// <summary>The actor's route name: the movie links carry it back to this actor, and a new one starts the
-    /// filters, the scroll tracking and the grid observer over.</summary>
+    /// filters and the grid over.</summary>
     [Parameter, EditorRequired] public string RouteName { get; set; } = "";
 
     /// <summary>The actor's movies with their tags, scenes, highlights, apexes and cast. The same list object
@@ -70,6 +75,14 @@
     /// <summary>The page is still loading the movies: the section keeps its frame, without the "no movies" message.</summary>
     [Parameter] public bool Loading { get; set; }
 
+    /// <summary>The part of the filmography to show while <see cref="Loading"/>, in its default order. Null shows
+    /// placeholder posters.</summary>
+    [Parameter] public ActorFilmographyWindow? FirstWindow { get; set; }
+
+    /// <summary>Where the grid starts for a new <see cref="RouteName"/>: the prerendered window's start, so the
+    /// interactive render shows the same movies.</summary>
+    [Parameter] public int InitialWindowStart { get; set; }
+
     /// <summary>The Movies page's poster options, so both grids show the same cards.</summary>
     [Parameter] public MoviePosterOptions PosterOptions { get; set; } = MoviePosterOptions.Default;
 
@@ -78,29 +91,28 @@
     [Parameter] public int RefreshToken { get; set; }
 
     // Releases first on an actor page; the Movies page defaults to date added. Not persisted in a cookie like Movies'.
-    private readonly MovieGridFilterState filters = new() { SortField = "release" };
+    private readonly MovieGridFilterState filters = new()
+    {
+        SortField = ActorDetailQueryService.DefaultSort.Field,
+        SortDescending = ActorDetailQueryService.DefaultSort.Descending,
+    };
     private MovieCountOptions countOptions = MovieCountOptions.None;
     private MovieRangeOptions rangeOptions = MovieRangeOptions.None;
     private List<string> libraryNames = new();
     private List<string> availableCodecs = new();
     private List<string> availableStudios = new();
     private List<string> availableGenres = new();
-    private ElementReference moviesGridRef;
-    // What the IntersectionObserver last scanned the grid for: the posters rendered by this view version,
-    // with these poster options, inside this grid element (a re-created element gets a new Id).
-    private (int ViewVersion, MoviePosterOptions Options, string? GridId)? observedGrid;
-    private IJSObjectReference? jsModule;
-    private string? scrollTrackedRouteName;
     private string? seenRouteName;
     private List<Movie>? seenMovies;
     private int seenRefreshToken;
 
-    // Rendered as PosterImageLoading.Eager (real src, present from the very first server render)
-    // instead of JsLazy — otherwise even the always-visible first screenful would show blank
-    // placeholders until the interactive circuit connects and the IntersectionObserver JS module
-    // has a chance to run, a regression from how these looked before JsLazy was introduced.
-    // Matches Movies.razor's own EagerImageCount precedent for the same reasoning.
-    private const int EagerImageCount = 30;
+    // The range the grid last asked for, and its column count then. Kept as asked and fitted to the list on use
+    // (Window), so it outlives the first window giving way to the whole filmography, or a filter shortening it.
+    private GridWindow requestedWindow = new(0, GridWindow.InitialSize);
+    private int gridColumns = 1;
+
+    // Hearts toggled on the first window's cards: the filmography being loaded may have been read before they were saved.
+    private readonly Dictionary<int, (bool IsFavorite, DateTime? FavoritedAt)> heartsWhileLoading = new();
 
     // The page reuses this component for another actor ("/actors/{RouteName}" to "/actors/{RouteName}"), so a new
     // route name or a newly loaded list starts the filters and the filter choices over from the new movies.
@@ -109,6 +121,7 @@
         if (seenRouteName != RouteName)
         {
             seenRouteName = RouteName;
+            requestedWindow = new(InitialWindowStart, GridWindow.InitialSize);
             ResetFilters();
         }
 
@@ -116,6 +129,7 @@
         {
             seenMovies = Movies;
             viewStale = true;
+            if (!Loading) ApplyHeartsWhileLoading();
             if (Movies.Count == 0)
             {
                 // The page empties the list while it loads an actor; the user's count and range filters are only
@@ -136,6 +150,16 @@
             seenRefreshToken = RefreshToken;
             viewStale = true;
         }
+    }
+
+    private void ApplyHeartsWhileLoading()
+    {
+        if (heartsWhileLoading.Count == 0) return;
+        foreach (var movie in Movies)
+        {
+            if (heartsWhileLoading.TryGetValue(movie.Id, out var heart)) (movie.IsFavorite, movie.FavoritedAt) = heart;
+        }
+        heartsWhileLoading.Clear();
     }
 
     private void PopulateAvailableOptions()
@@ -183,9 +207,8 @@
     // read used to filter and sort the whole filmography again. Everything that changes the view goes through
     // Change() or the toolbar's OnFiltersChanged (or marks the view stale itself), so no per-read comparison of the filter state is needed.
     private bool viewStale = true;
-    private int viewVersion;
     private List<Movie> displayedMovies = new();
-    private (int Total, int Missing, int Got) statusCounts;
+    private MovieStatusCounts statusCounts = new(0, 0, 0);
 
     private void Change(Action change)
     {
@@ -198,10 +221,9 @@
         if (!viewStale) return;
 
         var withoutStatus = FilteredMoviesWithoutStatus().ToList();
-        statusCounts = (withoutStatus.Count, withoutStatus.Count(m => m.Status == MovieStatus.Missing), withoutStatus.Count(m => m.Status == MovieStatus.Got));
+        statusCounts = new(withoutStatus.Count, withoutStatus.Count(m => m.Status == MovieStatus.Missing), withoutStatus.Count(m => m.Status == MovieStatus.Got));
         displayedMovies = SortMovies(filters.Status is null ? withoutStatus : withoutStatus.Where(m => m.Status == filters.Status)).ToList();
         viewStale = false;
-        viewVersion++;
     }
 
     private IEnumerable<Movie> FilteredMoviesWithoutStatus()
@@ -243,22 +265,55 @@
         return query;
     }
 
-    private (int Total, int Missing, int Got) StatusCounts
+    // The first window stands in for the movies only until they are loaded.
+    private ActorFilmographyWindow? ShownFirstWindow => Loading ? FirstWindow : null;
+
+    private bool NothingToShowYet => Loading && FirstWindow is null;
+
+    private int MovieCount => ShownFirstWindow?.Counts.TotalCount ?? Movies.Count;
+
+    private MovieStatusCounts StatusCounts
     {
         get
         {
+            if (ShownFirstWindow is { } first) return first.Counts;
             EnsureView();
             return statusCounts;
         }
     }
 
-    private IReadOnlyList<Movie> DisplayedMovies
+    private int DisplayedCount
     {
         get
         {
+            if (ShownFirstWindow is { } first) return first.Counts.TotalCount;
             EnsureView();
-            return displayedMovies;
+            return displayedMovies.Count;
         }
+    }
+
+    private GridWindow Window => ShownFirstWindow is { } first
+        ? new(first.Start, first.Movies.Count)
+        : GridWindow.Clamp(requestedWindow.Start, requestedWindow.Count, gridColumns, DisplayedCount);
+
+    private List<Movie> VisibleMovies
+    {
+        get
+        {
+            if (ShownFirstWindow is { } first) return first.Movies;
+            var window = Window;
+            return displayedMovies.GetRange(window.Start, window.Count);
+        }
+    }
+
+    /// <summary>The grid's LoadRange. Every movie is in memory, so this is only a re-render.</summary>
+    private Task SetVisibleRange(int start, int count, int columns)
+    {
+        var before = Window;
+        requestedWindow = new(start, count);
+        gridColumns = columns;
+        if (Window != before) StateHasChanged();
+        return Task.CompletedTask;
     }
 
     // In memory, so the DateAdded column's own expression, not EF.Property (which only works inside an EF query).
@@ -283,94 +338,24 @@
     // Flips the heart from the returned value, like the Movies grid.
     private async Task ToggleMovieFavorite(Movie movie)
     {
-        movie.IsFavorite = await MovieService.ToggleFavoriteAsync(movie.Id);
+        var isFavorite = await MovieService.ToggleFavoriteAsync(movie.Id);
+        // A card of the first window may have given way to the loaded movie's meanwhile.
+        movie = Movies.FirstOrDefault(m => m.Id == movie.Id) ?? movie;
+        movie.IsFavorite = isFavorite;
         // As MovieService stores it, for the Date favorited sort.
         movie.FavoritedAt = movie.IsFavorite ? DateTime.UtcNow : null;
+        if (Loading) heartsWhileLoading[movie.Id] = (movie.IsFavorite, movie.FavoritedAt);
         // Changed in place, so the view key can't see it; the Favorites filter and sort have to re-run.
         viewStale = true;
     }
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        // moviesGridRef is only bound by the renderer when the movies grid <div> actually renders
-        // (Movies.Count > 0 && DisplayedMovies.Any()) — otherwise it's still default(ElementReference).
-        // Passing that to JS interop resolves to a bogus, non-element object, so both calls below must
-        // stay behind this same condition rather than risk "container.querySelectorAll is not a
-        // function" crashing the circuit (only JSDisconnectedException was being caught on the
-        // "observe" path, so any other JS-side error there was previously fatal).
-        if (Movies.Count == 0 || !DisplayedMovies.Any())
-        {
-            return;
-        }
-
-        if (jsModule is null)
-        {
-            try
-            {
-                jsModule = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Pages/ActorDetailSections/ActorMoviesSection.razor.js");
-                await jsModule.InvokeVoidAsync("init", moviesGridRef);
-                observedGrid = (viewVersion, PosterOptions, moviesGridRef.Id);
-            }
-            catch (JSDisconnectedException)
-            {
-            }
-            catch (JSException ex)
-            {
-                Logger.LogWarning(ex, "Could not start the filmography's lazy image loading");
-            }
-        }
-        else if (observedGrid != (viewVersion, PosterOptions, moviesGridRef.Id))
-        {
-            // Only a new view, new poster options or a new grid element can bring posters whose images still
-            // need observing; observe() skips images that already loaded (their data-src is gone), so
-            // leaving the other renders (a heart toggle, a modal opening) out loses nothing.
-            observedGrid = (viewVersion, PosterOptions, moviesGridRef.Id);
-            try
-            {
-                await jsModule.InvokeVoidAsync("observe", moviesGridRef);
-            }
-            catch (JSDisconnectedException)
-            {
-            }
-            catch (JSException ex)
-            {
-                Logger.LogDebug(ex, "Could not observe the filmography's images");
-            }
-        }
-
-        // Once per loaded actor (this instance is reused across "/actors/{RouteName}" changes), and
-        // only once the filmography has rendered, so the restored position has a page to land on.
-        if (jsModule is not null && scrollTrackedRouteName != RouteName)
-        {
-            scrollTrackedRouteName = RouteName;
-            try
-            {
-                await jsModule.InvokeVoidAsync("trackScroll", ScrollStorageKey(RouteName));
-            }
-            catch (JSDisconnectedException)
-            {
-            }
-            catch (JSException ex)
-            {
-                Logger.LogDebug(ex, "Could not track the filmography's scroll position");
-            }
-        }
-    }
-
     internal static string ScrollStorageKey(string? routeName) => $"javbuddy-actor-detail-scroll-{routeName}";
 
-    public async ValueTask DisposeAsync()
-    {
-        if (jsModule is not null)
-        {
-            try
-            {
-                await jsModule.InvokeVoidAsync("dispose");
-                await jsModule.DisposeAsync();
-            }
-            catch (JSDisconnectedException)
-            {
-            }
-        }
-    }
+    // One cookie for every actor (one each would pile up in the request headers): it holds the last filmography left.
+    private const string WindowStartCookieName = "javbuddy-actor-movies-window-start";
+
+    /// <summary>Where the filmography's window started when the user last left this actor, so the server renders the
+    /// right one for a back-navigation; 0 when another actor was left since.</summary>
+    internal static int ReadSavedWindowStart(IHttpContextAccessor? httpContextAccessor, string routeName) =>
+        VirtualizedGrid.ReadWindowStart(httpContextAccessor, WindowStartCookieName, routeName);
 }

@@ -1,3 +1,9 @@
+/* The spacers already keep every row at a fixed offset as the window slides. The browser's scroll anchoring still
+   "corrected" for the swapped cards after a jump (dragging the scrollbar, End), landing thousands of pixels off. */
+.virtualized-grid {
+    overflow-anchor: none;
+}
+
 .virtualized-grid-spacer {
     width: 100%;
     pointer-events: none;

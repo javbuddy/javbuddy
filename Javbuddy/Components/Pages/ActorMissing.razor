@@ -158,16 +158,25 @@ else
             {
                 <p class="text-muted">No movies match the selected filters.</p>
             }
-            else
-            {
+
+            @* Windowed, and rendered even while the filters match nothing: its JS keeps references to the grid and its
+               spacers. Keyed by the actor, since the page is reused from one to the next. *@
+            <VirtualizedGrid @key="RouteName"
+                             WindowStart="Window.Start"
+                             WindowCount="Window.Count"
+                             TotalCount="displayedFilmography.Count"
+                             GridSelector=".poster-grid"
+                             CardSelector=".poster-card"
+                             ActivePath="@($"/actors/{RouteName}/missing")"
+                             LoadRange="SetVisibleRange">
                 <PosterGrid>
-                    @for (var i = 0; i < displayedFilmography.Count; i++)
+                    @for (var i = Window.Start; i < Window.Start + Window.Count; i++)
                     {
                         <R18DevReleaseCard @key="displayedKeys[i]" Release="displayedFilmography[i]" OnSearch="OpenSearchModal" />
                     }
                 </PosterGrid>
-                <ProwlarrSearchModal Code="@searchCode" Show="showSearchModal" OnClose="CloseSearchModal" OnMovieAdded="OnMovieAdded" />
-            }
+            </VirtualizedGrid>
+            <ProwlarrSearchModal Code="@searchCode" Show="showSearchModal" OnClose="CloseSearchModal" OnMovieAdded="OnMovieAdded" />
         }
     }
 }
@@ -194,6 +203,10 @@ else
     private List<R18DevReleaseRow> displayedFilmography = new();
     private List<(string CanonicalKey, int Occurrence)> displayedKeys = new();
     private CancellationTokenSource? loadCts;
+
+    // The range the grid last asked for, and its column count then; fitted to the filtered list on use (Window).
+    private GridWindow requestedWindow = new(0, GridWindow.InitialSize);
+    private int gridColumns = 1;
 
     private List<string> availableMakers = new();
     private List<string> availableYears = new();
@@ -306,6 +319,7 @@ else
         availableMakers = new();
         availableYears = new();
         dumpAvailable = false;
+        requestedWindow = new(0, GridWindow.InitialSize);
         r18DevNameInput = actor?.R18DevName;
     }
 
@@ -355,6 +369,18 @@ else
         {
             loadingFilmography = false;
         }
+    }
+
+    private GridWindow Window => GridWindow.Clamp(requestedWindow.Start, requestedWindow.Count, gridColumns, displayedFilmography.Count);
+
+    /// <summary>The grid's LoadRange. Every release is in memory, so this is only a re-render.</summary>
+    private Task SetVisibleRange(int start, int count, int columns)
+    {
+        var before = Window;
+        requestedWindow = new(start, count);
+        gridColumns = columns;
+        if (Window != before) StateHasChanged();
+        return Task.CompletedTask;
     }
 
     private void OpenSearchModal(string code)

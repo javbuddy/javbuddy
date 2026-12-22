@@ -51,6 +51,7 @@ public static class ActorImportApplier
         if (selection.JapaneseName && !string.IsNullOrWhiteSpace(data.JapaneseNameKanji))
         {
             actor.JapaneseNameKanji = data.JapaneseNameKanji.Trim();
+            actor.JellyfinRetryAt = null; // a new name for the link sync to look up
             if (!string.IsNullOrWhiteSpace(data.JapaneseNameKana)) actor.JapaneseNameKana = data.JapaneseNameKana.Trim();
         }
 

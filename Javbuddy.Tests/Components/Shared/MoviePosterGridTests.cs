@@ -66,21 +66,6 @@ public class MoviePosterGridTests : BunitContext
     }
 
     [Fact]
-    public void LoadsTheFirstEagerImageCountImagesEagerly_ThenUsesLoading()
-    {
-        var cut = Render<MoviePosterGrid>(p => p
-            .Add(x => x.Movies, [NewMovie(1, "AAA-001"), NewMovie(2, "BBB-002"), NewMovie(3, "CCC-003")])
-            .Add(x => x.Loading, PosterImageLoading.JsLazy)
-            .Add(x => x.EagerImageCount, 2));
-
-        var images = cut.FindAll(".poster-image img");
-        Assert.NotNull(images[0].GetAttribute("src"));
-        Assert.NotNull(images[1].GetAttribute("src"));
-        Assert.Null(images[2].GetAttribute("src"));
-        Assert.Contains("js-lazy-poster-img", images[2].ClassList);
-    }
-
-    [Fact]
     public void VrBadgeFollowsTheShowVrBadgeOption()
     {
         var movie = NewMovie(1, "AAA-001");

@@ -1,5 +1,6 @@
 using Bunit;
 using Javbuddy.Components.Pages;
+using Javbuddy.Components.Shared;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
@@ -23,7 +24,11 @@ namespace Javbuddy.Tests.Components.Pages;
 /// actual filter controls, and assert on the rendered PosterCard titles and summary counts.</summary>
 public class ActorMissingFilterTests : InteractiveBunitContext
 {
-    public ActorMissingFilterTests() => JSInterop.AllowEscapeKeys();
+    public ActorMissingFilterTests()
+    {
+        JSInterop.AllowEscapeKeys();
+        JSInterop.SetupModule("./Components/Shared/VirtualizedGrid.razor.js").Mode = JSRuntimeMode.Loose;
+    }
 
     [Fact]
     public async Task PreviouslyDeleted_HasOwnCountAndCanBeHidden_ExcludedFromMissingAndLibraryFilters()
@@ -143,6 +148,44 @@ public class ActorMissingFilterTests : InteractiveBunitContext
     // Awaited so the filter's debounce has run before the test looks at the cards.
     private static Task SetTextFilterAsync(IRenderedComponent<ActorMissing> cut, string text) =>
         cut.Find("input[type=search]").InputAsync(text);
+
+    // ---- Windowing ----
+
+    private static List<R18DevFilmographyEntry> ManyReleases(int count) =>
+        [.. Enumerable.Range(1, count).Select(i => new R18DevFilmographyEntry($"WIN-{i:0000}", $"Title {i}", null, null, null))];
+
+    [Fact]
+    public async Task ALongFilmography_RendersOneWindow_AndTheGridMovesIt()
+    {
+        using var factory = SetUpServices(ManyReleases(1500));
+        var cut = RenderPage();
+
+        Assert.Equal(GridWindow.InitialSize, DisplayedCodes(cut).Count);
+        Assert.StartsWith("1500 movies", cut.Find(".missing-summary").TextContent.Trim());
+        Assert.Equal("1500", cut.Find(".virtualized-grid-spacer").GetAttribute("data-total-count"));
+
+        await cut.InvokeAsync(() => cut.FindComponent<VirtualizedGrid>().Instance.SetVisibleRange(700, 70, 7));
+
+        Assert.Equal(Enumerable.Range(701, 70).Select(i => $"WIN-{i:0000}"), DisplayedCodes(cut));
+        Assert.Equal("700", cut.Find(".virtualized-grid-spacer").GetAttribute("data-window-start"));
+    }
+
+    [Fact]
+    public async Task FiltersThatMatchLessThanTheWindow_KeepTheGridMounted_AndShowWhatIsLeft()
+    {
+        using var factory = SetUpServices(ManyReleases(1500));
+        var cut = RenderPage();
+        var grid = cut.FindComponent<VirtualizedGrid>().Instance;
+        await cut.InvokeAsync(() => grid.SetVisibleRange(700, 70, 7));
+
+        await SetTextFilterAsync(cut, "WIN-0003");
+        cut.WaitForAssertion(() => Assert.Equal(["WIN-0003"], DisplayedCodes(cut)));
+
+        await SetTextFilterAsync(cut, "nothing");
+        cut.WaitForAssertion(() => Assert.Contains("No movies match the selected filters.", cut.Markup));
+        Assert.Same(grid, cut.FindComponent<VirtualizedGrid>().Instance);
+        Assert.Equal("0", cut.Find(".virtualized-grid-spacer").GetAttribute("data-total-count"));
+    }
 
     // ---- Empty / no-match states ----
 

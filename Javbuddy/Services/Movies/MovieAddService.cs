@@ -106,7 +106,7 @@ public class MovieAddService(
         // Link only: a Jellyfin match stores the "Open in Jellyfin" link and never marks the movie Got.
         // Metadata comes from the local/javinizer-go lookup below.
         var serverResult = await mediaServerClient.LookupMovieAsync(code, ct);
-        var match = serverResult.Success ? serverResult.Items?.FirstOrDefault() : null;
+        var match = serverResult.Success ? JellyfinMetadataMapper.FindMatch(serverResult.Items, code) : null;
 
         if (match is not null)
         {

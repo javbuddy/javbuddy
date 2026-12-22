@@ -21,9 +21,21 @@ public interface IMediaServerClient
     Task<string?> GetExternalUrlAsync(CancellationToken ct = default);
 }
 
+/// <summary>A person lookup's outcome. <paramref name="Success"/> with no person means Jellyfin answered that it has
+/// none by that name; false means it couldn't be asked.</summary>
+public record JellyfinPersonLookupResult(bool Success, JellyfinPersonDto? Person);
+
 public interface IJellyfinClient : IMediaServerClient
 {
-    Task<JellyfinPersonDto?> LookupPersonAsync(string name, CancellationToken ct = default);
+    /// <summary>The settings the lookups below take, read once for a run of many; null when the integration is off or
+    /// not configured.</summary>
+    Task<JellyfinSettings?> GetLookupSettingsAsync(CancellationToken ct = default);
+
+    /// <summary><see cref="IMediaServerClient.LookupMovieAsync"/> with settings already read.</summary>
+    Task<MediaServerLookupResult> LookupMovieAsync(string query, JellyfinSettings settings, CancellationToken ct = default);
+
+    /// <summary>Finds a person by exact name (ignoring case).</summary>
+    Task<JellyfinPersonLookupResult> LookupPersonAsync(string name, JellyfinSettings settings, CancellationToken ct = default);
 
     /// <summary>The server's id, read from <c>/System/Info</c> (cached per base URL). Contacts Jellyfin, so only the link sync should call it.</summary>
     Task<string?> GetServerIdAsync(CancellationToken ct = default);
@@ -69,34 +81,30 @@ public class JellyfinClient(IHttpClientFactory httpClientFactory, IDbContextFact
 
     protected override Task<JellyfinSettings?> GetSettingsAsync(CancellationToken ct) => settingsResolver.ResolveAsync(ct);
 
-    public async Task<bool> IsEnabledAsync(CancellationToken ct = default)
+    public async Task<bool> IsEnabledAsync(CancellationToken ct = default) => await GetLookupSettingsAsync(ct) is not null;
+
+    public async Task<JellyfinSettings?> GetLookupSettingsAsync(CancellationToken ct = default)
     {
-        if (JellyfinEnvConfig.GetEnabled(Configuration) == false) return false;
+        if (JellyfinEnvConfig.GetEnabled(Configuration) == false) return null;
 
         var settings = await settingsResolver.ResolveMergedAsync(ct);
-        return settings.Enabled && JellyfinEnvConfig.HasRequiredFields(settings);
+        return settings.Enabled && JellyfinEnvConfig.HasRequiredFields(settings) ? settings : null;
     }
 
-    public async Task<MediaServerLookupResult> LookupMovieAsync(string query, CancellationToken ct = default)
-    {
-        if (!await IsEnabledAsync(ct))
-        {
-            return new MediaServerLookupResult(true, new List<MediaServerItemDto>(), null);
-        }
+    public async Task<MediaServerLookupResult> LookupMovieAsync(string query, CancellationToken ct = default) =>
+        await GetLookupSettingsAsync(ct) is { } settings
+            ? await LookupMovieAsync(query, settings, ct)
+            : new MediaServerLookupResult(true, new List<MediaServerItemDto>(), null);
 
-        var settings = await GetSettingsAsync(ct);
-        if (settings is null)
-        {
-            return new MediaServerLookupResult(false, null, "Jellyfin is not configured. Set a base URL and API key in Settings.");
-        }
-
-        return await ExecuteAsync(RequestTimeout, ct,
+    public Task<MediaServerLookupResult> LookupMovieAsync(string query, JellyfinSettings settings, CancellationToken ct = default) =>
+        ExecuteAsync(RequestTimeout, ct,
             async (client, token) =>
             {
-                // Callers only read Id, ServerId and Name, so leave out what Jellyfin adds by default
-                // (image tags, user data, the total count). A search returns a handful of items in one request.
+                // Leave out what Jellyfin adds by default (image tags, user data, the total count) and ask for the path
+                // and original title it doesn't, which JellyfinMetadataMapper.FindMatch checks. searchTerm is a substring
+                // match on the name and original title, so a search returns a handful of items in one request.
                 var url = CombineUrl(settings.BaseUrl!, "/Items")
-                    + $"?recursive=true&includeItemTypes=Movie&enableImages=false&enableUserData=false&enableTotalRecordCount=false"
+                    + $"?recursive=true&includeItemTypes=Movie&enableImages=false&enableUserData=false&enableTotalRecordCount=false&fields=Path,OriginalTitle"
                     + $"&searchTerm={Uri.EscapeDataString(query)}";
                 using var response = await GetAsync(client, url, settings.ApiKey!, token);
 
@@ -110,7 +118,6 @@ public class JellyfinClient(IHttpClientFactory httpClientFactory, IDbContextFact
                 return new MediaServerLookupResult(true, items, null);
             },
             message => new MediaServerLookupResult(false, null, message));
-    }
 
     /// <summary>GET with the API key in the Authorization header (<c>MediaBrowser Token="…"</c>), so it
     /// never appears in a URL that HttpClient logging, traces or proxies would record.</summary>
@@ -172,12 +179,9 @@ public class JellyfinClient(IHttpClientFactory httpClientFactory, IDbContextFact
     public static string BuildWebUrl(string webBase, string itemId, string serverId) =>
         $"{webBase.TrimEnd('/')}/web/index.html#!/details?id={Uri.EscapeDataString(itemId)}&serverId={Uri.EscapeDataString(serverId)}";
 
-    public async Task<JellyfinPersonDto?> LookupPersonAsync(string name, CancellationToken ct = default)
+    public async Task<JellyfinPersonLookupResult> LookupPersonAsync(string name, JellyfinSettings settings, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(name)) return null;
-        if (!await IsEnabledAsync(ct)) return null;
-        var settings = await GetSettingsAsync(ct);
-        if (settings is null || string.IsNullOrWhiteSpace(settings.BaseUrl)) return null;
+        if (string.IsNullOrWhiteSpace(name)) return new JellyfinPersonLookupResult(true, null);
 
         return await ExecuteAsync(RequestTimeout, ct,
             async (client, token) =>
@@ -188,32 +192,23 @@ public class JellyfinClient(IHttpClientFactory httpClientFactory, IDbContextFact
                 using var response = await GetAsync(client, url, settings.ApiKey!, token);
                 if (response.IsSuccessStatusCode)
                 {
-                    return await response.Content.ReadFromJsonAsync<JellyfinPersonDto>(cancellationToken: token);
+                    return new JellyfinPersonLookupResult(true, await response.Content.ReadFromJsonAsync<JellyfinPersonDto>(cancellationToken: token));
                 }
 
                 var searchUrl = CombineUrl(settings.BaseUrl!, "/Persons")
                     + $"?searchTerm={Uri.EscapeDataString(trimmed)}&limit=5";
 
                 using var searchResponse = await GetAsync(client, searchUrl, settings.ApiKey!, token);
-                if (searchResponse.IsSuccessStatusCode)
-                {
-                    var queryResult = await searchResponse.Content.ReadFromJsonAsync<JellyfinQueryResultDto>(cancellationToken: token);
-                    var matched = queryResult?.Items?
-                        .FirstOrDefault(i => string.Equals(i.Name, trimmed, StringComparison.OrdinalIgnoreCase));
-                    if (matched is not null && !string.IsNullOrWhiteSpace(matched.Id))
-                    {
-                        return new JellyfinPersonDto
-                        {
-                            Id = matched.Id,
-                            Name = matched.Name,
-                            ServerId = matched.ServerId
-                        };
-                    }
-                }
+                if (!searchResponse.IsSuccessStatusCode) return new JellyfinPersonLookupResult(false, null);
 
-                return null;
+                var queryResult = await searchResponse.Content.ReadFromJsonAsync<JellyfinQueryResultDto>(cancellationToken: token);
+                var matched = queryResult?.Items?
+                    .FirstOrDefault(i => string.Equals(i.Name, trimmed, StringComparison.OrdinalIgnoreCase));
+                return new JellyfinPersonLookupResult(true, matched is null || string.IsNullOrWhiteSpace(matched.Id)
+                    ? null
+                    : new JellyfinPersonDto { Id = matched.Id, Name = matched.Name, ServerId = matched.ServerId });
             },
-            _ => null);
+            _ => new JellyfinPersonLookupResult(false, null));
     }
 
     public async Task<MediaServerTestResult> TestConnectionAsync(CancellationToken ct = default)

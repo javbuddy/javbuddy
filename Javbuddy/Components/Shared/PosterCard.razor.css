@@ -132,14 +132,6 @@
         }
     }
 
-    /* A sized <img> with no src (the js-lazy-poster-img pre-load state) still paints the
-       browser's broken-image glyph + alt text inside its box — visually indistinguishable from a
-       real load failure. Hide it until JsLazy sets a real src, leaving just the dark placeholder
-       background visible; the moment src is set this selector stops matching automatically. */
-    .poster-image img.js-lazy-poster-img:not([src]) {
-        visibility: hidden;
-    }
-
 /* Bottom-left, just above the status stripe: the top corners hold the heart and the warning. */
 .poster-corner-badge {
     position: absolute;

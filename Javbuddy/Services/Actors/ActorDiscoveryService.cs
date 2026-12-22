@@ -302,6 +302,7 @@ public class ActorDiscoveryService(
                 if (string.IsNullOrWhiteSpace(matchedActor.JapaneseNameKanji) && !string.IsNullOrWhiteSpace(candidate.JapaneseKanji))
                 {
                     matchedActor.JapaneseNameKanji = candidate.JapaneseKanji;
+                    matchedActor.JellyfinRetryAt = null; // a new name for the link sync to look up
                     changed = true;
                 }
                 if (string.IsNullOrWhiteSpace(matchedActor.JapaneseNameKana) && !string.IsNullOrWhiteSpace(candidate.JapaneseKana))
