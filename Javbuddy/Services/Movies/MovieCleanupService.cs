@@ -385,17 +385,7 @@ public class MovieCleanupService(
             return OperationResult.Fail("Movie not found.");
         }
 
-        if (await MovieFolderDeletion.DeleteAsync(localLibraryClient, db, movieId, movie.Code, ct) is { } error)
-        {
-            return OperationResult.Fail(error);
-        }
-
-        await DeletedMovieHistory.RecordAsync(db, movie, ct);
-        await PlaceholderActorCleanup.DeleteImagesAsync(db, movieId, actorImageCache, actorPhotos, ct);
-        db.Movies.Remove(movie);
-        await db.SaveChangesAsync(ct);
-        movieChangeNotifier?.NotifyChanged();
-        return OperationResult.Ok();
+        return await MovieDeletion.DeleteAsync(db, movie, deleteFiles: true, localLibraryClient, actorImageCache, actorPhotos, movieChangeNotifier, ct);
     }
 
     public Task<OperationResult> SnoozeAsync(int movieId, CancellationToken ct = default) =>
