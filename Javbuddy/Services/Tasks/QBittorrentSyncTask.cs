@@ -48,6 +48,7 @@ public class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContex
 
     public async Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress)
     {
+        var listedAt = time.GetUtcNow().UtcDateTime;
         var liveResult = await qBittorrentClient.GetTorrentsAsync(ct);
         if (!liveResult.Success)
         {
@@ -101,6 +102,10 @@ public class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContex
         {
             if (row.Hash is null)
             {
+                // Grabbed while the list was being fetched, so its torrent may be missing from it: matching now could
+                // take an earlier grab's torrent. The next sync has a list that covers it.
+                if (row.GrabbedAt > listedAt) continue;
+
                 // Freshly grabbed — correlate by the movie-code tag set at grab time.
                 var match = liveTorrents
                     .Where(t => t.Hash is not null && !claimed.Contains(t.Hash) && HasTag(t, row.MovieCode))

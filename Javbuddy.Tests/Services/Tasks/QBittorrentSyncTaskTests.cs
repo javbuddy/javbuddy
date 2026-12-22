@@ -153,6 +153,26 @@ public class QBittorrentSyncTaskTests
     }
 
     [Fact]
+    public async Task RunAsync_GrabbedWhileTheListWasFetched_DoesNotTakeTheEarlierGrabsTorrent()
+    {
+        using var f = new Fixture();
+        await f.SeedAsync(r => r.GrabbedAt = DateTime.UtcNow.AddSeconds(-30));
+        f.Client.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            // The second grab lands after qBittorrent built its answer, before the rows are read.
+            await f.AddRowAsync(r => r.GrabbedAt = DateTime.UtcNow.AddSeconds(1));
+            return new QBittorrentTorrentsResult(true, [Tagged("first", 1)]);
+        });
+
+        await new QBittorrentSyncTask(f.Client, f.Factory, f.Notifier).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+
+        await using var db = await f.Factory.CreateDbContextAsync();
+        var rows = await db.TorrentDownloads.OrderBy(d => d.Id).ToListAsync();
+        Assert.Equal(["first", null], rows.Select(r => r.Hash));
+        Assert.Null(rows[1].RemovedFromClientAt);
+    }
+
+    [Fact]
     public async Task RunAsync_NeverCorrelated_IsGivenUpOnAfterTheTimeout()
     {
         using var f = new Fixture();
