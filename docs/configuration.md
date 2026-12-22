@@ -391,7 +391,7 @@ The once-a-minute scheduler check and the `/metrics` gauge refresh aren't traced
 
 | Series | Type | Labels | Meaning |
 |---|---|---|---|
-| `javbuddy_movies` | gauge | `status` (`Got`, `Missing`) | Tracked movies. |
+| `javbuddy_movies` | gauge | `status` (`got`, `wanted`) | Tracked movies. |
 | `javbuddy_actors` | gauge | | Tracked actors. |
 | `javbuddy_library_video_files_by_codec` | gauge | `codec` | Library video files, by normalized video codec. |
 | `javbuddy_library_video_files_by_resolution` | gauge | `resolution_bucket` | Library video files, by resolution bucket (from frame width). |
