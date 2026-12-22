@@ -10,7 +10,8 @@ namespace Javbuddy.Startup.Api;
 /// <summary>The <c>/api/v1/movies</c> writes: add, status and favorite, bulk edit, metadata and version edits, review
 /// flags, cast and tags, rescan, Javinizer refresh, .nfo writes, and deleting a movie (with its library folder only
 /// when asked). Each acts through the same service the page uses. An unknown movie (or version) in the path is a 404;
-/// a service that refuses is a 422 with its reason (any server path in it replaced). Setters are idempotent, and a
+/// a service that refuses is a 422 with its reason (any server path in it replaced), or a 409 when the movie was
+/// changed elsewhere since it was read. Setters are idempotent, and a
 /// movie write answers with the movie as it is afterwards, except a delete, which answers 204.</summary>
 public static class MovieWriteApiEndpoints
 {
@@ -41,6 +42,7 @@ public static class MovieWriteApiEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         movies.MapPut("/{id:int}/status", SetStatusAsync)
@@ -61,15 +63,17 @@ public static class MovieWriteApiEndpoints
             .Produces<MovieDetail>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         movies.MapPatch("/{id:int}/metadata", PatchMetadataAsync)
             .WithSummary("Change some of the movie's metadata: only the fields sent change, null clears one")
-            .WithDescription("Saves to Javbuddy and re-checks the .nfo drift; an existing .nfo isn't rewritten (see /nfo/sync). A movie folder with no .nfo gets one, as when saving in the app.")
+            .WithDescription("Saves to Javbuddy and re-checks the .nfo drift; an existing .nfo isn't rewritten (see /nfo/sync). A movie folder with no .nfo gets one, as when saving in the app. A 409 means a field sent was changed elsewhere while this was saved: read the movie again, then retry.")
             .Accepts<MovieMetadataPatch>("application/json")
             .Produces<MovieMetadataPatchResult>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         movies.MapPatch("/{id:int}/files/{fileId:int}", PatchFileAsync)
@@ -78,6 +82,7 @@ public static class MovieWriteApiEndpoints
             .Produces<IReadOnlyList<MovieVersion>>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         MapReview(movies, "snooze", "Leave the movie out of the Cleanup queue for 90 days");
@@ -88,6 +93,7 @@ public static class MovieWriteApiEndpoints
             .Produces<MovieDetail>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         movies.MapPost("/{id:int}/actors", AddActorAsync)
@@ -95,12 +101,14 @@ public static class MovieWriteApiEndpoints
             .Produces<MovieDetail>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         movies.MapDelete("/{id:int}/actors/{actorId:int}", RemoveActorAsync)
             .WithSummary("Take a tracked actor out of the movie's cast")
             .Produces<MovieDetail>()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         movies.MapDelete("/{id:int}/cast", RemoveCastNameAsync)
@@ -108,6 +116,7 @@ public static class MovieWriteApiEndpoints
             .Produces<MovieDetail>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         movies.MapPost("/{id:int}/tags", AddTagAsync)
@@ -115,12 +124,14 @@ public static class MovieWriteApiEndpoints
             .Produces<MovieDetail>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         movies.MapDelete("/{id:int}/tags/{tagId:int}", RemoveTagAsync)
             .WithSummary("Take a tag off the movie; with includeClips, off its scenes, highlights and apexes too")
             .Produces<MovieDetail>()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         movies.MapPost("/{id:int}/rescan", RescanAsync)
@@ -145,6 +156,7 @@ public static class MovieWriteApiEndpoints
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status410Gone)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         movies.MapPost("/{id:int}/nfo/check", CheckNfoAsync)
@@ -181,6 +193,7 @@ public static class MovieWriteApiEndpoints
             .WithSummary(summary)
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
     internal static IResult Invalid(string field, string message) => ApiError.Invalid(field, message).ToProblem();

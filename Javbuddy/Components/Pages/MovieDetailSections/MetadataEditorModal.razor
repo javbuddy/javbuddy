@@ -208,6 +208,9 @@
     private string? saveWarning;
     private EditModel model = new();
 
+    // What the dialog opened with: only what was edited since is saved, and not over somebody else's change.
+    private MovieMetadataUpdate? loaded;
+
     // The edit model is copied from the movie each time the dialog opens, not on every parameter set: the page
     // reloads the movie after a save, which must not wipe a warning or edits that are still on screen.
     protected override void OnParametersSet()
@@ -237,11 +240,24 @@
                     .Select(ContentTypeChoice.From)
                     .ToList(),
             };
+            loaded = ReadUpdate();
             saveError = null;
             saveWarning = null;
         }
         wasShown = Show;
     }
+
+    private MovieMetadataUpdate ReadUpdate() => new(
+        model.Title,
+        model.MetaTitle,
+        model.MetaOriginalTitle,
+        model.MetaReleaseDate,
+        model.MetaStudio,
+        model.MetaLabel,
+        model.MetaSeries,
+        model.MetaDirector,
+        model.MetaDescription,
+        model.Versions.Count == 0 ? model.ContentType : null);
 
     private Task Close() => saving ? Task.CompletedTask : OnClose.InvokeAsync();
 
@@ -251,24 +267,16 @@
         saveError = null;
         saveWarning = null;
 
-        var update = new MovieMetadataUpdate(
-            model.Title,
-            model.MetaTitle,
-            model.MetaOriginalTitle,
-            model.MetaReleaseDate,
-            model.MetaStudio,
-            model.MetaLabel,
-            model.MetaSeries,
-            model.MetaDirector,
-            model.MetaDescription,
-            model.Versions.Count == 0 ? model.ContentType : null);
+        var update = ReadUpdate();
 
         OperationResult result = OperationResult.Ok();
         string? nfoWarning = null;
         var completed = await UiGuard.RunAsync(async () =>
         {
-            result = await MovieService.UpdateMetadataAsync(Movie.Id, update);
+            result = await MovieService.UpdateMetadataAsync(Movie.Id, update, loaded: loaded);
             nfoWarning = result.Success ? result.ErrorMessage : null;
+            // Saved: a second save from this dialog (after an .nfo warning) starts from these values.
+            if (result.Success) loaded = update;
             foreach (var version in model.Versions.Where(v => v.ContentType != v.Original))
             {
                 if (!result.Success) break;

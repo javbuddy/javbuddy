@@ -11,7 +11,6 @@ using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Tags;
 using Javbuddy.Services.Trickplay;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 
 namespace Javbuddy.Services.LocalLibrary;
 
@@ -197,7 +196,7 @@ public static class LocalLibraryEnvConfig
 public class LocalLibraryClient(
     IDbContextFactory<AppDbContext> dbFactory,
     IConfiguration configuration,
-    IMemoryCache cache,
+    LibraryFolderIndexCache folderIndexes,
     IMediaInfoProber mediaInfoProber,
     ILogger<LocalLibraryClient> logger,
     ITrickplayTrigger? trickplayTrigger = null,
@@ -367,7 +366,7 @@ public class LocalLibraryClient(
         {
             if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) continue;
 
-            foreach (var (code, _) in GetRootFolderIndex(root))
+            foreach (var (code, _) in await GetRootFolderIndexAsync(root, ct))
             {
                 if (seen.Add(code))
                 {
@@ -821,7 +820,7 @@ public class LocalLibraryClient(
         foreach (var root in roots)
         {
             if (string.IsNullOrWhiteSpace(root)) continue;
-            if (GetRootFolderIndex(root).TryGetValue(code, out var match)) return (root, match);
+            if ((await GetRootFolderIndexAsync(root, ct)).TryGetValue(code, out var match)) return (root, match);
         }
 
         // Last resort: the folder's name and the movie's code can be the same release with
@@ -835,7 +834,7 @@ public class LocalLibraryClient(
         foreach (var root in roots)
         {
             if (string.IsNullOrWhiteSpace(root)) continue;
-            foreach (var (folderName, folderPath) in GetRootFolderIndex(root))
+            foreach (var (folderName, folderPath) in await GetRootFolderIndexAsync(root, ct))
             {
                 if (CodeNormalization.GetZeroPaddingToleranceKey(folderName) == paddingKey) return (root, folderPath);
             }
@@ -852,14 +851,8 @@ public class LocalLibraryClient(
     // exact-name Directory.Exists fast path above is deliberately left uncached, so a folder that
     // was just created (by the torrent sorter, which names them exactly after the code) is still
     // picked up immediately rather than after the TTL.
-    private static readonly TimeSpan RootFolderIndexTtl = TimeSpan.FromSeconds(30);
-
-    private IReadOnlyDictionary<string, string> GetRootFolderIndex(string root) =>
-        cache.GetOrCreate((nameof(LocalLibraryClient), root), entry =>
-        {
-            entry.AbsoluteExpirationRelativeToNow = RootFolderIndexTtl;
-            return BuildRootFolderIndex(root);
-        })!;
+    private Task<IReadOnlyDictionary<string, string>> GetRootFolderIndexAsync(string root, CancellationToken ct) =>
+        folderIndexes.GetAsync(root, BuildRootFolderIndex, ct);
 
     private static Dictionary<string, string> BuildRootFolderIndex(string root)
     {
@@ -952,7 +945,10 @@ public class LocalLibraryClient(
         return false;
     }
 
-    public async Task<OperationResult> RefreshLocalMetadataAsync(int movieId, CancellationToken ct = default)
+    public Task<OperationResult> RefreshLocalMetadataAsync(int movieId, CancellationToken ct = default) =>
+        MovieConcurrency.RunAsync(() => RefreshLocalMetadataCoreAsync(movieId, ct));
+
+    private async Task<OperationResult> RefreshLocalMetadataCoreAsync(int movieId, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies.FindAsync(new object[] { movieId }, ct);
@@ -995,7 +991,10 @@ public class LocalLibraryClient(
         return new OperationResult(true, null);
     }
 
-    public async Task<OperationResult> RefreshMediaInfoOnlyAsync(int movieId, CancellationToken ct = default)
+    public Task<OperationResult> RefreshMediaInfoOnlyAsync(int movieId, CancellationToken ct = default) =>
+        MovieConcurrency.RunAsync(() => RefreshMediaInfoOnlyCoreAsync(movieId, ct));
+
+    private async Task<OperationResult> RefreshMediaInfoOnlyCoreAsync(int movieId, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies
@@ -1355,7 +1354,10 @@ public class LocalLibraryClient(
         movie.MediaHasTrailerFile = newValue;
     }
 
-    public async Task<OperationResult> RefreshFolderStateAsync(int movieId, CancellationToken ct = default)
+    public Task<OperationResult> RefreshFolderStateAsync(int movieId, CancellationToken ct = default) =>
+        MovieConcurrency.RunAsync(() => RefreshFolderStateCoreAsync(movieId, ct));
+
+    private async Task<OperationResult> RefreshFolderStateCoreAsync(int movieId, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies.FindAsync(new object[] { movieId }, ct);
@@ -1380,7 +1382,10 @@ public class LocalLibraryClient(
         return nfo.Success ? images : nfo;
     }
 
-    public async Task<OperationResult> RefreshLocalMetadataIfNfoChangedAsync(int movieId, CancellationToken ct = default)
+    public Task<OperationResult> RefreshLocalMetadataIfNfoChangedAsync(int movieId, CancellationToken ct = default) =>
+        MovieConcurrency.RunAsync(() => RefreshLocalMetadataIfNfoChangedCoreAsync(movieId, ct));
+
+    private async Task<OperationResult> RefreshLocalMetadataIfNfoChangedCoreAsync(int movieId, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies.FindAsync(new object[] { movieId }, ct);

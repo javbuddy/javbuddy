@@ -95,17 +95,19 @@ public class MovieAddServiceTests
     }
 
     [Fact]
-    public async Task AddAsync_FailedInsertKeepsMatchingHistory()
+    public async Task AddAsync_CodeAddedElsewhereMeanwhile_ReturnsThatMovieAndKeepsMatchingHistory()
     {
         using var factory = new TestDbContextFactory();
         await using (var db = await factory.CreateDbContextAsync())
         {
-            db.Movies.Add(new Movie { Code = "ABC-123" });
+            db.Movies.Add(new Movie { Code = "ABC-123", MetaTitle = "Added first" });
             await DeletedMovieHistory.RecordAsync(db, new Movie { Code = "ABC-123" });
             await db.SaveChangesAsync();
         }
 
-        await Assert.ThrowsAsync<DbUpdateException>(() => CreateService(factory).AddAsync("ABC-123"));
+        var result = await CreateService(factory).AddAsync("ABC-123");
+
+        Assert.Equal("Added first", result.Movie.MetaTitle);
 
         await using var readDb = await factory.CreateDbContextAsync();
         Assert.Equal("ABC-123", (await readDb.DeletedMovies.SingleAsync()).Code);

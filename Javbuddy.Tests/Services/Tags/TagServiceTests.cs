@@ -5,7 +5,6 @@ using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Tags;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -55,7 +54,7 @@ public class TagServiceTests
         var localLibraryClient = new LocalLibraryClient(
             factory,
             config,
-            new MemoryCache(new MemoryCacheOptions()),
+            new LibraryFolderIndexCache(),
             Substitute.For<IMediaInfoProber>(),
             NullLogger<LocalLibraryClient>.Instance);
         var nfoSync = new NfoSyncService(factory, localLibraryClient, NullLogger<NfoSyncService>.Instance);

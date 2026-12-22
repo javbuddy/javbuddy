@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using Javbuddy.Services.Common;
 
 namespace Javbuddy.Services.Api;
 
@@ -12,7 +13,8 @@ public enum ApiErrorKind
     /// <summary>An unknown id or code (REST 404).</summary>
     NotFound,
 
-    /// <summary>Already running, already tracked, a name another item has (REST 409).</summary>
+    /// <summary>Already running, already tracked, a name another item has, or a movie changed elsewhere while it was
+    /// being edited (REST 409).</summary>
     Conflict,
 
     /// <summary>A handoff id that's unknown or expired (REST 410).</summary>
@@ -53,6 +55,13 @@ public sealed record ApiError(
     /// <summary>The service refused: its reason, with any server path replaced.</summary>
     public static ApiError Unprocessable(string? message) =>
         new(ApiErrorKind.Unprocessable, ApiMappers.RedactPaths(message) ?? "The change couldn't be made.");
+
+    /// <summary>What a service refused: a <see cref="Conflict"/> when the movie was changed elsewhere since it was read,
+    /// else <see cref="Unprocessable"/>.</summary>
+    public static ApiError Refused(OperationResult result) =>
+        result.IsConflict
+            ? Conflict(ApiMappers.RedactPaths(result.ErrorMessage) ?? OperationResult.ChangedElsewhereMessage)
+            : Unprocessable(result.ErrorMessage);
 
     public static ApiError BadGateway(string message) => new(ApiErrorKind.BadGateway, message);
 

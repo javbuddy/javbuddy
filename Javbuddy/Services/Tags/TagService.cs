@@ -21,6 +21,9 @@ public record TagOperationResult(bool Success, string? ErrorMessage = null, Tag?
     /// <summary>Set when the change was refused because another tag already has the name: that tag's id.</summary>
     public int? DuplicateOfId { get; init; }
 
+    /// <summary>Set when the change was refused because the movie was changed elsewhere since it was read.</summary>
+    public bool IsConflict { get; init; }
+
     public static TagOperationResult Ok(Tag tag) => new(true, null, tag);
     public static TagOperationResult Fail(string error) => new(false, error, null);
     public static TagOperationResult Duplicate(int existingTagId, string error) => new(false, error, null) { DuplicateOfId = existingTagId };
@@ -240,6 +243,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
             return TagOperationResult.Fail("Tag name cannot exceed 200 characters.");
         }
 
+        using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
         if (await FindNamedAsync(db, trimmed, exceptTagId: null, ct) is { } duplicateId)
@@ -281,9 +285,9 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
             db.Tags.Add(tag);
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
         {
-            return TagOperationResult.Fail($"A tag named \"{trimmed}\" already exists.");
+            return await DuplicateNameAsync(db, trimmed, exceptTagId: null, ct);
         }
 
         return TagOperationResult.Ok(tag);
@@ -343,7 +347,6 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
         var movieIds = await db.MovieTags.Where(mt => mt.TagId == tagId).Select(mt => mt.MovieId).ToListAsync(ct);
         await TagNormalization.SyncMetaGenresAsync(db, movieIds, ct);
-        await db.SaveChangesAsync(ct);
 
         driftChecks?.Enqueue(movieIds);
 
@@ -363,6 +366,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
             return TagOperationResult.Fail("Tag name cannot exceed 200 characters.");
         }
 
+        using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
         if (await FindNamedAsync(db, trimmed, exceptTagId: tagId, ct) is { } duplicateId)
@@ -378,18 +382,33 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
         tag.Name = trimmed;
         tag.NeedsReview = false;
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
+        {
+            return await DuplicateNameAsync(db, trimmed, exceptTagId: tagId, ct);
+        }
 
         var allAffectedTagIds = new List<int> { tagId };
         allAffectedTagIds.AddRange(tag.Subtags.Select(s => s.Id));
 
         var movieIds = await db.MovieTags.Where(mt => allAffectedTagIds.Contains(mt.TagId)).Select(mt => mt.MovieId).Distinct().ToListAsync(ct);
         await TagNormalization.SyncMetaGenresAsync(db, movieIds, ct);
-        await db.SaveChangesAsync(ct);
 
         driftChecks?.Enqueue(movieIds);
 
         return TagOperationResult.Ok(tag);
+    }
+
+    /// <summary>The refusal for a name another writer took between the check and the save, naming that tag.</summary>
+    private static async Task<TagOperationResult> DuplicateNameAsync(AppDbContext db, string name, int? exceptTagId, CancellationToken ct)
+    {
+        var error = $"A tag named \"{name}\" already exists.";
+        return await FindNamedAsync(db, name, exceptTagId, ct) is { } existingId
+            ? TagOperationResult.Duplicate(existingId, error)
+            : TagOperationResult.Fail(error);
     }
 
     /// <summary>The id of the tag already named <paramref name="name"/> (other than <paramref name="exceptTagId"/>), or
@@ -446,6 +465,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
             return TagOperationResult.Fail("Cannot merge a tag into itself.");
         }
 
+        using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
         var source = await db.Tags.Include(t => t.Subtags).FirstOrDefaultAsync(t => t.Id == sourceTagId, ct);
@@ -515,7 +535,6 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         await db.SaveChangesAsync(ct);
 
         await TagNormalization.SyncMetaGenresAsync(db, affectedMovieIds, ct);
-        await db.SaveChangesAsync(ct);
 
         driftChecks?.Enqueue(affectedMovieIds);
 
@@ -524,6 +543,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
     public async Task<TagOperationResult> DeleteAsync(int tagId, CancellationToken ct = default)
     {
+        using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var tag = await db.Tags.Include(t => t.Subtags).FirstOrDefaultAsync(t => t.Id == tagId, ct);
         if (tag is null) return TagOperationResult.Fail("Tag not found.");
@@ -538,7 +558,6 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         await db.SaveChangesAsync(ct);
 
         await TagNormalization.SyncMetaGenresAsync(db, movieIds, ct);
-        await db.SaveChangesAsync(ct);
 
         // After the save, in the background: a big tag can be on hundreds of movies.
         driftChecks?.Enqueue(movieIds);
@@ -548,6 +567,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
     public async Task<TagOperationResult> IgnoreAsync(int tagId, CancellationToken ct = default)
     {
+        using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var tag = await db.Tags.Include(t => t.Subtags).FirstOrDefaultAsync(t => t.Id == tagId, ct);
         if (tag is null) return TagOperationResult.Fail("Tag not found.");
@@ -568,7 +588,6 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         await db.SaveChangesAsync(ct);
 
         await TagNormalization.SyncMetaGenresAsync(db, movieIds, ct);
-        await db.SaveChangesAsync(ct);
 
         driftChecks?.Enqueue(movieIds);
 
@@ -601,6 +620,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
     {
         if (tagIds.Count == 0) return 0;
 
+        using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var tags = await db.Tags.Include(t => t.Subtags).Where(t => tagIds.Contains(t.Id)).ToListAsync(ct);
         // Do not delete categories that currently have subtags
@@ -630,7 +650,6 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         await db.SaveChangesAsync(ct);
 
         await TagNormalization.SyncMetaGenresAsync(db, affectedMovieIds, ct);
-        await db.SaveChangesAsync(ct);
 
         driftChecks?.Enqueue(affectedMovieIds);
 
@@ -645,6 +664,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
             return TagOperationResult.Fail("Select at least one tag to merge, other than the target.");
         }
 
+        using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
         var target = await db.Tags.FirstOrDefaultAsync(t => t.Id == targetTagId, ct);
@@ -743,7 +763,6 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         await db.SaveChangesAsync(ct);
 
         await TagNormalization.SyncMetaGenresAsync(db, affectedMovieIds, ct);
-        await db.SaveChangesAsync(ct);
 
         driftChecks?.Enqueue(affectedMovieIds);
 
@@ -752,10 +771,23 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
     public async Task<TagOperationResult> AddTagToMovieAsync(int movieId, int tagId, CancellationToken ct = default)
     {
+        try
+        {
+            return await MovieConcurrency.RetryAsync(() => AddTagToMovieCoreAsync(movieId, tagId, ct));
+        }
+        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || DbConstraintErrors.IsDuplicateKey(ex))
+        {
+            return TagOperationResult.Fail(OperationResult.ChangedElsewhereMessage) with { IsConflict = true };
+        }
+    }
+
+    private async Task<TagOperationResult> AddTagToMovieCoreAsync(int movieId, int tagId, CancellationToken ct)
+    {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
-        var movieExists = await db.Movies.AnyAsync(m => m.Id == movieId, ct);
-        if (!movieExists)
+        // Tracked, so the new link raises the movie's version: a rescan working from the older tags then starts over
+        // instead of dropping this one.
+        if (await db.Movies.FindAsync([movieId], ct) is null)
         {
             return TagOperationResult.Fail("Movie not found.");
         }
@@ -788,7 +820,6 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         await db.SaveChangesAsync(ct);
 
         await TagNormalization.SyncMetaGenresAsync(db, [movieId], ct);
-        await db.SaveChangesAsync(ct);
 
         // Re-checks .nfo drift immediately rather than waiting for the next scheduled Library
         // Rescan (the genre comparison would otherwise only ever catch up on this movie's
@@ -798,9 +829,14 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         return TagOperationResult.Ok(tag);
     }
 
-    public async Task<OperationResult> RemoveTagFromMovieAsync(int movieId, int tagId, CancellationToken ct = default)
+    public Task<OperationResult> RemoveTagFromMovieAsync(int movieId, int tagId, CancellationToken ct = default) =>
+        MovieConcurrency.RunAsync(() => RemoveTagFromMovieCoreAsync(movieId, tagId, ct));
+
+    private async Task<OperationResult> RemoveTagFromMovieCoreAsync(int movieId, int tagId, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
+        // Tracked for its version; see AddTagToMovieAsync.
+        await db.Movies.FindAsync([movieId], ct);
 
         var link = await db.MovieTags.Include(mt => mt.Tag).FirstOrDefaultAsync(mt => mt.MovieId == movieId && mt.TagId == tagId, ct);
         if (link is null)
@@ -823,7 +859,6 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         await db.SaveChangesAsync(ct);
 
         await TagNormalization.SyncMetaGenresAsync(db, [movieId], ct);
-        await db.SaveChangesAsync(ct);
 
         // See AddTagToMovieAsync's matching comment: re-check .nfo drift immediately instead of
         // only on the next scheduled Library Rescan.
@@ -863,7 +898,6 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         await db.MovieTags.Where(mt => mt.MovieId == movieId && mt.TagId == tagId && !mt.IsExplicit && !mt.FromClips).ExecuteDeleteAsync(ct);
 
         await TagNormalization.SyncMetaGenresAsync(db, [movieId], ct);
-        await db.SaveChangesAsync(ct);
         await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
 
         return OperationResult.Ok();
