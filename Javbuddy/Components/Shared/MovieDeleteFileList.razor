@@ -1,0 +1,36 @@
+@* What deleting a movie's folder removes from disk: the warning, the folder, every file in it and the space that
+   frees. Shared by Movie Detail's delete dialog (once "Delete files from disk" is checked) and Cleanup's. Colours suit
+   a dark dialog; a host on a light one sets --scene-editor-muted, --scene-editor-border and --delete-files-alert-fg. *@
+@if (Preview is null)
+{
+    <p class="movie-delete-files-note">Listing files…</p>
+}
+else if (Preview.ErrorMessage is not null)
+{
+    <p class="movie-delete-files-error" role="alert">@Preview.ErrorMessage</p>
+}
+else
+{
+    <p class="movie-delete-files-warning" role="alert">This permanently deletes the folder below and everything in it from disk. It can't be undone.</p>
+    <div class="movie-delete-files-folder">@Preview.FolderPath</div>
+    @if (Preview.Files.Count > 0)
+    {
+        <ul class="movie-delete-files-list">
+            @foreach (var file in Preview.Files)
+            {
+                <li>
+                    <span class="movie-delete-files-name">@file.RelativePath</span>
+                    <span class="movie-delete-files-size">@ByteSizeFormatter.Format(file.SizeBytes)</span>
+                </li>
+            }
+        </ul>
+    }
+    <div class="movie-delete-files-total">
+        @Preview.Files.Count @(Preview.Files.Count == 1 ? "file" : "files"), @ByteSizeFormatter.Format(Preview.TotalBytes) freed
+    </div>
+}
+
+@code {
+    /// <summary>The folder's listing (<see cref="IMovieService.GetFolderDeletePreviewAsync"/>); null while it is read.</summary>
+    [Parameter, EditorRequired] public MovieFolderDeletePreview? Preview { get; set; }
+}

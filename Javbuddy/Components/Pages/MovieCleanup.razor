@@ -275,24 +275,9 @@
             </div>
         </div>
 
-        @if (showDeleteConfirm && !reviewMode)
+        @if (movieToDelete is not null && movieToDelete.Id == currentMovie.Id && !reviewMode)
         {
-            <div class="cleanup-modal-overlay">
-                <div class="cleanup-modal-box">
-                    <div class="cleanup-modal-head">Delete movie?</div>
-                    <div class="cleanup-modal-body">
-                        Delete <strong>@currentMovie.Code</strong> — @currentMovie.DisplayName — and its entire folder from disk? This can't be undone.
-                        @if (currentMovie.LocalFileSizeDisplay is { } freedSize)
-                        {
-                            <div class="cleanup-modal-freed">@freedSize will be freed.</div>
-                        }
-                    </div>
-                    <div class="cleanup-modal-foot">
-                        <button type="button" class="cleanup-btn cleanup-btn-outline cleanup-modal-cancel-btn" @onclick="CancelDelete" disabled="@acting">Cancel</button>
-                        <button type="button" class="cleanup-btn cleanup-btn-danger cleanup-modal-confirm-btn" @onclick="ConfirmDeleteAsync" disabled="@acting">Delete</button>
-                    </div>
-                </div>
-            </div>
+            <MovieCleanupDeleteDialog @key="movieToDelete.Id" Movie="movieToDelete" Busy="acting" OnConfirm="ConfirmDeleteAsync" OnCancel="CancelDelete" />
         }
 
         @if (!string.IsNullOrWhiteSpace(currentMovie.Code))
@@ -318,7 +303,9 @@
     private CleanupMode mode;
     private bool unreviewedOnly = true;
     private int sessionReviewedCount;
-    private bool showDeleteConfirm;
+    // The movie the delete dialog was opened for, null while it is closed. The confirm deletes this one, never
+    // "whatever card is up": browser Back to another scope reloads the queue and swaps the card under the dialog.
+    private Movie? movieToDelete;
     private bool showCoverLightbox;
     private bool showPlayer;
 
@@ -437,7 +424,7 @@
                 return;
             }
             brokenBFrameCount = await CleanupService.GetBrokenBFrameCountAsync();
-            showDeleteConfirm = false;
+            movieToDelete = null;
             showCoverLightbox = false;
             showPlayer = false;
             vrMode = false;
@@ -554,7 +541,7 @@
         sessionReviewedCount = 0;
         sessionEnded = false;
         summary = MovieCleanupSessionSummary.Empty;
-        showDeleteConfirm = false;
+        movieToDelete = null;
         showCoverLightbox = false;
         showPlayer = false;
         vrMode = false;
@@ -584,26 +571,32 @@
         await UiGuard.RunAsync(ReloadQueueAsync, Logger, e => pageError = e, "Could not load the queue");
     }
 
-    private void RequestDelete() => showDeleteConfirm = true;
+    private void RequestDelete() => movieToDelete = currentMovie;
 
-    private void CancelDelete() => showDeleteConfirm = false;
+    private void CancelDelete() => movieToDelete = null;
 
     private async Task ConfirmDeleteAsync()
     {
-        if (currentMovie is null) return;
+        // A second click can arrive before the browser has drawn the button disabled, and a click on a dialog
+        // whose card is already gone before the dialog is: neither may delete anything.
+        if (acting || movieToDelete is not { } movie || movie.Id != currentMovie?.Id) return;
         acting = true;
         await UiGuard.RunAsync(async () =>
         {
             await ReleasePlayerAsync();
-            var result = await CleanupService.DeleteAsync(currentMovie.Id);
-            showDeleteConfirm = false;
+            var result = await CleanupService.DeleteAsync(movie.Id);
+            movieToDelete = null;
             if (!result.Success)
             {
                 actionError = result.ErrorMessage;
                 return;
             }
+            // The queue was reloaded meanwhile: its first card isn't the deleted movie, so there is nothing to drop.
+            if (currentMovie?.Id != movie.Id) return;
             await AdvanceAsync(CleanupOutcome.Deleted);
         }, Logger, e => actionError = e, "Could not delete the movie");
+        // Also after a throw: the reason is shown on the card, which the dialog would cover.
+        movieToDelete = null;
         acting = false;
     }
 
@@ -747,7 +740,7 @@
     {
         summary = MovieCleanupSessionSummary.From(CleanupService.EndSession());
         sessionEnded = true;
-        showDeleteConfirm = false;
+        movieToDelete = null;
         showCoverLightbox = false;
         showPlayer = false;
         vrMode = false;

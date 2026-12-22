@@ -1,0 +1,41 @@
+@using Javbuddy.Models
+@inject IMovieService MovieService
+@inject ILogger<MovieCleanupDeleteDialog> Logger
+
+@* Cleanup's Delete confirmation. Unlike Movie Detail's there is nothing to opt into: Cleanup always deletes the
+   movie's folder, so its files are listed as soon as the dialog opens. The page renders it only while open and does
+   the delete. *@
+<div class="cleanup-delete-theme">
+    <DeleteConfirmDialog Title="Delete movie?" Themed="true" Busy="Busy" OnConfirm="OnConfirm" OnCancel="OnCancel">
+        <p class="cleanup-delete-message">
+            Delete <strong>@Movie.Code</strong> — @Movie.DisplayName — and its entire folder from disk? This can't be undone.
+        </p>
+        @if (preview is { FolderPath: null, ErrorMessage: null })
+        {
+            <p class="cleanup-delete-message cleanup-delete-no-folder">No folder was found on disk for this movie, so only its entry in Javbuddy is removed.</p>
+        }
+        else
+        {
+            <MovieDeleteFileList Preview="preview" />
+        }
+    </DeleteConfirmDialog>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Movie Movie { get; set; } = null!;
+
+    /// <summary>An action is running: nothing in the dialog can be clicked, and Esc doesn't close it.</summary>
+    [Parameter] public bool Busy { get; set; }
+
+    [Parameter] public EventCallback OnConfirm { get; set; }
+
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private MovieFolderDeletePreview? preview;
+
+    protected override Task OnInitializedAsync() => UiGuard.RunAsync(
+        async () => preview = await MovieService.GetFolderDeletePreviewAsync(Movie.Id),
+        Logger,
+        error => preview = error is null ? null : new MovieFolderDeletePreview(null, [], 0, error),
+        "Could not list the movie's files");
+}
