@@ -171,7 +171,8 @@ public sealed record MovieVersion(
     string? VrType,
     ApiContentType ContentType);
 
-/// <summary>GET /movies/{id}/nfo: the movie's .nfo checked against Javbuddy's metadata just now. <c>direction</c> says
+/// <summary>GET /movies/{id}/nfo and POST /movies/{id}/nfo/check: the movie's .nfo checked against Javbuddy's metadata
+/// just now (only the POST records the result on the movie). <c>direction</c> says
 /// which side changed; <c>proposedNfo</c> is the .nfo as Javbuddy would write it, null when the movie has no readable
 /// .nfo. Nothing is written to the .nfo.</summary>
 public sealed record NfoStatus(

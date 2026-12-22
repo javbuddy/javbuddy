@@ -88,8 +88,17 @@ public sealed record MovieNfoConflictResolutionResult(bool Success, bool FileCha
 /// write (the sync creates the elements an .nfo lacks, so this is rare).</summary>
 public sealed record NfoDriftPushResult(int Written, int SkippedExternal, int Failed, int StillDrifting);
 
+/// <summary>A movie's .nfo compared with Javbuddy's metadata: which side changed, whether that's a conflict to resolve,
+/// and what differs.</summary>
+public sealed record MovieNfoDrift(int MovieId, string Code, NfoDriftKind Kind, bool HasConflict, string? Details);
+
 public interface INfoSyncService
 {
+    /// <summary>Compares the movie's .nfo with Javbuddy's metadata now, or null when there's no such movie. With
+    /// <paramref name="record"/> the drift found is saved on the movie, as
+    /// <see cref="CheckMovieNfoConflictAsync"/> does; without it nothing is written. Never writes the .nfo.</summary>
+    Task<MovieNfoDrift?> CheckMovieNfoDriftAsync(int movieId, bool record, CancellationToken ct = default);
+
     Task<ActorNfoSyncPreviewResult> PreviewSyncActorAsync(
         int actorId,
         IReadOnlyList<string>? extraNamesToMatch = null,
@@ -605,7 +614,12 @@ public class NfoSyncService(
             errors);
     }
 
-    public async Task<ActorNfoConflictCheckResult> CheckMovieNfoConflictAsync(int movieId, CancellationToken ct = default)
+    public async Task<ActorNfoConflictCheckResult> CheckMovieNfoConflictAsync(int movieId, CancellationToken ct = default) =>
+        await CheckMovieNfoDriftAsync(movieId, record: true, ct) is { } drift
+            ? new ActorNfoConflictCheckResult(movieId, drift.Code, drift.HasConflict, drift.Details)
+            : new ActorNfoConflictCheckResult(movieId, "", false, null);
+
+    public async Task<MovieNfoDrift?> CheckMovieNfoDriftAsync(int movieId, bool record, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies
@@ -618,18 +632,23 @@ public class NfoSyncService(
             .ThenInclude(t => t.ParentTag)
             .FirstOrDefaultAsync(m => m.Id == movieId, ct);
 
-        if (movie is null || string.IsNullOrWhiteSpace(movie.Code) || movie.Status != MovieStatus.Got)
+        if (movie is null)
         {
-            return new ActorNfoConflictCheckResult(movieId, movie?.Code ?? "", false, null);
+            return null;
+        }
+        if (string.IsNullOrWhiteSpace(movie.Code) || movie.Status != MovieStatus.Got)
+        {
+            return new MovieNfoDrift(movieId, movie.Code ?? "", movie.NfoDriftKind, false, null);
         }
 
+        // Sets the drift on the tracked movie; it only reaches the database when saved.
         var (result, changed) = await CheckMovieNfoConflictInMemoryAsync(movie, ct);
-        if (changed)
+        if (changed && record)
         {
             await db.SaveChangesAsync(ct);
         }
 
-        return result;
+        return new MovieNfoDrift(movieId, movie.Code, movie.NfoDriftKind, result.HasConflict, result.ConflictDetails);
     }
 
     /// <summary>The metadata editor modal's "Save" check; the same drift check as

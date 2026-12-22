@@ -12,6 +12,22 @@ namespace Javbuddy.Tests.Services.Actors;
 public class ActorServiceTests
 {
     [Fact]
+    public async Task ExistsAsync_IsTrueOnlyForAnActorsId()
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Actors.Add(actor);
+            await db.SaveChangesAsync();
+        }
+        var service = new ActorService(factory);
+
+        Assert.True(await service.ExistsAsync(actor.Id));
+        Assert.False(await service.ExistsAsync(actor.Id + 1));
+    }
+
+    [Fact]
     public async Task GetByRouteNameAsync_ReturnsNull_ForEmptyOrWhitespace()
     {
         using var factory = new TestDbContextFactory();

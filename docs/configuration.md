@@ -158,7 +158,8 @@ Add either one next to Javbuddy in Compose (Trawl is a self-hosted alternative t
 | `QBittorrent:ExternalUrl` | `QBittorrent__ExternalUrl` | *(none)* | Optional browser-facing URL if different from `BaseUrl`. |
 | `QBittorrent:ApiKey` | `QBittorrent__ApiKey` | *(none)* | Web UI API key, generated in qBittorrent under Options → Web UI → API Key. Requires qBittorrent 5.2.0 or later. |
 | `QBittorrent:Category` | `QBittorrent__Category` | *(none)* | Torrent category monitored and assigned by Javbuddy (e.g. `jav`). |
-| `QBittorrent:SyncIntervalSeconds`| `QBittorrent__SyncIntervalSeconds` | `30` | Background poll interval in seconds for downloading torrent status. |
+
+Javbuddy syncs download status from qBittorrent once a minute (this isn't configurable). **Activity > Queue** also polls qBittorrent directly while it's open, so progress there updates more often. A grab whose torrent doesn't show up in qBittorrent (in the configured category) within an hour leaves the queue and is listed as **Error** in **Activity > History**.
 
 ### Local Library & Filesystem
 
@@ -273,7 +274,7 @@ if [ -n "$ALBUM" ]; then args+=(-F "albumId=$ALBUM"); fi
 curl -sS -H "X-Api-Key: $JAVBUDDY_API_KEY" "${args[@]}" "https://<host>/api/v1/actors/$ACTOR/photos"
 ```
 
-The gallery's limits apply: images up to `ImageUpload__MaxSizeMb`, at most `ImageUpload__MaxBatchFiles` files a request (split a larger folder), and one refused file refuses the whole request.
+The gallery's limits apply: images up to `ImageUpload__MaxSizeMb`, at most `ImageUpload__MaxBatchFiles` files a request (split a larger folder), and one refused file refuses the whole request. The whole request can hold at most the batch limit times the image size limit, and never less than 4 GB (with the defaults, about 10 GB), clips included; one over that, or over the free space where the server buffers uploads, is a 422.
 
 ### Path Mapping
 
@@ -313,7 +314,7 @@ Controls the maximum permitted file size and batch file count when uploading act
 
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
-| `ImageUpload:MaxSizeMb` | `ImageUpload__MaxSizeMb` | `20` | Maximum image upload file size in megabytes. Video clips (MP4/WebM) uploaded to an actor photo gallery are exempt. |
+| `ImageUpload:MaxSizeMb` | `ImageUpload__MaxSizeMb` | `20` | Maximum image upload file size in megabytes. Video clips (MP4/WebM) uploaded to an actor photo gallery are exempt, but count toward the API's limit for a whole upload request: this times `ImageUpload__MaxBatchFiles`, at least 4 GB. |
 | `ImageUpload:MaxBatchFiles` | `ImageUpload__MaxBatchFiles` | `500` | Maximum number of images allowed per actor photo upload batch. |
 
 ### Storage Tiers

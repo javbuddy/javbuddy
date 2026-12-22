@@ -5,6 +5,7 @@ using System.Text.Json;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Api;
 using Javbuddy.Services.Images;
 using Javbuddy.Startup.Api;
 using Javbuddy.Tests.TestSupport;
@@ -90,10 +91,9 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
 
     private async Task<int> SeedPhotoAsync(int actorId, int? albumId = null)
     {
-        var before = (await GalleryAsync(actorId)).Photos.Select(p => p.Id).ToHashSet();
-        var result = await WithServiceAsync<IActorPhotoService, Javbuddy.Services.Common.OperationResult>(photos => photos.UploadAsync(actorId, [Png()], albumId));
+        var result = await WithServiceAsync<IActorPhotoService, ActorPhotoUploadResult>(photos => photos.UploadAsync(actorId, [Png()], albumId));
         Assert.True(result.Success, result.ErrorMessage);
-        return (await GalleryAsync(actorId)).Photos.Single(p => !before.Contains(p.Id)).Id;
+        return Assert.Single(result.PhotoIds);
     }
 
     private async Task<int> SeedAlbumAsync(int actorId, string name)
@@ -175,6 +175,53 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         var problem = await ProblemAsync(await Client().PostAsync($"/api/v1/actors/{actor.Id}/photos", form), HttpStatusCode.UnprocessableEntity);
 
         Assert.Contains($"{ImageUploadSettings.Default.MaxSizeMb} MB", problem.GetProperty("detail").GetString());
+    }
+
+    // API-6 (#293): the upload used to have no request limit at all, though the form is buffered to disk whole.
+    [Fact]
+    public void AddPhotos_HasAFiniteRequestLimit_BelowTheFormsOwn()
+    {
+        var endpoint = factory.Services.GetRequiredService<EndpointDataSource>().Endpoints
+            .OfType<RouteEndpoint>()
+            .Single(e => e.RoutePattern.RawText == "/api/v1/actors/{id:int}/photos"
+                && e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Contains("POST") == true);
+
+        var requestLimit = endpoint.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize;
+        var formLimit = endpoint.Metadata.GetMetadata<IFormOptionsMetadata>()?.MultipartBodyLengthLimit;
+
+        Assert.Equal(ApiActorPhotoOperations.PhotosRequestLimit(ImageUploadSettings.Default), requestLimit);
+        Assert.True(formLimit > requestLimit, $"form limit {formLimit}, request limit {requestLimit}");
+    }
+
+    [Fact]
+    public async Task AddPhotos_AFullBatchIntoAnAlbumFits_AndMoreFilesAre422_AddingNothing()
+    {
+        const int max = 3;
+        using var smallBatches = factory.WithWebHostBuilder(builder => builder.UseSetting("ImageUpload:MaxBatchFiles", $"{max}"));
+        var client = smallBatches.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
+        var actor = await SeedActorAsync("Gallerybatch");
+        var albumId = await SeedAlbumAsync(actor.Id, "Batch");
+        var url = $"/api/v1/actors/{actor.Id}/photos";
+        MultipartFormDataContent Batch(int count)
+        {
+            var form = Form([.. Enumerable.Range(0, count).Select(i => ("files", $"{i}.png", Png()))]);
+            form.Add(new StringContent(albumId.ToString(System.Globalization.CultureInfo.InvariantCulture)), "albumId");
+            return form;
+        }
+
+        // One over is refused by the service, many over already while the form is read.
+        foreach (var count in new[] { max + 1, max + 50 })
+        {
+            using var tooMany = Batch(count);
+            var problem = await ProblemAsync(await client.PostAsync(url, tooMany), HttpStatusCode.UnprocessableEntity);
+            Assert.Equal($"You can upload at most {max} photos at a time.", problem.GetProperty("detail").GetString());
+        }
+        Assert.Empty((await GalleryAsync(actor.Id)).Photos);
+
+        using var full = Batch(max);
+        var added = await JsonAsync(await client.PostAsync(url, full), HttpStatusCode.Created);
+        Assert.Equal(max, added.GetProperty("photos").GetArrayLength());
     }
 
     [Fact]

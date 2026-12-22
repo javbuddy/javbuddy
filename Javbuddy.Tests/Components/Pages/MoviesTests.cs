@@ -73,7 +73,8 @@ public class MoviesTests : BunitContext
         Services.AddSingleton(sp => new NfoDriftPushLauncher(
             new BackgroundJobRunner(sp.GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>()),
             new TaskActivityTracker(new ScheduledTaskChangeNotifier(), TimeProvider.System),
-            sp.GetRequiredService<MovieChangeNotifier>()));
+            sp.GetRequiredService<MovieChangeNotifier>(),
+            TimeProvider.System));
         // Movies.razor resolves PersistentComponentState optionally (via IServiceProvider) so it
         // degrades gracefully — normal DB load, no persist/restore — when it's not registered,
         // exactly like here: bUnit's DI container doesn't wire up ASP.NET Core's real hosting

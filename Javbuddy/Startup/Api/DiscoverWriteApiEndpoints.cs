@@ -30,9 +30,9 @@ public static class DiscoverWriteApiEndpoints
     public static async Task<IResult> AddAsync(HttpContext http, int candidateId, IMovieDiscoveryService discovery, IMovieDetailQueryService details, CancellationToken ct)
     {
         var outcome = await ApiDiscoveryOperations.AddAsync(candidateId, discovery, ct);
-        return outcome.Error is { } error
-            ? error.ToProblem()
-            : await MovieWriteApiEndpoints.CreatedAsync(http, outcome.Value!, details, ct);
+        return !outcome.IsSuccess
+            ? outcome.Error.ToProblem()
+            : await MovieWriteApiEndpoints.CreatedAsync(http, outcome.Value, details, ct);
     }
 
     public static Task<IResult> DismissAsync(int candidateId, IMovieDiscoveryService discovery, CancellationToken ct) =>
