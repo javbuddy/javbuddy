@@ -331,14 +331,22 @@ jobs:
           if images=$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Image}}' 2> inspect.err); then
             published=$(jq -r '."linux/amd64".config.Labels."org.opencontainers.image.revision" // empty' <<< "$images")
             if [ -n "$published" ]; then
-              # "behind": this commit is an ancestor of the published one.
-              status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$published...$GITHUB_SHA" --jq .status)
+              # "behind": this commit is an ancestor of the published one. A published commit GitHub no longer
+              # has (main was rewritten) can't hold :edge, or no later run could ever move it.
+              if ! status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$published...$GITHUB_SHA" --jq .status 2> compare.err); then
+                cat compare.err >&2
+                grep -q 'HTTP 404' compare.err || exit 1
+                echo "::warning::The edge tag's commit $published no longer exists; moving the tag."
+                status=gone
+              fi
               if [ "$status" = behind ]; then
                 echo "::notice::Not moving the edge tag, which is at the newer $published; only the sha tag is pushed."
                 move=false
               fi
+            else
+              echo "::warning::The edge tag's image names no commit, so its age can't be checked; moving the tag."
             fi
-          elif ! grep -q 'not found' inspect.err; then
+          elif ! grep -q ': not found$' inspect.err; then
             cat inspect.err >&2
             exit 1
           fi

@@ -1,24 +1,25 @@
 ---
 name: seed-dev-db
-description: Use when seeding Javbuddy's development database. Creates disposable EF Core tooling for realistic manual UI testing.
+description: Use when seeding Javbuddy with many rows for a UI check, in a throwaway database. Creates disposable EF Core tooling for realistic manual UI testing.
 ---
 
-# Seeding the local dev DB for manual testing
+# Seeding a throwaway DB for manual testing
 
 Some UI behavior only shows up with enough rows — virtualized-window sliding,
 scroll position, filter debounce, pagination. Adding that many movies by hand
 through Add Movie is impractical. This skill is a disposable console project
 (same shape as the `wrapperspike` skill) that inserts synthetic `Movie`/`Actor`
-rows straight into the developer's local `Javbuddy.db` via EF Core, so you can
-open the running app in a real browser and see the behavior for yourself.
+rows via EF Core into a throwaway database of its own (`seed.db`, next to the
+tool), so you can open the app on it in a real browser and see the behavior for
+yourself. It never opens `Javbuddy/Javbuddy.db`, which may hold real data.
 
 ## When to use this vs. alternatives
 
 - **Writing an automated Playwright test that needs seeded rows** →
   `Javbuddy.E2ETests/Support/DbSeeding.cs` instead. It seeds the E2E fixture's
   isolated, throwaway per-run SQLite DB (see `E2EFixture.DbFactory` and the
-  `playwright-blazor` skill) — nothing there touches the dev DB, and this
-  skill's tool has no place in a committed test. Reuse or extend `DbSeeding`'s
+  `playwright-blazor` skill); this skill's tool has no place in a committed
+  test. Reuse or extend `DbSeeding`'s
   existing helpers (`SeedMovieAsync`, `SeedManyMoviesAsync`, etc.) rather than
   duplicating them.
 - **Verifying service/data logic against real files or real production data**
@@ -69,10 +70,11 @@ const string prefix = "SEEDTEST"; // change per session so runs don't collide
 const int count = 500; // enough to force Movies.razor's virtualized window to slide
 
 var services = new ServiceCollection();
-services.AddDbContextFactory<AppDbContext>(o => o.UseSqlite("Data Source=../../Javbuddy/Javbuddy.db;Mode=ReadWrite"));
+services.AddDbContextFactory<AppDbContext>(o => o.UseSqlite("Data Source=seed.db"));
 var dbFactory = services.BuildServiceProvider().GetRequiredService<IDbContextFactory<AppDbContext>>();
 
 await using var db = await dbFactory.CreateDbContextAsync();
+await db.Database.MigrateAsync(); // creates seed.db on the first run
 
 var movies = Enumerable.Range(0, count).Select(i => new Movie
 {
@@ -91,21 +93,33 @@ await db.SaveChangesAsync();
 Console.WriteLine($"Seeded {movies.Count} movies with prefix '{prefix}'.");
 ```
 
-Run with `dotnet run` from the project directory (the database path is relative to it).
-`Mode=ReadWrite` makes a wrong path fail instead of creating an empty database. If it fails with
+Run with `dotnet run` from the project directory (the database path is relative to it). If it fails with
 `error CS0246: The type or namespace name 'ServiceCollection' could not be
 found`, add `using Microsoft.Extensions.DependencyInjection;` — the most
 common first-run error (same as `wrapperspike`).
 
-The app doesn't need to be stopped to run this — it's a separate process
-just writing to the SQLite file. The running app's Blazor circuit won't pick
+Then start the app on that database, from the repo root (see the `debug-ui`
+skill for the rest). Its key ring and backups go next to the database file:
+
+```bash
+ConnectionStrings__Default="Data Source=$PWD/.scratch/seed-dev-db/seed.db" \
+  ASPNETCORE_ENVIRONMENT=Development dotnet run --project Javbuddy --no-launch-profile
+```
+
+The app doesn't need to be stopped to seed more rows (with another prefix) —
+it's a separate process just writing to the SQLite file. The running app's Blazor circuit won't pick
 up the new rows on its own; reload the browser tab (or navigate to the page
 again) to see them.
 
-## 3. Cleanup — always, via EF Core
+## 3. Cleanup
 
-Never leave seeded rows in the dev DB once you're done. Delete by the same
-prefix, through the same `DbContext` — not a raw `DELETE` statement:
+Stop the app and delete `.scratch/seed-dev-db/`; every seeded row is in there.
+
+Only when the user explicitly asks for rows in their own database: point the
+connection string at that file with `Mode=ReadWrite` (a wrong path then fails
+instead of creating an empty database), drop the `MigrateAsync` call, and
+afterwards delete the rows by the same prefix, through the same `DbContext` —
+not a raw `DELETE` statement:
 
 ```csharp
 // DbText.Like, not StartsWith: see docs/database-workflow.md, "Case-insensitive text".
@@ -116,7 +130,3 @@ db.Movies.RemoveRange(toRemove);
 await db.SaveChangesAsync();
 Console.WriteLine($"Removed {toRemove.Count} seeded movies.");
 ```
-
-Swap the seed block for the cleanup block in the same `Program.cs` once
-you're finished testing, run it once, and confirm the count back to 0 before
-moving on — don't leave the dev DB in a state different from how you found it.
