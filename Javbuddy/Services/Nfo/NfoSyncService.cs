@@ -63,13 +63,6 @@ public sealed record ActorNfoSyncResult(
     int FailedCount,
     IReadOnlyList<ActorNfoMovieResult> Details);
 
-public sealed record ActorNfoBatchSyncResult(
-    int TotalMoviesChecked,
-    int TotalNfosUpdated,
-    int TotalActorsUpdated,
-    int FailedCount,
-    IReadOnlyList<string> Errors);
-
 public sealed record ActorNfoConflictCheckResult(
     int MovieId,
     string MovieCode,
@@ -109,27 +102,14 @@ public interface INfoSyncService
         IReadOnlyList<string>? extraNamesToMatch = null,
         CancellationToken ct = default);
 
-    Task<ActorNfoBatchSyncResult> SyncAllActorsAsync(
-        IProgress<TaskProgress>? progress = null,
-        CancellationToken ct = default);
-
+    /// <summary>Checks the movie's .nfo for drift and records it on the movie. Never writes the .nfo: a field edited in
+    /// Javbuddy whose .nfo element is blank or absent surfaces as a conflict the user can resolve.</summary>
     Task<ActorNfoConflictCheckResult> CheckMovieNfoConflictAsync(
-        int movieId,
-        CancellationToken ct = default);
-
-    /// <summary>The metadata editor modal's "Save" check: the same drift check as
-    /// CheckMovieNfoConflictAsync. The modal never writes to the .nfo itself, so a field edited
-    /// there whose .nfo element is blank or absent surfaces as a conflict the user can resolve.</summary>
-    Task<ActorNfoConflictCheckResult> CheckMovieMetadataConflictAsync(
         int movieId,
         CancellationToken ct = default);
 
     Task<ActorNfoConflictBatchResult> DetectAllMovieConflictsAsync(
         IProgress<TaskProgress>? progress = null,
-        CancellationToken ct = default);
-
-    Task<ActorNfoSyncResult> SyncMovieNfoAsync(
-        int movieId,
         CancellationToken ct = default);
 
     Task<string?> GenerateProposedNfoAsync(
@@ -251,11 +231,7 @@ public class NfoSyncService(
                     continue;
                 }
 
-                XDocument doc;
-                await using (var stream = new FileStream(nfoPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, useAsync: true))
-                {
-                    doc = await XDocument.LoadAsync(stream, LoadOptions.PreserveWhitespace, ct);
-                }
+                var doc = await LoadNfoXmlAsync(nfoPath, LoadOptions.PreserveWhitespace, ct);
 
                 var root = doc.Root;
                 if (root is null)
@@ -272,8 +248,8 @@ public class NfoSyncService(
                     continue;
                 }
 
-                var matchingActors = FindMatchingActorElements(root, nameMatcher);
-                if (matchingActors.Count == 0)
+                var match = MatchActor(root, nameMatcher, canonicalName);
+                if (match.Elements.Count == 0)
                 {
                     previews.Add(new ActorNfoMoviePreview(
                         movie.Id,
@@ -286,23 +262,13 @@ public class NfoSyncService(
                     continue;
                 }
 
-                var currentNames = matchingActors
-                    .Select(a => a.Element("name")?.Value?.Trim())
-                    .Where(n => !string.IsNullOrWhiteSpace(n))
-                    .Select(n => n!)
-                    .Distinct()
-                    .ToList();
-
-                var allMatchCanonical = matchingActors.Count == 1
-                    && string.Equals(currentNames.FirstOrDefault(), canonicalName, StringComparison.Ordinal);
-
                 previews.Add(new ActorNfoMoviePreview(
                     movie.Id,
                     movie.Code,
                     movie.Title ?? movie.MetaTitle,
                     nfoPath,
-                    allMatchCanonical ? ActorNfoMovieStatus.UpToDate : ActorNfoMovieStatus.WillUpdate,
-                    currentNames,
+                    match.IsUpToDate ? ActorNfoMovieStatus.UpToDate : ActorNfoMovieStatus.WillUpdate,
+                    match.CurrentNames,
                     canonicalName));
             }
             catch (XmlException ex)
@@ -361,14 +327,7 @@ public class NfoSyncService(
             .ToListAsync(ct);
 
         // Actors and tags loaded for the post-write drift re-check (RecordWrite).
-        var movies = await db.Movies
-            .AsSplitQuery()
-            .Include(m => m.MovieActors)
-            .ThenInclude(ma => ma.Actor)
-            .ThenInclude(a => a.Aliases)
-            .Include(m => m.MovieTags)
-            .ThenInclude(mt => mt.Tag)
-            .ThenInclude(t => t.ParentTag)
+        var movies = await WithActorsAndTags(db.Movies)
             .Where(m => movieIds.Contains(m.Id))
             .OrderBy(m => m.Code)
             .ToListAsync(ct);
@@ -405,11 +364,7 @@ public class NfoSyncService(
                     continue;
                 }
 
-                XDocument doc;
-                await using (var stream = new FileStream(nfoPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, useAsync: true))
-                {
-                    doc = await XDocument.LoadAsync(stream, LoadOptions.PreserveWhitespace, ct);
-                }
+                var doc = await LoadNfoXmlAsync(nfoPath, LoadOptions.PreserveWhitespace, ct);
 
                 var root = doc.Root;
                 if (root is null)
@@ -419,25 +374,15 @@ public class NfoSyncService(
                     continue;
                 }
 
-                var matchingActors = FindMatchingActorElements(root, nameMatcher);
-                if (matchingActors.Count == 0)
+                var match = MatchActor(root, nameMatcher, canonicalName);
+                if (match.Elements.Count == 0)
                 {
                     skippedCount++;
                     results.Add(new ActorNfoMovieResult(movie.Id, movie.Code, nfoPath, ActorNfoMovieStatus.NoMatchingActorInNfo));
                     continue;
                 }
 
-                var currentNames = matchingActors
-                    .Select(a => a.Element("name")?.Value?.Trim())
-                    .Where(n => !string.IsNullOrWhiteSpace(n))
-                    .Select(n => n!)
-                    .Distinct()
-                    .ToList();
-
-                var allMatchCanonical = matchingActors.Count == 1
-                    && string.Equals(currentNames.FirstOrDefault(), canonicalName, StringComparison.Ordinal);
-
-                if (allMatchCanonical)
+                if (match.IsUpToDate)
                 {
                     upToDateCount++;
                     results.Add(new ActorNfoMovieResult(movie.Id, movie.Code, nfoPath, ActorNfoMovieStatus.UpToDate));
@@ -446,7 +391,7 @@ public class NfoSyncService(
 
                 // Apply changes to XML
                 var preWrite = NfoDriftDetector.ReadNfo(root);
-                ConsolidateAndUpdateActorElements(matchingActors, canonicalName);
+                ConsolidateAndUpdateActorElements(match.Elements, canonicalName);
 
                 // Save back to disk preserving formatting and XML declaration
                 var written = await NfoFileWriter.WriteXmlAsync(nfoPath, doc, ct);
@@ -486,136 +431,6 @@ public class NfoSyncService(
             results);
     }
 
-    public async Task<ActorNfoBatchSyncResult> SyncAllActorsAsync(
-        IProgress<TaskProgress>? progress = null,
-        CancellationToken ct = default)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-
-        var actors = await db.Actors
-            .AsNoTracking()
-            .Include(a => a.Aliases)
-            .Where(a => a.FirstName != null && a.PlaceholderMovieId == null)
-            .ToListAsync(ct);
-
-        var actorMatchers = actors
-            .Select(a => (Actor: a, Matcher: CreateNameMatcher(a, null)))
-            .ToList();
-
-        // Actors and tags loaded for the post-write drift re-check (RecordWrite).
-        var movies = await db.Movies
-            .AsSplitQuery()
-            .Include(m => m.MovieActors)
-            .ThenInclude(ma => ma.Actor)
-            .ThenInclude(a => a.Aliases)
-            .Include(m => m.MovieTags)
-            .ThenInclude(mt => mt.Tag)
-            .ThenInclude(t => t.ParentTag)
-            .OrderBy(m => m.Id)
-            .ToListAsync(ct);
-
-        int totalMoviesChecked = 0;
-        int totalNfosUpdated = 0;
-        int totalActorsUpdated = 0;
-        int failedCount = 0;
-        var errors = new List<string>();
-
-        int totalCount = movies.Count;
-
-        for (int i = 0; i < movies.Count; i++)
-        {
-            ct.ThrowIfCancellationRequested();
-            var movie = movies[i];
-            progress?.Report(new TaskProgress(i + 1, totalCount, "Aligning .nfo actor names"));
-
-            if (string.IsNullOrWhiteSpace(movie.Code)) continue;
-
-            var nfoPath = await localLibraryClient.ResolveNfoFilePathAsync(movie.Code, ct);
-            if (nfoPath is null || !File.Exists(nfoPath)) continue;
-
-            totalMoviesChecked++;
-
-            try
-            {
-                var fileInfo = new FileInfo(nfoPath);
-                if (fileInfo.IsReadOnly)
-                {
-                    failedCount++;
-                    errors.Add($"{movie.Code}: file is read-only");
-                    continue;
-                }
-
-                XDocument doc;
-                await using (var stream = new FileStream(nfoPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, useAsync: true))
-                {
-                    doc = await XDocument.LoadAsync(stream, LoadOptions.PreserveWhitespace, ct);
-                }
-
-                var root = doc.Root;
-                if (root is null) continue;
-
-                var preWrite = NfoDriftDetector.ReadNfo(root);
-                bool nfoModified = false;
-                var renames = new List<(HashSet<string> Matcher, string Name)>();
-
-                foreach (var (actor, matcher) in actorMatchers)
-                {
-                    var canonicalName = actor.DisplayName;
-                    var matchingActors = FindMatchingActorElements(root, matcher);
-                    if (matchingActors.Count == 0) continue;
-
-                    var currentNames = matchingActors
-                        .Select(a => a.Element("name")?.Value?.Trim())
-                        .Where(n => !string.IsNullOrWhiteSpace(n))
-                        .Select(n => n!)
-                        .Distinct()
-                        .ToList();
-
-                    var alreadyUpToDate = matchingActors.Count == 1
-                        && string.Equals(currentNames.FirstOrDefault(), canonicalName, StringComparison.Ordinal);
-
-                    if (alreadyUpToDate) continue;
-
-                    ConsolidateAndUpdateActorElements(matchingActors, canonicalName);
-                    renames.Add((matcher, canonicalName));
-                    totalActorsUpdated++;
-                    nfoModified = true;
-                }
-
-                if (nfoModified)
-                {
-                    var written = await NfoFileWriter.WriteXmlAsync(nfoPath, doc, ct);
-                    if (written.Status != NfoWriteStatus.Saved)
-                    {
-                        failedCount++;
-                        errors.Add($"{movie.Code}: .nfo is {written.Status}");
-                        continue;
-                    }
-                    await SaveWriteAsync(db, movie, preWrite, root, written, written.PreviousContent, NfoWriteTrigger.ActorSync, m =>
-                    {
-                        foreach (var (matcher, name) in renames) UpdateMovieMetaActresses(m, matcher, name);
-                    }, ct);
-                    totalNfosUpdated++;
-                }
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-            {
-                // Its unsaved changes mustn't fail the next movie's save too.
-                db.StopTracking([movie.Id]);
-                failedCount++;
-                errors.Add($"{movie.Code}: {ex.Message}");
-                logger.LogWarning(ex, "Failed to align actor names in {Code} .nfo", movie.Code);
-            }
-        }
-
-        return new ActorNfoBatchSyncResult(
-            totalMoviesChecked,
-            totalNfosUpdated,
-            totalActorsUpdated,
-            failedCount,
-            errors);
-    }
-
     public async Task<ActorNfoConflictCheckResult> CheckMovieNfoConflictAsync(int movieId, CancellationToken ct = default) =>
         await CheckMovieNfoDriftAsync(movieId, record: true, ct) is { } drift
             ? new ActorNfoConflictCheckResult(movieId, drift.Code, drift.HasConflict, drift.Details)
@@ -639,15 +454,7 @@ public class NfoSyncService(
     private async Task<MovieNfoDrift?> CheckMovieNfoDriftCoreAsync(int movieId, bool record, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var movie = await db.Movies
-            .AsSplitQuery()
-            .Include(m => m.MovieActors)
-            .ThenInclude(ma => ma.Actor)
-            .ThenInclude(a => a.Aliases)
-            .Include(m => m.MovieTags)
-            .ThenInclude(mt => mt.Tag)
-            .ThenInclude(t => t.ParentTag)
-            .FirstOrDefaultAsync(m => m.Id == movieId, ct);
+        var movie = await LoadForNfoAsync(db, movieId, ct);
 
         if (movie is null)
         {
@@ -667,11 +474,6 @@ public class NfoSyncService(
 
         return new MovieNfoDrift(movieId, movie.Code, movie.NfoDriftKind, result.HasConflict, result.ConflictDetails);
     }
-
-    /// <summary>The metadata editor modal's "Save" check; the same drift check as
-    /// <see cref="CheckMovieNfoConflictAsync"/>, under the name its callers use.</summary>
-    public Task<ActorNfoConflictCheckResult> CheckMovieMetadataConflictAsync(int movieId, CancellationToken ct = default) =>
-        CheckMovieNfoConflictAsync(movieId, ct);
 
     public async Task<ActorNfoConflictBatchResult> DetectAllMovieConflictsAsync(
         IProgress<TaskProgress>? progress = null,
@@ -695,14 +497,7 @@ public class NfoSyncService(
             ct.ThrowIfCancellationRequested();
             await using var db = await dbFactory.CreateDbContextAsync(ct);
 
-            var movies = await db.Movies
-                .AsSplitQuery()
-                .Include(m => m.MovieActors)
-                .ThenInclude(ma => ma.Actor)
-                .ThenInclude(a => a.Aliases)
-                .Include(m => m.MovieTags)
-                .ThenInclude(mt => mt.Tag)
-                .ThenInclude(t => t.ParentTag)
+            var movies = await WithActorsAndTags(db.Movies)
                 .Where(m => m.Status == MovieStatus.Got && m.Code != null && m.Id > lastId)
                 .OrderBy(m => m.Id)
                 .Take(chunkSize)
@@ -772,11 +567,7 @@ public class NfoSyncService(
         {
             try
             {
-                XDocument doc;
-                await using (var stream = new FileStream(info.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, useAsync: true))
-                {
-                    doc = await XDocument.LoadAsync(stream, LoadOptions.PreserveWhitespace, ct);
-                }
+                var doc = await LoadNfoXmlAsync(info.FullName, LoadOptions.PreserveWhitespace, ct);
 
                 if (doc.Root is null)
                 {
@@ -867,7 +658,7 @@ public class NfoSyncService(
         {
             await using var retryDb = await dbFactory.CreateDbContextAsync(ct);
             // Deleted meanwhile: nothing left to record it on.
-            if (await LoadForDriftAsync(retryDb, movie.Id, ct) is not { } current) return movie;
+            if (await LoadForNfoAsync(retryDb, movie.Id, ct) is not { } current) return movie;
             await SaveAsync(retryDb, current);
             return current;
         });
@@ -882,142 +673,34 @@ public class NfoSyncService(
         }
     }
 
-    /// <summary>The movie, tracked, with the actors and tags a drift check compares.</summary>
-    private static Task<Movie?> LoadForDriftAsync(AppDbContext db, int movieId, CancellationToken ct) =>
-        db.Movies
+    /// <summary>The movie, tracked, with what a drift check compares and a proposed .nfo is built from.</summary>
+    private static Task<Movie?> LoadForNfoAsync(AppDbContext db, int movieId, CancellationToken ct) =>
+        WithActorsAndTags(db.Movies).FirstOrDefaultAsync(m => m.Id == movieId, ct);
+
+    /// <summary>Includes the actors (with aliases) and tags (with parents) <see cref="NfoDriftDetector"/> and
+    /// <see cref="ApplyProposedChanges"/> read.</summary>
+    private static IQueryable<Movie> WithActorsAndTags(IQueryable<Movie> movies) =>
+        movies
             .AsSplitQuery()
             .Include(m => m.MovieActors)
             .ThenInclude(ma => ma.Actor)
             .ThenInclude(a => a.Aliases)
             .Include(m => m.MovieTags)
             .ThenInclude(mt => mt.Tag)
-            .ThenInclude(t => t.ParentTag)
-            .FirstOrDefaultAsync(m => m.Id == movieId, ct);
+            .ThenInclude(t => t.ParentTag);
 
-    public async Task<ActorNfoSyncResult> SyncMovieNfoAsync(int movieId, CancellationToken ct = default)
+    /// <summary>Parses the .nfo from the file rather than from text, so a declared non-UTF-8 encoding is honoured. A
+    /// caller that writes the document back passes PreserveWhitespace, to keep the file's formatting.</summary>
+    private static async Task<XDocument> LoadNfoXmlAsync(string nfoPath, LoadOptions options, CancellationToken ct)
     {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var movie = await db.Movies
-            .AsSplitQuery()
-            .Include(m => m.MovieActors)
-            .ThenInclude(ma => ma.Actor)
-            .ThenInclude(a => a.Aliases)
-            .Include(m => m.MovieTags)
-            .ThenInclude(mt => mt.Tag)
-            .ThenInclude(t => t.ParentTag)
-            .FirstOrDefaultAsync(m => m.Id == movieId, ct);
-
-        if (movie is null || string.IsNullOrWhiteSpace(movie.Code))
-        {
-            return new ActorNfoSyncResult(0, string.Empty, 0, 0, 0, 0, 0, []);
-        }
-
-        var nfoPath = await localLibraryClient.ResolveNfoFilePathAsync(movie.Code, ct);
-        if (nfoPath is null || !File.Exists(nfoPath))
-        {
-            return new ActorNfoSyncResult(0, string.Empty, 1, 0, 0, 1, 0, [new ActorNfoMovieResult(movie.Id, movie.Code, null, ActorNfoMovieStatus.NoNfoFound)]);
-        }
-
-        var fileInfo = new FileInfo(nfoPath);
-        if (fileInfo.IsReadOnly)
-        {
-            return new ActorNfoSyncResult(0, string.Empty, 1, 0, 0, 0, 1, [new ActorNfoMovieResult(movie.Id, movie.Code, nfoPath, ActorNfoMovieStatus.ReadOnly, "File is marked read-only.")]);
-        }
-
-        XDocument doc;
-        await using (var stream = new FileStream(nfoPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, useAsync: true))
-        {
-            doc = await XDocument.LoadAsync(stream, LoadOptions.PreserveWhitespace, ct);
-        }
-
-        var root = doc.Root;
-        if (root is null)
-        {
-            return new ActorNfoSyncResult(0, string.Empty, 1, 0, 0, 0, 1, [new ActorNfoMovieResult(movie.Id, movie.Code, nfoPath, ActorNfoMovieStatus.InvalidXml, "Missing root element.")]);
-        }
-
-        var linkedActors = movie.MovieActors
-            .Select(ma => ma.Actor)
-            .Where(a => a != null && a.HasName)
-            .ToList();
-
-        var preWrite = NfoDriftDetector.ReadNfo(root);
-        var renames = new List<(HashSet<string> Matcher, string Name)>();
-        bool modified = false;
-        foreach (var actor in linkedActors)
-        {
-            var canonicalName = actor.DisplayName;
-            var matcher = CreateNameMatcher(actor, null);
-            var matchingActors = FindMatchingActorElements(root, matcher, linkedActors.Count);
-            if (matchingActors.Count == 0)
-            {
-                var newActorEl = new XElement("actor", new XElement("name", canonicalName));
-                root.Add(newActorEl);
-                renames.Add((matcher, canonicalName));
-                modified = true;
-                continue;
-            }
-
-            var currentNames = matchingActors
-                .Select(a => a.Element("name")?.Value?.Trim())
-                .Where(n => !string.IsNullOrWhiteSpace(n))
-                .Distinct()
-                .ToList();
-
-            var alreadyUpToDate = matchingActors.Count == 1
-                && string.Equals(currentNames.FirstOrDefault(), canonicalName, StringComparison.Ordinal);
-
-            if (alreadyUpToDate) continue;
-
-            ConsolidateAndUpdateActorElements(matchingActors, canonicalName);
-            renames.Add((matcher, canonicalName));
-            modified = true;
-        }
-
-        if (modified)
-        {
-            var written = await NfoFileWriter.WriteXmlAsync(nfoPath, doc, ct);
-            if (written.Status != NfoWriteStatus.Saved)
-            {
-                return new ActorNfoSyncResult(0, string.Empty, 1, 0, 0, 0, 1, [new ActorNfoMovieResult(movie.Id, movie.Code, nfoPath, ToActorNfoStatus(written.Status), "File could not be written.")]);
-            }
-            await SaveWriteAsync(db, movie, preWrite, root, written, written.PreviousContent, NfoWriteTrigger.ActorSync, m =>
-            {
-                foreach (var (matcher, name) in renames) UpdateMovieMetaActresses(m, matcher, name);
-            }, ct);
-        }
-        else
-        {
-            // Nothing to write, but the actors being in sync doesn't mean every field is — report
-            // whatever drift the file (already parsed above) really has.
-            var outcome = NfoDriftDetector.Evaluate(movie, preWrite, NfoBaselineState.FromJson(movie.NfoBaselineJson));
-            ApplyOutcome(movie, outcome, fileInfo.LastWriteTimeUtc, fileInfo.Length);
-            if ((await db.SaveSkippingConflictsAsync(ct)).Count > 0) await CheckMovieNfoConflictAsync(movieId, ct);
-        }
-
-        return new ActorNfoSyncResult(
-            0,
-            string.Empty,
-            1,
-            modified ? 1 : 0,
-            modified ? 0 : 1,
-            0,
-            0,
-            [new ActorNfoMovieResult(movie.Id, movie.Code, nfoPath, ActorNfoMovieStatus.UpToDate, "Updated successfully.")]);
+        await using var stream = new FileStream(nfoPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, useAsync: true);
+        return await XDocument.LoadAsync(stream, options, ct);
     }
 
     public async Task<bool> SyncMovieMetadataToNfoAsync(int movieId, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var movie = await db.Movies
-            .AsSplitQuery()
-            .Include(m => m.MovieActors)
-            .ThenInclude(ma => ma.Actor)
-            .ThenInclude(a => a.Aliases)
-            .Include(m => m.MovieTags)
-            .ThenInclude(mt => mt.Tag)
-            .ThenInclude(t => t.ParentTag)
-            .FirstOrDefaultAsync(m => m.Id == movieId, ct);
+        var movie = await LoadForNfoAsync(db, movieId, ct);
 
         if (movie is null || string.IsNullOrWhiteSpace(movie.Code))
         {
@@ -1035,11 +718,7 @@ public class NfoSyncService(
             return false;
         }
 
-        XDocument doc;
-        await using (var stream = new FileStream(nfoPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, useAsync: true))
-        {
-            doc = await XDocument.LoadAsync(stream, LoadOptions.PreserveWhitespace, ct);
-        }
+        var doc = await LoadNfoXmlAsync(nfoPath, LoadOptions.PreserveWhitespace, ct);
 
         var root = doc.Root;
         if (root is null)
@@ -1094,15 +773,7 @@ public class NfoSyncService(
     public async Task<string?> GenerateProposedNfoAsync(int movieId, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var movie = await db.Movies
-            .AsNoTrackingWithIdentityResolution()
-            .AsSplitQuery()
-            .Include(m => m.MovieActors)
-            .ThenInclude(ma => ma.Actor)
-            .ThenInclude(a => a.Aliases)
-            .Include(m => m.MovieTags)
-            .ThenInclude(mt => mt.Tag)
-            .ThenInclude(t => t.ParentTag)
+        var movie = await WithActorsAndTags(db.Movies.AsNoTrackingWithIdentityResolution())
             .FirstOrDefaultAsync(m => m.Id == movieId, ct);
 
         if (movie is null || string.IsNullOrWhiteSpace(movie.Code)) return null;
@@ -1113,8 +784,7 @@ public class NfoSyncService(
         XDocument doc;
         try
         {
-            await using var stream = new FileStream(nfoPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, useAsync: true);
-            doc = await XDocument.LoadAsync(stream, LoadOptions.None, ct);
+            doc = await LoadNfoXmlAsync(nfoPath, LoadOptions.None, ct);
         }
         catch (XmlException)
         {
@@ -1132,40 +802,60 @@ public class NfoSyncService(
     }
 
     /// <summary>The changes the conflict review proposes (and the bulk push writes): every
-    /// descriptive field via ApplyFieldUpdates, then each linked actor renamed to its canonical
-    /// name — consolidating duplicate entries — or appended when the .nfo has no entry for it
-    /// (FindMatchingActorElements' single-actor fallback treats a lone entry as the target).
+    /// descriptive field via ApplyFieldUpdates, then the linked actors via ReconcileActors.
     /// Returns whether anything changed.</summary>
     private static bool ApplyProposedChanges(Movie movie, XElement root)
     {
-        var changed = ApplyFieldUpdates(movie, root);
-
-        var linkedActors = movie.MovieActors
+        var fieldsChanged = ApplyFieldUpdates(movie, root);
+        var actorsChanged = ReconcileActors(root, movie.MovieActors
             .Select(ma => ma.Actor)
             .Where(a => a != null && a.HasName)
-            .ToList();
+            .ToList());
+        return fieldsChanged || actorsChanged;
+    }
 
+    /// <summary>Makes the .nfo list each of a movie's linked actors once under their canonical name: a matching entry is
+    /// renamed, duplicates are consolidated, and an actor without one is appended (a lone entry counts as a lone
+    /// actor's, whatever its name: FindMatchingActorElements' single-actor fallback). Returns whether anything changed.
+    /// Unlike <see cref="SyncActorAsync"/>, which is asked about one actor and neither appends nor uses the
+    /// fallback.</summary>
+    private static bool ReconcileActors(XElement root, IReadOnlyList<Actor> linkedActors)
+    {
+        var changed = false;
         foreach (var actor in linkedActors)
         {
-            var matcher = CreateNameMatcher(actor, null);
-            var matchingActors = FindMatchingActorElements(root, matcher, linkedActors.Count);
-
-            if (matchingActors.Count == 0)
+            var match = MatchActor(root, CreateNameMatcher(actor, null), actor.DisplayName, linkedActors.Count);
+            if (match.Elements.Count == 0)
             {
                 root.Add(new XElement("actor", new XElement("name", actor.DisplayName)));
                 changed = true;
                 continue;
             }
 
-            var alreadyUpToDate = matchingActors.Count == 1
-                && string.Equals(matchingActors[0].Element("name")?.Value?.Trim(), actor.DisplayName, StringComparison.Ordinal);
-            if (alreadyUpToDate) continue;
+            if (match.IsUpToDate) continue;
 
-            ConsolidateAndUpdateActorElements(matchingActors, actor.DisplayName);
+            ConsolidateAndUpdateActorElements(match.Elements, actor.DisplayName);
             changed = true;
         }
 
         return changed;
+    }
+
+    /// <summary>An actor's entries in an .nfo, the distinct names they have there, and whether that's already just one
+    /// entry under the canonical name.</summary>
+    private sealed record ActorNfoMatch(List<XElement> Elements, IReadOnlyList<string> CurrentNames, bool IsUpToDate);
+
+    private static ActorNfoMatch MatchActor(XElement root, HashSet<string> nameMatcher, string canonicalName, int linkedActorCount = 0)
+    {
+        var elements = FindMatchingActorElements(root, nameMatcher, linkedActorCount);
+        var currentNames = elements
+            .Select(a => a.Element("name")?.Value?.Trim())
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .Select(n => n!)
+            .Distinct()
+            .ToList();
+        var upToDate = elements.Count == 1 && string.Equals(currentNames.FirstOrDefault(), canonicalName, StringComparison.Ordinal);
+        return new ActorNfoMatch(elements, currentNames, upToDate);
     }
 
     public async Task<NfoDriftPushResult> PushNfoDriftAsync(
@@ -1182,15 +872,7 @@ public class NfoSyncService(
             progress?.Report(new TaskProgress(i + 1, movieIds.Count, "Writing .nfo files"));
 
             await using var db = await dbFactory.CreateDbContextAsync(ct);
-            var movie = await db.Movies
-                .AsSplitQuery()
-                .Include(m => m.MovieActors)
-                .ThenInclude(ma => ma.Actor)
-                .ThenInclude(a => a.Aliases)
-                .Include(m => m.MovieTags)
-                .ThenInclude(mt => mt.Tag)
-                .ThenInclude(t => t.ParentTag)
-                .FirstOrDefaultAsync(m => m.Id == movieIds[i], ct);
+            var movie = await LoadForNfoAsync(db, movieIds[i], ct);
 
             if (movie is null || string.IsNullOrWhiteSpace(movie.Code) || movie.Status != MovieStatus.Got) continue;
             if (movie.NfoDriftKind is (NfoDriftKind.ExternalEdit or NfoDriftKind.BothChanged) && !includeExternal)
@@ -1209,11 +891,7 @@ public class NfoSyncService(
                     continue;
                 }
 
-                XDocument doc;
-                await using (var stream = new FileStream(nfoPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, useAsync: true))
-                {
-                    doc = await XDocument.LoadAsync(stream, LoadOptions.PreserveWhitespace, ct);
-                }
+                var doc = await LoadNfoXmlAsync(nfoPath, LoadOptions.PreserveWhitespace, ct);
                 if (doc.Root is not { } root)
                 {
                     failed++;
@@ -1268,15 +946,7 @@ public class NfoSyncService(
         }
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var movie = await db.Movies
-            .AsSplitQuery()
-            .Include(m => m.MovieActors)
-            .ThenInclude(ma => ma.Actor)
-            .ThenInclude(a => a.Aliases)
-            .Include(m => m.MovieTags)
-            .ThenInclude(mt => mt.Tag)
-            .ThenInclude(t => t.ParentTag)
-            .FirstOrDefaultAsync(m => m.Id == movieId, ct);
+        var movie = await LoadForNfoAsync(db, movieId, ct);
 
         if (movie is null || string.IsNullOrWhiteSpace(movie.Code))
         {
@@ -1354,8 +1024,7 @@ public class NfoSyncService(
 
                 // Loaded from the file (not the string) so a declared non-UTF-8 encoding is honoured,
                 // as in LocalNfoParser.ParseAsync and the drift check.
-                await using var stream = new FileStream(nfoPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, useAsync: true);
-                doc = await XDocument.LoadAsync(stream, LoadOptions.None, ct);
+                doc = await LoadNfoXmlAsync(nfoPath, LoadOptions.None, ct);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or XmlException)
             {
@@ -1404,15 +1073,7 @@ public class NfoSyncService(
     private async Task RecordDriftAfterImportAsync(int movieId, DateTime importedWriteUtc, long importedSize, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var movie = await db.Movies
-            .AsSplitQuery()
-            .Include(m => m.MovieActors)
-            .ThenInclude(ma => ma.Actor)
-            .ThenInclude(a => a.Aliases)
-            .Include(m => m.MovieTags)
-            .ThenInclude(mt => mt.Tag)
-            .ThenInclude(t => t.ParentTag)
-            .FirstOrDefaultAsync(m => m.Id == movieId, ct);
+        var movie = await LoadForNfoAsync(db, movieId, ct);
         if (movie is null || string.IsNullOrWhiteSpace(movie.Code)) return;
 
         var (result, _) = await CheckMovieNfoConflictInMemoryAsync(movie, ct);

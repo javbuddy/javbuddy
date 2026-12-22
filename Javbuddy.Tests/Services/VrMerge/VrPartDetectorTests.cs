@@ -105,4 +105,32 @@ public class VrPartDetectorTests
             "file 'D:\\plain.mp4'\n",
             result);
     }
+
+    [Fact]
+    public void DetectParts_FullWidthDigits_SortByValue()
+    {
+        var parts = new[] { "作品_１０.mp4", "作品_2.mp4", "作品_１.mp4" }.Select(n => new VrFileEntry("/d/" + n, n, 1000)).ToList();
+
+        Assert.Equal(["作品_１.mp4", "作品_2.mp4", "作品_１０.mp4"], VrPartDetector.DetectParts(parts).Select(p => p.Name));
+    }
+
+    [Fact]
+    public void DetectParts_DigitRunsTooLongForALong_SortByValue()
+    {
+        var run = new string('9', 24);
+        var parts = new[] { $"a_{run}9_2.mp4", $"a_{run}9_1.mp4", $"a_{run}8_3.mp4", "a_0000000000000000000000000000007_4.mp4" }
+            .Select(n => new VrFileEntry("/d/" + n, n, 1000)).ToList();
+
+        Assert.Equal(["a_0000000000000000000000000000007_4.mp4", $"a_{run}8_3.mp4", $"a_{run}9_1.mp4", $"a_{run}9_2.mp4"],
+            VrPartDetector.DetectParts(parts).Select(p => p.Name));
+    }
+
+    [Theory]
+    [InlineData("/d/a.mp4'\nfile '/etc/passwd")]
+    [InlineData("/d/a\rb.mp4")]
+    [InlineData("/d/a\0b.mp4")]
+    public void BuildConcatList_RefusesAControlCharacter(string path)
+    {
+        Assert.Throws<ArgumentException>(() => VrPartDetector.BuildConcatList(["/d/ok.mp4", path]));
+    }
 }

@@ -17,7 +17,7 @@ namespace Javbuddy.Services.Movies;
 /// fields, no external integration IDs). Saving only ever updates the DB — never the local .nfo
 /// directly — so <see cref="Title"/> (Javbuddy-only, no .nfo counterpart at all) isn't
 /// functionally different from the rest here (as is <see cref="ContentType"/>, where null leaves it unchanged); what differs is that the other eight feed
-/// NfoSyncService's .nfo-drift check (CheckMovieMetadataConflictAsync), surfacing a "Resolve .nfo
+/// NfoSyncService's .nfo-drift check (CheckMovieNfoConflictAsync), surfacing a "Resolve .nfo
 /// Conflict" the user reviews as a diff and applies (or not) themselves, the same way the cast
 /// editing and the tag editing already work. Movie.Notes isn't edited here, so saving
 /// leaves it untouched.</summary>
@@ -151,7 +151,7 @@ public interface IMovieService
     /// fetched javinizer-go scrape (see <see cref="FetchJavinizerMetadataAsync"/>) onto the movie.
     /// Synchronizes actor associations and tag normalization only if cast or genres were among the
     /// selected fields, then flags .nfo drift
-    /// (<see cref="INfoSyncService.CheckMovieMetadataConflictAsync"/>) without modifying the on-disk
+    /// (<see cref="INfoSyncService.CheckMovieNfoConflictAsync"/>) without modifying the on-disk
     /// .nfo directly, mirroring <see cref="UpdateMetadataAsync"/>.</summary>
     Task<OperationResult> ApplyJavinizerMetadataAsync(int movieId, MovieViewDto scraped, MovieMetadataImportOptions options, CancellationToken ct = default);
 
@@ -335,25 +335,14 @@ public class MovieService(
         var tracked = await db.Movies.FindAsync([movieId], ct);
         if (tracked is null) return OperationResult.Ok();
 
-        if (deleteFiles)
-        {
-            if (localLibraryClient is null) return OperationResult.Fail(LocalLibraryUnavailable);
-            if (await MovieFolderDeletion.DeleteAsync(localLibraryClient, db, movieId, tracked.Code, ct) is { } error) return OperationResult.Fail(error);
-        }
-
-        await DeletedMovieHistory.RecordAsync(db, tracked, ct);
-        await PlaceholderActorCleanup.DeleteImagesAsync(db, movieId, actorImageCache, actorPhotos, ct);
-        db.Movies.Remove(tracked);
-        await db.SaveChangesAsync(ct);
-        movieChangeNotifier?.NotifyChanged();
-        return OperationResult.Ok();
+        return await MovieDeletion.DeleteAsync(db, tracked, deleteFiles, localLibraryClient, actorImageCache, actorPhotos, movieChangeNotifier, ct);
     }
 
     public async Task<MovieFolderDeletePreview> GetFolderDeletePreviewAsync(int movieId, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var code = await db.Movies.Where(m => m.Id == movieId).Select(m => m.Code).FirstOrDefaultAsync(ct);
-        if (localLibraryClient is null) return new MovieFolderDeletePreview(null, [], 0, LocalLibraryUnavailable);
+        if (localLibraryClient is null) return new MovieFolderDeletePreview(null, [], 0, MovieDeletion.LocalLibraryUnavailable);
         var (folder, error) = await MovieFolderDeletion.ResolveAsync(localLibraryClient, db, movieId, code, ct);
         if (error is not null || folder is null) return new MovieFolderDeletePreview(null, [], 0, error);
 
@@ -374,8 +363,6 @@ public class MovieService(
             return new MovieFolderDeletePreview(folder, [], 0, $"Could not list the movie's folder: {ex.Message}");
         }
     }
-
-    private const string LocalLibraryUnavailable = "The local library isn't available.";
 
     public Task<OperationResult> AddActorToMovieAsync(int movieId, int actorId, CancellationToken ct = default) =>
         MovieConcurrency.RunAsync(() => AddActorToMovieCoreAsync(movieId, actorId, ct));
@@ -548,7 +535,7 @@ public class MovieService(
         if (!saved.Success) return saved;
         movieChangeNotifier?.NotifyChanged();
 
-        // Never overwrites an existing .nfo — CheckMovieMetadataConflictAsync's
+        // Never overwrites an existing .nfo — CheckMovieNfoConflictAsync's
         // drift check is what turns any resulting drift into a "Resolve .nfo Conflict" the
         // user reviews as a diff and applies (or not) themselves, mirroring how cast/tag editing
         // already only ever touch the DB. The one exception is a folder with no .nfo at all: there is
@@ -567,7 +554,7 @@ public class MovieService(
 
         if (nfoSyncService is not null)
         {
-            await nfoSyncService.CheckMovieMetadataConflictAsync(movieId, ct);
+            await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
         }
 
         // The edits are saved either way, so this is a success carrying a warning, not a failure.
@@ -752,13 +739,13 @@ public class MovieService(
         await db.SaveChangesAsync(ct);
         movieChangeNotifier?.NotifyChanged();
 
-        // Never writes to the .nfo directly — CheckMovieMetadataConflictAsync's
+        // Never writes to the .nfo directly — CheckMovieNfoConflictAsync's
         // drift check flags any resulting drift as a "Resolve .nfo Conflict" the
         // user reviews as a diff and applies (or not) themselves, mirroring UpdateMetadataAsync,
         // cast editing, and tag editing.
         if (nfoSyncService is not null)
         {
-            await nfoSyncService.CheckMovieMetadataConflictAsync(movieId, ct);
+            await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
         }
 
         return OperationResult.Ok();

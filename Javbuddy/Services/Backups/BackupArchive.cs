@@ -16,8 +16,10 @@ public static class BackupArchive
 
     /// <summary>A fresh scratch folder inside <paramref name="parent"/> (the backup folder, so the finished file moves
     /// into place on the same volume). Hidden from the backup list by its leading dot.</summary>
-    public static DirectoryInfo CreateWorkFolder(string parent) =>
-        Directory.CreateDirectory(Path.Combine(parent, ".tmp-" + Guid.NewGuid().ToString("N")));
+    public static DirectoryInfo CreateWorkFolder(string parent) => Directory.CreateDirectory(NewWorkFolderPath(parent));
+
+    /// <summary>The path of a scratch folder that doesn't exist yet, for a caller that must know it before it does.</summary>
+    public static string NewWorkFolderPath(string parent) => Path.Combine(parent, ".tmp-" + Guid.NewGuid().ToString("N"));
 
     public static string FileName(BackupKind kind, DateTime utc, int duplicate = 0) =>
         $"{FilePrefix}{KindName(kind)}-{utc:yyyyMMdd-HHmmss}{(duplicate > 0 ? $"-{duplicate}" : "")}.zip";

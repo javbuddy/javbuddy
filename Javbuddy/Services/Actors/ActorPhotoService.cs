@@ -403,6 +403,12 @@ public sealed class ActorPhotoService(
             imageBytes = await File.ReadAllBytesAsync(uploadPath, ct);
             format = ActorPhotoMedia.DetectImage(imageBytes)
                 ?? throw new UploadRejectedException("One or more images could not be processed.");
+            // Rejected now: with a source store the original is only converted when first shown.
+            using var codec = SKCodec.Create(new MemoryStream(imageBytes));
+            if (ImageConverter.ExceedsPixelLimit(codec))
+            {
+                throw new UploadRejectedException($"An image has too many pixels ({codec.Info.Width} × {codec.Info.Height}).");
+            }
         }
 
         if (format.Kind != ActorPhotoMediaKind.Still && dataStore is null)
