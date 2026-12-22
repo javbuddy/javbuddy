@@ -383,7 +383,7 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
                 db.Entry(run).Property(r => r.ProgressTotal).IsModified = true;
                 db.Entry(run).Property(r => r.ProgressStage).IsModified = true;
                 await db.SaveChangesAsync();
-                changeNotifier.NotifyChanged();
+                changeNotifier.NotifyProgress(new ScheduledTaskProgressUpdate(runId, value.Current, value.Total, value.Stage));
             }
             catch
             {

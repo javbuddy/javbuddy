@@ -178,6 +178,31 @@ public class ScheduledTaskRunnerTests
     }
 
     [Fact]
+    public async Task RunAsync_ProgressWrite_RaisesProgressChangedWithTheValues_NotChanged()
+    {
+        using var factory = new TestDbContextFactory();
+        var notifier = new ScheduledTaskChangeNotifier();
+        var task = new FakeTask("progress-task", (_, progress) =>
+        {
+            progress.Report(new TaskProgress(3, 10, "Scanning"));
+            return Task.FromResult<string?>("done");
+        });
+        var updates = new List<ScheduledTaskProgressUpdate>();
+        var changes = 0;
+        notifier.ProgressChanged += updates.Add;
+        notifier.Changed += () => changes++;
+
+        await CreateRunner(factory, notifier: notifier).RunAsync(task, CancellationToken.None);
+
+        await using var db = await factory.CreateDbContextAsync();
+        var runId = (await db.ScheduledTaskRuns.SingleAsync()).Id;
+        Assert.NotEmpty(updates);
+        Assert.All(updates, u => Assert.Equal(new ScheduledTaskProgressUpdate(runId, 3, 10, "Scanning"), u));
+        // Queued, started and ended; the progress writes don't add to them.
+        Assert.Equal(3, changes);
+    }
+
+    [Fact]
     public async Task RunAsync_AppStoppingMidRun_RecordsAnInterruptedRun()
     {
         using var factory = new TestDbContextFactory();

@@ -234,6 +234,7 @@ public static class ServiceRegistration
                 sp.GetRequiredService<IHttpClientFactory>(),
                 sp.GetService<ILogger<UpTimelyDiscoverySource>>()));
         services.AddScoped<IMovieDiscoveryService, MovieDiscoveryService>();
+        services.AddSingleton<DiscoveryEnabledCache>();
         services.AddScoped<IDiscoverySettingsService, DiscoverySettingsService>();
         services.AddScoped<IActorDiscoveryService, ActorDiscoveryService>();
         services.AddScoped<IActorService, ActorService>();

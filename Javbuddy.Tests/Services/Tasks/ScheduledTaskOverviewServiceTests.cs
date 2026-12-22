@@ -191,4 +191,30 @@ public class ScheduledTaskOverviewServiceTests
 
         Assert.Equal(firstSeen.AddDays(7), row.NextExecution);
     }
+
+    [Fact]
+    public async Task GetOverviewAsync_ReadsEveryTasksLastRunsInAFixedNumberOfQueries()
+    {
+        var counter = new SelectCommandCounter();
+        using var factory = new TestDbContextFactory(counter);
+        var t0 = new DateTime(2026, 9, 1, 12, 0, 0, DateTimeKind.Utc);
+        var tasks = Enumerable.Range(1, 9).Select(i => Task($"task-{i}", TimeSpan.FromHours(6))).ToList();
+        foreach (var task in tasks)
+        {
+            // Two failures on top of a success: the worst case, which also needs the latest success looked up.
+            await AddRunAsync(factory, task.Name, t0, t0, t0.AddMinutes(1));
+            await AddRunAsync(factory, task.Name, t0.AddHours(1), t0.AddHours(1), t0.AddHours(1).AddMinutes(1), ScheduledTaskOutcome.Failed);
+            await AddRunAsync(factory, task.Name, t0.AddHours(2), t0.AddHours(2), t0.AddHours(2).AddMinutes(1), ScheduledTaskOutcome.Failed);
+        }
+        var service = new ScheduledTaskOverviewService(factory, tasks, new ScheduledTaskRunTracker());
+        counter.Reset();
+
+        var overview = await service.GetOverviewAsync();
+
+        // Baselines, the last two runs of every task, the latest successes, the history.
+        Assert.Equal(4, counter.Count);
+        Assert.All(overview.Rows, r => Assert.Equal(t0.AddHours(2).AddMinutes(1), r.LastExecution));
+        // Each failure holds the next try back an hour from its start, but no earlier than the interval after the success.
+        Assert.All(overview.Rows, r => Assert.Equal(t0.AddMinutes(1).AddHours(6), r.NextExecution));
+    }
 }

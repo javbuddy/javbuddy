@@ -363,7 +363,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
 
         var runningWithProgress = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        notifier.Changed += () =>
+        notifier.ActivityChanged += () =>
         {
             var current = tracker.Current;
             if (current is { IsRunning: true, Message: var m } && m.StartsWith("Enriching actor", StringComparison.Ordinal))

@@ -55,30 +55,66 @@ public static class ScheduledTaskSchedule
 
     /// <summary>The task's latest finished run row (null when none) and its last runs read from it (and the run before
     /// it), from the persisted history. Only looks up the latest success separately when neither is one.</summary>
-    public static async Task<(ScheduledTaskRun? LastFinishedRun, ScheduledTaskLastRuns LastRuns)> LoadLastRunsAsync(AppDbContext db, string taskName, CancellationToken ct)
+    public static async Task<(ScheduledTaskRun? LastFinishedRun, ScheduledTaskLastRuns LastRuns)> LoadLastRunsAsync(AppDbContext db, string taskName, CancellationToken ct) =>
+        (await LoadLastRunsAsync(db, [taskName], ct))[taskName];
+
+    /// <summary>The batch form of <see cref="LoadLastRunsAsync(AppDbContext, string, CancellationToken)"/>, with the same
+    /// result for each of <paramref name="taskNames"/> (every one of them is in the result), in one query for all of them
+    /// rather than one or two per task, plus one for the latest successes of those whose last two runs weren't.</summary>
+    public static async Task<Dictionary<string, (ScheduledTaskRun? LastFinishedRun, ScheduledTaskLastRuns LastRuns)>> LoadLastRunsAsync(
+        AppDbContext db, IReadOnlyCollection<string> taskNames, CancellationToken ct)
     {
-        var latest = await db.ScheduledTaskRuns
-            .AsNoTracking()
-            .Where(r => r.TaskName == taskName && r.EndedAt != null)
-            .OrderByDescending(r => r.EndedAt)
-            .ThenByDescending(r => r.Id)
-            .Take(2)
-            .ToListAsync(ct);
-        if (latest.Count == 0) return (null, ScheduledTaskLastRuns.None);
+        var names = taskNames.Distinct(StringComparer.Ordinal).ToList();
+        // Top two per task as one statement (a ROW_NUMBER() window on both providers).
+        var latestByTask = (await db.ScheduledTaskRuns
+                .Where(r => names.Contains(r.TaskName) && r.EndedAt != null)
+                .Select(r => r.TaskName)
+                .Distinct()
+                .SelectMany(name => db.ScheduledTaskRuns
+                    .AsNoTracking()
+                    .Where(r => r.TaskName == name && r.EndedAt != null)
+                    .OrderByDescending(r => r.EndedAt)
+                    .ThenByDescending(r => r.Id)
+                    .Take(2))
+                .ToListAsync(ct))
+            .GroupBy(r => r.TaskName, StringComparer.Ordinal)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderByDescending(r => r.EndedAt).ThenByDescending(r => r.Id).ToList(),
+                StringComparer.Ordinal);
 
-        var lastFinished = latest[0];
-        var outcome = ScheduledTaskOutcomes.Of(lastFinished)!.Value;
-        var previousOutcome = latest.Count > 1 ? ScheduledTaskOutcomes.Of(latest[1]) : null;
-        var lastSuccess = outcome == ScheduledTaskOutcome.Succeeded ? lastFinished.EndedAt
-            : previousOutcome == ScheduledTaskOutcome.Succeeded ? latest[1].EndedAt
+        var needLastSuccess = latestByTask
+            .Where(t => t.Value.All(r => ScheduledTaskOutcomes.Of(r) != ScheduledTaskOutcome.Succeeded))
+            .Select(t => t.Key)
+            .ToList();
+        var lastSuccesses = needLastSuccess.Count == 0
+            ? []
             : await db.ScheduledTaskRuns
-                .Where(r => r.TaskName == taskName && r.EndedAt != null && r.Success)
-                .OrderByDescending(r => r.EndedAt)
-                .Select(r => r.EndedAt)
-                .FirstOrDefaultAsync(ct);
+                .Where(r => needLastSuccess.Contains(r.TaskName) && r.EndedAt != null && r.Success)
+                .GroupBy(r => r.TaskName)
+                .Select(g => new { TaskName = g.Key, EndedAt = g.Max(r => r.EndedAt) })
+                .ToDictionaryAsync(x => x.TaskName, x => x.EndedAt, StringComparer.Ordinal, ct);
 
-        var completion = new ScheduledTaskCompletion(lastFinished.StartedAt ?? lastFinished.QueuedAt, lastFinished.EndedAt!.Value, outcome);
-        return (lastFinished, new ScheduledTaskLastRuns(lastSuccess, completion, previousOutcome));
+        var result = new Dictionary<string, (ScheduledTaskRun?, ScheduledTaskLastRuns)>(StringComparer.Ordinal);
+        foreach (var name in names)
+        {
+            if (!latestByTask.TryGetValue(name, out var latest))
+            {
+                result[name] = (null, ScheduledTaskLastRuns.None);
+                continue;
+            }
+
+            var lastFinished = latest[0];
+            var outcome = ScheduledTaskOutcomes.Of(lastFinished)!.Value;
+            var previousOutcome = latest.Count > 1 ? ScheduledTaskOutcomes.Of(latest[1]) : null;
+            var lastSuccess = outcome == ScheduledTaskOutcome.Succeeded ? lastFinished.EndedAt
+                : previousOutcome == ScheduledTaskOutcome.Succeeded ? latest[1].EndedAt
+                : lastSuccesses.GetValueOrDefault(name);
+
+            var completion = new ScheduledTaskCompletion(lastFinished.StartedAt ?? lastFinished.QueuedAt, lastFinished.EndedAt!.Value, outcome);
+            result[name] = (lastFinished, new ScheduledTaskLastRuns(lastSuccess, completion, previousOutcome));
+        }
+        return result;
     }
 
     /// <summary>Every stored first-seen time, by task name.</summary>

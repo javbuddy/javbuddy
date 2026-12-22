@@ -28,7 +28,7 @@ public sealed class TaskActivityTracker(ScheduledTaskChangeNotifier changeNotifi
             id = ++nextId;
             activities[id] = new TaskActivity(name, message, IsRunning: true);
         }
-        changeNotifier.NotifyChanged();
+        changeNotifier.NotifyActivityChanged();
         return id;
     }
 
@@ -40,7 +40,7 @@ public sealed class TaskActivityTracker(ScheduledTaskChangeNotifier changeNotifi
             if (!activities.TryGetValue(id, out var activity) || !activity.IsRunning) return;
             activities[id] = activity with { Message = message };
         }
-        changeNotifier.NotifyChanged();
+        changeNotifier.NotifyActivityChanged();
     }
 
     public void Complete(long id, string message, bool failed = false)
@@ -50,7 +50,7 @@ public sealed class TaskActivityTracker(ScheduledTaskChangeNotifier changeNotifi
             if (!activities.TryGetValue(id, out var activity) || !activity.IsRunning) return;
             activities[id] = activity with { Message = message, IsRunning = false, Failed = failed };
         }
-        changeNotifier.NotifyChanged();
+        changeNotifier.NotifyActivityChanged();
         _ = ClearCompletedAsync(id);
     }
 
@@ -61,7 +61,7 @@ public sealed class TaskActivityTracker(ScheduledTaskChangeNotifier changeNotifi
         {
             activities.Remove(id);
         }
-        changeNotifier.NotifyChanged();
+        changeNotifier.NotifyActivityChanged();
     }
 }
 

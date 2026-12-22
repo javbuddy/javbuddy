@@ -237,6 +237,37 @@ public class SystemTasksTests : InteractiveBunitContext
     }
 
     [Fact]
+    public async Task AProgressUpdate_ChangesTheRunsRowInPlace_WithoutReReadingTheRuns()
+    {
+        var (factory, notifier) = SetUpServices();
+        int runId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var run = new ScheduledTaskRun { TaskName = "Image Cache", QueuedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow, ProgressCurrent = 1, ProgressTotal = 10 };
+            db.ScheduledTaskRuns.Add(run);
+            await db.SaveChangesAsync();
+            runId = run.Id;
+        }
+        var cut = Render<SystemTasks>();
+        cut.WaitForAssertion(() => Assert.Contains("1 / 10", cut.Find(".tasks-progress-cell").TextContent));
+
+        // The stored row now says something else: a reload would show it, the in-place update doesn't.
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var run = await db.ScheduledTaskRuns.SingleAsync();
+            run.ProgressCurrent = 99;
+            await db.SaveChangesAsync();
+        }
+        await cut.InvokeAsync(() => notifier.NotifyProgress(new ScheduledTaskProgressUpdate(runId, 5, 10, "Converting")));
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("5 / 10", cut.Find(".tasks-progress-cell").TextContent);
+            Assert.Contains("Converting", cut.Find(".tasks-progress-stage").TextContent);
+        });
+    }
+
+    [Fact]
     public async Task QueueTable_ActiveRun_ClickingCancelSignalsTokenAndShowsCancelling()
     {
         var (factory, _) = SetUpServices();

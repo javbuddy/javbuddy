@@ -13,7 +13,7 @@ public class TaskActivityTrackerTests
         var tracker = new TaskActivityTracker(notifier, clock);
         var expired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var notifications = 0;
-        notifier.Changed += () =>
+        notifier.ActivityChanged += () =>
         {
             notifications++;
             if (tracker.Current is null) expired.TrySetResult();
@@ -37,7 +37,7 @@ public class TaskActivityTrackerTests
         var notifier = new ScheduledTaskChangeNotifier();
         var tracker = new TaskActivityTracker(notifier, clock);
         var notifications = 0;
-        notifier.Changed += () => notifications++;
+        notifier.ActivityChanged += () => notifications++;
 
         var id = tracker.Start("Batch enrichment", "Starting…");
         tracker.Update(id, "Enriching actor 1 of 2 (Mikami Yua)… (50%)");
@@ -72,7 +72,7 @@ public class TaskActivityTrackerTests
         tracker.Complete(second, "Done");
         Assert.Equal("First", tracker.Current?.Name);
         var expired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        notifier.Changed += () => expired.TrySetResult();
+        notifier.ActivityChanged += () => expired.TrySetResult();
 
         clock.Advance(TimeSpan.FromSeconds(5));
         await expired.Task.WaitAsync(TimeSpan.FromSeconds(5));
