@@ -238,21 +238,25 @@
 
     // About once a second per running task: the shown run's new progress comes with the event, so no query. Progress
     // of another run (a hidden task, or one started before the shown one) doesn't change what's shown.
-    private void OnScheduledTaskProgress(ScheduledTaskProgressUpdate update) => _ = InvokeAsync(() =>
+    private void OnScheduledTaskProgress(ScheduledTaskProgressUpdate update) => UiGuard.Dispatch(InvokeAsync, () =>
     {
-        if (activeTask is not { } run || run.Id != update.RunId) return;
-        run.ProgressCurrent = update.Current;
-        run.ProgressTotal = update.Total;
-        run.ProgressStage = update.Stage;
-        StateHasChanged();
-    });
+        if (activeTask is { } run && run.Id == update.RunId)
+        {
+            run.ProgressCurrent = update.Current;
+            run.ProgressTotal = update.Total;
+            run.ProgressStage = update.Stage;
+            StateHasChanged();
+        }
+        return Task.CompletedTask;
+    }, Logger, "Updating the sidebar's task progress");
 
     // Short-lived activities live in memory (TaskActivityTracker), so a change needs no query either.
-    private void OnTaskActivityChanged() => _ = InvokeAsync(() =>
+    private void OnTaskActivityChanged() => UiGuard.Dispatch(InvokeAsync, () =>
     {
         manualActivity = TaskActivities.Current;
         StateHasChanged();
-    });
+        return Task.CompletedTask;
+    }, Logger, "Updating the sidebar's task activity");
 
     private async Task LoadActiveTaskAsync()
     {

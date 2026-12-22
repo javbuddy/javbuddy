@@ -251,16 +251,19 @@ else
 
     // About once a second per running task: the new values come with the event, so the run's queue row is updated in
     // place without a query. A run not in the table (a hidden task) is ignored.
-    private void OnScheduledTaskProgress(ScheduledTaskProgressUpdate update) => _ = InvokeAsync(() =>
+    private void OnScheduledTaskProgress(ScheduledTaskProgressUpdate update) => UiGuard.Dispatch(InvokeAsync, () =>
     {
-        if (history?.FirstOrDefault(r => r.Id == update.RunId) is not { EndedAt: null } run) return;
-        run.ProgressCurrent = update.Current;
-        run.ProgressTotal = update.Total;
-        run.ProgressStage = update.Stage;
-        // Like a reload, the running task's next update clears the "already running" notice.
-        alreadyRunningNotice = null;
-        StateHasChanged();
-    });
+        if (history?.FirstOrDefault(r => r.Id == update.RunId) is { EndedAt: null } run)
+        {
+            run.ProgressCurrent = update.Current;
+            run.ProgressTotal = update.Total;
+            run.ProgressStage = update.Stage;
+            // Like a reload, the running task's next update clears the "already running" notice.
+            alreadyRunningNotice = null;
+            StateHasChanged();
+        }
+        return Task.CompletedTask;
+    }, Logger, "Updating a task's progress");
 
     private async Task CancelRun(int runId)
     {

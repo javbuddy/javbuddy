@@ -199,6 +199,10 @@ public class MovieScenesTests : BunitContext
         // The first reload runs at once; the other nine notifications are folded into one more a second later.
         cut.WaitForAssertion(() => wall.Received(1).GetPageAsync(
             Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()));
+        cut.WaitForAssertion(() => wall.Received(2).GetPageAsync(
+            Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()),
+            TimeSpan.FromSeconds(5));
+        // Nothing more after it.
         await Task.Delay(TimeSpan.FromSeconds(1.5));
         await wall.Received(2).GetPageAsync(
             Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
