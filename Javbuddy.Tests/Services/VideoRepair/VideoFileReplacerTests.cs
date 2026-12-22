@@ -1,6 +1,8 @@
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.VideoRepair;
+using Javbuddy.Tests.TestSupport;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.VideoRepair;
@@ -55,7 +57,8 @@ public sealed class VideoFileReplacerTests : IDisposable
                 return FfmpegRunResult.Ok();
             },
             verify ?? (_ => null),
-            logger: null,
+            NullLogger.Instance,
+            TestServices.LibraryStagingJournal(),
             CancellationToken.None);
 
     private void AssertOriginalKept()
@@ -174,7 +177,7 @@ public sealed class VideoFileReplacerTests : IDisposable
         Func<string, Task<FfmpegRunResult>> produce,
         Func<FfprobeMediaInfo, string?>? verify = null,
         CancellationToken ct = default) =>
-        VideoFileReplacer.ReplaceAsync(videoPath, ffmpeg, produce, verify ?? (_ => null), logger: null, ct);
+        VideoFileReplacer.ReplaceAsync(videoPath, ffmpeg, produce, verify ?? (_ => null), NullLogger.Instance, TestServices.LibraryStagingJournal(), ct);
 
     [Fact]
     public async Task ReplaceAsync_FfmpegFails_KeepsTheOriginalAndRemovesThePartialOutput()

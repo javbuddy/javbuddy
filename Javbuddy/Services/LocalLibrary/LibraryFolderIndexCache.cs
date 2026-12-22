@@ -3,11 +3,10 @@ namespace Javbuddy.Services.LocalLibrary;
 /// <summary>Each library root's folder index, kept for <see cref="Lifetime"/>. A singleton, so that however many posters,
 /// circuits and API calls miss it at once, the root (often a network share) is walked once and they share the
 /// result.</summary>
-public sealed class LibraryFolderIndexCache(TimeProvider? timeProvider = null)
+public sealed class LibraryFolderIndexCache(TimeProvider time)
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(30);
 
-    private readonly TimeProvider time = timeProvider ?? TimeProvider.System;
     private readonly Lock gate = new();
     private readonly Dictionary<string, Entry> entries = new(StringComparer.Ordinal);
 

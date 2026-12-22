@@ -9,7 +9,7 @@ public sealed class ImageCacheEvictionWorker(
     ImageCacheSizeTracker sizeTracker,
     IServiceScopeFactory scopeFactory,
     ILogger<ImageCacheEvictionWorker> logger,
-    DatabaseMaintenanceGate? maintenanceGate = null) : BackgroundService
+    DatabaseMaintenanceGate maintenanceGate) : BackgroundService
 {
     private static readonly TimeSpan FailureDelay = TimeSpan.FromSeconds(30);
 
@@ -20,7 +20,7 @@ public sealed class ImageCacheEvictionWorker(
             try
             {
                 await sizeTracker.WaitForEvictionRequestAsync(stoppingToken);
-                using var access = maintenanceGate is null ? null : await maintenanceGate.EnterSharedAsync(stoppingToken);
+                using var access = await maintenanceGate.EnterSharedAsync(stoppingToken);
                 await using var scope = scopeFactory.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<IImageCacheMaintenanceService>().EvictIfOverLimitAsync(stoppingToken);
             }

@@ -47,7 +47,7 @@ public class ActorEnrichmentServiceTests
         imageCacheService.GetOrCreateBothAsync(actorId, Arg.Any<CancellationToken>())
             .Returns(("/cache/thumb.webp", "/cache/full.webp"));
 
-        var service = new ActorEnrichmentService([source], factory, imageCacheService);
+        var service = TestServices.ActorEnrichmentService([source], factory, imageCacheService);
 
         var result = await service.EnrichActorAsync(actorId);
 
@@ -85,7 +85,7 @@ public class ActorEnrichmentServiceTests
         source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns(new ActorMetadataResult { SourceName = "Local", JapaneseNameKanji = "三上悠亜", Aliases = ["Yuachan"] });
 
-        var result = await new ActorEnrichmentService([source], factory).EnrichActorAsync(actorId);
+        var result = await TestServices.ActorEnrichmentService([source], factory).EnrichActorAsync(actorId);
 
         Assert.True(result.Success);
         await using var verifyDb = await factory.CreateDbContextAsync();
@@ -116,7 +116,7 @@ public class ActorEnrichmentServiceTests
         source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns(new ActorMetadataResult { SourceName = "Local", JapaneseNameKanji = "三上悠亜", Aliases = ["Yuachan"] });
 
-        await new ActorEnrichmentService([source], factory).EnrichAllAsync();
+        await TestServices.ActorEnrichmentService([source], factory).EnrichAllAsync();
 
         await using var verifyDb = await factory.CreateDbContextAsync();
         Assert.Equal("Mikami Yua", (await verifyDb.Movies.SingleAsync(m => m.Id == movieId)).MetaActresses);
@@ -146,7 +146,7 @@ public class ActorEnrichmentServiceTests
         source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns(new ActorMetadataResult { SourceName = "Local", HeightCm = 160 });
 
-        var result = await new ActorEnrichmentService([source], factory).EnrichActorAsync(actorId);
+        var result = await TestServices.ActorEnrichmentService([source], factory).EnrichActorAsync(actorId);
 
         Assert.True(result.Success);
         await using var verifyDb = await factory.CreateDbContextAsync();
@@ -184,7 +184,7 @@ public class ActorEnrichmentServiceTests
                 JapaneseNameKanji = "New Kanji"
             });
 
-        var service = new ActorEnrichmentService([source], factory);
+        var service = TestServices.ActorEnrichmentService([source], factory);
 
         // When OverwriteExisting = false (default)
         var resultNoOverwrite = await service.EnrichActorAsync(actorId, new ActorEnrichmentOptions { OverwriteExisting = false });
@@ -239,7 +239,7 @@ public class ActorEnrichmentServiceTests
             .Returns(new ActorMetadataResult { SourceName = "Primary", JapaneseNameKanji = "Primary Kanji" });
 
         // Register in reverse order to verify priority sorting
-        var service = new ActorEnrichmentService([sourcePriority20, sourcePriority10], factory);
+        var service = TestServices.ActorEnrichmentService([sourcePriority20, sourcePriority10], factory);
 
         var result = await service.EnrichActorAsync(actorId);
 
@@ -255,7 +255,7 @@ public class ActorEnrichmentServiceTests
     public async Task EnrichActorAsync_ReturnsFail_WhenActorNotFound()
     {
         using var factory = new TestDbContextFactory();
-        var service = new ActorEnrichmentService([], factory);
+        var service = TestServices.ActorEnrichmentService([], factory);
 
         var result = await service.EnrichActorAsync(99999);
         Assert.False(result.Success);
@@ -281,7 +281,7 @@ public class ActorEnrichmentServiceTests
         onDemandSource.CanAutoEnrich.Returns(false);
         onDemandSource.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
 
-        var service = new ActorEnrichmentService([onDemandSource], factory);
+        var service = TestServices.ActorEnrichmentService([onDemandSource], factory);
 
         var result = await service.EnrichActorAsync(actorId);
 
@@ -311,7 +311,7 @@ public class ActorEnrichmentServiceTests
         onDemandSource.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns(new ActorMetadataResult { SourceName = "OnDemandOnly", JapaneseNameKanji = "OnDemand Kanji" });
 
-        var service = new ActorEnrichmentService([onDemandSource], factory);
+        var service = TestServices.ActorEnrichmentService([onDemandSource], factory);
 
         var result = await service.EnrichActorAsync(actorId, new ActorEnrichmentOptions { Source = "OnDemandOnly" });
 
@@ -386,7 +386,7 @@ public class ActorEnrichmentServiceTests
             .Returns(Task.FromException<bool>(new InvalidOperationException("Unexpected failure")));
 
         var logger = Substitute.For<ILogger<ActorEnrichmentService>>();
-        var service = new ActorEnrichmentService([source], factory, null, logger);
+        var service = TestServices.ActorEnrichmentService([source], factory, logger: logger);
 
         var result = await service.EnrichAllAsync();
 
@@ -417,7 +417,7 @@ public class ActorEnrichmentServiceTests
         source.LookupAsync(Arg.Do<ActorEnrichmentContext>(contexts.Add), Arg.Any<CancellationToken>())
             .Returns((ActorMetadataResult?)null);
 
-        var service = new ActorEnrichmentService([source], factory);
+        var service = TestServices.ActorEnrichmentService([source], factory);
 
         await service.EnrichAllAsync();
         await service.EnrichAllAsync();
@@ -451,7 +451,7 @@ public class ActorEnrichmentServiceTests
         source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns(new ActorMetadataResult { SourceName = "Local", JapaneseNameKanji = "Kanji" });
 
-        var service = new ActorEnrichmentService([source], factory);
+        var service = TestServices.ActorEnrichmentService([source], factory);
 
         var reports = new List<TaskProgress>();
         var progress = new ImmediateProgress<TaskProgress>(reports.Add);
@@ -497,7 +497,7 @@ public class ActorEnrichmentServiceTests
                 cts.Cancel();
                 throw new OperationCanceledException(call.Arg<CancellationToken>());
             });
-        var service = new ActorEnrichmentService([first, last], factory, null);
+        var service = TestServices.ActorEnrichmentService([first, last], factory, null);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.EnrichActorAsync(actorId, ct: cts.Token));
     }
@@ -516,7 +516,7 @@ public class ActorEnrichmentServiceTests
                 throw new OperationCanceledException(call.Arg<CancellationToken>());
             });
         var second = Source("Second", 20);
-        var service = new ActorEnrichmentService([first, second], factory, null);
+        var service = TestServices.ActorEnrichmentService([first, second], factory, null);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.EnrichActorAsync(actorId, ct: cts.Token));
         await second.DidNotReceiveWithAnyArgs().LookupAsync(default!, default);
@@ -536,7 +536,7 @@ public class ActorEnrichmentServiceTests
         var fallback = Source("Fallback", 20);
         fallback.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns(new ActorMetadataResult { SourceName = "Fallback", JapaneseNameKanji = "三上悠亜" });
-        var service = new ActorEnrichmentService([failing, fallback], factory, null);
+        var service = TestServices.ActorEnrichmentService([failing, fallback], factory, null);
 
         var result = await service.EnrichActorAsync(actorId);
 
@@ -565,7 +565,7 @@ public class ActorEnrichmentServiceTests
         source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns(new ActorMetadataResult { SourceName = "Local", HeightCm = 159, CupSize = "L" });
 
-        var service = new ActorEnrichmentService([source], factory, Substitute.For<IActorImageCacheService>());
+        var service = TestServices.ActorEnrichmentService([source], factory, Substitute.For<IActorImageCacheService>());
 
         var result = await service.EnrichActorAsync(actorId);
 
@@ -602,7 +602,7 @@ public class ActorEnrichmentServiceTests
                 BirthDate = DateTime.UtcNow.Date.AddYears(-17)
             });
 
-        var service = new ActorEnrichmentService([source], factory);
+        var service = TestServices.ActorEnrichmentService([source], factory);
 
         var result = await service.EnrichActorAsync(actorId, new ActorEnrichmentOptions { OverwriteExisting = true });
 
@@ -629,7 +629,7 @@ public class ActorEnrichmentServiceTests
         source.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
         source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns<ActorMetadataResult?>(_ => throw new ScrapeBlockedException("minnano-av.com is protected by a bot challenge"));
-        var service = new ActorEnrichmentService([source], factory);
+        var service = TestServices.ActorEnrichmentService([source], factory);
 
         var result = await service.EnrichAllAsync(new ActorEnrichmentOptions { Source = "MinnanoAv" });
 
@@ -656,7 +656,7 @@ public class ActorEnrichmentServiceTests
         source.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
         source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns<ActorMetadataResult?>(_ => throw new ScrapeBlockedException("blocked by a bot challenge"));
-        var service = new ActorEnrichmentService([source], factory);
+        var service = TestServices.ActorEnrichmentService([source], factory);
 
         var result = await service.EnrichActorAsync(actorId, new ActorEnrichmentOptions { Source = "MinnanoAv" });
 

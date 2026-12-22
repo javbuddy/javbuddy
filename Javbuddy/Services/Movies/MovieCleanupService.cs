@@ -139,13 +139,11 @@ public interface IMovieCleanupService
 public class MovieCleanupService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
-    MovieChangeNotifier? movieChangeNotifier = null,
-    IMovieCleanupSessionTracker? sessionTracker = null,
-    IActorImageCacheService? actorImageCache = null,
-    IActorPhotoService? actorPhotos = null) : IMovieCleanupService
+    MovieChangeNotifier movieChangeNotifier,
+    IMovieCleanupSessionTracker sessionTracker,
+    IActorImageCacheService actorImageCache,
+    IActorPhotoService actorPhotos) : IMovieCleanupService
 {
-    private readonly IMovieCleanupSessionTracker sessionTracker = sessionTracker ?? new MovieCleanupSessionTracker();
-
     public MovieCleanupSession? ActiveSession => sessionTracker.ActiveSession;
 
     public void StartSession(List<int> queue, CleanupOrder order, int? actorId = null, CleanupMode mode = CleanupMode.Cleanup, bool unreviewedOnly = false) =>
@@ -437,7 +435,7 @@ public class MovieCleanupService(
 
         apply(movie);
         await db.SaveChangesAsync(ct);
-        movieChangeNotifier?.NotifyChanged();
+        movieChangeNotifier.NotifyChanged();
         return OperationResult.Ok();
     }
 

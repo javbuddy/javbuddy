@@ -1,7 +1,9 @@
 using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.Tests.Services.Scenes;
@@ -43,7 +45,10 @@ public sealed class ClipActorRefreshWorkerTests : IDisposable
     public async Task Worker_RefreshesOnStart_AndOnSignal()
     {
         var first = await AddMovieAsync("WRK-001");
-        using var worker = new ClipActorRefreshWorker(factory, factory.ClipActorSignal, NullLogger<ClipActorRefreshWorker>.Instance);
+        // Its .nfo check of a movie whose tags changed resolves the .nfo service from a scope.
+        await using var services = new ServiceCollection().AddSingleton(StandIns.NfoSync()).BuildServiceProvider();
+        using var worker = new ClipActorRefreshWorker(
+            factory, factory.ClipActorSignal, NullLogger<ClipActorRefreshWorker>.Instance, services.GetRequiredService<IServiceScopeFactory>(), new DatabaseMaintenanceGate());
 
         await worker.StartAsync(CancellationToken.None);
         await WaitUntilFreshAsync(first);

@@ -15,7 +15,7 @@ public class TorrentTakeoverServiceTests
         public TestDbContextFactory Factory { get; } = new();
         public IQBittorrentClient Client { get; } = Substitute.For<IQBittorrentClient>();
         public IMovieAddService MovieAdd { get; } = Substitute.For<IMovieAddService>();
-        public TorrentChangeNotifier Notifier { get; } = new();
+        public TorrentChangeNotifier Notifier { get; } = TestServices.TorrentChangeNotifier();
         public int Notifications { get; private set; }
 
         public Fixture()

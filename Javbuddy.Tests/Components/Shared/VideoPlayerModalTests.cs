@@ -29,13 +29,13 @@ public class VideoPlayerModalTests : BunitContext
         Services.AddSingleton(trickplayService);
         Services.AddSingleton(new TrickplayGenerationTracker());
         streamService.GetMainFilePathAsync(Arg.Any<int>()).Returns("/library/ABC-123/ABC-123.mp4");
-        Services.AddSingleton<IMovieSceneService>(new MovieSceneService(factory));
-        Services.AddSingleton<IMovieDetailQueryService>(new MovieDetailQueryService(factory));
-        Services.AddSingleton<IMovieService>(new MovieService(factory));
-        Services.AddSingleton<IMovieHighlightService>(new MovieHighlightService(factory));
-        Services.AddSingleton<IMovieApexService>(new MovieApexService(factory));
+        Services.AddSingleton<IMovieSceneService>(TestServices.MovieSceneService(factory));
+        Services.AddSingleton<IMovieDetailQueryService>(TestServices.MovieDetailQueryService(factory));
+        Services.AddSingleton<IMovieService>(TestServices.MovieService(factory));
+        Services.AddSingleton<IMovieHighlightService>(TestServices.MovieHighlightService(factory));
+        Services.AddSingleton<IMovieApexService>(TestServices.MovieApexService(factory));
         Services.AddSingleton<IMovieClipService>(sp => new MovieClipService(factory, sp.GetRequiredService<IMovieSceneService>(), sp.GetRequiredService<IMovieHighlightService>(), sp.GetRequiredService<IMovieApexService>()));
-        Services.AddSingleton<IActorTagService>(new ActorTagService(factory));
+        Services.AddSingleton<IActorTagService>(TestServices.ActorTagService(factory));
         Services.AddSingleton<IClipTagInheritanceService>(new ClipTagInheritanceService(factory));
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Tags.ITagService>());
         Services.AddSingleton(Substitute.For<ISceneChapterImportService>());
@@ -45,7 +45,7 @@ public class VideoPlayerModalTests : BunitContext
         Services.AddSingleton(Substitute.For<Javbuddy.Services.SceneMedia.IHighlightMediaService>());
         Services.AddSingleton(Substitute.For<Javbuddy.Services.SceneMedia.IApexMediaService>());
         Services.AddSingleton(clipExport);
-        Services.AddSingleton(new Javbuddy.Services.SceneMedia.SceneMediaQueue(Substitute.For<IServiceScopeFactory>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Javbuddy.Services.SceneMedia.SceneMediaQueue>.Instance));
+        Services.AddSingleton(TestServices.SceneMediaQueue(Substitute.For<IServiceScopeFactory>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Javbuddy.Services.SceneMedia.SceneMediaQueue>.Instance));
         JSInterop.Mode = JSRuntimeMode.Loose;
     }
 
@@ -101,8 +101,8 @@ public class VideoPlayerModalTests : BunitContext
             await db.SaveChangesAsync();
             movieId = movie.Id;
         }
-        await new MovieSceneService(factory).AddSceneAsync(movieId, 90, null, "Bath");
-        await new MovieHighlightService(factory).AddHighlightAsync(movieId, 100, 120, "Climax");
+        await TestServices.MovieSceneService(factory).AddSceneAsync(movieId, 90, null, "Bath");
+        await TestServices.MovieHighlightService(factory).AddHighlightAsync(movieId, 100, 120, "Climax");
         IReadOnlyList<SceneItem>? reported = null;
 
         var cut = Render<VideoPlayerModal>(p => p
@@ -135,7 +135,7 @@ public class VideoPlayerModalTests : BunitContext
             await db.SaveChangesAsync();
             (first, second) = (a.Id, b.Id);
         }
-        await new MovieHighlightService(factory).AddHighlightAsync(first, 100, 120, "Climax");
+        await TestServices.MovieHighlightService(factory).AddHighlightAsync(first, 100, 120, "Climax");
         clipExport.IsAvailable.Returns(true);
         var token = CancellationToken.None;
         var pending = new TaskCompletionSource<Javbuddy.Services.ClipExport.ClipExportResult>();

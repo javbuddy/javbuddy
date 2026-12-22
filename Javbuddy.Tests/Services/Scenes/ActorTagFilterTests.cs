@@ -12,7 +12,7 @@ public sealed class ActorTagFilterTests : IDisposable
     private readonly ISceneWallQueryService wall;
     private int movieId, otherMovieId, aika, bea, blonde, brunette, scene, highlight, apex;
 
-    public ActorTagFilterTests() => wall = new RefreshingSceneWall(factory, new SceneWallQueryService(factory, new MovieSceneService(factory)));
+    public ActorTagFilterTests() => wall = new RefreshingSceneWall(factory, TestServices.SceneWallQueryService(factory, TestServices.MovieSceneService(factory)));
 
     public void Dispose() => factory.Dispose();
 
@@ -111,7 +111,7 @@ public sealed class ActorTagFilterTests : IDisposable
     public async Task MoviesGrid_MatchesTheMovieOrAnyOfItsClips_AndTheActor()
     {
         await SeedAsync();
-        var grid = new MovieGridQueryService(factory);
+        var grid = TestServices.MovieGridQueryService(factory);
 
         Assert.Equal(1, await grid.CountAsync(new MovieGridFilter(ActorTagIds: [brunette])));
         Assert.Equal(1, await grid.CountAsync(new MovieGridFilter(ActorTagIds: [blonde])));
@@ -125,7 +125,7 @@ public sealed class ActorTagFilterTests : IDisposable
     public async Task MatchAll_NeedsOneActorWithEveryTag_OnTheWallAndTheGrid()
     {
         await SeedAsync();
-        var grid = new MovieGridQueryService(factory);
+        var grid = TestServices.MovieGridQueryService(factory);
         var both = new SceneWallFilter(ActorTagIds: [blonde, brunette]);
 
         // Bea is blonde and Aika brunette: each tag is there, but no one actor has both.
@@ -162,10 +162,10 @@ public sealed class ActorTagFilterTests : IDisposable
         }
 
         Assert.Equal([scene], await SceneIdsAsync(new SceneWallFilter(ActorIds: [aika], ActorTagIds: [hair])));
-        Assert.Equal(1, await new MovieGridQueryService(factory).CountAsync(new MovieGridFilter(ActorTagIds: [hair])));
+        Assert.Equal(1, await TestServices.MovieGridQueryService(factory).CountAsync(new MovieGridFilter(ActorTagIds: [hair])));
         Assert.Contains("Hair", (await wall.GetOptionsAsync()).ActorTags.Select(t => t.Name));
         Assert.Contains("Hair › Long", (await wall.GetOptionsAsync()).ActorTags.Select(t => t.Name));
-        var grid = await new MovieGridQueryService(factory).GetLibraryOptionsAsync();
+        var grid = await TestServices.MovieGridQueryService(factory).GetLibraryOptionsAsync();
         Assert.Contains("Hair › Long", grid.ActorTags.Select(t => t.Name));
     }
 
@@ -191,7 +191,7 @@ public sealed class ActorTagFilterTests : IDisposable
         }
         string[] expected = ["Blonde", "Brunette", "Hair", "Hair › Short", "Hair colour", "Hair colour › Black"];
 
-        var grid = await new MovieGridQueryService(factory).GetLibraryOptionsAsync();
+        var grid = await TestServices.MovieGridQueryService(factory).GetLibraryOptionsAsync();
         Assert.Equal(expected, grid.ActorTags.Select(t => t.Name));
         Assert.Equal(expected, (await wall.GetOptionsAsync()).ActorTags.Select(t => t.Name));
     }

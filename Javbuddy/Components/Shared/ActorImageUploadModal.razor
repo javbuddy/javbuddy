@@ -117,8 +117,7 @@
     // markup also has a @for loop, as ActorDetail's does.
     public sealed record InitialImageSource(byte[] Bytes, string ContentType = "image/webp");
 
-    [Inject] private IServiceProvider Sp { get; set; } = default!;
-    private ImageUploadSettings UploadSettings => Sp.GetService<ImageUploadSettings>() ?? ImageUploadSettings.Default;
+    [Inject] private ImageUploadSettings UploadSettings { get; set; } = default!;
 
     private bool hasCustomImage;
     private string? selectedImageContentType;

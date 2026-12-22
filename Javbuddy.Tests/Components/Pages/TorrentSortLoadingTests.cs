@@ -2,7 +2,6 @@ using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Models;
 using Javbuddy.Services.Ffmpeg;
-using Javbuddy.Services.Metrics;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Services.VrMerge;
 using Javbuddy.Tests.TestSupport;
@@ -21,9 +20,9 @@ public class TorrentSortLoadingTests : BunitContext
 
     public TorrentSortLoadingTests()
     {
-        var state = new TorrentSortWizardState(
+        var state = TestServices.TorrentSortWizardState(
             torrentSortService, Substitute.For<IPathMappingService>(), Substitute.For<ITestLocalLibrary>(), factory,
-            new ConfigurationBuilder().Build(), Substitute.For<IVrMergeService>(), new VrMergeJobTracker(new JavbuddyMetrics()),
+            new ConfigurationBuilder().Build(), Substitute.For<IVrMergeService>(), TestServices.VrMergeJobTracker(TestServices.JavbuddyMetrics()),
             Substitute.For<IFfmpegBinaryResolver>());
         Services.AddSingleton(state);
     }

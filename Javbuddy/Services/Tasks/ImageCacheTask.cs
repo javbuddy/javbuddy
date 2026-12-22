@@ -7,7 +7,6 @@ using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.SceneMedia;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.Services.Tasks;
 
@@ -38,16 +37,14 @@ public class ImageCacheTask(
     IActorImageCacheService actorImageCacheService,
     ILocalImageCache imageCache,
     IDbContextFactory<AppDbContext> dbFactory,
-    IActorImageDataStore? dataStore = null,
-    ILogger<ImageCacheTask>? logger = null,
-    IActorPhotoService? actorPhotoService = null,
-    IDeoVrSettingsService? deoVrSettingsService = null,
-    IDeoVrThumbnailService? deoVrThumbnailService = null,
-    IDeoVrTimelineService? deoVrTimelineService = null) : IScheduledTask
+    IActorImageDataStore dataStore,
+    ILogger<ImageCacheTask> logger,
+    IActorPhotoService actorPhotoService,
+    IDeoVrSettingsService deoVrSettingsService,
+    IDeoVrThumbnailService deoVrThumbnailService,
+    IDeoVrTimelineService deoVrTimelineService) : IScheduledTask
 {
     private static readonly TimeSpan DefaultInterval = TimeSpan.FromHours(24);
-
-    private readonly ILogger<ImageCacheTask> logger = logger ?? NullLogger<ImageCacheTask>.Instance;
 
     // Under SQLite's bound-parameter limit, so one IN (...) list per statement is always valid.
     private const int DeleteBatchSize = 500;
@@ -179,7 +176,7 @@ public class ImageCacheTask(
         var sourcelessRoles = new HashSet<(string Code, string Role)>();
         var extraFanartCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
-        var deoVrEnabled = deoVrSettingsService is not null && (await deoVrSettingsService.GetEffectiveAsync(ct)).Enabled;
+        var deoVrEnabled = (await deoVrSettingsService.GetEffectiveAsync(ct)).Enabled;
         var deoVrThumbnails = deoVrEnabled ? deoVrThumbnailService : null;
         var deoVrTimelines = deoVrEnabled ? deoVrTimelineService : null;
         // With the cache disabled PregenerateAsync is null for every movie, which says nothing about its trickplay.
@@ -383,7 +380,6 @@ public class ImageCacheTask(
 
     private async Task<bool?> CacheActorPhotoBothAsync(int photoId, CancellationToken ct)
     {
-        if (actorPhotoService is null) return null;
         try
         {
             var (thumb, full) = await actorPhotoService.GetOrCreateBothAsync(photoId, ct);
@@ -591,7 +587,6 @@ public class ImageCacheTask(
     /// cancelled run is deleted by <see cref="LibraryMaintenanceTask"/>.</summary>
     private async Task DeleteUnreferencedSourcesAsync(AppDbContext db, List<(Guid Id, string? Extension)> sources, CancellationToken ct)
     {
-        if (dataStore is null) return;
         foreach (var batch in sources.DistinctBy(source => source.Id).Chunk(DeleteBatchSize))
         {
             var ids = batch.Select(source => (Guid?)source.Id).ToList();

@@ -73,8 +73,8 @@ public class MovieLocalRefreshService(
     ILocalLibraryClient localLibraryClient,
     IMediaInfoProber mediaInfoProber,
     ILogger<MovieLocalRefreshService> logger,
-    ITrickplayTrigger? trickplayTrigger = null,
-    IMainVideoChangeHandler? mainVideoChanged = null) : IMovieLocalRefreshService
+    ITrickplayTrigger trickplayTrigger,
+    IMainVideoChangeHandler mainVideoChanged) : IMovieLocalRefreshService
 {
     public Task<OperationResult> RefreshLocalMetadataAsync(int movieId, CancellationToken ct = default) =>
         MovieConcurrency.RunAsync(() => RefreshLocalMetadataCoreAsync(movieId, ct));
@@ -172,15 +172,9 @@ public class MovieLocalRefreshService(
             {
                 db.MovieFiles.RemoveRange(movie.MovieFiles);
             }
-            if (mainVideoChanged is not null)
-            {
-                await mainVideoChanged.RecordPreviousFileAsync(movieId, previousMain, default, ct);
-            }
+            await mainVideoChanged.RecordPreviousFileAsync(movieId, previousMain, default, ct);
             await db.SaveChangesAsync(ct);
-            if (mainVideoChanged is not null)
-            {
-                await mainVideoChanged.OnMovieFilesChangedAsync(movieId, previousMain, pickedByUser: false, ct);
-            }
+            await mainVideoChanged.OnMovieFilesChangedAsync(movieId, previousMain, pickedByUser: false, ct);
             return new OperationResult(false, warning);
         }
 
@@ -369,17 +363,13 @@ public class MovieLocalRefreshService(
                 movie.Code, FormatResolution(oldWidth, oldHeight), FormatResolution(primaryFile.Width, primaryFile.Height));
         }
 
-        if (mainVideoChanged is not null)
-        {
-            await mainVideoChanged.RecordPreviousFileAsync(movieId, previousMain, ClipMediaSource.From(movie.MovieFiles), ct);
-        }
+        await mainVideoChanged.RecordPreviousFileAsync(movieId, previousMain, ClipMediaSource.From(movie.MovieFiles), ct);
         await db.SaveChangesAsync(ct);
 
-        var timelineAsked = mainVideoChanged is not null
-            && await mainVideoChanged.OnMovieFilesChangedAsync(movieId, previousMain, pickedByUser: false, ct);
+        var timelineAsked = await mainVideoChanged.OnMovieFilesChangedAsync(movieId, previousMain, pickedByUser: false, ct);
         // A video file was added, removed or rewritten, or hadn't probed successfully yet; a re-probe
         // only for a newer probe revision changes nothing on disk.
-        if (!timelineAsked && !filesUnchanged && primaryFile.MediaScanError is null && trickplayTrigger is not null)
+        if (!timelineAsked && !filesUnchanged && primaryFile.MediaScanError is null)
         {
             await trickplayTrigger.OnVideoFilesChangedAsync(movieId, ct);
         }

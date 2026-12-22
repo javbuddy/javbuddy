@@ -77,9 +77,9 @@ public class MovieRescanServiceTests
             jellyfinClient,
             nfoSyncService,
             trickplayTrigger ?? Substitute.For<ITrickplayTrigger>(),
-            movieChangeNotifier ?? new MovieChangeNotifier(),
+            movieChangeNotifier ?? TestServices.MovieChangeNotifier(),
             NullLogger<MovieRescanService>.Instance,
-            activities);
+            activities ?? TestServices.TaskActivityTracker());
     }
 
     [Fact]
@@ -729,7 +729,7 @@ public class MovieRescanServiceTests
             movieId = movie.Id;
         }
 
-        var notifier = new MovieChangeNotifier();
+        var notifier = TestServices.MovieChangeNotifier();
         var notified = false;
         notifier.Changed += () => notified = true;
 

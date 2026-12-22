@@ -9,7 +9,11 @@ namespace Javbuddy.Tests.Components.Shared;
 
 public class ActorImageUploadModalTests : BunitContext
 {
-    public ActorImageUploadModalTests() => JSInterop.AllowModalShell();
+    public ActorImageUploadModalTests()
+    {
+        Services.AddSingleton(ImageUploadSettings.Default);
+        JSInterop.AllowModalShell();
+    }
 
     [Fact]
     public void ActorImageUploadModal_RendersHidden_WhenShowIsFalse()

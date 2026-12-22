@@ -78,7 +78,7 @@ public class ScopedActorSyncTests
         await using (var db = await factory.CreateDbContextAsync())
         {
             var actor = await db.Actors.AsNoTracking().SingleAsync(a => a.Id == ids["Yui"]);
-            var result = await new ActorService(factory).UpdateAsync(Model(actor, m => m.FirstName = "Yuu"));
+            var result = await TestServices.ActorService(factory).UpdateAsync(Model(actor, m => m.FirstName = "Yuu"));
             Assert.True(result.Success);
         }
 
@@ -98,7 +98,7 @@ public class ScopedActorSyncTests
         await using (var db = await factory.CreateDbContextAsync())
         {
             var actor = await db.Actors.AsNoTracking().SingleAsync(a => a.Id == ids["Yui"]);
-            Assert.True((await new ActorService(factory).UpdateAsync(Model(actor, m => m.JapaneseNameKanji = "波多野結衣"))).Success);
+            Assert.True((await TestServices.ActorService(factory).UpdateAsync(Model(actor, m => m.JapaneseNameKanji = "波多野結衣"))).Success);
         }
 
         await AssertScopedMatchesFullAsync(factory);
@@ -114,7 +114,7 @@ public class ScopedActorSyncTests
             "KAORU Mori", "Noise", "kaoru mori, Araki Noa", "Hatano Yui");
         using var _ = factory;
 
-        var result = await new ActorService(factory).AddAliasAsync(ids["Yui"], "Kaoru Mori");
+        var result = await TestServices.ActorService(factory).AddAliasAsync(ids["Yui"], "Kaoru Mori");
 
         Assert.True(result.Success);
         await AssertScopedMatchesFullAsync(factory);
@@ -137,7 +137,7 @@ public class ScopedActorSyncTests
             await db.Movies.Where(m => m.Code == "ABC-003").ExecuteUpdateAsync(s => s.SetProperty(m => m.MetaActresses, "Hatano Yui"));
         }
 
-        var result = await new ActorService(factory).RemoveAliasAsync(ids["Yui"], alias.Id);
+        var result = await TestServices.ActorService(factory).RemoveAliasAsync(ids["Yui"], alias.Id);
 
         Assert.True(result.Success);
         await AssertScopedMatchesFullAsync(factory);
@@ -151,7 +151,7 @@ public class ScopedActorSyncTests
             "Hatano Yui", "Hatano Yui, Araki Noa", "Araki Noa", "Noise");
         using var _ = factory;
 
-        await new ActorService(factory).DeleteAsync(ids["Yui"]);
+        await TestServices.ActorService(factory).DeleteAsync(ids["Yui"]);
 
         await AssertScopedMatchesFullAsync(factory);
         await using var verify = await factory.CreateDbContextAsync();
@@ -170,7 +170,7 @@ public class ScopedActorSyncTests
             "Hatano Yui", "Mori Kaoru, Araki Noa", "森薫", "Hatano Yui, Mori Kaoru", "Noise");
         using var _ = factory;
 
-        var result = await new ActorMergeService(factory).MergeAsync(ids["Kaoru"], ids["Yui"]);
+        var result = await TestServices.ActorMergeService(factory).MergeAsync(ids["Kaoru"], ids["Yui"]);
 
         Assert.True(result.Success);
         await AssertScopedMatchesFullAsync(factory);
@@ -197,7 +197,7 @@ public class ScopedActorSyncTests
         await using (var db = await factory.CreateDbContextAsync())
         {
             var noa = await db.Actors.AsNoTracking().SingleAsync(a => a.Id == ids["Noa"]);
-            Assert.True((await new ActorService(factory).UpdateAsync(Model(noa, m => m.JapaneseNameKanji = null))).Success);
+            Assert.True((await TestServices.ActorService(factory).UpdateAsync(Model(noa, m => m.JapaneseNameKanji = null))).Success);
         }
 
         await AssertScopedMatchesFullAsync(factory);
@@ -227,7 +227,7 @@ public class ScopedActorSyncTests
             Assert.Equal("Y-chan", (await seeded.Movies.SingleAsync(m => m.Code == "ABC-001")).MetaActresses);
         }
 
-        Assert.True((await new ActorService(factory).RemoveAliasAsync(ids["Noa"], alias.Id)).Success);
+        Assert.True((await TestServices.ActorService(factory).RemoveAliasAsync(ids["Noa"], alias.Id)).Success);
 
         await AssertScopedMatchesFullAsync(factory);
         await using var verify = await factory.CreateDbContextAsync();
@@ -240,7 +240,7 @@ public class ScopedActorSyncTests
         var (factory, ids) = await SeedSpacelessCollisionAsync(new Actor { FirstName = "Noa", JapaneseNameKanji = "HatanoYui" });
         using var _ = factory;
 
-        await new ActorService(factory).DeleteAsync(ids["Noa"]);
+        await TestServices.ActorService(factory).DeleteAsync(ids["Noa"]);
 
         await AssertScopedMatchesFullAsync(factory);
         await using var verify = await factory.CreateDbContextAsync();
@@ -259,7 +259,7 @@ public class ScopedActorSyncTests
         source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
             .Returns(new ActorMetadataResult { SourceName = "Local", JapaneseNameKanji = "新井乃亜" });
 
-        var result = await new ActorEnrichmentService([source], factory)
+        var result = await TestServices.ActorEnrichmentService([source], factory)
             .EnrichActorAsync(ids["Noa"], new ActorEnrichmentOptions { OverwriteExisting = true });
 
         Assert.True(result.Success);
@@ -280,7 +280,7 @@ public class ScopedActorSyncTests
             credit, "Noise");
         using var _ = factory;
 
-        Assert.True((await new ActorService(factory).AddAliasAsync(ids["Yui"], alias)).Success);
+        Assert.True((await TestServices.ActorService(factory).AddAliasAsync(ids["Yui"], alias)).Success);
 
         await AssertScopedMatchesFullAsync(factory);
         await using var verify = await factory.CreateDbContextAsync();
@@ -299,7 +299,7 @@ public class ScopedActorSyncTests
             name, "A.B", "AxB", "100 Anything Real", "Noise");
         using var _ = factory;
 
-        var result = await new ActorService(factory).AddAliasAsync(ids["Yui"], name);
+        var result = await TestServices.ActorService(factory).AddAliasAsync(ids["Yui"], name);
 
         Assert.True(result.Success);
         await AssertScopedMatchesFullAsync(factory);

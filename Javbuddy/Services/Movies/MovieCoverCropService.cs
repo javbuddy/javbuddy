@@ -4,7 +4,6 @@ using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.Services.Movies;
 
@@ -56,9 +55,9 @@ public class MovieCoverCropService(
     ILocalImageCache imageCache,
     IImageCacheMaintenanceService cacheMaintenance,
     IHttpClientFactory httpClientFactory,
-    ImageUploadSettings? uploadSettings = null,
-    MovieChangeNotifier? movieChangeNotifier = null,
-    ILogger<MovieCoverCropService>? logger = null) : IMovieCoverCropService
+    ImageUploadSettings uploadSettings,
+    MovieChangeNotifier movieChangeNotifier,
+    ILogger<MovieCoverCropService> logger) : IMovieCoverCropService
 {
     private static readonly string[] FanartCandidates = { "fanart.jpg", "fanart.jpeg", "fanart.png", "fanart.webp" };
     private const string PosterFileName = "poster.jpg";
@@ -67,14 +66,6 @@ public class MovieCoverCropService(
         "poster.jpg", "poster.jpeg", "poster.png", "poster.webp",
         "folder.jpg", "folder.jpeg", "folder.png", "folder.webp",
     };
-
-    private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
-    private readonly ILocalImageCache imageCache = imageCache;
-    private readonly IImageCacheMaintenanceService cacheMaintenance = cacheMaintenance;
-    private readonly IHttpClientFactory httpClientFactory = httpClientFactory;
-    private readonly ImageUploadSettings uploadSettings = uploadSettings ?? ImageUploadSettings.Default;
-    private readonly MovieChangeNotifier? movieChangeNotifier = movieChangeNotifier;
-    private readonly ILogger<MovieCoverCropService> logger = logger ?? NullLogger<MovieCoverCropService>.Instance;
 
     public async Task<MovieCropSources> GetCropSourcesAsync(string code, CancellationToken ct = default)
     {
@@ -403,7 +394,7 @@ public class MovieCoverCropService(
         }
 
         cacheMaintenance.ReportWritten((long)thumbBytes.Length + fullBytes.Length);
-        movieChangeNotifier?.NotifyChanged();
+        movieChangeNotifier.NotifyChanged();
         return new MovieCoverCropSaveResult(true, Message: message, IsWarning: isWarning);
     }
 

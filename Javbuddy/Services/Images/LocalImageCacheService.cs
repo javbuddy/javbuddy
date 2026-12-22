@@ -41,13 +41,6 @@ public class LocalImageCacheService(ILocalLibraryClient localLibraryClient, ILoc
     public const string VariantFull = "full";
     public const string VariantOriginal = "original";
 
-    private readonly ILocalLibraryClient localLibraryClient = localLibraryClient;
-    private readonly ILocalImageCache imageCache = imageCache;
-    private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
-    private readonly JavbuddyMetrics metrics = metrics;
-    private readonly IImageCacheMaintenanceService cacheMaintenance = cacheMaintenance;
-    private readonly InFlightImageConversions inFlightConversions = inFlightConversions;
-
     public async Task<string?> GetOrCreateAsync(string code, string role, int index, string variant, CancellationToken ct = default)
     {
         var srcPath = await ResolveSourcePathAsync(code, role, index, ct);

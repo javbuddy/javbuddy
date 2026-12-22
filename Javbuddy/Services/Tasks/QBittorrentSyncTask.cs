@@ -15,18 +15,13 @@ namespace Javbuddy.Services.Tasks;
 /// A grabbed row still without a torrent after <see cref="CorrelationTimeout"/> is given up on. Runs once a minute, on
 /// the shared ScheduledTaskHostedService loop; the Activity &gt; Queue page also triggers it on demand via its Refresh
 /// button, and separately live-polls qBittorrent directly for sub-minute progress while it's open.</summary>
-public class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContextFactory<AppDbContext> dbFactory, TorrentChangeNotifier changeNotifier, TimeProvider? timeProvider = null) : IScheduledTask
+public class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContextFactory<AppDbContext> dbFactory, TorrentChangeNotifier changeNotifier, TimeProvider time) : IScheduledTask
 {
     /// <summary>Shorter than the scheduler's 1-minute tick, so the task is due on every tick.</summary>
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
 
     /// <summary>How long after a grab its torrent may stay missing from qBittorrent before the row is given up on.</summary>
     public static readonly TimeSpan CorrelationTimeout = TimeSpan.FromHours(1);
-
-    private readonly IQBittorrentClient qBittorrentClient = qBittorrentClient;
-    private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
-    private readonly TorrentChangeNotifier changeNotifier = changeNotifier;
-    private readonly TimeProvider time = timeProvider ?? TimeProvider.System;
 
     public const string TaskName = "qBittorrent Sync";
 

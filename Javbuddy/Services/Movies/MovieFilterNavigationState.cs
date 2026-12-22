@@ -24,10 +24,9 @@ public sealed record MovieFilterNavigationTarget(
 /// or genre badge on MovieDetail) so the Movies grid at "/" can receive and apply the filter
 /// without polluting the URL with query string parameters. Singleton so it bridges circuits and
 /// prerendered requests across enhanced navigation.</summary>
-public sealed class MovieFilterNavigationState(TimeProvider? timeProvider = null)
+public sealed class MovieFilterNavigationState(TimeProvider timeProvider)
 {
     private static readonly TimeSpan Expiry = TimeSpan.FromSeconds(30);
-    private readonly TimeProvider timeProvider = timeProvider ?? TimeProvider.System;
     private readonly object gate = new();
     private MovieFilterNavigationTarget? pending;
 
@@ -35,7 +34,7 @@ public sealed class MovieFilterNavigationState(TimeProvider? timeProvider = null
     {
         lock (gate)
         {
-            pending = new MovieFilterNavigationTarget(studio, genre, codePrefix, this.timeProvider.GetUtcNow());
+            pending = new MovieFilterNavigationTarget(studio, genre, codePrefix, timeProvider.GetUtcNow());
         }
     }
 
@@ -44,7 +43,7 @@ public sealed class MovieFilterNavigationState(TimeProvider? timeProvider = null
     {
         lock (gate)
         {
-            pending = new MovieFilterNavigationTarget(Timestamp: this.timeProvider.GetUtcNow(), CatalogSeries: series, CatalogLabel: label);
+            pending = new MovieFilterNavigationTarget(Timestamp: timeProvider.GetUtcNow(), CatalogSeries: series, CatalogLabel: label);
         }
     }
 
@@ -53,7 +52,7 @@ public sealed class MovieFilterNavigationState(TimeProvider? timeProvider = null
     {
         lock (gate)
         {
-            pending = new MovieFilterNavigationTarget(Timestamp: this.timeProvider.GetUtcNow(), ActorTagId: actorTagId);
+            pending = new MovieFilterNavigationTarget(Timestamp: timeProvider.GetUtcNow(), ActorTagId: actorTagId);
         }
     }
 
@@ -62,7 +61,7 @@ public sealed class MovieFilterNavigationState(TimeProvider? timeProvider = null
     {
         lock (gate)
         {
-            pending = new MovieFilterNavigationTarget(Timestamp: this.timeProvider.GetUtcNow(), ContentType: contentType);
+            pending = new MovieFilterNavigationTarget(Timestamp: timeProvider.GetUtcNow(), ContentType: contentType);
         }
     }
 
@@ -71,7 +70,7 @@ public sealed class MovieFilterNavigationState(TimeProvider? timeProvider = null
         lock (gate)
         {
             if (pending is null) return null;
-            if (pending.Timestamp.HasValue && this.timeProvider.GetUtcNow() - pending.Timestamp.Value > Expiry)
+            if (pending.Timestamp.HasValue && timeProvider.GetUtcNow() - pending.Timestamp.Value > Expiry)
             {
                 pending = null;
                 return null;

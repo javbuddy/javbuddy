@@ -1,6 +1,7 @@
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.VideoRepair;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -12,7 +13,7 @@ public class VideoRepairJobTrackerTests
     [Fact]
     public async Task GetOrStart_WhileRunning_ReturnsSameJobInstance()
     {
-        var tracker = new VideoRepairJobTracker();
+        var tracker = TestServices.VideoRepairJobTracker();
         var gate = new TaskCompletionSource();
 
         var job1 = tracker.GetOrStart(1, null, "TEST-101", "TEST-101.mp4", async (_, ct) =>
@@ -36,15 +37,19 @@ public class VideoRepairJobTrackerTests
     [Fact]
     public async Task GetOrStart_DifferentMovies_RunOneRepairAtATime()
     {
-        var tracker = new VideoRepairJobTracker();
+        var tracker = TestServices.VideoRepairJobTracker();
+        var firstStarted = new TaskCompletionSource();
         var firstGate = new TaskCompletionSource();
         var secondStarted = false;
 
         var first = tracker.GetOrStart(1, null, "TEST-101", "TEST-101.mp4", async (_, _) =>
         {
+            firstStarted.TrySetResult();
             await firstGate.Task;
             return VideoRepairResult.Ok("/a.mp4");
         });
+        // Jobs start on the thread pool, so the second is queued only once the first runs.
+        await firstStarted.Task;
         var second = tracker.GetOrStart(2, null, "TEST-102", "TEST-102.mp4", (_, _) =>
         {
             secondStarted = true;
@@ -63,15 +68,18 @@ public class VideoRepairJobTrackerTests
     [Fact]
     public async Task Cancel_WhileQueuedBehindAnotherRepair_NeverRunsIt()
     {
-        var tracker = new VideoRepairJobTracker();
+        var tracker = TestServices.VideoRepairJobTracker();
+        var firstStarted = new TaskCompletionSource();
         var firstGate = new TaskCompletionSource();
         var secondRan = false;
 
         var first = tracker.GetOrStart(1, null, "TEST-101", "TEST-101.mp4", async (_, _) =>
         {
+            firstStarted.TrySetResult();
             await firstGate.Task;
             return VideoRepairResult.Ok("/a.mp4");
         });
+        await firstStarted.Task;
         var second = tracker.GetOrStart(2, null, "TEST-102", "TEST-102.mp4", (_, _) =>
         {
             secondRan = true;
@@ -89,8 +97,8 @@ public class VideoRepairJobTrackerTests
     [Fact]
     public async Task GetOrStart_RepairSucceeds_UpdatesActivityAndReturnsOk()
     {
-        var activities = new TaskActivityTracker(new ScheduledTaskChangeNotifier(), TimeProvider.System);
-        var tracker = new VideoRepairJobTracker(activities);
+        var activities = new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System);
+        var tracker = TestServices.VideoRepairJobTracker(activities);
 
         var job = tracker.GetOrStart(1, null, "HMN-168", "HMN-168.mp4", (_, _) =>
             Task.FromResult(VideoRepairResult.Ok("/path/HMN-168.mp4")));
@@ -104,8 +112,8 @@ public class VideoRepairJobTrackerTests
     [Fact]
     public async Task GetOrStart_RepairFails_MarksActivityFailed()
     {
-        var activities = new TaskActivityTracker(new ScheduledTaskChangeNotifier(), TimeProvider.System);
-        var tracker = new VideoRepairJobTracker(activities);
+        var activities = new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System);
+        var tracker = TestServices.VideoRepairJobTracker(activities);
 
         var job = tracker.GetOrStart(1, null, "HMN-168", "HMN-168.mp4", (_, _) =>
             Task.FromResult(VideoRepairResult.Failed("FFmpeg crashed")));
@@ -119,7 +127,7 @@ public class VideoRepairJobTrackerTests
     [Fact]
     public async Task Cancel_CancelsRunningJob()
     {
-        var tracker = new VideoRepairJobTracker();
+        var tracker = TestServices.VideoRepairJobTracker();
         var started = new TaskCompletionSource();
         var cancelled = new TaskCompletionSource();
 
@@ -148,7 +156,7 @@ public class VideoRepairJobTrackerTests
     [Fact]
     public async Task GetActiveJobs_IncludesQueuedJobsUntilTheyFinish()
     {
-        var tracker = new VideoRepairJobTracker();
+        var tracker = TestServices.VideoRepairJobTracker();
         var gate = new TaskCompletionSource();
 
         var runningJob = tracker.GetOrStart(1, null, "RUN-01", "RUN-01.mp4", async (_, _) =>
@@ -170,18 +178,21 @@ public class VideoRepairJobTrackerTests
     [Fact]
     public async Task GetOrStart_MultipleRepairsQueued_ActivityTracksCurrentlyRunningMovie()
     {
-        var activities = new TaskActivityTracker(new ScheduledTaskChangeNotifier(), TimeProvider.System);
-        var tracker = new VideoRepairJobTracker(activities);
+        var activities = new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System);
+        var tracker = TestServices.VideoRepairJobTracker(activities);
+        var firstStarted = new TaskCompletionSource();
         var firstGate = new TaskCompletionSource();
         var secondStarted = new TaskCompletionSource();
         var secondGate = new TaskCompletionSource();
 
         var first = tracker.GetOrStart(1, null, "TEST-101", "TEST-101.mp4", async (_, _) =>
         {
+            firstStarted.TrySetResult();
             await firstGate.Task;
             return VideoRepairResult.Ok("/path/TEST-101.mp4");
         });
 
+        await firstStarted.Task;
         var second = tracker.GetOrStart(2, null, "TEST-102", "TEST-102.mp4", async (_, _) =>
         {
             secondStarted.SetResult();
@@ -216,16 +227,19 @@ public class VideoRepairJobTrackerTests
     [Fact]
     public async Task Cancel_WhileQueuedBehindAnotherRepair_DoesNotPolluteActivityTracker()
     {
-        var activities = new TaskActivityTracker(new ScheduledTaskChangeNotifier(), TimeProvider.System);
-        var tracker = new VideoRepairJobTracker(activities);
+        var activities = new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System);
+        var tracker = TestServices.VideoRepairJobTracker(activities);
+        var firstStarted = new TaskCompletionSource();
         var firstGate = new TaskCompletionSource();
 
         var first = tracker.GetOrStart(1, null, "TEST-101", "TEST-101.mp4", async (_, _) =>
         {
+            firstStarted.TrySetResult();
             await firstGate.Task;
             return VideoRepairResult.Ok("/path/TEST-101.mp4");
         });
 
+        await firstStarted.Task;
         var second = tracker.GetOrStart(2, null, "TEST-102", "TEST-102.mp4", (_, _) =>
             Task.FromResult(VideoRepairResult.Ok("/path/TEST-102.mp4")));
 
@@ -243,10 +257,11 @@ public class VideoRepairJobTrackerTests
         Assert.Equal("Repairing · TEST-101", activities.Current?.Name);
         Assert.False(activities.Current?.IsRunning);
     }
+
     [Fact]
     public async Task FinishedJobs_AreEvictedAndReleaseTheirCancellationSources()
     {
-        var tracker = new VideoRepairJobTracker();
+        var tracker = TestServices.VideoRepairJobTracker();
         var jobs = new List<VideoRepairJob>();
 
         for (var id = 1; id <= 50; id++)
@@ -269,21 +284,24 @@ public class VideoRepairJobTrackerTests
     [Fact]
     public async Task FailedCancelledAndFaultedJobs_AreAllEvicted()
     {
-        var tracker = new VideoRepairJobTracker();
+        var tracker = TestServices.VideoRepairJobTracker();
         var gate = new TaskCompletionSource();
 
         var failed = tracker.GetOrStart(1, null, "FAIL-001", "FAIL-001.mp4", (_, _) =>
             Task.FromResult(VideoRepairResult.Failed("FFmpeg crashed")));
         var faulted = tracker.GetOrStart(2, null, "BOOM-002", "BOOM-002.mp4", (_, _) =>
             Task.FromException<VideoRepairResult>(new IOException("disk gone")));
+
+        Assert.False((await failed.Task!).Success);
+        await Assert.ThrowsAsync<IOException>(() => faulted.Task!);
+
+        // Started last: jobs begin on the thread pool in any order, and this one keeps the single
+        // repair slot until it's cancelled, so the other two would never run if it got there first.
         var cancelled = tracker.GetOrStart(3, null, "STOP-003", "STOP-003.mp4", async (_, ct) =>
         {
             await gate.Task.WaitAsync(ct);
             return VideoRepairResult.Ok("/never.mp4");
         });
-
-        Assert.False((await failed.Task!).Success);
-        await Assert.ThrowsAsync<IOException>(() => faulted.Task!);
         tracker.Cancel(3);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled.Task!);
 
@@ -296,7 +314,7 @@ public class VideoRepairJobTrackerTests
     [Fact]
     public async Task RunningJob_StaysReattachable_AndHolderReadsResultAfterEviction()
     {
-        var tracker = new VideoRepairJobTracker();
+        var tracker = TestServices.VideoRepairJobTracker();
         var gate = new TaskCompletionSource();
 
         var started = tracker.GetOrStart(1, 11, "TEST-101", "TEST-101.mp4", async (_, _) =>
@@ -321,7 +339,7 @@ public class VideoRepairJobTrackerTests
     [Fact]
     public async Task RestartAfterCompletion_RetiringTheOldJobKeepsTheNewOne()
     {
-        var tracker = new VideoRepairJobTracker();
+        var tracker = TestServices.VideoRepairJobTracker();
         var secondGate = new TaskCompletionSource();
 
         var first = tracker.GetOrStart(1, null, "TEST-101", "TEST-101.mp4", (_, _) =>
@@ -350,7 +368,7 @@ public class VideoRepairJobTrackerTests
     [Fact]
     public async Task Cancel_AfterJobRetired_IsANoOp()
     {
-        var tracker = new VideoRepairJobTracker();
+        var tracker = TestServices.VideoRepairJobTracker();
 
         var job = tracker.GetOrStart(1, null, "TEST-101", "TEST-101.mp4", (_, _) =>
             Task.FromResult(VideoRepairResult.Ok("/done.mp4")));
@@ -367,7 +385,7 @@ public class VideoRepairJobTrackerTests
     public async Task GetOrStart_LogsTheJobsOwnKind(VideoFileJobKind kind, string jobName)
     {
         var logger = Substitute.For<ILogger<VideoRepairJobTracker>>();
-        var tracker = new VideoRepairJobTracker(logger: logger);
+        var tracker = TestServices.VideoRepairJobTracker(logger: logger);
 
         var job = tracker.GetOrStart(1, null, "FGAN-188", "FGAN-188.mp4", (_, _) =>
             Task.FromResult(VideoRepairResult.Ok("/path/FGAN-188.mp4")), kind);
@@ -418,13 +436,13 @@ public class VideoRepairJobTrackerTests
         var services = new ServiceCollection();
         services.AddScoped<ScopedThing>();
         var provider = services.BuildServiceProvider();
-        return new BackgroundJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>());
+        return TestServices.BackgroundJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>());
     }
 
     [Fact]
     public async Task GetOrStart_WithARunner_GivesTheJobItsOwnScope()
     {
-        var tracker = new VideoRepairJobTracker(jobRunner: CreateRunner());
+        var tracker = TestServices.VideoRepairJobTracker(jobRunner: CreateRunner());
         ScopedThing? resolved = null;
 
         var job = tracker.GetOrStart(1, null, "TEST-101", "TEST-101.mp4", (services, _, _) =>
@@ -441,7 +459,7 @@ public class VideoRepairJobTrackerTests
     public async Task GetOrStart_ApplicationShutdown_CancelsTheJobAndWaitsForItsCleanup()
     {
         var runner = CreateRunner();
-        var tracker = new VideoRepairJobTracker(jobRunner: runner);
+        var tracker = TestServices.VideoRepairJobTracker(jobRunner: runner);
         var started = new TaskCompletionSource();
         var restored = false;
 

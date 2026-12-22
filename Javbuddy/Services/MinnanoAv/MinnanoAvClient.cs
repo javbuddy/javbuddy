@@ -5,7 +5,6 @@ using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.Services.MinnanoAv;
 
@@ -21,13 +20,13 @@ public interface IMinnanoAvClient
 public partial class MinnanoAvClient(
     IHttpClientFactory httpClientFactory,
     IDbContextFactory<AppDbContext> dbFactory,
-    ILogger<MinnanoAvClient>? logger = null,
-    IChallengeSolverClient? challengeSolver = null,
-    IConfiguration? configuration = null,
-    ScrapeThrottle? throttle = null)
+    ILogger<MinnanoAvClient> logger,
+    IChallengeSolverClient challengeSolver,
+    IConfiguration configuration,
+    ScrapeThrottle throttle)
     : ThrottledScrapeClientBase<MinnanoAvSettings>(
         httpClientFactory, dbFactory, db => db.MinnanoAvSettings, DefaultBaseUrl, DefaultRequestDelayMs,
-        "minnano-av.com", "MinnanoAv", logger ?? NullLogger<MinnanoAvClient>.Instance, challengeSolver, configuration, throttle), IMinnanoAvClient
+        "minnano-av.com", "MinnanoAv", logger, challengeSolver, configuration, throttle), IMinnanoAvClient
 {
     public const string DefaultBaseUrl = "https://www.minnano-av.com";
     private const int DefaultRequestDelayMs = 750;

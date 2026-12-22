@@ -112,33 +112,6 @@ public class ActorPhotoServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task UploadAsync_ConvertsAndStoresBothImageVariants()
-    {
-        using var factory = new TestDbContextFactory();
-        int actorId;
-        await using (var db = await factory.CreateDbContextAsync())
-        {
-            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-            db.Actors.Add(actor);
-            await db.SaveChangesAsync();
-            actorId = actor.Id;
-        }
-
-        using var bitmap = new SKBitmap(2, 2);
-        bitmap.Erase(SKColors.CornflowerBlue);
-        using var skImage = SKImage.FromBitmap(bitmap);
-        using var encoded = skImage.Encode(SKEncodedImageFormat.Png, 100);
-        var image = encoded.ToArray();
-        var result = await CreateService(factory).UploadAsync(actorId, [image], albumId: null);
-
-        Assert.True(result.Success);
-        await using var verify = await factory.CreateDbContextAsync();
-        var photo = await verify.ActorPhotos.SingleAsync();
-        Assert.True(File.Exists(StoragePath(photo.ThumbStorageId)));
-        Assert.True(File.Exists(StoragePath(photo.FullStorageId)));
-    }
-
-    [Fact]
     public async Task UploadAsync_PreservesSourceAndLazilyGeneratesVariantsOnFirstAccess()
     {
         using var factory = new TestDbContextFactory();
@@ -965,20 +938,6 @@ public class ActorPhotoServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task UploadAsync_AnimatedImage_FailsWithoutDurableStore()
-    {
-        using var factory = new TestDbContextFactory();
-        var actorId = await AddActorAsync(factory);
-        var service = CreateService(factory);
-
-        var result = await service.UploadAsync(actorId, [AnimatedImageFixtures.AnimatedWebp], albumId: null);
-
-        Assert.False(result.Success);
-        await using var verify = await factory.CreateDbContextAsync();
-        Assert.Empty(verify.ActorPhotos);
-    }
-
-    [Fact]
     public async Task GetPhotoBytesAsync_SingleFrameGif_ReturnsWebpForThePortrait()
     {
         using var factory = new TestDbContextFactory();
@@ -1051,7 +1010,7 @@ public class ActorPhotoServiceTests : IDisposable
         cache.QualityFull.Returns(ImageConverter.WebPQualityFull);
         cache.QualityThumb.Returns(ImageConverter.WebPQualityThumb);
         cache.GetStoragePath(Arg.Any<Guid>()).Returns(call => StoragePath(call.Arg<Guid>()));
-        return new ActorPhotoService(factory, cache, dataStore, uploadSettings, cacheMaintenance, ffmpeg);
+        return TestServices.ActorPhotoService(factory, cache, dataStore, uploadSettings, cacheMaintenance, ffmpeg);
     }
 
     private string StoragePath(Guid id) => Path.Combine(cacheRoot, id.ToString("N") + ".webp");

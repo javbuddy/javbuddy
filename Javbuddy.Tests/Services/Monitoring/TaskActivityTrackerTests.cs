@@ -9,7 +9,7 @@ public class TaskActivityTrackerTests
     public async Task CompletionExpiresAfterFiveSeconds_AndNotifiesSubscribers()
     {
         var clock = new ManualActivityTimeProvider();
-        var notifier = new ScheduledTaskChangeNotifier();
+        var notifier = TestServices.ScheduledTaskChangeNotifier();
         var tracker = new TaskActivityTracker(notifier, clock);
         var expired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var notifications = 0;
@@ -34,7 +34,7 @@ public class TaskActivityTrackerTests
     public void Update_ChangesMessageOnRunningActivity_AndNotifiesSubscribers()
     {
         var clock = new ManualActivityTimeProvider();
-        var notifier = new ScheduledTaskChangeNotifier();
+        var notifier = TestServices.ScheduledTaskChangeNotifier();
         var tracker = new TaskActivityTracker(notifier, clock);
         var notifications = 0;
         notifier.ActivityChanged += () => notifications++;
@@ -50,7 +50,7 @@ public class TaskActivityTrackerTests
     public void Update_AfterCompletion_IsIgnored()
     {
         var clock = new ManualActivityTimeProvider();
-        var notifier = new ScheduledTaskChangeNotifier();
+        var notifier = TestServices.ScheduledTaskChangeNotifier();
         var tracker = new TaskActivityTracker(notifier, clock);
 
         var id = tracker.Start("Batch enrichment", "Starting…");
@@ -64,7 +64,7 @@ public class TaskActivityTrackerTests
     public async Task ExpiringOlderCompletion_PreservesNewerRunningActivity()
     {
         var clock = new ManualActivityTimeProvider();
-        var notifier = new ScheduledTaskChangeNotifier();
+        var notifier = TestServices.ScheduledTaskChangeNotifier();
         var tracker = new TaskActivityTracker(notifier, clock);
         var first = tracker.Start("First", "Checking");
         var second = tracker.Start("Second", "Checking");

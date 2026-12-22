@@ -56,7 +56,7 @@ public sealed class MovieExtraFanartStillsServiceTests : IDisposable
     }
 
     private MovieExtraFanartStillsService CreateService() =>
-        new(db, library, library, ffmpeg, extraFanart, NullLogger<MovieExtraFanartStillsService>.Instance);
+        TestServices.MovieExtraFanartStillsService(db, library, library, ffmpeg, extraFanart, NullLogger<MovieExtraFanartStillsService>.Instance);
 
     [Fact]
     public void SlotCandidateTimes_give_each_slot_two_times_inside_it_and_skip_the_first_and_last_tenth()

@@ -34,7 +34,7 @@ public sealed class HighlightMediaServiceTests : IDisposable
     private readonly ITestLocalLibrary localLibrary = Substitute.For<ITestLocalLibrary>();
     private readonly IFfmpegClient ffmpeg = Substitute.For<IFfmpegClient>();
     private readonly IImageCacheMaintenanceService maintenance = Substitute.For<IImageCacheMaintenanceService>();
-    private readonly SceneMediaQueue queue = new(Substitute.For<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
+    private readonly SceneMediaQueue queue = TestServices.SceneMediaQueue(Substitute.For<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
     private readonly string videoPath;
     private readonly List<(string Kind, double At, double Duration, bool LeftEye)> calls = [];
 
@@ -81,7 +81,7 @@ public sealed class HighlightMediaServiceTests : IDisposable
         ffmpeg.ProbeAsync(videoPath, Arg.Any<CancellationToken>())
             .Returns(new FfprobeMediaInfo { DurationSeconds = 3600, Width = width, Height = height });
 
-    private HighlightMediaService CreateService() => new(factory, localLibrary, ffmpeg, imageCache, maintenance, queue);
+    private HighlightMediaService CreateService() => TestServices.HighlightMediaService(factory, localLibrary, ffmpeg, imageCache, maintenance, queue);
 
     private async Task<(int MovieId, int HighlightId)> SeedAsync(double start = 600, double end = 640)
     {
@@ -143,7 +143,7 @@ public sealed class HighlightMediaServiceTests : IDisposable
     {
         // Movie Detail's highlight cards.
         var (movieId, highlightId) = await SeedAsync(600, 640);
-        var highlights = new MovieHighlightService(factory, CreateService());
+        var highlights = TestServices.MovieHighlightService(factory, CreateService());
         Assert.Null((await highlights.GetHighlightsAsync(movieId))[0].ThumbVersion);
 
         await CreateService().GenerateAsync(highlightId);
@@ -163,14 +163,14 @@ public sealed class HighlightMediaServiceTests : IDisposable
         // A missing file or an expired row would 404 at /highlight-image.
         var (movieId, highlightId) = await SeedAsync();
         await CreateService().GenerateAsync(highlightId);
-        var highlights = new MovieHighlightService(factory, CreateService());
+        var highlights = TestServices.MovieHighlightService(factory, CreateService());
 
         var thumb = (await RowsAsync()).Single(r => r.Variant == "thumb");
         File.Delete(imageCache.GetStoragePath(thumb.StorageId));
         var item = (await highlights.GetHighlightsAsync(movieId))[0];
         Assert.Null(item.ThumbVersion);
         Assert.NotNull(item.PreviewVersion);
-        var card = Assert.Single((await new RefreshingSceneWall(factory, new SceneWallQueryService(factory, new MovieSceneService(factory), CreateService()))
+        var card = Assert.Single((await new RefreshingSceneWall(factory, TestServices.SceneWallQueryService(factory, TestServices.MovieSceneService(factory), CreateService()))
             .GetHighlightPageAsync(new SceneWallFilter(), SceneWallSort.DateAdded, 1, 0, 10)).Cards);
         Assert.Null(card.ThumbVersion);
         Assert.NotNull(card.PreviewVersion);
@@ -190,7 +190,7 @@ public sealed class HighlightMediaServiceTests : IDisposable
         await CreateService().GenerateAsync(highlightId);
 
         imageCache.Settings = new ImageCacheSettings(ImageCacheMode.Thumbnails, null, null);
-        var item = (await new MovieHighlightService(factory, CreateService()).GetHighlightsAsync(movieId))[0];
+        var item = (await TestServices.MovieHighlightService(factory, CreateService()).GetHighlightsAsync(movieId))[0];
 
         Assert.NotNull(item.ThumbVersion);
         Assert.Null(item.PreviewVersion);
@@ -237,13 +237,13 @@ public sealed class HighlightMediaServiceTests : IDisposable
         SceneMediaQueue backgroundQueue = null!;
         var drain = new QueueDrain();
         var services = new ServiceCollection()
-            .AddSingleton<IHighlightMediaService>(_ => new HighlightMediaService(factory, localLibrary, ffmpeg, imageCache, maintenance, backgroundQueue))
+            .AddSingleton<IHighlightMediaService>(_ => TestServices.HighlightMediaService(factory, localLibrary, ffmpeg, imageCache, maintenance, backgroundQueue))
             .AddSingleton(drain.ApexService)
             .BuildServiceProvider();
-        backgroundQueue = new SceneMediaQueue(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
+        backgroundQueue = TestServices.SceneMediaQueue(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
         using var disposeQueue = backgroundQueue;
         await backgroundQueue.StartAsync(CancellationToken.None);
-        var service = new HighlightMediaService(factory, localLibrary, ffmpeg, imageCache, maintenance, backgroundQueue);
+        var service = TestServices.HighlightMediaService(factory, localLibrary, ffmpeg, imageCache, maintenance, backgroundQueue);
 
         // The still was written, so the run still reports the movie.
         Assert.Equal(movieId, await service.GenerateAsync(highlightId));

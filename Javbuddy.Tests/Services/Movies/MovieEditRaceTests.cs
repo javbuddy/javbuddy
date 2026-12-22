@@ -49,7 +49,7 @@ public sealed class MovieEditRaceTests : IDisposable
         var movie = await SeedAsync(new Movie { Code = "RACE-001" });
         var aika = await SeedAsync(new Actor { FirstName = "Aika" });
         var rin = await SeedAsync(new Actor { FirstName = "Rin" });
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         before.Do(() => service.AddActorToMovieAsync(movie.Id, rin.Id));
 
         Assert.True((await service.AddActorToMovieAsync(movie.Id, aika.Id)).Success);
@@ -66,7 +66,7 @@ public sealed class MovieEditRaceTests : IDisposable
         var movie = await SeedAsync(new Movie { Code = "RACE-001", MetaActresses = "Aika" });
         before.Do(() => EditAsync(movie.Id, m => m.MetaActresses = "Aika, Rin"), db => db.ChangeTracker.Entries<MovieActor>().Any());
 
-        var created = await new ActorService(factory).CreateAsync("Aika", null);
+        var created = await TestServices.ActorService(factory).CreateAsync("Aika", null);
 
         Assert.True(before.Ran);
         var stored = await ReadAsync(movie.Id);
@@ -82,7 +82,7 @@ public sealed class MovieEditRaceTests : IDisposable
         var movie = await SeedAsync(new Movie { Code = "RACE-001", MetaActresses = "Aika", MovieActors = { new MovieActor { ActorId = actor.Id } } });
         before.Do(() => EditAsync(movie.Id, m => m.MetaActresses = "Aika, Rin"));
 
-        var result = await new ActorService(factory).UpdateAsync(new ActorUpdateModel { Id = actor.Id, FirstName = "Yuria" });
+        var result = await TestServices.ActorService(factory).UpdateAsync(new ActorUpdateModel { Id = actor.Id, FirstName = "Yuria" });
 
         Assert.True(result.Success);
         Assert.True(before.Ran);
@@ -95,7 +95,7 @@ public sealed class MovieEditRaceTests : IDisposable
         var movie = await SeedAsync(new Movie { Code = "RACE-001", MetaTitle = "Old", MetaStudio = "Old" });
         await EditAsync(movie.Id, m => m.MetaStudio = "Rescanned");
 
-        var result = await new MovieService(factory).UpdateMetadataAsync(movie.Id, Form("Mine", "Old"), loaded: Form("Old", "Old"));
+        var result = await TestServices.MovieService(factory).UpdateMetadataAsync(movie.Id, Form("Mine", "Old"), loaded: Form("Old", "Old"));
 
         Assert.True(result.Success);
         var stored = await ReadAsync(movie.Id);
@@ -108,7 +108,7 @@ public sealed class MovieEditRaceTests : IDisposable
         var movie = await SeedAsync(new Movie { Code = "RACE-001", MetaTitle = "Old" });
         await EditAsync(movie.Id, m => m.MetaTitle = "Rescanned");
 
-        var result = await new MovieService(factory).UpdateMetadataAsync(movie.Id, Form("Mine", "Studio"), loaded: Form("Old"));
+        var result = await TestServices.MovieService(factory).UpdateMetadataAsync(movie.Id, Form("Mine", "Studio"), loaded: Form("Old"));
 
         Assert.Equal((false, true), (result.Success, result.IsConflict));
         var stored = await ReadAsync(movie.Id);
@@ -121,7 +121,7 @@ public sealed class MovieEditRaceTests : IDisposable
         var movie = await SeedAsync(new Movie { Code = "RACE-001", MetaTitle = "Old" });
         before.Do(() => EditAsync(movie.Id, m => m.MetaTitle = "Rescanned"));
 
-        var result = await new MovieService(factory).UpdateMetadataAsync(movie.Id, Form("Mine"), loaded: Form("Old"));
+        var result = await TestServices.MovieService(factory).UpdateMetadataAsync(movie.Id, Form("Mine"), loaded: Form("Old"));
 
         Assert.True(before.Ran);
         Assert.True(result.IsConflict);
@@ -153,7 +153,7 @@ public sealed class MovieEditRaceTests : IDisposable
     [Fact]
     public async Task ATagAddedElsewhereMeanwhile_IsRefusedAsADuplicate()
     {
-        var tags = new TagService(factory, Substitute.For<INfoSyncService>());
+        var tags = TestServices.TagService(factory, Substitute.For<INfoSyncService>());
         var existing = new Tag { Name = "Drama" };
         before.Do(() => SeedAsync(existing));
         var plain = await tags.CreateTagAsync("Drama");
@@ -161,7 +161,7 @@ public sealed class MovieEditRaceTests : IDisposable
         Assert.Equal((false, existing.Id), (plain.Success, plain.DuplicateOfId));
 
         before.Do(() => SeedAsync(new Tag { Name = "Tall" }));
-        var result = await new ActorTagService(factory).CreateActorTagAsync("Tall");
+        var result = await TestServices.ActorTagService(factory).CreateActorTagAsync("Tall");
         Assert.True(before.Ran);
         Assert.Equal((false, "A tag named \"Tall\" already exists."), (result.Success, result.ErrorMessage));
     }
@@ -169,7 +169,7 @@ public sealed class MovieEditRaceTests : IDisposable
     [Fact]
     public async Task AnActorAddedElsewhereMeanwhile_IsReportedAsTheDuplicate()
     {
-        var actors = new ActorService(factory);
+        var actors = TestServices.ActorService(factory);
         var existing = new Actor { FirstName = "Yua", LastName = "Mikami" };
         before.Do(() => SeedAsync(existing));
 
@@ -190,7 +190,7 @@ public sealed class MovieEditRaceTests : IDisposable
     public async Task TwoUnidentifiedPerformersAddedAtOnce_GetTheirOwnNumbers()
     {
         var movie = await SeedAsync(new Movie { Code = "RACE-001" });
-        var actors = new ActorService(factory);
+        var actors = TestServices.ActorService(factory);
         ActorOperationResult? first = null;
         before.Do(async () => first = await actors.CreatePlaceholderAsync(movie.Id));
 

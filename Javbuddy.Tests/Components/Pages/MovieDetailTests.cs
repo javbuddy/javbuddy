@@ -32,6 +32,8 @@ namespace Javbuddy.Tests.Components.Pages;
 /// end to end (click → service → DB → reload).</summary>
 public class MovieDetailTests : InteractiveBunitContext
 {
+    public MovieDetailTests() => Services.AddSingleton(ImageUploadSettings.Default);
+
     private readonly ITestLocalLibrary localLibraryClient = Substitute.For<ITestLocalLibrary>();
     private readonly IMovieExtraFanartService extraFanartService = Substitute.For<IMovieExtraFanartService>();
 
@@ -43,13 +45,13 @@ public class MovieDetailTests : InteractiveBunitContext
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton(imageServing ?? Substitute.For<IImageServingService>());
-        Services.AddSingleton<IMovieDetailQueryService>(new MovieDetailQueryService(factory));
+        Services.AddSingleton<IMovieDetailQueryService>(TestServices.MovieDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
-        Services.AddSingleton<IMovieSceneService>(new MovieSceneService(factory));
-        Services.AddSingleton<IMovieHighlightService>(new MovieHighlightService(factory));
-        Services.AddSingleton<IMovieApexService>(new MovieApexService(factory));
+        Services.AddSingleton<IMovieSceneService>(TestServices.MovieSceneService(factory));
+        Services.AddSingleton<IMovieHighlightService>(TestServices.MovieHighlightService(factory));
+        Services.AddSingleton<IMovieApexService>(TestServices.MovieApexService(factory));
         Services.AddSingleton<IMovieClipService>(sp => new MovieClipService(factory, sp.GetRequiredService<IMovieSceneService>(), sp.GetRequiredService<IMovieHighlightService>(), sp.GetRequiredService<IMovieApexService>()));
-        Services.AddSingleton<IActorTagService>(new ActorTagService(factory));
+        Services.AddSingleton<IActorTagService>(TestServices.ActorTagService(factory));
         Services.AddSingleton<IClipTagInheritanceService>(new ClipTagInheritanceService(factory));
         Services.AddSingleton(Substitute.For<ISceneChapterImportService>());
         Services.AddSingleton(Substitute.For<ISceneChapterWriteService>());
@@ -61,7 +63,7 @@ public class MovieDetailTests : InteractiveBunitContext
         Services.AddSingleton(highlightMedia);
         Services.AddSingleton(apexMedia);
         Services.AddSingleton(Substitute.For<Javbuddy.Services.ClipExport.IClipExportService>());
-        var mediaQueue = new Javbuddy.Services.SceneMedia.SceneMediaQueue(Substitute.For<IServiceScopeFactory>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Javbuddy.Services.SceneMedia.SceneMediaQueue>.Instance);
+        var mediaQueue = TestServices.SceneMediaQueue(Substitute.For<IServiceScopeFactory>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Javbuddy.Services.SceneMedia.SceneMediaQueue>.Instance);
         var highlightTrickplay = Substitute.For<Javbuddy.Services.Trickplay.IHighlightTrickplayService>();
         Services.AddSingleton(mediaQueue);
         Services.AddSingleton(highlightTrickplay);
@@ -75,7 +77,7 @@ public class MovieDetailTests : InteractiveBunitContext
         Services.AddSingleton(new TrickplayGenerationTracker());
         var dumpStore = r18DevDumpStore ?? Substitute.For<IR18DevDumpStore>();
         Services.AddSingleton(dumpStore);
-        Services.AddSingleton<IR18DevReleaseBrowseService>(new R18DevReleaseBrowseService(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()), dumpStore, new R18DevLibrarySnapshotCache(factory, TimeProvider.System), TimeProvider.System));
+        Services.AddSingleton<IR18DevReleaseBrowseService>(new R18DevReleaseBrowseService(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()), dumpStore, TestServices.R18DevLibrarySnapshotCache(factory, TimeProvider.System), TimeProvider.System));
         Services.AddSingleton(Substitute.For<IMovieAddService>());
         var nfoSync = Substitute.For<INfoSyncService>();
         nfoSync.CheckMovieNfoConflictAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -83,16 +85,16 @@ public class MovieDetailTests : InteractiveBunitContext
         Services.AddSingleton(nfoSync);
         Services.AddSingleton(Substitute.For<INfoHistoryService>());
 
-        Services.AddSingleton<IMovieService>(new MovieService(factory, nfoSyncService: nfoSync, folderResolver: localLibraryClient, nfoStore: localLibraryClient));
-        Services.AddSingleton<ITagService>(new TagService(factory, nfoSync));
-        Services.AddSingleton<IActorService>(new ActorService(factory));
+        Services.AddSingleton<IMovieService>(TestServices.MovieService(factory, nfoSyncService: nfoSync, folderResolver: localLibraryClient, nfoStore: localLibraryClient));
+        Services.AddSingleton<ITagService>(TestServices.TagService(factory, nfoSync));
+        Services.AddSingleton<IActorService>(TestServices.ActorService(factory));
         Services.AddSingleton(Substitute.For<IActorDiscoveryService>());
         Services.AddSingleton(Substitute.For<IMovieRescanService>());
         Services.AddSingleton(cleanupService ?? Substitute.For<IMovieCleanupService>());
         Services.AddSingleton<ScheduledTaskChangeNotifier>();
         Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton<TaskActivityTracker>();
-        Services.AddSingleton(new MovieFilterNavigationState());
+        Services.AddSingleton(TestServices.MovieFilterNavigationState());
         Services.AddLogging();
 
         localLibraryClient.ListExtraFanartFileNamesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
@@ -1392,7 +1394,7 @@ public class MovieDetailTests : InteractiveBunitContext
             db.SaveChanges();
             movieId = movie.Id;
         }
-        var sceneService = new MovieSceneService(factory);
+        var sceneService = TestServices.MovieSceneService(factory);
         await sceneService.AddSceneAsync(movieId, 0, 750, "Interview");
         await sceneService.AddSceneAsync(movieId, 750, null, null);
 
@@ -1436,10 +1438,10 @@ public class MovieDetailTests : InteractiveBunitContext
             db.SaveChanges();
             movieId = movie.Id;
         }
-        var sceneService = new MovieSceneService(factory);
+        var sceneService = TestServices.MovieSceneService(factory);
         await sceneService.AddSceneAsync(movieId, 0, 750, "Interview");
         await sceneService.AddSceneAsync(movieId, 750, null, null);
-        var highlightService = new MovieHighlightService(factory);
+        var highlightService = TestServices.MovieHighlightService(factory);
         await highlightService.AddHighlightAsync(movieId, 100, 200, null);
         // Crosses into the second scene but starts in the first.
         await highlightService.AddHighlightAsync(movieId, 700, 800, null);
@@ -1476,7 +1478,7 @@ public class MovieDetailTests : InteractiveBunitContext
             movieId = movie.Id;
             tagId = tag.Id;
         }
-        var sceneService = new MovieSceneService(factory, clipTags: new ClipTagSyncService(factory, Substitute.For<INfoSyncService>()));
+        var sceneService = TestServices.MovieSceneService(factory, clipTags: new ClipTagSyncService(factory, Substitute.For<INfoSyncService>()));
         var sceneId = (await sceneService.AddSceneAsync(movieId, 0, null, null)).SceneId!.Value;
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
@@ -1505,7 +1507,7 @@ public class MovieDetailTests : InteractiveBunitContext
             movieId = movie.Id;
             tagId = tag.Id;
         }
-        var sceneService = new MovieSceneService(factory, clipTags: new ClipTagSyncService(factory, Substitute.For<INfoSyncService>()));
+        var sceneService = TestServices.MovieSceneService(factory, clipTags: new ClipTagSyncService(factory, Substitute.For<INfoSyncService>()));
         var sceneId = (await sceneService.AddSceneAsync(movieId, 0, null, null)).SceneId!.Value;
         await sceneService.AddSceneTagAsync(sceneId, tagId);
 
@@ -1540,7 +1542,7 @@ public class MovieDetailTests : InteractiveBunitContext
         Assert.DoesNotContain(cut.FindAll(".movie-detail-badge"), b => b.TextContent.Contains("Bath"));
 
         // The editor adds the tag straight to the movie; the page only learns of it when the player closes.
-        await new TagService(factory, Substitute.For<INfoSyncService>()).AddTagToMovieAsync(movieId, tagId);
+        await TestServices.TagService(factory, Substitute.For<INfoSyncService>()).AddTagToMovieAsync(movieId, tagId);
         await cut.InvokeAsync(() => cut.FindComponent<VideoPlayerModal>().Instance.OnClose.InvokeAsync());
 
         Assert.Contains(cut.FindAll(".movie-detail-badge"), b => b.TextContent.Contains("Bath"));
@@ -1563,7 +1565,7 @@ public class MovieDetailTests : InteractiveBunitContext
         Assert.Contains(cut.FindAll(".movie-detail-cast-name"), n => n.TextContent.Trim() == "Unknown Person");
 
         // The editor changes the cast straight on the movie; the page only learns of it when the player closes.
-        await new MovieService(factory).RemoveActorFromMovieAsync(movieId, "Unknown Person");
+        await TestServices.MovieService(factory).RemoveActorFromMovieAsync(movieId, "Unknown Person");
         await cut.InvokeAsync(() => cut.FindComponent<VideoPlayerModal>().Instance.OnClose.InvokeAsync());
 
         Assert.DoesNotContain(cut.FindAll(".movie-detail-cast-name"), n => n.TextContent.Trim() == "Unknown Person");
@@ -1583,7 +1585,7 @@ public class MovieDetailTests : InteractiveBunitContext
             db.SaveChanges();
             movieId = movie.Id;
         }
-        var sceneService = new MovieSceneService(factory);
+        var sceneService = TestServices.MovieSceneService(factory);
         await sceneService.AddSceneAsync(movieId, 0, null, null);
         var sceneId = (await sceneService.AddSceneAsync(movieId, 750, null, null)).SceneId!.Value;
         Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().NavigateTo("/movies/ABC-123" + query.Replace("SCENE", sceneId.ToString()));
@@ -1606,8 +1608,8 @@ public class MovieDetailTests : InteractiveBunitContext
             db.SaveChanges();
             movieId = movie.Id;
         }
-        for (var i = 0; i < highlightCount; i++) await new MovieHighlightService(factory).AddHighlightAsync(movieId, 100 + i * 500, 140 + i * 500, null);
-        for (var i = 0; i < apexCount; i++) await new MovieApexService(factory).AddApexAsync(movieId, 300 + i * 400, []);
+        for (var i = 0; i < highlightCount; i++) await TestServices.MovieHighlightService(factory).AddHighlightAsync(movieId, 100 + i * 500, 140 + i * 500, null);
+        for (var i = 0; i < apexCount; i++) await TestServices.MovieApexService(factory).AddApexAsync(movieId, 300 + i * 400, []);
         return movieId;
     }
 
@@ -1702,7 +1704,7 @@ public class MovieDetailTests : InteractiveBunitContext
             db.SaveChanges();
             movieId = movie.Id;
         }
-        var highlightId = (await new MovieHighlightService(factory).AddHighlightAsync(movieId, 700, 760, null)).HighlightId!.Value;
+        var highlightId = (await TestServices.MovieHighlightService(factory).AddHighlightAsync(movieId, 700, 760, null)).HighlightId!.Value;
         Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().NavigateTo($"/movies/ABC-123?highlight={highlightId}");
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
@@ -2242,7 +2244,7 @@ public class MovieDetailTests : InteractiveBunitContext
 
     private ReadSpies SpyOnReads(TestDbContextFactory factory, IImageServingService imageServing)
     {
-        var realQuery = new MovieDetailQueryService(factory);
+        var realQuery = TestServices.MovieDetailQueryService(factory);
         var query = Substitute.For<IMovieDetailQueryService>();
         query.GetByCodeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(ci => realQuery.GetByCodeAsync(ci.Arg<string>(), ci.Arg<CancellationToken>()));
         query.GetCastAsync(Arg.Any<Movie>(), Arg.Any<CancellationToken>()).Returns(ci => realQuery.GetCastAsync(ci.Arg<Movie>(), ci.Arg<CancellationToken>()));
@@ -2442,7 +2444,7 @@ public class MovieDetailTests : InteractiveBunitContext
         // The second movie is still loading, so the page has none.
         await cut.InvokeAsync(() => tags.SetResult([]));
         await closing;
-        var movie = await new MovieDetailQueryService(factory).GetByCodeAsync("DEF-456");
+        var movie = await TestServices.MovieDetailQueryService(factory).GetByCodeAsync("DEF-456");
         await cut.InvokeAsync(() => second.SetResult(movie));
 
         cut.WaitForAssertion(() => Assert.Equal("Second Person", Assert.Single(cut.FindAll(".movie-detail-cast-name")).TextContent.Trim()));

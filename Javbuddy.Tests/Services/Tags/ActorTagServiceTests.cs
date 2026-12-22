@@ -18,8 +18,8 @@ public sealed class ActorTagServiceTests : IDisposable
     public ActorTagServiceTests()
     {
         var nfo = Substitute.For<INfoSyncService>();
-        service = new ActorTagService(factory, new ClipTagSyncService(factory, nfo));
-        tagService = new TagService(factory, nfo);
+        service = TestServices.ActorTagService(factory, new ClipTagSyncService(factory, nfo));
+        tagService = TestServices.TagService(factory, nfo);
     }
 
     public void Dispose() => factory.Dispose();
@@ -115,9 +115,9 @@ public sealed class ActorTagServiceTests : IDisposable
 
         Assert.DoesNotContain(await tagService.GetTagsAsync(), t => t.Id == blondeId);
         Assert.False((await tagService.AddTagToMovieAsync(movieId, blondeId)).Success);
-        Assert.False((await new MovieSceneService(factory).AddSceneTagAsync(sceneId, blondeId)).Success);
-        Assert.False((await new MovieApexService(factory).UpdateApexAsync(apexId, 50, [blondeId], null)).Success);
-        Assert.False((await new MovieHighlightService(factory).AddHighlightAsync(movieId, 5, 9, null, [blondeId])).Success);
+        Assert.False((await TestServices.MovieSceneService(factory).AddSceneTagAsync(sceneId, blondeId)).Success);
+        Assert.False((await TestServices.MovieApexService(factory).UpdateApexAsync(apexId, 50, [blondeId], null)).Success);
+        Assert.False((await TestServices.MovieHighlightService(factory).AddHighlightAsync(movieId, 5, 9, null, [blondeId])).Success);
         Assert.Empty(await tagService.GetMergeCandidatesAsync(blondeId));
         Assert.DoesNotContain(await tagService.GetMergeCandidatesAsync(plainId), c => c.Id == blondeId);
         Assert.False((await tagService.MergeAsync(plainId, blondeId)).Success);
@@ -145,7 +145,7 @@ public sealed class ActorTagServiceTests : IDisposable
         await tagService.AddTagToMovieAsync(movieId, plainId);
 
         var queue = Substitute.For<INfoDriftCheckQueue>();
-        var withQueue = new ActorTagService(factory, null, queue);
+        var withQueue = TestServices.ActorTagService(factory, driftChecks: queue);
         await withQueue.SetIsActorTagAsync(plainId, true);
 
         queue.Received(1).Enqueue(Arg.Is<IReadOnlyCollection<int>>(ids => ids.SequenceEqual(new[] { movieId })));
@@ -172,9 +172,9 @@ public sealed class ActorTagServiceTests : IDisposable
 
         switch (level)
         {
-            case ActorTagLevel.Scene: await new MovieSceneService(factory, null, clipTags).SetSceneActorsAsync(sceneId, []); break;
-            case ActorTagLevel.Highlight: await new MovieHighlightService(factory, null, clipTags).UpdateHighlightAsync(highlightId, 10, 100, null, actorIds: []); break;
-            default: await new MovieApexService(factory, clipTags: clipTags).UpdateApexAsync(apexId, 50, [], []); break;
+            case ActorTagLevel.Scene: await TestServices.MovieSceneService(factory, null, clipTags).SetSceneActorsAsync(sceneId, []); break;
+            case ActorTagLevel.Highlight: await TestServices.MovieHighlightService(factory, null, clipTags).UpdateHighlightAsync(highlightId, 10, 100, null, actorIds: []); break;
+            default: await TestServices.MovieApexService(factory, clipTags: clipTags).UpdateApexAsync(apexId, 50, [], []); break;
         }
 
         await using var verify = await factory.CreateDbContextAsync();

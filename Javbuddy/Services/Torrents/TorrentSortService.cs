@@ -94,7 +94,7 @@ public class TorrentSortService(
     IQBittorrentClient qBittorrentClient,
     IDbContextFactory<AppDbContext> dbFactory,
     TorrentChangeNotifier changeNotifier,
-    MovieChangeNotifier? movieChangeNotifier = null) : ITorrentSortService
+    MovieChangeNotifier movieChangeNotifier) : ITorrentSortService
 {
     private static readonly TimeSpan OrganizePollInterval = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan OrganizePollTimeout = TimeSpan.FromMinutes(45);
@@ -600,7 +600,7 @@ public class TorrentSortService(
 
                 movie.Status = MovieStatus.Got;
                 await movieDb.SaveChangesAsync(ct);
-                movieChangeNotifier?.NotifyChanged();
+                movieChangeNotifier.NotifyChanged();
             });
         }
 

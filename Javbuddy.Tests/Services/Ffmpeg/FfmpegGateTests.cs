@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Javbuddy.Services.Ffmpeg;
+using Javbuddy.Tests.TestSupport;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Ffmpeg;
@@ -60,7 +61,7 @@ public class FfmpegGateTests
             resolver.FfmpegPath.Returns(script);
             var longGate = new FfmpegGate(1);
             var shortGate = new FfmpegGate(1);
-            var client = new FfmpegClient(resolver, longGate, shortGate);
+            var client = TestServices.FfmpegClient(resolver, longGate, shortGate);
             // The other lane is busy (say, a two-hour trickplay); the job must still run.
             using var busy = await (longLane ? shortGate : longGate).EnterAsync(CancellationToken.None);
 
@@ -110,7 +111,7 @@ public class FfmpegGateTests
             resolver.FfmpegPath.Returns(script);
             var longGate = new FfmpegGate(1);
             var shortGate = new FfmpegGate(1);
-            var client = new FfmpegClient(resolver, longGate, shortGate);
+            var client = TestServices.FfmpegClient(resolver, longGate, shortGate);
             using var busyLong = await longGate.EnterAsync(CancellationToken.None);
             using var busyShort = await shortGate.EnterAsync(CancellationToken.None);
 
@@ -149,7 +150,7 @@ public class FfmpegGateTests
             var gate = new FfmpegGate(1);
 
             var results = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ =>
-                new FfmpegClient(resolver, shortGate: gate).ExtractStillWebpAsync("in.mp4", 0, leftEyeOnly: false, "out.webp")));
+                TestServices.FfmpegClient(resolver, shortGate: gate).ExtractStillWebpAsync("in.mp4", 0, leftEyeOnly: false, "out.webp")));
 
             Assert.All(results, r => Assert.True(r.Success, r.ErrorMessage));
             Assert.Equal(["start", "end", "start", "end", "start", "end"], await File.ReadAllLinesAsync(log));
@@ -173,7 +174,7 @@ public class FfmpegGateTests
             var resolver = Substitute.For<IFfmpegBinaryResolver>();
             resolver.FfmpegPath.Returns(script);
 
-            var result = await new FfmpegClient(resolver).ExtractStillWebpAsync("in.mp4", 0, leftEyeOnly: false, "out.webp");
+            var result = await TestServices.FfmpegClient(resolver).ExtractStillWebpAsync("in.mp4", 0, leftEyeOnly: false, "out.webp");
 
             Assert.Contains("-loglevel error -nostats", result.ErrorMessage);
         }
@@ -198,7 +199,7 @@ public class FfmpegGateTests
             resolver.FfprobePath.Returns(script);
             using var cts = new CancellationTokenSource();
 
-            var probe = new FfmpegClient(resolver).ProbeAsync("in.mp4", cts.Token);
+            var probe = TestServices.FfmpegClient(resolver).ProbeAsync("in.mp4", cts.Token);
             await WaitForAsync(() => File.Exists(pidFile) && new FileInfo(pidFile).Length > 0, "ffprobe to write its pid");
             var pid = int.Parse((await File.ReadAllTextAsync(pidFile)).Trim());
             await cts.CancelAsync();
@@ -227,7 +228,7 @@ public class FfmpegGateTests
             resolver.FfprobePath.Returns(script);
             var timeouts = new FfmpegTimeouts(TimeSpan.FromMilliseconds(300), TimeSpan.FromMinutes(2));
 
-            var result = await new FfmpegClient(resolver, timeouts: timeouts).ProbeAsync("in.mp4").WaitAsync(TimeSpan.FromSeconds(10));
+            var result = await TestServices.FfmpegClient(resolver, timeouts: timeouts).ProbeAsync("in.mp4").WaitAsync(TimeSpan.FromSeconds(10));
 
             Assert.Null(result);
             var pid = int.Parse((await File.ReadAllTextAsync(pidFile)).Trim());
@@ -255,7 +256,7 @@ public class FfmpegGateTests
             resolver.FfmpegPath.Returns(script);
             var gate = new FfmpegGate(1, FfmpegGate.ShortName);
             var timeouts = new FfmpegTimeouts(TimeSpan.FromMinutes(1), TimeSpan.FromMilliseconds(300));
-            var client = new FfmpegClient(resolver, shortGate: gate, timeouts: timeouts);
+            var client = TestServices.FfmpegClient(resolver, shortGate: gate, timeouts: timeouts);
 
             var first = await client.ExtractStillWebpAsync("in.mp4", 0, leftEyeOnly: false, "out.webp").WaitAsync(TimeSpan.FromSeconds(10));
             var second = await client.ExtractStillWebpAsync("in.mp4", 0, leftEyeOnly: false, "out.webp").WaitAsync(TimeSpan.FromSeconds(10));
@@ -298,7 +299,7 @@ public class FfmpegGateTests
             using var cts = new CancellationTokenSource(200);
 
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-                new FfmpegClient(resolver, shortGate: new FfmpegGate(1)).ExtractStillWebpAsync("in.mp4", 0, leftEyeOnly: false, "out.webp", cts.Token).WaitAsync(TimeSpan.FromSeconds(10)));
+                TestServices.FfmpegClient(resolver, shortGate: new FfmpegGate(1)).ExtractStillWebpAsync("in.mp4", 0, leftEyeOnly: false, "out.webp", cts.Token).WaitAsync(TimeSpan.FromSeconds(10)));
         }
         finally
         {

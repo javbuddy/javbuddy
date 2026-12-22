@@ -68,9 +68,9 @@ public class JavbuddyMetrics : IDisposable
     private long lastObservedTimestamp;
     private readonly SemaphoreSlim scrapedAfterIdle = new(0);
 
-    public JavbuddyMetrics(TimeProvider? time = null)
+    public JavbuddyMetrics(TimeProvider time)
     {
-        this.time = time ?? TimeProvider.System;
+        this.time = time;
         meter = new Meter(MeterName);
         // Seeded so the gauges report 0 from the start rather than appearing on first use.
         foreach (var gate in new[] { FfmpegGate.LongName, FfmpegGate.ShortName, FfmpegGate.UngatedName })

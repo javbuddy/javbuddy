@@ -27,9 +27,9 @@ public interface IActorMergeService
 
 public class ActorMergeService(
     IDbContextFactory<AppDbContext> dbFactory,
-    IActorImageCacheService? imageCacheService = null,
-    INfoSyncService? nfoSyncService = null,
-    MovieChangeNotifier? movieChangeNotifier = null) : IActorMergeService
+    IActorImageCacheService imageCacheService,
+    INfoSyncService nfoSyncService,
+    MovieChangeNotifier movieChangeNotifier) : IActorMergeService
 {
     public async Task<IReadOnlyList<ActorMergeCandidate>> GetMergeCandidatesAsync(int sourceActorId, string? search = null, CancellationToken ct = default)
     {
@@ -256,17 +256,14 @@ public class ActorMergeService(
 
         // 4. Transfer cached and custom images
         var discardPlaceholderPortrait = false;
-        if (imageCacheService is not null)
+        // An unidentified performer's photo only fills a gap: a target who has an image keeps theirs.
+        if (source.IsPlaceholder && await ActorService.HasImageAsync(db, target.Id, ct))
         {
-            // An unidentified performer's photo only fills a gap: a target who has an image keeps theirs.
-            if (source.IsPlaceholder && await ActorService.HasImageAsync(db, target.Id, ct))
-            {
-                discardPlaceholderPortrait = true;
-            }
-            else
-            {
-                await imageCacheService.TransferImagesAsync(source.Id, target.Id, ct);
-            }
+            discardPlaceholderPortrait = true;
+        }
+        else
+        {
+            await imageCacheService.TransferImagesAsync(source.Id, target.Id, ct);
         }
 
         // The source's gallery is handed to the target, the albums that share a name merged. Removing the source
@@ -279,7 +276,7 @@ public class ActorMergeService(
         await db.SaveChangesAsync(ct);
 
         // Their portrait is only discarded once the merge is saved, so a failed merge leaves them as they were.
-        if (discardPlaceholderPortrait && imageCacheService is not null)
+        if (discardPlaceholderPortrait)
         {
             await imageCacheService.DeleteAllForActorAsync(source.Id, ct);
         }
@@ -299,14 +296,14 @@ public class ActorMergeService(
         }
 
         // The movie's cast text now names the target, which its .nfo may not: flag the drift now, as adding an actor does.
-        if (placeholderMovie is not null && nfoSyncService is not null)
+        if (placeholderMovie is not null)
         {
             await nfoSyncService.CheckMovieNfoConflictAsync(placeholderMovie.Id, ct);
         }
-        if (placeholderMovie is not null) movieChangeNotifier?.NotifyChanged();
+        if (placeholderMovie is not null) movieChangeNotifier.NotifyChanged();
 
         // 7. Synchronize actor name in linked movie .nfo files if requested
-        if (updateNfoOnDisk && !source.IsPlaceholder && nfoSyncService is not null)
+        if (updateNfoOnDisk && !source.IsPlaceholder)
         {
             await nfoSyncService.SyncActorAsync(target.Id, sourceCandidateNames, ct);
         }

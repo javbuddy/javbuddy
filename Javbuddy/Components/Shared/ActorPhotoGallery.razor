@@ -1,13 +1,11 @@
 @using System.Globalization
 @using System.Text.Json
 @using Javbuddy.Models
-@inject IServiceProvider ServiceProvider
+@inject IActorPhotoService PhotoService
 @inject IJSRuntime JS
 @inject ILogger<ActorPhotoGallery> Logger
 @implements IAsyncDisposable
 
-@if (photoService is not null)
-{
 <section class="actor-photo-gallery card mb-4 @(isGalleryExpanded ? "actor-photo-gallery-expanded" : null)">
     <div class="card-body">
         <div class="actor-photo-gallery-header">
@@ -166,7 +164,6 @@
                        Albums="@gallery.Albums"
                        OnClose="() => showUploadModal = false"
                        OnUploaded="ReloadAsync" />
-}
 
 @code {
     [Parameter] public int ActorId { get; set; }
@@ -184,7 +181,6 @@
     private string renameAlbumName = string.Empty;
     private string? errorMessage;
     private int loadedActorId;
-    private IActorPhotoService? photoService;
     private ElementReference galleryGridRef;
     private IJSObjectReference? jsModule;
     // Keys this gallery's state in the shared JS module, so another instance's late dispose can't tear it down.
@@ -214,8 +210,6 @@
 
     private ActorPhotoSummary? ActiveLightboxPhoto =>
         activeLightboxIndex >= 0 && activeLightboxIndex < filteredPhotos.Count ? filteredPhotos[activeLightboxIndex] : null;
-
-    protected override void OnInitialized() => photoService = ServiceProvider.GetService<IActorPhotoService>();
 
     protected override async Task OnParametersSetAsync()
     {
@@ -267,10 +261,9 @@
     private async Task ReloadAsync()
     {
         if (ActorId <= 0) return;
-        if (photoService is null) return;
         var version = ++reloadVersion;
         var actorId = ActorId;
-        var loaded = await photoService.GetGalleryAsync(actorId);
+        var loaded = await PhotoService.GetGalleryAsync(actorId);
         if (version != reloadVersion) return;
         gallery = loaded;
         galleryLoadedFor = actorId;
@@ -379,9 +372,8 @@
 
     private async Task CreateAlbumAsync()
     {
-        if (photoService is null) return;
         var actorId = ActorId;
-        var created = await photoService.CreateAlbumAsync(actorId, newAlbumName);
+        var created = await PhotoService.CreateAlbumAsync(actorId, newAlbumName);
         errorMessage = created.Result.Success ? null : created.Result.ErrorMessage;
         if (!created.Result.Success) return;
         newAlbumName = string.Empty;
@@ -393,8 +385,7 @@
     private async Task RenameAlbumAsync()
     {
         if (activeAlbumId is not { } albumId) return;
-        if (photoService is null) return;
-        var result = await photoService.RenameAlbumAsync(ActorId, albumId, renameAlbumName);
+        var result = await PhotoService.RenameAlbumAsync(ActorId, albumId, renameAlbumName);
         errorMessage = result.Success ? null : result.ErrorMessage;
         if (result.Success) await ReloadAsync();
     }
@@ -402,8 +393,7 @@
     private async Task DeleteAlbumAsync()
     {
         if (activeAlbumId is not { } albumId) return;
-        if (photoService is null) return;
-        var result = await photoService.DeleteAlbumAsync(ActorId, albumId);
+        var result = await PhotoService.DeleteAlbumAsync(ActorId, albumId);
         errorMessage = result.Success ? null : result.ErrorMessage;
         if (!result.Success) return;
         ShowAll();
@@ -413,8 +403,7 @@
     private async Task MovePhotoAsync(int photoId, string? rawAlbumId)
     {
         int? albumId = int.TryParse(rawAlbumId, out var parsedAlbumId) ? parsedAlbumId : null;
-        if (photoService is null) return;
-        var result = await photoService.MovePhotoAsync(ActorId, photoId, albumId);
+        var result = await PhotoService.MovePhotoAsync(ActorId, photoId, albumId);
         errorMessage = result.Success ? null : result.ErrorMessage;
         if (result.Success)
         {
@@ -440,8 +429,7 @@
 
     private async Task DeletePhotoAsync(int photoId)
     {
-        if (photoService is null) return;
-        var result = await photoService.DeletePhotoAsync(ActorId, photoId);
+        var result = await PhotoService.DeletePhotoAsync(ActorId, photoId);
         errorMessage = result.Success ? null : result.ErrorMessage;
         if (result.Success)
         {
@@ -462,8 +450,7 @@
 
     private async Task OpenPortraitEditorAsync(int photoId)
     {
-        if (photoService is null) return;
-        var imageBytes = await photoService.GetPhotoBytesAsync(ActorId, photoId);
+        var imageBytes = await PhotoService.GetPhotoBytesAsync(ActorId, photoId);
         if (imageBytes is null)
         {
             errorMessage = "Photo file not found.";

@@ -1,6 +1,5 @@
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Infrastructure;
-using Javbuddy.Services.Metrics;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.VrMerge;
 using Javbuddy.Tests.TestSupport;
@@ -15,9 +14,9 @@ public class VrMergeJobTrackerTests
     [Fact]
     public async Task GetOrStart_WhileRunning_ReportsOneActiveJob_ThenZeroOnceDone()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
-        var tracker = new VrMergeJobTracker(metrics);
+        var tracker = TestServices.VrMergeJobTracker(metrics);
         var gate = new TaskCompletionSource();
 
         var job = tracker.GetOrStart(1, async (_, ct) =>
@@ -41,9 +40,9 @@ public class VrMergeJobTrackerTests
     [Fact]
     public async Task GetOrStart_MergeSucceeds_RecordsSuccessOutcome()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
-        var tracker = new VrMergeJobTracker(metrics);
+        var tracker = TestServices.VrMergeJobTracker(metrics);
 
         var job = tracker.GetOrStart(1, (_, _) => Task.FromResult(VrMergeResult.Ok("/merged.mp4")));
         await job.Task!;
@@ -55,9 +54,9 @@ public class VrMergeJobTrackerTests
     [Fact]
     public async Task GetOrStart_MergeSucceeds_TracksAndCompletesActivity()
     {
-        using var metrics = new JavbuddyMetrics();
-        var activities = new TaskActivityTracker(new ScheduledTaskChangeNotifier(), TimeProvider.System);
-        var tracker = new VrMergeJobTracker(metrics, activities);
+        using var metrics = TestServices.JavbuddyMetrics();
+        var activities = new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System);
+        var tracker = TestServices.VrMergeJobTracker(metrics, activities);
 
         var job = tracker.GetOrStart(1, "DEVR-041", (_, _) => Task.FromResult(VrMergeResult.Ok("/merged.mp4")));
         await job.Task!;
@@ -68,9 +67,9 @@ public class VrMergeJobTrackerTests
     [Fact]
     public async Task GetOrStart_MergeThrows_RecordsErrorOutcomeAndRethrows()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
-        var tracker = new VrMergeJobTracker(metrics);
+        var tracker = TestServices.VrMergeJobTracker(metrics);
 
         var job = tracker.GetOrStart(1, (IProgress<FfmpegProgress> _, CancellationToken _) => Task.FromException<VrMergeResult>(new InvalidOperationException("boom")));
 
@@ -83,9 +82,9 @@ public class VrMergeJobTrackerTests
     [Fact]
     public async Task GetOrStart_MergeThrows_LogsTheException()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         var logger = Substitute.For<ILogger<VrMergeJobTracker>>();
-        var tracker = new VrMergeJobTracker(metrics, logger: logger);
+        var tracker = TestServices.VrMergeJobTracker(metrics, logger: logger);
         var failure = new IOException("output already exists");
 
         var job = tracker.GetOrStart(1, "DEVR-041", (IProgress<FfmpegProgress> _, CancellationToken _) => Task.FromException<VrMergeResult>(failure));
@@ -99,9 +98,9 @@ public class VrMergeJobTrackerTests
     [Fact]
     public async Task GetOrStart_MergeReportsFailure_LogsAWarning()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         var logger = Substitute.For<ILogger<VrMergeJobTracker>>();
-        var tracker = new VrMergeJobTracker(metrics, logger: logger);
+        var tracker = TestServices.VrMergeJobTracker(metrics, logger: logger);
 
         await tracker.GetOrStart(1, (_, _) => Task.FromResult(VrMergeResult.Failed("disk full"))).Task!;
 
@@ -109,7 +108,7 @@ public class VrMergeJobTrackerTests
         Assert.Equal(LogLevel.Warning, call.GetArguments()[0]);
     }
 
-    private static VrMergeJobTracker CreateTracker() => new(new JavbuddyMetrics());
+    private static VrMergeJobTracker CreateTracker() => TestServices.VrMergeJobTracker(TestServices.JavbuddyMetrics());
 
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
@@ -188,10 +187,10 @@ public class VrMergeJobTrackerTests
     [Fact]
     public async Task GetOrStart_ApplicationShutdown_CancelsTheMergeAndWaitsForItsCleanup()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         var provider = new ServiceCollection().BuildServiceProvider();
-        var runner = new BackgroundJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>());
-        var tracker = new VrMergeJobTracker(metrics, jobRunner: runner);
+        var runner = TestServices.BackgroundJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>());
+        var tracker = TestServices.VrMergeJobTracker(metrics, jobRunner: runner);
         var started = new TaskCompletionSource();
         var cleanedUp = false;
 

@@ -2,6 +2,8 @@ using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.VideoRepair;
 using Javbuddy.Services.VrMerge;
+using Javbuddy.Tests.TestSupport;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.VideoRepair;
@@ -45,9 +47,9 @@ public sealed class LibraryStagingJournalTests : IDisposable
     }
 
     /// <summary>Records an entry the way a run does, then "crashes" (never disposes it).</summary>
-    private void Interrupted(LibraryStagingEntry entry) => _ = new LibraryStagingJournal(journalDir).Begin(entry);
+    private void Interrupted(LibraryStagingEntry entry) => _ = TestServices.LibraryStagingJournal(journalDir).Begin(entry);
 
-    private Task<int> RecoverOnNextStartAsync() => new LibraryStagingJournal(journalDir).RecoverAsync();
+    private Task<int> RecoverOnNextStartAsync() => TestServices.LibraryStagingJournal(journalDir).RecoverAsync();
 
     private string[] JournalEntries() => Directory.Exists(journalDir) ? Directory.GetFiles(journalDir) : [];
 
@@ -70,7 +72,7 @@ public sealed class LibraryStagingJournalTests : IDisposable
     /// <summary>Records an entry, commits it with <paramref name="committedLength"/> (as a run does
     /// right before parking the original), then "crashes".</summary>
     private void InterruptedAfterCommit(LibraryStagingEntry entry, long committedLength) =>
-        new LibraryStagingJournal(journalDir).Begin(entry).Commit(committedLength);
+        TestServices.LibraryStagingJournal(journalDir).Begin(entry).Commit(committedLength);
 
     [Fact]
     public async Task Recover_KilledAfterTheSwapCompleted_DeletesTheParkedOriginal()
@@ -259,7 +261,7 @@ public sealed class LibraryStagingJournalTests : IDisposable
     [Fact]
     public async Task Recover_SkipsARunStillGoingInThisProcess()
     {
-        var journal = new LibraryStagingJournal(journalDir);
+        var journal = TestServices.LibraryStagingJournal(journalDir);
         var staging = Staging();
         Write(target, "original");
         using var running = journal.Begin(new LibraryStagingEntry(target, staging, VideoFileReplacer.BackupPath(target)));
@@ -274,7 +276,7 @@ public sealed class LibraryStagingJournalTests : IDisposable
     [Fact]
     public void Dispose_KeepsTheEntryWhileAStagingFileIsLeftOver()
     {
-        var journal = new LibraryStagingJournal(journalDir);
+        var journal = TestServices.LibraryStagingJournal(journalDir);
         var staging = Staging();
 
         using (journal.Begin(new LibraryStagingEntry(target, staging, null)))
@@ -289,7 +291,7 @@ public sealed class LibraryStagingJournalTests : IDisposable
     public async Task VideoFileReplacer_RecordsTheRunWhileItGoes_AndRemovesTheRecordAfterwards()
     {
         Write(target, "original");
-        var journal = new LibraryStagingJournal(journalDir);
+        var journal = TestServices.LibraryStagingJournal(journalDir);
         var ffmpeg = Substitute.For<IFfmpegClient>();
         ffmpeg.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(new FfprobeMediaInfo { DurationSeconds = 100, VideoStreamCount = 1, AudioStreamCount = 1 });
@@ -305,9 +307,9 @@ public sealed class LibraryStagingJournalTests : IDisposable
                 return FfmpegRunResult.Ok();
             },
             _ => null,
-            logger: null,
-            CancellationToken.None,
-            journal);
+            NullLogger.Instance,
+            journal,
+            CancellationToken.None);
 
         Assert.True(result.Success, result.ErrorMessage);
         Assert.Single(duringRun);
@@ -321,7 +323,7 @@ public sealed class LibraryStagingJournalTests : IDisposable
         // Until verification passes the record carries no committed length, so a crash then can
         // never lead recovery to delete a parked original.
         Write(target, "original");
-        var journal = new LibraryStagingJournal(journalDir);
+        var journal = TestServices.LibraryStagingJournal(journalDir);
         var ffmpeg = Substitute.For<IFfmpegClient>();
         ffmpeg.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(new FfprobeMediaInfo { DurationSeconds = 100, VideoStreamCount = 1, AudioStreamCount = 1 });
@@ -340,9 +342,9 @@ public sealed class LibraryStagingJournalTests : IDisposable
                 beforeCommit = System.Text.Json.JsonSerializer.Deserialize<LibraryStagingEntry>(File.ReadAllText(Assert.Single(JournalEntries())));
                 return null;
             },
-            logger: null,
-            CancellationToken.None,
-            journal);
+            NullLogger.Instance,
+            journal,
+            CancellationToken.None);
 
         Assert.True(result.Success, result.ErrorMessage);
         Assert.Null(beforeCommit!.CommittedLength);
@@ -352,7 +354,7 @@ public sealed class LibraryStagingJournalTests : IDisposable
     [Fact]
     public void Commit_RecordsTheLengthInTheEntry()
     {
-        var record = new LibraryStagingJournal(journalDir).Begin(new LibraryStagingEntry(target, Staging(), VideoFileReplacer.BackupPath(target)));
+        var record = TestServices.LibraryStagingJournal(journalDir).Begin(new LibraryStagingEntry(target, Staging(), VideoFileReplacer.BackupPath(target)));
 
         record.Commit(10);
 
@@ -367,7 +369,7 @@ public sealed class LibraryStagingJournalTests : IDisposable
         var parts = new[] { "ABC-123_1.mp4", "ABC-123_2.mp4" }
             .Select(name => Write(Path.Combine(library, name), "part"))
             .ToList();
-        var journal = new LibraryStagingJournal(journalDir);
+        var journal = TestServices.LibraryStagingJournal(journalDir);
         var ffmpeg = Substitute.For<IFfmpegClient>();
         string[] duringRun = [];
         ffmpeg.ConcatWithChaptersAsync(Arg.Any<FfmpegConcatRequest>(), Arg.Any<IProgress<FfmpegProgress>>(), Arg.Any<CancellationToken>())

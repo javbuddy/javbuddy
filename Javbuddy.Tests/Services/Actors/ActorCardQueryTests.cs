@@ -12,7 +12,7 @@ public sealed class ActorCardQueryTests : IDisposable
 
     public void Dispose() => factory.Dispose();
 
-    private ActorService Service => new(factory);
+    private ActorService Service => TestServices.ActorService(factory);
 
     private async Task<Dictionary<string, int>> SeedAsync()
     {

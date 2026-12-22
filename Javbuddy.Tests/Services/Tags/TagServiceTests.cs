@@ -1,5 +1,4 @@
 using Javbuddy.Models;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Tags;
@@ -45,7 +44,7 @@ public class TagServiceTests
     /// no-op fake — only the tests exercising AddTagToMovieAsync/RemoveTagFromMovieAsync's
     /// immediate conflict re-check need a real NfoSyncService (see CreateServiceWithRealNfoSync).</summary>
     private static TagService CreateService(TestDbContextFactory factory) =>
-        new(factory, Substitute.For<INfoSyncService>());
+        TestServices.TagService(factory, Substitute.For<INfoSyncService>());
 
     private static (TagService Service, NfoSyncService NfoSync) CreateServiceWithRealNfoSync(TestDbContextFactory factory, TempRoot root)
     {
@@ -54,10 +53,10 @@ public class TagServiceTests
         var localLibraryClient = new TestLocalLibrary(
             factory,
             config,
-            new LibraryFolderIndexCache(),
+            TestServices.LibraryFolderIndexCache(),
             Substitute.For<IMediaInfoProber>());
         var nfoSync = new NfoSyncService(factory, localLibraryClient, NullLogger<NfoSyncService>.Instance);
-        return (new TagService(factory, nfoSync), nfoSync);
+        return (TestServices.TagService(factory, nfoSync), nfoSync);
     }
 
     [Fact]
@@ -759,7 +758,7 @@ public class TagServiceTests
         }
 
         var queue = Substitute.For<INfoDriftCheckQueue>();
-        var service = new TagService(factory, Substitute.For<INfoSyncService>(), queue);
+        var service = TestServices.TagService(factory, Substitute.For<INfoSyncService>(), queue);
         await service.DeleteAsync(deleteTagId);
         await service.IgnoreAsync(ignoreTagId);
 
@@ -787,7 +786,7 @@ public class TagServiceTests
         }
 
         var queue = Substitute.For<INfoDriftCheckQueue>();
-        var service = new TagService(factory, Substitute.For<INfoSyncService>(), queue);
+        var service = TestServices.TagService(factory, Substitute.For<INfoSyncService>(), queue);
         Assert.True((await service.RenameAsync(a, "A2")).Success);
         Assert.True((await service.SetParentAsync(b, parent)).Success);
         Assert.True((await service.MergeAsync(c, d)).Success);

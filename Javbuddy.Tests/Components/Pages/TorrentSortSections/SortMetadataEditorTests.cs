@@ -45,7 +45,7 @@ public class SortMetadataEditorTests : BunitContext
         Services.AddSingleton(Substitute.For<IActorService>());
         Services.AddSingleton(Substitute.For<ITagService>());
 
-        var state = new MovieEditModalState(session ?? new WizardSession(), sortService, factory, lookup, TimeProvider.System, _ => Task.CompletedTask);
+        var state = new MovieEditModalState(session ?? TestServices.WizardSession(), sortService, factory, lookup, TimeProvider.System, _ => Task.CompletedTask);
         state.OpenEditModal("res-1", movie);
         return state;
     }
@@ -257,7 +257,7 @@ public class SortMetadataEditorTests : BunitContext
     [Fact]
     public async Task MediaSection_ShowsAFailedMediaActionInsideTheDrawer()
     {
-        var session = new WizardSession();
+        var session = TestServices.WizardSession();
         var result = new BatchFileResultDto { ResultId = "res-1", Movie = new MovieViewDto { Id = "A", CoverUrl = "cover.jpg" } };
         session.JobData = new BatchJobResponseDto { Results = new() { ["/in/a.mp4"] = result } };
         var state = Open(new MovieViewDto { Id = "A" }, session);
@@ -367,7 +367,7 @@ public class SortMetadataEditorTests : BunitContext
     public void MediaSection_RendersGalleryActionsForTheResult()
     {
         var state = Open(new MovieViewDto { Id = "A" });
-        var review = new ReviewStep(new WizardSession(), sortService);
+        var review = new ReviewStep(TestServices.WizardSession(), sortService);
         var result = new BatchFileResultDto { ResultId = "res-1", Movie = new MovieViewDto { Id = "A", ScreenshotUrls = ["s1.jpg", "s2.jpg"] } };
 
         var cut = Render<SortMetadataEditor>(p => p.Add(x => x.Editor, state).Add(x => x.Result, result).Add(x => x.Review, review));
@@ -384,7 +384,7 @@ public class SortMetadataEditorTests : BunitContext
         sortService.SetPosterFromUrlAsync(default, default!, default!, default).ReturnsForAnyArgs(new JavinizerPosterFromUrlResult(true, null));
         sortService.PollJobAsync(default, default, default).ReturnsForAnyArgs(new JavinizerBatchJobResult(true, new BatchJobResponseDto(), null));
         var result = new BatchFileResultDto { ResultId = "res-1", Movie = new MovieViewDto { Id = "A", CoverUrl = "cover.jpg" } };
-        var session = new WizardSession { JobData = new BatchJobResponseDto { Results = new() { ["/in/a.mp4"] = result } } };
+        var session = new WizardSession(TestServices.TaskActivityTracker()) { JobData = new BatchJobResponseDto { Results = new() { ["/in/a.mp4"] = result } } };
         var review = new ReviewStep(session, sortService);
         var cut = Render<SortMetadataEditor>(p => p.Add(x => x.Editor, state).Add(x => x.Result, result).Add(x => x.Review, review));
 

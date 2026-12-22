@@ -22,7 +22,7 @@ public class DeoVrServiceTests : IDisposable
     public void Dispose() => dbFactory.Dispose();
 
     private DeoVrService Service() =>
-        new(dbFactory, settings, new DeoVrGroupService(dbFactory), new MovieGridQueryService(dbFactory), new TrickplayStore(dbFactory, stores), subtitles);
+        new(dbFactory, settings, new DeoVrGroupService(dbFactory), TestServices.MovieGridQueryService(dbFactory), new TrickplayStore(dbFactory, stores), subtitles);
 
     private async Task<(Movie Mide, Movie Sivr, Movie Missing)> SeedAsync()
     {

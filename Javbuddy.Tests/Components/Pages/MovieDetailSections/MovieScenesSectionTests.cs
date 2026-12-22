@@ -89,7 +89,7 @@ public class MovieScenesSectionTests : BunitContext
         Services.AddSingleton(highlightTrickplay);
         // A real queue whose worker resolves workerMedia, so a test can drive a "generated" event.
         var workerServices = new ServiceCollection().AddSingleton(workerMedia).BuildServiceProvider();
-        mediaQueue = new SceneMediaQueue(workerServices.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
+        mediaQueue = TestServices.SceneMediaQueue(workerServices.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
         Services.AddSingleton(mediaQueue);
         JSInterop.Mode = JSRuntimeMode.Loose;
     }

@@ -3,6 +3,7 @@ using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Torrents;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -20,7 +21,7 @@ public class ActivityTorrentsTests : BunitContext
     {
         Services.AddSingleton(takeover);
         Services.AddSingleton(Substitute.For<IQBittorrentClient>());
-        Services.AddSingleton(new TorrentChangeNotifier());
+        Services.AddSingleton(TestServices.TorrentChangeNotifier());
         // Loose: a bare URL reads the saved view from the browser; unconfigured, that's "nothing saved".
         JSInterop.Mode = JSRuntimeMode.Loose;
         Nav.NavigateTo("/activity/torrents");

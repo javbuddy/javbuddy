@@ -4,6 +4,7 @@ using Javbuddy.Services.Torrents;
 using Javbuddy.Services.Torrents.SortWizard;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
@@ -22,7 +23,7 @@ public class SortWizardStepTests
             new FileInfoDto { Name = "readme.txt", Path = "/dl/readme.txt" },
             new FileInfoDto { Name = "sub", Path = "/dl/sub", IsDir = true }
         ], null));
-        var session = new WizardSession { TorrentDownloadId = 7 };
+        var session = new WizardSession(TestServices.TaskActivityTracker()) { TorrentDownloadId = 7 };
         var scan = new ScanStep(session, sortService);
         scan.SetSourcePath("/dl", mapped: false);
 
@@ -39,7 +40,7 @@ public class SortWizardStepTests
         var release = new TaskCompletionSource<OperationResult>();
         var sortService = Substitute.For<ITorrentSortService>();
         sortService.OrganizeAsync(7, "/media", Arg.Any<CancellationToken>()).Returns(release.Task);
-        var session = new WizardSession { TorrentDownloadId = 7, Destination = "/media" };
+        var session = new WizardSession(TestServices.TaskActivityTracker()) { TorrentDownloadId = 7, Destination = "/media" };
         var notifications = 0;
         var ticked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var armed = false;
@@ -48,7 +49,7 @@ public class SortWizardStepTests
             notifications++;
             if (Volatile.Read(ref armed)) ticked.TrySetResult();
         };
-        var organize = new OrganizeStep(session, sortService, time);
+        var organize = new OrganizeStep(session, sortService, time, NullLogger<OrganizeStep>.Instance);
 
         var running = organize.OrganizeAsync();
         await time.WaitForTimerAsync(); // the ticker is waiting on the clock
@@ -75,7 +76,7 @@ public class SortWizardStepTests
         var sortService = Substitute.For<ITorrentSortService>();
         sortService.PollJobAsync(7, Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(ci => new JavinizerBatchJobResult(true, new BatchJobResponseDto { Status = JavinizerJobStatus.Completed }, null));
-        var session = new WizardSession { TorrentDownloadId = 7 };
+        var session = new WizardSession(TestServices.TaskActivityTracker()) { TorrentDownloadId = 7 };
         var scrape = new ScrapeStep(session, sortService, new ConfigurationBuilder().Build(), time);
 
         var reviewing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -46,7 +46,7 @@ public class MovieRescanService(
     ITrickplayTrigger trickplayTrigger,
     MovieChangeNotifier movieChangeNotifier,
     ILogger<MovieRescanService> logger,
-    TaskActivityTracker? activities = null) : IMovieRescanService
+    TaskActivityTracker activities) : IMovieRescanService
 {
     public async Task<MovieRescanResult> RescanAsync(int movieId, CancellationToken ct = default)
     {
@@ -61,7 +61,7 @@ public class MovieRescanService(
             code = m.Code;
         }
 
-        var activityId = activities?.Start($"Rescan · {code}", "Rescanning movie…");
+        var activityId = activities.Start($"Rescan · {code}", "Rescanning movie…");
         var isCompleted = false;
 
         try
@@ -257,10 +257,7 @@ public class MovieRescanService(
 
             movieChangeNotifier.NotifyChanged();
 
-            if (activityId.HasValue)
-            {
-                activities?.Complete(activityId.Value, "Rescan completed.");
-            }
+            activities.Complete(activityId, "Rescan completed.");
             isCompleted = true;
 
             return new MovieRescanResult(
@@ -276,28 +273,22 @@ public class MovieRescanService(
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            if (activityId.HasValue)
-            {
-                activities?.Complete(activityId.Value, "Rescan cancelled.");
-            }
+            activities.Complete(activityId, "Rescan cancelled.");
             isCompleted = true;
             throw;
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "Rescan failed for movie {Code} (id {MovieId})", code, movieId);
-            if (activityId.HasValue)
-            {
-                activities?.Complete(activityId.Value, "Rescan failed.", failed: true);
-            }
+            activities.Complete(activityId, "Rescan failed.", failed: true);
             isCompleted = true;
             return new MovieRescanResult(false, $"Rescan failed: {ex.Message}");
         }
         finally
         {
-            if (!isCompleted && activityId.HasValue)
+            if (!isCompleted)
             {
-                activities?.Complete(activityId.Value, "Rescan interrupted or failed.", failed: true);
+                activities.Complete(activityId, "Rescan interrupted or failed.", failed: true);
             }
         }
     }

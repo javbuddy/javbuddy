@@ -3,6 +3,7 @@ using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.MovieDiscovery;
 using Javbuddy.Services.Tasks;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -15,14 +16,14 @@ public class UserJobLauncherTests
     private readonly IMovieDiscoveryService movies = Substitute.For<IMovieDiscoveryService>();
     private readonly IActorDiscoveryService actors = Substitute.For<IActorDiscoveryService>();
     private readonly BackgroundJobRunner runner;
-    private readonly TaskActivityTracker tracker = new(new ScheduledTaskChangeNotifier(), TimeProvider.System);
+    private readonly TaskActivityTracker tracker = new(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System);
     private readonly MovieDiscoveryLauncher discover;
     private readonly ActorDiscoveryLauncher import;
 
     public UserJobLauncherTests()
     {
         var provider = new ServiceCollection().AddSingleton(movies).AddSingleton(actors).BuildServiceProvider();
-        runner = new BackgroundJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<BackgroundJobRunner>.Instance);
+        runner = TestServices.BackgroundJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), NullLogger<BackgroundJobRunner>.Instance);
         discover = new MovieDiscoveryLauncher(runner, tracker, TimeProvider.System, NullLogger<MovieDiscoveryLauncher>.Instance);
         import = new ActorDiscoveryLauncher(runner, tracker, TimeProvider.System, NullLogger<ActorDiscoveryLauncher>.Instance);
     }

@@ -69,7 +69,7 @@ public class ActorMissingFilterTests : InteractiveBunitContext
     {
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorService>(new ActorService(factory));
+        Services.AddSingleton<IActorService>(TestServices.ActorService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         using (var db = factory.CreateDbContext())

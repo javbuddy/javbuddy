@@ -1,6 +1,5 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
-using Javbuddy.Services.Actors;
 using Javbuddy.Tests.TestSupport;
 
 namespace Javbuddy.Tests.Services.Actors;
@@ -28,7 +27,7 @@ public class ActorSearchTests
     {
         using var factory = await SeedAsync();
 
-        var found = await new ActorService(factory).SearchActorsAsync(term);
+        var found = await TestServices.ActorService(factory).SearchActorsAsync(term);
 
         Assert.Equal(["Hatano Yui"], found.Select(a => a.DisplayName));
     }
@@ -37,7 +36,7 @@ public class ActorSearchTests
     public async Task SearchActorsAsync_MatchesNonAsciiNamesWithoutCaseFolding()
     {
         using var factory = await SeedAsync();
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         Assert.Single(await service.SearchActorsAsync("iiyūka"));
         // SQLite folds only ASCII case, so a non-ASCII letter must match as written; Postgres (citext) folds every letter.
@@ -49,7 +48,7 @@ public class ActorSearchTests
     public async Task SearchActorsAsync_TakesWildcardCharactersLiterally()
     {
         using var factory = await SeedAsync();
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         Assert.Single(await service.SearchActorsAsync("100%_"));
         Assert.Empty(await service.SearchActorsAsync("Y_i"));
@@ -68,7 +67,7 @@ public class ActorSearchTests
             sourceId = source.Id;
         }
 
-        var candidates = await new ActorMergeService(factory).GetMergeCandidatesAsync(sourceId, "Hatano Yui");
+        var candidates = await TestServices.ActorMergeService(factory).GetMergeCandidatesAsync(sourceId, "Hatano Yui");
 
         Assert.Equal(["Hatano Yui"], candidates.Select(c => c.DisplayName));
     }

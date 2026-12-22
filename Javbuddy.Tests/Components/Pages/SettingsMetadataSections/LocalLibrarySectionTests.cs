@@ -21,7 +21,7 @@ public class LocalLibrarySectionTests : BunitContext
     {
         using var dbFactory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
-        Services.AddSingleton<IConnectionSettingsSaveService>(new ConnectionSettingsSaveService(dbFactory));
+        Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
         Services.AddSingleton(Substitute.For<IConfiguration>());
         Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(dbFactory));
         var trickplay = Substitute.For<ITrickplaySettingsService>();
@@ -45,7 +45,7 @@ public class LocalLibrarySectionTests : BunitContext
     {
         using var dbFactory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
-        Services.AddSingleton<IConnectionSettingsSaveService>(new ConnectionSettingsSaveService(dbFactory));
+        Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
         Services.AddSingleton(Substitute.For<IConfiguration>());
         Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(dbFactory));
         var trickplay = Substitute.For<ITrickplaySettingsService>();

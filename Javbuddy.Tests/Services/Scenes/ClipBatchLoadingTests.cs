@@ -19,9 +19,9 @@ public sealed class ClipBatchLoadingTests : IDisposable
     public ClipBatchLoadingTests()
     {
         var clipTags = new ClipTagSyncService(factory, Substitute.For<INfoSyncService>());
-        scenes = new MovieSceneService(factory, clipTags: clipTags);
-        highlights = new MovieHighlightService(factory, clipTags: clipTags);
-        apexes = new MovieApexService(factory, clipTags: clipTags);
+        scenes = TestServices.MovieSceneService(factory, clipTags: clipTags);
+        highlights = TestServices.MovieHighlightService(factory, clipTags: clipTags);
+        apexes = TestServices.MovieApexService(factory, clipTags: clipTags);
     }
 
     public void Dispose() => factory.Dispose();

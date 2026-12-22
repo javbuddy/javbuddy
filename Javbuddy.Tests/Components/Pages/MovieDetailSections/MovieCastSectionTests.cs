@@ -1,6 +1,7 @@
 using Bunit;
 using Javbuddy.Components.Pages.MovieDetailSections;
 using Javbuddy.Models;
+using Javbuddy.Services.Images;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tags;
@@ -19,6 +20,7 @@ public class MovieCastSectionTests : InteractiveBunitContext
 
     public MovieCastSectionTests()
     {
+        Services.AddSingleton(ImageUploadSettings.Default);
         JSInterop.Mode = JSRuntimeMode.Loose;
         actorTags.GetMovieTagsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
         actorTags.GetActorTagsAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns([]);

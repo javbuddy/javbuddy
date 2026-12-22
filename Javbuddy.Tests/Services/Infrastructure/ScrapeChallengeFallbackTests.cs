@@ -1,7 +1,6 @@
 using System.Net;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
-using Javbuddy.Services.MinnanoAv;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
@@ -57,7 +56,7 @@ public class ScrapeChallengeFallbackTests
         using var dbFactory = new TestDbContextFactory();
         await SaveMinnanoAsync(dbFactory, useSolver: true);
         var solver = Solver();
-        var client = new MinnanoAvClient(new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, ListHtml)), dbFactory, challengeSolver: solver);
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, ListHtml)), dbFactory, challengeSolver: solver);
 
         var results = await client.SearchPerformersAsync("美帆");
 
@@ -71,7 +70,7 @@ public class ScrapeChallengeFallbackTests
         using var dbFactory = new TestDbContextFactory();
         await SaveMinnanoAsync(dbFactory, useSolver: true);
         var solver = Solver(Solved(ListHtml, "https://www.minnano-av.com/search_result.php?search_scope=actress&search_word=x"));
-        var client = new MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory, challengeSolver: solver);
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory, challengeSolver: solver);
 
         var results = await client.SearchPerformersAsync("美帆");
 
@@ -87,7 +86,7 @@ public class ScrapeChallengeFallbackTests
         using var dbFactory = new TestDbContextFactory();
         await SaveMinnanoAsync(dbFactory, useSolver: true);
         var solver = Solver(Solved(DetailHtml, "https://www.minnano-av.com/actress148426.html"));
-        var client = new MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory, challengeSolver: solver);
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory, challengeSolver: solver);
 
         var result = Assert.Single(await client.SearchPerformersAsync("通野未帆"));
 
@@ -105,7 +104,7 @@ public class ScrapeChallengeFallbackTests
         solver.GetAsync(Arg.Any<Uri>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(
             Solved("<html><title>Just a moment...</title></html>", "https://www.minnano-av.com/search_result.php", 403),
             Solved(ListHtml, "https://www.minnano-av.com/search_result.php"));
-        var client = new MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory, challengeSolver: solver);
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory, challengeSolver: solver);
 
         var results = await client.SearchPerformersAsync("美帆");
 
@@ -119,7 +118,7 @@ public class ScrapeChallengeFallbackTests
         using var dbFactory = new TestDbContextFactory();
         await SaveMinnanoAsync(dbFactory, useSolver: true);
         var solver = Solver(Solved("<html><title>Just a moment...</title></html>", "https://www.minnano-av.com/x", 403));
-        var client = new MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory, challengeSolver: solver);
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory, challengeSolver: solver);
 
         await Assert.ThrowsAsync<ScrapeBlockedException>(() => client.SearchPerformersAsync("美帆"));
         await solver.Received(2).GetAsync(Arg.Any<Uri>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
@@ -131,7 +130,7 @@ public class ScrapeChallengeFallbackTests
         using var dbFactory = new TestDbContextFactory();
         await SaveMinnanoAsync(dbFactory, useSolver: true);
         var solver = Solver(Solved(DetailHtml, "https://www.minnano-av.com/actress148426.html"));
-        var client = new MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory, challengeSolver: solver);
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory, challengeSolver: solver);
 
         var detail = await client.GetPerformerDetailAsync("actress148426.html");
 
@@ -144,7 +143,7 @@ public class ScrapeChallengeFallbackTests
         using var dbFactory = new TestDbContextFactory();
         await SaveMinnanoAsync(dbFactory, useSolver: false);
         var solver = Solver();
-        var client = new MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory, challengeSolver: solver);
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory, challengeSolver: solver);
 
         var ex = await Assert.ThrowsAsync<ScrapeBlockedException>(() => client.SearchPerformersAsync("美帆"));
         Assert.Contains("minnano-av.com", ex.Message);
@@ -158,7 +157,7 @@ public class ScrapeChallengeFallbackTests
     {
         using var dbFactory = new TestDbContextFactory();
         await SaveMinnanoAsync(dbFactory, useSolver: true);
-        var client = new MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory, challengeSolver: Solver(configured: false));
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory, challengeSolver: Solver(configured: false));
 
         var ex = await Assert.ThrowsAsync<ScrapeBlockedException>(() => client.SearchPerformersAsync("美帆"));
 
@@ -170,7 +169,7 @@ public class ScrapeChallengeFallbackTests
     {
         using var dbFactory = new TestDbContextFactory();
         await SaveMinnanoAsync(dbFactory, useSolver: true);
-        var client = new MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory,
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory,
             challengeSolver: Solver(SolverResult.Fail("Timeout after 60 seconds")));
 
         var ex = await Assert.ThrowsAsync<ScrapeBlockedException>(() => client.SearchPerformersAsync("美帆"));
@@ -183,7 +182,7 @@ public class ScrapeChallengeFallbackTests
     {
         using var dbFactory = new TestDbContextFactory();
         await SaveMinnanoAsync(dbFactory, useSolver: true);
-        var client = new MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory,
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory,
             challengeSolver: Solver(Solved("<html><title>Just a moment...</title></html>", "https://www.minnano-av.com/", 403)));
 
         await Assert.ThrowsAsync<ScrapeBlockedException>(() => client.SearchPerformersAsync("美帆"));
@@ -195,7 +194,7 @@ public class ScrapeChallengeFallbackTests
         using var dbFactory = new TestDbContextFactory();
         await SaveMinnanoAsync(dbFactory, useSolver: true);
         var solver = Solver();
-        var client = new MinnanoAvClient(new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.NotFound, "gone")), dbFactory, challengeSolver: solver);
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.NotFound, "gone")), dbFactory, challengeSolver: solver);
 
         Assert.Empty(await client.SearchPerformersAsync("美帆"));
         Assert.Null(await client.GetPerformerDetailAsync("actress1.html"));
@@ -207,7 +206,7 @@ public class ScrapeChallengeFallbackTests
     {
         using var dbFactory = new TestDbContextFactory();
         await SaveMinnanoAsync(dbFactory, useSolver: true);
-        var client = new MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory,
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory,
             challengeSolver: Solver(Solved("<html>home</html>", "https://www.minnano-av.com/")));
 
         Assert.True(await client.TestConnectionAsync());
@@ -217,7 +216,7 @@ public class ScrapeChallengeFallbackTests
     public async Task TestConnectionAsync_WhenBlocked_ReportsDown()
     {
         using var dbFactory = new TestDbContextFactory();
-        var client = new MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory);
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory);
 
         Assert.False(await client.TestConnectionAsync());
     }
@@ -227,7 +226,7 @@ public class ScrapeChallengeFallbackTests
     {
         using var dbFactory = new TestDbContextFactory();
         var solver = Solver(Solved(ListHtml, "https://www.minnano-av.com/search_result.php"));
-        var client = new MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory, challengeSolver: solver);
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory, challengeSolver: solver);
 
         Assert.Single(await client.SearchPerformersAsync("美帆"));
     }
@@ -238,7 +237,7 @@ public class ScrapeChallengeFallbackTests
         using var dbFactory = new TestDbContextFactory();
         await SaveMinnanoAsync(dbFactory, useSolver: true);
         var solver = Solver();
-        var client = new MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory, challengeSolver: solver,
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory, challengeSolver: solver,
             configuration: Env(("MinnanoAv:UseChallengeSolver", "false")));
 
         await Assert.ThrowsAsync<ScrapeBlockedException>(() => client.SearchPerformersAsync("美帆"));
@@ -250,7 +249,7 @@ public class ScrapeChallengeFallbackTests
     {
         using var dbFactory = new TestDbContextFactory();
         await SaveMinnanoAsync(dbFactory, useSolver: false);
-        var client = new MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory,
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory,
             challengeSolver: Solver(Solved(ListHtml, "https://www.minnano-av.com/search_result.php")),
             configuration: Env(("MinnanoAv:UseChallengeSolver", "true")));
 
@@ -263,7 +262,7 @@ public class ScrapeChallengeFallbackTests
         using var dbFactory = new TestDbContextFactory();
         await SaveMinnanoAsync(dbFactory, useSolver: true);
         var solver = Solver();
-        var client = new MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory, challengeSolver: solver,
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(Challenge()), dbFactory, challengeSolver: solver,
             configuration: Env(("MinnanoAv:UseChallengeSolver", "false")));
 
         await Assert.ThrowsAsync<ScrapeBlockedException>(() => client.SearchPerformersAsync("美帆"));
@@ -276,7 +275,7 @@ public class ScrapeChallengeFallbackTests
         using var dbFactory = new TestDbContextFactory();
         await SaveMinnanoAsync(dbFactory, useSolver: false);
         var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, ListHtml + new string(' ', (int)ScraperDefaults.MaxPageBytes));
-        var client = new MinnanoAvClient(new FakeHttpClientFactory(handler), dbFactory);
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(handler), dbFactory);
 
         await Assert.ThrowsAsync<HttpRequestException>(() => client.SearchPerformersAsync("美帆"));
     }

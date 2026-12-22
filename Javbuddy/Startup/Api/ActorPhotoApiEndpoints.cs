@@ -33,7 +33,7 @@ public static class ActorPhotoApiEndpoints
     public static void MapActorPhotoApiEndpoints(this RouteGroupBuilder api)
     {
         var actors = api.MapGroup("/actors/{id:int}").WithTags("Actors");
-        var uploadSettings = ((IEndpointRouteBuilder)api).ServiceProvider.GetService<ImageUploadSettings>() ?? ImageUploadSettings.Default;
+        var uploadSettings = ((IEndpointRouteBuilder)api).ServiceProvider.GetRequiredService<ImageUploadSettings>();
 
         actors.MapGet("/photos", GetPhotosAsync)
             .WithSummary("The actor's photo albums and photos")

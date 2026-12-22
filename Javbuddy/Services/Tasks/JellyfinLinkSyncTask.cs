@@ -16,7 +16,7 @@ public class JellyfinLinkSyncTask(
     IJellyfinClient jellyfinClient,
     IDbContextFactory<AppDbContext> dbFactory,
     IConfiguration configuration,
-    MovieChangeNotifier? movieChangeNotifier = null) : IScheduledTask
+    MovieChangeNotifier movieChangeNotifier) : IScheduledTask
 {
     private static readonly TimeSpan DefaultInterval = TimeSpan.FromHours(6);
     private static readonly TimeSpan MinimumInterval = TimeSpan.FromMinutes(15);
@@ -27,11 +27,6 @@ public class JellyfinLinkSyncTask(
     /// <summary>A retry due this soon after a run starts is taken along, so one due an interval later isn't put off by a
     /// whole run because the scheduler was a moment early.</summary>
     private static readonly TimeSpan RetrySlack = TimeSpan.FromMinutes(5);
-
-    private readonly IJellyfinClient jellyfinClient = jellyfinClient;
-    private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
-    private readonly IConfiguration configuration = configuration;
-    private readonly MovieChangeNotifier? movieChangeNotifier = movieChangeNotifier;
 
     public string Name => "Jellyfin Link Sync";
 
@@ -121,7 +116,7 @@ public class JellyfinLinkSyncTask(
 
         if (matched > 0)
         {
-            movieChangeNotifier?.NotifyChanged();
+            movieChangeNotifier.NotifyChanged();
         }
 
         if (aborted)

@@ -1,5 +1,4 @@
 using Javbuddy.Services.Infrastructure;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.Services.Monitoring;
 
@@ -16,10 +15,8 @@ public sealed record ScheduledTaskProgressUpdate(int RunId, int Current, int? To
 /// Handlers run on whatever thread raised the event — a Blazor component handling one must marshal back onto its own
 /// circuit via InvokeAsync before touching its state or calling StateHasChanged. Each subscriber runs in its own
 /// try/catch, so one that throws neither skips the rest nor fails the caller (often a background job mid-run).</summary>
-public class ScheduledTaskChangeNotifier(ILogger<ScheduledTaskChangeNotifier>? logger = null)
+public class ScheduledTaskChangeNotifier(ILogger<ScheduledTaskChangeNotifier> logger)
 {
-    private ILogger Logger => logger ?? NullLogger<ScheduledTaskChangeNotifier>.Instance;
-
     /// <summary>Raised after a scheduled run row is added, starts, ends or is cancelled.</summary>
     public event Action? Changed;
 
@@ -29,10 +26,10 @@ public class ScheduledTaskChangeNotifier(ILogger<ScheduledTaskChangeNotifier>? l
     /// <summary>Raised after a transient TaskActivity starts, updates, completes or expires.</summary>
     public event Action? ActivityChanged;
 
-    public void NotifyChanged() => SafeEvent.Raise(Changed, Logger, "ScheduledTaskChangeNotifier.Changed");
+    public void NotifyChanged() => SafeEvent.Raise(Changed, logger, "ScheduledTaskChangeNotifier.Changed");
 
     public void NotifyProgress(ScheduledTaskProgressUpdate update) =>
-        SafeEvent.Raise(ProgressChanged, update, Logger, "ScheduledTaskChangeNotifier.ProgressChanged");
+        SafeEvent.Raise(ProgressChanged, update, logger, "ScheduledTaskChangeNotifier.ProgressChanged");
 
-    public void NotifyActivityChanged() => SafeEvent.Raise(ActivityChanged, Logger, "ScheduledTaskChangeNotifier.ActivityChanged");
+    public void NotifyActivityChanged() => SafeEvent.Raise(ActivityChanged, logger, "ScheduledTaskChangeNotifier.ActivityChanged");
 }

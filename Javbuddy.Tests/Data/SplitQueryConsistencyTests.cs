@@ -3,9 +3,7 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Images;
-using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
-using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -40,7 +38,7 @@ public sealed class SplitQueryConsistencyTests : IDisposable
             Scenes = { new Scene { StartSeconds = 1 } },
         })));
 
-        var movies = await new ActorDetailQueryService(factory).GetMoviesAsync(actorId);
+        var movies = await TestServices.ActorDetailQueryService(factory).GetMoviesAsync(actorId);
 
         between.AssertRan();
         var movie = Assert.Single(movies, m => m.Id == movieId);
@@ -60,7 +58,7 @@ public sealed class SplitQueryConsistencyTests : IDisposable
             SceneTags = { new SceneTag { TagId = tagId } },
         })));
 
-        var scenes = await new MovieSceneService(factory).GetScenesAsync(movieId);
+        var scenes = await TestServices.MovieSceneService(factory).GetScenesAsync(movieId);
 
         between.AssertRan();
         Assert.All(scenes, s => { Assert.Single(s.Actors); Assert.Single(s.Tags); });
@@ -79,7 +77,7 @@ public sealed class SplitQueryConsistencyTests : IDisposable
             HighlightTags = { new HighlightTag { TagId = tagId } },
         })));
 
-        var highlights = await new MovieHighlightService(factory).GetHighlightsAsync(movieId);
+        var highlights = await TestServices.MovieHighlightService(factory).GetHighlightsAsync(movieId);
 
         between.AssertRan();
         Assert.All(highlights, h => { Assert.Single(h.Actors); Assert.Single(h.Tags); });
@@ -97,7 +95,7 @@ public sealed class SplitQueryConsistencyTests : IDisposable
             ApexTags = { new ApexTag { TagId = tagId } },
         })));
 
-        var apexes = await new MovieApexService(factory).GetApexesAsync(movieId);
+        var apexes = await TestServices.MovieApexService(factory).GetApexesAsync(movieId);
 
         between.AssertRan();
         Assert.All(apexes, a => { Assert.Single(a.Actors); Assert.Single(a.Tags); });
@@ -125,7 +123,7 @@ public sealed class SplitQueryConsistencyTests : IDisposable
             await db.Actors.Where(a => a.Id == first).ExecuteDeleteAsync();
         });
 
-        var actor = await new ActorService(factory).GetByRouteNameAsync("Shared");
+        var actor = await TestServices.ActorService(factory).GetByRouteNameAsync("Shared");
 
         between.AssertRan();
         Assert.NotNull(actor);
@@ -159,7 +157,7 @@ public sealed class SplitQueryConsistencyTests : IDisposable
         library.GetMovieActorsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns([]);
         between.Arm("ActorAliases", () => WriteAsync(db => db.Actors.Add(NewActor())));
 
-        await new ActorDiscoveryService(factory, library, library, Substitute.For<IActorImageCacheService>()).ScanFromMoviesAsync();
+        await TestServices.ActorDiscoveryService(factory, library, library, Substitute.For<IActorImageCacheService>()).ScanFromMoviesAsync();
 
         between.AssertRan();
     }
@@ -183,8 +181,8 @@ public sealed class SplitQueryConsistencyTests : IDisposable
         var (movieId, _, _) = await SeedAsync();
         between.Arm("ActorAliases", () => LinkNewActorAsync(movieId));
 
-        var detail = await new MovieDetailQueryService(factory).GetCastAsync(new Movie { Id = movieId, MetaActresses = "Yuu" });
-        var cleanup = await new MovieCleanupService(factory, Substitute.For<ITestLocalLibrary>()).GetMovieActorsAsync(movieId, "Yuu");
+        var detail = await TestServices.MovieDetailQueryService(factory).GetCastAsync(new Movie { Id = movieId, MetaActresses = "Yuu" });
+        var cleanup = await TestServices.MovieCleanupService(factory, Substitute.For<ITestLocalLibrary>()).GetMovieActorsAsync(movieId, "Yuu");
 
         between.AssertRan();
         Assert.NotNull(Assert.Single(detail).ActorId);

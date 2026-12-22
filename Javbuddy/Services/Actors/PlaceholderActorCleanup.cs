@@ -10,18 +10,16 @@ namespace Javbuddy.Services.Actors;
 public static class PlaceholderActorCleanup
 {
     public static async Task DeleteImagesAsync(
-        AppDbContext db, int movieId, IActorImageCacheService? images, IActorPhotoService? photos, CancellationToken ct = default)
+        AppDbContext db, int movieId, IActorImageCacheService images, IActorPhotoService photos, CancellationToken ct = default)
     {
-        if (images is null && photos is null) return;
-
         var placeholderIds = await db.Actors
             .Where(actor => actor.PlaceholderMovieId == movieId)
             .Select(actor => actor.Id)
             .ToListAsync(ct);
         foreach (var actorId in placeholderIds)
         {
-            if (photos is not null) await photos.DeleteAllForActorAsync(actorId, ct);
-            if (images is not null) await images.DeleteAllForActorAsync(actorId, ct);
+            await photos.DeleteAllForActorAsync(actorId, ct);
+            await images.DeleteAllForActorAsync(actorId, ct);
         }
     }
 }

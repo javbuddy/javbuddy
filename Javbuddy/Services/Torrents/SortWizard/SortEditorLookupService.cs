@@ -92,27 +92,3 @@ public class SortEditorLookupService(IDbContextFactory<AppDbContext> dbFactory, 
     private static string? Compact(string? name) =>
         string.IsNullOrWhiteSpace(name) ? null : name.CompactName();
 }
-
-/// <summary>Fallback when no lookup service is wired (older tests and callers): no tracked
-/// actors, every genre passes through as new, empty palette.</summary>
-public sealed class NullSortEditorLookup : ISortEditorLookupService
-{
-    public static readonly NullSortEditorLookup Instance = new();
-
-    public Task<ActressViewDto?> ToActressDtoAsync(int actorId, CancellationToken ct = default) =>
-        Task.FromResult<ActressViewDto?>(null);
-
-    public Task<IReadOnlyList<TrackedActorMatch?>> MatchTrackedActorsAsync(IReadOnlyList<ActressViewDto> actresses, CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<TrackedActorMatch?>>(actresses.Select(_ => (TrackedActorMatch?)null).ToList());
-
-    public Task<IReadOnlyList<GenreResolution>> ResolveGenresAsync(IEnumerable<string?> names, CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<GenreResolution>>(names
-            .Select(n => n?.Trim())
-            .OfType<string>()
-            .Where(n => n.Length > 0)
-            .Select(n => new GenreResolution(n, n, false))
-            .ToList());
-
-    public Task<IReadOnlyList<string>> GetTopTagsAsync(int count, CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<string>>([]);
-}

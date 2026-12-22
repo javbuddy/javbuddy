@@ -37,7 +37,7 @@ public sealed class MovieClipMediaQueueServiceTests : IAsyncLifetime
         services = new ServiceCollection()
             .AddSingleton(sceneMedia).AddSingleton(highlightMedia).AddSingleton(apexMedia).AddSingleton(trickplay)
             .BuildServiceProvider();
-        queue = new SceneMediaQueue(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
+        queue = TestServices.SceneMediaQueue(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
         service = new MovieClipMediaQueueService(sceneMedia, highlightMedia, apexMedia, trickplay, queue);
     }
 
@@ -203,7 +203,7 @@ public sealed class MovieClipMediaQueueServiceTests : IAsyncLifetime
         db.MovieHighlights.Add(new MovieHighlight { MovieId = movie.Id, StartSeconds = 10, EndSeconds = 20 });
         db.MovieApexes.Add(new MovieApex { MovieId = movie.Id, Seconds = 30 });
         await db.SaveChangesAsync();
-        var clips = await new MovieClipService(factory, new MovieSceneService(factory), new MovieHighlightService(factory), new MovieApexService(factory))
+        var clips = await new MovieClipService(factory, TestServices.MovieSceneService(factory), TestServices.MovieHighlightService(factory), TestServices.MovieApexService(factory))
             .GetClipsAsync(movie.Id);
         return (movie, clips);
     }

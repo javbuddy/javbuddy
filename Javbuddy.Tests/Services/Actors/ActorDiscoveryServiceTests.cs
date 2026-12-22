@@ -41,7 +41,7 @@ public class ActorDiscoveryServiceTests
         imageCacheService.DownloadAndCacheRemoteImageAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(("/cache/thumb.webp", "/cache/full.webp"));
 
-        var service = new ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
+        var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
         var result = await service.DiscoverFromMoviesAsync();
 
         Assert.Equal(1, result.Found);
@@ -90,7 +90,7 @@ public class ActorDiscoveryServiceTests
         imageCacheService.GetOrCreateBothAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(((string?)null, (string?)null));
 
-        var service = new ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
+        var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
         var result = await service.DiscoverFromMoviesAsync();
 
         Assert.Equal(1, result.Found);
@@ -132,7 +132,7 @@ public class ActorDiscoveryServiceTests
         imageCacheService.GetOrCreateBothAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(("/cache/thumb.webp", "/cache/full.webp"));
 
-        var service = new ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
+        var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
         var result = await service.DiscoverFromMoviesAsync();
 
         Assert.Equal(1, result.Added);
@@ -165,7 +165,7 @@ public class ActorDiscoveryServiceTests
         imageCacheService.GetOrCreateBothAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(((string?)null, (string?)null));
 
-        var service = new ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
+        var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
         var result = await service.DiscoverFromMoviesAsync();
 
         Assert.Equal(1, result.AlreadyTracked);
@@ -202,7 +202,7 @@ public class ActorDiscoveryServiceTests
             .Returns((string?)null);
 
         var imageCacheService = Substitute.For<IActorImageCacheService>();
-        var service = new ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
+        var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
 
         var scan = await service.ScanFromMoviesAsync();
 
@@ -246,7 +246,7 @@ public class ActorDiscoveryServiceTests
         localLibraryClient.ResolveActorImagePathAsync(Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns((string?)null);
 
-        var service = new ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, Substitute.For<IActorImageCacheService>());
+        var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, Substitute.For<IActorImageCacheService>());
         var scan = await service.ScanFromMoviesAsync();
 
         Assert.Equal(2, scan.TotalFound);
@@ -273,7 +273,7 @@ public class ActorDiscoveryServiceTests
         imageCacheService.GetOrCreateBothAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(("/cache/thumb.webp", "/cache/full.webp"));
 
-        var result = await new ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService).ImportCandidatesAsync([candidate]);
+        var result = await TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService).ImportCandidatesAsync([candidate]);
 
         Assert.Equal(1, result.ImagesCached);
         await localLibraryClient.DidNotReceive().ResolveActorImagePathAsync(Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>());
@@ -303,7 +303,7 @@ public class ActorDiscoveryServiceTests
         imageCacheService.GetOrCreateBothAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(((string?)null, (string?)null));
 
-        var service = new ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
+        var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
 
         // Import only candidate 1
         var importResult = await service.ImportCandidatesAsync([candidate1]);
@@ -327,7 +327,7 @@ public class ActorDiscoveryServiceTests
         imageCacheService.GetOrCreateBothAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(((string?)null, (string?)null));
 
-        var service = new ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
+        var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
         var result = await service.ImportCandidatesAsync([
             DiscoveredActorCandidate.FromName("Before Actor", null),
             DiscoveredActorCandidate.FromName("Duplicate Actor", null),
@@ -371,7 +371,7 @@ public class ActorDiscoveryServiceTests
             .Returns("/path/to/SIVR-505/.actors/Araki Noa.jpg");
 
         var imageCacheService = Substitute.For<IActorImageCacheService>();
-        var service = new ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
+        var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
 
         var scan = await service.ScanFromMoviesAsync();
 
@@ -399,7 +399,7 @@ public class ActorDiscoveryServiceTests
             .Returns((string?)null);
 
         var imageCacheService = Substitute.For<IActorImageCacheService>();
-        var service = new ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
+        var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
 
         var scan = await service.ScanAsync(ActorDiscoverySource.LocalLibrary);
 
@@ -418,7 +418,7 @@ public class ActorDiscoveryServiceTests
         imageCacheService.GetOrCreateBothAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(((string?)null, (string?)null));
 
-        var service = new ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
+        var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
 
         var candidate = DiscoveredActorCandidate.FromMetadata(new LocalActorMetadata
         {
@@ -470,7 +470,7 @@ public class ActorDiscoveryServiceTests
             .Returns((string?)null);
 
         var imageCacheService = Substitute.For<IActorImageCacheService>();
-        var service = new ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
+        var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
 
         var scan = await service.ScanFromMoviesAsync();
 
@@ -507,7 +507,7 @@ public class ActorDiscoveryServiceTests
             .Returns((string?)null);
 
         var imageCacheService = Substitute.For<IActorImageCacheService>();
-        var service = new ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
+        var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
 
         var scan = await service.ScanFromMoviesAsync();
 
@@ -535,7 +535,7 @@ public class ActorDiscoveryServiceTests
             .Returns((string?)null);
 
         var imageCacheService = Substitute.For<IActorImageCacheService>();
-        var service = new ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
+        var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
 
         var progressReports = new List<TaskProgress>();
         var progress = new ImmediateProgress<TaskProgress>(progressReports.Add);
@@ -562,7 +562,7 @@ public class ActorDiscoveryServiceTests
 
         var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         var imageCacheService = Substitute.For<IActorImageCacheService>();
-        var service = new ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
+        var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
 
         using var cts = new CancellationTokenSource();
         cts.Cancel();
@@ -579,7 +579,7 @@ public class ActorDiscoveryServiceTests
         imageCacheService.GetOrCreateBothAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(((string?)null, (string?)null));
 
-        var service = new ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
+        var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
 
         var progressReports = new List<TaskProgress>();
         var progress = new ImmediateProgress<TaskProgress>(progressReports.Add);
@@ -606,7 +606,7 @@ public class ActorDiscoveryServiceTests
         var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         var imageCacheService = Substitute.For<IActorImageCacheService>();
 
-        var service = new ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
+        var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
 
         using var cts = new CancellationTokenSource();
 

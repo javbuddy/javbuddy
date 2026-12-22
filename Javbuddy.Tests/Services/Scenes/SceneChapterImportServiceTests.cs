@@ -170,7 +170,7 @@ public sealed class SceneChapterImportServiceTests : IDisposable
         // No actors of their own: they inherit the cast.
         var actorCounts = await check.Scenes.OrderBy(s => s.StartSeconds).Select(s => s.SceneActors.Count).ToListAsync();
         Assert.Equal([0, 0], actorCounts);
-        var scenes = await new MovieSceneService(factory).GetScenesAsync(movieId);
+        var scenes = await TestServices.MovieSceneService(factory).GetScenesAsync(movieId);
         Assert.All(scenes, s => Assert.Equal(["Aika", "Mikami Yua"], s.EffectiveActors.Actors.Select(a => a.Name)));
     }
 
@@ -179,7 +179,7 @@ public sealed class SceneChapterImportServiceTests : IDisposable
     {
         var movieId = await SeedMovieAsync(10, ("DEVR-041.mp4", true));
         ProbeReturns(CreateFile("DEVR-041.mp4"), new FfprobeChapterInfo(0, 10, "A"));
-        await new MovieSceneService(factory).AddSceneAsync(movieId, 2, null, "Mine");
+        await TestServices.MovieSceneService(factory).AddSceneAsync(movieId, 2, null, "Mine");
 
         var result = await CreateService().ImportFileChaptersAsync(movieId);
 

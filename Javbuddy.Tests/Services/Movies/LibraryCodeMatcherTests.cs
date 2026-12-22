@@ -119,7 +119,7 @@ public class LibraryCodeMatcherTests
             await db.SaveChangesAsync();
             gotId = got.Id;
         }
-        using var cache = new R18DevLibrarySnapshotCache(factory, new FakeTimeProvider());
+        using var cache = TestServices.R18DevLibrarySnapshotCache(factory, new FakeTimeProvider());
         var matcher = new LibraryCodeMatcher(cache);
 
         var matches = await matcher.MatchAsync(["118ABP-001", "nonsense", "SSIS100", "MIDE-1", "ABP-1"]);

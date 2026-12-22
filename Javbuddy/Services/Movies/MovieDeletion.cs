@@ -11,8 +11,6 @@ namespace Javbuddy.Services.Movies;
 /// them loads the movie and answers for one that's already gone in its own way.</summary>
 public static class MovieDeletion
 {
-    public const string LocalLibraryUnavailable = "The local library isn't available.";
-
     /// <summary>Deletes a movie tracked by <paramref name="db"/>: with <paramref name="deleteFiles"/> its folder first
     /// (<see cref="MovieFolderDeletion"/>), so that when the folder is refused or can't be deleted the record stays; then
     /// the deletion history, its unidentified performers' images and the record itself.</summary>
@@ -20,23 +18,22 @@ public static class MovieDeletion
         AppDbContext db,
         Movie movie,
         bool deleteFiles,
-        ILibraryFolderResolver? folderResolver,
-        IActorImageCacheService? actorImageCache,
-        IActorPhotoService? actorPhotos,
-        MovieChangeNotifier? movieChangeNotifier,
+        ILibraryFolderResolver folderResolver,
+        IActorImageCacheService actorImageCache,
+        IActorPhotoService actorPhotos,
+        MovieChangeNotifier movieChangeNotifier,
         CancellationToken ct = default)
     {
-        if (deleteFiles)
+        if (deleteFiles && await MovieFolderDeletion.DeleteAsync(folderResolver, db, movie.Id, movie.Code, ct) is { } error)
         {
-            if (folderResolver is null) return OperationResult.Fail(LocalLibraryUnavailable);
-            if (await MovieFolderDeletion.DeleteAsync(folderResolver, db, movie.Id, movie.Code, ct) is { } error) return OperationResult.Fail(error);
+            return OperationResult.Fail(error);
         }
 
         await DeletedMovieHistory.RecordAsync(db, movie, ct);
         await PlaceholderActorCleanup.DeleteImagesAsync(db, movie.Id, actorImageCache, actorPhotos, ct);
         db.Movies.Remove(movie);
         await db.SaveChangesAsync(ct);
-        movieChangeNotifier?.NotifyChanged();
+        movieChangeNotifier.NotifyChanged();
         return OperationResult.Ok();
     }
 }

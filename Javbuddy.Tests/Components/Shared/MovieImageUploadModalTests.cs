@@ -1,5 +1,6 @@
 using Bunit;
 using Javbuddy.Components.Shared;
+using Javbuddy.Services.Images;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components.Forms;
@@ -15,6 +16,7 @@ public class MovieImageUploadModalTests : BunitContext
 
     public MovieImageUploadModalTests()
     {
+        Services.AddSingleton(ImageUploadSettings.Default);
         JSInterop.AllowModalShell();
         Services.AddSingleton(service);
     }

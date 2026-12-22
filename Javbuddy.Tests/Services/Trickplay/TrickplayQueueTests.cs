@@ -1,6 +1,7 @@
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Trickplay;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -13,8 +14,8 @@ public class TrickplayQueueTests
     {
         var generator = Substitute.For<ITrickplayGenerator>();
         var services = new ServiceCollection().AddSingleton(generator).BuildServiceProvider();
-        var activities = new TaskActivityTracker(new ScheduledTaskChangeNotifier(), TimeProvider.System);
-        var queue = new TrickplayQueue(services.GetRequiredService<IServiceScopeFactory>(), activities, clock ?? TimeProvider.System, NullLogger<TrickplayQueue>.Instance);
+        var activities = new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System);
+        var queue = TestServices.TrickplayQueue(services.GetRequiredService<IServiceScopeFactory>(), activities, clock ?? TimeProvider.System, NullLogger<TrickplayQueue>.Instance);
         return (queue, generator, activities);
     }
 

@@ -20,7 +20,7 @@ public sealed class ClipTagInheritanceStorageTests : IDisposable
     public ClipTagInheritanceStorageTests()
     {
         service = new ClipTagInheritanceService(factory);
-        wall = new RefreshingSceneWall(factory, new SceneWallQueryService(factory, new MovieSceneService(factory)));
+        wall = new RefreshingSceneWall(factory, TestServices.SceneWallQueryService(factory, TestServices.MovieSceneService(factory)));
     }
 
     public void Dispose() => factory.Dispose();
@@ -118,7 +118,7 @@ public sealed class ClipTagInheritanceStorageTests : IDisposable
         await service.SetSceneTagPropagatesDownAsync(sceneId, outdoorId, true);
         await StoredAsync();
 
-        await new MovieSceneService(factory).RemoveSceneTagAsync(sceneId, outdoorId);
+        await TestServices.MovieSceneService(factory).RemoveSceneTagAsync(sceneId, outdoorId);
 
         Assert.True(await StaleAsync());
         AssertNone(await StoredAsync());
@@ -128,7 +128,7 @@ public sealed class ClipTagInheritanceStorageTests : IDisposable
     public async Task AMovieTag_PassesDownToEveryClip_OnlyWhileExplicit()
     {
         await SeedAsync();
-        var tags = new TagService(factory, Substitute.For<INfoSyncService>());
+        var tags = TestServices.TagService(factory, Substitute.For<INfoSyncService>());
 
         Assert.True((await tags.SetMovieTagPropagatesDownAsync(movieId, nightId, true)).Success);
         var (scenes, highlights, apexes) = await StoredAsync();
@@ -160,7 +160,7 @@ public sealed class ClipTagInheritanceStorageTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        var result = await new TagService(factory, Substitute.For<INfoSyncService>()).SetMovieTagPropagatesDownAsync(movieId, nightId, true);
+        var result = await TestServices.TagService(factory, Substitute.For<INfoSyncService>()).SetMovieTagPropagatesDownAsync(movieId, nightId, true);
 
         Assert.False(result.Success);
     }
@@ -185,7 +185,7 @@ public sealed class ClipTagInheritanceStorageTests : IDisposable
     public async Task AHighlightTagSavedWithTheToggle_PassesDownToItsApexes()
     {
         await SeedAsync();
-        var highlights = new MovieHighlightService(factory);
+        var highlights = TestServices.MovieHighlightService(factory);
 
         Assert.True((await highlights.UpdateHighlightAsync(highlightId, 10, 100, null, tagIds: [nightId], propagatingTagIds: [nightId])).Success);
         Assert.Equal([(apexId, nightId)], (await StoredAsync()).Apexes);
@@ -204,7 +204,7 @@ public sealed class ClipTagInheritanceStorageTests : IDisposable
         await service.SetSceneTagPropagatesDownAsync(sceneId, outdoorId, true);
         await StoredAsync();
 
-        await new MovieApexService(factory).UpdateApexAsync(apexId, 900, []);
+        await TestServices.MovieApexService(factory).UpdateApexAsync(apexId, 900, []);
 
         Assert.Empty((await StoredAsync()).Apexes);
     }
@@ -246,7 +246,7 @@ public sealed class ClipTagInheritanceStorageTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        Assert.True((await new TagService(factory, Substitute.For<INfoSyncService>()).MergeAsync(outdoorId, targetId)).Success);
+        Assert.True((await TestServices.TagService(factory, Substitute.For<INfoSyncService>()).MergeAsync(outdoorId, targetId)).Success);
 
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -262,7 +262,7 @@ public sealed class ClipTagInheritanceStorageTests : IDisposable
     public async Task LibraryRules_RepointingAMovieTag_KeepsItsToggle()
     {
         await SeedAsync();
-        await new TagService(factory, Substitute.For<INfoSyncService>()).SetMovieTagPropagatesDownAsync(movieId, nightId, true);
+        await TestServices.TagService(factory, Substitute.For<INfoSyncService>()).SetMovieTagPropagatesDownAsync(movieId, nightId, true);
         await using (var db = await factory.CreateDbContextAsync())
         {
             var target = new Tag { Name = "Evening" };
@@ -330,7 +330,7 @@ public sealed class ClipTagInheritanceStorageTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        Assert.True((await new TagService(factory, Substitute.For<INfoSyncService>()).MergeManyAsync([otherId, outdoorId], targetId)).Success);
+        Assert.True((await TestServices.TagService(factory, Substitute.For<INfoSyncService>()).MergeManyAsync([otherId, outdoorId], targetId)).Success);
 
         await using var verify = await factory.CreateDbContextAsync();
         Assert.True((await verify.SceneTags.SingleAsync(st => st.SceneId == sceneId)).PropagatesDown);
@@ -341,7 +341,7 @@ public sealed class ClipTagInheritanceStorageTests : IDisposable
     public async Task LibraryRules_RepointingAPassedDownTag_CopiesTheClipsOptOuts()
     {
         await SeedAsync();
-        await new TagService(factory, Substitute.For<INfoSyncService>()).SetMovieTagPropagatesDownAsync(movieId, nightId, true);
+        await TestServices.TagService(factory, Substitute.For<INfoSyncService>()).SetMovieTagPropagatesDownAsync(movieId, nightId, true);
         await service.SetExcludedAsync(ClipKind.Apex, apexId, nightId, true);
         int eveningId;
         await using (var db = await factory.CreateDbContextAsync())
@@ -385,7 +385,7 @@ public sealed class ClipTagInheritanceStorageTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        Assert.True((await new TagService(factory, Substitute.For<INfoSyncService>()).RemoveTagFromMovieAndClipsAsync(movieId, outdoorId)).Success);
+        Assert.True((await TestServices.TagService(factory, Substitute.For<INfoSyncService>()).RemoveTagFromMovieAndClipsAsync(movieId, outdoorId)).Success);
 
         Assert.True(await StaleAsync());
         AssertNone(await StoredAsync());
@@ -398,7 +398,7 @@ public sealed class ClipTagInheritanceStorageTests : IDisposable
         await service.SetSceneTagPropagatesDownAsync(sceneId, outdoorId, true);
         await StoredAsync();
 
-        Assert.True((await new MovieSceneService(factory).DeleteSceneAsync(sceneId)).Success);
+        Assert.True((await TestServices.MovieSceneService(factory).DeleteSceneAsync(sceneId)).Success);
 
         AssertNone(await StoredAsync());
     }
@@ -407,7 +407,7 @@ public sealed class ClipTagInheritanceStorageTests : IDisposable
     public async Task DeletingTheHighlight_DropsWhatItPassedDown()
     {
         await SeedAsync();
-        var highlights = new MovieHighlightService(factory);
+        var highlights = TestServices.MovieHighlightService(factory);
         await highlights.UpdateHighlightAsync(highlightId, 10, 100, null, tagIds: [nightId], propagatingTagIds: [nightId]);
         Assert.Equal([(apexId, nightId)], (await StoredAsync()).Apexes);
 
@@ -421,7 +421,7 @@ public sealed class ClipTagInheritanceStorageTests : IDisposable
     {
         // Rules never rewrite highlight tags, so the highlight keeps passing "Night" down: the apex must stay opted out.
         await SeedAsync();
-        await new MovieHighlightService(factory).UpdateHighlightAsync(highlightId, 10, 100, null, tagIds: [nightId], propagatingTagIds: [nightId]);
+        await TestServices.MovieHighlightService(factory).UpdateHighlightAsync(highlightId, 10, 100, null, tagIds: [nightId], propagatingTagIds: [nightId]);
         await service.SetExcludedAsync(ClipKind.Apex, apexId, nightId, true);
         await AddRuleAsync("Night", "Evening");
 
@@ -463,7 +463,7 @@ public sealed class ClipTagInheritanceStorageTests : IDisposable
         // The movie passes down both "Night" and "Evening"; the scene opted out of "Night" only. Repointing "Night"
         // onto "Evening" must leave the scene inheriting "Evening", as before.
         await SeedAsync();
-        var tags = new TagService(factory, Substitute.For<INfoSyncService>());
+        var tags = TestServices.TagService(factory, Substitute.For<INfoSyncService>());
         int eveningId;
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -502,7 +502,7 @@ public sealed class ClipTagInheritanceStorageTests : IDisposable
     public async Task MetadataIngestion_CopiesAnOptOut_OntoTheTagTheRuleRepointsTo()
     {
         await SeedAsync();
-        await new TagService(factory, Substitute.For<INfoSyncService>()).SetMovieTagPropagatesDownAsync(movieId, nightId, true);
+        await TestServices.TagService(factory, Substitute.For<INfoSyncService>()).SetMovieTagPropagatesDownAsync(movieId, nightId, true);
         await RefreshAsync();
         Assert.True((await service.SetExcludedAsync(ClipKind.Scene, sceneId, nightId, true)).Success);
         await AddRuleAsync("Night", "Evening");

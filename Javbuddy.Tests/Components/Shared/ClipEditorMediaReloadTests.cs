@@ -2,6 +2,7 @@ using Bunit;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tags;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
@@ -23,7 +24,7 @@ public class ClipEditorMediaReloadTests : ClipEditorTestBase
         clipsSpy.GetClipsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(ci => clipService.GetClipsAsync(ci.ArgAt<int>(0)));
         scenesSpy.GetCastOptionsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(ci => sceneService.GetCastOptionsAsync(ci.ArgAt<int>(0)));
         apexesSpy.GetDefaultWindowAsync(Arg.Any<CancellationToken>()).Returns(ci => apexService.GetDefaultWindowAsync());
-        var realActorTags = new ActorTagService(factory);
+        var realActorTags = TestServices.ActorTagService(factory);
         actorTagsSpy.GetEffectiveAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(ci => realActorTags.GetEffectiveAsync(ci.ArgAt<int>(0)));
         actorTagsSpy.GetActorTagsAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(ci => realActorTags.GetActorTagsAsync());
         Services.AddSingleton(scenesSpy);

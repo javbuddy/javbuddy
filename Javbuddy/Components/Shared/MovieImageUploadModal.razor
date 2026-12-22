@@ -75,8 +75,7 @@
     /// the modal stays open for more.</summary>
     [Parameter] public EventCallback OnUploaded { get; set; }
 
-    [Inject] private IServiceProvider Sp { get; set; } = default!;
-    private ImageUploadSettings UploadSettings => Sp.GetService<ImageUploadSettings>() ?? ImageUploadSettings.Default;
+    [Inject] private ImageUploadSettings UploadSettings { get; set; } = default!;
 
     private readonly List<IBrowserFile> files = [];
     private string imageUrl = string.Empty;

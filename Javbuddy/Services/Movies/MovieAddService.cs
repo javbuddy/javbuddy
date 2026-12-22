@@ -42,11 +42,6 @@ public class MovieAddService(
     ILibraryCodeMatcher codeMatcher,
     ILogger<MovieAddService> logger) : IMovieAddService
 {
-    private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
-    private readonly IMediaServerClient mediaServerClient = mediaServerClient;
-    private readonly IJavinizerClient javinizerClient = javinizerClient;
-    private readonly MovieChangeNotifier movieChangeNotifier = movieChangeNotifier;
-
     /// <summary>Uncensored for a date-coded uncensored studio code, otherwise the default. Only used for a new movie, so it
     /// never overrides a value the user set.</summary>
     public static MovieContentType ContentTypeFor(string code) =>

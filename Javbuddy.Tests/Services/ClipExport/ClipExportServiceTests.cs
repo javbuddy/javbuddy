@@ -46,7 +46,7 @@ public sealed class ClipExportServiceTests : IDisposable
 
         var cache = Substitute.For<ILocalImageCache>();
         cache.RootPath.Returns(Path.Combine(root, "cache"));
-        downloads = new ClipExportDownloads(cache);
+        downloads = TestServices.ClipExportDownloads(cache);
 
         apexPlayback.GetEffectiveAsync(Arg.Any<CancellationToken>()).Returns(new ApexWindow(5, 5));
         SourceCodecs("h264", "aac");

@@ -60,7 +60,7 @@ public interface IActorTagService
 
 /// <summary>Actor-scoped tags (Tag.IsActorTag): "blonde" for one actor in a movie or clip. They flow down and roll up
 /// per actor (ClipActorTags); they never become plain MovieTags.</summary>
-public class ActorTagService(IDbContextFactory<AppDbContext> dbFactory, IClipTagSyncService? clipTags = null, INfoDriftCheckQueue? driftChecks = null) : IActorTagService
+public class ActorTagService(IDbContextFactory<AppDbContext> dbFactory, IClipTagSyncService clipTags, INfoDriftCheckQueue driftChecks) : IActorTagService
 {
     public async Task<IReadOnlyList<ActorTagListItem>> GetActorTagsAsync(string? search = null, CancellationToken ct = default)
     {
@@ -160,7 +160,7 @@ public class ActorTagService(IDbContextFactory<AppDbContext> dbFactory, IClipTag
             await TagNormalization.SyncMetaGenresAsync(db, movieIds, ct);
 
             // After the save, in the background: a big tag can be on hundreds of movies.
-            driftChecks?.Enqueue(movieIds);
+            driftChecks.Enqueue(movieIds);
         }
         return TagOperationResult.Ok(tag);
     }
@@ -227,7 +227,7 @@ public class ActorTagService(IDbContextFactory<AppDbContext> dbFactory, IClipTag
         await db.SaveChangesAsync(ct);
 
         // The tags (and so the stale mark) are saved; the movie's plain tags follow from them.
-        var tagsChanged = clipTags is not null && await clipTags.RefreshAsync(movieId.Value, ct);
+        var tagsChanged = await clipTags.RefreshAsync(movieId.Value, ct);
         return ActorTagResult.Ok(tagsChanged);
     }
 

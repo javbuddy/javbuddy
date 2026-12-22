@@ -17,13 +17,14 @@ public sealed class SceneChapterWriteServiceTests : IDisposable
     private readonly string folder = Path.Combine(Path.GetTempPath(), "javbuddy-tests-" + Guid.NewGuid().ToString("N"));
     private readonly ITestLocalLibrary localLibrary = Substitute.For<ITestLocalLibrary>();
     private readonly IFfmpegClient ffmpeg = Substitute.For<IFfmpegClient>();
-    private readonly VideoRepairJobTracker tracker = new();
+    private readonly VideoRepairJobTracker tracker;
     private readonly string videoPath;
     private string? writtenMetadata;
     private int stagingChapterCount = -1;
 
     public SceneChapterWriteServiceTests()
     {
+        tracker = TestServices.VideoRepairJobTracker(jobRunner: TestServices.BackgroundJobRunnerFor<ISceneChapterWriteService>(CreateService));
         Directory.CreateDirectory(folder);
         videoPath = Path.Combine(folder, "ABC-123.mp4");
         File.WriteAllText(videoPath, "original");
@@ -68,7 +69,7 @@ public sealed class SceneChapterWriteServiceTests : IDisposable
     private static int CountChapters(string? metadata) =>
         metadata is null ? 0 : metadata.Split("[CHAPTER]").Length - 1;
 
-    private SceneChapterWriteService CreateService() => new(factory, localLibrary, localLibrary, ffmpeg, tracker);
+    private SceneChapterWriteService CreateService() => TestServices.SceneChapterWriteService(factory, localLibrary, localLibrary, ffmpeg, tracker);
 
     private Task<int> SeedAsync(params (double Start, double? End, string? Title)[] scenes) => SeedAsync("ABC-123", scenes);
 

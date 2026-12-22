@@ -2,6 +2,7 @@ using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Images;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,6 +12,8 @@ namespace Javbuddy.Tests.Components.Pages;
 
 public class ActorEditTests : InteractiveBunitContext
 {
+    public ActorEditTests() => Services.AddSingleton(ImageUploadSettings.Default);
+
     [Fact]
     public void ActorEdit_ShowsNotFound_WhenActorDoesNotExist()
     {

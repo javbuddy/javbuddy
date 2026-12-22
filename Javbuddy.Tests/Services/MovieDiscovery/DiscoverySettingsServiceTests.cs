@@ -19,7 +19,7 @@ public class DiscoverySettingsServiceTests
     public async Task GetSourcesAsync_NoRows_EverySourceIsDisabled()
     {
         using var factory = new TestDbContextFactory();
-        var service = new DiscoverySettingsService([Source("S1", "/s1.png"), Source("Moodyz")], factory);
+        var service = TestServices.DiscoverySettingsService([Source("S1", "/s1.png"), Source("Moodyz")], factory);
 
         var sources = await service.GetSourcesAsync();
 
@@ -33,7 +33,7 @@ public class DiscoverySettingsServiceTests
     public async Task SaveAsync_DisablesAndReEnablesSources_ThroughASingleRowPerSource()
     {
         using var factory = new TestDbContextFactory();
-        var service = new DiscoverySettingsService([Source("S1"), Source("Moodyz")], factory);
+        var service = TestServices.DiscoverySettingsService([Source("S1"), Source("Moodyz")], factory);
 
         await service.SaveAsync(new Dictionary<string, bool> { ["S1"] = false, ["Moodyz"] = true });
         Assert.True(await service.IsAnyEnabledAsync());
@@ -52,7 +52,7 @@ public class DiscoverySettingsServiceTests
     public async Task SaveAsync_IgnoresNamesThatAreNotRegisteredSources()
     {
         using var factory = new TestDbContextFactory();
-        var service = new DiscoverySettingsService([Source("S1")], factory);
+        var service = TestServices.DiscoverySettingsService([Source("S1")], factory);
 
         await service.SaveAsync(new Dictionary<string, bool> { ["Ghost"] = false });
 
@@ -67,8 +67,8 @@ public class DiscoverySettingsServiceTests
         var disabled = Source("Off");
         var enabled = Source("On");
         enabled.ScanAsync(Arg.Any<CancellationToken>()).Returns([new DiscoveredMovieItem("SIVR-501", "Title", "S1", "https://example.com/c.jpg", [], [], null, false)]);
-        await new DiscoverySettingsService([disabled, enabled], factory).SaveAsync(new Dictionary<string, bool> { ["Off"] = false, ["On"] = true });
-        var service = new MovieDiscoveryService([disabled, enabled], factory, Substitute.For<Javbuddy.Services.Movies.IMovieAddService>(), TimeProvider.System);
+        await TestServices.DiscoverySettingsService([disabled, enabled], factory).SaveAsync(new Dictionary<string, bool> { ["Off"] = false, ["On"] = true });
+        var service = TestServices.MovieDiscoveryService([disabled, enabled], factory, Substitute.For<Javbuddy.Services.Movies.IMovieAddService>(), TimeProvider.System);
 
         var result = await service.RunScanAsync();
 

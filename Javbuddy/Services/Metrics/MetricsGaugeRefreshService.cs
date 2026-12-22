@@ -26,22 +26,17 @@ public class MetricsGaugeRefreshService(
     IServiceScopeFactory scopeFactory,
     JavbuddyMetrics metrics,
     ILogger<MetricsGaugeRefreshService> logger,
-    TimeProvider? timeProvider = null) : BackgroundService
+    TimeProvider timeProvider) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
 
     /// <summary>How often the expensive gauges are refreshed at most.</summary>
     public static readonly TimeSpan ExpensiveInterval = TimeSpan.FromHours(1);
 
-    private readonly TimeProvider timeProvider = timeProvider ?? TimeProvider.System;
     // When each expensive gauge was last refreshed successfully (-1: never).
     private long imageCacheRefreshedAt = -1;
     private long lastBackupRefreshedAt = -1;
     private long compositionRefreshedAt = -1;
-
-    private readonly IServiceScopeFactory scopeFactory = scopeFactory;
-    private readonly JavbuddyMetrics metrics = metrics;
-    private readonly ILogger<MetricsGaugeRefreshService> logger = logger;
 
     // The version read gives up after this many failed attempts rather than starting ffmpeg every pass forever.
     private const int MaxFfmpegVersionAttempts = 5;

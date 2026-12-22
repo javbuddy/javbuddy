@@ -22,13 +22,13 @@ public class TorrentGrabServiceTests
             qBittorrentClient ?? Substitute.For<IQBittorrentClient>(),
             new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(System.Net.HttpStatusCode.NotFound)),
             factory,
-            new TorrentChangeNotifier(),
+            TestServices.TorrentChangeNotifier(),
             metrics);
 
     [Fact]
     public async Task GrabAsync_MovieHasNoCode_RecordsFailureOutcome()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
         using var factory = new TestDbContextFactory();
 
@@ -42,7 +42,7 @@ public class TorrentGrabServiceTests
     [Fact]
     public async Task GrabAsync_MagnetAccepted_RecordsSuccessOutcome()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
         using var factory = new TestDbContextFactory();
         var qBittorrentClient = Substitute.For<IQBittorrentClient>();
@@ -68,7 +68,7 @@ public class TorrentGrabServiceTests
     [Fact]
     public async Task GrabAsync_CallerCancelsOnceQBittorrentAcceptedTheTorrent_StillTracksIt()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var factory = new TestDbContextFactory();
         using var cts = new CancellationTokenSource();
         var qBittorrentClient = Substitute.For<IQBittorrentClient>();
@@ -113,9 +113,9 @@ public class TorrentGrabServiceTests
         services.AddHttpClient("logged").ConfigurePrimaryHttpMessageHandler(() => handler);
         await using var provider = services.BuildServiceProvider();
         var clients = provider.GetRequiredService<IHttpClientFactory>();
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var factory = new TestDbContextFactory();
-        var service = new TorrentGrabService(Substitute.For<IQBittorrentClient>(), clients, factory, new TorrentChangeNotifier(), metrics);
+        var service = new TorrentGrabService(Substitute.For<IQBittorrentClient>(), clients, factory, TestServices.TorrentChangeNotifier(), metrics);
 
         var result = await service.GrabAsync(new Movie { Code = "ABC-125" },
             new ReleaseResourceDto { DownloadUrl = "http://prowlarr.test/1/download?apikey=key-secret", Title = "Release" });
@@ -139,9 +139,9 @@ public class TorrentGrabServiceTests
         services.AddJavbuddyHttpClients(new ConfigurationBuilder().Build());
         await using var provider = services.BuildServiceProvider();
         var clients = provider.GetRequiredService<IHttpClientFactory>();
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var factory = new TestDbContextFactory();
-        var service = new TorrentGrabService(Substitute.For<IQBittorrentClient>(), clients, factory, new TorrentChangeNotifier(), metrics);
+        var service = new TorrentGrabService(Substitute.For<IQBittorrentClient>(), clients, factory, TestServices.TorrentChangeNotifier(), metrics);
 
         // Nothing listens on port 1; the span is made, with its URL, before the connection is refused.
         var result = await service.GrabAsync(new Movie { Code = "ABC-126" },

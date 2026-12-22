@@ -32,7 +32,7 @@ public sealed class ApexMediaServiceTests : IDisposable
     private readonly ITestLocalLibrary localLibrary = Substitute.For<ITestLocalLibrary>();
     private readonly IFfmpegClient ffmpeg = Substitute.For<IFfmpegClient>();
     private readonly IImageCacheMaintenanceService maintenance = Substitute.For<IImageCacheMaintenanceService>();
-    private readonly SceneMediaQueue queue = new(Substitute.For<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
+    private readonly SceneMediaQueue queue = TestServices.SceneMediaQueue(Substitute.For<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
     private readonly string videoPath;
     private readonly List<(string Kind, double At, double Duration)> calls = [];
 
@@ -185,7 +185,7 @@ public sealed class ApexMediaServiceTests : IDisposable
             .AddSingleton<IApexMediaService>(_ => CreateService(backgroundQueue))
             .AddSingleton(drain.HighlightService)
             .BuildServiceProvider();
-        backgroundQueue = new SceneMediaQueue(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
+        backgroundQueue = TestServices.SceneMediaQueue(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
         var generated = new TaskCompletionSource<int>();
         backgroundQueue.Generated += id => generated.TrySetResult(id);
         // Apexes are single moments: a scene edit's settle delay doesn't hold them back.

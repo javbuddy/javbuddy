@@ -1,7 +1,5 @@
 using Javbuddy.Services.Infrastructure;
-using Javbuddy.Services.Monitoring;
-using Javbuddy.Services.Movies;
-using Javbuddy.Services.Torrents;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.Tests.Services.Infrastructure;
@@ -38,19 +36,19 @@ public class SafeEventTests
         switch (kind)
         {
             case "movie":
-                var movies = new MovieChangeNotifier();
+                var movies = TestServices.MovieChangeNotifier();
                 movies.Changed += Throwing;
                 movies.Changed += Counting;
                 notify = movies.NotifyChanged;
                 break;
             case "torrent":
-                var torrents = new TorrentChangeNotifier();
+                var torrents = TestServices.TorrentChangeNotifier();
                 torrents.Changed += Throwing;
                 torrents.Changed += Counting;
                 notify = torrents.NotifyChanged;
                 break;
             default:
-                var tasks = new ScheduledTaskChangeNotifier();
+                var tasks = TestServices.ScheduledTaskChangeNotifier();
                 tasks.Changed += Throwing;
                 tasks.Changed += Counting;
                 notify = tasks.NotifyChanged;

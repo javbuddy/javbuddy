@@ -7,10 +7,8 @@ namespace Javbuddy.Services.Infrastructure;
 /// shutdown timeout) for in-flight jobs to finish. Callers pass a self-contained delegate over
 /// immutable inputs, so a job never retains the component that queued it. A job holds shared access to the
 /// <see cref="DatabaseMaintenanceGate"/> while it runs, so one queued during a database vacuum starts after it.</summary>
-public sealed class BackgroundJobRunner(IServiceScopeFactory scopeFactory, ILogger<BackgroundJobRunner> logger, DatabaseMaintenanceGate? maintenanceGate = null) : IHostedService
+public sealed class BackgroundJobRunner(IServiceScopeFactory scopeFactory, ILogger<BackgroundJobRunner> logger, DatabaseMaintenanceGate maintenanceGate) : IHostedService
 {
-    private readonly IServiceScopeFactory scopeFactory = scopeFactory;
-    private readonly ILogger<BackgroundJobRunner> logger = logger;
     private readonly CancellationTokenSource stopping = new();
     private readonly Lock gate = new();
     private readonly HashSet<Task> running = [];
@@ -44,23 +42,16 @@ public sealed class BackgroundJobRunner(IServiceScopeFactory scopeFactory, ILogg
     /// tracker that keeps the job's own Task (result, exception or cancellation) for a page to await.
     /// The work gets the job's DI scope and a token that fires on either <paramref name="jobToken"/>
     /// (the user's Cancel) or application shutdown, so shutdown cancels it and waits for its cleanup.
-    /// If the application is already shutting down the job never runs and the Task is cancelled.
-    /// With no runner (unit tests constructing a tracker by hand) the work runs directly, with an
-    /// empty service provider and only <paramref name="jobToken"/>.</summary>
-    public static Task<T> RunTracked<T>(
-        BackgroundJobRunner? runner,
+    /// If the application is already shutting down the job never runs and the Task is cancelled.</summary>
+    public Task<T> RunTracked<T>(
         string jobName,
         CancellationToken jobToken,
         Func<IServiceProvider, CancellationToken, Task<T>> work)
     {
         ArgumentNullException.ThrowIfNull(work);
-        if (runner is null)
-        {
-            return work(EmptyServiceProvider.Instance, jobToken);
-        }
 
         var outcome = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var queued = runner.Enqueue(jobName, async (services, stopping) =>
+        var queued = Enqueue(jobName, async (services, stopping) =>
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(jobToken, stopping);
             try
@@ -80,13 +71,6 @@ public sealed class BackgroundJobRunner(IServiceScopeFactory scopeFactory, ILogg
         // Settled above before the job ends; this only fires for a job dropped at shutdown.
         _ = queued.ContinueWith(_ => outcome.TrySetCanceled(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
         return outcome.Task;
-    }
-
-    private sealed class EmptyServiceProvider : IServiceProvider
-    {
-        public static EmptyServiceProvider Instance { get; } = new();
-
-        public object? GetService(Type serviceType) => null;
     }
 
     public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
@@ -114,7 +98,7 @@ public sealed class BackgroundJobRunner(IServiceScopeFactory scopeFactory, ILogg
     {
         try
         {
-            using var access = entersMaintenanceGate && maintenanceGate is not null ? await maintenanceGate.EnterSharedAsync(ct) : null;
+            using var access = entersMaintenanceGate ? await maintenanceGate.EnterSharedAsync(ct) : null;
             await using var scope = scopeFactory.CreateAsyncScope();
             await work(scope.ServiceProvider, ct);
         }

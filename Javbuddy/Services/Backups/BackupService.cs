@@ -39,8 +39,8 @@ public sealed class BackupService(
     IBackupSettingsService settingsService,
     TimeProvider time,
     ILogger<BackupService> logger,
-    JavbuddyMetrics? metrics = null,
-    DatabaseMaintenanceGate? maintenanceGate = null) : IBackupService
+    JavbuddyMetrics metrics,
+    DatabaseMaintenanceGate maintenanceGate) : IBackupService
 {
     /// <summary>The largest import accepted, and the largest database taken out of an archive.</summary>
     public const long MaxArchiveBytes = 4L * 1024 * 1024 * 1024;
@@ -101,7 +101,7 @@ public sealed class BackupService(
     public async Task<BackupEntry> CreateAsync(BackupKind kind, CancellationToken ct = default)
     {
         // Before the backup lock, so the list can still be read while a backup waits for a vacuum.
-        using var access = maintenanceGate is null ? null : await maintenanceGate.EnterSharedAsync(ct);
+        using var access = await maintenanceGate.EnterSharedAsync(ct);
         await gate.WaitAsync(ct);
         try
         {
@@ -144,7 +144,6 @@ public sealed class BackupService(
     /// than waiting for the gauge refresh. Callers hold the lock. Best effort: a failure must not fail the backup operation.</summary>
     private void PublishLastBackup()
     {
-        if (metrics is null) return;
         try
         {
             var entries = List();

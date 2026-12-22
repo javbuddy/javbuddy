@@ -1,6 +1,7 @@
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.VrMerge;
+using Javbuddy.Tests.TestSupport;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.VrMerge;
@@ -54,7 +55,7 @@ public class VrMergeServiceTests : IDisposable
         var ffmpegClient = Substitute.For<IFfmpegClient>();
         const string name = "release_2\ninpoint 5.mp4";
 
-        var result = await new VrMergeService(ffmpegClient).MergeAsync(new VrMergeRequest
+        var result = await TestServices.VrMergeService(ffmpegClient).MergeAsync(new VrMergeRequest
         {
             FolderPath = tempFolder,
             CodeBase = "TEST-001",
@@ -71,7 +72,7 @@ public class VrMergeServiceTests : IDisposable
     public async Task DetectAsync_FolderDoesNotExist_ReturnsNull()
     {
         var ffmpegClient = Substitute.For<IFfmpegClient>();
-        var service = new VrMergeService(ffmpegClient);
+        var service = TestServices.VrMergeService(ffmpegClient);
 
         var result = await service.DetectAsync(Path.Combine(tempFolder, "does-not-exist"));
 
@@ -84,7 +85,7 @@ public class VrMergeServiceTests : IDisposable
         WritePart("lone-file.mp4");
 
         var ffmpegClient = Substitute.For<IFfmpegClient>();
-        var service = new VrMergeService(ffmpegClient);
+        var service = TestServices.VrMergeService(ffmpegClient);
 
         var result = await service.DetectAsync(tempFolder);
 
@@ -103,7 +104,7 @@ public class VrMergeServiceTests : IDisposable
         ffmpegClient.ProbeAsync(p2, Arg.Any<CancellationToken>())
             .Returns(new FfprobeMediaInfo { DurationSeconds = 100, VideoCodec = "h264", Width = 1920, Height = 1080 });
 
-        var service = new VrMergeService(ffmpegClient);
+        var service = TestServices.VrMergeService(ffmpegClient);
         var result = await service.DetectAsync(tempFolder);
 
         Assert.NotNull(result);
@@ -116,7 +117,7 @@ public class VrMergeServiceTests : IDisposable
     public async Task MergeAsync_PartNoLongerExists_FailsPreflight()
     {
         var ffmpegClient = Substitute.For<IFfmpegClient>();
-        var service = new VrMergeService(ffmpegClient);
+        var service = TestServices.VrMergeService(ffmpegClient);
 
         var request = new VrMergeRequest
         {
@@ -145,7 +146,7 @@ public class VrMergeServiceTests : IDisposable
         File.WriteAllText(Path.Combine(tempFolder, folderName + ".mp4"), "");
 
         var ffmpegClient = Substitute.For<IFfmpegClient>();
-        var service = new VrMergeService(ffmpegClient);
+        var service = TestServices.VrMergeService(ffmpegClient);
 
         var request = new VrMergeRequest
         {
@@ -175,7 +176,7 @@ public class VrMergeServiceTests : IDisposable
                 return Task.FromResult(FfmpegRunResult.Failed("ffmpeg exited with code 1."));
             });
 
-        var service = new VrMergeService(ffmpegClient);
+        var service = TestServices.VrMergeService(ffmpegClient);
         var request = new VrMergeRequest
         {
             FolderPath = tempFolder,
@@ -206,7 +207,7 @@ public class VrMergeServiceTests : IDisposable
         ffmpegClient.ProbeAsync(Arg.Is<string>(p => p.Contains(MovieVersionParser.MergeStagingMarker)), Arg.Any<CancellationToken>())
             .Returns(new FfprobeMediaInfo { ChapterCount = 1 }); // expected 2
 
-        var service = new VrMergeService(ffmpegClient);
+        var service = TestServices.VrMergeService(ffmpegClient);
         var request = new VrMergeRequest
         {
             FolderPath = tempFolder,
@@ -239,7 +240,7 @@ public class VrMergeServiceTests : IDisposable
         ffmpegClient.ProbeAsync(Arg.Is<string>(p => p.Contains(MovieVersionParser.MergeStagingMarker)), Arg.Any<CancellationToken>())
             .Returns(new FfprobeMediaInfo { ChapterCount = 2 });
 
-        var service = new VrMergeService(ffmpegClient);
+        var service = TestServices.VrMergeService(ffmpegClient);
         var request = new VrMergeRequest
         {
             FolderPath = tempFolder,
@@ -269,7 +270,7 @@ public class VrMergeServiceTests : IDisposable
             });
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            new VrMergeService(ffmpegClient).MergeAsync(TwoPartRequest(), progress: null, cts.Token));
+            TestServices.VrMergeService(ffmpegClient).MergeAsync(TwoPartRequest(), progress: null, cts.Token));
 
         AssertNoStagingFileLeft();
         Assert.False(File.Exists(Path.Combine(tempFolder, Path.GetFileName(tempFolder) + ".mp4")));
@@ -288,7 +289,7 @@ public class VrMergeServiceTests : IDisposable
         ffmpegClient.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns<Task<FfprobeMediaInfo?>>(_ => throw new IOException("share went away"));
 
-        await Assert.ThrowsAsync<IOException>(() => new VrMergeService(ffmpegClient).MergeAsync(TwoPartRequest(), progress: null));
+        await Assert.ThrowsAsync<IOException>(() => TestServices.VrMergeService(ffmpegClient).MergeAsync(TwoPartRequest(), progress: null));
 
         AssertNoStagingFileLeft();
     }
@@ -308,7 +309,7 @@ public class VrMergeServiceTests : IDisposable
                 return Task.FromResult(FfmpegRunResult.Failed("stop here"));
             });
 
-        await new VrMergeService(ffmpegClient).MergeAsync(TwoPartRequest(), progress: null);
+        await TestServices.VrMergeService(ffmpegClient).MergeAsync(TwoPartRequest(), progress: null);
 
         Assert.NotNull(stagingPath);
         Assert.Equal(tempFolder, Path.GetDirectoryName(stagingPath));

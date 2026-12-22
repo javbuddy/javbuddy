@@ -32,9 +32,9 @@ public class VideoRepairService(
     IMovieLocalRefreshService localRefresh,
     IFfmpegClient ffmpegClient,
     IVideoRepairJobTracker jobTracker,
-    MovieChangeNotifier? movieChangeNotifier = null,
-    ILogger<VideoRepairService>? logger = null,
-    LibraryStagingJournal? stagingJournal = null) : IVideoRepairService
+    MovieChangeNotifier movieChangeNotifier,
+    ILogger<VideoRepairService> logger,
+    LibraryStagingJournal stagingJournal) : IVideoRepairService
 {
     public async Task<IReadOnlyList<VideoRepairCandidate>> GetRepairCandidatesAsync(int movieId, CancellationToken ct = default)
     {
@@ -222,7 +222,7 @@ public class VideoRepairService(
             });
         }
 
-        movieChangeNotifier?.NotifyChanged();
+        movieChangeNotifier.NotifyChanged();
         return VideoRepairResult.Ok(lastRepairedPath!);
     }
 
@@ -250,8 +250,8 @@ public class VideoRepairService(
             stagingPath => ffmpegClient.RemuxDts2PtsAsync(targetPath, stagingPath, totalDuration, progress, ct),
             verify: _ => null,
             logger,
-            ct,
-            stagingJournal);
+            stagingJournal,
+            ct);
     }
 
     /// <summary>Refreshes stored size/media info once files were swapped on disk. A failure here
@@ -265,12 +265,12 @@ public class VideoRepairService(
             var refresh = await localRefresh.RefreshMediaInfoOnlyAsync(movieId, CancellationToken.None);
             if (refresh is { Success: false })
             {
-                logger?.LogWarning("Media info refresh after repair of movie #{MovieId} failed: {Error}", movieId, refresh.ErrorMessage);
+                logger.LogWarning("Media info refresh after repair of movie #{MovieId} failed: {Error}", movieId, refresh.ErrorMessage);
             }
         }
         catch (Exception ex)
         {
-            logger?.LogWarning(ex, "Media info refresh after repair of movie #{MovieId} threw", movieId);
+            logger.LogWarning(ex, "Media info refresh after repair of movie #{MovieId} threw", movieId);
         }
     }
 
@@ -348,7 +348,7 @@ public class VideoRepairService(
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                logger?.LogWarning(ex, "Failed to start repair job for movie #{MovieId}", id);
+                logger.LogWarning(ex, "Failed to start repair job for movie #{MovieId}", id);
             }
         }
         return startedCount;
@@ -364,7 +364,6 @@ public class VideoRepairService(
     }
 
     /// <summary>This service as resolved from a background job's own DI scope, so the job never
-    /// uses the scoped services of the circuit that started it; this instance itself when the
-    /// scope doesn't provide one (a tracker run without the app's BackgroundJobRunner, in tests).</summary>
-    private VideoRepairService ForJob(IServiceProvider services) => services.GetService(typeof(IVideoRepairService)) as VideoRepairService ?? this;
+    /// uses the scoped services of the circuit that started it.</summary>
+    private static VideoRepairService ForJob(IServiceProvider services) => (VideoRepairService)services.GetRequiredService<IVideoRepairService>();
 }

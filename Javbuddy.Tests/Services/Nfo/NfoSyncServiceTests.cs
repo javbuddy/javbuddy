@@ -2,7 +2,6 @@ using System.Xml.Linq;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Tests.TestSupport;
@@ -54,7 +53,7 @@ public class NfoSyncServiceTests
         return new TestLocalLibrary(
             factory,
             config,
-            new LibraryFolderIndexCache(),
+            TestServices.LibraryFolderIndexCache(),
             mediaInfo);
     }
 
@@ -1056,7 +1055,7 @@ public class NfoSyncServiceTests
         using var root = new TempRoot();
         var client = CreateClientFor(factory, root);
         var service = new NfoSyncService(factory, client, NullLogger<NfoSyncService>.Instance);
-        var actorService = new ActorService(factory);
+        var actorService = TestServices.ActorService(factory);
 
         var folder = root.AddMovieFolder("REN-001");
         var nfoPath = Path.Combine(folder, "REN-001.nfo");

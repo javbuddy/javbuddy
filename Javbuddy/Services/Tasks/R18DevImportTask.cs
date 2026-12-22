@@ -10,8 +10,6 @@ public class R18DevImportTask(IR18DevDumpImporter importer, IR18DevSettingsServi
 {
     private static readonly TimeSpan Interval = TimeSpan.FromDays(7);
 
-    private readonly IR18DevDumpImporter importer = importer;
-
     public string Name => "r18.dev Dump Import";
 
     public string Description =>

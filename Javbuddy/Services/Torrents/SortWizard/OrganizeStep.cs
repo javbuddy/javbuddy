@@ -1,5 +1,3 @@
-using Microsoft.Extensions.Logging.Abstractions;
-
 namespace Javbuddy.Services.Torrents.SortWizard;
 
 /// <summary>Step 6 of the TorrentSort wizard: running the organize call with a live elapsed-time
@@ -8,10 +6,8 @@ public sealed class OrganizeStep(
     WizardSession session,
     ITorrentSortService torrentSortService,
     TimeProvider timeProvider,
-    ILogger<OrganizeStep>? logger = null) : IAsyncDisposable
+    ILogger<OrganizeStep> logger) : IAsyncDisposable
 {
-    private readonly ILogger<OrganizeStep> logger = logger ?? NullLogger<OrganizeStep>.Instance;
-
     private CancellationTokenSource? organizeTickerCts;
 
     public bool Organizing { get; private set; }

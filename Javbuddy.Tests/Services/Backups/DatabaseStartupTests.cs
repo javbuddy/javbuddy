@@ -310,7 +310,7 @@ public sealed class DatabaseStartupTests : IDisposable
         var location = new BackupLocation(Path.Combine(root.FullName, $"backups-{databases.Count}"), "", connectionString, DatabaseProvider.Postgres);
         var factory = new PostgresFactory(connectionString);
         var settings = new BackupSettingsService(factory, new ConfigurationBuilder().Build());
-        return (location, new BackupService(location, settings, time, NullLogger<BackupService>.Instance), factory);
+        return (location, TestServices.BackupService(location, settings, time, NullLogger<BackupService>.Instance), factory);
     }
 
     private static async Task AddTagsAsync(IDbContextFactory<AppDbContext> factory, string prefix, int count)

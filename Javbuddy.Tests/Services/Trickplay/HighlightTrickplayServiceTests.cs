@@ -30,7 +30,7 @@ public class HighlightTrickplayServiceTests : IDisposable
             return (int?)null;
         });
         var workerServices = new ServiceCollection().AddSingleton(workerTrickplay).AddSingleton(workerApex).BuildServiceProvider();
-        queue = new SceneMediaQueue(workerServices.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
+        queue = TestServices.SceneMediaQueue(workerServices.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
     }
 
     public void Dispose()

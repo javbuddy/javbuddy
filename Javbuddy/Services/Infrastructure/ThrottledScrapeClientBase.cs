@@ -18,12 +18,10 @@ public abstract class ThrottledScrapeClientBase<TSettings>(
     string sourceName,
     string configSection,
     ILogger logger,
-    IChallengeSolverClient? challengeSolver = null,
-    IConfiguration? configuration = null,
-    ScrapeThrottle? throttle = null) where TSettings : class, IEnrichmentSourceSettings
+    IChallengeSolverClient challengeSolver,
+    IConfiguration configuration,
+    ScrapeThrottle throttle) where TSettings : class, IEnrichmentSourceSettings
 {
-    private readonly ScrapeThrottle throttle = throttle ?? new ScrapeThrottle();
-
     /// <summary>Human-readable site name used in log messages.</summary>
     protected string SourceName { get; } = sourceName;
 
@@ -91,7 +89,7 @@ public abstract class ThrottledScrapeClientBase<TSettings>(
             return new FetchedPage(response.IsSuccessStatusCode ? body : null, response.RequestMessage?.RequestUri?.ToString() ?? url, (int)response.StatusCode);
         }
 
-        if (challengeSolver is null || !await challengeSolver.IsConfiguredAsync(ct))
+        if (!await challengeSolver.IsConfiguredAsync(ct))
         {
             throw new ScrapeBlockedException($"{SourceName} is protected by a bot challenge (Cloudflare). Configure a challenge solver (FlareSolverr or Trawl) under Settings → Connections.");
         }

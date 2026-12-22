@@ -262,7 +262,7 @@ public sealed class TorrentDownloadSourceUrlMigrationTests : IDisposable
         var factory = new PostgresFactory(connectionString);
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 11, 1, 4, 0, 0, TimeSpan.Zero));
         var settings = new BackupSettingsService(factory, new ConfigurationBuilder().Build());
-        return (location, new BackupService(location, settings, time, NullLogger<BackupService>.Instance), factory, time);
+        return (location, TestServices.BackupService(location, settings, time, NullLogger<BackupService>.Instance), factory, time);
     }
 
     private static AppDbContext SqliteContext(string connectionString) =>

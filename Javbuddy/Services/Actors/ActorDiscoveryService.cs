@@ -188,7 +188,7 @@ public class ActorDiscoveryService(
     ILocalLibraryClient localLibraryClient,
     ILocalNfoStore nfoStore,
     IActorImageCacheService imageCacheService,
-    ILogger<ActorDiscoveryService>? logger = null) : IActorDiscoveryService
+    ILogger<ActorDiscoveryService> logger) : IActorDiscoveryService
 {
     public Task<ActorScanResult> ScanAsync(ActorDiscoverySource source, CancellationToken ct) => ScanAsync(source, null, ct);
 
@@ -334,7 +334,7 @@ public class ActorDiscoveryService(
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
-                    logger?.LogDebug(ex, "Failed to generate thumbnail data URL for candidate {Name} from {Path}", candidate.DisplayName, localFilePath);
+                    logger.LogDebug(ex, "Failed to generate thumbnail data URL for candidate {Name} from {Path}", candidate.DisplayName, localFilePath);
                 }
             }
 
@@ -414,12 +414,12 @@ public class ActorDiscoveryService(
                 }
                 catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
                 {
-                    logger?.LogWarning(ex, "Actor discovery import rejected candidate {ActorName} due to a database constraint", candidate.DisplayName);
+                    logger.LogWarning(ex, "Actor discovery import rejected candidate {ActorName} due to a database constraint", candidate.DisplayName);
                     failures.Add(new ActorImportFailure(candidate.DisplayName, "An actor with the same first and last name already exists."));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    logger?.LogWarning(ex, "Actor discovery import failed for candidate {ActorName}", candidate.DisplayName);
+                    logger.LogWarning(ex, "Actor discovery import failed for candidate {ActorName}", candidate.DisplayName);
                     failures.Add(new ActorImportFailure(candidate.DisplayName, ex.GetBaseException().Message));
                 }
             }
@@ -461,7 +461,7 @@ public class ActorDiscoveryService(
                             candidate.DisplayName,
                             localImage.LocalFilePath ?? candidate.LocalHeadshotMovieCode ?? "local .actors image",
                             ex.GetBaseException().Message));
-                        logger?.LogWarning(ex, "Actor discovery could not import image for {ActorName}", candidate.DisplayName);
+                        logger.LogWarning(ex, "Actor discovery could not import image for {ActorName}", candidate.DisplayName);
                     }
                 }
                 else if (!string.IsNullOrWhiteSpace(candidate.Thumb)
@@ -487,7 +487,7 @@ public class ActorDiscoveryService(
                 }
                 catch (Exception ex)
                 {
-                    logger?.LogWarning(ex, "Failed to synchronize movie actor associations after cancelled import");
+                    logger.LogWarning(ex, "Failed to synchronize movie actor associations after cancelled import");
                 }
             }
             throw;

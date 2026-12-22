@@ -1,7 +1,6 @@
 using System.Globalization;
 using Javbuddy.Models;
 using Javbuddy.Services.Nfo;
-using Javbuddy.Services.Tags;
 using Javbuddy.Tests.TestSupport;
 using NSubstitute;
 
@@ -26,7 +25,7 @@ public sealed class TagServiceCultureTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        var tree = await new TagService(factory, Substitute.For<INfoSyncService>()).GetTagTreeAsync("BIKINI");
+        var tree = await TestServices.TagService(factory, Substitute.For<INfoSyncService>()).GetTagTreeAsync("BIKINI");
 
         Assert.Equal("bikini", Assert.Single(tree).Name);
     }
@@ -42,7 +41,7 @@ public sealed class TagServiceCultureTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        var candidates = await new TagService(factory, Substitute.For<INfoSyncService>()).GetMergeCandidatesAsync(source.Id);
+        var candidates = await TestServices.TagService(factory, Substitute.For<INfoSyncService>()).GetMergeCandidatesAsync(source.Id);
 
         Assert.Equal(["Zoom", "Ägypten"], candidates.Select(c => c.Name));
     }

@@ -147,7 +147,7 @@ public sealed class ClipAssignmentsTests : IDisposable
         }
         await using var query = await factory.CreateDbContextAsync();
 
-        var versions = await ClipAssignments.LoadClipMediaVersionsAsync(query, "scene", [4], null, null, CancellationToken.None);
+        var versions = await ClipAssignments.LoadClipMediaVersionsAsync(query, "scene", [4], _ => true, StandIns.MatchesWindow, CancellationToken.None);
 
         Assert.Equal(updated.Ticks, versions.Of(4, SceneMediaService.VariantThumb, new SceneMediaWindow(1000, 2000)));
         Assert.Null(versions.Of(4, SceneMediaService.VariantThumb, new SceneMediaWindow(1000, 3000)));
@@ -167,7 +167,7 @@ public sealed class ClipAssignmentsTests : IDisposable
         await using var query = await factory.CreateDbContextAsync();
         var window = new SceneMediaWindow(1, 2);
 
-        var notServed = await ClipAssignments.LoadClipMediaVersionsAsync(query, "scene", [4], _ => false, null, CancellationToken.None);
+        var notServed = await ClipAssignments.LoadClipMediaVersionsAsync(query, "scene", [4], _ => false, (_, _) => true, CancellationToken.None);
         var notCurrent = await ClipAssignments.LoadClipMediaVersionsAsync(query, "scene", [4], _ => true, (_, _) => false, CancellationToken.None);
         var current = await ClipAssignments.LoadClipMediaVersionsAsync(query, "scene", [4], _ => true, (_, _) => true, CancellationToken.None);
 
@@ -186,7 +186,7 @@ public sealed class ClipAssignmentsTests : IDisposable
         }
         await using var db = await factory.CreateDbContextAsync();
 
-        var versions = await ClipAssignments.LoadClipMediaVersionsAsync(db, "scene", [], null, null, CancellationToken.None);
+        var versions = await ClipAssignments.LoadClipMediaVersionsAsync(db, "scene", [], _ => true, StandIns.MatchesWindow, CancellationToken.None);
 
         Assert.Null(versions.Of(1, SceneMediaService.VariantThumb, new SceneMediaWindow(0, 1)));
     }

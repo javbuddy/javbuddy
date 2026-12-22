@@ -51,10 +51,6 @@ public class R18DevDumpImporter(IHttpClientFactory httpClientFactory, IDbContext
     // click, and a second run must not delete/open the file the first run still has open.
     private static readonly SemaphoreSlim ImportLock = new(1, 1);
 
-    private readonly IHttpClientFactory httpClientFactory = httpClientFactory;
-    private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
-    private readonly IConfiguration configuration = configuration;
-
     public async Task<R18DevImportResult> ImportAsync(IProgress<TaskProgress> progress, CancellationToken ct = default)
     {
         if (!await ImportLock.WaitAsync(0, ct))

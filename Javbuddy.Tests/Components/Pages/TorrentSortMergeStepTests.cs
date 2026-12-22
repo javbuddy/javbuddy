@@ -2,7 +2,6 @@ using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Models;
 using Javbuddy.Services.Ffmpeg;
-using Javbuddy.Services.Metrics;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Services.VrMerge;
 using Javbuddy.Tests.TestSupport;
@@ -75,10 +74,11 @@ public class TorrentSortMergeStepTests : BunitContext
 
         // The real tracker, not a substitute: StartMergeAsync's call into IVrMergeService only
         // happens if GetOrStart actually invokes the runMerge callback it's given.
-        var vrMergeJobTracker = new VrMergeJobTracker(new JavbuddyMetrics());
+        var vrMergeJobTracker = TestServices.VrMergeJobTracker(
+            TestServices.JavbuddyMetrics(), jobRunner: TestServices.BackgroundJobRunnerFor(() => vrMergeService));
 
         // Built directly and registered as an instance so the test keeps a handle on it.
-        var state = new TorrentSortWizardState(
+        var state = TestServices.TorrentSortWizardState(
             torrentSortService, pathMappingService, localLibraryClient, factory,
             new ConfigurationBuilder().Build(), vrMergeService, vrMergeJobTracker, ffmpegResolver);
         Services.AddSingleton(state);
@@ -149,10 +149,11 @@ public class TorrentSortMergeStepTests : BunitContext
         var mergeButton = cut.FindAll("button").First(b => b.TextContent.Contains("Merge") && b.TextContent.Contains("Part"));
         mergeButton.Click();
 
-        vrMergeService.Received(1).MergeAsync(
+        // The merge starts on the thread pool.
+        cut.WaitForAssertion(() => vrMergeService.Received(1).MergeAsync(
             Arg.Is<VrMergeRequest>(r => r.FolderPath == tempFolder && r.OrderedParts.Count == 3),
             Arg.Any<IProgress<FfmpegProgress>>(),
-            Arg.Any<CancellationToken>());
+            Arg.Any<CancellationToken>()));
     }
 
     [Fact]

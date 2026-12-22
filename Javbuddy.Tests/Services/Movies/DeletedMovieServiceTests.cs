@@ -22,7 +22,7 @@ public class DeletedMovieServiceTests
             }));
             await db.SaveChangesAsync();
         }
-        var service = new DeletedMovieService(factory, new MovieChangeNotifier());
+        var service = new DeletedMovieService(factory, TestServices.MovieChangeNotifier());
         var first = await service.GetPageAsync(0);
         var second = await service.GetPageAsync(1);
         Assert.Equal(51, first.TotalCount);
@@ -46,7 +46,7 @@ public class DeletedMovieServiceTests
             }));
             await db.SaveChangesAsync();
         }
-        var service = new DeletedMovieService(factory, new MovieChangeNotifier());
+        var service = new DeletedMovieService(factory, TestServices.MovieChangeNotifier());
 
         var range = await service.GetRangeAsync(skip: 3, take: 2);
         var pastTheEnd = await service.GetRangeAsync(skip: 10, take: 2);
@@ -70,7 +70,7 @@ public class DeletedMovieServiceTests
             await db.SaveChangesAsync();
             id = movie.Id;
         }
-        var notifier = new MovieChangeNotifier();
+        var notifier = TestServices.MovieChangeNotifier();
         var notifications = 0;
         notifier.Changed += () => notifications++;
         var service = new DeletedMovieService(factory, notifier);

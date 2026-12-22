@@ -18,8 +18,8 @@ public sealed class SceneWallQueryServiceTests : IDisposable
 
     public SceneWallQueryServiceTests()
     {
-        scenes = new MovieSceneService(factory);
-        wall = new RefreshingSceneWall(factory, new SceneWallQueryService(factory, scenes));
+        scenes = TestServices.MovieSceneService(factory);
+        wall = new RefreshingSceneWall(factory, TestServices.SceneWallQueryService(factory, scenes));
     }
 
     public void Dispose() => factory.Dispose();
@@ -203,7 +203,7 @@ public sealed class SceneWallQueryServiceTests : IDisposable
     /// the inherited ones).</summary>
     private async Task<int> AddHighlightAsync(int movieId, double start, double end, string? title = null, bool favorite = false, int[]? tags = null, int[]? actors = null)
     {
-        var highlights = new MovieHighlightService(factory);
+        var highlights = TestServices.MovieHighlightService(factory);
         var id = (await highlights.AddHighlightAsync(movieId, start, end, title, tags ?? [], actors ?? [])).HighlightId!.Value;
         if (favorite) await highlights.ToggleFavoriteAsync(id);
         return id;
@@ -272,7 +272,7 @@ public sealed class SceneWallQueryServiceTests : IDisposable
         await scenes.AddSceneTagAsync(901, roughId);
         await AddHighlightAsync(tieMovieId, 150, 160);
 
-        var counts = HighlightRanges.CountStartsByScene(await scenes.GetScenesAsync(tieMovieId), await new MovieHighlightService(factory).GetHighlightsAsync(tieMovieId));
+        var counts = HighlightRanges.CountStartsByScene(await scenes.GetScenesAsync(tieMovieId), await TestServices.MovieHighlightService(factory).GetHighlightsAsync(tieMovieId));
         Assert.Equal(new Dictionary<int, int> { [901] = 1 }, counts);
     }
 
@@ -509,7 +509,7 @@ public sealed class SceneWallQueryServiceTests : IDisposable
 
     private async Task<int> AddApexAsync(int movieId, double seconds, int[]? tagIds = null, int[]? actorIds = null, bool favorite = false)
     {
-        var apexes = new MovieApexService(factory);
+        var apexes = TestServices.MovieApexService(factory);
         var result = await apexes.AddApexAsync(movieId, seconds, tagIds ?? [], actorIds ?? []);
         Assert.True(result.Success, result.ErrorMessage);
         if (favorite) await apexes.ToggleFavoriteAsync(result.ApexId!.Value);
@@ -674,7 +674,7 @@ public sealed class SceneWallQueryServiceTests : IDisposable
             }
             await db.SaveChangesAsync();
         }
-        var withMediaWall = new RefreshingSceneWall(factory, new SceneWallQueryService(factory, scenes, apexService: new MovieApexService(factory, media)));
+        var withMediaWall = new RefreshingSceneWall(factory, TestServices.SceneWallQueryService(factory, scenes, apexService: TestServices.MovieApexService(factory, media)));
 
         var cards = (await withMediaWall.GetApexPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1, 0, 50)).Cards;
 
@@ -687,7 +687,7 @@ public sealed class SceneWallQueryServiceTests : IDisposable
     public async Task ApexPage_CarriesEachApexsOwnWindow()
     {
         await SeedAsync();
-        var apexId = (await new MovieApexService(factory).AddApexAsync(oldMovieId, 900, [], window: new ApexWindowOverride(2, 20))).ApexId;
+        var apexId = (await TestServices.MovieApexService(factory).AddApexAsync(oldMovieId, 900, [], window: new ApexWindowOverride(2, 20))).ApexId;
 
         var card = Assert.Single((await wall.GetApexPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1, 0, 50)).Cards);
 
@@ -842,8 +842,8 @@ public sealed class SceneWallQueryServiceTests : IDisposable
     public async Task MovieIds_KeepOnlyThoseMoviesClips_OfEveryKind()
     {
         await SeedAsync();
-        var highlights = new MovieHighlightService(factory);
-        var apexes = new MovieApexService(factory);
+        var highlights = TestServices.MovieHighlightService(factory);
+        var apexes = TestServices.MovieApexService(factory);
         foreach (var movieId in new[] { oldMovieId, newMovieId })
         {
             await highlights.AddHighlightAsync(movieId, 10, 20, null);
@@ -861,8 +861,8 @@ public sealed class SceneWallQueryServiceTests : IDisposable
     public async Task Cards_CarryTheirActorsIds_AndWhereTheyComeFrom()
     {
         await SeedAsync();
-        await new MovieHighlightService(factory).AddHighlightAsync(oldMovieId, 10, 20, null);
-        await new MovieApexService(factory).AddApexAsync(oldMovieId, 15, []);
+        await TestServices.MovieHighlightService(factory).AddHighlightAsync(oldMovieId, 10, 20, null);
+        await TestServices.MovieApexService(factory).AddApexAsync(oldMovieId, 15, []);
 
         var sceneCards = (await wall.GetPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 1, 0, 50)).Cards;
         var intro = sceneCards.Single(c => c.DisplayTitle == "Intro");

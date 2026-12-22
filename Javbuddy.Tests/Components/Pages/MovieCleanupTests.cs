@@ -48,12 +48,12 @@ public class MovieCleanupTests : BunitContext
     {
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IMovieSceneService>(new MovieSceneService(factory));
-        Services.AddSingleton<IMovieDetailQueryService>(new MovieDetailQueryService(factory));
-        Services.AddSingleton<IMovieHighlightService>(new MovieHighlightService(factory));
-        Services.AddSingleton<IMovieApexService>(new MovieApexService(factory));
+        Services.AddSingleton<IMovieSceneService>(TestServices.MovieSceneService(factory));
+        Services.AddSingleton<IMovieDetailQueryService>(TestServices.MovieDetailQueryService(factory));
+        Services.AddSingleton<IMovieHighlightService>(TestServices.MovieHighlightService(factory));
+        Services.AddSingleton<IMovieApexService>(TestServices.MovieApexService(factory));
         Services.AddSingleton<IMovieClipService>(sp => new MovieClipService(factory, sp.GetRequiredService<IMovieSceneService>(), sp.GetRequiredService<IMovieHighlightService>(), sp.GetRequiredService<IMovieApexService>()));
-        Services.AddSingleton<IActorTagService>(new ActorTagService(factory));
+        Services.AddSingleton<IActorTagService>(TestServices.ActorTagService(factory));
         Services.AddSingleton<IClipTagInheritanceService>(new ClipTagInheritanceService(factory));
         Services.AddSingleton(Substitute.For<ISceneChapterImportService>());
         Services.AddSingleton(Substitute.For<ISceneChapterWriteService>());
@@ -62,7 +62,7 @@ public class MovieCleanupTests : BunitContext
         Services.AddSingleton(Substitute.For<Javbuddy.Services.SceneMedia.IHighlightMediaService>());
         Services.AddSingleton(Substitute.For<Javbuddy.Services.SceneMedia.IApexMediaService>());
         Services.AddSingleton(Substitute.For<Javbuddy.Services.ClipExport.IClipExportService>());
-        Services.AddSingleton(new Javbuddy.Services.SceneMedia.SceneMediaQueue(Substitute.For<IServiceScopeFactory>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Javbuddy.Services.SceneMedia.SceneMediaQueue>.Instance));
+        Services.AddSingleton(TestServices.SceneMediaQueue(Substitute.For<IServiceScopeFactory>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Javbuddy.Services.SceneMedia.SceneMediaQueue>.Instance));
         cleanupService ??= Substitute.For<IMovieCleanupService>();
         cleanupService.GetQueueMovieAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call => Task.FromResult(queuedMovies.GetValueOrDefault(call.ArgAt<int>(0))));
@@ -71,7 +71,7 @@ public class MovieCleanupTests : BunitContext
         Services.AddSingleton(Substitute.For<IMovieSubtitleService>());
         Services.AddSingleton(trickplayService ?? Substitute.For<ITrickplayService>());
         Services.AddSingleton(repairService ?? Substitute.For<Javbuddy.Services.VideoRepair.IVideoRepairService>());
-        Services.AddSingleton(movieChangeNotifier ?? new MovieChangeNotifier());
+        Services.AddSingleton(movieChangeNotifier ?? TestServices.MovieChangeNotifier());
         Services.AddSingleton(movieService ?? Substitute.For<IMovieService>());
         Services.AddSingleton(actorService ?? Substitute.For<IActorService>());
         Services.AddSingleton(tagService ?? Substitute.For<ITagService>());
@@ -1652,7 +1652,7 @@ public class MovieCleanupTests : BunitContext
             new Movie { Id = 1, Code = "BFR-1", Status = MovieStatus.Got }
         ]));
         cleanupService.GetBrokenBFrameCountAsync(Arg.Any<CancellationToken>()).Returns(2, 0);
-        var notifier = new MovieChangeNotifier();
+        var notifier = TestServices.MovieChangeNotifier();
         using var factory = SetUpServices(cleanupService, movieChangeNotifier: notifier);
 
         var cut = Render<MovieCleanup>();

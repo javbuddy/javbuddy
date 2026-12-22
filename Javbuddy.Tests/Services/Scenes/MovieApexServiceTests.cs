@@ -34,7 +34,7 @@ public class MovieApexServiceTests
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
         var tagIds = await SeedTagsAsync(factory, "Zeta", "Alpha");
-        var service = new MovieApexService(factory);
+        var service = TestServices.MovieApexService(factory);
 
         var late = await service.AddApexAsync(movieId, 600, tagIds);
         var early = await service.AddApexAsync(movieId, 120.5, []);
@@ -66,7 +66,7 @@ public class MovieApexServiceTests
         var movieId = await SeedMovieAsync(factory);
         var settings = Substitute.For<IApexPlaybackSettingsService>();
         settings.GetEffectiveAsync(Arg.Any<CancellationToken>()).Returns(new ApexWindow(4, 8));
-        var service = new MovieApexService(factory, playbackSettings: settings);
+        var service = TestServices.MovieApexService(factory, playbackSettings: settings);
 
         var plain = await service.AddApexAsync(movieId, 100, []);
         var custom = await service.AddApexAsync(movieId, 200, [], window: new ApexWindowOverride(null, 20));
@@ -82,7 +82,7 @@ public class MovieApexServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
-        var service = new MovieApexService(factory);
+        var service = TestServices.MovieApexService(factory);
         var apexId = (await service.AddApexAsync(movieId, 100, [], window: new ApexWindowOverride(2, 30))).ApexId!.Value;
 
         // Moving it without a window keeps its own, relative to the new time.
@@ -100,7 +100,7 @@ public class MovieApexServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
-        var service = new MovieApexService(factory);
+        var service = TestServices.MovieApexService(factory);
 
         Assert.False((await service.AddApexAsync(movieId, 100, [], window: new ApexWindowOverride(-1, null))).Success);
         var apexId = (await service.AddApexAsync(movieId, 100, [])).ApexId!.Value;
@@ -116,7 +116,7 @@ public class MovieApexServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
-        var service = new MovieApexService(factory);
+        var service = TestServices.MovieApexService(factory);
 
         var pastEnd = await service.AddApexAsync(movieId, 901, []);
         var negative = await service.AddApexAsync(movieId, -1, []);
@@ -135,7 +135,7 @@ public class MovieApexServiceTests
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
         var tagIds = await SeedTagsAsync(factory, "A", "B", "C");
-        var service = new MovieApexService(factory);
+        var service = TestServices.MovieApexService(factory);
         var id = (await service.AddApexAsync(movieId, 100, [tagIds[0], tagIds[1]])).ApexId!.Value;
 
         var result = await service.UpdateApexAsync(id, 200, [tagIds[1], tagIds[2], tagIds[2]]);
@@ -151,7 +151,7 @@ public class MovieApexServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
-        var service = new MovieApexService(factory);
+        var service = TestServices.MovieApexService(factory);
         var id = (await service.AddApexAsync(movieId, 100, [])).ApexId!.Value;
 
         Assert.False((await service.UpdateApexAsync(id, 1000, [])).Success);
@@ -165,7 +165,7 @@ public class MovieApexServiceTests
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
         var tagIds = await SeedTagsAsync(factory, "A");
-        var service = new MovieApexService(factory);
+        var service = TestServices.MovieApexService(factory);
         var id = (await service.AddApexAsync(movieId, 100, tagIds)).ApexId!.Value;
 
         Assert.True((await service.DeleteApexAsync(id)).Success);
@@ -182,7 +182,7 @@ public class MovieApexServiceTests
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
         var tagIds = await SeedTagsAsync(factory, "A");
-        await new MovieApexService(factory).AddApexAsync(movieId, 100, tagIds);
+        await TestServices.MovieApexService(factory).AddApexAsync(movieId, 100, tagIds);
 
         await using var db = await factory.CreateDbContextAsync();
         await db.Movies.Where(m => m.Id == movieId).ExecuteDeleteAsync();
@@ -218,7 +218,7 @@ public class MovieApexServiceTests
         media.ServesPreview.Returns(true);
         media.IsCurrent(Arg.Any<CachedImage>(), Arg.Any<SceneMediaWindow>())
             .Returns(call => call.ArgAt<CachedImage>(0).SceneStartMs == call.ArgAt<SceneMediaWindow>(1).StartMs);
-        var service = new MovieApexService(factory, media);
+        var service = TestServices.MovieApexService(factory, media);
         var current = (await service.AddApexAsync(movieId, 100, [])).ApexId!.Value;
         var moved = (await service.AddApexAsync(movieId, 200, [])).ApexId!.Value;
         var none = (await service.AddApexAsync(movieId, 300, [])).ApexId!.Value;
@@ -242,7 +242,7 @@ public class MovieApexServiceTests
         media.ServesVariant(Arg.Any<string>()).Returns(true);
         media.IsCurrent(Arg.Any<CachedImage>(), Arg.Any<SceneMediaWindow>())
             .Returns(call => call.ArgAt<CachedImage>(0).SceneStartMs == call.ArgAt<SceneMediaWindow>(1).StartMs);
-        var service = new MovieApexService(factory, media);
+        var service = TestServices.MovieApexService(factory, media);
         var both = (await service.AddApexAsync(movieId, 100, [])).ApexId!.Value;
         var stillOnly = (await service.AddApexAsync(movieId, 200, [])).ApexId!.Value;
         var stale = (await service.AddApexAsync(movieId, 300, [])).ApexId!.Value;
@@ -269,7 +269,7 @@ public class MovieApexServiceTests
         media.ServesPreview.Returns(false);
         media.ServesVariant(SceneMediaService.VariantThumb).Returns(true);
         media.IsCurrent(Arg.Any<CachedImage>(), Arg.Any<SceneMediaWindow>()).Returns(true);
-        var service = new MovieApexService(factory, media);
+        var service = TestServices.MovieApexService(factory, media);
         var apexId = (await service.AddApexAsync(movieId, 100, [])).ApexId!.Value;
         await AddPreviewRowAsync(factory, apexId, 100, DateTime.UtcNow, SceneMediaService.VariantThumb);
         await AddPreviewRowAsync(factory, apexId, 100, DateTime.UtcNow);
@@ -287,7 +287,7 @@ public class MovieApexServiceTests
         var movieId = await SeedMovieAsync(factory);
         var media = Substitute.For<IApexMediaService>();
         media.IsCurrent(Arg.Any<CachedImage>(), Arg.Any<SceneMediaWindow>()).Returns(true);
-        var service = new MovieApexService(factory, media);
+        var service = TestServices.MovieApexService(factory, media);
         var apexId = (await service.AddApexAsync(movieId, 100, [])).ApexId!.Value;
         await AddPreviewRowAsync(factory, apexId, 100, DateTime.UtcNow);
 
@@ -302,7 +302,7 @@ public class MovieApexServiceTests
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
         var media = Substitute.For<IApexMediaService>();
-        var service = new MovieApexService(factory, media);
+        var service = TestServices.MovieApexService(factory, media);
         var apexId = (await service.AddApexAsync(movieId, 100, [])).ApexId!.Value;
 
         Assert.True((await service.DeleteApexAsync(apexId)).Success);
@@ -317,7 +317,7 @@ public class MovieApexServiceTests
         var movieId = await SeedMovieAsync(factory);
         var tagIds = await SeedTagsAsync(factory, "Facial");
         var media = Substitute.For<IApexMediaService>();
-        var service = new MovieApexService(factory, media);
+        var service = TestServices.MovieApexService(factory, media);
 
         var apexId = (await service.AddApexAsync(movieId, 100, [])).ApexId!.Value;
         await media.Received(1).EnsureQueuedAsync(movieId, Arg.Any<CancellationToken>());
@@ -384,7 +384,7 @@ public class MovieApexServiceTests
         await SeedSceneAsync(factory, movieId, 0, 300, cast[0]);
         // Open-ended: runs to the movie's end.
         await SeedSceneAsync(factory, movieId, 300, null, cast[1], cast[2]);
-        var service = new MovieApexService(factory);
+        var service = TestServices.MovieApexService(factory);
 
         var inFirst = (await service.AddApexAsync(movieId, 100, [])).ApexId!.Value;
         var atBoundary = (await service.AddApexAsync(movieId, 300, [])).ApexId!.Value;
@@ -408,7 +408,7 @@ public class MovieApexServiceTests
         var cast = await SeedCastAsync(factory, movieId, "Aika", "Bea");
         await SeedSceneAsync(factory, movieId, 100, 200);
         await SeedSceneAsync(factory, movieId, 300, 400, cast[0]);
-        var service = new MovieApexService(factory);
+        var service = TestServices.MovieApexService(factory);
 
         var beforeScenes = (await service.AddApexAsync(movieId, 50, [])).ApexId!.Value;
         var inEmptyScene = (await service.AddApexAsync(movieId, 150, [])).ApexId!.Value;
@@ -428,7 +428,7 @@ public class MovieApexServiceTests
         var cast = await SeedCastAsync(factory, movieId, "Aika", "Bea");
         await SeedSceneAsync(factory, movieId, 0, 300, cast[0], cast[1]);
         await SeedHighlightAsync(factory, movieId, 50, 150, cast[1]);
-        var service = new MovieApexService(factory);
+        var service = TestServices.MovieApexService(factory);
 
         var apexId = (await service.AddApexAsync(movieId, 100, [])).ApexId!.Value;
 
@@ -446,7 +446,7 @@ public class MovieApexServiceTests
         var movieId = await SeedMovieAsync(factory);
         var cast = await SeedCastAsync(factory, movieId, "Mei");
         var tagIds = await SeedTagsAsync(factory, "Kiss");
-        var service = new MovieApexService(factory);
+        var service = TestServices.MovieApexService(factory);
 
         await service.AddApexAsync(movieId, 100, tagIds, [cast[0]]);
         await service.AddApexAsync(movieId, 200, []);
@@ -464,7 +464,7 @@ public class MovieApexServiceTests
         var cast = await SeedCastAsync(factory, movieId, "Aika", "Bea");
         var outsider = (await SeedCastAsync(factory, otherMovieId, "Cora"))[0];
         await SeedSceneAsync(factory, movieId, 0, null, cast[0]);
-        var service = new MovieApexService(factory);
+        var service = TestServices.MovieApexService(factory);
 
         var none = await service.AddApexAsync(movieId, 100, [], []);
         var chosen = await service.AddApexAsync(movieId, 200, [], [cast[1], cast[1]]);
@@ -488,7 +488,7 @@ public class MovieApexServiceTests
         var cast = await SeedCastAsync(factory, movieId, "Aika", "Bea", "Cora");
         await SeedSceneAsync(factory, movieId, 0, 300, cast[0]);
         await SeedSceneAsync(factory, movieId, 300, 600, cast[1]);
-        var service = new MovieApexService(factory);
+        var service = TestServices.MovieApexService(factory);
         var apexId = (await service.AddApexAsync(movieId, 100, [])).ApexId!.Value;
 
         Assert.True((await service.UpdateApexAsync(apexId, 400, [])).Success);
@@ -513,7 +513,7 @@ public class MovieApexServiceTests
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
         var cast = await SeedCastAsync(factory, movieId, "Aika", "Bea");
-        var service = new MovieApexService(factory);
+        var service = TestServices.MovieApexService(factory);
         var inheriting = (await service.AddApexAsync(movieId, 100, [])).ApexId!.Value;
         var own = (await service.AddApexAsync(movieId, 200, [], cast)).ApexId!.Value;
 
@@ -533,7 +533,7 @@ public class MovieApexServiceTests
         var movieId = await SeedMovieAsync(factory);
         await SeedCastAsync(factory, movieId, "Cora", "Aika");
 
-        var options = await new MovieApexService(factory).GetActorOptionsAsync(movieId);
+        var options = await TestServices.MovieApexService(factory).GetActorOptionsAsync(movieId);
 
         Assert.Equal(["Aika", "Cora"], options.Cast.Select(a => a.Name));
     }
@@ -543,7 +543,7 @@ public class MovieApexServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
-        var service = new MovieApexService(factory);
+        var service = TestServices.MovieApexService(factory);
         var apexId = (await service.AddApexAsync(movieId, 100, [])).ApexId!.Value;
         Assert.False(Assert.Single(await service.GetApexesAsync(movieId)).IsFavorite);
 
@@ -566,7 +566,7 @@ public class MovieApexServiceTests
     }
 
     private static MovieApexService ServiceWithClipTags(TestDbContextFactory factory) =>
-        new(factory, clipTags: new ClipTagSyncService(factory, Substitute.For<INfoSyncService>()));
+        TestServices.MovieApexService(factory, clipTags: new ClipTagSyncService(factory, Substitute.For<INfoSyncService>()));
 
     private static async Task<int[]> SceneTagIdsAsync(TestDbContextFactory factory, int sceneId)
     {

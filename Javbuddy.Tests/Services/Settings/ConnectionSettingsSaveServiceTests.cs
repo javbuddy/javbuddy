@@ -1,5 +1,4 @@
 using Javbuddy.Models;
-using Javbuddy.Services.Settings;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,7 +10,7 @@ public class ConnectionSettingsServiceTests
     public async Task SaveJavinizerAsync_PersistsBaseUrlExternalUrlAndApiToken()
     {
         using var factory = new TestDbContextFactory();
-        var service = new ConnectionSettingsSaveService(factory);
+        var service = TestServices.ConnectionSettingsSaveService(factory);
 
         await service.SaveJavinizerAsync(new JavinizerSettings { BaseUrl = "http://jv.test", ExternalUrl = "http://jv-ext.test", ApiToken = "tok" });
 
@@ -26,7 +25,7 @@ public class ConnectionSettingsServiceTests
     public async Task SaveProwlarrAsync_PersistsBaseUrlExternalUrlAndApiKey()
     {
         using var factory = new TestDbContextFactory();
-        var service = new ConnectionSettingsSaveService(factory);
+        var service = TestServices.ConnectionSettingsSaveService(factory);
 
         await service.SaveProwlarrAsync(new ProwlarrSettings { BaseUrl = "http://pw.test", ExternalUrl = "http://pw-ext.test", ApiKey = "key" });
 
@@ -47,7 +46,7 @@ public class ConnectionSettingsServiceTests
             await seedDb.SaveChangesAsync();
         }
 
-        var service = new ConnectionSettingsSaveService(factory);
+        var service = TestServices.ConnectionSettingsSaveService(factory);
         await service.SaveJellyfinConnectionAsync(new JellyfinSettings { BaseUrl = "http://jf.test", ExternalUrl = "http://jf-ext.test", ApiKey = "key" });
 
         await using var db = await factory.CreateDbContextAsync();
@@ -61,7 +60,7 @@ public class ConnectionSettingsServiceTests
     public async Task SaveLocalLibraryAsync_PersistsRootPaths()
     {
         using var factory = new TestDbContextFactory();
-        var service = new ConnectionSettingsSaveService(factory);
+        var service = TestServices.ConnectionSettingsSaveService(factory);
 
         await service.SaveLocalLibraryAsync(new LocalLibrarySettings { RootPaths = @"D:\media\jav" });
 
@@ -74,7 +73,7 @@ public class ConnectionSettingsServiceTests
     public async Task SaveQBittorrentAsync_PersistsAllConnectionFields()
     {
         using var factory = new TestDbContextFactory();
-        var service = new ConnectionSettingsSaveService(factory);
+        var service = TestServices.ConnectionSettingsSaveService(factory);
 
         await service.SaveQBittorrentAsync(new QBittorrentSettings
         {
@@ -96,7 +95,7 @@ public class ConnectionSettingsServiceTests
     public async Task GetAsync_EmptyTables_ReturnUnsavedDefaults()
     {
         using var factory = new TestDbContextFactory();
-        var service = new ConnectionSettingsSaveService(factory);
+        var service = TestServices.ConnectionSettingsSaveService(factory);
 
         Assert.Equal(0, (await service.GetJavinizerAsync()).Id);
         Assert.Equal(0, (await service.GetProwlarrAsync()).Id);
@@ -111,7 +110,7 @@ public class ConnectionSettingsServiceTests
     public async Task GetQBittorrentAsync_ReturnsTheSavedRow()
     {
         using var factory = new TestDbContextFactory();
-        var service = new ConnectionSettingsSaveService(factory);
+        var service = TestServices.ConnectionSettingsSaveService(factory);
         await service.SaveQBittorrentAsync(new QBittorrentSettings { BaseUrl = "http://qb.test", ApiKey = "qbt_key", Category = "javbuddy" });
 
         var row = await service.GetQBittorrentAsync();

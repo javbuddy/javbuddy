@@ -133,8 +133,7 @@
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback<MovieCoverCropSaveResult> OnCoverChanged { get; set; }
 
-    [Inject] private IServiceProvider Sp { get; set; } = default!;
-    private ImageUploadSettings UploadSettings => Sp.GetService<ImageUploadSettings>() ?? ImageUploadSettings.Default;
+    [Inject] private ImageUploadSettings UploadSettings { get; set; } = default!;
 
     private List<MovieCropSource> availableSources = [];
     private string activeTab = string.Empty;

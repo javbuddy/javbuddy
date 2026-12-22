@@ -1,4 +1,5 @@
 using Javbuddy.Services.SceneMedia;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -14,7 +15,7 @@ public class SceneMediaQueueTests
         var scenes = Substitute.For<ISceneMediaService>();
         var highlights = Substitute.For<IHighlightMediaService>();
         var services = new ServiceCollection().AddSingleton(scenes).AddSingleton(highlights).BuildServiceProvider();
-        return (new SceneMediaQueue(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance), scenes, highlights);
+        return (TestServices.SceneMediaQueue(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance), scenes, highlights);
     }
 
     [Fact]

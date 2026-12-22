@@ -45,10 +45,6 @@ public class ImageCacheMaintenanceService(ILocalImageCache imageCache, IDbContex
     // Under SQLite's bound-parameter limit.
     private const int EvictionRowBatchSize = 500;
 
-    private readonly ILocalImageCache imageCache = imageCache;
-    private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
-    private readonly ImageCacheSizeTracker sizeTracker = sizeTracker;
-
     public async Task<ImageCacheStats> GetStatsAsync(CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);

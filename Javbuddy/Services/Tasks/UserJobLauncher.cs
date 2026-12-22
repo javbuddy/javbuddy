@@ -14,10 +14,6 @@ public abstract class UserJobLauncher(
     // A scan reports once per movie; pages and the sidebar don't need to follow each one.
     private static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(250);
 
-    private readonly BackgroundJobRunner jobs = jobs;
-    private readonly TaskActivityTracker activities = activities;
-    private readonly TimeProvider timeProvider = timeProvider;
-    private readonly ILogger logger = logger;
     private readonly Lock gate = new();
     private Run? current;
 
@@ -77,7 +73,7 @@ public abstract class UserJobLauncher(
         }
 
         run.ActivityId = activities.Start(name, Label(initial));
-        var job = BackgroundJobRunner.RunTracked(jobs, name, run.Cts.Token,
+        var job = jobs.RunTracked(name, run.Cts.Token,
             (services, ct) => work(services, new ImmediateProgress<TaskProgress>(p => Report(run, p)), ct));
         _ = ObserveAsync(run, job, name, noun, failureMessage, onCompleted);
         RaiseChanged();

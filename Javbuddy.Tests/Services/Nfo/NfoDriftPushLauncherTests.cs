@@ -1,8 +1,8 @@
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Monitoring;
-using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Tasks;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -20,9 +20,9 @@ public class NfoDriftPushLauncherTests
         services.AddSingleton(nfoSync);
         var provider = services.BuildServiceProvider();
 
-        var runner = new BackgroundJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>());
-        var tracker = new TaskActivityTracker(new ScheduledTaskChangeNotifier(), TimeProvider.System);
-        var notifier = new MovieChangeNotifier();
+        var runner = TestServices.BackgroundJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>());
+        var tracker = new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System);
+        var notifier = TestServices.MovieChangeNotifier();
         var notifications = new List<int>();
         notifier.Changed += () => notifications.Add(1);
         return new Harness(new NfoDriftPushLauncher(runner, tracker, notifier, TimeProvider.System), tracker, nfoSync, notifications, runner);
@@ -149,11 +149,11 @@ public class NfoDriftPushLauncherTests
         nfoSync.PushNfoDriftAsync(Arg.Any<IReadOnlyList<int>>(), Arg.Any<bool>(), Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
             .Returns(push.Task);
         using var services = new ServiceCollection().AddSingleton(nfoSync).BuildServiceProvider();
-        var activity = new ScheduledTaskChangeNotifier();
+        var activity = TestServices.ScheduledTaskChangeNotifier();
         var launcher = new NfoDriftPushLauncher(
-            new BackgroundJobRunner(services.GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>()),
+            TestServices.BackgroundJobRunner(services.GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>()),
             new TaskActivityTracker(activity, TimeProvider.System),
-            new MovieChangeNotifier(),
+            TestServices.MovieChangeNotifier(),
             TimeProvider.System);
         var task = launcher.TryQueue([1], includeExternal: false, out var started)!;
         var runningOnceEnded = new List<bool>();

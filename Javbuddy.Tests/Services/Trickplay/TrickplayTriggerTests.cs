@@ -1,5 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Ffmpeg;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
@@ -16,9 +17,10 @@ public class TrickplayTriggerTests : IDisposable
     private readonly InMemoryObjectStoreProvider stores = new();
     private readonly TrickplayQueue queue = new(
         new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
-        new TaskActivityTracker(new ScheduledTaskChangeNotifier(), TimeProvider.System),
+        new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System),
         TimeProvider.System,
-        NullLogger<TrickplayQueue>.Instance);
+        NullLogger<TrickplayQueue>.Instance,
+        new DatabaseMaintenanceGate());
 
     public void Dispose()
     {
@@ -103,11 +105,12 @@ public class TrickplayTriggerTests : IDisposable
         var identity = TrickplayIdentity.For("ABC-123.mp4", 60, 1920, 1080)!;
         var generator = Substitute.For<ITrickplayGenerator>();
         generator.GenerateAsync(movieId, Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(TrickplayGenerateResult.Failed);
-        using var failing = new TrickplayQueue(
+        using var failing = TestServices.TrickplayQueue(
             new ServiceCollection().AddSingleton(generator).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
-            new TaskActivityTracker(new ScheduledTaskChangeNotifier(), TimeProvider.System),
+            new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System),
             TimeProvider.System,
-            NullLogger<TrickplayQueue>.Instance);
+            NullLogger<TrickplayQueue>.Instance,
+        new DatabaseMaintenanceGate());
         await failing.StartAsync(CancellationToken.None);
         await Trigger(queue: failing).OnVideoFilesChangedAsync(movieId);
         var deadline = DateTime.UtcNow.AddSeconds(10);

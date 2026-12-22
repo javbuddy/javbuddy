@@ -13,7 +13,7 @@ public interface INfoDriftCheckQueue
 /// <summary>Runs the .nfo drift check (<see cref="INfoSyncService.CheckMovieNfoConflictAsync"/>) in the background for
 /// bulk tag changes (a tag deleted, ignored or changing kind can touch hundreds of movies), so the caller isn't blocked
 /// on them. Movies already queued aren't queued twice.</summary>
-public sealed class NfoDriftCheckQueue(IServiceScopeFactory scopeFactory, ILogger<NfoDriftCheckQueue> logger, DatabaseMaintenanceGate? maintenanceGate = null) : BackgroundService, INfoDriftCheckQueue
+public sealed class NfoDriftCheckQueue(IServiceScopeFactory scopeFactory, ILogger<NfoDriftCheckQueue> logger, DatabaseMaintenanceGate maintenanceGate) : BackgroundService, INfoDriftCheckQueue
 {
     private readonly Channel<int> channel = Channel.CreateUnbounded<int>(new UnboundedChannelOptions { SingleReader = true });
     private readonly HashSet<int> pending = [];
@@ -39,7 +39,7 @@ public sealed class NfoDriftCheckQueue(IServiceScopeFactory scopeFactory, ILogge
                 using var span = JavbuddyTracing.StartRoot("nfo drift check");
                 try
                 {
-                    using var access = maintenanceGate is null ? null : await maintenanceGate.EnterSharedAsync(stoppingToken);
+                    using var access = await maintenanceGate.EnterSharedAsync(stoppingToken);
                     await using var scope = scopeFactory.CreateAsyncScope();
                     await scope.ServiceProvider.GetRequiredService<INfoSyncService>().CheckMovieNfoConflictAsync(movieId, stoppingToken);
                     span.SetOutcome("success");

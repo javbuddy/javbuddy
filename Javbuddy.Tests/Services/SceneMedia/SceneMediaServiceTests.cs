@@ -1,6 +1,7 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Tests.TestSupport;
@@ -33,7 +34,7 @@ public sealed class SceneMediaServiceTests : IDisposable
     private readonly ITestLocalLibrary localLibrary = Substitute.For<ITestLocalLibrary>();
     private readonly IFfmpegClient ffmpeg = Substitute.For<IFfmpegClient>();
     private readonly IImageCacheMaintenanceService maintenance = Substitute.For<IImageCacheMaintenanceService>();
-    private readonly SceneMediaQueue queue = new(Substitute.For<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
+    private readonly SceneMediaQueue queue = TestServices.SceneMediaQueue(Substitute.For<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
     private readonly string videoPath;
     private readonly List<(string Kind, double At, double Duration, bool LeftEye)> calls = [];
 
@@ -221,7 +222,7 @@ public sealed class SceneMediaServiceTests : IDisposable
         Assert.Null(await service.GenerateAsync(sceneId));
         Assert.Empty(calls);
 
-        await new MovieSceneService(factory).UpdateSceneAsync(sceneId, 900, null, null);
+        await TestServices.MovieSceneService(factory).UpdateSceneAsync(sceneId, 900, null, null);
         Assert.Equal(movieId, await service.GenerateAsync(sceneId));
 
         var rows = await RowsAsync();
@@ -296,7 +297,7 @@ public sealed class SceneMediaServiceTests : IDisposable
         await service.GenerateAsync(sceneId);
         var files = (await RowsAsync()).Select(r => ((ILocalImageCache)imageCache).GetStoragePath(r)).ToList();
 
-        await new MovieSceneService(factory, service).DeleteSceneAsync(sceneId);
+        await TestServices.MovieSceneService(factory, service).DeleteSceneAsync(sceneId);
 
         Assert.Empty(await RowsAsync());
         Assert.All(files, f => Assert.False(File.Exists(f)));
@@ -310,7 +311,7 @@ public sealed class SceneMediaServiceTests : IDisposable
         await service.GenerateAsync(sceneId);
         calls.Clear();
 
-        await new MovieSceneService(factory).UpdateSceneAsync(sceneId, 600, 601, null);
+        await TestServices.MovieSceneService(factory).UpdateSceneAsync(sceneId, 600, 601, null);
 
         Assert.Null(await service.GetFilePathAsync(sceneId, SceneMediaService.VariantThumb));
         Assert.Equal(movieId, await service.GenerateAsync(sceneId));
@@ -324,7 +325,7 @@ public sealed class SceneMediaServiceTests : IDisposable
     {
         var (movieId, sceneId) = await SeedAsync(start: 0);
         var service = CreateService();
-        var scenes = new MovieSceneService(factory);
+        var scenes = TestServices.MovieSceneService(factory);
         await service.GenerateAsync(sceneId);
         Assert.NotNull((await scenes.GetScenesAsync(movieId))[0].ThumbVersion);
 
@@ -347,7 +348,7 @@ public sealed class SceneMediaServiceTests : IDisposable
     public async Task SceneList_ReportsMediaVersions_OnlyForTheCurrentStart()
     {
         var (movieId, sceneId) = await SeedAsync();
-        var scenes = new MovieSceneService(factory);
+        var scenes = TestServices.MovieSceneService(factory);
         Assert.Null((await scenes.GetScenesAsync(movieId))[0].ThumbVersion);
 
         await CreateService().GenerateAsync(sceneId);
@@ -373,7 +374,7 @@ public sealed class SceneMediaServiceTests : IDisposable
         Assert.Equal(["preview", "thumb"], (await RowsAsync()).Select(r => r.Variant));
 
         imageCache.Settings = new ImageCacheSettings(mode, null, null);
-        var scenes = new MovieSceneService(factory, service);
+        var scenes = TestServices.MovieSceneService(factory, service);
 
         var item = (await scenes.GetScenesAsync(movieId))[0];
         Assert.Equal(thumb, item.ThumbVersion is not null);
@@ -381,7 +382,7 @@ public sealed class SceneMediaServiceTests : IDisposable
         Assert.Equal(thumb, await service.GetFilePathAsync(sceneId, SceneMediaService.VariantThumb) is not null);
         Assert.Equal(preview, await service.GetFilePathAsync(sceneId, SceneMediaService.VariantPreview) is not null);
 
-        var card = Assert.Single((await new RefreshingSceneWall(factory, new SceneWallQueryService(factory, scenes))
+        var card = Assert.Single((await new RefreshingSceneWall(factory, TestServices.SceneWallQueryService(factory, scenes))
             .GetPageAsync(new SceneWallFilter(), SceneWallSort.DateAdded, 1, 0, 10)).Cards);
         Assert.Equal(thumb, card.ThumbVersion is not null);
         Assert.Equal(preview, card.PreviewVersion is not null);
@@ -395,8 +396,8 @@ public sealed class SceneMediaServiceTests : IDisposable
         var (movieId, sceneId) = await SeedAsync();
         var service = CreateService();
         await service.GenerateAsync(sceneId);
-        var scenes = new MovieSceneService(factory, service);
-        var wall = new RefreshingSceneWall(factory, new SceneWallQueryService(factory, scenes));
+        var scenes = TestServices.MovieSceneService(factory, service);
+        var wall = new RefreshingSceneWall(factory, TestServices.SceneWallQueryService(factory, scenes));
 
         var thumb = (await RowsAsync()).Single(r => r.Variant == "thumb");
         File.Delete(imageCache.GetStoragePath(thumb.StorageId));
@@ -420,7 +421,7 @@ public sealed class SceneMediaServiceTests : IDisposable
         var media = Substitute.For<ISceneMediaService>();
         media.GenerateAsync(sceneId, Arg.Any<CancellationToken>()).Returns(movieId);
         var services = new ServiceCollection().AddSingleton(media).BuildServiceProvider();
-        using var backgroundQueue = new SceneMediaQueue(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
+        using var backgroundQueue = TestServices.SceneMediaQueue(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
         var generated = new TaskCompletionSource<int>();
         backgroundQueue.Generated += id => generated.TrySetResult(id);
 
@@ -440,7 +441,7 @@ public sealed class SceneMediaServiceTests : IDisposable
         var drain = new QueueDrain();
         var services = new ServiceCollection().AddSingleton(media).AddSingleton(drain.HighlightService).BuildServiceProvider();
         var time = new SignalingFakeTimeProvider();
-        using var backgroundQueue = new SceneMediaQueue(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance, time)
+        using var backgroundQueue = new SceneMediaQueue(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance, time, new DatabaseMaintenanceGate())
         {
             SettleDelay = TimeSpan.FromSeconds(2)
         };
@@ -485,7 +486,7 @@ public sealed class SceneMediaServiceTests : IDisposable
             .AddSingleton<ISceneMediaService>(_ => new SceneMediaService(factory, localLibrary, ffmpeg, imageCache, maintenance, backgroundQueue))
             .AddSingleton(drain.HighlightService)
             .BuildServiceProvider();
-        backgroundQueue = new SceneMediaQueue(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
+        backgroundQueue = TestServices.SceneMediaQueue(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
         using var disposeQueue = backgroundQueue;
         var generated = new TaskCompletionSource<int>();
         backgroundQueue.Generated += id => generated.TrySetResult(id);
@@ -508,7 +509,7 @@ public sealed class SceneMediaServiceTests : IDisposable
     {
         var (movieId, sceneId) = await SeedAsync();
         var media = Substitute.For<ISceneMediaService>();
-        var scenes = new MovieSceneService(factory, media);
+        var scenes = TestServices.MovieSceneService(factory, media);
 
         var addedId = (await scenes.AddSceneAsync(movieId, 1200, null, null)).SceneId!.Value;
         await scenes.UpdateSceneAsync(sceneId, 600, null, "Just a title");

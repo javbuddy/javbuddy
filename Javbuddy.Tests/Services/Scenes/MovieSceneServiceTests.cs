@@ -1,6 +1,5 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
-using Javbuddy.Services.Scenes;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 
@@ -22,7 +21,7 @@ public class MovieSceneServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
-        var service = new MovieSceneService(factory);
+        var service = TestServices.MovieSceneService(factory);
 
         var second = await service.AddSceneAsync(movieId, 300, null, "  Bath  ");
         var first = await service.AddSceneAsync(movieId, 0, 120, "   ");
@@ -52,7 +51,7 @@ public class MovieSceneServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
-        var service = new MovieSceneService(factory);
+        var service = TestServices.MovieSceneService(factory);
         await service.AddSceneAsync(movieId, 0, 200, null);
 
         var overlap = await service.AddSceneAsync(movieId, 100, null, null);
@@ -69,7 +68,7 @@ public class MovieSceneServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
-        var service = new MovieSceneService(factory);
+        var service = TestServices.MovieSceneService(factory);
 
         Assert.Equal("Movie not found.", (await service.AddSceneAsync(movieId + 1, 0, null, null)).ErrorMessage);
         Assert.False((await service.AddSceneAsync(movieId, 0, null, new string('x', 201))).Success);
@@ -80,7 +79,7 @@ public class MovieSceneServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
-        var service = new MovieSceneService(factory);
+        var service = TestServices.MovieSceneService(factory);
         var scene = (await service.AddSceneAsync(movieId, 0, 100, null)).SceneId!.Value;
         await service.AddSceneAsync(movieId, 300, null, "Next");
 
@@ -98,7 +97,7 @@ public class MovieSceneServiceTests
     public async Task UpdateAndDelete_UnknownScene_Fail()
     {
         using var factory = new TestDbContextFactory();
-        var service = new MovieSceneService(factory);
+        var service = TestServices.MovieSceneService(factory);
 
         Assert.Equal("Scene not found.", (await service.UpdateSceneAsync(42, 0, null, null)).ErrorMessage);
         Assert.Equal("Scene not found.", (await service.DeleteSceneAsync(42)).ErrorMessage);
@@ -109,7 +108,7 @@ public class MovieSceneServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
-        var service = new MovieSceneService(factory);
+        var service = TestServices.MovieSceneService(factory);
         var first = (await service.AddSceneAsync(movieId, 0, null, null)).SceneId!.Value;
         await service.AddSceneAsync(movieId, 300, null, null);
 
@@ -126,7 +125,7 @@ public class MovieSceneServiceTests
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
         var otherMovieId = await SeedMovieAsync(factory, code: "XYZ-001");
-        var service = new MovieSceneService(factory);
+        var service = TestServices.MovieSceneService(factory);
         await service.AddSceneAsync(movieId, 0, null, null);
         await service.AddSceneAsync(otherMovieId, 0, null, null);
 
@@ -145,7 +144,7 @@ public class MovieSceneServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory, durationSeconds: null);
-        var service = new MovieSceneService(factory);
+        var service = TestServices.MovieSceneService(factory);
 
         Assert.True((await service.AddSceneAsync(movieId, 5000, null, null)).Success);
 
@@ -157,7 +156,7 @@ public class MovieSceneServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
-        var service = new MovieSceneService(factory);
+        var service = TestServices.MovieSceneService(factory);
         var sceneId = (await service.AddSceneAsync(movieId, 0, null, null)).SceneId!.Value;
 
         Assert.True(await service.ToggleFavoriteAsync(sceneId));
@@ -179,11 +178,11 @@ public class MovieSceneServiceTests
         using var factory = new TestDbContextFactory();
         var withFavorite = await SeedMovieAsync(factory, code: "FAV-001");
         var without = await SeedMovieAsync(factory, code: "NOF-001");
-        var service = new MovieSceneService(factory);
+        var service = TestServices.MovieSceneService(factory);
         await service.ToggleFavoriteAsync((await service.AddSceneAsync(withFavorite, 0, null, null)).SceneId!.Value);
         await service.AddSceneAsync(without, 0, null, null);
 
-        var grid = new MovieGridQueryService(factory);
+        var grid = TestServices.MovieGridQueryService(factory);
         var result = await grid.GetRangeAsync(
             new MovieGridFilter(Features: [MovieFeatureFilterOption.HasFavoriteScene]),
             new MovieGridSort("title", false, 1), 0, 10);
@@ -194,7 +193,7 @@ public class MovieSceneServiceTests
     // Movies: ONE has 1 scene, TWO has 3 scenes + 1 apex, NONE has nothing, HIGH has 2 highlights.
     private static async Task<MovieGridQueryService> SeedCountsAsync(TestDbContextFactory factory)
     {
-        var scenes = new MovieSceneService(factory);
+        var scenes = TestServices.MovieSceneService(factory);
         var one = await SeedMovieAsync(factory, code: "ONE-001");
         var two = await SeedMovieAsync(factory, code: "TWO-001");
         await SeedMovieAsync(factory, code: "NONE-001");
@@ -208,7 +207,7 @@ public class MovieSceneServiceTests
             new MovieHighlight { MovieId = high, StartSeconds = 10, EndSeconds = 20 },
             new MovieHighlight { MovieId = high, StartSeconds = 30, EndSeconds = 40 });
         await db.SaveChangesAsync();
-        return new MovieGridQueryService(factory);
+        return TestServices.MovieGridQueryService(factory);
     }
 
     private static async Task<string[]> CodesAsync(MovieGridQueryService grid, MovieCountSelection counts) =>
@@ -258,7 +257,7 @@ public class MovieSceneServiceTests
     {
         using var factory = new TestDbContextFactory();
 
-        Assert.False((await new MovieGridQueryService(factory).GetLibraryOptionsAsync()).Counts.HasAny);
+        Assert.False((await TestServices.MovieGridQueryService(factory).GetLibraryOptionsAsync()).Counts.HasAny);
     }
 
     [Fact]
@@ -266,7 +265,7 @@ public class MovieSceneServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
-        var service = new MovieSceneService(factory);
+        var service = TestServices.MovieSceneService(factory);
         var sceneId = (await service.AddSceneAsync(movieId, 0, null, "Intro")).SceneId!.Value;
         Assert.False((await service.GetScenesAsync(movieId))[0].IsHiddenFromOverview);
 
@@ -283,10 +282,10 @@ public class MovieSceneServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory, code: "HID-001");
-        var service = new MovieSceneService(factory);
+        var service = TestServices.MovieSceneService(factory);
         await service.SetHiddenFromOverviewAsync((await service.AddSceneAsync(movieId, 0, null, null)).SceneId!.Value, true);
 
-        var result = await new MovieGridQueryService(factory).GetRangeAsync(
+        var result = await TestServices.MovieGridQueryService(factory).GetRangeAsync(
             new MovieGridFilter(Counts: new MovieCountSelection { Scenes = new IntRange(1, null) }),
             new MovieGridSort("title", false, 1), 0, 10);
 

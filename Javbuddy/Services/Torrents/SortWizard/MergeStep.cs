@@ -161,9 +161,9 @@ public sealed class MergeStep(
         var codeBase = MergeCodeBase;
 
         // The merge service comes from the job's own DI scope, not this circuit's, which may be gone
-        // long before a multi-GB merge ends (falls back to ours when the tracker runs without one).
+        // long before a multi-GB merge ends.
         var job = vrMergeJobTracker.GetOrStart(session.TorrentDownloadId, session.Torrent?.MovieCode ?? "movie sort", (services, progress, jobCt) =>
-            ((IVrMergeService?)services.GetService(typeof(IVrMergeService)) ?? vrMergeService).MergeAsync(
+            services.GetRequiredService<IVrMergeService>().MergeAsync(
                 new VrMergeRequest { FolderPath = folderPath, CodeBase = codeBase, OrderedParts = orderedWithTitles },
                 progress,
                 jobCt));

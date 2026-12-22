@@ -61,7 +61,7 @@ public class SearchServiceTests
         var service = new SearchService(factory);
 
         var before = Assert.Single((await service.SearchAsync("SIVR")).Movies).PosterVersion;
-        var grid = await new MovieGridQueryService(factory).GetRangeAsync(new MovieGridFilter(), new MovieGridSort("title", false, 1), 0, 10);
+        var grid = await TestServices.MovieGridQueryService(factory).GetRangeAsync(new MovieGridFilter(), new MovieGridSort("title", false, 1), 0, 10);
         Assert.Equal(grid[0].PosterVersion, before);
 
         await using (var db = await factory.CreateDbContextAsync())
@@ -90,7 +90,7 @@ public class SearchServiceTests
         }
 
         var search = (await new SearchService(factory).SearchAsync("COL-")).Movies.ToDictionary(m => m.Code!, m => m.PosterBlurHash);
-        var grid = (await new MovieGridQueryService(factory).GetRangeAsync(new MovieGridFilter(), new MovieGridSort("title", false, 1), 0, 10))
+        var grid = (await TestServices.MovieGridQueryService(factory).GetRangeAsync(new MovieGridFilter(), new MovieGridSort("title", false, 1), 0, 10))
             .ToDictionary(m => m.Code!, m => m.PosterBlurHash);
 
         foreach (var colors in new[] { search, grid })

@@ -1,4 +1,5 @@
 using Javbuddy.Services.Ffmpeg;
+using Javbuddy.Tests.TestSupport;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Ffmpeg;
@@ -234,7 +235,7 @@ public class FfmpegClientTests
     {
         var binaryResolver = Substitute.For<IFfmpegBinaryResolver>();
         binaryResolver.FfmpegPath.Returns((string?)null);
-        var client = new FfmpegClient(binaryResolver);
+        var client = TestServices.FfmpegClient(binaryResolver);
 
         var result = await client.RemuxDts2PtsAsync("input.mp4", "output.mp4", TimeSpan.FromMinutes(1), null);
 
@@ -302,7 +303,7 @@ public class FfmpegClientTests
         var resolver = Substitute.For<IFfmpegBinaryResolver>();
         resolver.FfmpegPath.Returns((string?)null);
 
-        var result = await new FfmpegClient(resolver).GenerateTrickplayAsync(
+        var result = await TestServices.FfmpegClient(resolver).GenerateTrickplayAsync(
             "in.mp4", new FfmpegTrickplayRequest(10, 320, 180, 10, 10, false, false), "out", TimeSpan.FromMinutes(1), progress: null);
 
         Assert.False(result.Success);
@@ -323,7 +324,7 @@ public class FfmpegClientTests
             var binaryResolver = Substitute.For<IFfmpegBinaryResolver>();
             binaryResolver.FfmpegPath.Returns(script);
 
-            var result = await new FfmpegClient(binaryResolver).ExtractStillWebpAsync("in.mp4", 0, leftEyeOnly: false, "out.webp");
+            var result = await TestServices.FfmpegClient(binaryResolver).ExtractStillWebpAsync("in.mp4", 0, leftEyeOnly: false, "out.webp");
 
             var niceness = int.Parse(result.ErrorMessage!.Split(' ').Last());
             Assert.True(niceness >= 10, result.ErrorMessage);

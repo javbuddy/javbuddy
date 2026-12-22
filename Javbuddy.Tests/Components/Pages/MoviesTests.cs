@@ -57,22 +57,22 @@ public class MoviesTests : BunitContext
         Services.AddSingleton(TimeProvider.System);
         // Replaced by SetUpReleaseBrowsing for the tests that open "All releases (r18.dev)".
         Services.AddSingleton(Substitute.For<IR18DevReleaseBrowseService>());
-        Services.AddSingleton(new MovieChangeNotifier());
+        Services.AddSingleton(TestServices.MovieChangeNotifier());
         // The Play all / Shuffle player loads the playing movie's scenes, highlights and apexes for its scrub bar.
         Services.AddSingleton(Substitute.For<IMovieSceneService>());
         Services.AddSingleton(Substitute.For<IMovieHighlightService>());
         Services.AddSingleton(Substitute.For<IMovieApexService>());
-        Services.AddSingleton<IMovieService>(sp => new MovieService(
+        Services.AddSingleton<IMovieService>(sp => TestServices.MovieService(
             sp.GetRequiredService<IDbContextFactory<AppDbContext>>(),
             sp.GetRequiredService<MovieChangeNotifier>()));
-        Services.AddSingleton<IMovieGridQueryService>(sp => new MovieGridQueryService(
+        Services.AddSingleton<IMovieGridQueryService>(sp => TestServices.MovieGridQueryService(
             sp.GetRequiredService<IDbContextFactory<AppDbContext>>()));
-        Services.AddSingleton(new TorrentChangeNotifier());
-        Services.AddSingleton(new MovieFilterNavigationState());
+        Services.AddSingleton(TestServices.TorrentChangeNotifier());
+        Services.AddSingleton(TestServices.MovieFilterNavigationState());
         Services.AddSingleton(Substitute.For<ILogger<Movies>>());
         Services.AddSingleton(sp => new NfoDriftPushLauncher(
-            new BackgroundJobRunner(sp.GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>()),
-            new TaskActivityTracker(new ScheduledTaskChangeNotifier(), TimeProvider.System),
+            TestServices.BackgroundJobRunner(sp.GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>()),
+            new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System),
             sp.GetRequiredService<MovieChangeNotifier>(),
             TimeProvider.System));
         // Movies.razor resolves PersistentComponentState optionally (via IServiceProvider) so it
@@ -100,6 +100,16 @@ public class MoviesTests : BunitContext
         }
     }
 
+    /// <summary>The page once its first load is done: the options cache loads on the thread pool, so rendering returns before.</summary>
+    private IRenderedComponent<Movies> RenderLoaded()
+    {
+        var cut = Render<Movies>();
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".skeleton, .skeleton-card")));
+        // Let the load's last continuation finish: while it holds the dispatcher, a click would only be queued.
+        cut.InvokeAsync(() => { }).GetAwaiter().GetResult();
+        return cut;
+    }
+
     [Fact]
     public void BeforeTheFirstLoad_ShowsTheToolbarAndGridFrame_NotTheCountsOrTheEmptyState()
     {
@@ -122,7 +132,7 @@ public class MoviesTests : BunitContext
     {
         using var factory = SetUpServices();
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         Assert.Contains("No movies here yet", cut.Markup);
         Assert.Contains("All (0)", cut.Markup);
@@ -139,7 +149,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         Assert.Equal(2, cut.FindAll(".poster-card").Count);
         Assert.Contains("All (2)", cut.Markup);
@@ -154,7 +164,7 @@ public class MoviesTests : BunitContext
     public void PlayButtons_AreDisabledForAnEmptyLibrary_AndForTheMissingFilter()
     {
         using var factory = SetUpServices();
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         Assert.True(IsDisabled(cut, "Play all"));
         Assert.True(IsDisabled(cut, "Shuffle"));
 
@@ -164,7 +174,7 @@ public class MoviesTests : BunitContext
             db.Movies.Add(new Movie { Code = "AAA-002", Status = MovieStatus.Got });
             db.SaveChanges();
         }
-        cut = Render<Movies>();
+        cut = RenderLoaded();
         Assert.False(IsDisabled(cut, "Play all"));
         Assert.False(IsDisabled(cut, "Shuffle"));
 
@@ -194,7 +204,7 @@ public class MoviesTests : BunitContext
         Services.AddSingleton(Substitute.For<IMovieSubtitleService>());
         Services.AddSingleton(Substitute.For<ITrickplayService>());
         Services.AddSingleton(new TrickplayGenerationTracker());
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         var keys = JSInterop.SetupModule("./Components/Shared/VideoPlayerShell.razor.js");
         keys.Mode = JSRuntimeMode.Loose;
@@ -248,7 +258,7 @@ public class MoviesTests : BunitContext
         using var factory = SetUpServices();
         SeedOrderedMovies(factory, 200);
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         var codes = RenderedCodes(cut);
         Assert.Equal(60, codes.Count);
@@ -261,7 +271,7 @@ public class MoviesTests : BunitContext
     {
         using var factory = SetUpServices();
         SeedOrderedMovies(factory, 200);
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         // The scrollbar-drag case: a range that shares nothing with what's loaded.
         await cut.InvokeAsync(() => cut.Instance.SetVisibleRange(120, 36, 6));
@@ -277,7 +287,7 @@ public class MoviesTests : BunitContext
     {
         using var factory = SetUpServices();
         SeedOrderedMovies(factory, 200);
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         // The ordinary scroll case: the new window shares its first half with the old one. (That
         // the shared half is *reused* rather than re-fetched — which is what keeps the grid from
@@ -296,7 +306,7 @@ public class MoviesTests : BunitContext
     {
         using var factory = SetUpServices();
         SeedOrderedMovies(factory, 100);
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         await cut.InvokeAsync(() => cut.Instance.SetVisibleRange(90, 60, 6));
 
@@ -316,7 +326,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Sort:")).Click();
         cut.FindAll("button").Single(b => b.TextContent.Contains("Status")).Click();
 
@@ -335,7 +345,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Sort:")).Click();
         cut.FindAll("button").Single(b => b.TextContent.Contains("Release date")).Click();
 
@@ -354,7 +364,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Sort:")).Click();
         cut.FindAll("button").Single(b => b.TextContent.Contains("Runtime")).Click();
 
@@ -367,7 +377,7 @@ public class MoviesTests : BunitContext
         using var factory = SetUpServices();
         SeedOrderedMovies(factory, 30);
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Sort:")).Click();
         cut.FindAll(".sort-dropdown-item").Single(b => b.TextContent.Contains("Random")).Click();
 
@@ -387,7 +397,7 @@ public class MoviesTests : BunitContext
         using var factory = SetUpServices();
         SeedOrderedMovies(factory, 30);
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Sort:")).Click();
         cut.FindAll(".sort-dropdown-item").Single(b => b.TextContent.Contains("Random")).Click();
         var firstOrder = RenderedCodes(cut);
@@ -419,7 +429,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         var missingButton = cut.FindAll("button").Single(b => b.TextContent.Contains("Missing ("));
         missingButton.Click();
 
@@ -439,7 +449,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Sort:")).Click();
         cut.FindAll("button").Single(b => b.TextContent.Contains("Title")).Click();
         cut.FindAll("button").Single(b => b.TextContent.Contains("Missing (")).Click();
@@ -462,7 +472,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.Contains("Missing (")).Click();
 
         Assert.Contains("No movies match the active filters.", cut.Markup);
@@ -485,7 +495,7 @@ public class MoviesTests : BunitContext
 
         var nav = Services.GetRequiredService<NavigationManager>();
         nav.NavigateTo("?q=AAA");
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
         filterState.SetPendingFilter(studio: "Studio A");
 
@@ -509,7 +519,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Resolution")).Click();
         cut.FindAll(".sort-dropdown-subitem").Single(b => b.TextContent.Contains("HD")).Click();
@@ -537,7 +547,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         Assert.Equal(3, cut.FindAll(".poster-card").Count);
         Assert.DoesNotContain("Filter (1)", cut.Markup);
@@ -548,7 +558,7 @@ public class MoviesTests : BunitContext
     {
         using var factory = SetUpServices();
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Scan Type")).Click();
 
@@ -571,7 +581,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Scan Type")).Click();
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Interlaced").Click();
@@ -584,7 +594,7 @@ public class MoviesTests : BunitContext
 
         Assert.Equal(new[] { "AAA-003", "AAA-004" }, RenderedCodes(cut).OrderBy(code => code));
 
-        var progressiveCut = Render<Movies>();
+        var progressiveCut = RenderLoaded();
         progressiveCut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
         progressiveCut.FindAll("button").Single(b => b.TextContent.StartsWith("Scan Type")).Click();
         progressiveCut.FindAll("button").Single(b => b.TextContent.Trim() == "Progressive").Click();
@@ -602,7 +612,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         Assert.Contains(cut.FindAll(".poster-meta-sub"), element => element.TextContent.Trim() == "1080i");
     }
@@ -621,7 +631,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Resolution")).Click();
         // The dropdown (and the expanded Resolution group) deliberately stay open after a toggle
@@ -652,7 +662,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Resolution")).Click();
         cut.FindAll("button").Single(b => b.TextContent == "SD").Click();
@@ -675,7 +685,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         Assert.Contains("All (3)", cut.Markup);
         Assert.Contains("Missing (2)", cut.Markup);
         Assert.Contains("Got (1)", cut.Markup);
@@ -703,7 +713,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Codec")).Click();
         cut.FindAll("button").Single(b => b.TextContent == "AVC").Click();
@@ -725,7 +735,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Actor")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Cup Size")).Click();
@@ -764,7 +774,7 @@ public class MoviesTests : BunitContext
         using (var db = factory.CreateDbContext()) SeedBustMovies(db);
         RememberedMoviesState("""{"ActorAttributes":{"Bust":{"Min":90}}}""");
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         Assert.Equal(new[] { "AAA-001" }, RenderedCodes(cut));
         Assert.Contains("Filter (1)", cut.Markup);
@@ -782,7 +792,7 @@ public class MoviesTests : BunitContext
         // Cup K (nobody has it) and a bust floor below every known bust (the end stop: no limit): both stale.
         RememberedMoviesState("""{"ActorAttributes":{"CupSizes":["K"],"Bust":{"Min":40}}}""");
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         Assert.Equal(new[] { "AAA-001", "AAA-002", "AAA-003" }, RenderedCodes(cut).OrderBy(c => c));
         Assert.DoesNotContain("Filter (", cut.Markup);
@@ -795,7 +805,7 @@ public class MoviesTests : BunitContext
         using (var db = factory.CreateDbContext()) SeedBustMovies(db);
         RememberedMoviesState("""{"ActorAttributes":{"Bust":{"Min":120}}}""");
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         Assert.Equal(new[] { "AAA-001" }, RenderedCodes(cut));
         Assert.Contains("Filter (1)", cut.Markup);
@@ -812,7 +822,7 @@ public class MoviesTests : BunitContext
         // Big was 21 on AAA-001's release, Small was 31 on AAA-002's. The old flat keys must not break loading.
         RememberedMoviesState("""{"ActorCupSizeFilter":["E"],"ActorHeightMin":150,"ActorAttributes":{"Age":{"Min":30,"Max":35}}}""");
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         Assert.Equal(new[] { "AAA-002" }, RenderedCodes(cut));
     }
@@ -861,7 +871,7 @@ public class MoviesTests : BunitContext
         using var factory = SetUpServices();
         using (var db = factory.CreateDbContext()) SeedActorMovies(db);
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Actor")).Click();
         cut.FindAll("button").Single(b => b.TextContent.Trim().StartsWith("Name")).Click();
@@ -882,7 +892,7 @@ public class MoviesTests : BunitContext
         using (var db = factory.CreateDbContext()) (_, bea) = SeedActorMovies(db);
         RememberedMoviesState($$"""{"ActorFilter":[{{bea}},99999]}""");
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         Assert.Equal(new[] { "AAA-002" }, RenderedCodes(cut));
         Assert.Contains("Filter (1)", cut.Markup);
@@ -899,7 +909,7 @@ public class MoviesTests : BunitContext
         }
         RememberedMoviesState("""{"ExcludedStudioFilter":["S1","Gone"],"ExcludedGenreFilter":["Gone"]}""");
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         Assert.Equal(new[] { "AAA-002" }, RenderedCodes(cut));
         Assert.Contains("Filter (1)", cut.Markup);
@@ -917,7 +927,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         var badges = cut.FindAll(".poster-corner-badge").Select(b => (b.TextContent, b.GetAttribute("title"))).OrderBy(b => b.TextContent).ToList();
         Assert.Equal([("3D", "3D HSBS"), ("VR", "VR180 SBS")], badges);
@@ -937,7 +947,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         Assert.Single(cut.FindAll(".poster-corner-badge")); // Show VR Badge defaults to on
 
         cut.FindAll("button").Single(b => b.TextContent == "Options").Click();
@@ -959,7 +969,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
         cut.FindAll("button").First(b => b.TextContent.StartsWith("Features")).Click();
         cut.FindAll(".sort-dropdown-subitem").Single(b => b.TextContent.Trim() == "VR").Click();
@@ -983,7 +993,7 @@ public class MoviesTests : BunitContext
             AddMovieWithGenres(db, "AAA-005", "Anal");
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Genre")).Click();
         cut.FindAll("button").Single(b => b.TextContent == "VR").Click();
@@ -1003,7 +1013,7 @@ public class MoviesTests : BunitContext
             AddMovieWithGenres(db, "AAA-003", "Solowork", "VR");
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Genre")).Click();
         AngleSharp.Dom.IElement Vr() => cut.FindAll("button.sort-dropdown-subitem").Single(b => b.TextContent.StartsWith("VR"));
@@ -1033,7 +1043,7 @@ public class MoviesTests : BunitContext
             AddMovieWithGenres(db, "AAA-002", "Nasty", "hardcore");
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Genre")).Click();
 
@@ -1059,7 +1069,7 @@ public class MoviesTests : BunitContext
             AddMovieWithGenres(db, "AAA-003", "Anal");
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Genre")).Click();
         cut.FindAll("button").Single(b => b.TextContent == "VR").Click();
@@ -1080,7 +1090,7 @@ public class MoviesTests : BunitContext
             AddMovieWithGenres(db, "AAA-003", "Anal");
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Genre")).Click();
         Assert.Equal(3, cut.FindAll(".sort-dropdown-subitem").Count);
@@ -1102,7 +1112,7 @@ public class MoviesTests : BunitContext
             AddMovieWithGenres(db, "AAA-003", "Anal");
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Genre")).Click();
         // Narrows the visible options to just "VR" — "Solowork" and "Anal" don't match "vr".
@@ -1125,7 +1135,7 @@ public class MoviesTests : BunitContext
             AddMovieWithGenres(db, "AAA-002", "Solowork");
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Genre")).Click();
         cut.FindAll("button").Single(b => b.TextContent == "VR").Click();
@@ -1153,7 +1163,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
         cut.FindAll("button").First(b => b.TextContent.StartsWith("Features")).Click();
         cut.FindAll("button").Single(b => b.TextContent == "Has subtitles").Click();
@@ -1175,7 +1185,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
         cut.FindAll("button").First(b => b.TextContent.StartsWith("Features")).Click();
         cut.FindAll("button").Single(b => b.TextContent == "Has trailers").Click();
@@ -1196,7 +1206,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
         cut.FindAll("button").First(b => b.TextContent.StartsWith("Features")).Click();
         cut.FindAll("button").Single(b => b.TextContent == "Favorites").Click();
@@ -1216,7 +1226,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         Assert.DoesNotContain(cut.FindAll("button"), b => b.TextContent.Contains("Write Javbuddy metadata to .nfo"));
 
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
@@ -1244,7 +1254,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Sort:")).Click();
         cut.FindAll("button.sort-dropdown-item").Single(b => b.TextContent.Trim().StartsWith("Date favorited")).Click();
 
@@ -1261,7 +1271,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         var heart = cut.Find("button.poster-favorite");
         Assert.Equal("false", heart.GetAttribute("aria-pressed"));
 
@@ -1283,7 +1293,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
         cut.FindAll("button").First(b => b.TextContent.StartsWith("Features")).Click();
         cut.FindAll("button").Single(b => b.TextContent == "Favorites").Click();
@@ -1302,7 +1312,7 @@ public class MoviesTests : BunitContext
         // fresh browser with nothing saved yet.
         using var factory = SetUpServices();
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent == "Options").Click();
 
         Assert.Contains("Poster Options", cut.Markup);
@@ -1320,7 +1330,7 @@ public class MoviesTests : BunitContext
     {
         using var factory = SetUpServices();
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent == "Options").Click();
         Assert.Contains("Poster Options", cut.Markup);
 
@@ -1334,7 +1344,7 @@ public class MoviesTests : BunitContext
     {
         using var factory = SetUpServices();
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent == "Options").Click();
         cut.Find("#show-title-check").Change(false);
 
@@ -1347,7 +1357,7 @@ public class MoviesTests : BunitContext
     {
         using var factory = SetUpServices();
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent == "Options").Click();
         cut.Find("#show-status-check").Change(false);
 
@@ -1366,7 +1376,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         var metaLines = cut.FindAll(".poster-meta").Select(e => e.TextContent.Trim()).ToList();
         Assert.Contains("Missing", metaLines);
@@ -1382,7 +1392,7 @@ public class MoviesTests : BunitContext
         // block collapses (movie-poster-hide-info), not just its individual children.
         using var factory = SetUpServices();
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent == "Options").Click();
         cut.Find("#show-title-check").Change(false);
         cut.Find("#show-status-check").Change(false);
@@ -1398,7 +1408,7 @@ public class MoviesTests : BunitContext
     {
         using var factory = SetUpServices();
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent == "Options").Click();
         cut.Find("#show-title-check").Change(false);
         cut.Find("#show-status-check").Change(false);
@@ -1417,7 +1427,7 @@ public class MoviesTests : BunitContext
         JSInterop.Setup<string?>("lsPosterOptions.get").SetResult("""{"PosterSize":"large","ShowTitle":false}""");
         using var factory = SetUpServices();
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         cut.WaitForAssertion(() =>
         {
@@ -1434,7 +1444,7 @@ public class MoviesTests : BunitContext
     {
         using var factory = SetUpServices();
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent == "Options").Click();
         cut.Find("#poster-size-select").Change(size);
 
@@ -1452,7 +1462,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         Assert.Contains("HD", cut.Markup); // Show Quality defaults to on
 
         cut.FindAll("button").Single(b => b.TextContent == "Options").Click();
@@ -1474,7 +1484,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         Assert.Contains(cut.FindAll(".poster-meta-sub"), e => e.TextContent == "1 GB"); // Show Size defaults to on
 
         cut.FindAll("button").Single(b => b.TextContent == "Options").Click();
@@ -1493,7 +1503,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         Assert.DoesNotContain("2019", cut.Markup);
     }
@@ -1513,7 +1523,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         cut.Find("input[type=search]").Input("AAA");
 
@@ -1531,7 +1541,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         cut.Find("input[type=search]").Input("AAA");
 
@@ -1560,7 +1570,7 @@ public class MoviesTests : BunitContext
         var clock = new FakeTimeProvider();
         Services.AddSingleton<TimeProvider>(clock);
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         var baseline = counting.CreateCount;
 
         // Each keystroke's task completes once its handler has: the superseded ones when cancelled,
@@ -1599,7 +1609,7 @@ public class MoviesTests : BunitContext
         var nav = Services.GetRequiredService<NavigationManager>();
         nav.NavigateTo("?studio=Studio%20A");
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         Assert.Equal(new[] { "AAA-001", "BBB-002" }, RenderedCodes(cut).OrderBy(c => c));
     }
@@ -1618,7 +1628,7 @@ public class MoviesTests : BunitContext
         var nav = Services.GetRequiredService<NavigationManager>();
         nav.NavigateTo("?genre=Drama");
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         Assert.Equal(new[] { "AAA-001", "BBB-002" }, RenderedCodes(cut).OrderBy(c => c));
     }
@@ -1637,7 +1647,7 @@ public class MoviesTests : BunitContext
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
         filterState.SetPendingFilter(studio: "Studio A");
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         Assert.Equal(new[] { "AAA-001" }, RenderedCodes(cut));
         Assert.Null(filterState.PeekPendingFilter());
@@ -1658,7 +1668,7 @@ public class MoviesTests : BunitContext
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
         filterState.SetPendingContentTypeFilter(MovieContentType.Uncensored);
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         Assert.Equal(new[] { "BBB-002" }, RenderedCodes(cut));
         Assert.Null(filterState.PeekPendingFilter());
@@ -1677,7 +1687,7 @@ public class MoviesTests : BunitContext
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
         filterState.SetPendingFilter(genre: "Drama");
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         Assert.Equal(new[] { "AAA-001" }, RenderedCodes(cut));
         Assert.Null(filterState.PeekPendingFilter());
@@ -1698,7 +1708,7 @@ public class MoviesTests : BunitContext
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
         filterState.SetPendingFilter(codePrefix: "HMN");
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         Assert.Equal(new[] { "HMN-869" }, RenderedCodes(cut));
         Assert.Equal("HMN", cut.Find("input[type=search]").GetAttribute("value"));
@@ -1719,7 +1729,7 @@ public class MoviesTests : BunitContext
 
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
         filterState.SetPendingFilter(codePrefix: "HMN");
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         cut.Find("input[type=search]").Input(string.Empty);
 
@@ -1745,7 +1755,7 @@ public class MoviesTests : BunitContext
         httpContextAccessor.HttpContext.Returns(httpContext);
         Services.AddSingleton(httpContextAccessor);
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         Assert.Equal(new[] { "AAA-002" }, RenderedCodes(cut));
     }
@@ -1769,7 +1779,7 @@ public class MoviesTests : BunitContext
         httpContextAccessor.HttpContext.Returns(httpContext);
         Services.AddSingleton(httpContextAccessor);
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         Assert.Equal(new[] { "AAA-001", "AAA-002" }, RenderedCodes(cut).OrderBy(c => c));
         Assert.Contains("Filter (4)", cut.Markup);
@@ -1796,7 +1806,7 @@ public class MoviesTests : BunitContext
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
         filterState.SetPendingFilter(studio: "Studio A");
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         // The explicit deep link (Studio A) wins over the persisted cookie (Studio B) — a fresh
         // "view movies by this studio" navigation should never be shadowed by a stale selection
@@ -1843,7 +1853,7 @@ public class MoviesTests : BunitContext
             default: filterState.SetPendingFilter(codePrefix: "AAA"); break;
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         var expected = target switch
         {
@@ -1877,7 +1887,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.Contains("Missing (")).Click();
 
         Assert.Contains(JSInterop.Invocations, inv => inv.Identifier == "lsJsonCookie.set" && inv.Arguments.Any(a => a?.ToString() == "javbuddy-movies-view"));
@@ -1916,7 +1926,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         // Check poster card meta line
         var card = cut.Find(".poster-card");
@@ -1940,7 +1950,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         cut.FindAll("button").Single(button => button.TextContent.StartsWith("Filter")).Click();
         cut.FindAll("button").First(button => button.TextContent.StartsWith("Features")).Click();
         cut.FindAll("button").Single(button => button.TextContent.Trim() == "Multiple versions").Click();
@@ -1959,7 +1969,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         Assert.Equal(new[] { "AAA-001" }, RenderedCodes(cut));
         Assert.Contains("All (1)", cut.Markup);
@@ -2011,7 +2021,7 @@ public class MoviesTests : BunitContext
         }
         var grid = CountGridQueries(factory);
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         Assert.Equal(1, grid.Calls("GetLibraryOptionsAsync"));
         var statusBefore = grid.Calls("GetStatusCountsAsync");
 
@@ -2033,7 +2043,7 @@ public class MoviesTests : BunitContext
             db.SaveChanges();
         }
         var grid = CountGridQueries(factory);
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         Assert.Equal(1, grid.Calls("GetLibraryOptionsAsync"));
 
         Services.GetRequiredService<MovieChangeNotifier>().NotifyChanged();
@@ -2054,7 +2064,7 @@ public class MoviesTests : BunitContext
         Services.AddSingleton<TimeProvider>(time);
         var grid = CountGridQueries(factory);
         var notifier = Services.GetRequiredService<MovieChangeNotifier>();
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         Assert.Equal(1, grid.Calls("GetLibraryOptionsAsync"));
 
         // The first notification of a burst reads everything...
@@ -2085,7 +2095,7 @@ public class MoviesTests : BunitContext
     /// <summary>Replaces the grid query service with a pass-through that counts calls per method.</summary>
     private CountingGridQueries CountGridQueries(IDbContextFactory<AppDbContext> factory)
     {
-        var real = new MovieGridQueryService(factory);
+        var real = TestServices.MovieGridQueryService(factory);
         var proxy = System.Reflection.DispatchProxy.Create<IMovieGridQueryService, CountingGridQueries>();
         var counting = (CountingGridQueries)(object)proxy;
         counting.Inner = real;
@@ -2112,7 +2122,7 @@ public class MoviesTests : BunitContext
     {
         using var factory = SetUpServices();
         SeedOrderedMovies(factory, 200);
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         // Scroll down to start offset 30
         await cut.InvokeAsync(() => cut.Instance.SetVisibleRange(30, 60, 6));
@@ -2163,7 +2173,7 @@ public class MoviesTests : BunitContext
     {
         using var factory = SetUpServices();
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         Assert.NotNull(FindButton(cut, "All releases (r18.dev)"));
         Assert.Contains("btn-secondary", FindButton(cut, "In library")!.ClassName);
@@ -2174,7 +2184,7 @@ public class MoviesTests : BunitContext
     {
         using var factory = SetUpServices();
         var browse = SetUpReleaseBrowsing();
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         FindButton(cut, "All releases (r18.dev)")!.Click();
 
@@ -2195,7 +2205,7 @@ public class MoviesTests : BunitContext
             db.Movies.AddRange(new Movie { Code = "AAA-001", MetaStudio = "S1" }, new Movie { Code = "AAA-002", MetaStudio = "S2" });
             db.SaveChanges();
         }
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         AngleSharp.Dom.IElement? S1() => cut.FindAll("button.sort-dropdown-subitem").SingleOrDefault(b => b.TextContent.Trim().StartsWith("S1"));
         void OpenStudios()
         {
@@ -2225,7 +2235,7 @@ public class MoviesTests : BunitContext
     {
         using var factory = SetUpServices();
         var browse = SetUpReleaseBrowsing();
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         FindButton(cut, "All releases (r18.dev)")!.Click();
 
         cut.Find("input[placeholder^='Filter by code']").Input("some title");
@@ -2241,7 +2251,7 @@ public class MoviesTests : BunitContext
         using var factory = SetUpServices();
         var browse = SetUpReleaseBrowsing();
         Services.GetRequiredService<MovieFilterNavigationState>().SetPendingFilter(codePrefix: "HMN");
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         FindButton(cut, "All releases (r18.dev)")!.Click();
 
@@ -2258,7 +2268,7 @@ public class MoviesTests : BunitContext
         using var factory = SetUpServices();
         var browse = SetUpReleaseBrowsing();
         Services.GetRequiredService<MovieFilterNavigationState>().SetPendingFilter(codePrefix: "HMN");
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         FindButton(cut, "All releases (r18.dev)")!.Click();
 
@@ -2278,7 +2288,7 @@ public class MoviesTests : BunitContext
         using var factory = SetUpServices();
         var browse = SetUpReleaseBrowsing();
         Services.GetRequiredService<MovieFilterNavigationState>().SetPendingFilter(studio: "Studio A");
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         FindButton(cut, "All releases (r18.dev)")!.Click();
 
@@ -2292,7 +2302,7 @@ public class MoviesTests : BunitContext
         using var factory = SetUpServices();
         SetUpReleaseBrowsing();
         Services.GetRequiredService<MovieFilterNavigationState>().SetPendingFilter(codePrefix: "HMN");
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         Assert.Contains("All (", cut.Markup);
 
         FindButton(cut, "All releases (r18.dev)")!.Click();
@@ -2307,7 +2317,7 @@ public class MoviesTests : BunitContext
         using var factory = SetUpServices();
         var browse = SetUpReleaseBrowsing();
         Services.GetRequiredService<MovieFilterNavigationState>().SetPendingFilter(codePrefix: "HMN");
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         FindButton(cut, "All releases (r18.dev)")!.Click();
         cut.WaitForAssertion(() => Assert.Contains("No releases on r18.dev match", cut.Markup));
 
@@ -2324,7 +2334,7 @@ public class MoviesTests : BunitContext
     {
         using var factory = SetUpServices();
         var browse = SetUpReleaseBrowsing();
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
         FindButton(cut, "All releases (r18.dev)")!.Click();
         cut.WaitForAssertion(() => Assert.Contains("No releases on r18.dev match", cut.Markup));
 
@@ -2355,7 +2365,7 @@ public class MoviesTests : BunitContext
         var series = new R18DevCatalogRef(20, "Series A");
         Services.GetRequiredService<MovieFilterNavigationState>().SetPendingCatalogFilter(series: series);
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         cut.WaitForAssertion(() => browse.Received().BrowseAsync(
             Arg.Is<R18DevCatalogFilter>(f => f.Series == series && f.Label == null), 0, null, Arg.Any<CancellationToken>()));
@@ -2386,7 +2396,7 @@ public class MoviesTests : BunitContext
         var browse = SetUpReleaseBrowsing();
         SetViewStateCookie("""{"BrowseReleases":true,"CatalogFilter":{"Genres":["Creampie"],"Status":1,"Series":{"Id":20,"Name":"Series A"}}}""");
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         cut.WaitForAssertion(() => browse.Received().BrowseAsync(
             Arg.Is<R18DevCatalogFilter>(f => f.Genres.SequenceEqual(new[] { "Creampie" }) && f.Status == R18DevCatalogStatus.Untracked
@@ -2401,7 +2411,7 @@ public class MoviesTests : BunitContext
     {
         using var factory = SetUpServices();
         SetUpReleaseBrowsing();
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         FindButton(cut, "All releases (r18.dev)")!.Click();
         cut.WaitForAssertion(() => Assert.Contains(LastSavedViewState(), a => a.Contains("\"BrowseReleases\":true", StringComparison.Ordinal)));
@@ -2425,7 +2435,7 @@ public class MoviesTests : BunitContext
         SetViewStateCookie("""{"BrowseReleases":true}""");
         Services.GetRequiredService<MovieFilterNavigationState>().SetPendingFilter(studio: "Studio A");
 
-        var cut = Render<Movies>();
+        var cut = RenderLoaded();
 
         cut.WaitForAssertion(() => Assert.Contains("btn-secondary", FindButton(cut, "In library")?.ClassName ?? ""));
         Assert.DoesNotContain("movies-grid-hidden", cut.Find(".movies-grid").ClassName);

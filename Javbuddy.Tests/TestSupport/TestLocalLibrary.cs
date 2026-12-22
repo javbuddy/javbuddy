@@ -8,6 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace Javbuddy.Tests.TestSupport;
 
@@ -41,11 +42,12 @@ public sealed class TestLocalLibrary : ITestLocalLibrary
         IMainVideoChangeHandler? mainVideoChanged = null,
         LocalLibraryRootPathsCache? rootPathsCache = null)
     {
-        folders = new LibraryFolderResolver(dbFactory, configuration, folderIndexes, rootPathsCache);
+        folders = new LibraryFolderResolver(dbFactory, configuration, folderIndexes, rootPathsCache ?? new LocalLibraryRootPathsCache());
         nfo = new LocalNfoStore(folders, NullLogger<LocalNfoStore>.Instance);
         client = new LocalLibraryClient(folders, nfo, mediaInfoProber, NullLogger<LocalLibraryClient>.Instance);
         refresh = new MovieLocalRefreshService(
-            dbFactory, folders, client, mediaInfoProber, NullLogger<MovieLocalRefreshService>.Instance, trickplayTrigger, mainVideoChanged);
+            dbFactory, folders, client, mediaInfoProber, NullLogger<MovieLocalRefreshService>.Instance,
+            trickplayTrigger ?? Substitute.For<ITrickplayTrigger>(), mainVideoChanged ?? Substitute.For<IMainVideoChangeHandler>());
     }
 
     public Task<List<string>> GetRootPathsAsync(CancellationToken ct = default) => folders.GetRootPathsAsync(ct);

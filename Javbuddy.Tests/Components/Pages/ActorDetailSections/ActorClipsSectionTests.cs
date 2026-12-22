@@ -39,7 +39,7 @@ public class ActorClipsSectionTests : InteractiveBunitContext
         Services.AddSingleton(Substitute.For<ITrickplayService>());
         Services.AddSingleton(new TrickplayGenerationTracker());
         Services.AddSingleton(Substitute.For<IHighlightTrickplayService>());
-        Services.AddSingleton(new SceneMediaQueue(Substitute.For<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance));
+        Services.AddSingleton(TestServices.SceneMediaQueue(Substitute.For<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance));
         clipCardModule = JSInterop.SetupModule("./Components/Shared/ClipCard.razor.js");
         clipCardModule.Mode = JSRuntimeMode.Loose;
         JSInterop.Mode = JSRuntimeMode.Loose;

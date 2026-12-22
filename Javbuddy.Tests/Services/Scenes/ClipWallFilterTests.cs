@@ -12,7 +12,7 @@ public sealed class ClipWallFilterTests : IDisposable
     private readonly ISceneWallQueryService wall;
     private int movieId, aika, bea, cora, squirt, play, rough, scene1, scene2, crossing, outside, inheritingApex, narrowedApex;
 
-    public ClipWallFilterTests() => wall = new RefreshingSceneWall(factory, new SceneWallQueryService(factory, new MovieSceneService(factory)));
+    public ClipWallFilterTests() => wall = new RefreshingSceneWall(factory, TestServices.SceneWallQueryService(factory, TestServices.MovieSceneService(factory)));
 
     public void Dispose() => factory.Dispose();
 

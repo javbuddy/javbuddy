@@ -1,6 +1,7 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Backups;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -41,7 +42,7 @@ public sealed class BackupTestEnvironment : IDisposable
 
         Time = new FakeTimeProvider(new DateTimeOffset(2026, 11, 1, 4, 0, 0, TimeSpan.Zero));
         Settings = new BackupSettingsService(Factory, Configuration);
-        Service = new BackupService(Location, Settings, Time, NullLogger<BackupService>.Instance);
+        Service = TestServices.BackupService(Location, Settings, Time, NullLogger<BackupService>.Instance);
     }
 
     public BackupLocation Location { get; }

@@ -26,14 +26,12 @@ public interface IActorDetailQueryService
     Task<HashSet<string>> GetDownloadingCodesAsync(CancellationToken ct = default);
 }
 
-/// <summary>Actor Detail's reads, kept out of the page so it doesn't open a DbContext itself.</summary>
-public class ActorDetailQueryService(IDbContextFactory<AppDbContext> dbFactory) : IActorDetailQueryService
+/// <summary>Actor Detail's reads, kept out of the page so it doesn't open a DbContext itself. The poster grid's
+/// window is the Movies grid's query, narrowed to one actor.</summary>
+public class ActorDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, IMovieGridQueryService grid) : IActorDetailQueryService
 {
     /// <summary>The filmography's order until the user picks another: newest release first.</summary>
     public static MovieGridSort DefaultSort { get; } = new("release", Descending: true, RandomSeed: 0);
-
-    // The Movies grid's window query, narrowed to one actor.
-    private readonly MovieGridQueryService grid = new(dbFactory);
 
     // Shared, never-modified stand-ins for a movie's clips: the filters and sorts only count them (and scenes' favorite
     // flag), so a movie holds references to these rather than a full row per clip.

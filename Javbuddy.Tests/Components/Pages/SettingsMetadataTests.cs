@@ -39,6 +39,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
         Services.AddSingleton(saveService);
 
         Services.AddSingleton<ILogger<BackgroundJobRunner>>(NullLogger<BackgroundJobRunner>.Instance);
+        Services.AddSingleton<DatabaseMaintenanceGate>();
         Services.AddSingleton<BackgroundJobRunner>();
         Services.AddSingleton<ScheduledTaskRunTracker>();
         Services.AddSingleton<ScheduledTaskLauncher>();
@@ -56,7 +57,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
     }
 
     private static TaskActivityTracker NewTaskActivityTracker() =>
-        new(new ScheduledTaskChangeNotifier(), TimeProvider.System);
+        new(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System);
 
     [Fact]
     public void R18DevEnabledEnvironmentVariable_ShowsTheTileEnabledAndLocksTheCheckbox()
@@ -69,7 +70,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
         Services.AddSingleton<IMinnanoAvSettingsService>(new MinnanoAvSettingsService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, configuration));
         Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
-        Services.AddSingleton<IDiscoverySettingsService>(new DiscoverySettingsService(TwoSources(), factory));
+        Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
         Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
         Services.AddSingleton(NewTaskActivityTracker());
 
@@ -100,7 +101,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
         Services.AddSingleton(r18Dev);
         Services.AddSingleton<IMinnanoAvSettingsService>(new MinnanoAvSettingsService(factory));
         Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
-        Services.AddSingleton<IDiscoverySettingsService>(new DiscoverySettingsService(TwoSources(), factory));
+        Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
         Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
         Services.AddSingleton(NewTaskActivityTracker());
 
@@ -134,7 +135,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
         Services.AddSingleton<IMinnanoAvSettingsService>(new MinnanoAvSettingsService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
         Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
-        Services.AddSingleton<IDiscoverySettingsService>(new DiscoverySettingsService(TwoSources(), factory));
+        Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
         Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
         Services.AddSingleton(NewTaskActivityTracker());
 
@@ -176,7 +177,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
         Services.AddSingleton<IMinnanoAvSettingsService>(new MinnanoAvSettingsService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
         Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
-        Services.AddSingleton<IDiscoverySettingsService>(new DiscoverySettingsService(TwoSources(), factory));
+        Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
         Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
         Services.AddSingleton(NewTaskActivityTracker());
 
@@ -209,7 +210,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
         Services.AddSingleton<IMinnanoAvSettingsService>(new MinnanoAvSettingsService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
         Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
-        Services.AddSingleton<IDiscoverySettingsService>(new DiscoverySettingsService(TwoSources(), factory));
+        Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
         Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
         Services.AddSingleton(NewTaskActivityTracker());
 
@@ -247,7 +248,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
         Services.AddSingleton<IMinnanoAvSettingsService>(new MinnanoAvSettingsService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
         Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
-        Services.AddSingleton<IDiscoverySettingsService>(new DiscoverySettingsService(TwoSources(), factory));
+        Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
         Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
         Services.AddSingleton(NewTaskActivityTracker());
 
@@ -275,7 +276,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
         Services.AddSingleton<IMinnanoAvSettingsService>(new MinnanoAvSettingsService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
         Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
-        Services.AddSingleton<IDiscoverySettingsService>(new DiscoverySettingsService(TwoSources(), factory));
+        Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
         Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
         Services.AddSingleton(NewTaskActivityTracker());
 
@@ -303,7 +304,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
         Services.AddSingleton<IMinnanoAvSettingsService>(new MinnanoAvSettingsService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
         Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
-        Services.AddSingleton<IDiscoverySettingsService>(new DiscoverySettingsService(TwoSources(), factory));
+        Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
         Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
         Services.AddSingleton(NewTaskActivityTracker());
 
@@ -334,7 +335,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
         Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
         Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
-        Services.AddSingleton<IDiscoverySettingsService>(new DiscoverySettingsService(TwoSources(), factory));
+        Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
         Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
 
         var minnanoAvSettingsService = Substitute.For<IMinnanoAvSettingsService>();
@@ -358,7 +359,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
         // The detached batch task (see below) isn't driven by this component's own render loop,
         // so wait on the tracker's change notifications directly instead of bUnit's render-tied
         // WaitForAssertion — same pattern TaskActivityTrackerTests uses.
-        var notifier = new ScheduledTaskChangeNotifier();
+        var notifier = TestServices.ScheduledTaskChangeNotifier();
         var tracker = new TaskActivityTracker(notifier, TimeProvider.System);
         Services.AddSingleton(tracker);
 
@@ -435,7 +436,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
         Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
         Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
-        Services.AddSingleton<IDiscoverySettingsService>(new DiscoverySettingsService(TwoSources(), factory));
+        Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
         Services.AddSingleton(NewTaskActivityTracker());
         var cut = Render<SettingsMetadata>();
 
@@ -469,7 +470,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
         Services.AddSingleton<IMinnanoAvSettingsService>(new MinnanoAvSettingsService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, configuration));
         Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
-        Services.AddSingleton<IDiscoverySettingsService>(new DiscoverySettingsService(TwoSources(), factory));
+        Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
         Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));
         Services.AddSingleton(NewTaskActivityTracker());
         JSInterop.AllowModalShell();

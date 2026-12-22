@@ -32,7 +32,7 @@ public class ActorDetailQueryServiceTests
             actorId = actor.Id;
         }
 
-        var movies = await new ActorDetailQueryService(factory).GetMoviesAsync(actorId);
+        var movies = await TestServices.ActorDetailQueryService(factory).GetMoviesAsync(actorId);
 
         Assert.Equal(["NEW-1", "OLD-1"], movies.Select(m => m.Code));
         var tagLink = Assert.Single(movies[0].MovieTags);
@@ -62,7 +62,7 @@ public class ActorDetailQueryServiceTests
             actorId = actor.Id;
         }
 
-        var loaded = Assert.Single(await new ActorDetailQueryService(factory).GetMoviesAsync(actorId));
+        var loaded = Assert.Single(await TestServices.ActorDetailQueryService(factory).GetMoviesAsync(actorId));
 
         Assert.Equal((2, 1, 2), (loaded.Scenes.Count, loaded.Highlights.Count, loaded.Apexes.Count));
         Assert.Single(loaded.Scenes, s => s.IsFavorite);
@@ -96,7 +96,7 @@ public class ActorDetailQueryServiceTests
             await db.SaveChangesAsync();
             actorId = actor.Id;
         }
-        var service = new ActorDetailQueryService(factory);
+        var service = TestServices.ActorDetailQueryService(factory);
         var loaded = MovieSortOrders.Apply((await service.GetMoviesAsync(actorId)).AsQueryable(), ActorDetailQueryService.DefaultSort, m => m.CreatedAt).ToList();
 
         var window = await service.GetWindowAsync(actorId, 10, 8);
@@ -133,7 +133,7 @@ public class ActorDetailQueryServiceTests
             await db.SaveChangesAsync();
             actorId = actor.Id;
         }
-        var service = new ActorDetailQueryService(factory);
+        var service = TestServices.ActorDetailQueryService(factory);
 
         var before = await service.GetMoviesAsync(actorId);
         await using (var db = await factory.CreateDbContextAsync())
@@ -167,7 +167,7 @@ public class ActorDetailQueryServiceTests
             actorId = actor.Id;
         }
 
-        Assert.Equal(2, await new ActorDetailQueryService(factory).GetPhotoCountAsync(actorId));
+        Assert.Equal(2, await TestServices.ActorDetailQueryService(factory).GetPhotoCountAsync(actorId));
     }
 
     [Fact]
@@ -185,7 +185,7 @@ public class ActorDetailQueryServiceTests
             await db.SaveChangesAsync();
         }
 
-        var codes = await new ActorDetailQueryService(factory).GetDownloadingCodesAsync();
+        var codes = await TestServices.ActorDetailQueryService(factory).GetDownloadingCodesAsync();
 
         Assert.Equal(["DL-1"], codes);
         Assert.Contains("dl-1", codes);

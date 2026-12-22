@@ -10,7 +10,7 @@ namespace Javbuddy.Tests.Services.Ffmpeg;
 public sealed class FfmpegClientMetricsTests : IDisposable
 {
     private readonly DirectoryInfo dir = Directory.CreateTempSubdirectory("javbuddy-ffmpeg-metrics-");
-    private readonly JavbuddyMetrics metrics = new();
+    private readonly JavbuddyMetrics metrics = TestServices.JavbuddyMetrics();
     private readonly MetricsRecorder recorder;
 
     public FfmpegClientMetricsTests() => recorder = new MetricsRecorder(metrics);
@@ -35,7 +35,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         var resolver = Substitute.For<IFfmpegBinaryResolver>();
         resolver.FfmpegPath.Returns(ffmpeg);
         resolver.FfprobePath.Returns(ffprobe);
-        return new FfmpegClient(resolver, longGate, shortGate, metrics);
+        return TestServices.FfmpegClient(resolver, longGate, shortGate, metrics);
     }
 
     /// <summary>Samples the gauges until <paramref name="condition"/> holds (or fails after a timeout), instead of a fixed sleep.</summary>

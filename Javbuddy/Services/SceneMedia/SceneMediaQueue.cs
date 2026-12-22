@@ -20,9 +20,8 @@ public enum MediaKind { Scene, Highlight, HighlightTrickplay, Apex }
 /// settled, so laying out scenes doesn't generate media for every intermediate
 /// range; generation reads the ranges when it finally runs. Apexes are single moments with no layout
 /// to settle, so their jobs run straight away.</summary>
-public sealed class SceneMediaQueue(IServiceScopeFactory scopeFactory, ILogger<SceneMediaQueue> logger, TimeProvider? timeProvider = null, DatabaseMaintenanceGate? maintenanceGate = null) : BackgroundService
+public sealed class SceneMediaQueue(IServiceScopeFactory scopeFactory, ILogger<SceneMediaQueue> logger, TimeProvider time, DatabaseMaintenanceGate maintenanceGate) : BackgroundService
 {
-    private readonly TimeProvider time = timeProvider ?? TimeProvider.System;
     private readonly Channel<(MediaKind Kind, int Id)> channel = Channel.CreateUnbounded<(MediaKind, int)>(new UnboundedChannelOptions { SingleReader = true });
     private readonly ConcurrentDictionary<(MediaKind Kind, int Id), int> pending = new();
     private readonly ConcurrentDictionary<(MediaKind Kind, int Id, SceneMediaWindow Window), byte> failed = new();
@@ -103,7 +102,7 @@ public sealed class SceneMediaQueue(IServiceScopeFactory scopeFactory, ILogger<S
             using var span = JavbuddyTracing.StartRoot($"{job.Kind.ToString().ToLowerInvariant()} media generate");
             try
             {
-                using var access = maintenanceGate is null ? null : await maintenanceGate.EnterSharedAsync(stoppingToken);
+                using var access = await maintenanceGate.EnterSharedAsync(stoppingToken);
                 await using var scope = scopeFactory.CreateAsyncScope();
                 var movieId = job.Kind switch
                 {

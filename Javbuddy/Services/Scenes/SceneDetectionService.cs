@@ -49,7 +49,7 @@ public class SceneDetectionService(
     IFfmpegClient ffmpegClient,
     IVideoRepairJobTracker jobTracker,
     IMovieSceneService sceneService,
-    ILogger<SceneDetectionService>? logger = null) : ISceneDetectionService
+    ILogger<SceneDetectionService> logger) : ISceneDetectionService
 {
     public static SceneDetectionOptions Options { get; } = new();
 
@@ -102,7 +102,7 @@ public class SceneDetectionService(
         stream.Complete();
         await sink.SaveSettledAsync(ct);
 
-        logger?.LogInformation(
+        logger.LogInformation(
             "Scene detection for {Code}: {Blacks} black stretches, {Cuts} cuts, {Suggestions} suggestions",
             file.Code, signals.BlackStretches.Count, signals.Cuts.Count, sink.Saved);
         return VideoRepairResult.Ok(file.Path);
@@ -236,7 +236,6 @@ public class SceneDetectionService(
     }
 
     /// <summary>This service as resolved from a background job's own DI scope, so the job never
-    /// uses the scoped services of the circuit that started it; this instance itself when the
-    /// scope doesn't provide one (a tracker run without the app's BackgroundJobRunner, in tests).</summary>
-    private SceneDetectionService ForJob(IServiceProvider services) => services.GetService(typeof(ISceneDetectionService)) as SceneDetectionService ?? this;
+    /// uses the scoped services of the circuit that started it.</summary>
+    private static SceneDetectionService ForJob(IServiceProvider services) => (SceneDetectionService)services.GetRequiredService<ISceneDetectionService>();
 }

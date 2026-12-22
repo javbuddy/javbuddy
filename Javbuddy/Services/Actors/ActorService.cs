@@ -185,12 +185,12 @@ public interface IActorService
 
 public class ActorService(
     IDbContextFactory<AppDbContext> dbFactory,
-    IActorImageCacheService? imageCacheService = null,
-    IActorEnrichmentService? actorEnrichmentService = null,
-    IActorPhotoService? actorPhotoService = null,
-    IActorImageDataStore? dataStore = null,
-    IJellyfinClient? jellyfinClient = null,
-    MovieChangeNotifier? movieChangeNotifier = null) : IActorService
+    IActorImageCacheService imageCacheService,
+    IActorEnrichmentService actorEnrichmentService,
+    IActorPhotoService actorPhotoService,
+    IActorImageDataStore dataStore,
+    IJellyfinClient jellyfinClient,
+    MovieChangeNotifier movieChangeNotifier) : IActorService
 {
     public async Task<Actor?> GetByRouteNameAsync(string routeName, CancellationToken ct = default)
     {
@@ -547,7 +547,7 @@ public class ActorService(
         db.MovieActors.Add(new MovieActor { MovieId = movieId, Actor = actor });
         await db.SaveChangesAsync(ct);
         // Open Movies grids carry whether a movie has one.
-        movieChangeNotifier?.NotifyChanged();
+        movieChangeNotifier.NotifyChanged();
         return ActorOperationResult.Ok(actor);
     }
 
@@ -707,14 +707,8 @@ public class ActorService(
         var tracked = await db.Actors.FindAsync([id], ct);
         if (tracked is not null)
         {
-            if (actorPhotoService is not null)
-            {
-                await actorPhotoService.DeleteAllForActorAsync(id, ct);
-            }
-            if (imageCacheService is not null)
-            {
-                await imageCacheService.DeleteAllForActorAsync(id, ct);
-            }
+            await actorPhotoService.DeleteAllForActorAsync(id, ct);
+            await imageCacheService.DeleteAllForActorAsync(id, ct);
             // The links are cascade-deleted with the actor, so the movies they covered are read first.
             var syncScopeBefore = tracked.IsPlaceholder
                 ? null
@@ -725,7 +719,7 @@ public class ActorService(
             // A placeholder was never in any movie's cast text, so there is nothing to re-sync.
             if (tracked.IsPlaceholder)
             {
-                movieChangeNotifier?.NotifyChanged();
+                movieChangeNotifier.NotifyChanged();
                 return;
             }
 
@@ -768,7 +762,7 @@ public class ActorService(
         var hasCropped = images.Any(a => a.CropWidth != null);
         var sourced = images.FirstOrDefault(a => a.SourceStorageId != null);
         var hasSource = false;
-        if (sourced?.SourceStorageId is { } sourceStorageId && dataStore is not null)
+        if (sourced?.SourceStorageId is { } sourceStorageId)
         {
             hasSource = await dataStore.ExistsAsync(sourceStorageId, sourced.SourceExtension, ct);
         }
@@ -943,7 +937,6 @@ public class ActorService(
 
     public async Task<bool> IsJellyfinEnabledAsync(CancellationToken ct = default)
     {
-        if (jellyfinClient is null) return false;
         return await jellyfinClient.IsEnabledAsync(ct);
     }
 
@@ -985,11 +978,6 @@ public class ActorService(
 
     public async Task<ActorEnrichmentResult> RefreshMetadataAsync(int actorId, CancellationToken ct = default)
     {
-        if (actorEnrichmentService is null)
-        {
-            return ActorEnrichmentResult.Fail("Actor enrichment service is not configured.");
-        }
-
         return await actorEnrichmentService.EnrichActorAsync(
             actorId,
             options: new ActorEnrichmentOptions { Source = LocalActorMetadataSource.SourceNameConstant },

@@ -2,9 +2,8 @@ using System.Data.Common;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
-using Javbuddy.Services.Metrics;
-using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Tasks;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -44,7 +43,7 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
             sizeWithFreePages = await SqliteMaintenance.GetSizeBytesAsync(db.Database, CancellationToken.None);
         }
 
-        var summary = await new DatabaseMaintenanceTask(factory).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+        var summary = await TestServices.DatabaseMaintenanceTask(factory).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
 
         await using (var db = factory.CreateDbContext())
         {
@@ -74,8 +73,8 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
             await db.Tags.Where(t => t.Id > 100).ExecuteDeleteAsync();
         }
         var gate = new DatabaseMaintenanceGate();
-        using var metrics = new JavbuddyMetrics();
-        var runner = new ScheduledTaskRunner(factory, metrics, new ScheduledTaskChangeNotifier(), new ScheduledTaskCancellationRegistry(),
+        using var metrics = TestServices.JavbuddyMetrics();
+        var runner = new ScheduledTaskRunner(factory, metrics, TestServices.ScheduledTaskChangeNotifier(), new ScheduledTaskCancellationRegistry(),
             new ScheduledTaskRunTracker(), NullLogger<ScheduledTaskRunner>.Instance, gate);
         var rescan = await gate.EnterSharedAsync();
 
@@ -119,7 +118,7 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
             await db.Tags.Where(t => t.Id <= 100).ExecuteDeleteAsync();
         }
 
-        var summary = await new DatabaseMaintenanceTask(factory).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+        var summary = await TestServices.DatabaseMaintenanceTask(factory).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
 
         Assert.StartsWith("optimized statistics, skipped vacuum (", summary);
         await using (var db = factory.CreateDbContext())
@@ -153,7 +152,7 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        var summary = await new DatabaseMaintenanceTask(factory).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+        var summary = await TestServices.DatabaseMaintenanceTask(factory).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
 
         Assert.StartsWith("vacuumed and analyzed the database (", summary);
         // 0: no limit, since a large database takes longer than the 30-second default.

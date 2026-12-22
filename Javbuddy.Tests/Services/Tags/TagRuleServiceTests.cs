@@ -20,7 +20,7 @@ public class TagRuleServiceTests
             targetId = target.Id;
         }
 
-        var service = new TagRuleService(factory);
+        var service = TestServices.TagRuleService(factory);
         var first = await service.AddReplacementRuleAsync("Solowork", TagMatchMode.CaseInsensitive, targetId);
         Assert.True(first.Success);
 
@@ -43,7 +43,7 @@ public class TagRuleServiceTests
             movieId = movie.Id;
         }
 
-        var service = new TagRuleService(factory);
+        var service = TestServices.TagRuleService(factory);
         await using (var db = await factory.CreateDbContextAsync())
         {
             var target = new Tag { Name = "Solo" };
@@ -65,7 +65,7 @@ public class TagRuleServiceTests
     public async Task AutoIgnoreNonLatin_RoundTrips()
     {
         using var factory = new TestDbContextFactory();
-        var service = new TagRuleService(factory);
+        var service = TestServices.TagRuleService(factory);
 
         Assert.False(await service.GetAutoIgnoreNonLatinAsync());
 
@@ -80,7 +80,7 @@ public class TagRuleServiceTests
     public async Task IgnoredTags_AddDuplicateRejected_AndRemoveDeletesIt()
     {
         using var factory = new TestDbContextFactory();
-        var service = new TagRuleService(factory);
+        var service = TestServices.TagRuleService(factory);
 
         Assert.True((await service.AddIgnoredTagAsync("Sample", TagMatchMode.CaseInsensitive)).Success);
         Assert.False((await service.AddIgnoredTagAsync("sample", TagMatchMode.CaseInsensitive)).Success);
@@ -102,7 +102,7 @@ public class TagRuleServiceTests
             await db.SaveChangesAsync();
             targetId = target.Id;
         }
-        var service = new TagRuleService(factory);
+        var service = TestServices.TagRuleService(factory);
         await service.AddReplacementRuleAsync("Zeta", TagMatchMode.CaseInsensitive, targetId);
         await service.AddReplacementRuleAsync("Alpha", TagMatchMode.CaseInsensitive, targetId);
 

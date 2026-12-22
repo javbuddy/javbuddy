@@ -31,7 +31,7 @@ public class MovieDiscoveryServiceTests
         using var factory = new TestDbContextFactory();
         var source = Substitute.For<IStudioDiscoverySource>();
         source.SourceName.Returns("S1");
-        var service = new MovieDiscoveryService([source], factory, Substitute.For<IMovieAddService>(), TimeProvider.System);
+        var service = TestServices.MovieDiscoveryService([source], factory, Substitute.For<IMovieAddService>(), TimeProvider.System);
 
         var result = await service.RunScanAsync();
 
@@ -49,7 +49,7 @@ public class MovieDiscoveryServiceTests
         source.ScanAsync(Arg.Any<CancellationToken>()).Returns([Item("SIVR-501", galleryImageUrls: ["https://example.com/one.jpg", "https://example.com/two.jpg"])]);
 
         var movieAddService = Substitute.For<IMovieAddService>();
-        var service = new MovieDiscoveryService([source], factory, movieAddService, TimeProvider.System);
+        var service = TestServices.MovieDiscoveryService([source], factory, movieAddService, TimeProvider.System);
 
         var result = await service.RunScanAsync();
 
@@ -81,7 +81,7 @@ public class MovieDiscoveryServiceTests
         source.ScanAsync(Arg.Any<CancellationToken>()).Returns([Item("SIVR-501")]);
 
         var movieAddService = Substitute.For<IMovieAddService>();
-        var service = new MovieDiscoveryService([source], factory, movieAddService, TimeProvider.System);
+        var service = TestServices.MovieDiscoveryService([source], factory, movieAddService, TimeProvider.System);
 
         var result = await service.RunScanAsync();
 
@@ -118,7 +118,7 @@ public class MovieDiscoveryServiceTests
         source.ScanAsync(Arg.Any<CancellationToken>()).Returns([Item("SIVR-501", title: "New title")]);
 
         var movieAddService = Substitute.For<IMovieAddService>();
-        var service = new MovieDiscoveryService([source], factory, movieAddService, TimeProvider.System);
+        var service = TestServices.MovieDiscoveryService([source], factory, movieAddService, TimeProvider.System);
 
         var result = await service.RunScanAsync();
 
@@ -145,7 +145,7 @@ public class MovieDiscoveryServiceTests
         workingSource.ScanAsync(Arg.Any<CancellationToken>()).Returns([Item("SIVR-501")]);
 
         var movieAddService = Substitute.For<IMovieAddService>();
-        var service = new MovieDiscoveryService([failingSource, workingSource], factory, movieAddService, TimeProvider.System);
+        var service = TestServices.MovieDiscoveryService([failingSource, workingSource], factory, movieAddService, TimeProvider.System);
 
         var result = await service.RunScanAsync();
 
@@ -168,7 +168,7 @@ public class MovieDiscoveryServiceTests
             throw new OperationCanceledException(cts.Token);
         });
 
-        var service = new MovieDiscoveryService([source], factory, Substitute.For<IMovieAddService>(), TimeProvider.System);
+        var service = TestServices.MovieDiscoveryService([source], factory, Substitute.For<IMovieAddService>(), TimeProvider.System);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.RunScanAsync(ct: cts.Token));
     }
@@ -189,7 +189,7 @@ public class MovieDiscoveryServiceTests
         }
 
         var movieAddService = Substitute.For<IMovieAddService>();
-        var service = new MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
+        var service = TestServices.MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
 
         var sections = await service.GetCandidateSectionsAsync();
 
@@ -220,7 +220,7 @@ public class MovieDiscoveryServiceTests
         moodyzSource.Logo.Returns((StudioLogo?)null);
 
         var movieAddService = Substitute.For<IMovieAddService>();
-        var service = new MovieDiscoveryService([s1Source, moodyzSource], factory, movieAddService, TimeProvider.System);
+        var service = TestServices.MovieDiscoveryService([s1Source, moodyzSource], factory, movieAddService, TimeProvider.System);
 
         var sections = await service.GetCandidateSectionsAsync();
 
@@ -253,7 +253,7 @@ public class MovieDiscoveryServiceTests
         }
 
         var movieAddService = Substitute.For<IMovieAddService>();
-        var service = new MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
+        var service = TestServices.MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
 
         var sections = await service.GetCandidateSectionsAsync();
 
@@ -286,7 +286,7 @@ public class MovieDiscoveryServiceTests
         movieAddService.AddIfNotTrackedAsync("SIVR-501", Arg.Any<CancellationToken>())
             .Returns(Added(new Movie { Code = "SIVR-501" }, true, null));
 
-        var service = new MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
+        var service = TestServices.MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
 
         await service.AddCandidateAsync(candidateId);
 
@@ -332,7 +332,7 @@ public class MovieDiscoveryServiceTests
         movieAddService.AddIfNotTrackedAsync("SIVR-501", Arg.Any<CancellationToken>())
             .Returns(Added(new Movie { Id = movieId, Code = "SIVR-501" }, false, "no metadata found"));
 
-        var service = new MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
+        var service = TestServices.MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
 
         await service.AddCandidateAsync(candidateId);
 
@@ -389,7 +389,7 @@ public class MovieDiscoveryServiceTests
         movieAddService.AddIfNotTrackedAsync("SIVR-501", Arg.Any<CancellationToken>())
             .Returns(Added(new Movie { Id = movieId, Code = "SIVR-501" }, false, "no metadata found"));
 
-        var service = new MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
+        var service = TestServices.MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
 
         await service.AddCandidateAsync(candidateId);
 
@@ -435,7 +435,7 @@ public class MovieDiscoveryServiceTests
         movieAddService.AddIfNotTrackedAsync("SIVR-501", Arg.Any<CancellationToken>())
             .Returns(Added(new Movie { Id = movieId, Code = "SIVR-501" }, true, null));
 
-        var service = new MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
+        var service = TestServices.MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
 
         await service.AddCandidateAsync(candidateId);
 
@@ -458,7 +458,7 @@ public class MovieDiscoveryServiceTests
         }
 
         var movieAddService = Substitute.For<IMovieAddService>();
-        var service = new MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
+        var service = TestServices.MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
 
         await service.DismissCandidateAsync(candidateId);
 
@@ -486,7 +486,7 @@ public class MovieDiscoveryServiceTests
         var existing = new Movie { Id = 42, Code = "SIVR-777", Status = MovieStatus.Got };
         var movieAddService = Substitute.For<IMovieAddService>();
         movieAddService.AddIfNotTrackedAsync("SIVR-777", Arg.Any<CancellationToken>()).Returns(new MovieAddOutcome(null, existing));
-        var service = new MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
+        var service = TestServices.MovieDiscoveryService([], factory, movieAddService, TimeProvider.System);
 
         var outcome = await service.AddCandidateAsync(candidateId);
 
@@ -517,7 +517,7 @@ public class MovieDiscoveryServiceTests
             tie.ActressNames = ["Shiraishi Tou"];
             await db.SaveChangesAsync();
         }
-        var service = new MovieDiscoveryService([], factory, Substitute.For<IMovieAddService>(), TimeProvider.System);
+        var service = TestServices.MovieDiscoveryService([], factory, Substitute.For<IMovieAddService>(), TimeProvider.System);
 
         var candidates = await service.GetCandidatesAsync();
 
@@ -546,7 +546,7 @@ public class MovieDiscoveryServiceTests
             await db.SaveChangesAsync();
             dismissedId = dismissed.Id;
         }
-        var service = new MovieDiscoveryService([], factory, Substitute.For<IMovieAddService>(), TimeProvider.System);
+        var service = TestServices.MovieDiscoveryService([], factory, Substitute.For<IMovieAddService>(), TimeProvider.System);
 
         var view = await service.GetCandidateViewAsync(dismissedId);
 
@@ -569,7 +569,7 @@ public class MovieDiscoveryServiceTests
             await db.SaveChangesAsync();
             dismissedId = dismissed.Id;
         }
-        var service = new MovieDiscoveryService([], factory, Substitute.For<IMovieAddService>(), TimeProvider.System);
+        var service = TestServices.MovieDiscoveryService([], factory, Substitute.For<IMovieAddService>(), TimeProvider.System);
 
         var found = await service.GetCandidateAsync(dismissedId);
 

@@ -2,6 +2,7 @@ using Bunit;
 using Javbuddy.Components.Pages.MovieDetailSections;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.R18Dev;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -11,7 +12,7 @@ namespace Javbuddy.Tests.Components.Pages.MovieDetailSections;
 public class MoviePreviewSectionTests : BunitContext
 {
     private readonly IMovieAddService addService = Substitute.For<IMovieAddService>();
-    private readonly MovieFilterNavigationState filterState = new();
+    private readonly MovieFilterNavigationState filterState = TestServices.MovieFilterNavigationState();
 
     public MoviePreviewSectionTests()
     {

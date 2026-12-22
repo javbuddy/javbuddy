@@ -18,7 +18,7 @@ public class ActorImageCacheServiceTests
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance);
         var (thumb, full) = await service.GetOrCreateBothAsync(999);
 
         Assert.Null(thumb);
@@ -40,7 +40,7 @@ public class ActorImageCacheServiceTests
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance);
         var (thumb, full) = await service.GetOrCreateBothAsync(1);
 
         Assert.Null(thumb);
@@ -62,7 +62,7 @@ public class ActorImageCacheServiceTests
             await db.SaveChangesAsync();
         }
         var client = Substitute.For<ITestLocalLibrary>();
-        var service = new ActorImageCacheService(client, Substitute.For<ILocalImageCache>(), factory, Substitute.For<IImageCacheMaintenanceService>());
+        var service = TestServices.ActorImageCacheService(client, Substitute.For<ILocalImageCache>(), factory, Substitute.For<IImageCacheMaintenanceService>());
 
         var (thumb, full) = await service.GetOrCreateBothAsync(1);
 
@@ -96,7 +96,7 @@ public class ActorImageCacheServiceTests
                 return release.Task;
             });
 
-        var service = new ActorImageCacheService(client, Substitute.For<ILocalImageCache>(), factory, Substitute.For<IImageCacheMaintenanceService>());
+        var service = TestServices.ActorImageCacheService(client, Substitute.For<ILocalImageCache>(), factory, Substitute.For<IImageCacheMaintenanceService>());
         var first = service.GetOrCreateBothAsync(1);
         var second = service.GetOrCreateBothAsync(1);
         var deadline = DateTime.UtcNow.AddSeconds(10);
@@ -132,7 +132,7 @@ public class ActorImageCacheServiceTests
         client.ResolveActorImagePathAsync("FGAN-188", Arg.Do<IReadOnlyList<string>>(c => capturedCandidates = c), Arg.Any<CancellationToken>())
             .Returns((string?)null);
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance);
         await service.GetOrCreateBothAsync(1);
 
         Assert.NotNull(capturedCandidates);
@@ -170,7 +170,7 @@ public class ActorImageCacheServiceTests
         client.ResolveActorImagePathAsync("SIVR-505", Arg.Do<IReadOnlyList<string>>(c => capturedCandidates = c), Arg.Any<CancellationToken>())
             .Returns((string?)null);
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance);
         await service.GetOrCreateBothAsync(1);
 
         Assert.NotNull(capturedCandidates);
@@ -232,7 +232,7 @@ public class ActorImageCacheServiceTests
             actorId = actor.Id;
         }
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance);
         var sampleBytes = CreateSampleImageBytes(400, 400);
 
         var (thumbPath, fullPath) = await service.SaveCustomImageAsync(actorId, sampleBytes);
@@ -270,7 +270,7 @@ public class ActorImageCacheServiceTests
             actorId = actor.Id;
         }
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance);
         var sampleBytes = CreateSampleImageBytes(600, 400);
         var crop = new NormalizedCropRect(0.1, 0.1, 0.5, 0.5);
 
@@ -309,7 +309,7 @@ public class ActorImageCacheServiceTests
             actorId = actor.Id;
         }
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance);
         var sampleBytes = CreateSampleImageBytes(300, 300);
         var (savedThumb, savedFull) = await service.SaveCustomImageAsync(actorId, sampleBytes);
 
@@ -338,7 +338,7 @@ public class ActorImageCacheServiceTests
             actorId = actor.Id;
         }
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance);
         var sampleBytes = CreateSampleImageBytes(200, 200);
         var (thumbPath, fullPath) = await service.SaveCustomImageAsync(actorId, sampleBytes);
 
@@ -379,7 +379,7 @@ public class ActorImageCacheServiceTests
             targetId = target.Id;
         }
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance);
         var sampleBytes = CreateSampleImageBytes(200, 200);
         var (thumbPath, fullPath) = await service.SaveCustomImageAsync(sourceId, sampleBytes);
 
@@ -428,7 +428,7 @@ public class ActorImageCacheServiceTests
         });
         var httpFactory = new FakeHttpClientFactory(handler);
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
         var (thumbPath, fullPath) = await service.DownloadAndCacheRemoteImageAsync(actorId, "https://pics.dmm.co.jp/mono/actjpgs/araki_noa.jpg");
 
         Assert.NotNull(thumbPath);
@@ -474,7 +474,7 @@ public class ActorImageCacheServiceTests
         });
         var httpFactory = new FakeHttpClientFactory(handler);
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
         var (thumbPath, fullPath) = await service.DownloadAndCacheRemoteImageAsync(actorId, "https://pics.r18.com/mono/actjpgs/araki_noa.jpg");
 
         Assert.Null(thumbPath);
@@ -520,7 +520,7 @@ public class ActorImageCacheServiceTests
         });
         var httpFactory = new FakeHttpClientFactory(handler);
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
 
         // Download at import time
         var (thumb1, full1) = await service.DownloadAndCacheRemoteImageAsync(actorId, "https://pics.dmm.co.jp/mono/actjpgs/araki_noa.jpg");
@@ -558,7 +558,7 @@ public class ActorImageCacheServiceTests
         });
         var httpFactory = new FakeHttpClientFactory(handler);
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
         var (thumb, full) = await service.GetOrCreateBothAsync(actorId);
 
         Assert.Null(thumb);
@@ -608,7 +608,7 @@ public class ActorImageCacheServiceTests
         });
         var httpFactory = new FakeHttpClientFactory(handler);
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
         var (thumbPath, fullPath) = await service.GetOrCreateBothAsync(actorId);
 
         Assert.NotNull(thumbPath);
@@ -650,7 +650,7 @@ public class ActorImageCacheServiceTests
             await db.SaveChangesAsync();
         }
 
-        var service = new ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory,
+        var service = TestServices.ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory,
             Substitute.For<IImageCacheMaintenanceService>(), dataStore: dataStore);
         await service.TransferImagesAsync(sourceId, targetId);
 
@@ -682,7 +682,7 @@ public class ActorImageCacheServiceTests
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(sampleBytes) }));
         var httpFactory = new FakeHttpClientFactory(handler);
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
 
         // Target gets cached from remote URL
         var (targetThumb, _) = await service.DownloadAndCacheRemoteImageAsync(targetId, "https://example.com/target.jpg");
@@ -729,7 +729,7 @@ public class ActorImageCacheServiceTests
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance);
         var result = await service.DownloadImageFromUrlAsync(url!);
 
         Assert.False(result.Success);
@@ -747,7 +747,7 @@ public class ActorImageCacheServiceTests
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance);
         var result = await service.DownloadImageFromUrlAsync(url);
 
         Assert.False(result.Success);
@@ -770,27 +770,12 @@ public class ActorImageCacheServiceTests
         });
         var httpFactory = new FakeHttpClientFactory(handler);
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
         var result = await service.DownloadImageFromUrlAsync("https://pics.r18.com/mono/actjpgs/test.jpg");
 
         Assert.False(result.Success);
         Assert.Equal("The provided image URL is on a defunct domain (r18.com) and cannot be downloaded.", result.ErrorMessage);
         Assert.False(httpCalled);
-    }
-
-    [Fact]
-    public async Task DownloadImageFromUrlAsync_HttpClientFactoryNull_ReturnsError()
-    {
-        using var factory = new TestDbContextFactory();
-        var client = Substitute.For<ITestLocalLibrary>();
-        var cache = Substitute.For<ILocalImageCache>();
-        var maintenance = Substitute.For<IImageCacheMaintenanceService>();
-
-        var service = new ActorImageCacheService(client, cache, factory, maintenance, httpClientFactory: null);
-        var result = await service.DownloadImageFromUrlAsync("https://example.com/photo.jpg");
-
-        Assert.False(result.Success);
-        Assert.Equal("HTTP client service is not available.", result.ErrorMessage);
     }
 
     [Fact]
@@ -804,7 +789,7 @@ public class ActorImageCacheServiceTests
         var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.NotFound);
         var httpFactory = new FakeHttpClientFactory(handler);
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
         var result = await service.DownloadImageFromUrlAsync("https://example.com/missing.jpg");
 
         Assert.False(result.Success);
@@ -822,7 +807,7 @@ public class ActorImageCacheServiceTests
         var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.InternalServerError);
         var httpFactory = new FakeHttpClientFactory(handler);
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
         var result = await service.DownloadImageFromUrlAsync("https://example.com/server-error.jpg");
 
         Assert.False(result.Success);
@@ -844,7 +829,7 @@ public class ActorImageCacheServiceTests
             }));
         var httpFactory = new FakeHttpClientFactory(handler);
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
         var result = await service.DownloadImageFromUrlAsync("https://example.com/page.html");
 
         Assert.False(result.Success);
@@ -870,7 +855,7 @@ public class ActorImageCacheServiceTests
         });
         var httpFactory = new FakeHttpClientFactory(handler);
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
         var result = await service.DownloadImageFromUrlAsync("https://example.com/huge.jpg");
 
         Assert.False(result.Success);
@@ -897,7 +882,7 @@ public class ActorImageCacheServiceTests
         var httpFactory = new FakeHttpClientFactory(handler);
 
         var customSettings = new ImageUploadSettings(5);
-        var service = new ActorImageCacheService(client, cache, factory, maintenance, httpFactory, uploadSettings: customSettings);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance, httpFactory, uploadSettings: customSettings);
         var result = await service.DownloadImageFromUrlAsync("https://example.com/huge.jpg");
 
         Assert.False(result.Success);
@@ -923,7 +908,7 @@ public class ActorImageCacheServiceTests
         });
         var httpFactory = new FakeHttpClientFactory(handler);
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
         var result = await service.DownloadImageFromUrlAsync("https://example.com/corrupt.jpg");
 
         Assert.False(result.Success);
@@ -950,7 +935,7 @@ public class ActorImageCacheServiceTests
         });
         var httpFactory = new FakeHttpClientFactory(handler);
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
         var result = await service.DownloadImageFromUrlAsync("https://example.com/actor.png");
 
         Assert.True(result.Success);
@@ -983,7 +968,7 @@ public class ActorImageCacheServiceTests
         });
         var httpFactory = new FakeHttpClientFactory(handler);
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
         var result = await service.DownloadImageFromUrlAsync("https://example.com/actor.jpeg");
 
         Assert.True(result.Success);
@@ -1003,7 +988,7 @@ public class ActorImageCacheServiceTests
         var handler = FakeHttpMessageHandler.Throwing(new HttpRequestException("Connection reset by peer"));
         var httpFactory = new FakeHttpClientFactory(handler);
 
-        var service = new ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance, httpFactory);
         var result = await service.DownloadImageFromUrlAsync("https://example.com/broken.jpg");
 
         Assert.False(result.Success);
@@ -1054,7 +1039,7 @@ public class ActorImageCacheServiceTests
             var stored = new StoredObject($"{sourceStorageId:N}.jpg", File.OpenRead(tempFile), 0, DateTimeOffset.UnixEpoch, "\"test\"");
             dataStore.OpenReadAsync(sourceStorageId, ".jpg", Arg.Any<CancellationToken>()).Returns(stored);
 
-            var service = new ActorImageCacheService(client, cache, factory, maintenance, dataStore: dataStore);
+            var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance, dataStore: dataStore);
             var result = await service.GetOrCreateAsync(1, ActorImageCacheService.VariantSource);
 
             Assert.Equal(ImageServingResultKind.Stored, result.Kind);
@@ -1106,7 +1091,7 @@ public class ActorImageCacheServiceTests
             cache.GetStoragePath(fullStorageId).Returns(tempFullFile);
             var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
-            var service = new ActorImageCacheService(client, cache, factory, maintenance);
+            var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance);
             var result = await service.GetOrCreateAsync(1, ActorImageCacheService.VariantSource);
 
             Assert.Equal(ImageServingResult.LocalFile(tempFullFile), result);
@@ -1129,7 +1114,7 @@ public class ActorImageCacheServiceTests
         var dataStore = Substitute.For<IActorImageDataStore>();
         var (actorId, previousSourceId) = await SeedActorWithSourcedImageAsync(factory, previousSourceCode);
 
-        var service = new ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory,
+        var service = TestServices.ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory,
             Substitute.For<IImageCacheMaintenanceService>(), dataStore: dataStore);
         await service.SaveCustomImageAsync(actorId, CreateSampleImageBytes(400, 400));
 
@@ -1144,7 +1129,7 @@ public class ActorImageCacheServiceTests
         var stores = new InMemoryObjectStoreProvider();
         var (actorId, _) = await SeedActorWithSourcedImageAsync(factory, "ABP-123");
 
-        var service = new ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory,
+        var service = TestServices.ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory,
             Substitute.For<IImageCacheMaintenanceService>(), dataStore: new ActorImageDataStore(stores, Path.Combine(Path.GetTempPath(), $"javbuddy-test-staging-{Guid.NewGuid():N}")));
         await service.SaveCustomImageAsync(actorId, CreateSampleImageBytes(400, 400));
 
@@ -1177,7 +1162,7 @@ public class ActorImageCacheServiceTests
         var httpFactory = new FakeHttpClientFactory(new FakeHttpMessageHandler((_, _) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(sampleBytes) })));
 
-        var service = new ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory,
+        var service = TestServices.ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory,
             Substitute.For<IImageCacheMaintenanceService>(), httpFactory, dataStore: dataStore);
         var (thumbPath, _) = await service.DownloadAndCacheRemoteImageAsync(actorId, "https://pics.dmm.co.jp/mono/actjpgs/araki_noa.jpg");
 
@@ -1195,7 +1180,7 @@ public class ActorImageCacheServiceTests
         var (actorId, sourceStorageId) = await SeedActorWithSourcedImageAsync(factory, ActorImageCacheService.SourceMovieCodeCustom);
         var dataStore = Substitute.For<IActorImageDataStore>();
         dataStore.ReadAsync(sourceStorageId, ".png", Arg.Any<CancellationToken>()).Returns(CreateSampleImageBytes(300, 300));
-        var service = new ActorImageCacheService(client, cache, factory, maintenance, dataStore: dataStore);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance, dataStore: dataStore);
 
         var (thumb, full) = await service.GetOrCreateBothAsync(actorId);
 
@@ -1230,7 +1215,7 @@ public class ActorImageCacheServiceTests
     }
 
     private static ActorImageCacheService DownloadService(HttpMessageHandler handler, ImageUploadSettings? uploadSettings = null) =>
-        new(Substitute.For<ITestLocalLibrary>(), Substitute.For<ILocalImageCache>(), new TestDbContextFactory(),
+        TestServices.ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), Substitute.For<ILocalImageCache>(), new TestDbContextFactory(),
             Substitute.For<IImageCacheMaintenanceService>(), new FakeHttpClientFactory(handler), uploadSettings: uploadSettings);
 
     private static FakeHttpMessageHandler Responding(Func<HttpContent> content) =>
@@ -1347,7 +1332,7 @@ public class ActorImageCacheServiceTests
         var http = Substitute.For<IHttpClientFactory>();
         http.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(new FakeHttpMessageHandler((_, _) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) }))));
-        var service = new ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), Substitute.For<ILocalImageCache>(), factory,
+        var service = TestServices.ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), Substitute.For<ILocalImageCache>(), factory,
             Substitute.For<IImageCacheMaintenanceService>(), http);
 
         await service.DownloadImageFromUrlAsync("https://example.com/a.jpg");
@@ -1372,7 +1357,7 @@ public class ActorImageCacheServiceTests
         var http = Substitute.For<IHttpClientFactory>();
         http.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(new FakeHttpMessageHandler((_, _) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(sampleBytes) }))));
-        var service = new ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory,
+        var service = TestServices.ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory,
             Substitute.For<IImageCacheMaintenanceService>(), http);
 
         await service.DownloadAndCacheRemoteImageAsync(actorId, "https://pics.dmm.co.jp/mono/actjpgs/araki_noa.jpg");

@@ -2,7 +2,6 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Metrics;
-using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -48,7 +47,7 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
 
     // The service's loop and the tasks it starts use the database while a test reads it.
     private readonly TestDbContextFactory factory = TestDbContextFactory.WithConnectionPerContext();
-    private readonly JavbuddyMetrics metrics = new();
+    private readonly JavbuddyMetrics metrics = TestServices.JavbuddyMetrics();
     private readonly SignalingFakeTimeProvider time = new();
     private readonly ScheduledTaskRunTracker tracker = new();
     private readonly ILogger<ScheduledTaskHostedService> logger = Substitute.For<ILogger<ScheduledTaskHostedService>>();
@@ -68,13 +67,14 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
         var services = new ServiceCollection();
         services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         services.AddSingleton(metrics);
-        services.AddSingleton(new ScheduledTaskChangeNotifier());
+        services.AddSingleton(TestServices.ScheduledTaskChangeNotifier());
         services.AddSingleton<ILogger<ScheduledTaskRunner>>(NullLogger<ScheduledTaskRunner>.Instance);
         services.AddSingleton<ILogger<BackgroundJobRunner>>(NullLogger<BackgroundJobRunner>.Instance);
         services.AddSingleton<ScheduledTaskCancellationRegistry>();
         services.AddSingleton(tracker);
         services.AddScoped<ScheduledTaskRunner>();
         foreach (var task in tasks) services.AddSingleton(task);
+        services.AddSingleton<DatabaseMaintenanceGate>();
         services.AddSingleton<BackgroundJobRunner>();
         provider = services.BuildServiceProvider();
 
@@ -219,7 +219,7 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
                 new ScheduledTaskRun { TaskName = "Rescan", QueuedAt = now.AddHours(-1), StartedAt = now.AddHours(-1) });
             await db.SaveChangesAsync();
         }
-        var runner = new ScheduledTaskRunner(factory, metrics, new ScheduledTaskChangeNotifier(), new ScheduledTaskCancellationRegistry(), tracker, NullLogger<ScheduledTaskRunner>.Instance);
+        var runner = TestServices.ScheduledTaskRunner(factory, metrics, TestServices.ScheduledTaskChangeNotifier(), new ScheduledTaskCancellationRegistry(), tracker, NullLogger<ScheduledTaskRunner>.Instance);
         Assert.Equal(1, await runner.CleanUpOrphanedRunsAsync()); // what startup does
 
         var rescan = new CountingTask("Rescan", TimeSpan.FromDays(1), runImmediately: false);
@@ -247,7 +247,7 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
                 new ScheduledTaskRun { TaskName = "Crashy", QueuedAt = now.AddMinutes(-10), StartedAt = now.AddMinutes(-10) });
             await db.SaveChangesAsync();
         }
-        var runner = new ScheduledTaskRunner(factory, metrics, new ScheduledTaskChangeNotifier(), new ScheduledTaskCancellationRegistry(), tracker, NullLogger<ScheduledTaskRunner>.Instance);
+        var runner = TestServices.ScheduledTaskRunner(factory, metrics, TestServices.ScheduledTaskChangeNotifier(), new ScheduledTaskCancellationRegistry(), tracker, NullLogger<ScheduledTaskRunner>.Instance);
         Assert.Equal(1, await runner.CleanUpOrphanedRunsAsync());
 
         var crashy = new CountingTask("Crashy", TimeSpan.FromDays(1), runImmediately: false);

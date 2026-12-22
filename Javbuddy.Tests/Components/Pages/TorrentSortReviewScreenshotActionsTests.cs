@@ -80,7 +80,7 @@ public class TorrentSortReviewScreenshotActionsTests : BunitContext
         Services.AddSingleton(Substitute.For<IActorService>());
         Services.AddSingleton(Substitute.For<ITagService>());
 
-        var state = new TorrentSortWizardState(
+        var state = TestServices.TorrentSortWizardState(
             torrentSortService, pathMappingService, localLibraryClient, factory,
             new ConfigurationBuilder().Build(), vrMergeService, vrMergeJobTracker, ffmpegResolver,
             sortEditorLookup: lookup);
