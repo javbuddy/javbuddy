@@ -29,20 +29,20 @@ public sealed class McpActorPhotoTools(IHttpContextAccessor http, IActorService 
         CancellationToken ct = default)
     {
         var resolvedTake = McpPaging.ResolveTake(take);
-        if (resolvedTake.Error is { } takeError)
+        if (!resolvedTake.IsSuccess)
         {
-            return McpToolResults.Error(takeError);
+            return McpToolResults.Error(resolvedTake.Error);
         }
         if (skip is < 0)
         {
             return McpToolResults.Error(ApiError.Invalid("skip", "skip must be 0 or more."));
         }
         var gallery = await ApiActorPhotoOperations.GetGalleryAsync(actorId, actors, photos, PathBase, ct);
-        if (gallery.Error is { } error)
+        if (!gallery.IsSuccess)
         {
-            return McpToolResults.Error(error);
+            return McpToolResults.Error(gallery.Error);
         }
-        var (albums, all) = (gallery.Value!.Albums, gallery.Value.Photos);
+        var (albums, all) = (gallery.Value.Albums, gallery.Value.Photos);
         var page = new Page<ActorPhotoItem>([.. all.Skip(skip ?? 0).Take(resolvedTake.Value)], all.Count, skip ?? 0, resolvedTake.Value);
         return McpToolResults.Ok(
             new McpActorGallery(actorId, albums, page),

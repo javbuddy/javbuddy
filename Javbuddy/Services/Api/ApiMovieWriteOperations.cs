@@ -4,6 +4,7 @@ using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Tags;
 
 namespace Javbuddy.Services.Api;
@@ -50,11 +51,9 @@ public static class ApiMovieWriteOperations
     public static async Task<ApiOutcome<MovieAddOutcome>> AddAsync(string? code, IMovieAddService adds, CancellationToken ct)
     {
         var valid = ValidateCode(code);
-        if (valid.Error is { } error)
-        {
-            return error;
-        }
-        return ApiOutcome.Ok(await adds.AddIfNotTrackedAsync(valid.Value!, ct));
+        return valid.IsSuccess
+            ? ApiOutcome.Ok(await adds.AddIfNotTrackedAsync(valid.Value, ct))
+            : valid.Error;
     }
 
     /// <summary>The conflict for adding a movie the library already has, naming it (<c>movieId</c>,
@@ -138,7 +137,7 @@ public static class ApiMovieWriteOperations
         {
             return ApiError.Invalid("value", "value must be true or false.");
         }
-        if (await details.GetByIdAsync(id, ct) is null)
+        if (!await details.ExistsAsync(id, ct))
         {
             return ApiError.MovieNotFound(id);
         }
@@ -164,7 +163,7 @@ public static class ApiMovieWriteOperations
         {
             return ApiError.Invalid("action", $"action must be one of {string.Join(", ", ReviewActions.Keys)}.");
         }
-        if (await details.GetByIdAsync(id, ct) is null)
+        if (!await details.ExistsAsync(id, ct))
         {
             return ApiError.MovieNotFound(id);
         }
@@ -205,8 +204,8 @@ public static class ApiMovieWriteOperations
     }
 
     /// <summary>The not-found error for a version the movie doesn't have, else null.</summary>
-    public static ApiError? VersionNotFound(Movie movie, int fileId) =>
-        movie.MovieFiles.Any(f => f.Id == fileId) ? null : ApiError.NotFound($"Movie {movie.Id} has no version with the id {fileId}.");
+    public static ApiError? VersionNotFound(int movieId, IEnumerable<MovieFile> files, int fileId) =>
+        files.Any(f => f.Id == fileId) ? null : ApiError.NotFound($"Movie {movieId} has no version with the id {fileId}.");
 
     /// <summary>Applies a version edit read from a files PATCH body (see <see cref="ApiMappers.TryReadFilePatch"/>) and
     /// answers the movie's versions afterwards.</summary>
@@ -231,9 +230,7 @@ public static class ApiMovieWriteOperations
             return ApiError.Unprocessable(primaryFailed.ErrorMessage);
         }
 
-        return await details.GetByIdAsync(id, ct) is { } updated
-            ? ApiOutcome.Ok(ApiMappers.ToMovieVersions(updated.MovieFiles))
-            : ApiError.MovieNotFound(id);
+        return await ApiMovieOperations.GetVersionsAsync(id, details, ct);
     }
 
     /// <summary>The first of <paramref name="ids"/> that names no tag at all, or null. Actor tags exist, so they pass:
@@ -259,7 +256,7 @@ public static class ApiMovieWriteOperations
         Func<Task<OperationResult>> write,
         CancellationToken ct)
     {
-        if (await details.GetByIdAsync(id, ct) is null)
+        if (!await details.ExistsAsync(id, ct))
         {
             return ApiError.MovieNotFound(id);
         }
@@ -272,7 +269,7 @@ public static class ApiMovieWriteOperations
     }
 
     private static Func<Task<ApiError?>> ActorExists(int actorId, IActorService actors, CancellationToken ct) =>
-        async () => await actors.GetByIdAsync(actorId, ct) is null ? ApiError.ActorNotFound(actorId) : null;
+        async () => await actors.ExistsAsync(actorId, ct) ? null : ApiError.ActorNotFound(actorId);
 
     private static Func<Task<ApiError?>> TagExists(int tagId, ITagService tags, CancellationToken ct) =>
         async () => await tags.GetByIdAsync(tagId, ct) is null ? ApiError.TagNotFound(tagId) : null;
@@ -298,7 +295,7 @@ public static class ApiMovieWriteOperations
 
     public static async Task<ApiOutcome<MovieRescan>> RescanAsync(int id, IMovieRescanService rescan, IMovieDetailQueryService details, CancellationToken ct)
     {
-        if (await details.GetByIdAsync(id, ct) is null)
+        if (!await details.ExistsAsync(id, ct))
         {
             return ApiError.MovieNotFound(id);
         }
@@ -358,7 +355,7 @@ public static class ApiMovieWriteOperations
         {
             return ApiError.Invalid(errors);
         }
-        if (await details.GetByIdAsync(id, ct) is null)
+        if (!await details.ExistsAsync(id, ct))
         {
             return ApiError.MovieNotFound(id);
         }
@@ -371,4 +368,53 @@ public static class ApiMovieWriteOperations
         var result = await movies.ApplyJavinizerMetadataAsync(id, scraped, options, ct);
         return result.Success ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct) : ApiError.Unprocessable(result.ErrorMessage);
     }
+
+    /// <summary>Writes Javbuddy's metadata into the movie's existing .nfo.</summary>
+    public static async Task<ApiOutcome<NfoSyncResult>> SyncNfoAsync(int id, INfoSyncService nfo, IMovieDetailQueryService details, CancellationToken ct)
+    {
+        if (!await details.ExistsAsync(id, ct))
+        {
+            return ApiError.MovieNotFound(id);
+        }
+        var written = await nfo.SyncMovieMetadataToNfoAsync(id, ct);
+        return await details.GetNfoDriftAsync(id, ct) is { } drift
+            ? ApiOutcome.Ok(new NfoSyncResult(id, written, ApiMappers.ToApiNfoDrift(drift)))
+            : ApiError.MovieNotFound(id);
+    }
+
+    /// <summary>Starts writing Javbuddy's metadata into the .nfo of many drifting movies in the background: up to
+    /// <paramref name="maxMovies"/> by id, or all a filter matches. A push already running is a conflict. The push as it
+    /// starts; <see cref="GetNfoPush"/> follows it by its id.</summary>
+    public static async Task<ApiOutcome<NfoPushJob>> PushNfoAsync(NfoPushRequest? request, int maxMovies, IMovieGridQueryService grid, NfoDriftPushLauncher launcher, CancellationToken ct)
+    {
+        if (request is null || (request.MovieIds is null) == (request.Filter is null))
+        {
+            return ApiError.Invalid("", "Send either movieIds or filter, not both.");
+        }
+        if (request.MovieIds is { } ids && (ids.Count == 0 || ids.Count > maxMovies))
+        {
+            return ApiError.Invalid("movieIds", $"movieIds must hold between 1 and {maxMovies} ids; use filter for more.");
+        }
+
+        // As the Movies page's push: Javbuddy-changed drift, plus outside edits when asked. Explicit ids are checked
+        // against the same directions by the push itself.
+        NfoDriftKind[] kinds = request.IncludeExternal
+            ? [NfoDriftKind.JavbuddyChanged, NfoDriftKind.ExternalEdit, NfoDriftKind.BothChanged]
+            : [NfoDriftKind.JavbuddyChanged];
+        IReadOnlyList<int> movieIds = request.MovieIds is { } given
+            ? [.. given.Distinct()]
+            : await grid.GetNfoDriftMovieIdsAsync(ApiMappers.ToGridFilter(request.Filter), kinds, ct);
+
+        _ = launcher.TryQueue(movieIds, request.IncludeExternal, out var job);
+        return job is null
+            ? ApiError.Conflict("A write to .nfo files is already running.")
+            : ApiOutcome.Ok(ApiMappers.ToNfoPushJob(job));
+    }
+
+    /// <summary>How a push <see cref="PushNfoAsync"/> started is doing. Only the most recent ones are kept, until a
+    /// restart.</summary>
+    public static ApiOutcome<NfoPushJob> GetNfoPush(string id, NfoDriftPushLauncher launcher) =>
+        launcher.FindJob(id) is { } job
+            ? ApiOutcome.Ok(ApiMappers.ToNfoPushJob(job))
+            : ApiError.NotFound($"No .nfo push has the id {id}. Only the last {NfoDriftPushLauncher.KeptJobs} are kept, until Javbuddy restarts.");
 }

@@ -34,21 +34,21 @@ public sealed class McpDownloadTools(
 
     [McpServerTool(Name = "search_releases", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(McpReleaseSearch))]
-    [Description("Search Prowlarr for a tracked movie's releases: the 50 with the most seeders, most first, and total, how many Prowlarr found. Each release has a releaseId that grabs it (grab_release, when enabled) for 30 minutes. Starts nothing.")]
+    [Description("Search Prowlarr for a tracked movie's releases: the 50 with the most seeders, most first, and total, how many Prowlarr found. Each release has a releaseId that grabs it (grab_release, when enabled) for 30 minutes, or until the movie is searched again: a new search replaces its releaseIds. Starts nothing.")]
     public async Task<CallToolResult> SearchReleases(
         [Description("The movie's id. Send this or code.")] int? movieId = null,
         [Description("The movie's code, matched ignoring case, hyphens, zero-padding and distributor prefixes. Send this or movieId.")] string? code = null,
         CancellationToken ct = default)
     {
         var movie = await McpResolvers.ResolveMovieAsync(movieId, code, matcher, details, ct);
-        if (movie.Error is { } error)
+        if (!movie.IsSuccess)
         {
-            return McpToolResults.Error(error);
+            return McpToolResults.Error(movie.Error);
         }
-        var outcome = await ApiDownloadOperations.SearchReleasesAsync(movie.Value!.Movie.Id, MaxReleases, details, prowlarr, handoffs, ct);
-        if (outcome.Error is { } searchError)
+        var outcome = await ApiDownloadOperations.SearchReleasesAsync(movie.Value.Movie.Id, MaxReleases, details, prowlarr, handoffs, ct);
+        if (!outcome.IsSuccess)
         {
-            return McpToolResults.Error(searchError);
+            return McpToolResults.Error(outcome.Error);
         }
         var (search, total) = outcome.Value;
         return McpToolResults.Ok(

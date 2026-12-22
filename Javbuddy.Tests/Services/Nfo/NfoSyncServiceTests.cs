@@ -498,6 +498,43 @@ public class NfoSyncServiceTests
         }
     }
 
+    // API-10 (#293): the API's GET compares without recording; its POST check records.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CheckMovieNfoDriftAsync_RecordsTheDriftOnlyWhenAsked(bool record)
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        var service = new NfoSyncService(factory, CreateClientFor(factory, root), NullLogger<NfoSyncService>.Instance);
+        var nfoPath = Path.Combine(root.AddMovieFolder("SNIS-125"), "SNIS-125.nfo");
+        const string nfo = "<movie><title>SNIS-125</title><actor><name>Someone Else</name></actor></movie>";
+        await File.WriteAllTextAsync(nfoPath, nfo);
+        int movieId;
+        using (var db = factory.CreateDbContext())
+        {
+            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+            var movie = new Movie { Code = "SNIS-125", Status = MovieStatus.Got };
+            movie.MovieActors.Add(new MovieActor { Actor = actor });
+            db.Movies.Add(movie);
+            db.SaveChanges();
+            movieId = movie.Id;
+        }
+
+        var drift = await service.CheckMovieNfoDriftAsync(movieId, record);
+
+        Assert.True(drift!.HasConflict);
+        Assert.NotEqual(NfoDriftKind.None, drift.Kind);
+        using (var db = factory.CreateDbContext())
+        {
+            var saved = db.Movies.Single(m => m.Id == movieId);
+            Assert.Equal(record ? drift.Kind : NfoDriftKind.None, saved.NfoDriftKind);
+            Assert.Equal(record ? drift.Details : null, saved.NfoConflictDetails);
+        }
+        Assert.Equal(nfo, await File.ReadAllTextAsync(nfoPath));
+        Assert.Null(await service.CheckMovieNfoDriftAsync(movieId + 1, record));
+    }
+
     [Fact]
     public async Task CheckMovieNfoConflictAsync_ClearsConflictWhenUpToDate()
     {

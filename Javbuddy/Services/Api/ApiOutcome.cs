@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Javbuddy.Services.Api;
 
 /// <summary>Why an API operation failed. Each adapter turns it into its own error: the REST routes into a
@@ -64,7 +66,10 @@ public sealed record ApiError(
 }
 
 /// <summary>An API operation's result: a value, or the <see cref="ApiError"/> it failed with. Shared by the REST routes
-/// and the MCP tools, so both answer the same thing for the same input.</summary>
+/// and the MCP tools, so both answer the same thing for the same input. Test <see cref="IsSuccess"/> before using either:
+/// it tells the compiler which of the two isn't null (for a nullable <typeparamref name="T"/>, a successful value may
+/// still be null). A deliberate exception to the "no generic result type, no implicit conversion" coding rule; see
+/// docs/architecture.md, Public API.</summary>
 public sealed class ApiOutcome<T>
 {
     private ApiOutcome(T? value, ApiError? error)
@@ -72,6 +77,10 @@ public sealed class ApiOutcome<T>
         Value = value;
         Error = error;
     }
+
+    [MemberNotNullWhen(true, nameof(Value))]
+    [MemberNotNullWhen(false, nameof(Error))]
+    public bool IsSuccess => Error is null;
 
     public T? Value { get; }
 

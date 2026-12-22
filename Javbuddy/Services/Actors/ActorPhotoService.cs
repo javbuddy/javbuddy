@@ -59,9 +59,28 @@ public sealed record GlobalPhotoFilter(
     string? Search = null,
     string? Sort = null);
 
+/// <summary>An upload's outcome: the ids of the photos it added (in album order), or why the batch was refused.</summary>
+public sealed record ActorPhotoUploadResult(bool Success, string? ErrorMessage, IReadOnlyList<int> PhotoIds)
+{
+    public static ActorPhotoUploadResult Ok(IReadOnlyList<int> photoIds) => new(true, null, photoIds);
+    public static ActorPhotoUploadResult Fail(string error) => new(false, error, []);
+}
+
 public interface IActorPhotoService
 {
     Task<ActorPhotoGalleryData> GetGalleryAsync(int actorId, CancellationToken ct = default);
+
+    /// <summary>Whether the photo is one of the actor's.</summary>
+    Task<bool> OwnsPhotoAsync(int actorId, int photoId, CancellationToken ct = default);
+
+    /// <summary>Whether the album is one of the actor's.</summary>
+    Task<bool> OwnsAlbumAsync(int actorId, int albumId, CancellationToken ct = default);
+
+    /// <summary>The actor's albums by name, as <see cref="GetGalleryAsync"/> lists them, without the photos.</summary>
+    Task<IReadOnlyList<ActorPhotoAlbumSummary>> GetAlbumsAsync(int actorId, CancellationToken ct = default);
+
+    /// <summary>Those of the actor's photos with one of these ids, newest first as in <see cref="GetGalleryAsync"/>.</summary>
+    Task<IReadOnlyList<ActorPhotoSummary>> GetPhotosAsync(int actorId, IReadOnlyCollection<int> photoIds, CancellationToken ct = default);
     Task<IReadOnlyList<GlobalActorPhotoItem>> GetGlobalPhotosAsync(
         int? actorId = null,
         int? albumId = null,
@@ -76,8 +95,8 @@ public interface IActorPhotoService
 
     Task<IReadOnlyList<ActorWithPhotoCountSummary>> GetActorsWithPhotosAsync(CancellationToken ct = default);
     Task<int> GetTotalPhotoCountAsync(CancellationToken ct = default);
-    Task<OperationResult> UploadAsync(int actorId, IReadOnlyList<byte[]> images, int? albumId, CancellationToken ct = default);
-    Task<OperationResult> UploadAsync(int actorId, IReadOnlyList<ActorPhotoUploadItem> items, int? albumId, IProgress<int>? progress = null, CancellationToken ct = default);
+    Task<ActorPhotoUploadResult> UploadAsync(int actorId, IReadOnlyList<byte[]> images, int? albumId, CancellationToken ct = default);
+    Task<ActorPhotoUploadResult> UploadAsync(int actorId, IReadOnlyList<ActorPhotoUploadItem> items, int? albumId, IProgress<int>? progress = null, CancellationToken ct = default);
     Task<(OperationResult Result, ActorPhotoAlbumSummary? Album)> CreateAlbumAsync(int actorId, string name, CancellationToken ct = default);
     Task<OperationResult> RenameAlbumAsync(int actorId, int albumId, string name, CancellationToken ct = default);
     Task<OperationResult> DeleteAlbumAsync(int actorId, int albumId, CancellationToken ct = default);
@@ -104,21 +123,46 @@ public sealed class ActorPhotoService(
     public async Task<ActorPhotoGalleryData> GetGalleryAsync(int actorId, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var albums = await db.ActorAlbums
-            .AsNoTracking()
-            .Where(album => album.ActorId == actorId)
-            .OrderBy(album => album.Name)
-            .Select(album => new ActorPhotoAlbumSummary(album.Id, album.Name, album.Photos.Count))
-            .ToListAsync(ct);
-        var photos = await db.ActorPhotos
-            .AsNoTracking()
-            .Where(photo => photo.ActorId == actorId)
-            .OrderByDescending(photo => photo.UploadedAt)
-            .ThenByDescending(photo => photo.Id)
-            .Select(photo => new ActorPhotoSummary(photo.Id, photo.AlbumId, photo.UploadedAt, photo.AspectRatio ?? 1.0, photo.SourceStorageId != null, photo.MediaKind))
-            .ToListAsync(ct);
+        var albums = await AlbumsOf(db, actorId).ToListAsync(ct);
+        var photos = await PhotoSummaries(db.ActorPhotos.Where(photo => photo.ActorId == actorId)).ToListAsync(ct);
         return new ActorPhotoGalleryData(albums, photos);
     }
+
+    public async Task<bool> OwnsPhotoAsync(int actorId, int photoId, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await db.ActorPhotos.AnyAsync(photo => photo.Id == photoId && photo.ActorId == actorId, ct);
+    }
+
+    public async Task<bool> OwnsAlbumAsync(int actorId, int albumId, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await db.ActorAlbums.AnyAsync(album => album.Id == albumId && album.ActorId == actorId, ct);
+    }
+
+    public async Task<IReadOnlyList<ActorPhotoAlbumSummary>> GetAlbumsAsync(int actorId, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await AlbumsOf(db, actorId).ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<ActorPhotoSummary>> GetPhotosAsync(int actorId, IReadOnlyCollection<int> photoIds, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await PhotoSummaries(db.ActorPhotos.Where(photo => photo.ActorId == actorId && photoIds.Contains(photo.Id))).ToListAsync(ct);
+    }
+
+    private static IQueryable<ActorPhotoAlbumSummary> AlbumsOf(AppDbContext db, int actorId) => db.ActorAlbums
+        .AsNoTracking()
+        .Where(album => album.ActorId == actorId)
+        .OrderBy(album => album.Name)
+        .Select(album => new ActorPhotoAlbumSummary(album.Id, album.Name, album.Photos.Count));
+
+    private static IQueryable<ActorPhotoSummary> PhotoSummaries(IQueryable<ActorPhoto> photos) => photos
+        .AsNoTracking()
+        .OrderByDescending(photo => photo.UploadedAt)
+        .ThenByDescending(photo => photo.Id)
+        .Select(photo => new ActorPhotoSummary(photo.Id, photo.AlbumId, photo.UploadedAt, photo.AspectRatio ?? 1.0, photo.SourceStorageId != null, photo.MediaKind));
 
     public Task<IReadOnlyList<GlobalActorPhotoItem>> GetGlobalPhotosAsync(
         int? actorId = null,
@@ -250,28 +294,28 @@ public sealed class ActorPhotoService(
         return await db.ActorPhotos.CountAsync(ct);
     }
 
-    public Task<OperationResult> UploadAsync(int actorId, IReadOnlyList<byte[]> images, int? albumId, CancellationToken ct = default)
+    public Task<ActorPhotoUploadResult> UploadAsync(int actorId, IReadOnlyList<byte[]> images, int? albumId, CancellationToken ct = default)
     {
         var items = images.Select(image => new ActorPhotoUploadItem(() => new MemoryStream(image), image.LongLength)).ToList();
         return UploadAsync(actorId, items, albumId, null, ct);
     }
 
-    public async Task<OperationResult> UploadAsync(
+    public async Task<ActorPhotoUploadResult> UploadAsync(
         int actorId,
         IReadOnlyList<ActorPhotoUploadItem> items,
         int? albumId,
         IProgress<int>? progress = null,
         CancellationToken ct = default)
     {
-        if (items.Count == 0) return OperationResult.Fail("Choose at least one image.");
+        if (items.Count == 0) return ActorPhotoUploadResult.Fail("Choose at least one image.");
         if (items.Count > uploadSettings.MaxBatchFiles)
-            return OperationResult.Fail($"You can upload at most {uploadSettings.MaxBatchFiles} photos at a time.");
+            return ActorPhotoUploadResult.Fail($"You can upload at most {uploadSettings.MaxBatchFiles} photos at a time.");
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        if (!await db.Actors.AnyAsync(actor => actor.Id == actorId, ct)) return OperationResult.Fail("Actor not found.");
+        if (!await db.Actors.AnyAsync(actor => actor.Id == actorId, ct)) return ActorPhotoUploadResult.Fail("Actor not found.");
         if (albumId.HasValue && !await db.ActorAlbums.AnyAsync(album => album.Id == albumId && album.ActorId == actorId, ct))
         {
-            return OperationResult.Fail("Album not found.");
+            return ActorPhotoUploadResult.Fail("Album not found.");
         }
 
         var photos = new List<ActorPhoto>(items.Count);
@@ -313,7 +357,7 @@ public sealed class ActorPhotoService(
                 }
             }
 
-            return OperationResult.Ok();
+            return ActorPhotoUploadResult.Ok([.. photos.Select(photo => photo.Id)]);
         }
         catch (Exception ex)
         {
@@ -324,13 +368,13 @@ public sealed class ActorPhotoService(
                 await DeleteSourceAsync(photo.SourceStorageId, photo.SourceExtension);
             }
 
-            if (ex is UploadRejectedException rejected) return OperationResult.Fail(rejected.Message);
+            if (ex is UploadRejectedException rejected) return ActorPhotoUploadResult.Fail(rejected.Message);
             if (ct.IsCancellationRequested || ex is OperationCanceledException)
             {
                 throw;
             }
 
-            return OperationResult.Fail("One or more images could not be processed.");
+            return ActorPhotoUploadResult.Fail("One or more images could not be processed.");
         }
     }
 

@@ -198,13 +198,12 @@ public static partial class ApiMappers
         file.VrType,
         ToApiContentType(file.ContentType));
 
-    /// <summary><paramref name="movie"/> is read after the check, so its drift direction is the one just recorded.</summary>
-    public static NfoStatus ToNfoStatus(Movie movie, ActorNfoConflictCheckResult check, string? proposedNfo) => new(
-        movie.Id,
-        movie.Code ?? "",
-        check.HasConflict,
-        ToApiNfoDrift(movie.NfoDriftKind),
-        RedactPaths(check.ConflictDetails),
+    public static NfoStatus ToNfoStatus(MovieNfoDrift drift, string? proposedNfo) => new(
+        drift.MovieId,
+        drift.Code,
+        drift.HasConflict,
+        ToApiNfoDrift(drift.Kind),
+        RedactPaths(drift.Details),
         proposedNfo);
 
     public static DeletePreview ToDeletePreview(MovieFolderDeletePreview preview)

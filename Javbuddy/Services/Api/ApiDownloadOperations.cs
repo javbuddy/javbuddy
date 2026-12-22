@@ -20,7 +20,7 @@ public static class ApiDownloadOperations
     public static ApiError QBittorrentUnavailable() => ApiError.Unavailable("qBittorrent isn't configured.");
 
     public static ApiError ReleaseGone() =>
-        ApiError.Gone("That releaseId is unknown, expired (search results are kept for 30 minutes), already grabbed or another movie's. Search again.");
+        ApiError.Gone("That releaseId is unknown, expired (search results are kept for 30 minutes, or until the movie is searched again), already grabbed or another movie's. Search again.");
 
     private static async Task<bool> IsConfiguredAsync(IProwlarrClient prowlarr, CancellationToken ct) =>
         await prowlarr.GetBaseUrlAsync(ct) is not null;
@@ -29,7 +29,7 @@ public static class ApiDownloadOperations
         await qBittorrent.GetBaseUrlAsync(ct) is not null;
 
     /// <summary>Searches Prowlarr for the movie's code, as the movie page's search does, and holds each release in
-    /// <paramref name="handoffs"/> for the movie under its <c>releaseId</c>. Changes nothing.</summary>
+    /// <paramref name="handoffs"/> for the movie under its <c>releaseId</c>, in place of those of its previous search.</summary>
     public static async Task<ApiOutcome<ReleaseSearch>> SearchReleasesAsync(
         int movieId,
         IMovieDetailQueryService details,
@@ -38,7 +38,7 @@ public static class ApiDownloadOperations
         CancellationToken ct)
     {
         var outcome = await SearchReleasesAsync(movieId, int.MaxValue, details, prowlarr, handoffs, ct);
-        return outcome.Error is { } error ? error : ApiOutcome.Ok(outcome.Value.Search);
+        return outcome.IsSuccess ? ApiOutcome.Ok(outcome.Value.Search) : outcome.Error;
     }
 
     /// <summary><see cref="SearchReleasesAsync(int, IMovieDetailQueryService, IProwlarrClient, ApiHandoffCache, CancellationToken)"/>
@@ -73,11 +73,8 @@ public static class ApiDownloadOperations
             return ApiError.BadGateway(ApiMappers.RedactPaths(result.ErrorMessage) ?? "The Prowlarr search failed.");
         }
 
-        var releases = result.Releases
-            .OrderByDescending(r => r.Seeders ?? 0)
-            .Take(max)
-            .Select(release => (Handoff: handoffs.Add(movieId, release), Release: release))
-            .ToList();
+        var found = result.Releases.OrderByDescending(r => r.Seeders ?? 0).Take(max).ToList();
+        var releases = handoffs.Replace(movieId, found).Zip(found, (handoff, release) => (Handoff: handoff, Release: release)).ToList();
         var search = new ReleaseSearch(
             movieId,
             movie.Code,
@@ -102,7 +99,7 @@ public static class ApiDownloadOperations
     {
         if (string.IsNullOrWhiteSpace(releaseId))
         {
-            return ApiError.Invalid("releaseId", "releaseId is required: one GET /movies/{id}/releases returned.");
+            return ApiError.Invalid("releaseId", "releaseId is required: one POST /movies/{id}/releases/search returned.");
         }
         if (await details.GetByIdAsync(movieId, ct) is not { } movie)
         {
@@ -326,7 +323,7 @@ public static class ApiDownloadOperations
                 errors[field] = messages;
             }
         }
-        if (errors.Count > 0)
+        if (errors.Count > 0 || !validCode.IsSuccess)
         {
             return ApiError.Invalid(errors);
         }
@@ -337,8 +334,8 @@ public static class ApiDownloadOperations
 
         // The takeover itself matches a code only exactly or without its hyphen, so a zero-padded or prefixed form of a
         // tracked code would add a second movie: resolve it to the library's code first.
-        var match = await matcher.MatchAsync(validCode.Value!, ct);
-        var result = await takeover.TakeOverAsync(hash!.Trim(), match.Tracked?.Code ?? validCode.Value!, ct);
+        var match = await matcher.MatchAsync(validCode.Value, ct);
+        var result = await takeover.TakeOverAsync(hash!.Trim(), match.Tracked?.Code ?? validCode.Value, ct);
         if (!result.Success || result.TorrentDownloadId is not { } downloadId)
         {
             var message = ApiMappers.RedactPaths(result.ErrorMessage) ?? "The torrent couldn't be taken over.";
