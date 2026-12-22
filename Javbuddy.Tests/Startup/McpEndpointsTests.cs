@@ -781,7 +781,8 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         await using var scope = factory.Services.CreateAsyncScope();
         var photos = scope.ServiceProvider.GetRequiredService<IActorPhotoService>();
         var before = (await photos.GetGalleryAsync(actorId)).Photos.Select(p => p.Id).ToHashSet();
-        Assert.True((await photos.UploadAsync(actorId, [ActorPhotoApiEndpointsTests.Png()], null)).Success);
+        var upload = await photos.UploadAsync(actorId, [ActorPhotoApiEndpointsTests.Png()], null);
+        Assert.True(upload.Success, upload.ErrorMessage);
         return (await photos.GetGalleryAsync(actorId)).Photos.Single(p => !before.Contains(p.Id)).Id;
     }
 
@@ -1438,7 +1439,8 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         await using var scope = factory.Services.CreateAsyncScope();
         var photos = scope.ServiceProvider.GetRequiredService<IActorPhotoService>();
         var before = (await photos.GetGalleryAsync(actorId)).Photos.Select(p => p.Id).ToHashSet();
-        Assert.True((await photos.UploadAsync(actorId, [ActorPhotoApiEndpointsTests.Png()], albumId)).Success);
+        var upload = await photos.UploadAsync(actorId, [ActorPhotoApiEndpointsTests.Png()], albumId);
+        Assert.True(upload.Success, upload.ErrorMessage);
         return (await photos.GetGalleryAsync(actorId)).Photos.Single(p => !before.Contains(p.Id)).Id;
     }
 

@@ -46,10 +46,11 @@ public sealed class CodeColumnsNoCaseMigrationTests : IDisposable
     }
 
     [Fact]
-    public async Task Upgrade_OfALargeImageCache_FinishesQuickly()
+    public async Task Upgrade_OfALargeImageCache_DoesNotCompareEveryPairOfRows()
     {
         // The case-duplicate cleanup once compared every row with every earlier one: ~18 s for 30,000 rows, and
-        // minutes for a real cache of ~100k, all before the app starts listening.
+        // minutes for a real cache of ~100k, all before the app starts listening. Measured in the instructions SQLite
+        // runs, which don't depend on how busy the machine is.
         const int rows = 30_000;
         var options = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(connection).Options;
         await using var db = new AppDbContext(options);
@@ -62,12 +63,15 @@ public sealed class CodeColumnsNoCaseMigrationTests : IDisposable
             """);
         await Image(rows + 1, "abp-1", "extrafanart", 0, "thumb"); // case-duplicate of row 30
 
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        const int step = 1_000;
+        long instructions = 0;
+        SQLitePCL.raw.sqlite3_progress_handler(connection.Handle, step, _ => { instructions += step; return 0; }, null);
         await migrator.MigrateAsync();
-        stopwatch.Stop();
+        SQLitePCL.raw.sqlite3_progress_handler(connection.Handle, 0, null, null);
 
         Assert.Equal(rows, await db.CachedImages.CountAsync());
-        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"Upgrade took {stopwatch.Elapsed}.");
+        // About 115 a row; comparing every row with every earlier one takes tens of thousands.
+        Assert.True(instructions < rows * 1_000L, $"The upgrade ran {instructions:N0} SQLite instructions for {rows:N0} rows.");
     }
 
     private Task Image(int id, string code, string role, int index, string variant) =>

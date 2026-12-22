@@ -66,10 +66,30 @@ public class MovieTagsTests : BunitContext
         cut.WaitForState(() => cut.Markup.Contains("Select Cosplay"));
         cut.FindAll("tr").First(r => r.QuerySelector("input[aria-label='Select Cosplay']") is not null)
             .QuerySelector("button[title='Delete']")!.Click();
-        cut.Find("button.btn-danger").Click();
+        cut.WaitForElement("button.btn-danger").Click();
 
-        Assert.Contains("subtags", cut.Find(".alert-danger").TextContent);
+        // The delete waits for the process-wide tag catalog lock, which a test running alongside may hold.
+        cut.WaitForAssertion(() => Assert.Contains("subtags", cut.Find(".alert-danger").TextContent));
         Assert.NotNull(await tagService.GetByIdAsync(parent.Tag.Id));
+    }
+
+    // The status line is outside the panel whose button was clicked, so the page has to render again by itself.
+    [Fact]
+    public void ADeleteThatFailsAfterAWait_StillShowsItsErrorOnThePage()
+    {
+        var deleting = new TaskCompletionSource<TagOperationResult>();
+        var tagService = RegisterServices([Item(1, "Solo")]);
+        tagService.DeleteAsync(1, Arg.Any<CancellationToken>()).Returns(deleting.Task);
+        var cut = Render<MovieTags>();
+        cut.WaitForElement("tbody tr");
+        RowButton(cut, "Solo", "Delete").Click();
+        cut.WaitForElement("tbody .btn-danger").Click();
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("tbody .btn-danger")));
+        Assert.Empty(cut.FindAll(".alert"));
+
+        deleting.SetResult(TagOperationResult.Fail("It has subtags."));
+
+        cut.WaitForAssertion(() => Assert.Equal("It has subtags.", cut.Find(".alert-danger").TextContent));
     }
 
     private static readonly DateTime Day = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -113,7 +133,7 @@ public class MovieTagsTests : BunitContext
 
         cut.FindAll(".tags-rail-item").Single(b => b.TextContent.Contains("Actor Tags")).Click();
 
-        Assert.Equal("Search actor tags", cut.Find("input[placeholder='Search tags…']").GetAttribute("aria-label"));
+        cut.WaitForAssertion(() => Assert.Equal("Search actor tags", cut.Find("input[placeholder='Search tags…']").GetAttribute("aria-label")));
         Assert.Equal("Sort actor tags", cut.Find("select.form-select").GetAttribute("aria-label"));
     }
 
@@ -138,9 +158,9 @@ public class MovieTagsTests : BunitContext
 
         input.Input("cos");
 
-        Assert.Equal(["Cosplay", "ram"], RowNames(cut));
+        cut.WaitForAssertion(() => Assert.Equal(["Cosplay", "ram"], RowNames(cut)));
         input.Input("zzz");
-        Assert.Contains("No tags found.", cut.Markup);
+        cut.WaitForAssertion(() => Assert.Contains("No tags found.", cut.Markup));
         tagService.DidNotReceiveWithAnyArgs().GetTagsAsync();
     }
 
@@ -155,7 +175,7 @@ public class MovieTagsTests : BunitContext
 
         cut.Find("select.form-select").Change(TagSortOrder.UsageDesc.ToString());
 
-        Assert.Equal(["B", "C", "A"], RowNames(cut));
+        cut.WaitForAssertion(() => Assert.Equal(["B", "C", "A"], RowNames(cut)));
         tagService.DidNotReceiveWithAnyArgs().GetTagsAsync();
     }
 
@@ -262,7 +282,7 @@ public class MovieTagsTests : BunitContext
 
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Add Rule").Click();
 
-        Assert.Contains("pick it from the results", cut.Find(".alert-danger").TextContent);
+        cut.WaitForAssertion(() => Assert.Contains("pick it from the results", cut.Find(".alert-danger").TextContent));
         rules.DidNotReceiveWithAnyArgs().AddReplacementRuleAsync(default!, default, default);
     }
 
@@ -311,7 +331,7 @@ public class MovieTagsTests : BunitContext
         cut.WaitForElement("tbody tr");
         cut.Find("input[aria-label='Search tags']").Input("cos");
         cut.Find("input[aria-label='Select Cosplay']").Change(true);
-        Assert.NotEmpty(cut.FindAll(".tags-bulk-bar"));
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".tags-bulk-bar")));
 
         SwitchRail(cut, "Replacement Rules");
         cut.Find("input[placeholder='e.g. Solowork']").Input("half a rule");
@@ -323,9 +343,9 @@ public class MovieTagsTests : BunitContext
         Assert.Equal(["Cosplay"], RowNames(cut));
         Assert.Empty(cut.FindAll(".tags-bulk-bar"));
         SwitchRail(cut, "Replacement Rules");
-        Assert.Equal("half a rule", cut.Find("input[placeholder='e.g. Solowork']").GetAttribute("value"));
+        cut.WaitForAssertion(() => Assert.Equal("half a rule", cut.Find("input[placeholder='e.g. Solowork']").GetAttribute("value")));
         SwitchRail(cut, "Ignored Tags");
-        Assert.Equal("half a value", cut.Find("input[placeholder='e.g. Sample']").GetAttribute("value"));
+        cut.WaitForAssertion(() => Assert.Equal("half a value", cut.Find("input[placeholder='e.g. Sample']").GetAttribute("value")));
     }
 
     [Fact]
@@ -341,7 +361,7 @@ public class MovieTagsTests : BunitContext
 
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Add").Click();
 
-        Assert.True(cut.FindAll("button").First(b => b.TextContent.Trim() == "Add").HasAttribute("disabled"));
+        cut.WaitForAssertion(() => Assert.True(cut.FindAll("button").First(b => b.TextContent.Trim() == "Add").HasAttribute("disabled")));
         adding.SetException(new InvalidOperationException("database is locked"));
         cut.WaitForAssertion(() => Assert.Contains("database is locked", cut.Find(".alert-danger").TextContent));
         Assert.False(cut.FindAll("button").First(b => b.TextContent.Trim() == "Add").HasAttribute("disabled"));
@@ -355,9 +375,9 @@ public class MovieTagsTests : BunitContext
         cut.WaitForElement("tbody tr");
 
         SwitchRail(cut, "Replacement Rules");
-        Assert.Equal("No replacement rules yet.", cut.Find(".tags-panel p.text-muted").TextContent);
+        cut.WaitForAssertion(() => Assert.Equal("No replacement rules yet.", cut.Find(".tags-panel p.text-muted").TextContent));
         SwitchRail(cut, "Ignored Tags");
-        Assert.Equal("No ignored tags yet.", cut.Find(".tags-panel p.text-muted").TextContent);
+        cut.WaitForAssertion(() => Assert.Equal("No ignored tags yet.", cut.Find(".tags-panel p.text-muted").TextContent));
     }
 
     [Fact]
@@ -369,6 +389,6 @@ public class MovieTagsTests : BunitContext
 
         RowButton(cut, "Solo", "Rename").Click();
 
-        Assert.Equal("New name for Solo", cut.Find("tbody input[type=text]").GetAttribute("aria-label"));
+        cut.WaitForAssertion(() => Assert.Equal("New name for Solo", cut.Find("tbody input[type=text]").GetAttribute("aria-label")));
     }
 }
