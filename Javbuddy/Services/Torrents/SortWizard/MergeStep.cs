@@ -226,6 +226,11 @@ public sealed class MergeStep(
         {
             MergeError = "Merge cancelled.";
         }
+        catch (Exception ex)
+        {
+            // The job tracker has logged it; nothing else awaits this loop, so it must end up on the page.
+            MergeError = $"Merge failed: {ex.Message}";
+        }
 
         session.NotifyStateChanged();
     }

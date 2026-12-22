@@ -48,7 +48,6 @@ public static class ConfigurationDiagnostics
         new("ImageUpload:MaxSizeMb", PositiveWholeNumber, c => EnvConfig.GetInt(c, "ImageUpload:MaxSizeMb", minimum: 1) is not null),
         new("ImageUpload:MaxBatchFiles", PositiveWholeNumber, c => EnvConfig.GetInt(c, "ImageUpload:MaxBatchFiles", minimum: 1) is not null),
         new("Jellyfin:LinkSyncIntervalHours", PositiveNumber, c => EnvConfig.GetDouble(c, "Jellyfin:LinkSyncIntervalHours", positive: true) is not null),
-        new("QBittorrent:SyncIntervalSeconds", PositiveNumber, c => EnvConfig.GetDouble(c, "QBittorrent:SyncIntervalSeconds", positive: true) is not null),
         new("ApexPlayback:LeadInSeconds", "a number of seconds the apex window allows, with a '.' as the decimal point",
             c => ApexPlaybackEnvConfig.GetSeconds(c, nameof(ApexPlaybackSettings.LeadInSeconds)) is not null),
         new("ApexPlayback:TailSeconds", "a number of seconds the apex window allows, with a '.' as the decimal point",

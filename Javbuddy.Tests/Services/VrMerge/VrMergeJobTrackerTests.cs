@@ -80,6 +80,35 @@ public class VrMergeJobTrackerTests
         Assert.Equal("error", recorded.Tags["outcome"]);
     }
 
+    [Fact]
+    public async Task GetOrStart_MergeThrows_LogsTheException()
+    {
+        using var metrics = new JavbuddyMetrics();
+        var logger = Substitute.For<ILogger<VrMergeJobTracker>>();
+        var tracker = new VrMergeJobTracker(metrics, logger: logger);
+        var failure = new IOException("output already exists");
+
+        var job = tracker.GetOrStart(1, "DEVR-041", (IProgress<FfmpegProgress> _, CancellationToken _) => Task.FromException<VrMergeResult>(failure));
+        await Assert.ThrowsAsync<IOException>(() => job.Task!);
+
+        var call = Assert.Single(logger.ReceivedCalls(), c => c.GetMethodInfo().Name == nameof(ILogger.Log));
+        Assert.Equal(LogLevel.Error, call.GetArguments()[0]);
+        Assert.Same(failure, call.GetArguments()[3]);
+    }
+
+    [Fact]
+    public async Task GetOrStart_MergeReportsFailure_LogsAWarning()
+    {
+        using var metrics = new JavbuddyMetrics();
+        var logger = Substitute.For<ILogger<VrMergeJobTracker>>();
+        var tracker = new VrMergeJobTracker(metrics, logger: logger);
+
+        await tracker.GetOrStart(1, (_, _) => Task.FromResult(VrMergeResult.Failed("disk full"))).Task!;
+
+        var call = Assert.Single(logger.ReceivedCalls(), c => c.GetMethodInfo().Name == nameof(ILogger.Log));
+        Assert.Equal(LogLevel.Warning, call.GetArguments()[0]);
+    }
+
     private static VrMergeJobTracker CreateTracker() => new(new JavbuddyMetrics());
 
     private static async Task WaitUntilAsync(Func<bool> condition)
