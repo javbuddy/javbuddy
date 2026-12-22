@@ -485,6 +485,8 @@ public class BatchFileResultDto
     public ulong? Revision { get; set; }
 }
 
+/// <summary>javinizer-go's ReviewApplyOverrides: a field that is set overrides the server's configuration, even with
+/// false, and a null one leaves it alone.</summary>
 public class ReviewApplyOverridesDto
 {
     [JsonPropertyName("destination")]
@@ -503,19 +505,19 @@ public class ReviewApplyOverridesDto
     public string? ArrayStrategy { get; set; }
 
     [JsonPropertyName("force_overwrite")]
-    public bool ForceOverwrite { get; set; }
+    public bool? ForceOverwrite { get; set; }
 
     [JsonPropertyName("overwrite_existing_media")]
-    public bool OverwriteExistingMedia { get; set; }
+    public bool? OverwriteExistingMedia { get; set; }
 
     [JsonPropertyName("preserve_nfo")]
-    public bool PreserveNfo { get; set; }
+    public bool? PreserveNfo { get; set; }
 
     [JsonPropertyName("skip_nfo")]
-    public bool SkipNfo { get; set; }
+    public bool? SkipNfo { get; set; }
 
     [JsonPropertyName("skip_download")]
-    public bool SkipDownload { get; set; }
+    public bool? SkipDownload { get; set; }
 }
 
 /// <summary>Shared by both POST /batch/{id}/results/{resultId}/preview and POST

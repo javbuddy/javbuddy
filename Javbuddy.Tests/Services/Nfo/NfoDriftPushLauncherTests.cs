@@ -11,7 +11,7 @@ namespace Javbuddy.Tests.Services.Nfo;
 
 public class NfoDriftPushLauncherTests
 {
-    private sealed record Harness(NfoDriftPushLauncher Launcher, TaskActivityTracker Tracker, INfoSyncService NfoSync, List<int> Notifications);
+    private sealed record Harness(NfoDriftPushLauncher Launcher, TaskActivityTracker Tracker, INfoSyncService NfoSync, List<int> Notifications, BackgroundJobRunner Runner);
 
     private static Harness CreateHarness()
     {
@@ -25,7 +25,7 @@ public class NfoDriftPushLauncherTests
         var notifier = new MovieChangeNotifier();
         var notifications = new List<int>();
         notifier.Changed += () => notifications.Add(1);
-        return new Harness(new NfoDriftPushLauncher(runner, tracker, notifier, TimeProvider.System), tracker, nfoSync, notifications);
+        return new Harness(new NfoDriftPushLauncher(runner, tracker, notifier, TimeProvider.System), tracker, nfoSync, notifications, runner);
     }
 
     [Fact]
@@ -173,5 +173,21 @@ public class NfoDriftPushLauncherTests
     {
         for (var i = 0; i < 400 && !condition(); i++) await Task.Delay(25);
         Assert.True(condition());
+    }
+
+    [Fact]
+    public async Task TryQueue_WhileTheAppIsShuttingDown_EndsThePushAsFailed()
+    {
+        var h = CreateHarness();
+        await h.Runner.StopAsync(CancellationToken.None);
+
+        await h.Launcher.TryQueue([1], includeExternal: false, out var started)!;
+
+        Assert.False(h.Launcher.IsRunning);
+        var ended = h.Launcher.FindJob(started!.Id)!;
+        Assert.NotNull(ended.EndedAt);
+        Assert.Equal("Javbuddy is shutting down.", ended.ErrorMessage);
+        Assert.True(h.Tracker.Current is { IsRunning: false, Failed: true });
+        await h.NfoSync.DidNotReceiveWithAnyArgs().PushNfoDriftAsync(default!, default, default!, default);
     }
 }

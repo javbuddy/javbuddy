@@ -19,12 +19,14 @@ public sealed class ScheduledTaskRunTracker
     /// from until the scheduler has stored its first-seen time (<see cref="ScheduledTaskBaseline"/>).</summary>
     public DateTime StartedUtc { get; } = DateTime.UtcNow;
 
-    private readonly ConcurrentDictionary<string, byte> running = new(StringComparer.Ordinal);
+    // Each claim's source completes when the claim is released.
+    private readonly ConcurrentDictionary<string, TaskCompletionSource> running = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, ScheduledTaskCompletion> lastCompletion = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, DateTime> lastSuccess = new(StringComparer.Ordinal);
 
     /// <summary>Claims the task for a run. False when it is already running, in which case the caller must not run it.</summary>
-    public bool TryBegin(string taskName) => running.TryAdd(taskName, 0);
+    public bool TryBegin(string taskName) =>
+        running.TryAdd(taskName, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
 
     /// <summary>Releases the claim and records <paramref name="completion"/> as how the task last ran.</summary>
     public void End(string taskName, ScheduledTaskCompletion completion)
@@ -34,20 +36,23 @@ public sealed class ScheduledTaskRunTracker
         {
             lastSuccess.AddOrUpdate(taskName, completion.EndedUtc, (_, existing) => completion.EndedUtc > existing ? completion.EndedUtc : existing);
         }
-        running.TryRemove(taskName, out _);
+        Release(taskName);
     }
 
     /// <summary>Releases a claim without recording a completion (the task never actually ran).</summary>
-    public void Release(string taskName) => running.TryRemove(taskName, out _);
+    public void Release(string taskName)
+    {
+        if (running.TryRemove(taskName, out var claim)) claim.TrySetResult();
+    }
 
     public bool IsRunning(string taskName) => running.ContainsKey(taskName);
 
     /// <summary>Returns once the task is no longer running (at once when it isn't).</summary>
     public async Task WaitUntilIdleAsync(string taskName, CancellationToken ct = default)
     {
-        while (IsRunning(taskName))
+        while (running.TryGetValue(taskName, out var claim))
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(200), ct);
+            await claim.Task.WaitAsync(ct);
         }
     }
 

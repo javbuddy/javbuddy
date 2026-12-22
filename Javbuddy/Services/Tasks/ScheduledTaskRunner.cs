@@ -332,21 +332,30 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
     /// of times a minute, and writing every single one would just hammer SQLite for no visible UI
     /// benefit. A write already in flight is not queued behind; the next Report call simply
     /// supersedes it once it lands, so progress never falls far behind even under throttling.
-    /// Failures are swallowed — a missed progress update must never fail the task itself.</summary>
+    /// Failures are swallowed — a missed progress update must never fail the task itself.
+    /// A task may report from several threads at once, and late: a report that arrives after
+    /// <see cref="FlushFinalAsync"/> is dropped, so it can't change a run that has ended.</summary>
     private sealed class DbProgressReporter(IDbContextFactory<AppDbContext> dbFactory, int runId, ScheduledTaskChangeNotifier changeNotifier) : IProgress<TaskProgress>
     {
         private static readonly TimeSpan MinInterval = TimeSpan.FromSeconds(1);
 
+        // Not disposed: a write may still hold it, and without its wait handle there is nothing to release.
         private readonly SemaphoreSlim writeGate = new(1, 1);
+        private readonly Lock sync = new();
+        private bool finished;
         private DateTime lastWriteUtc = DateTime.MinValue;
         private TaskProgress? latest;
 
         public void Report(TaskProgress value)
         {
-            latest = value;
-            var now = DateTime.UtcNow;
-            if (now - lastWriteUtc < MinInterval) return;
-            lastWriteUtc = now;
+            lock (sync)
+            {
+                if (finished) return;
+                latest = value;
+                var now = DateTime.UtcNow;
+                if (now - lastWriteUtc < MinInterval) return;
+                lastWriteUtc = now;
+            }
             _ = WriteAsync(value);
         }
 
@@ -355,7 +364,13 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
         /// called (the task doesn't report progress at all).</summary>
         public async Task FlushFinalAsync()
         {
-            if (latest is not { } value) return;
+            TaskProgress? last;
+            lock (sync)
+            {
+                finished = true;
+                last = latest;
+            }
+            if (last is not { } value) return;
             await writeGate.WaitAsync();
             try
             {
@@ -372,6 +387,11 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
             if (!await writeGate.WaitAsync(0)) return;
             try
             {
+                // The run may have ended, final value written, between the report and getting here.
+                lock (sync)
+                {
+                    if (finished) return;
+                }
                 await WriteCoreAsync(value);
             }
             finally

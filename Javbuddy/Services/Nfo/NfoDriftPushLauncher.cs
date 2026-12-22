@@ -32,6 +32,8 @@ public sealed class NfoDriftPushLauncher(BackgroundJobRunner jobs, TaskActivityT
     /// <summary>How many pushes, the newest ones, <see cref="FindJob"/> knows.</summary>
     public const int KeptJobs = 20;
 
+    private const string NotRunMessage = "Javbuddy is shutting down.";
+
     private readonly BackgroundJobRunner jobs = jobs;
     private readonly TaskActivityTracker activities = activities;
     private readonly MovieChangeNotifier movieChanges = movieChanges;
@@ -71,8 +73,10 @@ public sealed class NfoDriftPushLauncher(BackgroundJobRunner jobs, TaskActivityT
         }
 
         var activityId = activities.Start(ActivityName, "Starting…");
-        return jobs.Enqueue(ActivityName, async (services, ct) =>
+        var ran = false;
+        var queued = jobs.Enqueue(ActivityName, async (services, ct) =>
         {
+            ran = true;
             var progress = new Progress<TaskProgress>(p =>
             {
                 // Reported as a movie is started, and callbacks may arrive out of order or after the end.
@@ -93,19 +97,31 @@ public sealed class NfoDriftPushLauncher(BackgroundJobRunner jobs, TaskActivityT
             }
             finally
             {
-                // Before the job reads as ended: a client that polls until then may start the next push at once.
-                Volatile.Write(ref running, 0);
-                Update(job.Id, j => j with
-                {
-                    EndedAt = timeProvider.GetUtcNow().UtcDateTime,
-                    Processed = result is null ? j.Processed : j.MovieCount,
-                    Result = result,
-                    ErrorMessage = error,
-                });
-                activities.Complete(activityId, result is null ? $"Writing .nfo files failed: {error}" : Summary(result), failed: result is null);
+                End(job.Id, activityId, result, error);
                 movieChanges.NotifyChanged();
             }
         });
+
+        // A job the runner declined to start, or cancelled while it waited for a database vacuum (both only at shutdown),
+        // never reaches the body above, so the push would read as running forever.
+        return queued.ContinueWith(_ =>
+        {
+            if (!ran) End(job.Id, activityId, null, NotRunMessage);
+        }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+    }
+
+    private void End(string id, long activityId, NfoDriftPushResult? result, string? error)
+    {
+        // Before the job reads as ended: a client that polls until then may start the next push at once.
+        Volatile.Write(ref running, 0);
+        Update(id, j => j with
+        {
+            EndedAt = timeProvider.GetUtcNow().UtcDateTime,
+            Processed = result is null ? j.Processed : j.MovieCount,
+            Result = result,
+            ErrorMessage = error,
+        });
+        activities.Complete(activityId, result is null ? $"Writing .nfo files failed: {error}" : Summary(result), failed: result is null);
     }
 
     private void Update(string id, Func<NfoDriftPushJob, NfoDriftPushJob> change)

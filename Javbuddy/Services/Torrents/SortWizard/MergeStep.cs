@@ -181,6 +181,7 @@ public sealed class MergeStep(
     private void AttachToMergeJob(VrMergeJob job)
     {
         mergePollCts?.Cancel();
+        mergePollCts?.Dispose();
         mergePollCts = new CancellationTokenSource();
         _ = MergePollLoopAsync(job, mergePollCts.Token);
     }

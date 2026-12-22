@@ -30,6 +30,8 @@ public class QBittorrentClientTests
     {
         public HttpStatusCode RejectStatus = HttpStatusCode.Forbidden;
         public HttpStatusCode? CreateCategoryStatus;
+        public HttpStatusCode? AddStatus;
+        public string? AddBody;
         public string Version = "v5.3.1\n";
         public string TorrentsBody = "[]";
         public string? FilesBody;
@@ -60,6 +62,8 @@ public class QBittorrentClientTests
                 }),
                 "/api/v2/torrents/createCategory" => Respond(CreateCategoryStatus ?? HttpStatusCode.OK),
                 "/api/v2/torrents/createTags" or "/api/v2/torrents/delete" => Respond(HttpStatusCode.OK),
+                "/api/v2/torrents/add" when AddStatus is not null => Respond(AddStatus.Value),
+                "/api/v2/torrents/add" when AddBody is not null => Respond(HttpStatusCode.OK, AddBody),
                 "/api/v2/torrents/add" => Respond(HttpStatusCode.OK, """{"added_torrent_ids":["abc"],"failure_count":0,"pending_count":0,"success_count":1}"""),
                 _ => Respond(HttpStatusCode.NotFound)
             };
@@ -105,6 +109,28 @@ public class QBittorrentClientTests
 
         Assert.True((await CreateClient(server, factory).AddMagnetAsync("ABC-123", "magnet:?xt=urn:btih:abc")).Success);
         Assert.Contains(server.Requests, r => r.Path == "/api/v2/torrents/add");
+    }
+
+    [Fact]
+    public async Task Add_OfATorrentQBittorrentAlreadyHas_SaysSoInsteadOfTheBare409()
+    {
+        using var factory = await SeededFactoryAsync(category: "javbuddy");
+        var client = CreateClient(new FakeQBittorrent { AddStatus = HttpStatusCode.Conflict }, factory);
+
+        Assert.Equal(new QBittorrentAddResult(false, QBittorrentClient.NotAddedMessage), await client.AddMagnetAsync("ABC-123", "magnet:?xt=urn:btih:abc"));
+        Assert.Equal(new QBittorrentAddResult(false, QBittorrentClient.NotAddedMessage), await client.AddTorrentFileAsync("ABC-123", "abc.torrent", [1, 2, 3]));
+    }
+
+    // Before 5.2.0, reachable without an API key when its authentication is bypassed for Javbuddy's address.
+    [Theory]
+    [InlineData("Ok.", true)]
+    [InlineData("Fails.", false)]
+    public async Task Add_ToAnOlderQBittorrent_ReadsTheOutcomeFromTheBody(string body, bool added)
+    {
+        using var factory = await SeededFactoryAsync(category: "javbuddy");
+        var client = CreateClient(new FakeQBittorrent { AddBody = body }, factory);
+
+        Assert.Equal(new QBittorrentAddResult(added, added ? null : QBittorrentClient.NotAddedMessage), await client.AddMagnetAsync("ABC-123", "magnet:?xt=urn:btih:abc"));
     }
 
     [Theory]

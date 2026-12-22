@@ -157,13 +157,14 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var upper = search.Trim().ToUpper();
+            var term = search.Trim();
+            bool Matches(string name) => name.Contains(term, StringComparison.OrdinalIgnoreCase);
             nodes = nodes
-                .Where(n => n.Name.ToUpper().Contains(upper) || n.Subtags.Any(s => s.Name.ToUpper().Contains(upper)))
+                .Where(n => Matches(n.Name) || n.Subtags.Any(s => Matches(s.Name)))
                 .Select(n =>
                 {
-                    if (n.Name.ToUpper().Contains(upper)) return n;
-                    return n with { Subtags = n.Subtags.Where(s => s.Name.ToUpper().Contains(upper)).ToList() };
+                    if (Matches(n.Name)) return n;
+                    return n with { Subtags = n.Subtags.Where(s => Matches(s.Name)).ToList() };
                 })
                 .ToList();
         }
@@ -628,8 +629,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         if (tagsToIgnore.Count == 0) return 0;
 
         var existingIgnored = (await db.IgnoredTags.Select(i => i.Value).ToListAsync(ct))
-            .Select(v => v.ToUpper())
-            .ToHashSet();
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var ignoreIds = tagsToIgnore.Select(t => t.Id).ToList();
         var affectedMovieIds = await db.MovieTags
             .Where(mt => ignoreIds.Contains(mt.TagId))
@@ -639,7 +639,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
         foreach (var tag in tagsToIgnore)
         {
-            if (existingIgnored.Add(tag.Name.ToUpper()))
+            if (existingIgnored.Add(tag.Name))
             {
                 db.IgnoredTags.Add(new IgnoredTag { Value = tag.Name, MatchMode = TagMatchMode.CaseInsensitive });
             }
@@ -699,10 +699,10 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         // "UNCENSORED"), and case-variant source names can each want a replacement rule. Both sets
         // are keyed case-insensitively and updated after each source is processed, so later sources
         // see earlier sources' remappings and new rules without a flush in between.
-        var existingRuleValues = relevantRules.Select(r => r.SourceValue.ToUpper()).ToHashSet();
+        var existingRuleValues = relevantRules.Select(r => r.SourceValue).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var rulesCoveredByTarget = relevantRules
             .Where(r => r.TargetTagId == target.Id)
-            .Select(r => (r.MatchMode, Value: r.SourceValue.ToUpper()))
+            .Select(r => (r.MatchMode, Value: r.SourceValue.ToUpperInvariant()))
             .ToHashSet();
 
         foreach (var source in sources)
@@ -722,7 +722,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
             // matching what the former per-source SaveChanges exposed.
             var newlyCoveredByTarget = new List<(TagMatchMode MatchMode, string Value)>();
 
-            if (createReplacementRule && existingRuleValues.Add(source.Name.ToUpper()))
+            if (createReplacementRule && existingRuleValues.Add(source.Name))
             {
                 db.TagReplacementRules.Add(new TagReplacementRule
                 {
@@ -730,7 +730,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
                     MatchMode = TagMatchMode.CaseInsensitive,
                     TargetTagId = target.Id
                 });
-                newlyCoveredByTarget.Add((TagMatchMode.CaseInsensitive, source.Name.ToUpper()));
+                newlyCoveredByTarget.Add((TagMatchMode.CaseInsensitive, source.Name.ToUpperInvariant()));
             }
 
             foreach (var link in sourceLinksByTag[source.Id])
@@ -742,7 +742,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
             foreach (var rule in rulesBySourceTag[source.Id])
             {
-                var key = (rule.MatchMode, rule.SourceValue.ToUpper());
+                var key = (rule.MatchMode, rule.SourceValue.ToUpperInvariant());
                 if (rulesCoveredByTarget.Contains(key))
                 {
                     db.TagReplacementRules.Remove(rule);
