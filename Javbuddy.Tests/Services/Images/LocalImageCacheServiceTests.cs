@@ -338,6 +338,22 @@ public class LocalImageCacheServiceTests : IDisposable
         Assert.Equal(LocalImageCacheService.VariantThumb, Assert.Single(await db.CachedImages.ToListAsync()).Variant);
     }
 
+    // A JPEG only decodes at eighths of its size: the nearest one to a 400 px thumbnail is 275 px here.
+    [Theory]
+    [InlineData(LocalImageCacheService.RolePoster)]
+    [InlineData(LocalImageCacheService.RoleFanart)]
+    public async Task GetOrCreateBothAsync_ThumbnailsMode_ThumbnailIsAsLargeAsInFullMode(string role)
+    {
+        using var factory = new TestDbContextFactory();
+        cache.Settings = ImageCacheSettings.Default with { Mode = ImageCacheMode.Thumbnails };
+        var sourcePath = await WriteSourceAsync(role + ".jpg", width: 1480, height: 2200);
+
+        var (thumbPath, _) = await CreateService(factory, cache, LibraryWith(sourcePath)).GetOrCreateBothAsync("ABC-123", role, 0);
+
+        using var thumb = SKBitmap.Decode(thumbPath);
+        Assert.Equal(ImageConverter.ThumbMaxEdge, thumb.Height);
+    }
+
     [Theory]
     [InlineData(LocalImageCacheService.RolePoster, "poster.jfif")]
     [InlineData(LocalImageCacheService.RoleFanart, "fanart.jfif")]
@@ -351,10 +367,10 @@ public class LocalImageCacheServiceTests : IDisposable
         Assert.Equal("/library/" + fileName, await CreateService(factory, cache, libraryClient).ResolveSourcePathAsync("ABC-123", role, 0));
     }
 
-    private async Task<string> WriteSourceAsync(string fileName)
+    private async Task<string> WriteSourceAsync(string fileName, int width = 1200, int height = 1800)
     {
         var path = Path.Combine(cache.RootPath, fileName);
-        using var bitmap = new SKBitmap(1200, 1800);
+        using var bitmap = new SKBitmap(width, height);
         using (var canvas = new SKCanvas(bitmap)) canvas.Clear(SKColors.SteelBlue);
         using var data = bitmap.Encode(SKEncodedImageFormat.Jpeg, 85);
         await File.WriteAllBytesAsync(path, data.ToArray());
