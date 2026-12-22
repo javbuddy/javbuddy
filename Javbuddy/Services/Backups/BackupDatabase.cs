@@ -120,7 +120,8 @@ public static class BackupDatabase
     /// <paramref name="backupPath"/>, in one transaction: on any failure (such as a NUL character in text, which
     /// SQLite allows) nothing changes. The backup file is first migrated to the current schema, which
     /// brings a backup made by an older version up to date. New rows continue after the highest key the backed-up database
-    /// had given out, as they would have there. Returns the number of rows restored.</summary>
+    /// had given out, as they would have there, or after the highest key left in a table those migrations rebuilt. Returns the
+    /// number of rows restored.</summary>
     public static async Task<int> RestoreIntoPostgresAsync(string backupPath, string postgresConnectionString, CancellationToken ct)
     {
         await using var source = OpenContext(backupPath);

@@ -141,6 +141,7 @@ public sealed class PostgresBackupTests : IDisposable
     [InlineData("UPDATE sqlite_sequence SET seq = 2147483647", 3)]
     [InlineData("UPDATE sqlite_sequence SET seq = 9223372036854775807", 3)]
     [InlineData("INSERT INTO sqlite_sequence (name, seq) VALUES ('Tags', 9), ('Nope', 4), (NULL, 4)", 10)]
+    [InlineData("INSERT INTO sqlite_sequence (name, seq) VALUES (CAST(x'54FF' AS TEXT), 9), (CAST(x'54FE' AS TEXT), 9)", 3)]
     public async Task Restore_WithDamagedCounters_StillWorks_AndNeverReusesAKeyInUse(string damage, int nextTag)
     {
         using var sqlite = new BackupTestEnvironment();

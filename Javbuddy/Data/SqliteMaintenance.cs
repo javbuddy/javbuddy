@@ -48,9 +48,11 @@ public static class SqliteMaintenance
     /// SQLite lets anyone write to the table it keeps them in, which has no types or unique key.</summary>
     public static async Task<IReadOnlyDictionary<string, long>> GetLastKeysAsync(DatabaseFacade database, CancellationToken ct) =>
         (await database.SqlQueryRaw<TableSequence>(
-            "SELECT name AS \"Name\", MAX(seq) AS \"Seq\" FROM sqlite_sequence "
-            + "WHERE typeof(name) = 'text' AND typeof(seq) = 'integer' AND seq > 0 GROUP BY name").ToListAsync(ct))
-        .ToDictionary(s => s.Name, s => s.Seq, StringComparer.Ordinal);
+            "SELECT name AS \"Name\", seq AS \"Seq\" FROM sqlite_sequence "
+            + "WHERE typeof(name) = 'text' AND typeof(seq) = 'integer' AND seq > 0").ToListAsync(ct))
+        // Grouped here, not in SQL: names that differ there can read as the same string (invalid UTF-8).
+        .GroupBy(s => s.Name, StringComparer.Ordinal)
+        .ToDictionary(g => g.Key, g => g.Max(s => s.Seq), StringComparer.Ordinal);
 
     /// <summary>Raises the AUTOINCREMENT counters to at least <paramref name="lastKeys"/> (by table name), so a key that was
     /// given out before isn't given out again.</summary>
