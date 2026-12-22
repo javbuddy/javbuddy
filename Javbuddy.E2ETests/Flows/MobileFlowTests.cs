@@ -282,7 +282,7 @@ public class MobileFlowTests(E2EFixture fixture)
     public async Task SystemStatus_InA1024pxWindowWithAScrollbar_KeepsItsFiveColumns()
     {
         // Headless Chromium draws no scrollbar, so 17px are taken off the window for one.
-        var page = await fixture.NewPageAsync(new BrowserNewPageOptions { ViewportSize = new ViewportSize { Width = 1007, Height = 768 } });
+        var page = await fixture.NewPageAsync(new BrowserNewContextOptions { ViewportSize = new ViewportSize { Width = 1007, Height = 768 } });
         await page.GotoInteractiveAsync("/system/status");
         var row = page.Locator(".disk-space-row:not(.disk-space-header)").First;
         await Expect(row).ToBeVisibleAsync();

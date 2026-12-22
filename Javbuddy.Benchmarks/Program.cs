@@ -6,10 +6,16 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Backups;
+using Javbuddy.Services.LocalLibrary;
+using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tags;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 
 // Times Javbuddy's real queries against one database. Usage (Release build):
 //   dotnet run -c Release --project Javbuddy.Benchmarks -- --provider sqlite   --connection "Data Source=$HOME/bench/bench.db" --seed
@@ -91,7 +97,9 @@ var cachedGrid = new MovieGridQueryService(factory, new MovieLibraryOptionsCache
 var search = new SearchService(factory);
 var detail = new MovieDetailQueryService(factory);
 var actors = new ActorService(factory);
-var tags = new TagService(factory, null!);
+var localLibrary = new LocalLibraryClient(factory, new ConfigurationBuilder().Build(), new MemoryCache(new MemoryCacheOptions()),
+    new MediaInfoProber(factory), NullLogger<LocalLibraryClient>.Instance);
+var tags = new TagService(factory, new NfoSyncService(factory, localLibrary, NullLogger<NfoSyncService>.Instance));
 var scenes = new SceneWallQueryService(factory, new MovieSceneService(factory));
 var byAdded = new MovieGridSort("added", true, 0);
 
