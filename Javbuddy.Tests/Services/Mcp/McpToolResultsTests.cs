@@ -68,20 +68,20 @@ public sealed class McpToolResultsTests
         {
             ["skip"] = ["skip must be 0 or more."],
             ["take"] = ["take must be between 1 and 100."],
-            [""] = ["Send either id or code."],
+            [""] = ["Send either movieId or code."],
         }));
 
         Assert.Equal(
-            "Invalid arguments: skip must be 0 or more. take must be between 1 and 100. Send either id or code. (arguments: skip, take)",
+            "Invalid arguments: skip must be 0 or more. take must be between 1 and 100. Send either movieId or code. (arguments: skip, take)",
             Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
     }
 
     [Fact]
     public void Error_WithOnlyAnUnnamedField_AddsNothingToTheText()
     {
-        var result = McpToolResults.Error(ApiError.Invalid("", "Send either id or code, not both."));
+        var result = McpToolResults.Error(ApiError.Invalid("", "Send either movieId or code, not both."));
 
-        Assert.Equal("Invalid arguments: Send either id or code, not both.", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
+        Assert.Equal("Invalid arguments: Send either movieId or code, not both.", Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
     }
 
     [Fact]

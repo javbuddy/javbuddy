@@ -42,13 +42,13 @@ public sealed class McpLibraryTools(
 
     [McpServerTool(Name = "get_actor", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
-    [Description("One actor's profile, aliases, physical attributes and library counts, by id or by name (display name or alias; else a name search with a single hit).")]
+    [Description("One actor's profile, aliases, physical attributes and library counts, by actorId or by name (display name or alias; else a name search with a single hit).")]
     public async Task<CallToolResult> GetActor(
-        [Description("The actor's id.")] int? id = null,
-        [Description("The actor's name, instead of id.")] string? name = null,
+        [Description("The actor's id (id in actor results).")] int? actorId = null,
+        [Description("The actor's name, instead of actorId.")] string? name = null,
         CancellationToken ct = default)
     {
-        var actor = await McpResolvers.ResolveActorAsync(id, name, actors, ct);
+        var actor = await McpResolvers.ResolveActorAsync(actorId, name, actors, ct);
         if (!actor.IsSuccess) return McpToolResults.Error(actor.Error);
         return McpToolResults.From(
             await ApiActorOperations.GetDetailAsync(actor.Value.Id, actors, PathBase, ct),
@@ -59,7 +59,7 @@ public sealed class McpLibraryTools(
         UseStructuredContent = true, OutputSchemaType = typeof(Page<CatalogRelease>))]
     [Description("An actor's r18.dev releases the library neither tracks nor deleted, newest first, one page at a time. Needs the r18.dev dump imported.")]
     public async Task<CallToolResult> GetActorMissingReleases(
-        [Description("The actor's id.")] int actorId,
+        [Description("The actor's id (id in actor results).")] int actorId,
         [Description("How many to skip (default 0).")] int? skip = null,
         [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
@@ -125,7 +125,7 @@ public sealed class McpLibraryTools(
 
     [McpServerTool(Name = "list_discovery_candidates", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<DiscoverCandidateItem>))]
-    [Description("New releases found on studio sites, awaiting a decision (Movies > Discover), newest first, one page at a time. Add or dismiss each by its id; get_discovery_candidate has one's gallery.")]
+    [Description("New releases found on studio sites, awaiting a decision (Movies > Discover), newest first, one page at a time. Add or dismiss each by its id (as candidateId); get_discovery_candidate has one's gallery.")]
     public async Task<CallToolResult> ListDiscoveryCandidates(
         [Description("One studio's releases: its name as the releases give it (e.g. S1 NO.1 STYLE) or its source's name (e.g. S1), case ignored.")] string? studio = null,
         [Description("How many to skip (default 0).")] int? skip = null,
@@ -137,20 +137,20 @@ public sealed class McpLibraryTools(
         UseStructuredContent = true, OutputSchemaType = typeof(DiscoverCandidate))]
     [Description("Everything known about one discovered release, whatever its status (new, dismissed or added): its gallery, its actresses with their pages, when it was first seen.")]
     public async Task<CallToolResult> GetDiscoveryCandidate(
-        [Description("The candidate's id, from list_discovery_candidates.")] int id,
+        [Description("The candidate's id (id in list_discovery_candidates).")] int candidateId,
         CancellationToken ct = default) =>
         McpToolResults.From(
-            await ApiDiscoveryOperations.GetAsync(id, discovery, PathBase, ct),
+            await ApiDiscoveryOperations.GetAsync(candidateId, discovery, PathBase, ct),
             c => $"{c.Code}: {c.Title} ({c.Studio}), {ApiEnum.Name(c.Status)}.");
 
     [McpServerTool(Name = "add_discovery_candidate", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieAdd))]
     [Description("Add a discovered release to the library as wanted, looking up its metadata. One the library already tracks isn't added again: the existing movie comes back with added false.")]
     public async Task<CallToolResult> AddDiscoveryCandidate(
-        [Description("The candidate's id, from list_discovery_candidates.")] int id,
+        [Description("The candidate's id (id in list_discovery_candidates).")] int candidateId,
         CancellationToken ct = default)
     {
-        var outcome = await ApiDiscoveryOperations.AddAsync(id, discovery, ct);
+        var outcome = await ApiDiscoveryOperations.AddAsync(candidateId, discovery, ct);
         return !outcome.IsSuccess ? McpToolResults.Error(outcome.Error) : await McpMovieWriteTools.AddedAsync(outcome.Value, http, details, ct);
     }
 
@@ -158,12 +158,12 @@ public sealed class McpLibraryTools(
         UseStructuredContent = true, OutputSchemaType = typeof(McpDiscoveryDismiss))]
     [Description("Dismiss a discovered release, so it leaves the Discover list and later scans don't bring it back.")]
     public async Task<CallToolResult> DismissDiscoveryCandidate(
-        [Description("The candidate's id, from list_discovery_candidates.")] int id,
+        [Description("The candidate's id (id in list_discovery_candidates).")] int candidateId,
         CancellationToken ct = default)
     {
-        var outcome = await ApiDiscoveryOperations.DismissAsync(id, discovery, ct);
+        var outcome = await ApiDiscoveryOperations.DismissAsync(candidateId, discovery, ct);
         return !outcome.IsSuccess
             ? McpToolResults.Error(outcome.Error)
-            : McpToolResults.Ok(new McpDiscoveryDismiss(id, true), $"Dismissed release {id}.");
+            : McpToolResults.Ok(new McpDiscoveryDismiss(candidateId, true), $"Dismissed release {candidateId}.");
     }
 }
