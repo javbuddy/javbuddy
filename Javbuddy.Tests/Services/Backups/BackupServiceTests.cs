@@ -1,5 +1,7 @@
+using Javbuddy.Models;
 using Javbuddy.Services.Backups;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Backups;
 
@@ -71,14 +73,17 @@ public sealed class BackupServiceTests : IDisposable
         var entry = await env.Service.CreateAsync(BackupKind.Manual);
         Assert.Equal(entry.FileName, Assert.Single(env.Service.TryList()!).FileName);
 
-        // An import holds the lock while it reads its upload, which here never ends.
-        using var cts = new CancellationTokenSource();
-        var import = env.Service.ImportAsync(Javbuddy.Tests.TestSupport.ControlledStream.Blocking(), cts.Token);
-        Assert.Null(env.Service.TryList());
+        // A prune holds the lock while it reads the settings, which here waits.
+        var settings = Substitute.For<IBackupSettingsService>();
+        var reading = new TaskCompletionSource<BackupSettings>();
+        settings.GetEffectiveAsync(Arg.Any<CancellationToken>()).Returns(reading.Task);
+        var service = new BackupService(env.Location, settings, env.Time, NullLogger<BackupService>.Instance);
+        var prune = service.PruneAsync();
+        Assert.Null(service.TryList());
 
-        await cts.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => import);
-        Assert.NotNull(env.Service.TryList());
+        reading.SetResult(new BackupSettings());
+        await prune;
+        Assert.NotNull(service.TryList());
     }
 
     [Fact]
@@ -330,6 +335,123 @@ public sealed class BackupServiceTests : IDisposable
         Assert.False(applied);
         Assert.True(env.Service.RestorePending);
         Assert.Equal(5, await env.TagCountAsync());
+    }
+
+    [Fact]
+    public async Task SwapIn_WhenTheNewDatabaseCannotMoveIn_PutsTheDatabaseAndItsLogBack()
+    {
+        var path = env.Location.DatabasePath;
+        await WriteFilesAsync(path, "main", "wal", "shm");
+
+        Assert.ThrowsAny<IOException>(() => BackupRestoreApplier.SwapIn(path + ".missing", path, NullLogger.Instance));
+
+        Assert.Equal(["main", "wal", "shm"], await ReadFilesAsync(path));
+        Assert.Equal([null, null, null], await ReadFilesAsync(path + ".replaced"));
+    }
+
+    [Fact]
+    public async Task SwapIn_LeavesOnlyTheNewDatabase()
+    {
+        var path = env.Location.DatabasePath;
+        await WriteFilesAsync(path, "main", "wal", "shm");
+        await File.WriteAllTextAsync(path + ".new", "new");
+
+        BackupRestoreApplier.SwapIn(path + ".new", path, NullLogger.Instance);
+
+        Assert.Equal(["new", null, null], await ReadFilesAsync(path));
+        Assert.Equal([null, null, null], await ReadFilesAsync(path + ".replaced"));
+    }
+
+    [Theory]
+    [InlineData(false)] // killed after moving the main file aside
+    [InlineData(true)] // killed after moving its log too
+    public async Task ApplyPendingAsync_AfterARestoreKilledBeforeTheNewDatabaseArrived_PutsTheOldOneBack(bool logMovedToo)
+    {
+        var path = env.Location.DatabasePath;
+        await WriteFilesAsync(path, null, logMovedToo ? null : "wal", null);
+        await WriteFilesAsync(path + ".replaced", "main", logMovedToo ? "wal" : null, null);
+
+        Assert.False(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance));
+
+        Assert.Equal(["main", "wal", null], await ReadFilesAsync(path));
+        Assert.Equal([null, null, null], await ReadFilesAsync(path + ".replaced"));
+    }
+
+    [Fact]
+    public async Task ApplyPendingAsync_AfterARestoreKilledOnceTheNewDatabaseArrived_KeepsItAndNeverGivesItTheOldLog()
+    {
+        var path = env.Location.DatabasePath;
+        await WriteFilesAsync(path, "new", null, null);
+        await WriteFilesAsync(path + ".replaced", "main", "wal", "shm");
+
+        Assert.False(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance));
+
+        Assert.Equal(["new", null, null], await ReadFilesAsync(path));
+        Assert.Equal([null, null, null], await ReadFilesAsync(path + ".replaced"));
+    }
+
+    private static readonly string[] DatabaseFileSuffixes = ["", "-wal", "-shm"];
+
+    /// <summary>Makes the database, -wal and -shm files at <paramref name="path"/> hold these texts; null for no file.</summary>
+    private static async Task WriteFilesAsync(string path, params string?[] contents)
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        foreach (var (suffix, content) in DatabaseFileSuffixes.Zip(contents))
+        {
+            File.Delete(path + suffix);
+            if (content is not null) await File.WriteAllTextAsync(path + suffix, content);
+        }
+    }
+
+    private static async Task<List<string?>> ReadFilesAsync(string path)
+    {
+        var contents = new List<string?>();
+        foreach (var suffix in DatabaseFileSuffixes)
+        {
+            contents.Add(File.Exists(path + suffix) ? await File.ReadAllTextAsync(path + suffix) : null);
+        }
+        return contents;
+    }
+
+    [Fact]
+    public async Task ImportAsync_WhileTheUploadIsStillArriving_LetsABackupRun_AndSurvivesItsPrune()
+    {
+        await env.AddTagsAsync(3);
+        var exported = await env.Service.CreateAsync(BackupKind.Manual);
+        var bytes = await File.ReadAllBytesAsync(Path.Combine(env.Location.Folder, exported.FileName));
+        using var upload = new PausedStream(bytes);
+
+        var import = env.Service.ImportAsync(upload);
+        await upload.FirstRead.WaitAsync(TimeSpan.FromSeconds(30));
+        // Creating a backup also removes leftover scratch folders, which the import's isn't.
+        await env.Service.CreateAsync(BackupKind.Auto).WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.False(import.IsCompleted);
+        upload.Resume();
+        var result = await import.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal(3, (await env.Service.ListAsync()).Count);
+        Assert.Empty(Directory.GetDirectories(env.Location.Folder, ".tmp-*"));
+    }
+
+    /// <summary>Gives its first half at once and the rest only after <see cref="Resume"/>, like a slow upload.</summary>
+    private sealed class PausedStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        private readonly TaskCompletionSource paused = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource resumed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task FirstRead => paused.Task;
+
+        public void Resume() => resumed.TrySetResult();
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var half = Length / 2;
+            if (Position < half) return Read(buffer.Span[..(int)Math.Min(buffer.Length, half - Position)]);
+            paused.TrySetResult();
+            await resumed.Task.WaitAsync(cancellationToken);
+            return Read(buffer.Span);
+        }
     }
 
     [Fact]

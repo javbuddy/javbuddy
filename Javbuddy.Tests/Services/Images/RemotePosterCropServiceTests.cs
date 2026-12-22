@@ -3,6 +3,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.Images;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using SkiaSharp;
 
@@ -23,12 +24,14 @@ public class RemotePosterCropServiceTests : IDisposable
     }
 
     private readonly TempCache cache = new();
+    private readonly MemoryCache memoryCache = new(new MemoryCacheOptions());
     private readonly TestDbContextFactory factory = new();
     private readonly IImageCacheMaintenanceService maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
     public void Dispose()
     {
         factory.Dispose();
+        memoryCache.Dispose();
         if (Directory.Exists(cache.RootPath)) Directory.Delete(cache.RootPath, recursive: true);
         GC.SuppressFinalize(this);
     }
@@ -42,7 +45,7 @@ public class RemotePosterCropServiceTests : IDisposable
     }
 
     private RemotePosterCropService Create(FakeHttpMessageHandler handler) =>
-        new(new FakeHttpClientFactory(handler), cache, factory, maintenance, new InFlightImageConversions());
+        new(new FakeHttpClientFactory(handler), cache, factory, maintenance, new InFlightImageConversions(), memoryCache);
 
     private static FakeHttpMessageHandler Serving(byte[] bytes, int[]? hits = null) => new((_, _) =>
     {
@@ -51,6 +54,29 @@ public class RemotePosterCropServiceTests : IDisposable
         content.Headers.ContentType = new("image/png");
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
     });
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.OK)] // answers, but not with an image
+    public async Task GetOrCreateAsync_FailingUrl_IsNotDownloadedAgainOnTheNextRequest(HttpStatusCode status)
+    {
+        var requested = new List<string>();
+        FakeHttpMessageHandler Handler() => new((request, _) =>
+        {
+            requested.Add(request.RequestUri!.AbsoluteUri);
+            var content = new ByteArrayContent([1, 2, 3]);
+            content.Headers.ContentType = new("image/png");
+            return Task.FromResult(new HttpResponseMessage(status) { Content = content });
+        });
+
+        // A service per request, as in production.
+        Assert.Null(await Create(Handler()).GetOrCreateAsync("ABC-123", CoverUrl, LocalImageCacheService.VariantThumb));
+        Assert.Null(await Create(Handler()).GetOrCreateAsync("ABC-123", CoverUrl, LocalImageCacheService.VariantFull));
+        Assert.Equal([CoverUrl], requested);
+
+        // Only that URL: the movie's cover changing to another one is tried at once.
+        Assert.NotNull(await Create(Serving(LandscapeCover())).GetOrCreateAsync("ABC-123", "https://example.test/other.jpg", LocalImageCacheService.VariantThumb));
+    }
 
     [Fact]
     public async Task GetOrCreateAsync_DownloadsCropsAndCachesBothVariants()
@@ -177,7 +203,7 @@ public class RemotePosterCropServiceTests : IDisposable
         var handler = Serving(LandscapeCover());
         var http = Substitute.For<IHttpClientFactory>();
         http.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(handler, disposeHandler: false));
-        var service = new RemotePosterCropService(http, cache, factory, maintenance, new InFlightImageConversions());
+        var service = new RemotePosterCropService(http, cache, factory, maintenance, new InFlightImageConversions(), memoryCache);
 
         await service.GetOrCreateAsync("ABC-123", CoverUrl, LocalImageCacheService.VariantThumb);
 

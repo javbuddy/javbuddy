@@ -14,6 +14,26 @@ public static class ImageConverter
     public const int WebPQualityFull = 82; // Visually lossless / high quality
     public const int WebPQualityThumb = 85; // Compact thumbnail quality
 
+    /// <summary>The most pixels an image may have in its file, whatever its format: some decoders hold the whole image in
+    /// memory even when decoding it smaller. Above a 108-megapixel phone photo.</summary>
+    public const long MaxSourcePixels = 120_000_000;
+
+    /// <summary>The most pixels ever decoded into memory (4 bytes each). JPEG and WebP decode close to the size they are
+    /// needed at, so in practice this limits PNG and GIF, which only decode at full size; an 8K poster is 33 megapixels
+    /// and an A4 page scanned at 600 dpi 35.</summary>
+    public const long MaxDecodedPixels = 64_000_000;
+
+    /// <summary>Whether an image, going by its header, has too many pixels to be converted for the cache.</summary>
+    public static bool ExceedsPixelLimit(SKCodec codec)
+    {
+        var size = codec.Info.Size;
+        if (PixelCount(size) > MaxSourcePixels) return true;
+        var longerEdge = Math.Max(size.Width, size.Height);
+        return longerEdge > FullMaxEdge && PixelCount(codec.GetScaledDimensions((float)FullMaxEdge / longerEdge)) > MaxDecodedPixels;
+    }
+
+    private static long PixelCount(SKSizeI size) => (long)size.Width * size.Height;
+
     /// <summary>Converts sourcePath to WebP bytes. If maxEdge is given and the source's longer
     /// edge exceeds it, downscales (preserving aspect ratio) — never upscales. Pass maxEdge: null
     /// for full variant (capped at FullMaxEdge to keep cache size reasonable).</summary>
@@ -155,7 +175,8 @@ public static class ImageConverter
     /// <summary>Bakes an image's EXIF orientation into its pixels. Browsers show an oriented JPEG
     /// upright while SkiaSharp's decode returns the raw pixels, so a crop rect (or rotation) the
     /// browser computed would otherwise hit different pixels here. Returns the bytes unchanged when
-    /// there is no orientation to apply, else a lossless PNG of the upright image.</summary>
+    /// there is no orientation to apply, else a lossless PNG of the upright image, decoded at most
+    /// <c>FullMaxEdge * 2</c> on the longer edge like <see cref="RotateQuarterTurnToPng"/>.</summary>
     public static byte[] ApplyExifOrientation(byte[] sourceBytes)
     {
         SKEncodedOrigin origin;
@@ -171,9 +192,17 @@ public static class ImageConverter
             return sourceBytes;
         }
 
-        using var original = SKBitmap.Decode(sourceBytes);
-        if (original is null) return sourceBytes;
+        SKBitmap decoded;
+        try
+        {
+            decoded = DecodeScaledFromBytes(sourceBytes, FullMaxEdge * 2);
+        }
+        catch (InvalidOperationException ex) when (ex is not ImageTooLargeException)
+        {
+            return sourceBytes;
+        }
 
+        using var original = decoded;
         float w = original.Width, h = original.Height;
         var (matrix, swap) = origin switch
         {
@@ -306,21 +335,12 @@ public static class ImageConverter
     {
         try
         {
-            using var original = SKBitmap.Decode(posterFilePath);
-            if (original is null) return false;
+            using var original = DecodeScaled(posterFilePath, maxEdge: null);
 
             var aspectRatio = (double)original.Width / original.Height;
             if (aspectRatio <= 1.05) return false;
 
-            var (left, top, right, bottom) = PosterCropGeometry.ComputeCropRect(original.Width, original.Height);
-            var rect = new SKRectI(left, top, right, bottom);
-
-            using var cropped = new SKBitmap(rect.Width, rect.Height);
-            using (var canvas = new SKCanvas(cropped))
-            {
-                canvas.DrawBitmap(original, rect, new SKRect(0, 0, rect.Width, rect.Height), SKSamplingOptions.Default);
-            }
-
+            using var cropped = Crop(original, CoverCropRect(original.Width, original.Height));
             using var data = cropped.Encode(SKEncodedImageFormat.Jpeg, 92);
 
             var tmpFile = posterFilePath + ".tmp";
@@ -443,58 +463,38 @@ public static class ImageConverter
     private static SKBitmap DecodeBytesForCrop(byte[] sourceBytes, int maxEdge, Func<int, int, SKRectI> cropRect) =>
         DecodeBytes(sourceBytes, codec => DecodeWithCodecForCrop(codec, maxEdge, cropRect), fallbackMaxEdge: null);
 
-    private static SKBitmap DecodeFile(string sourcePath, Func<SKCodec, SKBitmap?> decode, int? fallbackMaxEdge)
-    {
-        try
-        {
-            using var stream = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 65536, useAsync: false);
-            using var codec = SKCodec.Create(stream);
-            if (codec is not null)
-            {
-                var bitmap = decode(codec);
-                if (bitmap is not null) return bitmap;
-            }
-        }
-        catch
-        {
-            // Fall back to regular decode on any codec exception
-        }
+    private static SKBitmap DecodeFile(string sourcePath, Func<SKCodec, SKBitmap?> decode, int? fallbackMaxEdge) =>
+        Decode(() => new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 65536, useAsync: false),
+            decode, fallbackMaxEdge, $"Could not decode image: {sourcePath}");
 
-        var full = SKBitmap.Decode(sourcePath)
-            ?? throw new InvalidOperationException($"Could not decode image: {sourcePath}");
+    private static SKBitmap DecodeBytes(byte[] sourceBytes, Func<SKCodec, SKBitmap?> decode, int? fallbackMaxEdge) =>
+        Decode(() => new MemoryStream(sourceBytes), decode, fallbackMaxEdge, "Could not decode image bytes.");
+
+    private static SKBitmap Decode(Func<Stream> open, Func<SKCodec, SKBitmap?> decode, int? fallbackMaxEdge, string error)
+    {
+        if (TryDecode(open, decode) is { } bitmap) return bitmap;
+
+        // An image that fails to decode at a reduced size may still decode at its own.
+        var full = TryDecode(open, codec => DecodeAt(codec, codec.Info)) ?? throw new InvalidOperationException(error);
         return DownscaleOwned(full, fallbackMaxEdge);
     }
 
-    private static SKBitmap DecodeBytes(byte[] sourceBytes, Func<SKCodec, SKBitmap?> decode, int? fallbackMaxEdge)
+    /// <summary>Null when the source can't be opened or decoded. Throws <see cref="ImageTooLargeException"/>, from the
+    /// header alone, when it has too many pixels.</summary>
+    private static SKBitmap? TryDecode(Func<Stream> open, Func<SKCodec, SKBitmap?> decode)
     {
         try
         {
-            using var stream = new MemoryStream(sourceBytes);
+            using var stream = open();
             using var codec = SKCodec.Create(stream);
-            if (codec is not null)
-            {
-                var bitmap = decode(codec);
-                if (bitmap is not null) return bitmap;
-            }
+            if (codec is null) return null;
+            if (PixelCount(codec.Info.Size) > MaxSourcePixels) throw new ImageTooLargeException(codec.Info.Size);
+            return decode(codec);
         }
-        catch
+        catch (Exception ex) when (ex is not ImageTooLargeException)
         {
-            // Fall back
+            return null;
         }
-
-        // SKBitmap.Decode(bytes) throws ArgumentNullException (from its null codec) instead of returning null
-        // for bytes that aren't an image, so callers catching InvalidOperationException would miss it.
-        SKBitmap? full;
-        try
-        {
-            full = SKBitmap.Decode(sourceBytes);
-        }
-        catch (ArgumentNullException)
-        {
-            full = null;
-        }
-
-        return DownscaleOwned(full ?? throw new InvalidOperationException("Could not decode image bytes."), fallbackMaxEdge);
     }
 
     private static SKBitmap? DecodeWithCodec(SKCodec codec, int? maxEdge)
@@ -516,18 +516,20 @@ public static class ImageConverter
     {
         var origInfo = codec.Info;
         var cropLongerEdge = LongerEdge(cropRect(origInfo.Width, origInfo.Height));
-        if (cropLongerEdge <= maxEdge)
-        {
-            return DecodeAt(codec, origInfo);
-        }
-
         // Codecs only decode at the scales they support (JPEG: n/8) and round to the nearest one,
         // which can land below the requested scale — step up until the crop still covers maxEdge.
-        var scale = (float)maxEdge / cropLongerEdge;
-        var dimensions = codec.GetScaledDimensions(scale);
+        var scale = Math.Min(1f, (float)maxEdge / cropLongerEdge);
+        var dimensions = scale < 1f ? codec.GetScaledDimensions(scale) : origInfo.Size;
         while (scale < 1f && LongerEdge(cropRect(dimensions.Width, dimensions.Height)) < maxEdge)
         {
             scale = Math.Min(1f, scale + (1f / 32));
+            dimensions = codec.GetScaledDimensions(scale);
+        }
+
+        // A small crop of a huge JPEG would need it whole: settle for a less sharp crop over too large a decode.
+        while (PixelCount(dimensions) > MaxDecodedPixels && scale > 1f / 8)
+        {
+            scale -= 1f / 8;
             dimensions = codec.GetScaledDimensions(scale);
         }
 
@@ -536,6 +538,8 @@ public static class ImageConverter
 
     private static SKBitmap? DecodeAt(SKCodec codec, SKImageInfo info)
     {
+        if (PixelCount(info.Size) > MaxDecodedPixels) throw new ImageTooLargeException(codec.Info.Size);
+
         var bitmap = new SKBitmap(info);
         var result = codec.GetPixels(info, bitmap.GetPixels());
         if (result == SKCodecResult.Success || result == SKCodecResult.IncompleteInput) return bitmap;
@@ -574,3 +578,8 @@ public static class ImageConverter
         return resized;
     }
 }
+
+/// <summary>An image with more pixels than <see cref="ImageConverter"/> decodes. An <see cref="InvalidOperationException"/>
+/// like the one an undecodable image gives, so whatever handles that handles this.</summary>
+public sealed class ImageTooLargeException(SKSizeI size)
+    : InvalidOperationException($"The image has too many pixels ({size.Width} × {size.Height}).");

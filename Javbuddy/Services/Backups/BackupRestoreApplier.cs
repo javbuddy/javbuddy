@@ -14,9 +14,13 @@ namespace Javbuddy.Services.Backups;
 public static class BackupRestoreApplier
 {
     /// <summary>True when a staged restore replaced the SQLite database. A restore that fails is kept staged (and logged),
-    /// so it is retried at the next start instead of silently vanishing; one that succeeds is consumed.</summary>
+    /// so it is retried at the next start instead of silently vanishing; one that succeeds is consumed. Throws only when
+    /// the current database was moved aside and can't be put back, and then the app must not start: it would create an
+    /// empty one in its place.</summary>
     public static async Task<bool> ApplyPendingAsync(BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct = default)
     {
+        // Before anything else, so a start after an interrupted restore finds the database where it belongs.
+        var leftoversGone = RecoverInterruptedSwap(location.DatabasePath, logger);
         if (!File.Exists(location.PendingDatabasePath))
         {
             return false;
@@ -26,6 +30,10 @@ public static class BackupRestoreApplier
         var swapPath = location.DatabasePath + ".restoring";
         try
         {
+            if (!leftoversGone)
+            {
+                throw new IOException($"The files an earlier restore set aside ({location.DatabasePath}{AsideSuffix}*) are in the way.");
+            }
             SqliteConnection.ClearAllPools();
             if (File.Exists(location.DatabasePath))
             {
@@ -33,13 +41,14 @@ public static class BackupRestoreApplier
             }
 
             File.Copy(location.PendingDatabasePath, swapPath, overwrite: true);
-            // Anything still in the old database's log belongs to the database being replaced, and is in the
-            // pre-restore backup.
-            File.Delete(location.DatabasePath + "-wal");
-            File.Delete(location.DatabasePath + "-shm");
-            File.Move(swapPath, location.DatabasePath, overwrite: true);
+            using (var staged = new FileStream(swapPath, FileMode.Open, FileAccess.ReadWrite))
+            {
+                // On the disk before the current database makes way for it.
+                staged.Flush(flushToDisk: true);
+            }
+            SwapIn(swapPath, location.DatabasePath, logger);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not (OperationCanceledException or DatabaseSetAsideException))
         {
             logger.LogError(ex, "Applying the staged database restore failed; keeping the current database and the staged restore.");
             TryDelete(swapPath, logger);
@@ -50,6 +59,80 @@ public static class BackupRestoreApplier
         RemovePendingFolder(location, logger);
         return true;
     }
+
+    /// <summary>What the current database's files are renamed to while a restore replaces them.</summary>
+    private const string AsideSuffix = ".replaced";
+
+    private static readonly string[] SidecarSuffixes = ["-wal", "-shm"];
+
+    /// <summary>Replaces the database with <paramref name="newPath"/>: its files are renamed out of the way, the write-ahead
+    /// log with them (it can hold commits the main file doesn't), the new file is renamed in, and the old ones are deleted.
+    /// If any rename fails, the old files go back and it throws. The main file is the first to move aside and the last to
+    /// come back or be deleted, so while it is aside <see cref="RecoverInterruptedSwap"/> can tell how far a run that was
+    /// killed got.</summary>
+    public static void SwapIn(string newPath, string databasePath, ILogger logger)
+    {
+        try
+        {
+            foreach (var suffix in (string[])["", .. SidecarSuffixes])
+            {
+                if (File.Exists(databasePath + suffix))
+                {
+                    File.Move(databasePath + suffix, databasePath + AsideSuffix + suffix);
+                }
+            }
+            File.Move(newPath, databasePath);
+        }
+        catch (Exception)
+        {
+            PutBack(databasePath, logger);
+            throw;
+        }
+        DeleteAside(databasePath, logger);
+    }
+
+    /// <summary>Finishes or undoes a swap that a killed process left halfway. With the main file aside and none in its
+    /// place, the new database never arrived, so the old one goes back; with one in its place, it did, and the old files
+    /// (kept in the pre-restore backup) are deleted. False when some of those couldn't be deleted.</summary>
+    private static bool RecoverInterruptedSwap(string databasePath, ILogger logger)
+    {
+        if (File.Exists(databasePath + AsideSuffix) && !File.Exists(databasePath))
+        {
+            PutBack(databasePath, logger);
+            logger.LogWarning("Put the database back after a restore that was interrupted.");
+            return true;
+        }
+        return DeleteAside(databasePath, logger);
+    }
+
+    private static void PutBack(string databasePath, ILogger logger)
+    {
+        try
+        {
+            foreach (var suffix in (string[])[.. SidecarSuffixes, ""])
+            {
+                if (File.Exists(databasePath + AsideSuffix + suffix))
+                {
+                    File.Move(databasePath + AsideSuffix + suffix, databasePath + suffix);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogCritical(ex, "Could not put the database back after a failed restore. It is at {Path}, with its -wal and -shm files "
+                + "next to it if it had any; the next start tries again.", databasePath + AsideSuffix);
+            throw new DatabaseSetAsideException(databasePath + AsideSuffix, ex);
+        }
+    }
+
+    /// <summary>Sidecars first: one left without its main file would be taken for part of a later swap.</summary>
+    private static bool DeleteAside(string databasePath, ILogger logger) =>
+        SidecarSuffixes.All(suffix => TryDelete(databasePath + AsideSuffix + suffix, logger))
+        && TryDelete(databasePath + AsideSuffix, logger);
+
+    /// <summary>The database is still where <see cref="SwapIn"/> set it aside, so there is none to start with.</summary>
+    private sealed class DatabaseSetAsideException(string path, Exception inner)
+        : IOException($"The database could not be put back from {path} after a failed restore.", inner);
 
     /// <summary>True when a staged restore replaced the Postgres database's contents. Call it after migrations, so the
     /// schema exists. As with SQLite, a failed restore stays staged and the data stays as it was; unlike SQLite, a current
@@ -186,15 +269,17 @@ public static class BackupRestoreApplier
         }
     }
 
-    private static void TryDelete(string path, ILogger logger)
+    private static bool TryDelete(string path, ILogger logger)
     {
         try
         {
             File.Delete(path);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             logger.LogWarning(ex, "Could not remove {Path}.", path);
+            return false;
         }
     }
 
