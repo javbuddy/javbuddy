@@ -5,6 +5,7 @@ using Javbuddy.Services.Movies;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Trickplay;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -37,7 +38,7 @@ public class ClipPlayerModalTests : BunitContext
         Services.AddSingleton(highlightTrickplay);
         // A real queue whose worker resolves workerTrickplay, so a test can drive a "generated" event.
         var workerServices = new ServiceCollection().AddSingleton(workerTrickplay).BuildServiceProvider();
-        mediaQueue = new SceneMediaQueue(workerServices.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
+        mediaQueue = TestServices.SceneMediaQueue(workerServices.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
         Services.AddSingleton(mediaQueue);
         JSInterop.Mode = JSRuntimeMode.Loose;
         streamService.GetMainFilePathAsync(Arg.Any<int>()).Returns((string?)null);

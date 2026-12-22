@@ -28,7 +28,7 @@ public sealed record LibraryStagingEntry(string TargetPath, string StagingPath, 
 /// staging file gone); anything ambiguous is left alone and logged. An entry whose folder can't be
 /// seen at all (an unmounted share, a library root that isn't there yet) is kept untouched for a
 /// later start, never read as "the video is gone".</summary>
-public sealed class LibraryStagingJournal(string directory, ILogger<LibraryStagingJournal>? logger = null)
+public sealed class LibraryStagingJournal(string directory, ILogger<LibraryStagingJournal> logger)
 {
     private const string EntryExtension = ".json";
 
@@ -38,7 +38,7 @@ public sealed class LibraryStagingJournal(string directory, ILogger<LibraryStagi
     public static readonly TimeSpan NothingVisibleRetention = TimeSpan.FromDays(30);
 
     private readonly ConcurrentDictionary<string, byte> live = new();
-    private readonly ILogger<LibraryStagingJournal>? logger = logger;
+    private readonly ILogger<LibraryStagingJournal> logger = logger;
 
     /// <summary>The journal folder used by the app: "file-operations" in the data folder.</summary>
     public static string ResolveDirectory(IConfiguration configuration, string contentRootPath) =>
@@ -94,14 +94,14 @@ public sealed class LibraryStagingJournal(string directory, ILogger<LibraryStagi
             }
             catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
             {
-                logger?.LogWarning(ex, "Ignoring unreadable file-operation journal entry {Path}", path);
+                logger.LogWarning(ex, "Ignoring unreadable file-operation journal entry {Path}", path);
                 continue;
             }
 
             if (entry is null || !IsOwnEntry(entry))
             {
                 // Never act on paths that don't look like what this class records.
-                logger?.LogWarning("Discarding file-operation journal entry {Path}: its paths aren't Javbuddy staging or backup names", path);
+                logger.LogWarning("Discarding file-operation journal entry {Path}: its paths aren't Javbuddy staging or backup names", path);
                 BestEffortFile.TryDeleteFile(path);
                 continue;
             }
@@ -128,7 +128,7 @@ public sealed class LibraryStagingJournal(string directory, ILogger<LibraryStagi
             var dir = Path.GetDirectoryName(target);
             if (dir is null || !System.IO.Directory.Exists(dir))
             {
-                logger?.LogInformation("Keeping the file-operation journal entry for {Target}: its folder isn't reachable right now", target);
+                logger.LogInformation("Keeping the file-operation journal entry for {Target}: its folder isn't reachable right now", target);
                 return false;
             }
 
@@ -151,7 +151,7 @@ public sealed class LibraryStagingJournal(string directory, ILogger<LibraryStagi
                     // Killed between parking the original and moving the new file in: put it back.
                     File.Move(backup!, target);
                     targetExists = true;
-                    logger?.LogWarning("Restored {Target} from {Backup}, left by an interrupted video rewrite", target, backup);
+                    logger.LogWarning("Restored {Target} from {Backup}, left by an interrupted video rewrite", target, backup);
                 }
                 else if (!stagingExists && entry.CommittedLength is { } committed && new FileInfo(target).Length == committed)
                 {
@@ -159,13 +159,13 @@ public sealed class LibraryStagingJournal(string directory, ILogger<LibraryStagi
                     // was deleted: the file at the target is the committed one, the staging file is
                     // gone because it became the target.
                     File.Delete(backup!);
-                    logger?.LogInformation("Deleted {Backup}, the original of {Target} left by an interrupted video rewrite that had already completed", backup, target);
+                    logger.LogInformation("Deleted {Backup}, the original of {Target} left by an interrupted video rewrite that had already completed", backup, target);
                 }
                 else
                 {
                     // Both a file at the target and the parked original, but nothing proves the
                     // target is the finished new file. Keep both for a person to sort out.
-                    logger?.LogWarning("Keeping {Backup} and {Target}: an interrupted video rewrite left both and it can't be told which is the good copy", backup, target);
+                    logger.LogWarning("Keeping {Backup} and {Target}: an interrupted video rewrite left both and it can't be told which is the good copy", backup, target);
                     return false;
                 }
             }
@@ -176,19 +176,19 @@ public sealed class LibraryStagingJournal(string directory, ILogger<LibraryStagi
                 {
                     // Neither the original nor its parked copy is there; the staging file may be the
                     // only copy of the video left, so it's kept for a person to look at.
-                    logger?.LogWarning("Keeping {Staging}: {Target} and its backup are both missing, so it may be the only copy left", staging, target);
+                    logger.LogWarning("Keeping {Staging}: {Target} and its backup are both missing, so it may be the only copy left", staging, target);
                     return false;
                 }
 
                 File.Delete(staging);
-                logger?.LogInformation("Deleted {Staging}, left by an interrupted video rewrite or merge", staging);
+                logger.LogInformation("Deleted {Staging}, left by an interrupted video rewrite or merge", staging);
             }
 
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger?.LogWarning(ex, "Could not clean up after an interrupted video rewrite of {Target}; will retry on the next start", target);
+            logger.LogWarning(ex, "Could not clean up after an interrupted video rewrite of {Target}; will retry on the next start", target);
             return false;
         }
     }
@@ -245,7 +245,7 @@ public sealed class LibraryStagingJournal(string directory, ILogger<LibraryStagi
         var leftover = File.Exists(entry.StagingPath) || (entry.BackupPath is { } backup && File.Exists(backup));
         if (leftover)
         {
-            logger?.LogWarning("A staging or backup file for {Target} couldn't be removed; it will be cleaned up on the next start", entry.TargetPath);
+            logger.LogWarning("A staging or backup file for {Target} couldn't be removed; it will be cleaned up on the next start", entry.TargetPath);
         }
         else
         {

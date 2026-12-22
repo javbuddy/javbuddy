@@ -187,6 +187,10 @@ else
     private bool initialized;
     private bool restoredFromPersistedState;
 
+    // The target this page was opened with, kept for OnParametersSetAsync: while OnInitializedAsync awaits its queries the
+    // page renders once, and that first render consumes the pending one. Prerendered state already carries it.
+    private MovieFilterNavigationTarget? initialNavigationTarget;
+
     // The studio, genre, actor and actor-tag lists. A page restored from its prerendered state loads them after the
     // circuit starts, and a filter change in the meantime must not take their emptiness for "the library has none"
     // and drop the saved selections (see NormalizeFiltersToLibrary).
@@ -277,6 +281,7 @@ else
             }
         }
 
+        initialNavigationTarget = FilterNavigationState.PeekPendingFilter();
         await LoadLibraryOptionsAsync();
         NormalizeFiltersToLibrary();
         await LoadStatusCountsAsync();
@@ -523,7 +528,8 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
-        var pendingFilter = FilterNavigationState.PeekPendingFilter();
+        var pendingFilter = FilterNavigationState.PeekPendingFilter() ?? initialNavigationTarget;
+        initialNavigationTarget = null;
         var targetStudio = pendingFilter?.Studio;
         var targetGenre = pendingFilter?.Genre;
         var targetCodePrefix = pendingFilter?.CodePrefix;
@@ -838,9 +844,7 @@ else
 
     private MoviesViewState ViewState => filters.ToViewState() with { BrowseReleases = browse.Active, CatalogFilter = browse.Filter };
 
-    // The Filter menu's catalog options load in the background rather than being awaited here: an
-    // awaited OnInitializedAsync renders first, and that first render consumes a pending
-    // MovieFilterNavigationState target before OnParametersSetAsync can read it.
+    // The Filter menu's catalog options load in the background, so they don't hold up the page.
     private void ApplyReleasesBrowseState(MoviesViewState state)
     {
         browse.Restore(state);

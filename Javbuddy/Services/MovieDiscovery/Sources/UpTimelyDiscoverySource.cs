@@ -1,6 +1,5 @@
 using System.Net.Http.Headers;
 using Javbuddy.Services.Infrastructure;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.Services.MovieDiscovery.Sources;
 
@@ -18,12 +17,11 @@ public class UpTimelyDiscoverySource(
     StudioLogo? logo,
     string studio,
     IHttpClientFactory httpClientFactory,
-    ILogger<UpTimelyDiscoverySource>? logger = null) : IStudioDiscoverySource
+    ILogger<UpTimelyDiscoverySource> logger) : IStudioDiscoverySource
 {
     private const int GalleryFetchConcurrency = 6;
 
     private readonly UpTimelyHtmlParser parser = new(baseUrl, studio);
-    private readonly ILogger<UpTimelyDiscoverySource> logger = logger ?? NullLogger<UpTimelyDiscoverySource>.Instance;
 
     public string SourceName => sourceName;
 

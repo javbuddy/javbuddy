@@ -11,9 +11,8 @@ namespace Javbuddy.Services.Tasks;
 /// <summary>Wraps a single IScheduledTask execution with a persisted ScheduledTaskRun row —
 /// queued/started/ended, success/failure, and a summary — so both the automatic scheduler and
 /// a manual "Run Now" click get identical history tracking.</summary>
-public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, JavbuddyMetrics metrics, ScheduledTaskChangeNotifier changeNotifier, ScheduledTaskCancellationRegistry cancellationRegistry, ScheduledTaskRunTracker tracker, ILogger<ScheduledTaskRunner> logger, DatabaseMaintenanceGate? maintenanceGate = null)
+public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, JavbuddyMetrics metrics, ScheduledTaskChangeNotifier changeNotifier, ScheduledTaskCancellationRegistry cancellationRegistry, ScheduledTaskRunTracker tracker, ILogger<ScheduledTaskRunner> logger, DatabaseMaintenanceGate maintenanceGate)
 {
-
     private static readonly TimeSpan RunRetention = TimeSpan.FromDays(90);
 
     /// <param name="onRecorded">Called once the run's "queued" row is saved (at once for a task that records no
@@ -36,7 +35,7 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
         try
         {
             // Before the queued row is saved, which a running vacuum would block too.
-            using var access = maintenanceGate is not null && !task.EntersMaintenanceGateItself ? await EnterGateAsync(maintenanceGate, onRecorded, ct) : null;
+            using var access = task.EntersMaintenanceGateItself ? null : await EnterGateAsync(onRecorded, ct);
             completion = await RunClaimedAsync(task, ct, onRecorded);
         }
         finally
@@ -47,9 +46,9 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
         return true;
     }
 
-    private static async Task<IDisposable> EnterGateAsync(DatabaseMaintenanceGate gate, Action? onWaiting, CancellationToken ct)
+    private async Task<IDisposable> EnterGateAsync(Action? onWaiting, CancellationToken ct)
     {
-        var entering = gate.EnterSharedAsync(ct);
+        var entering = maintenanceGate.EnterSharedAsync(ct);
         if (!entering.IsCompleted) onWaiting?.Invoke();
         return await entering;
     }

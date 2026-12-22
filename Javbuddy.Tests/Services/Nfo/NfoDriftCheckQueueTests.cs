@@ -1,4 +1,5 @@
 using Javbuddy.Services.Nfo;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -23,7 +24,7 @@ public sealed class NfoDriftCheckQueueTests
             return Task.FromResult<ActorNfoConflictCheckResult>(null!);
         });
         var services = new ServiceCollection().AddSingleton(nfo).BuildServiceProvider();
-        using var queue = new NfoDriftCheckQueue(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<NfoDriftCheckQueue>.Instance);
+        using var queue = TestServices.NfoDriftCheckQueue(services.GetRequiredService<IServiceScopeFactory>(), NullLogger<NfoDriftCheckQueue>.Instance);
 
         queue.Enqueue([1, 2, 2, 3]);
         await queue.StartAsync(CancellationToken.None);

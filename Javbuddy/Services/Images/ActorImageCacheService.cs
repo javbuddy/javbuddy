@@ -4,7 +4,6 @@ using Javbuddy.Services.Common;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.Services.Images;
 
@@ -66,14 +65,12 @@ public class ActorImageCacheService(
     ILocalImageCache imageCache,
     IDbContextFactory<AppDbContext> dbFactory,
     IImageCacheMaintenanceService cacheMaintenance,
-    IHttpClientFactory? httpClientFactory = null,
-    ILogger<ActorImageCacheService>? logger = null,
-    IActorImageDataStore? dataStore = null,
-    ImageUploadSettings? uploadSettings = null,
-    InFlightImageConversions? inFlightConversions = null) : IActorImageCacheService
+    IHttpClientFactory httpClientFactory,
+    ILogger<ActorImageCacheService> logger,
+    IActorImageDataStore dataStore,
+    ImageUploadSettings uploadSettings,
+    InFlightImageConversions inFlightConversions) : IActorImageCacheService
 {
-    private readonly InFlightImageConversions inFlightConversions = inFlightConversions ?? new();
-    private readonly ImageUploadSettings uploadSettings = uploadSettings ?? ImageUploadSettings.Default;
     public const string VariantThumb = "thumb";
     public const string VariantFull = "full";
     public const string VariantSource = "source";
@@ -84,9 +81,8 @@ public class ActorImageCacheService(
     private readonly ILocalImageCache imageCache = imageCache;
     private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
     private readonly IImageCacheMaintenanceService cacheMaintenance = cacheMaintenance;
-    private readonly IHttpClientFactory? httpClientFactory = httpClientFactory;
-    private readonly ILogger<ActorImageCacheService> logger = logger ?? NullLogger<ActorImageCacheService>.Instance;
-    private readonly IActorImageDataStore? dataStore = dataStore;
+    private readonly IHttpClientFactory httpClientFactory = httpClientFactory;
+    private readonly IActorImageDataStore dataStore = dataStore;
 
     public async Task<ImageServingResult> GetOrCreateAsync(int actorId, string variant, CancellationToken ct = default)
     {
@@ -112,8 +108,6 @@ public class ActorImageCacheService(
 
     private async Task<StoredObject?> OpenSourceAsync(int actorId, CancellationToken ct)
     {
-        if (dataStore is null) return null;
-
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var source = await db.ActorImages
             .AsNoTracking()
@@ -150,7 +144,7 @@ public class ActorImageCacheService(
                 return (customThumbPath, customFullPath);
             }
 
-            if (customFull.SourceStorageId is { } customSourceStorageId && dataStore is not null)
+            if (customFull.SourceStorageId is { } customSourceStorageId)
             {
                 var sourceBytes = await dataStore.ReadAsync(customSourceStorageId, customFull.SourceExtension, ct);
                 if (sourceBytes is not null)
@@ -287,7 +281,7 @@ public class ActorImageCacheService(
                     return (thumbPath, fullPath);
                 }
 
-                if (remoteThumb.SourceStorageId is { } remoteSourceStorageId && dataStore is not null)
+                if (remoteThumb.SourceStorageId is { } remoteSourceStorageId)
                 {
                     var sourceBytes = await dataStore.ReadAsync(remoteSourceStorageId, remoteThumb.SourceExtension, ct);
                     if (sourceBytes is not null)
@@ -330,12 +324,8 @@ public class ActorImageCacheService(
 
         var thumbStorageId = thumbExisting?.StorageId ?? Guid.NewGuid();
         var fullStorageId = fullExisting?.StorageId ?? Guid.NewGuid();
-        var sourceStorageId = dataStore is null ? (Guid?)null : Guid.NewGuid();
-        string? sourceExtension = null;
-        if (sourceStorageId is { } sourceId)
-        {
-            sourceExtension = await dataStore!.WriteAsync(sourceId, await File.ReadAllBytesAsync(srcPath, ct), ct);
-        }
+        var sourceStorageId = Guid.NewGuid();
+        var sourceExtension = await dataStore.WriteAsync(sourceStorageId, await File.ReadAllBytesAsync(srcPath, ct), ct);
 
         var destThumbPath = imageCache.GetStoragePath(thumbStorageId);
         var destFullPath = imageCache.GetStoragePath(fullStorageId);
@@ -398,12 +388,8 @@ public class ActorImageCacheService(
             ? ImageConverter.CropAndConvertToBothWebP(imageBytes, cropRect, qualityFull: imageCache.QualityFull, qualityThumb: imageCache.QualityThumb)
             : ImageConverter.ConvertBytesToBothWebP(imageBytes, qualityFull: imageCache.QualityFull, qualityThumb: imageCache.QualityThumb), ct);
 
-        var sourceStorageId = dataStore is null ? (Guid?)null : Guid.NewGuid();
-        string? sourceExtension = null;
-        if (sourceStorageId is { } sourceId)
-        {
-            sourceExtension = await dataStore!.WriteAsync(sourceId, imageBytes, ct);
-        }
+        var sourceStorageId = Guid.NewGuid();
+        var sourceExtension = await dataStore.WriteAsync(sourceStorageId, imageBytes, ct);
 
         var existingList = await db.ActorImages.AsNoTracking().Where(a => a.ActorId == actorId).ToListAsync(ct);
         var thumbExisting = existingList.FirstOrDefault(a => a.Variant == VariantThumb);
@@ -622,16 +608,10 @@ public class ActorImageCacheService(
             return (existingThumbPath, existingFullPath ?? existingThumbPath);
         }
 
-        if (httpClientFactory is null)
-        {
-            logger?.LogWarning("Cannot download remote actor image for actor {ActorId}: IHttpClientFactory is not available", actorId);
-            return (null, null);
-        }
-
         var download = await RemoteImageDownloader.DownloadProviderImageAsync(httpClientFactory.CreateClient(RemoteImageDownloader.ImportClientName), remoteImageUrl, ct);
         if (download.Bytes is not { } sourceBytes)
         {
-            logger?.LogWarning(download.Error, "Failed to download remote actor image for actor {ActorId} from {Url}: {Failure}", actorId, remoteImageUrl, download.Failure);
+            logger.LogWarning(download.Error, "Failed to download remote actor image for actor {ActorId} from {Url}: {Failure}", actorId, remoteImageUrl, download.Failure);
             return (null, null);
         }
 
@@ -646,18 +626,14 @@ public class ActorImageCacheService(
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            logger?.LogWarning(ex, "Failed to decode/convert downloaded actor image for actor {ActorId} from {Url}", actorId, remoteImageUrl);
+            logger.LogWarning(ex, "Failed to decode/convert downloaded actor image for actor {ActorId} from {Url}", actorId, remoteImageUrl);
             return (null, null);
         }
 
         var thumbStorageId = remoteThumb?.StorageId ?? Guid.NewGuid();
         var fullStorageId = remoteFull?.StorageId ?? Guid.NewGuid();
-        var sourceStorageId = dataStore is null ? (Guid?)null : Guid.NewGuid();
-        string? sourceExtension = null;
-        if (sourceStorageId is { } sourceId)
-        {
-            sourceExtension = await dataStore!.WriteAsync(sourceId, sourceBytes, ct);
-        }
+        var sourceStorageId = Guid.NewGuid();
+        var sourceExtension = await dataStore.WriteAsync(sourceStorageId, sourceBytes, ct);
 
         var destThumbPath = imageCache.GetStoragePath(thumbStorageId);
         var destFullPath = imageCache.GetStoragePath(fullStorageId);
@@ -704,15 +680,10 @@ public class ActorImageCacheService(
     public async Task<ActorImageDownloadResult> DownloadImageFromUrlAsync(string url, CancellationToken ct = default)
     {
         var urlFailure = RemoteImageDownloader.TryParseUrl(url, out var uri);
-        if (urlFailure == RemoteImageDownloadFailure.None && httpClientFactory is null)
-        {
-            return new(false, ErrorMessage: "HTTP client service is not available.");
-        }
-
         var download = urlFailure != RemoteImageDownloadFailure.None
             ? new RemoteImageDownloadResult(urlFailure)
             : await RemoteImageDownloader.DownloadAsync(
-                httpClientFactory!.CreateClient(RemoteImageDownloader.ImportClientName),
+                httpClientFactory.CreateClient(RemoteImageDownloader.ImportClientName),
                 uri!,
                 uploadSettings.MaxSizeBytes,
                 ct,
@@ -765,7 +736,7 @@ public class ActorImageCacheService(
     /// Deletes every source the actor's rows referenced before an upsert replaced them, whatever its origin
     /// (library, remote, or custom), since the upsert leaves nothing else pointing at it.
     /// </summary>
-    private async Task DeletePreviousSourcesAsync(IEnumerable<ActorImage> previousImages, Guid? currentSourceStorageId)
+    private async Task DeletePreviousSourcesAsync(IEnumerable<ActorImage> previousImages, Guid currentSourceStorageId)
     {
         foreach (var previous in previousImages
             .Where(image => image.SourceStorageId is { } id && id != currentSourceStorageId)
@@ -777,7 +748,7 @@ public class ActorImageCacheService(
 
     /// <summary>Runs after the rows no longer reference the source, so it isn't cancelled.</summary>
     private Task DeleteSourceAsync(Guid sourceStorageId, string? sourceExtension) =>
-        dataStore?.DeleteAsync(sourceStorageId, sourceExtension, CancellationToken.None) ?? Task.CompletedTask;
+        dataStore.DeleteAsync(sourceStorageId, sourceExtension, CancellationToken.None);
 
     private void TryDeleteStorageFile(Guid storageId)
     {

@@ -49,7 +49,7 @@ public sealed class MovieExtraFanartServiceTests : IDisposable
         : [];
 
     private MovieExtraFanartService CreateService(IHttpClientFactory? http = null) =>
-        new(factory, client, client, client, cache, http ?? Substitute.For<IHttpClientFactory>());
+        TestServices.MovieExtraFanartService(factory, client, client, client, cache, http ?? Substitute.For<IHttpClientFactory>());
 
     private static byte[] Image(SKEncodedImageFormat format)
     {
@@ -200,7 +200,7 @@ public sealed class MovieExtraFanartServiceTests : IDisposable
             db.SaveChanges();
         }
         var first = CreateService();
-        var second = new MovieExtraFanartService(otherFactory, client, client, client, cache, Substitute.For<IHttpClientFactory>());
+        var second = TestServices.MovieExtraFanartService(otherFactory, client, client, client, cache, Substitute.For<IHttpClientFactory>());
 
         for (var round = 0; round < 10; round++)
         {
@@ -217,7 +217,7 @@ public sealed class MovieExtraFanartServiceTests : IDisposable
     [Fact]
     public async Task AddAsync_TooLarge_Fails()
     {
-        var service = new MovieExtraFanartService(factory, client, client, client, cache, Substitute.For<IHttpClientFactory>(), new ImageUploadSettings(MaxSizeMb: 1));
+        var service = TestServices.MovieExtraFanartService(factory, client, client, client, cache, Substitute.For<IHttpClientFactory>(), new ImageUploadSettings(MaxSizeMb: 1));
         var big = new ExtraFanartUploadItem(() => new MemoryStream(new byte[2 * 1024 * 1024]), 2 * 1024 * 1024);
 
         var result = await service.AddAsync(movieId, [big]);

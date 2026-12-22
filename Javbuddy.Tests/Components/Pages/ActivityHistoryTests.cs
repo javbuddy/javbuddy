@@ -21,9 +21,9 @@ public class ActivityHistoryTests : InteractiveBunitContext
     {
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton(new TorrentChangeNotifier());
+        Services.AddSingleton(TestServices.TorrentChangeNotifier());
         Services.AddScoped<ITorrentHistoryService, TorrentHistoryService>();
-        Services.AddScoped<IDeletedMovieService>(_ => new DeletedMovieService(factory, new MovieChangeNotifier()));
+        Services.AddScoped<IDeletedMovieService>(_ => new DeletedMovieService(factory, TestServices.MovieChangeNotifier()));
         JSInterop.Mode = JSRuntimeMode.Loose;
         return factory;
     }

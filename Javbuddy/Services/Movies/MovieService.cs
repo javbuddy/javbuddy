@@ -178,16 +178,15 @@ public interface IMovieService
 /// open a DbContext directly for anything beyond its own read-only display query.</summary>
 public class MovieService(
     IDbContextFactory<AppDbContext> dbFactory,
-    MovieChangeNotifier? movieChangeNotifier = null,
-    INfoSyncService? nfoSyncService = null,
-    IJavinizerClient? javinizerClient = null,
-    IMainVideoChangeHandler? mainVideoChanged = null,
-    ILibraryFolderResolver? folderResolver = null,
-    ILocalNfoStore? nfoStore = null,
-    IActorImageCacheService? actorImageCache = null,
-    IActorPhotoService? actorPhotos = null) : IMovieService
+    MovieChangeNotifier movieChangeNotifier,
+    INfoSyncService nfoSyncService,
+    IJavinizerClient javinizerClient,
+    IMainVideoChangeHandler mainVideoChanged,
+    ILibraryFolderResolver folderResolver,
+    ILocalNfoStore nfoStore,
+    IActorImageCacheService actorImageCache,
+    IActorPhotoService actorPhotos) : IMovieService
 {
-
     public Task<OperationResult> SetVrTypeAsync(int movieId, int fileId, string? vrType, bool detect = false, CancellationToken ct = default) =>
         MovieConcurrency.RunAsync(() => SetVrTypeCoreAsync(movieId, fileId, vrType, detect, ct));
 
@@ -210,7 +209,7 @@ public class MovieService(
         if (!detect) file.VrType = vrType;
         LocalLibraryMetadataMapper.ApplyVrFormats(movie);
         await db.SaveChangesAsync(ct);
-        movieChangeNotifier?.NotifyChanged();
+        movieChangeNotifier.NotifyChanged();
         return new OperationResult(true);
     }
 
@@ -235,7 +234,7 @@ public class MovieService(
         file.ContentType = contentType;
         if (file.IsPrimary) movie.ContentType = contentType;
         await db.SaveChangesAsync(ct);
-        movieChangeNotifier?.NotifyChanged();
+        movieChangeNotifier.NotifyChanged();
         return new OperationResult(true);
     }
 
@@ -259,17 +258,11 @@ public class MovieService(
             file.IsPrimaryPinned = file == primary;
         }
         LocalLibraryMetadataMapper.SyncPrimaryFileToMovie(movie, primary, movie.MovieFiles.Count, movie.MovieFiles.Sum(f => f.FileSizeBytes));
-        if (mainVideoChanged is not null)
-        {
-            await mainVideoChanged.RecordPreviousFileAsync(movieId, previousMain, ClipMediaSource.From(movie.MovieFiles), ct);
-        }
+        await mainVideoChanged.RecordPreviousFileAsync(movieId, previousMain, ClipMediaSource.From(movie.MovieFiles), ct);
         await db.SaveChangesAsync(ct);
-        movieChangeNotifier?.NotifyChanged();
+        movieChangeNotifier.NotifyChanged();
 
-        if (mainVideoChanged is not null)
-        {
-            await mainVideoChanged.OnMovieFilesChangedAsync(movieId, previousMain, pickedByUser: true, ct);
-        }
+        await mainVideoChanged.OnMovieFilesChangedAsync(movieId, previousMain, pickedByUser: true, ct);
         return new OperationResult(true);
     }
 
@@ -285,7 +278,7 @@ public class MovieService(
             tracked.Status = tracked.Status == MovieStatus.Missing ? MovieStatus.Got : MovieStatus.Missing;
             tracked.JellyfinRetryAt = null;
             await db.SaveChangesAsync(ct);
-            movieChangeNotifier?.NotifyChanged();
+            movieChangeNotifier.NotifyChanged();
         }
     }
 
@@ -300,7 +293,7 @@ public class MovieService(
 
         MovieFlags.SetFavorite(tracked, !tracked.IsFavorite, DateTime.UtcNow);
         await db.SaveChangesAsync(ct);
-        movieChangeNotifier?.NotifyChanged();
+        movieChangeNotifier.NotifyChanged();
         return tracked.IsFavorite;
     }
 
@@ -322,7 +315,7 @@ public class MovieService(
         if (apply(tracked))
         {
             await db.SaveChangesAsync(ct);
-            movieChangeNotifier?.NotifyChanged();
+            movieChangeNotifier.NotifyChanged();
         }
         return true;
     }
@@ -343,7 +336,6 @@ public class MovieService(
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var code = await db.Movies.Where(m => m.Id == movieId).Select(m => m.Code).FirstOrDefaultAsync(ct);
-        if (folderResolver is null) return new MovieFolderDeletePreview(null, [], 0, MovieDeletion.LocalLibraryUnavailable);
         var (folder, error) = await MovieFolderDeletion.ResolveAsync(folderResolver, db, movieId, code, ct);
         if (error is not null || folder is null) return new MovieFolderDeletePreview(null, [], 0, error);
 
@@ -401,14 +393,11 @@ public class MovieService(
 
         await MovieActorAssociation.SynchronizeAsync(db, movie, ct);
         await db.SaveChangesAsync(ct);
-        movieChangeNotifier?.NotifyChanged();
+        movieChangeNotifier.NotifyChanged();
 
         // Re-checks .nfo drift immediately rather than waiting for the next scheduled Library
         // Rescan, mirroring TagService.AddTagToMovieAsync's matching comment.
-        if (nfoSyncService is not null)
-        {
-            await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
-        }
+        await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
 
         return OperationResult.Ok();
     }
@@ -446,14 +435,11 @@ public class MovieService(
 
         await MovieActorAssociation.SynchronizeAsync(db, movie, ct);
         await db.SaveChangesAsync(ct);
-        movieChangeNotifier?.NotifyChanged();
+        movieChangeNotifier.NotifyChanged();
 
         // See AddActorToMovieAsync's matching comment: re-check .nfo drift immediately instead of
         // only on the next scheduled Library Rescan.
-        if (nfoSyncService is not null)
-        {
-            await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
-        }
+        await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
 
         return OperationResult.Ok();
     }
@@ -498,14 +484,11 @@ public class MovieService(
 
         await MovieActorAssociation.SynchronizeAsync(db, movie, ct);
         await db.SaveChangesAsync(ct);
-        movieChangeNotifier?.NotifyChanged();
+        movieChangeNotifier.NotifyChanged();
 
         // See AddActorToMovieAsync's matching comment: re-check .nfo drift immediately instead of
         // only on the next scheduled Library Rescan.
-        if (nfoSyncService is not null)
-        {
-            await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
-        }
+        await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
 
         return OperationResult.Ok();
     }
@@ -534,7 +517,7 @@ public class MovieService(
             return OperationResult.Ok();
         });
         if (!saved.Success) return saved;
-        movieChangeNotifier?.NotifyChanged();
+        movieChangeNotifier.NotifyChanged();
 
         // Never overwrites an existing .nfo — CheckMovieNfoConflictAsync's
         // drift check is what turns any resulting drift into a "Resolve .nfo Conflict" the
@@ -542,7 +525,7 @@ public class MovieService(
         // already only ever touch the DB. The one exception is a folder with no .nfo at all: there is
         // nothing to conflict with, so the first save creates it.
         string? nfoWarning = null;
-        if (createMissingNfo && nfoStore is not null && folderResolver is not null && code is not null
+        if (createMissingNfo && code is not null
             && await nfoStore.ResolveNfoFilePathAsync(code, ct) is null
             && await folderResolver.ResolveMovieFolderPathAsync(code, ct) is not null)
         {
@@ -553,10 +536,7 @@ public class MovieService(
             }
         }
 
-        if (nfoSyncService is not null)
-        {
-            await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
-        }
+        await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
 
         // The edits are saved either way, so this is a success carrying a warning, not a failure.
         return new OperationResult(true, nfoWarning);
@@ -609,11 +589,6 @@ public class MovieService(
 
     public async Task<OperationResult> CreateNfoAsync(int movieId, CancellationToken ct = default)
     {
-        if (nfoStore is null)
-        {
-            return OperationResult.Fail("The local library isn't configured.");
-        }
-
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies
             .AsNoTrackingWithIdentityResolution()
@@ -640,13 +615,13 @@ public class MovieService(
             created.MetaFetchedAt = DateTime.UtcNow;
             await stampDb.SaveChangesAsync(ct);
         });
-        movieChangeNotifier?.NotifyChanged();
+        movieChangeNotifier.NotifyChanged();
         return OperationResult.Ok();
     }
 
     public async Task<MovieMetadataFetchResult> FetchJavinizerMetadataAsync(int movieId, CancellationToken ct = default)
     {
-        if (javinizerClient is null || await javinizerClient.GetBaseUrlAsync(ct) is null)
+        if (await javinizerClient.GetBaseUrlAsync(ct) is null)
         {
             return new MovieMetadataFetchResult(false, "javinizer-go is not configured. Set a base URL and API token in Settings.", NotConfigured: true);
         }
@@ -738,16 +713,13 @@ public class MovieService(
         }
 
         await db.SaveChangesAsync(ct);
-        movieChangeNotifier?.NotifyChanged();
+        movieChangeNotifier.NotifyChanged();
 
         // Never writes to the .nfo directly — CheckMovieNfoConflictAsync's
         // drift check flags any resulting drift as a "Resolve .nfo Conflict" the
         // user reviews as a diff and applies (or not) themselves, mirroring UpdateMetadataAsync,
         // cast editing, and tag editing.
-        if (nfoSyncService is not null)
-        {
-            await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
-        }
+        await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
 
         return OperationResult.Ok();
     }

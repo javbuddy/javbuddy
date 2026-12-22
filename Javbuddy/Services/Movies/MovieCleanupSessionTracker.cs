@@ -125,9 +125,8 @@ public interface IMovieCleanupSessionTracker
 
 /// <summary>Thread-safe singleton tracking the active Movie Cleanup review session across
 /// circuit drops, tab switches, and page navigations.</summary>
-public sealed class MovieCleanupSessionTracker(TimeProvider? timeProvider = null) : IMovieCleanupSessionTracker
+public sealed class MovieCleanupSessionTracker(TimeProvider timeProvider) : IMovieCleanupSessionTracker
 {
-    private readonly TimeProvider timeProvider = timeProvider ?? TimeProvider.System;
     private readonly object gate = new();
     private MovieCleanupSession? activeSession;
 
@@ -166,7 +165,7 @@ public sealed class MovieCleanupSessionTracker(TimeProvider? timeProvider = null
                 Queue = queue,
                 CurrentIndex = 0,
                 ReviewedCount = 0,
-                StartedAt = this.timeProvider.GetUtcNow()
+                StartedAt = timeProvider.GetUtcNow()
             };
             return activeSession;
         }
@@ -179,7 +178,7 @@ public sealed class MovieCleanupSessionTracker(TimeProvider? timeProvider = null
             if (activeSession is null) return;
             activeSession.CurrentIndex++;
             activeSession.ReviewedCount++;
-            activeSession.Decisions.Add(CleanupDecision.From(movie, outcome, this.timeProvider.GetUtcNow()));
+            activeSession.Decisions.Add(CleanupDecision.From(movie, outcome, timeProvider.GetUtcNow()));
         }
     }
 
@@ -206,7 +205,7 @@ public sealed class MovieCleanupSessionTracker(TimeProvider? timeProvider = null
     {
         lock (gate)
         {
-            activeSession?.EndedAt ??= this.timeProvider.GetUtcNow();
+            activeSession?.EndedAt ??= timeProvider.GetUtcNow();
             return activeSession;
         }
     }

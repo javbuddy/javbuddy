@@ -26,8 +26,8 @@ public class TorrentSortServiceTests
             localLibraryClient,
             qBittorrentClient ?? Substitute.For<IQBittorrentClient>(),
             factory,
-            changeNotifier ?? new TorrentChangeNotifier(),
-            movieChangeNotifier);
+            changeNotifier ?? TestServices.TorrentChangeNotifier(),
+            movieChangeNotifier ?? TestServices.MovieChangeNotifier());
 
     private static (IJavinizerClient JavinizerClient, ITestLocalLibrary LocalLibraryClient) SetUpOrganizedJob(string jobId, int movieId, bool localMatchFound)
     {
@@ -65,11 +65,11 @@ public class TorrentSortServiceTests
         }
 
         var (javinizerClient, localLibraryClient) = SetUpOrganizedJob("job-1", movieId, localMatchFound: true);
-        var changeNotifier = new TorrentChangeNotifier();
+        var changeNotifier = TestServices.TorrentChangeNotifier();
         var torrentNotified = false;
         changeNotifier.Changed += () => torrentNotified = true;
 
-        var movieChangeNotifier = new MovieChangeNotifier();
+        var movieChangeNotifier = TestServices.MovieChangeNotifier();
         var movieNotified = false;
         movieChangeNotifier.Changed += () => movieNotified = true;
 

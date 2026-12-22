@@ -7,7 +7,7 @@ namespace Javbuddy.Services.MediaInfo;
 /// corrupt file. The gate keeps a probe's slot until the native call itself returns (not until the caller
 /// gives up), so hung probes can't accumulate without limit, and a retry of a file whose probe is still
 /// running joins it instead of starting another. Singleton: it must outlive a probing scope.</summary>
-public sealed class MediaProbeGate(int maxOutstanding = MediaProbeGate.DefaultMaxOutstanding, ILogger<MediaProbeGate>? logger = null)
+public sealed class MediaProbeGate(ILogger<MediaProbeGate> logger, int maxOutstanding = MediaProbeGate.DefaultMaxOutstanding)
 {
     /// <summary>Above a scan's own concurrency (4 in LibraryRescanTask) so on-demand rescans still run beside it.</summary>
     public const int DefaultMaxOutstanding = 8;
@@ -29,7 +29,7 @@ public sealed class MediaProbeGate(int maxOutstanding = MediaProbeGate.DefaultMa
         {
             if (!await slots.WaitAsync(timeout, ct))
             {
-                logger?.LogWarning("MediaInfo probe of {Path} not started: {Outstanding} native probes are still running", key, Outstanding);
+                logger.LogWarning("MediaInfo probe of {Path} not started: {Outstanding} native probes are still running", key, Outstanding);
                 activity.SetOutcome("gate_full");
                 return MediaProbeResult.Failed($"Too many MediaInfo probes are still running ({Outstanding}); a corrupt file or an unresponsive share may be holding them. Retry later.");
             }
@@ -66,7 +66,7 @@ public sealed class MediaProbeGate(int maxOutstanding = MediaProbeGate.DefaultMa
         var result = await MediaInfoProber.RaceWithTimeoutAsync(task, timeout, ct);
         if (!task.IsCompleted)
         {
-            logger?.LogWarning("MediaInfo probe of {Path} timed out; the native call is still running ({Outstanding} outstanding)", key, Outstanding);
+            logger.LogWarning("MediaInfo probe of {Path} timed out; the native call is still running ({Outstanding} outstanding)", key, Outstanding);
             activity.SetOutcome("timeout");
         }
         else

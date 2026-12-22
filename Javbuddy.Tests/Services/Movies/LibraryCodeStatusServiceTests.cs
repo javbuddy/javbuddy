@@ -18,7 +18,7 @@ public sealed class LibraryCodeStatusServiceTests : IDisposable
     public LibraryCodeStatusServiceTests()
     {
         factory = new TestDbContextFactory(selects);
-        cache = new R18DevLibrarySnapshotCache(factory, new FakeTimeProvider());
+        cache = TestServices.R18DevLibrarySnapshotCache(factory, new FakeTimeProvider());
         mediaServer.GetWebBaseUrlAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
     }
 
@@ -29,7 +29,7 @@ public sealed class LibraryCodeStatusServiceTests : IDisposable
     }
 
     private LibraryCodeStatusService Service() =>
-        new(new LibraryCodeMatcher(cache), new MovieGridQueryService(factory), factory, mediaServer);
+        new(new LibraryCodeMatcher(cache), TestServices.MovieGridQueryService(factory), factory, mediaServer);
 
     private async Task<Movie> AddMovieAsync(string code, MovieStatus status, Action<Movie>? configure = null)
     {

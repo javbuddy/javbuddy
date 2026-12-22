@@ -20,7 +20,7 @@ public class JellyfinConnectionSectionConnectionTests : BunitContext
     {
         var dbFactory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
-        Services.AddSingleton<IConnectionSettingsSaveService>(new ConnectionSettingsSaveService(dbFactory));
+        Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
         var trickplaySettings = Substitute.For<ITrickplaySettingsService>();
         trickplaySettings.GetEffectiveAsync(Arg.Any<CancellationToken>()).Returns(new TrickplaySettings());
         Services.AddSingleton(trickplaySettings);

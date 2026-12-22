@@ -25,7 +25,7 @@ public class ScheduledTaskRunnerTests
     }
 
     private static ScheduledTaskRunner CreateRunner(TestDbContextFactory factory, JavbuddyMetrics? metrics = null, ScheduledTaskChangeNotifier? notifier = null, ScheduledTaskCancellationRegistry? registry = null, ScheduledTaskRunTracker? tracker = null) =>
-        new(factory, metrics ?? new JavbuddyMetrics(), notifier ?? new ScheduledTaskChangeNotifier(), registry ?? new ScheduledTaskCancellationRegistry(), tracker ?? new ScheduledTaskRunTracker(), Substitute.For<ILogger<ScheduledTaskRunner>>());
+        TestServices.ScheduledTaskRunner(factory, metrics ?? TestServices.JavbuddyMetrics(), notifier ?? TestServices.ScheduledTaskChangeNotifier(), registry ?? new ScheduledTaskCancellationRegistry(), tracker ?? new ScheduledTaskRunTracker(), Substitute.For<ILogger<ScheduledTaskRunner>>());
 
     // A task run starts its own trace, so it's picked out by its (test-unique) name rather than by TraceCapture's parent.
     private static async Task<Activity> RunTracedAsync(ScheduledTaskRunner runner, IScheduledTask task)
@@ -103,7 +103,7 @@ public class ScheduledTaskRunnerTests
     [Fact]
     public async Task RunAsync_SuccessfulTask_RecordsRunCounterAndDuration()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
         using var factory = new TestDbContextFactory();
         var task = new FakeTask("test-task", (_, _) => Task.FromResult<string?>("did the thing"));
@@ -120,7 +120,7 @@ public class ScheduledTaskRunnerTests
     [Fact]
     public async Task RunAsync_TaskThrows_RecordsFailureOutcome()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
         using var factory = new TestDbContextFactory();
         var task = new FakeTask("failing-task", (_, _) => throw new InvalidOperationException("boom"));
@@ -134,7 +134,7 @@ public class ScheduledTaskRunnerTests
     [Fact]
     public async Task RunAsync_SuccessOnly_RecordsTheTaskLastSuccessTimestamp()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
         using var factory = new TestDbContextFactory();
         var ok = new FakeTask("ok-task", (_, _) => Task.FromResult<string?>(null));
@@ -181,7 +181,7 @@ public class ScheduledTaskRunnerTests
     public async Task RunAsync_ProgressWrite_RaisesProgressChangedWithTheValues_NotChanged()
     {
         using var factory = new TestDbContextFactory();
-        var notifier = new ScheduledTaskChangeNotifier();
+        var notifier = TestServices.ScheduledTaskChangeNotifier();
         var task = new FakeTask("progress-task", (_, progress) =>
         {
             progress.Report(new TaskProgress(3, 10, "Scanning"));
@@ -229,7 +229,7 @@ public class ScheduledTaskRunnerTests
     [Fact]
     public async Task RunAsync_TaskWithRecordRunHistoryFalse_WritesNoRowButStillRecordsMetrics()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
         using var factory = new TestDbContextFactory();
         var ran = false;
@@ -255,7 +255,7 @@ public class ScheduledTaskRunnerTests
         var logger = Substitute.For<ILogger<ScheduledTaskRunner>>();
         var task = new FakeTask("frequent-failing-task", (_, _) => throw new InvalidOperationException("boom"), recordRunHistory: false);
 
-        await new ScheduledTaskRunner(factory, new JavbuddyMetrics(), new ScheduledTaskChangeNotifier(), new ScheduledTaskCancellationRegistry(), new ScheduledTaskRunTracker(), logger).RunAsync(task, CancellationToken.None);
+        await TestServices.ScheduledTaskRunner(factory, TestServices.JavbuddyMetrics(), TestServices.ScheduledTaskChangeNotifier(), new ScheduledTaskCancellationRegistry(), new ScheduledTaskRunTracker(), logger).RunAsync(task, CancellationToken.None);
 
         await using var db = await factory.CreateDbContextAsync();
         Assert.Empty(db.ScheduledTaskRuns);
@@ -271,7 +271,7 @@ public class ScheduledTaskRunnerTests
     public async Task CleanUpOrphanedRunsAsync_TerminatesUnfinishedRunsAndNotifies()
     {
         using var factory = new TestDbContextFactory();
-        var notifier = new ScheduledTaskChangeNotifier();
+        var notifier = TestServices.ScheduledTaskChangeNotifier();
         var notifications = 0;
         notifier.Changed += () => notifications++;
 
@@ -385,7 +385,7 @@ public class ScheduledTaskRunnerTests
     public async Task CleanUpOrphanedRunsAsync_NoOrphanedRuns_ReturnsZeroAndDoesNotNotify()
     {
         using var factory = new TestDbContextFactory();
-        var notifier = new ScheduledTaskChangeNotifier();
+        var notifier = TestServices.ScheduledTaskChangeNotifier();
         var notifications = 0;
         notifier.Changed += () => notifications++;
 
@@ -413,7 +413,7 @@ public class ScheduledTaskRunnerTests
     public async Task MarkRunAsFailedAsync_ActiveRun_TerminatesRunAndNotifies()
     {
         using var factory = new TestDbContextFactory();
-        var notifier = new ScheduledTaskChangeNotifier();
+        var notifier = TestServices.ScheduledTaskChangeNotifier();
         var notifications = 0;
         notifier.Changed += () => notifications++;
 
@@ -444,7 +444,7 @@ public class ScheduledTaskRunnerTests
     public async Task MarkRunAsFailedAsync_AlreadyEndedOrNonexistentRun_ReturnsFalse()
     {
         using var factory = new TestDbContextFactory();
-        var notifier = new ScheduledTaskChangeNotifier();
+        var notifier = TestServices.ScheduledTaskChangeNotifier();
         var notifications = 0;
         notifier.Changed += () => notifications++;
 
@@ -662,7 +662,7 @@ public class ScheduledTaskRunnerTests
     public async Task RunAsync_AProgressReportAfterTheRunEnded_IsDropped()
     {
         using var factory = new TestDbContextFactory();
-        var notifier = new ScheduledTaskChangeNotifier();
+        var notifier = TestServices.ScheduledTaskChangeNotifier();
         var updates = 0;
         notifier.ProgressChanged += _ => Interlocked.Increment(ref updates);
         IProgress<TaskProgress>? kept = null;

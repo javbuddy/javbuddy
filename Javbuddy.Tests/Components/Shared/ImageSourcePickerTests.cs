@@ -9,6 +9,8 @@ namespace Javbuddy.Tests.Components.Shared;
 
 public class ImageSourcePickerTests : BunitContext
 {
+    public ImageSourcePickerTests() => Services.AddSingleton(ImageUploadSettings.Default);
+
     private readonly List<ImageSourcePicker.PickedImage> picked = [];
     private readonly List<string?> errors = [];
     private readonly List<bool> fetching = [];

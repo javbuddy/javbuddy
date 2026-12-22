@@ -16,7 +16,7 @@ public class JellyfinLinkSyncTask(
     IJellyfinClient jellyfinClient,
     IDbContextFactory<AppDbContext> dbFactory,
     IConfiguration configuration,
-    MovieChangeNotifier? movieChangeNotifier = null) : IScheduledTask
+    MovieChangeNotifier movieChangeNotifier) : IScheduledTask
 {
     private static readonly TimeSpan DefaultInterval = TimeSpan.FromHours(6);
     private static readonly TimeSpan MinimumInterval = TimeSpan.FromMinutes(15);
@@ -31,7 +31,7 @@ public class JellyfinLinkSyncTask(
     private readonly IJellyfinClient jellyfinClient = jellyfinClient;
     private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
     private readonly IConfiguration configuration = configuration;
-    private readonly MovieChangeNotifier? movieChangeNotifier = movieChangeNotifier;
+    private readonly MovieChangeNotifier movieChangeNotifier = movieChangeNotifier;
 
     public string Name => "Jellyfin Link Sync";
 
@@ -121,7 +121,7 @@ public class JellyfinLinkSyncTask(
 
         if (matched > 0)
         {
-            movieChangeNotifier?.NotifyChanged();
+            movieChangeNotifier.NotifyChanged();
         }
 
         if (aborted)

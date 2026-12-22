@@ -31,7 +31,7 @@ public class ConnectionSecretsTests : BunitContext
             await db.SaveChangesAsync();
         }
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
-        Services.AddSingleton<IConnectionSettingsSaveService>(new ConnectionSettingsSaveService(dbFactory));
+        Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
         Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(env ?? []).Build());
         var client = Substitute.For<IProwlarrClient>();
         Services.AddSingleton(client);
@@ -220,7 +220,7 @@ public class ConnectionSecretsTests : BunitContext
             await db.SaveChangesAsync();
         }
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
-        Services.AddSingleton<IConnectionSettingsSaveService>(new ConnectionSettingsSaveService(dbFactory));
+        Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
         Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Javinizer:ApiToken"] = "jav-env",

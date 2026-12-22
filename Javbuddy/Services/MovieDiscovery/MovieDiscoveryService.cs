@@ -4,7 +4,6 @@ using Javbuddy.Services.Actors;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Tasks;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.Services.MovieDiscovery;
 
@@ -44,10 +43,9 @@ public class MovieDiscoveryService(
     IDbContextFactory<AppDbContext> dbFactory,
     IMovieAddService movieAddService,
     TimeProvider timeProvider,
-    ILogger<MovieDiscoveryService>? logger = null) : IMovieDiscoveryService
+    ILogger<MovieDiscoveryService> logger) : IMovieDiscoveryService
 {
     private readonly List<IStudioDiscoverySource> sources = sources.ToList();
-    private readonly ILogger<MovieDiscoveryService> logger = logger ?? NullLogger<MovieDiscoveryService>.Instance;
 
     public async Task<IReadOnlyList<DiscoveredStudioSection>> GetCandidateSectionsAsync(CancellationToken ct = default)
     {

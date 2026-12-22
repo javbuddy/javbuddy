@@ -1,8 +1,6 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
-using Javbuddy.Services.Metrics;
-using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -30,8 +28,8 @@ public class ScheduledTaskLauncherTests
         var services = new ServiceCollection();
         services.AddSingleton(gate);
         services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        services.AddSingleton(new JavbuddyMetrics());
-        services.AddSingleton(new ScheduledTaskChangeNotifier());
+        services.AddSingleton(TestServices.JavbuddyMetrics());
+        services.AddSingleton(TestServices.ScheduledTaskChangeNotifier());
         services.AddSingleton(Substitute.For<ILogger<ScheduledTaskRunner>>());
         services.AddSingleton<ScheduledTaskCancellationRegistry>();
         services.AddSingleton<ScheduledTaskRunTracker>();

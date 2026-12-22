@@ -1,6 +1,5 @@
 using Javbuddy.Models;
 using Javbuddy.Services.SceneMedia;
-using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Trickplay;
 
 namespace Javbuddy.Tests.Services.SceneMedia;
@@ -56,17 +55,6 @@ public class ClipMediaSourceTests
         Assert.True(unprobed.Matches(probed.Key));
         Assert.False(replaced.Matches(probed.Key));
         Assert.True(probed.Key!.Length <= 64);
-    }
-
-    [Fact]
-    public void CardVersions_WithoutAMediaService_StillRequireTheRowsFile()
-    {
-        var source = ClipMediaSource.From([File(1, "a.mp4", primary: true), File(2, "b.mp4")]);
-        var row = new CachedImage { Index = 5, Variant = "thumb", SceneStartMs = 1000, SceneEndMs = 2000, SourceIdentity = source.Key };
-        var versions = new ClipMediaVersions(new[] { row }.ToLookup(c => (c.Index, c.Variant)), null, null);
-
-        Assert.NotNull(versions.Of(5, "thumb", new SceneMediaWindow(1000, 2000, source)));
-        Assert.Null(versions.Of(5, "thumb", new SceneMediaWindow(1000, 2000, ClipMediaSource.From([File(2, "b.mp4")]))));
     }
 
     [Theory]

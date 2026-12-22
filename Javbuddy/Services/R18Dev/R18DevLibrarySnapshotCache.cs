@@ -15,18 +15,18 @@ public sealed class R18DevLibrarySnapshotCache : IDisposable
 
     private readonly IDbContextFactory<AppDbContext> dbFactory;
     private readonly TimeProvider timeProvider;
-    private readonly MovieChangeNotifier? changeNotifier;
+    private readonly MovieChangeNotifier changeNotifier;
     private readonly Lock gate = new();
     private Task<R18DevLibrarySnapshot>? current;
     private DateTimeOffset loadedAt;
     private ITimer? expiry;
 
-    public R18DevLibrarySnapshotCache(IDbContextFactory<AppDbContext> dbFactory, TimeProvider timeProvider, MovieChangeNotifier? changeNotifier = null)
+    public R18DevLibrarySnapshotCache(IDbContextFactory<AppDbContext> dbFactory, TimeProvider timeProvider, MovieChangeNotifier changeNotifier)
     {
         this.dbFactory = dbFactory;
         this.timeProvider = timeProvider;
         this.changeNotifier = changeNotifier;
-        if (changeNotifier is not null) changeNotifier.Changed += Invalidate;
+        changeNotifier.Changed += Invalidate;
     }
 
     /// <summary>Whether a snapshot (or its load) is currently held.</summary>
@@ -97,7 +97,7 @@ public sealed class R18DevLibrarySnapshotCache : IDisposable
 
     public void Dispose()
     {
-        if (changeNotifier is not null) changeNotifier.Changed -= Invalidate;
+        changeNotifier.Changed -= Invalidate;
         lock (gate)
         {
             expiry?.Dispose();

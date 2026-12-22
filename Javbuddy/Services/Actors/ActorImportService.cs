@@ -17,7 +17,7 @@ public interface IActorImportService
 
 public class ActorImportService(
     IDbContextFactory<AppDbContext> dbFactory,
-    IActorImageCacheService? imageCacheService = null) : IActorImportService
+    IActorImageCacheService imageCacheService) : IActorImportService
 {
     public async Task<Actor?> FindMatchingActorAsync(string name, string? japaneseName = null, IReadOnlyList<string>? aliases = null, CancellationToken ct = default)
     {
@@ -159,8 +159,6 @@ public class ActorImportService(
     /// replacing any existing one. Returns null on success, or a warning message on failure.</summary>
     private async Task<string?> ImportMinnanoAvImageAsync(int actorId, string imageUrl, CancellationToken ct)
     {
-        if (imageCacheService is null) return "The image could not be saved from minnano-av.com.";
-
         var download = await imageCacheService.DownloadImageFromUrlAsync(imageUrl, ct);
         if (!download.Success || download.Bytes is not { Length: > 0 })
         {

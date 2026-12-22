@@ -66,7 +66,7 @@ public class LibraryFolderResolver(
     IDbContextFactory<AppDbContext> dbFactory,
     IConfiguration configuration,
     LibraryFolderIndexCache folderIndexes,
-    LocalLibraryRootPathsCache? rootPathsCache = null) : ILibraryFolderResolver
+    LocalLibraryRootPathsCache rootPathsCache) : ILibraryFolderResolver
 {
     private static readonly HashSet<string> IgnoredDirectoryNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -81,7 +81,7 @@ public class LibraryFolderResolver(
             return envPaths;
         }
 
-        return rootPathsCache is null ? await ReadRootPathsAsync(ct) : await rootPathsCache.GetAsync(() => ReadRootPathsAsync(ct));
+        return await rootPathsCache.GetAsync(() => ReadRootPathsAsync(ct));
     }
 
     private async Task<List<string>> ReadRootPathsAsync(CancellationToken ct)

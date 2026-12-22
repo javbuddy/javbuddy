@@ -12,7 +12,7 @@ namespace Javbuddy.Tests.Services.Tags;
 /// through a fresh context so the stored value is checked, not the tracked one.</summary>
 public class MovieTagFlagsTests
 {
-    private static TagService CreateService(TestDbContextFactory factory) => new(factory, Substitute.For<INfoSyncService>());
+    private static TagService CreateService(TestDbContextFactory factory) => TestServices.TagService(factory, Substitute.For<INfoSyncService>());
 
     private static async Task<(int MovieId, Dictionary<string, int> TagIds)> SeedAsync(TestDbContextFactory factory, string? metaGenres, params (string Tag, bool IsExplicit, bool FromClips)[] links)
     {

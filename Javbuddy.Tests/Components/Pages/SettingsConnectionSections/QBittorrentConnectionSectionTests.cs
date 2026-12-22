@@ -30,7 +30,7 @@ public class QBittorrentConnectionSectionTests : BunitContext
 
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
         Services.AddSingleton(Substitute.For<IQBittorrentClient>());
-        Services.AddSingleton<IConnectionSettingsSaveService>(new ConnectionSettingsSaveService(dbFactory));
+        Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
         Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(
             new Dictionary<string, string?> { ["QBittorrent:Category"] = envCategory }).Build());
         return dbFactory;

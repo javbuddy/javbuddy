@@ -1,5 +1,4 @@
 using Javbuddy.Models;
-using Javbuddy.Services.Movies;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Time.Testing;
@@ -20,7 +19,7 @@ public class R18DevLibrarySnapshotCacheTests
     {
         using var factory = new TestDbContextFactory();
         var time = new FakeTimeProvider();
-        using var cache = new R18DevLibrarySnapshotCache(factory, time);
+        using var cache = TestServices.R18DevLibrarySnapshotCache(factory, time);
         await AddMovieAsync(factory, "ABC-001");
 
         var first = await cache.GetAsync();
@@ -42,7 +41,7 @@ public class R18DevLibrarySnapshotCacheTests
     {
         using var factory = new TestDbContextFactory();
         var time = new FakeTimeProvider();
-        using var cache = new R18DevLibrarySnapshotCache(factory, time);
+        using var cache = TestServices.R18DevLibrarySnapshotCache(factory, time);
         await AddMovieAsync(factory, "ABC-001");
 
         await cache.GetAsync();
@@ -58,7 +57,7 @@ public class R18DevLibrarySnapshotCacheTests
     {
         using var factory = new TestDbContextFactory();
         var time = new FakeTimeProvider();
-        var notifier = new MovieChangeNotifier();
+        var notifier = TestServices.MovieChangeNotifier();
         using var cache = new R18DevLibrarySnapshotCache(factory, time, notifier);
 
         await cache.GetAsync();
@@ -75,7 +74,7 @@ public class R18DevLibrarySnapshotCacheTests
     public async Task GetAsync_ReloadsRightAfterTheLibraryChangeIsReported()
     {
         using var factory = new TestDbContextFactory();
-        var notifier = new MovieChangeNotifier();
+        var notifier = TestServices.MovieChangeNotifier();
         using var cache = new R18DevLibrarySnapshotCache(factory, new FakeTimeProvider(), notifier);
         await AddMovieAsync(factory, "ABC-001");
         var first = await cache.GetAsync();
@@ -92,7 +91,7 @@ public class R18DevLibrarySnapshotCacheTests
     public async Task GetAsync_AfterDispose_NoLongerReactsToTheNotifier()
     {
         using var factory = new TestDbContextFactory();
-        var notifier = new MovieChangeNotifier();
+        var notifier = TestServices.MovieChangeNotifier();
         var cache = new R18DevLibrarySnapshotCache(factory, new FakeTimeProvider(), notifier);
         var first = await cache.GetAsync();
 
@@ -106,7 +105,7 @@ public class R18DevLibrarySnapshotCacheTests
     public async Task GetAsync_CancelledCallerDoesNotCancelTheSharedLoad()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new R18DevLibrarySnapshotCache(factory, new FakeTimeProvider());
+        using var cache = TestServices.R18DevLibrarySnapshotCache(factory, new FakeTimeProvider());
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
 

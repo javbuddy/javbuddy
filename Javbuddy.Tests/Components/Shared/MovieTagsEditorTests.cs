@@ -22,9 +22,9 @@ public class MovieTagsEditorTests : BunitContext
         var nfoSync = Substitute.For<INfoSyncService>();
         nfoSync.CheckMovieNfoConflictAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(ci => new ActorNfoConflictCheckResult(ci.ArgAt<int>(0), "", false, null));
-        tagService = new TagService(factory, nfoSync);
+        tagService = TestServices.TagService(factory, nfoSync);
         Services.AddSingleton<ITagService>(tagService);
-        Services.AddSingleton<IMovieDetailQueryService>(new MovieDetailQueryService(factory));
+        Services.AddSingleton<IMovieDetailQueryService>(TestServices.MovieDetailQueryService(factory));
 
         using var db = factory.CreateDbContext();
         var movie = new Movie { Code = "ABC-123" };

@@ -23,7 +23,7 @@ public class MovieDetailQueryServiceTests
             await db.SaveChangesAsync();
         }
 
-        var found = await new MovieDetailQueryService(factory).GetByCodeAsync("abc-123");
+        var found = await TestServices.MovieDetailQueryService(factory).GetByCodeAsync("abc-123");
 
         Assert.NotNull(found);
         Assert.Single(found.MovieFiles);
@@ -37,7 +37,7 @@ public class MovieDetailQueryServiceTests
     {
         using var factory = new TestDbContextFactory();
 
-        Assert.Null(await new MovieDetailQueryService(factory).GetByCodeAsync("NOPE-1"));
+        Assert.Null(await TestServices.MovieDetailQueryService(factory).GetByCodeAsync("NOPE-1"));
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public class MovieDetailQueryServiceTests
             movieId = movie.Id;
         }
 
-        var tags = await new MovieDetailQueryService(factory).GetMovieTagsAsync(movieId);
+        var tags = await TestServices.MovieDetailQueryService(factory).GetMovieTagsAsync(movieId);
 
         var link = Assert.Single(tags);
         Assert.Equal("Mine", link.Tag.Name);
@@ -85,7 +85,7 @@ public class MovieDetailQueryServiceTests
             await db.SaveChangesAsync();
         }
 
-        var cast = await new MovieDetailQueryService(factory).GetCastAsync(movie);
+        var cast = await TestServices.MovieDetailQueryService(factory).GetCastAsync(movie);
 
         Assert.Equal(["Mikami Yua", "Airi Suzumura", "Unknown Person"], cast.Select(c => c.Name));
         Assert.True(cast[0].HasImage);
@@ -113,7 +113,7 @@ public class MovieDetailQueryServiceTests
             await db.SaveChangesAsync();
         }
 
-        var cast = await new MovieDetailQueryService(factory).GetCastAsync(movie);
+        var cast = await TestServices.MovieDetailQueryService(factory).GetCastAsync(movie);
 
         Assert.Equal(16, cast[0].Age);
         Assert.True(cast[0].IsUnderage);
@@ -140,7 +140,7 @@ public class MovieDetailQueryServiceTests
             movieId = movie.Id;
         }
 
-        var cast = await new MovieDetailQueryService(factory).GetCastAsync(movieId);
+        var cast = await TestServices.MovieDetailQueryService(factory).GetCastAsync(movieId);
 
         Assert.Equal(["Mikami Yua", "Unknown Person"], cast.Select(c => c.Name));
         Assert.NotNull(cast[0].ActorId);
@@ -152,7 +152,7 @@ public class MovieDetailQueryServiceTests
     {
         using var factory = new TestDbContextFactory();
 
-        Assert.Empty(await new MovieDetailQueryService(factory).GetCastAsync(999));
+        Assert.Empty(await TestServices.MovieDetailQueryService(factory).GetCastAsync(999));
     }
 
     [Fact]
@@ -160,7 +160,7 @@ public class MovieDetailQueryServiceTests
     {
         using var factory = new TestDbContextFactory();
 
-        var cast = await new MovieDetailQueryService(factory).GetCastAsync(new Movie { Code = "AAA-1", MetaActresses = null });
+        var cast = await TestServices.MovieDetailQueryService(factory).GetCastAsync(new Movie { Code = "AAA-1", MetaActresses = null });
 
         Assert.Empty(cast);
     }
@@ -181,7 +181,7 @@ public class MovieDetailQueryServiceTests
             movieId = movie.Id;
         }
 
-        var found = await new MovieDetailQueryService(factory).GetByIdAsync(movieId);
+        var found = await TestServices.MovieDetailQueryService(factory).GetByIdAsync(movieId);
 
         Assert.NotNull(found);
         Assert.Equal("ABC-123", found.Code);
@@ -194,7 +194,7 @@ public class MovieDetailQueryServiceTests
     {
         using var factory = new TestDbContextFactory();
 
-        Assert.Null(await new MovieDetailQueryService(factory).GetByIdAsync(999));
+        Assert.Null(await TestServices.MovieDetailQueryService(factory).GetByIdAsync(999));
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public class MovieDetailQueryServiceTests
 
         Assert.Equal("http://jf/web/item", await service.GetJellyfinUrlAsync(new Movie { JellyfinItemId = "item", JellyfinServerId = "srv" }));
         Assert.Null(await service.GetJellyfinUrlAsync(new Movie()));
-        Assert.Null(await new MovieDetailQueryService(factory).GetJellyfinUrlAsync(new Movie { JellyfinItemId = "item", JellyfinServerId = "srv" }));
+        Assert.Null(await TestServices.MovieDetailQueryService(factory).GetJellyfinUrlAsync(new Movie { JellyfinItemId = "item", JellyfinServerId = "srv" }));
     }
 
     // API-8 (#293): what the API needs to know about a movie without loading its whole detail graph.
@@ -224,7 +224,7 @@ public class MovieDetailQueryServiceTests
             db.Movies.AddRange(movie, without);
             await db.SaveChangesAsync();
         }
-        var service = new MovieDetailQueryService(factory);
+        var service = TestServices.MovieDetailQueryService(factory);
 
         Assert.True(await service.ExistsAsync(movie.Id));
         Assert.Equal(["a.mp4", "b.mp4"], (await service.GetFilesAsync(movie.Id))!.Select(f => f.FileName).Order());

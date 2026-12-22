@@ -114,7 +114,7 @@ public class LocalLibraryClientTests
         };
         var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
 
-        var client = new TestLocalLibrary(factory, config, new LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
+        var client = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
         var paths = await client.GetRootPathsAsync();
 
         Assert.Equal(2, paths.Count);
@@ -134,7 +134,7 @@ public class LocalLibraryClientTests
             ["LocalLibrary:RootPaths:1"] = missing
         }).Build();
 
-        var client = new TestLocalLibrary(factory, config, new LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
+        var client = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
 
         Assert.Equal([missing], await client.GetUnreachableRootPathsAsync());
     }
@@ -150,7 +150,7 @@ public class LocalLibraryClientTests
         }
 
         var config = new ConfigurationBuilder().Build();
-        var client = new TestLocalLibrary(factory, config, new LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
+        var client = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
         var paths = await client.GetRootPathsAsync();
 
         Assert.Equal(2, paths.Count);
@@ -205,7 +205,7 @@ public class LocalLibraryClientTests
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = root.Path })
             .Build();
-        return new TestLocalLibrary(factory, config, new LibraryFolderIndexCache(), mediaInfoProber ?? Substitute.For<IMediaInfoProber>(), trickplayTrigger, mainVideoChanged);
+        return new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), mediaInfoProber ?? Substitute.For<IMediaInfoProber>(), trickplayTrigger, mainVideoChanged);
     }
 
     [Fact]

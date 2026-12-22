@@ -3,8 +3,8 @@ using Bunit;
 using Javbuddy.Components.Pages.MovieDetailSections;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
-using Javbuddy.Services.Movies;
 using Javbuddy.Services.Tags;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
@@ -22,7 +22,7 @@ public class MovieGenresSectionTests : BunitContext
         tags.RemoveTagFromMovieAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
         tags.RemoveTagFromMovieAndClipsAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
         Services.AddSingleton(tags);
-        Services.AddSingleton(new MovieFilterNavigationState());
+        Services.AddSingleton(TestServices.MovieFilterNavigationState());
     }
 
     private IRenderedComponent<MovieGenresSection> RenderEditing()

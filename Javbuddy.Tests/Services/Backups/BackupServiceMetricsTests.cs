@@ -17,7 +17,7 @@ public sealed class BackupServiceMetricsTests : IDisposable
     {
         metrics = new JavbuddyMetrics(env.Time);
         recorder = new MetricsRecorder(metrics);
-        service = new BackupService(env.Location, env.Settings, env.Time, NullLogger<BackupService>.Instance, metrics);
+        service = TestServices.BackupService(env.Location, env.Settings, env.Time, NullLogger<BackupService>.Instance, metrics);
     }
 
     public void Dispose()

@@ -83,11 +83,10 @@ public interface IMovieHighlightService
 }
 
 /// <summary>CRUD for per-movie highlights; validation rules live in HighlightRanges.
-/// highlightMedia, when present, deletes a deleted highlight's screenshot/preview and is told about
-/// range edits so media generation waits for them to settle. clipTags, when present,
-/// refreshes the movie's clip tags after each change. clipActors, when present, wakes the stored-actor
-/// refresh after a delete the tracker can't see.</summary>
-public class MovieHighlightService(IDbContextFactory<AppDbContext> dbFactory, IHighlightMediaService? highlightMedia = null, IClipTagSyncService? clipTags = null, ClipActorRefreshSignal? clipActors = null) : IMovieHighlightService
+/// highlightMedia deletes a deleted highlight's screenshot/preview and is told about range edits so
+/// media generation waits for them to settle. clipTags refreshes the movie's clip tags after each
+/// change. clipActors wakes the stored-actor refresh after a delete the tracker can't see.</summary>
+public class MovieHighlightService(IDbContextFactory<AppDbContext> dbFactory, IHighlightMediaService highlightMedia, IClipTagSyncService clipTags, ClipActorRefreshSignal clipActors) : IMovieHighlightService
 {
     private const int TitleMaxLength = 200;
 
@@ -121,7 +120,7 @@ public class MovieHighlightService(IDbContextFactory<AppDbContext> dbFactory, IH
             .ToLookup(e => e.HighlightId, e => e.TagId);
         // Only media /highlight-image would serve counts (as for scenes).
         var media = await ClipAssignments.LoadClipMediaVersionsAsync(db, HighlightMediaService.Role, ids,
-            highlightMedia is null ? null : highlightMedia.ServesVariant, highlightMedia is null ? null : highlightMedia.IsCurrent, ct);
+            highlightMedia.ServesVariant, highlightMedia.IsCurrent, ct);
         var sources = await ClipMediaSource.LoadAsync(db, media.IsEmpty ? [] : movies, ct);
         long? MediaVersion(MovieHighlight highlight, string variant) =>
             media.Of(highlight.Id, variant, HighlightMediaService.Window(highlight.StartSeconds, highlight.EndSeconds, sources.GetValueOrDefault(highlight.MovieId)));
@@ -223,8 +222,8 @@ public class MovieHighlightService(IDbContextFactory<AppDbContext> dbFactory, IH
         }
         db.MovieHighlights.Add(highlight);
         await db.SaveChangesAsync(ct);
-        highlightMedia?.NoteHighlightsChanged(movieId);
-        var tagsChanged = clipTags is not null && await clipTags.RefreshAsync(movieId, ct);
+        highlightMedia.NoteHighlightsChanged(movieId);
+        var tagsChanged = await clipTags.RefreshAsync(movieId, ct);
         return HighlightOperationResult.Ok(highlight.Id) with { MovieTagsChanged = tagsChanged };
     }
 
@@ -298,8 +297,8 @@ public class MovieHighlightService(IDbContextFactory<AppDbContext> dbFactory, IH
             }
         }
         await db.SaveChangesAsync(ct);
-        if (rangeChanged) highlightMedia?.NoteHighlightsChanged(highlight.MovieId);
-        var tagsChanged = clipTags is not null && await clipTags.RefreshAsync(highlight.MovieId, ct);
+        if (rangeChanged) highlightMedia.NoteHighlightsChanged(highlight.MovieId);
+        var tagsChanged = await clipTags.RefreshAsync(highlight.MovieId, ct);
         return HighlightOperationResult.Ok(highlight.Id) with { MovieTagsChanged = tagsChanged };
     }
 
@@ -314,13 +313,10 @@ public class MovieHighlightService(IDbContextFactory<AppDbContext> dbFactory, IH
         }
         // ExecuteDelete bypasses ClipActorStaleInterceptor: apexes inheriting from it change.
         await ClipActorStale.MarkAsync(db, movieId.Value, ct);
-        clipActors?.Signal();
-        if (highlightMedia is not null)
-        {
-            await highlightMedia.DeleteForHighlightAsync(highlightId, ct);
-            highlightMedia.NoteHighlightsChanged(movieId.Value);
-        }
-        var tagsChanged = clipTags is not null && await clipTags.RefreshAsync(movieId.Value, ct);
+        clipActors.Signal();
+        await highlightMedia.DeleteForHighlightAsync(highlightId, ct);
+        highlightMedia.NoteHighlightsChanged(movieId.Value);
+        var tagsChanged = await clipTags.RefreshAsync(movieId.Value, ct);
         return HighlightOperationResult.Ok(highlightId) with { MovieTagsChanged = tagsChanged };
     }
 

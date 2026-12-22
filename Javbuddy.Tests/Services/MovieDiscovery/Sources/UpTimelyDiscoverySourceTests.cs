@@ -2,6 +2,7 @@ using System.Net;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.MovieDiscovery.Sources;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.Tests.Services.MovieDiscovery.Sources;
 
@@ -30,7 +31,7 @@ public class UpTimelyDiscoverySourceTests
             fixture.SourceName,
             logo: null,
             fixture.Studio,
-            new FakeHttpClientFactory(handler));
+            new FakeHttpClientFactory(handler), NullLogger<UpTimelyDiscoverySource>.Instance);
 
         var item = Assert.Single(await source.ScanAsync());
 
@@ -49,7 +50,7 @@ public class UpTimelyDiscoverySourceTests
                 : "";
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(content) });
         });
-        var source = new UpTimelyDiscoverySource(fixture.BaseUrl, fixture.SourceName, logo: null, fixture.Studio, new FakeHttpClientFactory(handler));
+        var source = new UpTimelyDiscoverySource(fixture.BaseUrl, fixture.SourceName, logo: null, fixture.Studio, new FakeHttpClientFactory(handler), NullLogger<UpTimelyDiscoverySource>.Instance);
 
         Assert.Empty(await source.ScanAsync());
     }

@@ -1,8 +1,6 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
-using Javbuddy.Services.Metrics;
-using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Services.Torrents;
@@ -29,15 +27,16 @@ public class TorrentQueueServiceTests
         var tracker = new ScheduledTaskRunTracker();
         var services = new ServiceCollection();
         services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        services.AddSingleton(new JavbuddyMetrics());
-        services.AddSingleton(new ScheduledTaskChangeNotifier());
+        services.AddSingleton(TestServices.JavbuddyMetrics());
+        services.AddSingleton(TestServices.ScheduledTaskChangeNotifier());
         services.AddSingleton(Substitute.For<ILogger<ScheduledTaskRunner>>());
         services.AddSingleton<ScheduledTaskCancellationRegistry>();
         services.AddSingleton(tracker);
+        services.AddSingleton<DatabaseMaintenanceGate>();
         services.AddScoped<ScheduledTaskRunner>();
         foreach (var task in tasks) services.AddSingleton(task);
         var provider = services.BuildServiceProvider();
-        var jobs = new BackgroundJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>());
+        var jobs = TestServices.BackgroundJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>());
         return new ScheduledTaskLauncher(jobs, tracker);
     }
 
@@ -76,7 +75,7 @@ public class TorrentQueueServiceTests
         await SeedAsync(factory, "new", grabbedAt: now);
         await SeedAsync(factory, "sorted", sortedAt: now);
         await SeedAsync(factory, "removed", removedAt: now);
-        var service = new TorrentQueueService(factory, Substitute.For<IQBittorrentClient>(), NoTasksLauncher(), new TorrentChangeNotifier());
+        var service = new TorrentQueueService(factory, Substitute.For<IQBittorrentClient>(), NoTasksLauncher(), TestServices.TorrentChangeNotifier());
 
         var rows = await service.GetActiveAsync();
 
@@ -91,7 +90,7 @@ public class TorrentQueueServiceTests
         await SeedAsync(factory, "two");
         await SeedAsync(factory, "sorted", sortedAt: DateTime.UtcNow);
         await SeedAsync(factory, "removed", removedAt: DateTime.UtcNow);
-        var service = new TorrentQueueService(factory, Substitute.For<IQBittorrentClient>(), NoTasksLauncher(), new TorrentChangeNotifier());
+        var service = new TorrentQueueService(factory, Substitute.For<IQBittorrentClient>(), NoTasksLauncher(), TestServices.TorrentChangeNotifier());
 
         Assert.Equal(2, await service.GetActiveCountAsync());
     }
@@ -115,7 +114,7 @@ public class TorrentQueueServiceTests
         await SetStatusAsync(factory, sorted, TorrentDownloadStatus.Seeding);
         var removed = await SeedAsync(factory, "removed", removedAt: DateTime.UtcNow);
         await SetStatusAsync(factory, removed, TorrentDownloadStatus.Removed);
-        var service = new TorrentQueueService(factory, Substitute.For<IQBittorrentClient>(), NoTasksLauncher(), new TorrentChangeNotifier());
+        var service = new TorrentQueueService(factory, Substitute.For<IQBittorrentClient>(), NoTasksLauncher(), TestServices.TorrentChangeNotifier());
 
         var status = await service.GetStatusAsync();
 
@@ -127,7 +126,7 @@ public class TorrentQueueServiceTests
     public async Task GetStatusAsync_EmptyQueue_IsAllZero()
     {
         using var factory = new TestDbContextFactory();
-        var service = new TorrentQueueService(factory, Substitute.For<IQBittorrentClient>(), NoTasksLauncher(), new TorrentChangeNotifier());
+        var service = new TorrentQueueService(factory, Substitute.For<IQBittorrentClient>(), NoTasksLauncher(), TestServices.TorrentChangeNotifier());
 
         Assert.Equal(new TorrentQueueStatus(0, 0, 0, 0, 0, 0), await service.GetStatusAsync());
     }
@@ -148,7 +147,7 @@ public class TorrentQueueServiceTests
         var untouched = await SeedAsync(factory, "untouched", hash: "zzz");
         var client = Substitute.For<IQBittorrentClient>();
         client.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(true);
-        var notifier = new TorrentChangeNotifier();
+        var notifier = TestServices.TorrentChangeNotifier();
         var notified = 0;
         notifier.Changed += () => notified++;
         var service = new TorrentQueueService(factory, client, NoTasksLauncher(), notifier);
@@ -178,7 +177,7 @@ public class TorrentQueueServiceTests
         var client = Substitute.For<IQBittorrentClient>();
         client.DeleteTorrentAsync("good", Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(true);
         client.DeleteTorrentAsync("bad", Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(false);
-        var service = new TorrentQueueService(factory, client, NoTasksLauncher(), new TorrentChangeNotifier());
+        var service = new TorrentQueueService(factory, client, NoTasksLauncher(), TestServices.TorrentChangeNotifier());
 
         var result = await service.RemoveAsync([stuck, fine]);
 
@@ -203,7 +202,7 @@ public class TorrentQueueServiceTests
             await db.SaveChangesAsync();
         }
         var client = Substitute.For<IQBittorrentClient>();
-        var service = new TorrentQueueService(factory, client, NoTasksLauncher(), new TorrentChangeNotifier());
+        var service = new TorrentQueueService(factory, client, NoTasksLauncher(), TestServices.TorrentChangeNotifier());
 
         await service.RemoveAsync([id]);
 
@@ -221,7 +220,7 @@ public class TorrentQueueServiceTests
         var id = await SeedAsync(factory, "one", hash: "abc");
         var client = Substitute.For<IQBittorrentClient>();
         client.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(true);
-        var service = new TorrentQueueService(factory, client, NoTasksLauncher(), new TorrentChangeNotifier());
+        var service = new TorrentQueueService(factory, client, NoTasksLauncher(), TestServices.TorrentChangeNotifier());
 
         await service.RemoveAsync([id, 9999]);
 
@@ -234,7 +233,7 @@ public class TorrentQueueServiceTests
     {
         using var factory = new TestDbContextFactory();
         var client = Substitute.For<IQBittorrentClient>();
-        var notifier = new TorrentChangeNotifier();
+        var notifier = TestServices.TorrentChangeNotifier();
         var notified = 0;
         notifier.Changed += () => notified++;
         var service = new TorrentQueueService(factory, client, NoTasksLauncher(), notifier);
@@ -253,7 +252,7 @@ public class TorrentQueueServiceTests
         var client = Substitute.For<IQBittorrentClient>();
         client.DeleteTorrentAsync("abc", Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns<Task<bool>>(_ => throw new HttpRequestException("qBittorrent down"));
-        var notifier = new TorrentChangeNotifier();
+        var notifier = TestServices.TorrentChangeNotifier();
         var notified = 0;
         notifier.Changed += () => notified++;
         var service = new TorrentQueueService(factory, client, NoTasksLauncher(), notifier);
@@ -278,7 +277,7 @@ public class TorrentQueueServiceTests
             ran = true;
             return "ok";
         }));
-        var service = new TorrentQueueService(factory, Substitute.For<IQBittorrentClient>(), launcher, new TorrentChangeNotifier());
+        var service = new TorrentQueueService(factory, Substitute.For<IQBittorrentClient>(), launcher, TestServices.TorrentChangeNotifier());
 
         await service.RefreshAsync().WaitAsync(TimeSpan.FromSeconds(30));
 
@@ -294,7 +293,7 @@ public class TorrentQueueServiceTests
         var client = Substitute.For<IQBittorrentClient>();
         client.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true,
             [new QBittorrentTorrentDto { Hash = "ABC", Progress = 0.5, DlSpeed = 100, Eta = 60 }]));
-        var service = new TorrentQueueService(factory, client, NoTasksLauncher(), new TorrentChangeNotifier());
+        var service = new TorrentQueueService(factory, client, NoTasksLauncher(), TestServices.TorrentChangeNotifier());
         var row = new TorrentDownload { Hash = "abc" };
 
         Assert.True(await service.ApplyLiveProgressAsync([row]));
@@ -309,7 +308,7 @@ public class TorrentQueueServiceTests
         using var factory = new TestDbContextFactory();
         var client = Substitute.For<IQBittorrentClient>();
         client.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(false, []));
-        var service = new TorrentQueueService(factory, client, NoTasksLauncher(), new TorrentChangeNotifier());
+        var service = new TorrentQueueService(factory, client, NoTasksLauncher(), TestServices.TorrentChangeNotifier());
         var row = new TorrentDownload { Hash = "abc", Progress = 0.1 };
 
         Assert.False(await service.ApplyLiveProgressAsync([row]));

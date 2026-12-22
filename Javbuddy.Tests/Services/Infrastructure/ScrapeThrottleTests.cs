@@ -64,7 +64,7 @@ public class ScrapeThrottleTests
         });
         using var dbFactory = new TestDbContextFactory();
         var throttle = new ScrapeThrottle(time);
-        MinnanoAvClient Client() => new(new FakeHttpClientFactory(handler), dbFactory, throttle: throttle);
+        MinnanoAvClient Client() => TestServices.MinnanoAvClient(new FakeHttpClientFactory(handler), dbFactory, throttle: throttle);
 
         await Client().SearchPerformersAsync("first");
         var second = Client().SearchPerformersAsync("second");

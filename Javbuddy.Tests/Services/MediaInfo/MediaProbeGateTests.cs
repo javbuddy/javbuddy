@@ -20,7 +20,7 @@ public class MediaProbeGateTests
     [Fact]
     public async Task RunAsync_NormalProbe_ReturnsItsResultAndFreesTheSlot()
     {
-        var gate = new MediaProbeGate(2);
+        var gate = TestServices.MediaProbeGate(2);
 
         var result = await gate.RunAsync("a.mp4", Ok, TimeSpan.FromSeconds(5), CancellationToken.None);
 
@@ -31,7 +31,7 @@ public class MediaProbeGateTests
     [Fact]
     public async Task RunAsync_TimedOutProbe_KeepsItsSlotUntilTheNativeCallReturns()
     {
-        var gate = new MediaProbeGate(2);
+        var gate = TestServices.MediaProbeGate(2);
         using var release = new ManualResetEventSlim();
 
         var result = await gate.RunAsync("hung.mp4", () => { release.Wait(); return Ok(); }, Short, CancellationToken.None);
@@ -47,7 +47,7 @@ public class MediaProbeGateTests
     [Fact]
     public async Task RunAsync_RepeatedRetriesOfAHungFile_JoinTheRunningProbeInsteadOfStartingMore()
     {
-        var gate = new MediaProbeGate(4);
+        var gate = TestServices.MediaProbeGate(4);
         using var release = new ManualResetEventSlim();
         var starts = 0;
         MediaProbeResult Work()
@@ -76,7 +76,7 @@ public class MediaProbeGateTests
     [Fact]
     public async Task RunAsync_WhenEverySlotIsHeldByHungProbes_FailsFastWithoutStartingMoreNativeWork()
     {
-        var gate = new MediaProbeGate(2);
+        var gate = TestServices.MediaProbeGate(2);
         using var release = new ManualResetEventSlim();
         var starts = 0;
         MediaProbeResult Work()
@@ -110,7 +110,7 @@ public class MediaProbeGateTests
     [Fact]
     public async Task RunAsync_NeverRunsMoreProbesAtOnceThanTheLimit_AndLetsTheRestWait()
     {
-        var gate = new MediaProbeGate(3);
+        var gate = TestServices.MediaProbeGate(3);
         var running = 0;
         var peak = 0;
         var probed = 0;
@@ -140,7 +140,7 @@ public class MediaProbeGateTests
     [Fact]
     public async Task RunAsync_CallerCancellation_Throws_AndTheProbeStillReleasesItsSlotWhenItReturns()
     {
-        var gate = new MediaProbeGate(2);
+        var gate = TestServices.MediaProbeGate(2);
         using var release = new ManualResetEventSlim();
         using var cts = new CancellationTokenSource(Short);
 
@@ -156,7 +156,7 @@ public class MediaProbeGateTests
     public async Task Prober_UsesTheGate_ATimedOutNativeProbeIsAFailedResult()
     {
         using var factory = new TestDbContextFactory();
-        var gate = new MediaProbeGate(2);
+        var gate = TestServices.MediaProbeGate(2);
         using var release = new ManualResetEventSlim();
         var prober = new MediaInfoProber(factory, gate, _ => { release.Wait(); return Ok(); }, Short);
 
@@ -179,7 +179,7 @@ public class MediaProbeGateTests
             await db.SaveChangesAsync();
         }
         var called = false;
-        var prober = new MediaInfoProber(factory, new MediaProbeGate(2), _ => { called = true; return Ok(); });
+        var prober = new MediaInfoProber(factory, TestServices.MediaProbeGate(2), _ => { called = true; return Ok(); });
 
         var result = await prober.ProbeAsync("/media/a.mp4");
 
@@ -199,7 +199,7 @@ public class MediaProbeGateTests
     [Fact]
     public async Task RunAsync_RecordsOneProbeSpan_WithTheOutcome()
     {
-        var gate = new MediaProbeGate(2);
+        var gate = TestServices.MediaProbeGate(2);
         using var capture = new TraceCapture(JavbuddyTracing.SourceName);
 
         await gate.RunAsync("ok.mp4", Ok, TimeSpan.FromSeconds(5), CancellationToken.None);
@@ -213,7 +213,7 @@ public class MediaProbeGateTests
     [Fact]
     public async Task RunAsync_TimedOutProbe_EndsItsSpanAsATimeout()
     {
-        var gate = new MediaProbeGate(2);
+        var gate = TestServices.MediaProbeGate(2);
         using var release = new ManualResetEventSlim();
         using var capture = new TraceCapture(JavbuddyTracing.SourceName);
 

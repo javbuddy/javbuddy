@@ -39,8 +39,8 @@ public interface IHighlightMediaService
 /// <summary>Screenshots and hover previews for highlights, the highlight twin of
 /// SceneMediaService: CachedImage rows with Role "highlight" and Index = MovieHighlight.Id, sampled
 /// for the highlight's own start and end — so editing the highlight's times or changing the movie's main file makes them stale.
-/// Generation shares ClipMediaGenerator and the single SceneMediaQueue worker. highlightTrickplay,
-/// when present, has the highlights' own trickplay sets queued along with their media,
+/// Generation shares ClipMediaGenerator and the single SceneMediaQueue worker. highlightTrickplay
+/// has the highlights' own trickplay sets queued along with their media,
 /// so playing a highlight never has to.</summary>
 public class HighlightMediaService(
     IDbContextFactory<AppDbContext> dbFactory,
@@ -49,7 +49,7 @@ public class HighlightMediaService(
     ILocalImageCache imageCache,
     IImageCacheMaintenanceService cacheMaintenance,
     SceneMediaQueue queue,
-    IHighlightTrickplayService? highlightTrickplay = null) : IHighlightMediaService
+    IHighlightTrickplayService highlightTrickplay) : IHighlightMediaService
 {
     public const string Role = "highlight";
 
@@ -85,7 +85,7 @@ public class HighlightMediaService(
         }
 
         queue.EnqueueHighlight(highlightId, highlight.MovieId, window);
-        if (highlightTrickplay is not null) await highlightTrickplay.EnsureQueuedAsync(highlight.MovieId, ct);
+        await highlightTrickplay.EnsureQueuedAsync(highlight.MovieId, ct);
         return null;
     }
 
@@ -95,7 +95,7 @@ public class HighlightMediaService(
     {
         if (movieIds.Count == 0) return;
         // Not image cache, so not limited by its mode.
-        if (highlightTrickplay is not null) await highlightTrickplay.EnsureQueuedForMoviesAsync(movieIds, ct);
+        await highlightTrickplay.EnsureQueuedForMoviesAsync(movieIds, ct);
 
         var variants = generator.EnabledVariants;
         if (variants.Count == 0) return;

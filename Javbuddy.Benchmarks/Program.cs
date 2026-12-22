@@ -6,14 +6,15 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Backups;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Movies;
-using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tags;
+using Javbuddy.Startup;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 // Times Javbuddy's real queries against one database. Usage (Release build):
 //   dotnet run -c Release --project Javbuddy.Benchmarks -- --provider sqlite   --connection "Data Source=$HOME/bench/bench.db" --seed
@@ -89,16 +90,31 @@ await using (var db = CreateContext())
 Log($"Library: {movieCount:N0} movies. Iterations per scenario: {options.Iterations} (after {options.Warmup} warm-up).");
 Log("");
 
-var grid = new MovieGridQueryService(factory);
-// As in the app: the options are kept between calls (the uncached service above recomputes them every time).
-var cachedGrid = new MovieGridQueryService(factory, new MovieLibraryOptionsCache(TimeProvider.System));
-var search = new SearchService(factory);
-var detail = new MovieDetailQueryService(factory);
-var actors = new ActorService(factory);
-var folderResolver = new LibraryFolderResolver(factory, new ConfigurationBuilder().Build(), new LibraryFolderIndexCache());
-var nfoStore = new LocalNfoStore(folderResolver, NullLogger<LocalNfoStore>.Instance);
-var tags = new TagService(factory, new NfoSyncService(factory, nfoStore, NullLogger<NfoSyncService>.Instance));
-var scenes = new SceneWallQueryService(factory, new MovieSceneService(factory));
+// The app's own services (never started) over the contexts above, with an empty folder for the files they look for.
+var contentRoot = Directory.CreateTempSubdirectory("javbuddy-bench-app-");
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = contentRoot.FullName });
+builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+{
+    ["Database:Provider"] = provider.ToString(),
+    ["ConnectionStrings:Default"] = options.Connection,
+    ["Data:Path"] = contentRoot.FullName,
+    ["ImageCache:Path"] = Path.Combine(contentRoot.FullName, "image-cache"),
+    ["ObjectStore:Path"] = Path.Combine(contentRoot.FullName, "objects"),
+});
+builder.Logging.ClearProviders();
+builder.AddJavbuddyServices();
+builder.Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
+await using var app = builder.Build();
+await using var scope = app.Services.CreateAsyncScope();
+T Service<T>() where T : notnull => scope.ServiceProvider.GetRequiredService<T>();
+
+var grid = Service<IMovieGridQueryService>();
+var gridOptions = Service<MovieLibraryOptionsCache>();
+var search = Service<ISearchService>();
+var detail = Service<IMovieDetailQueryService>();
+var actors = Service<IActorService>();
+var tags = Service<ITagService>();
+var scenes = Service<ISceneWallQueryService>();
 var byAdded = new MovieGridSort("added", true, 0);
 
 var scenarios = new List<(string Name, Func<Task> Run)>
@@ -111,8 +127,8 @@ var scenarios = new List<(string Name, Func<Task> Run)>
     ("Grid: text search \"summer\"", () => grid.GetRangeAsync(new MovieGridFilter(Text: "summer"), byAdded, 0, 60)),
     ("Grid: code prefix \"SSIS\"", () => grid.GetRangeAsync(new MovieGridFilter(CodePrefix: "SSIS"), byAdded, 0, 60)),
     ("Grid: actor filter", () => grid.GetRangeAsync(new MovieGridFilter(ActorIds: [sampleActorId]), byAdded, 0, 60)),
-    ("Grid: library options (facets)", () => grid.GetLibraryOptionsAsync()),
-    ("Grid: library options (facets), cached", () => cachedGrid.GetLibraryOptionsAsync()),
+    ("Grid: library options (facets)", () => { gridOptions.Invalidate(); return grid.GetLibraryOptionsAsync(); }),
+    ("Grid: library options (facets), cached", () => grid.GetLibraryOptionsAsync()),
     ("Search box \"sum\"", () => search.SearchAsync("sum")),
     ("Movie detail by code (case-insensitive)", () => detail.GetByCodeAsync(sampleCode.ToLowerInvariant())),
     ("Actor by route name (NOCASE)", () => actors.GetByRouteNameAsync(sampleActorRoute.ToUpperInvariant())),
@@ -202,6 +218,7 @@ finally
 {
     Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
     work.Delete(recursive: true);
+    contentRoot.Delete(recursive: true);
 }
 Log("");
 

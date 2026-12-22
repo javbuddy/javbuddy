@@ -21,10 +21,10 @@ public class MovieActorsEditorTests : BunitContext
 
     public MovieActorsEditorTests()
     {
-        Services.AddSingleton<IMovieService>(new MovieService(factory));
-        Services.AddSingleton<IMovieDetailQueryService>(new MovieDetailQueryService(factory));
+        Services.AddSingleton<IMovieService>(TestServices.MovieService(factory));
+        Services.AddSingleton<IMovieDetailQueryService>(TestServices.MovieDetailQueryService(factory));
         Services.AddSingleton(actorService);
-        Services.AddSingleton<IActorTagService>(new ActorTagService(factory));
+        Services.AddSingleton<IActorTagService>(TestServices.ActorTagService(factory));
         Services.AddSingleton(Substitute.For<ITagService>());
 
         using var db = factory.CreateDbContext();
@@ -175,7 +175,7 @@ public class MovieActorsEditorTests : BunitContext
         var cut = RenderEditor();
         await cut.Find(".movie-actors-toggle").ClickAsync();
         // The cast changed elsewhere after the chips were loaded.
-        await new MovieService(factory).RemoveActorFromMovieAsync(movieId, "Unknown Person");
+        await TestServices.MovieService(factory).RemoveActorFromMovieAsync(movieId, "Unknown Person");
 
         await cut.Find("[aria-label='Remove Unknown Person']").ClickAsync();
 
@@ -196,7 +196,7 @@ public class MovieActorsEditorTests : BunitContext
             tagId = tag.Id;
         }
 
-        await new ActorTagService(factory).SetAsync(ActorTagLevel.Movie, movieId, yuaId, [tagId]);
+        await TestServices.ActorTagService(factory).SetAsync(ActorTagLevel.Movie, movieId, yuaId, [tagId]);
         var cut = RenderEditor();
         await cut.Find(".movie-actors-toggle").ClickAsync();
 

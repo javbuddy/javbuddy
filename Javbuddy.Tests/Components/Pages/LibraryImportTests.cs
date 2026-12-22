@@ -3,8 +3,6 @@ using Javbuddy.Components.Pages;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
-using Javbuddy.Services.Metrics;
-using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -39,14 +37,15 @@ public class LibraryImportTests : BunitContext
     public LibraryImportTests()
     {
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton(new ScheduledTaskChangeNotifier());
-        Services.AddSingleton(new JavbuddyMetrics());
+        Services.AddSingleton(TestServices.ScheduledTaskChangeNotifier());
+        Services.AddSingleton(TestServices.JavbuddyMetrics());
         Services.AddSingleton(Substitute.For<ILogger<ScheduledTaskRunner>>());
         Services.AddSingleton(new ScheduledTaskCancellationRegistry());
         Services.AddSingleton(tracker);
         Services.AddScoped<ScheduledTaskRunner>();
         Services.AddScoped<IScheduledTaskOverviewService, ScheduledTaskOverviewService>();
         Services.AddSingleton(Substitute.For<ILogger<BackgroundJobRunner>>());
+        Services.AddSingleton<DatabaseMaintenanceGate>();
         Services.AddSingleton<BackgroundJobRunner>();
         Services.AddSingleton<ScheduledTaskLauncher>();
         Services.AddSingleton<IScheduledTask>(new GatedRescanTask(releaseRescan.Task));

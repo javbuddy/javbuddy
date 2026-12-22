@@ -56,7 +56,7 @@ public class MovieScenesTests : BunitContext
         Services.AddSingleton(Substitute.For<ITrickplayService>());
         Services.AddSingleton(new TrickplayGenerationTracker());
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Trickplay.IHighlightTrickplayService>());
-        Services.AddSingleton(new SceneMediaQueue(Substitute.For<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance));
+        Services.AddSingleton(TestServices.SceneMediaQueue(Substitute.For<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance));
         wall.GetOptionsAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(Options);
         wall.GetHighlightOptionsAsync(Arg.Any<CancellationToken>()).Returns(Options);
         wall.GetApexOptionsAsync(Arg.Any<CancellationToken>()).Returns(ApexOptions);

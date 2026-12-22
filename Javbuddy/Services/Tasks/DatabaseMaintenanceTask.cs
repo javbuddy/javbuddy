@@ -12,7 +12,7 @@ namespace Javbuddy.Services.Tasks;
 /// free pages make up a worthwhile share of the file, and waits until no other background work is running, which waits
 /// for it in turn (<see cref="DatabaseMaintenanceGate"/>). On Postgres it runs <c>VACUUM (ANALYZE)</c> instead, which does
 /// the same without locking anyone out (autovacuum also runs it on its own schedule).</summary>
-public sealed class DatabaseMaintenanceTask(IDbContextFactory<AppDbContext> dbFactory, DatabaseMaintenanceGate? maintenanceGate = null) : IScheduledTask
+public sealed class DatabaseMaintenanceTask(IDbContextFactory<AppDbContext> dbFactory, DatabaseMaintenanceGate maintenanceGate) : IScheduledTask
 {
     private const double MinFreeShareToVacuum = 0.10;
     private static readonly TimeSpan WaitNoticeDelay = TimeSpan.FromSeconds(2);
@@ -60,10 +60,8 @@ public sealed class DatabaseMaintenanceTask(IDbContextFactory<AppDbContext> dbFa
         return logTruncated ? summary : summary + "; the write-ahead log was in use and shrinks at its next checkpoint";
     }
 
-    private async Task<IDisposable?> EnterExclusiveAsync(CancellationToken ct, IProgress<TaskProgress> progress)
+    private async Task<IDisposable> EnterExclusiveAsync(CancellationToken ct, IProgress<TaskProgress> progress)
     {
-        if (maintenanceGate is null) return null;
-
         var entering = maintenanceGate.EnterExclusiveAsync(ct);
         // Reported only once the wait outlasts the run's progress throttle, which would drop it right after the last report.
         if (await Task.WhenAny(entering, Task.Delay(WaitNoticeDelay, CancellationToken.None)) != entering)

@@ -45,9 +45,9 @@ public class SceneChapterWriteService(
     IMovieLocalRefreshService localRefresh,
     IFfmpegClient ffmpegClient,
     IVideoRepairJobTracker jobTracker,
-    MovieChangeNotifier? movieChangeNotifier = null,
-    ILogger<SceneChapterWriteService>? logger = null,
-    LibraryStagingJournal? stagingJournal = null) : ISceneChapterWriteService
+    MovieChangeNotifier movieChangeNotifier,
+    ILogger<SceneChapterWriteService> logger,
+    LibraryStagingJournal stagingJournal) : ISceneChapterWriteService
 {
     private const double SameBoundaryToleranceSeconds = 0.05;
 
@@ -101,15 +101,15 @@ public class SceneChapterWriteService(
                 ? null
                 : $"The rewritten file has {probe.ChapterCount} chapters instead of {plan.Chapters.Count}; the original was kept.",
             logger,
-            ct,
-            stagingJournal);
+            stagingJournal,
+            ct);
         if (!result.Success)
         {
             return result;
         }
 
         await AfterWriteAsync(movieId);
-        movieChangeNotifier?.NotifyChanged();
+        movieChangeNotifier.NotifyChanged();
         return result;
     }
 
@@ -121,12 +121,12 @@ public class SceneChapterWriteService(
             var refresh = await localRefresh.RefreshMediaInfoOnlyAsync(movieId, CancellationToken.None);
             if (refresh is { Success: false })
             {
-                logger?.LogWarning("Media info refresh after writing chapters for movie #{MovieId} failed: {Error}", movieId, refresh.ErrorMessage);
+                logger.LogWarning("Media info refresh after writing chapters for movie #{MovieId} failed: {Error}", movieId, refresh.ErrorMessage);
             }
         }
         catch (Exception ex)
         {
-            logger?.LogWarning(ex, "Refreshing movie #{MovieId} after writing chapters threw", movieId);
+            logger.LogWarning(ex, "Refreshing movie #{MovieId} after writing chapters threw", movieId);
         }
     }
 
@@ -181,7 +181,6 @@ public class SceneChapterWriteService(
             && string.Equals(pair.First.Title.TrimToNull(), pair.Second.Title.TrimToNull(), StringComparison.Ordinal));
 
     /// <summary>This service as resolved from a background job's own DI scope, so the job never
-    /// uses the scoped services of the circuit that started it; this instance itself when the
-    /// scope doesn't provide one (a tracker run without the app's BackgroundJobRunner, in tests).</summary>
-    private SceneChapterWriteService ForJob(IServiceProvider services) => services.GetService(typeof(ISceneChapterWriteService)) as SceneChapterWriteService ?? this;
+    /// uses the scoped services of the circuit that started it.</summary>
+    private static SceneChapterWriteService ForJob(IServiceProvider services) => (SceneChapterWriteService)services.GetRequiredService<ISceneChapterWriteService>();
 }

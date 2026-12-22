@@ -25,7 +25,7 @@ public class ActorServiceMinnanoAvTests
             await db.SaveChangesAsync();
         }
 
-        var service = new ActorImportService(dbFactory);
+        var service = TestServices.ActorImportService(dbFactory);
         var detail = new MinnanoAvPerformerDetail
         {
             Name = "通野未帆",
@@ -61,7 +61,7 @@ public class ActorServiceMinnanoAvTests
     public async Task ImportOrEnrichFromMinnanoAvAsync_CreatesNewActorWhenNotTracked_UsingFamilyFirstRomajiOrder()
     {
         using var dbFactory = new TestDbContextFactory();
-        var service = new ActorImportService(dbFactory);
+        var service = TestServices.ActorImportService(dbFactory);
 
         var detail = new MinnanoAvPerformerDetail
         {
@@ -113,7 +113,7 @@ public class ActorServiceMinnanoAvTests
             await db.SaveChangesAsync();
         }
 
-        var service = new ActorImportService(dbFactory);
+        var service = TestServices.ActorImportService(dbFactory);
         var detail = new MinnanoAvPerformerDetail
         {
             Name = "通野未帆",

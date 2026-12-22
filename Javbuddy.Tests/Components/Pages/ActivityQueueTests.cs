@@ -28,13 +28,14 @@ public class ActivityQueueTests : InteractiveBunitContext
     {
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton(new TorrentChangeNotifier());
+        Services.AddSingleton(TestServices.TorrentChangeNotifier());
 
         Services.AddSingleton<TimeProvider>(clock);
         qbittorrent = Substitute.For<IQBittorrentClient>();
         Services.AddSingleton(qbittorrent);
         Services.AddSingleton<ScheduledTaskRunTracker>();
         Services.AddSingleton(Substitute.For<ILogger<BackgroundJobRunner>>());
+        Services.AddSingleton<DatabaseMaintenanceGate>();
         Services.AddSingleton<BackgroundJobRunner>();
         Services.AddSingleton<ScheduledTaskLauncher>();
         Services.AddScoped<ITorrentQueueService, TorrentQueueService>();
@@ -205,7 +206,7 @@ public class ActivityQueueTests : InteractiveBunitContext
             Task.FromException<List<TorrentDownload>>(new InvalidOperationException("reload failed")));
         queue.RemoveAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<OperationResult>(new InvalidOperationException("remove failed")));
-        Services.AddSingleton(new TorrentChangeNotifier());
+        Services.AddSingleton(TestServices.TorrentChangeNotifier());
         Services.AddSingleton<TimeProvider>(clock);
         Services.AddSingleton(Substitute.For<IQBittorrentClient>());
         Services.AddSingleton(queue);

@@ -24,7 +24,7 @@ public class MovieHighlightServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
-        var service = new MovieHighlightService(factory);
+        var service = TestServices.MovieHighlightService(factory);
 
         var late = await service.AddHighlightAsync(movieId, 300, 360, "  Climax  ");
         var early = await service.AddHighlightAsync(movieId, 280, 320, "   ");
@@ -62,7 +62,7 @@ public class MovieHighlightServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
-        var service = new MovieHighlightService(factory);
+        var service = TestServices.MovieHighlightService(factory);
 
         var pastEnd = await service.AddHighlightAsync(movieId, 890, 901, null);
         var backwards = await service.AddHighlightAsync(movieId, 100, 50, null);
@@ -81,7 +81,7 @@ public class MovieHighlightServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory, durationSeconds: null);
-        var service = new MovieHighlightService(factory);
+        var service = TestServices.MovieHighlightService(factory);
 
         Assert.True((await service.AddHighlightAsync(movieId, 5000, 5100, null)).Success);
     }
@@ -91,7 +91,7 @@ public class MovieHighlightServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
-        var service = new MovieHighlightService(factory);
+        var service = TestServices.MovieHighlightService(factory);
         var id = (await service.AddHighlightAsync(movieId, 10, 20, "Old")).HighlightId!.Value;
 
         var invalid = await service.UpdateHighlightAsync(id, 10, 950, "New");
@@ -110,7 +110,7 @@ public class MovieHighlightServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
-        var service = new MovieHighlightService(factory);
+        var service = TestServices.MovieHighlightService(factory);
         var id = (await service.AddHighlightAsync(movieId, 10, 20, null)).HighlightId!.Value;
 
         Assert.True(await service.ToggleFavoriteAsync(id));
@@ -133,7 +133,7 @@ public class MovieHighlightServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
-        var service = new MovieHighlightService(factory);
+        var service = TestServices.MovieHighlightService(factory);
         var first = (await service.AddHighlightAsync(movieId, 10, 20, null)).HighlightId!.Value;
         await service.AddHighlightAsync(movieId, 30, 40, null);
 
@@ -152,7 +152,7 @@ public class MovieHighlightServiceTests
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory);
         var media = Substitute.For<IHighlightMediaService>();
-        var service = new MovieHighlightService(factory, media);
+        var service = TestServices.MovieHighlightService(factory, media);
 
         var id = (await service.AddHighlightAsync(movieId, 10, 20, null)).HighlightId!.Value;
         await service.UpdateHighlightAsync(id, 10, 20, "Title only");
@@ -203,7 +203,7 @@ public class MovieHighlightServiceTests
         (await service.GetHighlightsAsync(movieId)).Single(h => h.Id == highlightId);
 
     private static MovieHighlightService ServiceWithClipTags(TestDbContextFactory factory) =>
-        new(factory, clipTags: new ClipTagSyncService(factory, Substitute.For<INfoSyncService>()));
+        TestServices.MovieHighlightService(factory, clipTags: new ClipTagSyncService(factory, Substitute.For<INfoSyncService>()));
 
     private static async Task<int[]> SceneTagIdsAsync(TestDbContextFactory factory, int sceneId)
     {
@@ -227,7 +227,7 @@ public class MovieHighlightServiceTests
         await SeedSceneAsync(factory, movieId, 0, 300, cast[0]);
         await SeedSceneAsync(factory, movieId, 300, null, cast[1], cast[2]);
         await SeedSceneAsync(factory, movieId, 700, 800); // no actors
-        var service = new MovieHighlightService(factory);
+        var service = TestServices.MovieHighlightService(factory);
 
         var crossing = (await service.AddHighlightAsync(movieId, 250, 350, null)).HighlightId!.Value;
         var atBoundary = (await service.AddHighlightAsync(movieId, 300, 320, null)).HighlightId!.Value;
@@ -254,7 +254,7 @@ public class MovieHighlightServiceTests
         var cast = await SeedCastAsync(factory, movieId, "Bea", "Aika");
         var outsider = (await SeedCastAsync(factory, otherMovieId, "Cora"))[0];
         var tagIds = await SeedTagsAsync(factory, "Squirt", "Creampie");
-        var service = new MovieHighlightService(factory);
+        var service = TestServices.MovieHighlightService(factory);
 
         var none = await service.AddHighlightAsync(movieId, 10, 20, null, [], []);
         var chosen = await service.AddHighlightAsync(movieId, 30, 40, null, [tagIds[0], tagIds[1], tagIds[0]], [cast[0], cast[1]]);
@@ -282,7 +282,7 @@ public class MovieHighlightServiceTests
         var movieId = await SeedMovieAsync(factory);
         var cast = await SeedCastAsync(factory, movieId, "Mei");
         var tagIds = await SeedTagsAsync(factory, "Squirt", "Creampie");
-        var service = new MovieHighlightService(factory);
+        var service = TestServices.MovieHighlightService(factory);
 
         var tagged = (await service.AddHighlightAsync(movieId, 10, 20, null, tagIds, [cast[0]])).HighlightId!.Value;
         var bare = (await service.AddHighlightAsync(movieId, 30, 40, null)).HighlightId!.Value;
@@ -301,7 +301,7 @@ public class MovieHighlightServiceTests
         var tagIds = await SeedTagsAsync(factory, "A", "B");
         await SeedSceneAsync(factory, movieId, 0, 300, cast[0]);
         await SeedSceneAsync(factory, movieId, 300, 600, cast[1]);
-        var service = new MovieHighlightService(factory);
+        var service = TestServices.MovieHighlightService(factory);
         var id = (await service.AddHighlightAsync(movieId, 100, 120, "Named", [tagIds[0]])).HighlightId!.Value;
 
         Assert.True((await service.UpdateHighlightAsync(id, 400, 420, "Named")).Success);
@@ -330,7 +330,7 @@ public class MovieHighlightServiceTests
         var movieId = await SeedMovieAsync(factory);
         var cast = await SeedCastAsync(factory, movieId, "Aika", "Bea");
         var tagIds = await SeedTagsAsync(factory, "A");
-        var service = new MovieHighlightService(factory);
+        var service = TestServices.MovieHighlightService(factory);
         var id = (await service.AddHighlightAsync(movieId, 100, 120, null, tagIds, cast)).HighlightId!.Value;
 
         await using (var db = await factory.CreateDbContextAsync())

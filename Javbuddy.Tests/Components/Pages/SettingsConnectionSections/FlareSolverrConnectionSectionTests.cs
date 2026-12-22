@@ -20,7 +20,7 @@ public class FlareSolverrConnectionSectionTests : BunitContext
     {
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
         Services.AddSingleton(solver);
-        Services.AddSingleton<IConnectionSettingsSaveService>(new ConnectionSettingsSaveService(dbFactory));
+        Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
         Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
     }
 

@@ -47,7 +47,7 @@ public class MetricsGaugeRefreshServiceTests
 
         using var metrics = new JavbuddyMetrics(new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(newest.AddHours(5))));
         using var recorder = new MetricsRecorder(metrics);
-        using var service = new MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance);
+        using var service = TestServices.MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance);
         await service.StartAsync(CancellationToken.None);
         try
         {
@@ -98,9 +98,9 @@ public class MetricsGaugeRefreshServiceTests
             .AddSingleton(cache)
             .BuildServiceProvider();
 
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
-        using var service = new MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance);
+        using var service = TestServices.MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance);
         await service.StartAsync(CancellationToken.None);
         try
         {
@@ -158,9 +158,9 @@ public class MetricsGaugeRefreshServiceTests
             .AddSingleton(resolver)
             .BuildServiceProvider();
 
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
-        using var service = new MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance);
+        using var service = TestServices.MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance);
         await service.StartAsync(CancellationToken.None);
         try
         {
@@ -210,9 +210,9 @@ public class MetricsGaugeRefreshServiceTests
             .AddSingleton(resolver)
             .BuildServiceProvider();
 
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
-        using var service = new MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance);
+        using var service = TestServices.MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance);
         await service.StartAsync(CancellationToken.None);
         try
         {
@@ -236,7 +236,7 @@ public class MetricsGaugeRefreshServiceTests
     private static MetricsGaugeRefreshService ServiceWith(IFfmpegBinaryResolver resolver, JavbuddyMetrics metrics)
     {
         var services = new ServiceCollection().AddSingleton(resolver).BuildServiceProvider();
-        return new MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance);
+        return TestServices.MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance);
     }
 
     private static string FakeFfmpeg(DirectoryInfo dir, string body)
@@ -258,7 +258,7 @@ public class MetricsGaugeRefreshServiceTests
             resolver.FfmpegPath.Returns(FakeFfmpeg(dir, "echo 'ffmpeg version 7.1.1 Copyright'"));
             resolver.FfprobePath.Returns((string?)null);
             resolver.IsAvailable.Returns(false);
-            using var metrics = new JavbuddyMetrics();
+            using var metrics = TestServices.JavbuddyMetrics();
             using var recorder = new MetricsRecorder(metrics);
             using var service = ServiceWith(resolver, metrics);
 
@@ -288,7 +288,7 @@ public class MetricsGaugeRefreshServiceTests
             resolver.FfmpegPath.Returns(ffmpeg);
             resolver.FfprobePath.Returns("/usr/bin/ffprobe");
             resolver.IsAvailable.Returns(true);
-            using var metrics = new JavbuddyMetrics();
+            using var metrics = TestServices.JavbuddyMetrics();
             using var recorder = new MetricsRecorder(metrics);
             using var service = ServiceWith(resolver, metrics);
 
@@ -329,9 +329,9 @@ public class MetricsGaugeRefreshServiceTests
                 .AddSingleton(Substitute.For<IImageCacheMaintenanceService>())
                 .AddSingleton(resolver)
                 .BuildServiceProvider();
-            using var metrics = new JavbuddyMetrics();
+            using var metrics = TestServices.JavbuddyMetrics();
             using var recorder = new MetricsRecorder(metrics);
-            using var service = new MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance);
+            using var service = TestServices.MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance);
 
             await service.StartAsync(CancellationToken.None);
             try
@@ -383,7 +383,7 @@ public class MetricsGaugeRefreshServiceTests
 
         using var metrics = new JavbuddyMetrics(new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(newest.AddHours(1))));
         using var recorder = new MetricsRecorder(metrics);
-        using var service = new MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance);
+        using var service = TestServices.MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance);
         await service.StartAsync(CancellationToken.None);
         try
         {
@@ -422,7 +422,7 @@ public class MetricsGaugeRefreshServiceTests
             .AddSingleton(cache)
             .BuildServiceProvider();
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
         using var service = new MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance, time);
 
@@ -459,9 +459,9 @@ public class MetricsGaugeRefreshServiceTests
             .AddSingleton(backups)
             .AddSingleton(cache)
             .BuildServiceProvider();
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
-        using var service = new MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance);
+        using var service = TestServices.MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance);
 
         await service.RefreshAsync(CancellationToken.None);
 
@@ -487,7 +487,7 @@ public class MetricsGaugeRefreshServiceTests
             .AddSingleton(cache)
             .BuildServiceProvider();
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
         using var service = new MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, NullLogger<MetricsGaugeRefreshService>.Instance, time);
 
@@ -522,9 +522,9 @@ public class MetricsGaugeRefreshServiceTests
             .AddSingleton(Substitute.For<IBackupService>())
             .AddSingleton(cache)
             .BuildServiceProvider();
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         var logger = Substitute.For<Microsoft.Extensions.Logging.ILogger<MetricsGaugeRefreshService>>();
-        using var service = new MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, logger);
+        using var service = TestServices.MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, logger);
 
         await service.StartAsync(CancellationToken.None);
         await refreshing.Task.WaitAsync(TimeSpan.FromSeconds(30));

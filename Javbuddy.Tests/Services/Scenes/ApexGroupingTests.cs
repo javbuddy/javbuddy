@@ -33,7 +33,7 @@ public class ApexGroupingTests
     {
         using var factory = new TestDbContextFactory();
         var (movieId, _, _, _, _) = await SeedMovieWithCastAndTagsAsync(factory);
-        var service = new MovieApexService(factory);
+        var service = TestServices.MovieApexService(factory);
 
         var a1 = (await service.AddApexAsync(movieId, 100, [])).ApexId!.Value;
         var a2 = (await service.AddApexAsync(movieId, 106, [], groupWithPrevious: true)).ApexId!.Value;
@@ -68,7 +68,7 @@ public class ApexGroupingTests
     {
         using var factory = new TestDbContextFactory();
         var (movieId, _, _, _, _) = await SeedMovieWithCastAndTagsAsync(factory);
-        var service = new MovieApexService(factory);
+        var service = TestServices.MovieApexService(factory);
         await service.AddApexAsync(movieId, 100, []);
         var far = (await service.AddApexAsync(movieId, 200, [])).ApexId!.Value;
 
@@ -88,7 +88,7 @@ public class ApexGroupingTests
         var (movieId, _, _, _, _) = await SeedMovieWithCastAndTagsAsync(factory);
         var config = new ConfigurationBuilder().Build();
         var settings = new ApexPlaybackSettingsService(factory, config);
-        var service = new MovieApexService(factory, playbackSettings: settings);
+        var service = TestServices.MovieApexService(factory, playbackSettings: settings);
 
         // Default is 5s/5s: 100 [95,105] and 109 [104,114] overlap.
         var a1 = (await service.AddApexAsync(movieId, 100, [])).ApexId!.Value;
@@ -113,7 +113,7 @@ public class ApexGroupingTests
     {
         using var factory = new TestDbContextFactory();
         var (movieId, _, _, _, _) = await SeedMovieWithCastAndTagsAsync(factory);
-        var service = new MovieApexService(factory);
+        var service = TestServices.MovieApexService(factory);
         var a1 = (await service.AddApexAsync(movieId, 100, [])).ApexId!.Value;
         var a2 = (await service.AddApexAsync(movieId, 109, [], groupWithPrevious: true)).ApexId!.Value;
         Assert.Equal(a1, (await service.GetApexesAsync(movieId)).Single(a => a.Id == a2).GroupLeaderId);
@@ -132,8 +132,8 @@ public class ApexGroupingTests
     {
         using var factory = new TestDbContextFactory();
         var (movieId, tagA, tagB, actorA, actorB) = await SeedMovieWithCastAndTagsAsync(factory);
-        var sceneService = new MovieSceneService(factory);
-        var apexService = new MovieApexService(factory);
+        var sceneService = TestServices.MovieSceneService(factory);
+        var apexService = TestServices.MovieApexService(factory);
 
         var a1 = (await apexService.AddApexAsync(movieId, 100, [tagA], [actorA])).ApexId!.Value;
         var a2 = (await apexService.AddApexAsync(movieId, 106, [tagB], [actorB], groupWithPrevious: true)).ApexId!.Value;
@@ -144,7 +144,7 @@ public class ApexGroupingTests
             await ClipActorSync.RefreshAsync(db, movieId, CancellationToken.None);
         }
 
-        var wall = new SceneWallQueryService(factory, sceneService, apexService: apexService);
+        var wall = TestServices.SceneWallQueryService(factory, sceneService, apexService: apexService);
 
         // Unfiltered: collapses into 1 card with combined range, count, title, actors, tags, and favorite.
         var page = await wall.GetApexPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 0, 0, 10);
@@ -185,8 +185,8 @@ public class ApexGroupingTests
     {
         using var factory = new TestDbContextFactory();
         var (movieId, _, _, _, _) = await SeedMovieWithCastAndTagsAsync(factory);
-        var sceneService = new MovieSceneService(factory);
-        var apexService = new MovieApexService(factory);
+        var sceneService = TestServices.MovieSceneService(factory);
+        var apexService = TestServices.MovieApexService(factory);
         var a1 = (await apexService.AddApexAsync(movieId, 100, [])).ApexId!.Value;
         var a2 = (await apexService.AddApexAsync(movieId, 300, [])).ApexId!.Value;
 
@@ -201,7 +201,7 @@ public class ApexGroupingTests
             await ClipActorSync.RefreshAsync(db, movieId, CancellationToken.None);
         }
 
-        var wall = new SceneWallQueryService(factory, sceneService, apexService: apexService);
+        var wall = TestServices.SceneWallQueryService(factory, sceneService, apexService: apexService);
         var page = await wall.GetApexPageAsync(new SceneWallFilter(), SceneWallSort.ReleaseDate, 0, 0, 10);
         Assert.Equal(1, page.TotalCount);
         var card = Assert.Single(page.Cards);
@@ -221,7 +221,7 @@ public class ApexGroupingTests
     {
         using var factory = new TestDbContextFactory();
         var (movieId, _, _, _, _) = await SeedMovieWithCastAndTagsAsync(factory);
-        var service = new MovieApexService(factory);
+        var service = TestServices.MovieApexService(factory);
         var first = (await service.AddApexAsync(movieId, 100, [])).ApexId!.Value;
         await service.AddApexAsync(movieId, 106, []);
 
@@ -236,7 +236,7 @@ public class ApexGroupingTests
     {
         using var factory = new TestDbContextFactory();
         var (movieId, _, _, _, _) = await SeedMovieWithCastAndTagsAsync(factory);
-        var service = new MovieApexService(factory);
+        var service = TestServices.MovieApexService(factory);
         var first = (await service.AddApexAsync(movieId, 100, [])).ApexId!.Value;
 
         var second = (await service.AddApexAsync(movieId, 100, [], groupWithPrevious: true)).ApexId!.Value;
@@ -249,8 +249,8 @@ public class ApexGroupingTests
     {
         using var factory = new TestDbContextFactory();
         var (movieId, _, _, actorA, actorB) = await SeedMovieWithCastAndTagsAsync(factory);
-        var sceneService = new MovieSceneService(factory);
-        var apexService = new MovieApexService(factory);
+        var sceneService = TestServices.MovieSceneService(factory);
+        var apexService = TestServices.MovieApexService(factory);
         var a1 = (await apexService.AddApexAsync(movieId, 100, [], [actorA])).ApexId!.Value;
         var a2 = (await apexService.AddApexAsync(movieId, 106, [], [actorB], groupWithPrevious: true)).ApexId!.Value;
         int tall;
@@ -265,7 +265,7 @@ public class ApexGroupingTests
             await db.SaveChangesAsync();
             await ClipActorSync.RefreshAsync(db, movieId, CancellationToken.None);
         }
-        var wall = new SceneWallQueryService(factory, sceneService, apexService: apexService);
+        var wall = TestServices.SceneWallQueryService(factory, sceneService, apexService: apexService);
 
         foreach (var filter in new[] { new SceneWallFilter(ActorIds: [actorB]), new SceneWallFilter(ActorTagIds: [tall]) })
         {

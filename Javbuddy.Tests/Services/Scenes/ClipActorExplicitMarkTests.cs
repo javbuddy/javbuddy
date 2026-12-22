@@ -47,7 +47,7 @@ public sealed class ClipActorExplicitMarkTests : IDisposable
     public async Task DeleteScene_MarksStale()
     {
         await SeedFreshAsync();
-        Assert.True((await new MovieSceneService(factory).DeleteSceneAsync(sceneId)).Success);
+        Assert.True((await TestServices.MovieSceneService(factory).DeleteSceneAsync(sceneId)).Success);
         Assert.True(await IsStaleAsync());
     }
 
@@ -55,7 +55,7 @@ public sealed class ClipActorExplicitMarkTests : IDisposable
     public async Task RemoveSceneActor_MarksStaleThroughTheInterceptor()
     {
         await SeedFreshAsync();
-        await new MovieSceneService(factory).RemoveSceneActorAsync(sceneId, aikaId);
+        await TestServices.MovieSceneService(factory).RemoveSceneActorAsync(sceneId, aikaId);
         Assert.True(await IsStaleAsync());
     }
 
@@ -64,7 +64,7 @@ public sealed class ClipActorExplicitMarkTests : IDisposable
     {
         await SeedFreshAsync();
 
-        var result = await new MovieSceneService(factory).RemoveSceneActorAsync(sceneId, aikaId + 1000);
+        var result = await TestServices.MovieSceneService(factory).RemoveSceneActorAsync(sceneId, aikaId + 1000);
 
         Assert.True(result.Success);
         Assert.False(await IsStaleAsync());
@@ -74,7 +74,7 @@ public sealed class ClipActorExplicitMarkTests : IDisposable
     public async Task DeleteHighlight_MarksStale()
     {
         await SeedFreshAsync();
-        Assert.True((await new MovieHighlightService(factory).DeleteHighlightAsync(highlightId)).Success);
+        Assert.True((await TestServices.MovieHighlightService(factory).DeleteHighlightAsync(highlightId)).Success);
         Assert.True(await IsStaleAsync());
     }
 
@@ -82,7 +82,7 @@ public sealed class ClipActorExplicitMarkTests : IDisposable
     public async Task DeleteApex_MarksStale()
     {
         await SeedFreshAsync();
-        Assert.True((await new MovieApexService(factory).DeleteApexAsync(apexId)).Success);
+        Assert.True((await TestServices.MovieApexService(factory).DeleteApexAsync(apexId)).Success);
         Assert.True(await IsStaleAsync());
     }
 

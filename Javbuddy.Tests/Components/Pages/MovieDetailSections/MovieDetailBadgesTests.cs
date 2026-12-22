@@ -6,6 +6,7 @@ using Javbuddy.Services.Common;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.Scenes;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -16,7 +17,7 @@ public class MovieDetailBadgesTests : BunitContext
 {
     private readonly IMovieService movieService = Substitute.For<IMovieService>();
     private readonly IMovieCleanupService cleanupService = Substitute.For<IMovieCleanupService>();
-    private readonly MovieFilterNavigationState filterState = new();
+    private readonly MovieFilterNavigationState filterState = TestServices.MovieFilterNavigationState();
     private readonly List<MovieDetailDialog> opened = [];
     private readonly List<MovieParts> reloaded = [];
     private int played;

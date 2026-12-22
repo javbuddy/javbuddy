@@ -77,7 +77,7 @@ public abstract class UserJobLauncher(
         }
 
         run.ActivityId = activities.Start(name, Label(initial));
-        var job = BackgroundJobRunner.RunTracked(jobs, name, run.Cts.Token,
+        var job = jobs.RunTracked(name, run.Cts.Token,
             (services, ct) => work(services, new ImmediateProgress<TaskProgress>(p => Report(run, p)), ct));
         _ = ObserveAsync(run, job, name, noun, failureMessage, onCompleted);
         RaiseChanged();

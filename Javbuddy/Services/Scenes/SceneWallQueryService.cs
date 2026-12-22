@@ -238,19 +238,19 @@ public interface ISceneWallQueryService
 
 /// <summary>The library-wide scene wall's query. Filtering, ordering and paging run in
 /// SQL; only the page's movies are then loaded to resolve each card's position ("Scene N") and
-/// effective end the same way MovieSceneService does. highlightMedia, when present, decides which
+/// effective end the same way MovieSceneService does. highlightMedia decides which
 /// highlight media variants the cards advertise. Apex cards resolve their position, tags,
 /// actors and preview through apexService the way Movie Detail does. Scene and highlight
 /// cards carry their rolled-up tags, computed per movie by ClipRollup as the clip editor does.</summary>
 public sealed partial class SceneWallQueryService(
     IDbContextFactory<AppDbContext> dbFactory,
     IMovieSceneService sceneService,
-    IHighlightMediaService? highlightMedia = null,
-    IMovieApexService? apexService = null,
-    IMovieHighlightService? highlightService = null) : ISceneWallQueryService
+    IHighlightMediaService highlightMedia,
+    IMovieApexService apexService,
+    IMovieHighlightService highlightService) : ISceneWallQueryService
 {
-    private readonly IMovieApexService apexes = apexService ?? new MovieApexService(dbFactory);
-    private readonly IMovieHighlightService highlights = highlightService ?? new MovieHighlightService(dbFactory);
+    private readonly IMovieApexService apexes = apexService;
+    private readonly IMovieHighlightService highlights = highlightService;
 
     // Same seeded shuffle as the Movies grid's "random" sort (MovieGridQueryService).
     private const long RandomSortModulus = int.MaxValue;
@@ -396,7 +396,7 @@ public sealed partial class SceneWallQueryService(
         var rollups = await RollupsAsync(movieIds.ToDictionary(id => id, _ => (IReadOnlyList<SceneItem>)[]), effective, ct);
         // Only media /highlight-image would serve counts (as for scene cards).
         var media = await ClipAssignments.LoadClipMediaVersionsAsync(db, HighlightMediaService.Role, ids,
-            highlightMedia is null ? null : highlightMedia.ServesVariant, highlightMedia is null ? null : highlightMedia.IsCurrent, ct);
+            highlightMedia.ServesVariant, highlightMedia.IsCurrent, ct);
         var sources = await ClipMediaSource.LoadAsync(db, media.IsEmpty ? [] : movieIds, ct);
         long? MediaVersion(int movieId, int id, double start, double end, string variant) =>
             media.Of(id, variant, HighlightMediaService.Window(start, end, sources.GetValueOrDefault(movieId)));

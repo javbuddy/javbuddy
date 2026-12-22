@@ -1,7 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
-using Javbuddy.Services.Tags;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
@@ -11,14 +10,14 @@ namespace Javbuddy.Tests.Services.Movies;
 public sealed class MovieBulkEditServiceTests : IDisposable
 {
     private readonly TestDbContextFactory factory = new();
-    private readonly MovieChangeNotifier notifier = new();
+    private readonly MovieChangeNotifier notifier = TestServices.MovieChangeNotifier();
     private int notifications;
 
     public MovieBulkEditServiceTests() => notifier.Changed += () => notifications++;
 
     public void Dispose() => factory.Dispose();
 
-    private MovieBulkEditService Service() => new(factory, new TagService(factory, Substitute.For<INfoSyncService>()), notifier);
+    private MovieBulkEditService Service() => TestServices.MovieBulkEditService(factory, TestServices.TagService(factory, Substitute.For<INfoSyncService>()), notifier);
 
     private async Task<T> SeedAsync<T>(T entity) where T : class
     {

@@ -10,7 +10,11 @@ namespace Javbuddy.Tests.Components.Shared;
 
 public class MovieCoverCropModalTests : BunitContext
 {
-    public MovieCoverCropModalTests() => JSInterop.AllowModalShell();
+    public MovieCoverCropModalTests()
+    {
+        Services.AddSingleton(ImageUploadSettings.Default);
+        JSInterop.AllowModalShell();
+    }
 
     [Fact]
     public void MovieCoverCropModal_RendersHidden_WhenShowIsFalse()

@@ -38,14 +38,15 @@ public class NavMenuTests : BunitContext
         Services.AddSingleton(discoverySettings);
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton(notifier ?? new TorrentChangeNotifier());
-        var scheduledTaskNotifier = taskNotifier ?? new ScheduledTaskChangeNotifier();
+        Services.AddSingleton(notifier ?? TestServices.TorrentChangeNotifier());
+        var scheduledTaskNotifier = taskNotifier ?? TestServices.ScheduledTaskChangeNotifier();
         Services.AddSingleton(scheduledTaskNotifier);
         Services.AddSingleton(new TaskActivityTracker(scheduledTaskNotifier, TimeProvider.System));
         Services.AddSingleton(Substitute.For<ILogger<NavMenu>>());
         Services.AddSingleton(Substitute.For<Javbuddy.Services.QBittorrent.IQBittorrentClient>());
         Services.AddSingleton<ScheduledTaskRunTracker>();
         Services.AddSingleton(Substitute.For<ILogger<BackgroundJobRunner>>());
+        Services.AddSingleton<DatabaseMaintenanceGate>();
         Services.AddSingleton<BackgroundJobRunner>();
         Services.AddSingleton<ScheduledTaskLauncher>();
         Services.AddScoped<ITorrentQueueService, TorrentQueueService>();
@@ -115,7 +116,7 @@ public class NavMenuTests : BunitContext
     [Fact]
     public async Task TorrentChangeNotification_RefreshesTheBadgeCount()
     {
-        var notifier = new TorrentChangeNotifier();
+        var notifier = TestServices.TorrentChangeNotifier();
         using var factory = SetUpServices(notifier);
 
         var cut = Render<NavMenu>();
@@ -187,7 +188,7 @@ public class NavMenuTests : BunitContext
     [Fact]
     public async Task ScheduledTaskChangeNotification_RefreshesTheActiveTaskStatus()
     {
-        var taskNotifier = new ScheduledTaskChangeNotifier();
+        var taskNotifier = TestServices.ScheduledTaskChangeNotifier();
         using var factory = SetUpServices(taskNotifier: taskNotifier, tasks: new FakeTask("Jellyfin Link Sync"));
 
         var cut = Render<NavMenu>();
@@ -206,7 +207,7 @@ public class NavMenuTests : BunitContext
     [Fact]
     public async Task AProgressUpdateOfTheShownRun_ChangesItsProgressInPlace_WithoutAQuery()
     {
-        var taskNotifier = new ScheduledTaskChangeNotifier();
+        var taskNotifier = TestServices.ScheduledTaskChangeNotifier();
         using var factory = SetUpServices(taskNotifier: taskNotifier, tasks: new FakeTask("Image Cache"));
         int runId;
         await using (var db = await factory.CreateDbContextAsync())
@@ -304,21 +305,25 @@ public class NavMenuTests : BunitContext
     [Fact]
     public async Task MultipleVideoRepairsQueued_SidebarActiveTaskIndicatorUpdatesToEachRunningJob()
     {
-        var taskNotifier = new ScheduledTaskChangeNotifier();
+        var taskNotifier = TestServices.ScheduledTaskChangeNotifier();
         using var factory = SetUpServices(taskNotifier: taskNotifier);
         var tracker = Services.GetRequiredService<TaskActivityTracker>();
-        var jobTracker = new Javbuddy.Services.VideoRepair.VideoRepairJobTracker(tracker);
+        var jobTracker = TestServices.VideoRepairJobTracker(tracker);
         var cut = Render<NavMenu>();
 
+        var firstStarted = new TaskCompletionSource();
         var firstGate = new TaskCompletionSource();
         var secondGate = new TaskCompletionSource();
 
         var first = jobTracker.GetOrStart(1, null, "AAA-001", "AAA-001.mp4", async (_, _) =>
         {
+            firstStarted.SetResult();
             await firstGate.Task;
             return Javbuddy.Services.VideoRepair.VideoRepairResult.Ok("/path/AAA-001.mp4");
         });
 
+        // Jobs start on the thread pool, so the second is queued only once the first runs.
+        await firstStarted.Task;
         var second = jobTracker.GetOrStart(2, null, "BBB-002", "BBB-002.mp4", async (_, _) =>
         {
             await secondGate.Task;

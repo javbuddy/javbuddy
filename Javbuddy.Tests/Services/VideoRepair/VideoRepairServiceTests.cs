@@ -67,7 +67,7 @@ public class VideoRepairServiceTests : IDisposable
         var ffmpegClient = Substitute.For<IFfmpegClient>();
         var jobTracker = Substitute.For<IVideoRepairJobTracker>();
 
-        var service = new VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, jobTracker);
+        var service = TestServices.VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, jobTracker);
         var candidates = await service.GetRepairCandidatesAsync(1);
 
         Assert.Equal(3, candidates.Count);
@@ -90,7 +90,7 @@ public class VideoRepairServiceTests : IDisposable
         var ffmpegClient = Substitute.For<IFfmpegClient>();
         var jobTracker = Substitute.For<IVideoRepairJobTracker>();
 
-        var service = new VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, jobTracker);
+        var service = TestServices.VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, jobTracker);
         var result = await service.RepairAsync(999);
 
         Assert.False(result.Success);
@@ -113,7 +113,7 @@ public class VideoRepairServiceTests : IDisposable
         var ffmpegClient = Substitute.For<IFfmpegClient>();
         var jobTracker = Substitute.For<IVideoRepairJobTracker>();
 
-        var service = new VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, jobTracker);
+        var service = TestServices.VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, jobTracker);
         var result = await service.RepairAsync(1);
 
         Assert.False(result.Success);
@@ -163,7 +163,7 @@ public class VideoRepairServiceTests : IDisposable
             .Returns(new FfprobeMediaInfo { DurationSeconds = 120, VideoCodec = "h264" });
 
         var jobTracker = Substitute.For<IVideoRepairJobTracker>();
-        var service = new VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, jobTracker);
+        var service = TestServices.VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, jobTracker);
 
         var result = await service.RepairAsync(1);
 
@@ -222,7 +222,7 @@ public class VideoRepairServiceTests : IDisposable
             .Returns(new FfprobeMediaInfo { DurationSeconds = 60, VideoCodec = "h264" });
 
         var jobTracker = Substitute.For<IVideoRepairJobTracker>();
-        var service = new VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, jobTracker);
+        var service = TestServices.VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, jobTracker);
 
         var result = await service.RepairAsync(1);
 
@@ -276,7 +276,7 @@ public class VideoRepairServiceTests : IDisposable
     {
         var (dbFactory, localLibrary, ffmpegClient) = await SetUpTwoVersionMovieAsync();
         using var _ = dbFactory;
-        var service = new VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, Substitute.For<IVideoRepairJobTracker>());
+        var service = TestServices.VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, Substitute.For<IVideoRepairJobTracker>());
 
         var result = await service.RepairAsync(1, movieFileId: 11);
 
@@ -292,7 +292,7 @@ public class VideoRepairServiceTests : IDisposable
     {
         var (dbFactory, localLibrary, ffmpegClient) = await SetUpTwoVersionMovieAsync();
         using var _ = dbFactory;
-        var service = new VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, Substitute.For<IVideoRepairJobTracker>());
+        var service = TestServices.VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, Substitute.For<IVideoRepairJobTracker>());
 
         var result = await service.RepairAsync(1);
 
@@ -317,7 +317,7 @@ public class VideoRepairServiceTests : IDisposable
                 await File.WriteAllBytesAsync(callInfo.ArgAt<string>(1), [9, 9, 9, 9, 9, 9]);
                 return FfmpegRunResult.Ok();
             });
-        var service = new VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, Substitute.For<IVideoRepairJobTracker>());
+        var service = TestServices.VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, Substitute.For<IVideoRepairJobTracker>());
 
         var result = await service.RepairAsync(1);
 
@@ -333,7 +333,7 @@ public class VideoRepairServiceTests : IDisposable
     {
         var (dbFactory, localLibrary, ffmpegClient) = await SetUpTwoVersionMovieAsync();
         using var _ = dbFactory;
-        var service = new VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, Substitute.For<IVideoRepairJobTracker>());
+        var service = TestServices.VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, Substitute.For<IVideoRepairJobTracker>());
 
         var result = await service.RepairAsync(1, movieFileId: 999);
 
@@ -349,7 +349,7 @@ public class VideoRepairServiceTests : IDisposable
         using var _ = dbFactory;
         localLibrary.RefreshMediaInfoOnlyAsync(1, Arg.Any<CancellationToken>())
             .Returns<Task<OperationResult>>(_ => throw new InvalidOperationException("db down"));
-        var service = new VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, Substitute.For<IVideoRepairJobTracker>());
+        var service = TestServices.VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, Substitute.For<IVideoRepairJobTracker>());
 
         var result = await service.RepairAsync(1);
 
@@ -371,7 +371,7 @@ public class VideoRepairServiceTests : IDisposable
                 seenDuringRemux = MovieVersionParser.FindVideoFiles(tempFolder);
                 return FfmpegRunResult.Ok();
             });
-        var service = new VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, Substitute.For<IVideoRepairJobTracker>());
+        var service = TestServices.VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, Substitute.For<IVideoRepairJobTracker>());
 
         await service.RepairAsync(1, movieFileId: 10);
 
@@ -389,7 +389,7 @@ public class VideoRepairServiceTests : IDisposable
         var jobTracker = Substitute.For<IVideoRepairJobTracker>();
         jobTracker.GetOrStart(1, Arg.Any<int?>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<Func<IServiceProvider, IProgress<FfmpegProgress>, CancellationToken, Task<VideoRepairResult>>>())
             .Returns(running);
-        var service = new VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, jobTracker);
+        var service = TestServices.VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, jobTracker);
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => service.StartRepairJobAsync(1, movieFileId: 11));
 

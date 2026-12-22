@@ -48,7 +48,7 @@ public class TorrentSortPreviewStepTests : BunitContext
         var ffmpegResolver = Substitute.For<IFfmpegBinaryResolver>();
         ffmpegResolver.IsAvailable.Returns(false);
 
-        var state = new TorrentSortWizardState(
+        var state = TestServices.TorrentSortWizardState(
             torrentSortService, pathMappingService, localLibraryClient, factory,
             new ConfigurationBuilder().Build(), vrMergeService, vrMergeJobTracker, ffmpegResolver);
         Services.AddSingleton(state);

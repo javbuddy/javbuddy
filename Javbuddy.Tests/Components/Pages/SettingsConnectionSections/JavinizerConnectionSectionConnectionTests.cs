@@ -17,7 +17,7 @@ public class JavinizerConnectionSectionConnectionTests : BunitContext
     {
         var dbFactory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
-        Services.AddSingleton<IConnectionSettingsSaveService>(new ConnectionSettingsSaveService(dbFactory));
+        Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
         Services.AddSingleton(configuration ?? new ConfigurationBuilder().Build());
 
         var javinizerClient = Substitute.For<IJavinizerClient>();

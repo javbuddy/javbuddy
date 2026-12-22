@@ -36,7 +36,7 @@ public class SectionSmokeTests : BunitContext
     {
         using var dbFactory = CreateDbFactory();
         Services.AddSingleton(Substitute.For<IJavinizerClient>());
-        Services.AddSingleton<IConnectionSettingsSaveService>(new ConnectionSettingsSaveService(dbFactory));
+        Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
         Services.AddSingleton(Substitute.For<IConfiguration>());
 
         var cut = Render<JavinizerConnectionSection>();
@@ -49,7 +49,7 @@ public class SectionSmokeTests : BunitContext
     {
         using var dbFactory = CreateDbFactory();
         Services.AddSingleton(Substitute.For<IProwlarrClient>());
-        Services.AddSingleton<IConnectionSettingsSaveService>(new ConnectionSettingsSaveService(dbFactory));
+        Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
         Services.AddSingleton(Substitute.For<IConfiguration>());
 
         var cut = Render<ProwlarrConnectionSection>();
@@ -65,7 +65,7 @@ public class SectionSmokeTests : BunitContext
         var trickplaySettings = Substitute.For<ITrickplaySettingsService>();
         trickplaySettings.GetEffectiveAsync(Arg.Any<CancellationToken>()).Returns(new TrickplaySettings());
         Services.AddSingleton(trickplaySettings);
-        Services.AddSingleton<IConnectionSettingsSaveService>(new ConnectionSettingsSaveService(dbFactory));
+        Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
         Services.AddSingleton(Substitute.For<IConfiguration>());
 
         var cut = Render<JellyfinConnectionSection>();
@@ -78,7 +78,7 @@ public class SectionSmokeTests : BunitContext
     {
         using var dbFactory = CreateDbFactory();
         Services.AddSingleton(Substitute.For<IQBittorrentClient>());
-        Services.AddSingleton<IConnectionSettingsSaveService>(new ConnectionSettingsSaveService(dbFactory));
+        Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
         Services.AddSingleton(Substitute.For<IConfiguration>());
 
         var cut = Render<QBittorrentConnectionSection>();

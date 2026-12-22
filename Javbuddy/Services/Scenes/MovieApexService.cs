@@ -116,16 +116,15 @@ public interface IMovieApexService
 }
 
 /// <summary>CRUD for per-movie apex markers; time validation lives in ApexRanges.
-/// apexMedia, when present, reports each apex's hover preview and deletes it with the apex.
-/// clipTags, when present, refreshes the movie's clip tags after each change. playbackSettings,
-/// when present, gives the default apex window, else ApexWindow.Default. clipActors, when present,
+/// apexMedia reports each apex's hover preview and deletes it with the apex. clipTags refreshes the
+/// movie's clip tags after each change. playbackSettings gives the default apex window. clipActors
 /// wakes the stored-actor refresh after a delete the tracker can't see.</summary>
 public class MovieApexService(
     IDbContextFactory<AppDbContext> dbFactory,
-    IApexMediaService? apexMedia = null,
-    IClipTagSyncService? clipTags = null,
-    IApexPlaybackSettingsService? playbackSettings = null,
-    ClipActorRefreshSignal? clipActors = null) : IMovieApexService
+    IApexMediaService apexMedia,
+    IClipTagSyncService clipTags,
+    IApexPlaybackSettingsService playbackSettings,
+    ClipActorRefreshSignal clipActors) : IMovieApexService
 {
     public async Task<IReadOnlyList<ApexItem>> GetApexesAsync(int movieId, CancellationToken ct = default) =>
         (await GetApexesForMoviesAsync([movieId], ct))[movieId];
@@ -157,10 +156,10 @@ public class MovieApexService(
             .ToLookup(e => e.ApexId, e => e.TagId);
         // Only media /apex-image would serve counts (as for highlights): a variant the current cache mode
         // keeps, sampled for the apex's current time. Nothing is loaded when nothing is served.
-        var anyServed = apexMedia is not null && (apexMedia.ServesPreview || apexMedia.ServesVariant(SceneMediaService.VariantThumb));
+        var anyServed = apexMedia.ServesPreview || apexMedia.ServesVariant(SceneMediaService.VariantThumb);
         var media = await ClipAssignments.LoadClipMediaVersionsAsync(db, ApexMediaService.Role, anyServed ? ids : [],
-            variant => variant == SceneMediaService.VariantPreview ? apexMedia?.ServesPreview == true : apexMedia?.ServesVariant(variant) == true,
-            (row, window) => apexMedia!.IsCurrent(row, window), ct);
+            variant => variant == SceneMediaService.VariantPreview ? apexMedia.ServesPreview : apexMedia.ServesVariant(variant),
+            apexMedia.IsCurrent, ct);
         var sources = await ClipMediaSource.LoadAsync(db, media.IsEmpty ? [] : movies, ct);
         long? MediaVersion(MovieApex apex, string variant) => media.Of(apex.Id, variant, ApexMediaService.Window(apex.Seconds, sources.GetValueOrDefault(apex.MovieId)));
 
@@ -198,7 +197,7 @@ public class MovieApexService(
     }
 
     public async Task<ApexWindow> GetDefaultWindowAsync(CancellationToken ct = default) =>
-        playbackSettings is null ? ApexWindow.Default : await playbackSettings.GetEffectiveAsync(ct);
+        await playbackSettings.GetEffectiveAsync(ct);
 
     public async Task<ApexActorOptions> GetActorOptionsAsync(int movieId, CancellationToken ct = default)
     {
@@ -263,9 +262,9 @@ public class MovieApexService(
             await transaction.CommitAsync(ct);
         }
         edits.Dispose();
-        var tagsChanged = clipTags is not null && await clipTags.RefreshAsync(movieId, ct);
+        var tagsChanged = await clipTags.RefreshAsync(movieId, ct);
         // Made now rather than on the next visit, so hovering it soon shows its clip.
-        if (apexMedia is not null) await apexMedia.EnsureQueuedAsync(movieId, ct);
+        await apexMedia.EnsureQueuedAsync(movieId, ct);
         return ApexOperationResult.Ok(apex.Id) with { MovieTagsChanged = tagsChanged };
     }
 
@@ -338,8 +337,8 @@ public class MovieApexService(
             await transaction.CommitAsync(ct);
         }
         edits.Dispose();
-        var tagsChanged = clipTags is not null && await clipTags.RefreshAsync(apex.MovieId, ct);
-        if (moved && apexMedia is not null) await apexMedia.EnsureQueuedAsync(apex.MovieId, ct);
+        var tagsChanged = await clipTags.RefreshAsync(apex.MovieId, ct);
+        if (moved) await apexMedia.EnsureQueuedAsync(apex.MovieId, ct);
         return ApexOperationResult.Ok(apex.Id) with { MovieTagsChanged = tagsChanged };
     }
 
@@ -406,12 +405,9 @@ public class MovieApexService(
             await transaction.CommitAsync(ct);
         }
         edits.Dispose();
-        clipActors?.Signal();
-        if (apexMedia is not null)
-        {
-            await apexMedia.DeleteForApexAsync(apexId, ct);
-        }
-        var tagsChanged = clipTags is not null && await clipTags.RefreshAsync(movieId.Value, ct);
+        clipActors.Signal();
+        await apexMedia.DeleteForApexAsync(apexId, ct);
+        var tagsChanged = await clipTags.RefreshAsync(movieId.Value, ct);
         return ApexOperationResult.Ok(apexId) with { MovieTagsChanged = tagsChanged };
     }
 }

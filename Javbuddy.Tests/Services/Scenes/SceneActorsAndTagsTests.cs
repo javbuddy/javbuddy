@@ -1,6 +1,5 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
-using Javbuddy.Services.Actors;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Scenes;
@@ -19,7 +18,7 @@ public sealed class SceneActorsAndTagsTests : IDisposable
     private readonly MovieSceneService sceneService;
     private readonly INfoSyncService nfoSync = Substitute.For<INfoSyncService>();
 
-    public SceneActorsAndTagsTests() => sceneService = new MovieSceneService(factory, clipTags: new ClipTagSyncService(factory, nfoSync));
+    public SceneActorsAndTagsTests() => sceneService = TestServices.MovieSceneService(factory, clipTags: new ClipTagSyncService(factory, nfoSync));
 
     public void Dispose() => factory.Dispose();
 
@@ -199,7 +198,7 @@ public sealed class SceneActorsAndTagsTests : IDisposable
         await sceneService.AddSceneTagAsync(seed.SceneId, target);
         await sceneService.AddSceneTagAsync(secondSceneId, source);
 
-        var result = await new TagService(factory, Substitute.For<INfoSyncService>()).MergeAsync(source, target);
+        var result = await TestServices.TagService(factory, Substitute.For<INfoSyncService>()).MergeAsync(source, target);
 
         Assert.True(result.Success);
         await using var verify = await factory.CreateDbContextAsync();
@@ -217,7 +216,7 @@ public sealed class SceneActorsAndTagsTests : IDisposable
         await sceneService.AddSceneTagAsync(seed.SceneId, a);
         await sceneService.AddSceneTagAsync(seed.SceneId, b);
 
-        var result = await new TagService(factory, Substitute.For<INfoSyncService>()).MergeManyAsync([a, b], target);
+        var result = await TestServices.TagService(factory, Substitute.For<INfoSyncService>()).MergeManyAsync([a, b], target);
 
         Assert.True(result.Success);
         await using var verify = await factory.CreateDbContextAsync();
@@ -232,7 +231,7 @@ public sealed class SceneActorsAndTagsTests : IDisposable
 
         // Merge Aika into Yua: Yua is already on the movie and the scene gets Yua (once).
         await sceneService.AddSceneActorAsync(seed.SceneId, seed.YuaId);
-        var merged = await new ActorMergeService(factory, Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>())
+        var merged = await TestServices.ActorMergeService(factory, Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>())
             .MergeAsync(seed.AikaId, seed.YuaId);
 
         Assert.True(merged.Success);
@@ -245,7 +244,7 @@ public sealed class SceneActorsAndTagsTests : IDisposable
         var seed = await SeedAsync();
         await sceneService.AddSceneActorAsync(seed.SceneId, seed.AikaId);
 
-        var merged = await new ActorMergeService(factory, Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>())
+        var merged = await TestServices.ActorMergeService(factory, Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>())
             .MergeAsync(seed.AikaId, seed.YuaId);
 
         Assert.True(merged.Success);
@@ -350,7 +349,7 @@ public sealed class SceneActorsAndTagsTests : IDisposable
         var play = await AddTagAsync("Play");
         var rough = await AddTagAsync("Rough", play);
         await AddSceneOnlyTagAsync(seed.SceneId, rough);
-        var grid = new MovieGridQueryService(factory);
+        var grid = TestServices.MovieGridQueryService(factory);
 
         Assert.Equal(0, await grid.CountAsync(new MovieGridFilter(Genres: ["Rough"])));
         Assert.Equal(0, await grid.CountAsync(new MovieGridFilter(Genres: ["Play"])));
@@ -364,7 +363,7 @@ public sealed class SceneActorsAndTagsTests : IDisposable
         var bath = await AddTagAsync("Bath");
         await AddSceneOnlyTagAsync(seed.SceneId, bath);
 
-        var tags = await new TagService(factory, Substitute.For<INfoSyncService>()).GetTagsAsync();
+        var tags = await TestServices.TagService(factory, Substitute.For<INfoSyncService>()).GetTagsAsync();
 
         var item = Assert.Single(tags);
         Assert.Equal(0, item.MovieCount);

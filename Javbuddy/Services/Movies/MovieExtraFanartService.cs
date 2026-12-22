@@ -39,14 +39,13 @@ public partial class MovieExtraFanartService(
     IMovieLocalRefreshService localRefresh,
     ILocalImageCache imageCache,
     IHttpClientFactory httpClientFactory,
-    ImageUploadSettings? uploadSettings = null,
-    ILogger<MovieExtraFanartService>? logger = null) : IMovieExtraFanartService
+    ImageUploadSettings uploadSettings,
+    ILogger<MovieExtraFanartService> logger) : IMovieExtraFanartService
 {
     private const string ExtraFanartFolderName = "extrafanart";
     private const string NoLocalFolderMessage = "This movie has no local folder.";
     private const string UnsupportedFormatMessage = "Unsupported or corrupted image. Only JPEG, PNG, or WebP images are supported.";
 
-    private readonly ImageUploadSettings uploadSettings = uploadSettings ?? ImageUploadSettings.Default;
 
     [GeneratedRegex(@"^fanart(\d+)\.[^.]+$", RegexOptions.IgnoreCase)]
     private static partial Regex FanartNumberPattern();
@@ -106,7 +105,7 @@ public partial class MovieExtraFanartService(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger?.LogWarning(ex, "Failed to add extrafanart images for {Code}", code);
+            logger.LogWarning(ex, "Failed to add extrafanart images for {Code}", code);
             return ExtraFanartResult.Fail($"Could not write to the movie folder: {ex.Message}");
         }
         finally
@@ -167,7 +166,7 @@ public partial class MovieExtraFanartService(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger?.LogWarning(ex, "Failed to delete extrafanart {FileName} for {Code}", fileName, code);
+            logger.LogWarning(ex, "Failed to delete extrafanart {FileName} for {Code}", fileName, code);
             return ExtraFanartResult.Fail($"Could not delete the image: {ex.Message}");
         }
 
@@ -290,7 +289,7 @@ public partial class MovieExtraFanartService(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger?.LogWarning(ex, "Could not remove empty folder {Folder}", folder);
+            logger.LogWarning(ex, "Could not remove empty folder {Folder}", folder);
         }
     }
 
@@ -302,7 +301,7 @@ public partial class MovieExtraFanartService(
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger?.LogWarning(ex, "Could not delete {Path}", path);
+            logger.LogWarning(ex, "Could not delete {Path}", path);
         }
     }
 }

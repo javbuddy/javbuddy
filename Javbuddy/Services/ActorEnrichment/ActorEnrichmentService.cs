@@ -6,7 +6,6 @@ using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Tasks;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.Services.ActorEnrichment;
 
@@ -22,13 +21,12 @@ public interface IActorEnrichmentService
 public class ActorEnrichmentService(
     IEnumerable<IActorMetadataSource> sources,
     IDbContextFactory<AppDbContext> dbFactory,
-    IActorImageCacheService? imageCacheService = null,
-    ILogger<ActorEnrichmentService>? logger = null) : IActorEnrichmentService
+    IActorImageCacheService imageCacheService,
+    ILogger<ActorEnrichmentService> logger) : IActorEnrichmentService
 {
     private readonly List<IActorMetadataSource> sources = sources.OrderBy(s => s.Priority).ToList();
     private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
-    private readonly IActorImageCacheService? imageCacheService = imageCacheService;
-    private readonly ILogger<ActorEnrichmentService> logger = logger ?? NullLogger<ActorEnrichmentService>.Instance;
+    private readonly IActorImageCacheService imageCacheService = imageCacheService;
 
     public IReadOnlyList<string> GetAvailableSources() =>
         sources.Select(s => s.SourceName).ToList();
@@ -312,7 +310,7 @@ public class ActorEnrichmentService(
         }
 
         var imageRefreshed = false;
-        if (options.RefreshImageCache && imageCacheService is not null)
+        if (options.RefreshImageCache)
         {
             try
             {

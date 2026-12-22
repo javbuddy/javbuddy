@@ -47,7 +47,7 @@ public class ApexPlaybackSettingsServiceTests : IDisposable
             await db.SaveChangesAsync();
         }
         var settings = new ApexPlaybackSettingsService(factory, new ConfigurationBuilder().Build());
-        var apexes = new MovieApexService(factory, playbackSettings: settings);
+        var apexes = TestServices.MovieApexService(factory, playbackSettings: settings);
         await apexes.AddApexAsync(movie.Id, 100, []);
         var second = (await apexes.AddApexAsync(movie.Id, 104, [], groupWithPrevious: true)).ApexId!.Value;
         await using (var db = await factory.CreateDbContextAsync())

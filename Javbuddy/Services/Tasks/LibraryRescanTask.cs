@@ -60,10 +60,10 @@ public class LibraryRescanTask(
     ILocalLibraryClient localLibraryClient,
     IMovieLocalRefreshService localRefresh,
     ILogger<LibraryRescanTask> logger,
-    INfoSyncService? nfoSyncService = null,
-    MovieChangeNotifier? movieChangeNotifier = null,
-    TimeSpan? movieChangeNotifyInterval = null,
-    NewMovieArtworkSignal? newMovieArtworkSignal = null) : IScheduledTask
+    INfoSyncService nfoSyncService,
+    MovieChangeNotifier movieChangeNotifier,
+    NewMovieArtworkSignal newMovieArtworkSignal,
+    TimeSpan? movieChangeNotifyInterval = null) : IScheduledTask
 {
     private static readonly TimeSpan DefaultInterval = TimeSpan.FromHours(24);
     private const int MaxConcurrency = 4;
@@ -84,7 +84,7 @@ public class LibraryRescanTask(
         {
             // No folder can be resolved, so every per-movie pass would only fail its lookup (one filesystem
             // round trip per movie per pass); there is nothing to detect or probe.
-            movieChangeNotifier?.NotifyChanged();
+            movieChangeNotifier.NotifyChanged();
             return "no configured local library root is currently reachable — skipped new/removed movie detection and the per-movie folder checks";
         }
 
@@ -116,11 +116,11 @@ public class LibraryRescanTask(
         var probed = await ProbeMediaInfoAsync(progress, ct);
         await FillPromotedRuntimesAsync(promoted, ct);
         // MediaInfo has now recorded the durations the artwork frames are taken by (NewMovieArtworkWorker).
-        newMovieArtworkSignal?.Signal();
+        newMovieArtworkSignal.Signal();
         var folderStateSynced = await SyncFolderStateAsync(progress, ct);
         var conflictsDetected = await DetectConflictsAsync(progress, ct);
 
-        movieChangeNotifier?.NotifyChanged();
+        movieChangeNotifier.NotifyChanged();
 
         return $"{folderCodes.Count} folders scanned, {promoted.Count} Missing movie(s) found and marked Got, {imported} new movie(s) imported, "
             + $"{reverted} movie(s) reverted to Missing (file no longer found), {probed}, {folderStateSynced}"
@@ -187,7 +187,7 @@ public class LibraryRescanTask(
 
         if (promoted.Count > 0)
         {
-            movieChangeNotifier?.NotifyChanged();
+            movieChangeNotifier.NotifyChanged();
         }
         return promoted;
     }
@@ -310,7 +310,7 @@ public class LibraryRescanTask(
             }
             imported += rows.Count;
 
-            if (movieChangeNotifier is not null && DateTime.UtcNow - lastMovieChangeNotifyAt >= notifyThrottle)
+            if (DateTime.UtcNow - lastMovieChangeNotifyAt >= notifyThrottle)
             {
                 lastMovieChangeNotifyAt = DateTime.UtcNow;
                 movieChangeNotifier.NotifyChanged();
@@ -319,7 +319,7 @@ public class LibraryRescanTask(
 
         if (imported > 0)
         {
-            movieChangeNotifier?.NotifyChanged();
+            movieChangeNotifier.NotifyChanged();
         }
 
         return imported;
@@ -455,7 +455,7 @@ public class LibraryRescanTask(
 
         if (reverted > 0)
         {
-            movieChangeNotifier?.NotifyChanged();
+            movieChangeNotifier.NotifyChanged();
         }
         return reverted;
     }
@@ -484,7 +484,6 @@ public class LibraryRescanTask(
 
     private async Task<string?> DetectConflictsAsync(IProgress<TaskProgress> progress, CancellationToken ct)
     {
-        if (nfoSyncService is null) return null;
         var result = await nfoSyncService.DetectAllMovieConflictsAsync(progress, ct);
         return $"{result.ConflictsFoundCount} .nfo conflict(s) detected";
     }

@@ -12,7 +12,7 @@ namespace Javbuddy.Tests.Services.LocalLibrary;
 public class LocalLibraryRootPathsCacheTests
 {
     private static TestLocalLibrary Client(TestDbContextFactory factory, LocalLibraryRootPathsCache cache, IConfiguration? configuration = null, LibraryFolderIndexCache? folderIndexes = null) =>
-        new(factory, configuration ?? new ConfigurationBuilder().Build(), folderIndexes ?? new LibraryFolderIndexCache(),
+        new(factory, configuration ?? new ConfigurationBuilder().Build(), folderIndexes ?? TestServices.LibraryFolderIndexCache(),
             Substitute.For<IMediaInfoProber>(), rootPathsCache: cache);
 
     [Fact]
@@ -20,12 +20,12 @@ public class LocalLibraryRootPathsCacheTests
     {
         using var factory = new TestDbContextFactory();
         var cache = new LocalLibraryRootPathsCache();
-        var settings = new ConnectionSettingsSaveService(factory, cache);
+        var settings = TestServices.ConnectionSettingsSaveService(factory, cache);
         await settings.SaveLocalLibraryAsync(new LocalLibrarySettings { RootPaths = "/first" });
         Assert.Equal(["/first"], await Client(factory, cache).GetRootPathsAsync());
 
         // A change behind the app's back shows that the next call, from another scope's client, reads nothing.
-        await new ConnectionSettingsSaveService(factory).SaveLocalLibraryAsync(new LocalLibrarySettings { RootPaths = "/second" });
+        await TestServices.ConnectionSettingsSaveService(factory).SaveLocalLibraryAsync(new LocalLibrarySettings { RootPaths = "/second" });
         Assert.Equal(["/first"], await Client(factory, cache).GetRootPathsAsync());
 
         await settings.SaveLocalLibraryAsync(new LocalLibrarySettings { RootPaths = "/third" });
@@ -38,7 +38,7 @@ public class LocalLibraryRootPathsCacheTests
         var failure = new FailAfterCommit();
         using var factory = new TestDbContextFactory(failure);
         var cache = new LocalLibraryRootPathsCache();
-        var settings = new ConnectionSettingsSaveService(factory, cache);
+        var settings = TestServices.ConnectionSettingsSaveService(factory, cache);
         await settings.SaveLocalLibraryAsync(new LocalLibrarySettings { RootPaths = "/first" });
         Assert.Equal(["/first"], await Client(factory, cache).GetRootPathsAsync());
 
@@ -57,7 +57,7 @@ public class LocalLibraryRootPathsCacheTests
             var failure = new FailAfterCommit();
             using var factory = new TestDbContextFactory(failure);
             var roots = new LocalLibraryRootPathsCache();
-            var indexes = new LibraryFolderIndexCache();
+            var indexes = TestServices.LibraryFolderIndexCache();
             var settings = new ConnectionSettingsSaveService(factory, roots, indexes);
             var saved = new LocalLibrarySettings { RootPaths = root.FullName };
             await settings.SaveLocalLibraryAsync(saved);
@@ -93,7 +93,7 @@ public class LocalLibraryRootPathsCacheTests
     {
         using var factory = new TestDbContextFactory();
         var cache = new LocalLibraryRootPathsCache();
-        await new ConnectionSettingsSaveService(factory, cache).SaveLocalLibraryAsync(new LocalLibrarySettings { RootPaths = "/saved" });
+        await TestServices.ConnectionSettingsSaveService(factory, cache).SaveLocalLibraryAsync(new LocalLibrarySettings { RootPaths = "/saved" });
         var environment = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = "/env" })
             .Build();

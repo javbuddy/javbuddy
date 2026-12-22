@@ -1,4 +1,3 @@
-using Javbuddy.Services.Metrics;
 using Javbuddy.Tests.TestSupport;
 
 namespace Javbuddy.Tests.Services.Metrics;
@@ -8,7 +7,7 @@ public class JavbuddyMetricsObservationTests
     [Fact]
     public void WasObservedWithin_IsFalseUntilAGaugeIsScraped()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
 
         Assert.False(metrics.WasObservedWithin(TimeSpan.FromMinutes(5)));
@@ -21,7 +20,7 @@ public class JavbuddyMetricsObservationTests
     [Fact]
     public void WasObservedWithin_IsFalseOnceTheWindowHasPassed()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
         recorder.SampleGauges();
 
@@ -31,7 +30,7 @@ public class JavbuddyMetricsObservationTests
     [Fact]
     public async Task WaitForScrapeAfterIdleAsync_WakesOnceForTheFirstScrape()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
 
         Assert.False(await metrics.WaitForScrapeAfterIdleAsync(TimeSpan.Zero, CancellationToken.None));

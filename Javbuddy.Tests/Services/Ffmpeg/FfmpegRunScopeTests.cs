@@ -7,7 +7,7 @@ namespace Javbuddy.Tests.Services.Ffmpeg;
 
 public sealed class FfmpegRunScopeTests : IDisposable
 {
-    private readonly JavbuddyMetrics metrics = new();
+    private readonly JavbuddyMetrics metrics = TestServices.JavbuddyMetrics();
     private readonly MetricsRecorder recorder;
 
     public FfmpegRunScopeTests() => recorder = new MetricsRecorder(metrics);

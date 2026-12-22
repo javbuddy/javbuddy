@@ -14,7 +14,7 @@ public sealed class SceneDetectionServiceTests : IDisposable
     private readonly string folder = Path.Combine(Path.GetTempPath(), "javbuddy-tests-" + Guid.NewGuid().ToString("N"));
     private readonly ITestLocalLibrary localLibrary = Substitute.For<ITestLocalLibrary>();
     private readonly IFfmpegClient ffmpeg = Substitute.For<IFfmpegClient>();
-    private readonly VideoRepairJobTracker tracker = new();
+    private readonly VideoRepairJobTracker tracker;
     // The hard cut is ignored by the default options (camera-angle changes, see SceneDetectionOptions).
     private FfmpegSceneSignals signals = new([new FfmpegBlackStretch(600, 601), new FfmpegBlackStretch(1798, 1800)], [new FfmpegSceneCut(1200, 60)]);
 
@@ -35,6 +35,7 @@ public sealed class SceneDetectionServiceTests : IDisposable
 
     public SceneDetectionServiceTests()
     {
+        tracker = TestServices.VideoRepairJobTracker(jobRunner: TestServices.BackgroundJobRunnerFor<ISceneDetectionService>(CreateService));
         Directory.CreateDirectory(folder);
         var video = Path.Combine(folder, "ABC-123.mp4");
         File.WriteAllText(video, "");
@@ -57,7 +58,7 @@ public sealed class SceneDetectionServiceTests : IDisposable
         }
     }
 
-    private SceneDetectionService CreateService() => new(factory, localLibrary, ffmpeg, tracker, new MovieSceneService(factory));
+    private SceneDetectionService CreateService() => TestServices.SceneDetectionService(factory, localLibrary, ffmpeg, tracker, TestServices.MovieSceneService(factory));
 
     private async Task<int> SeedAsync()
     {
@@ -130,7 +131,7 @@ public sealed class SceneDetectionServiceTests : IDisposable
 
         // Accepted while the scan goes on, plus a scene added by hand where a later break lands.
         Assert.True((await service.AcceptAsync(early.Id)).Success);
-        await new MovieSceneService(factory).AddSceneAsync(movieId, 1801, null, null);
+        await TestServices.MovieSceneService(factory).AddSceneAsync(movieId, 1801, null, null);
         resume.SetResult();
         Assert.True((await job.Task).Success);
 
@@ -168,7 +169,7 @@ public sealed class SceneDetectionServiceTests : IDisposable
         var result = await service.AcceptAsync(suggestions[0].Id);
 
         Assert.True(result.Success);
-        var scene = Assert.Single(await new MovieSceneService(factory).GetScenesAsync(movieId));
+        var scene = Assert.Single(await TestServices.MovieSceneService(factory).GetScenesAsync(movieId));
         Assert.Equal(601d, scene.StartSeconds);
         Assert.Null(scene.Title);
         Assert.Equal([1800d], (await service.GetSuggestionsAsync(movieId)).Select(s => s.Seconds));
@@ -184,7 +185,7 @@ public sealed class SceneDetectionServiceTests : IDisposable
         var result = await service.AcceptAsync(suggestions[0].Id, insertOpeningScene: true);
 
         Assert.True(result.Success);
-        var scenes = await new MovieSceneService(factory).GetScenesAsync(movieId);
+        var scenes = await TestServices.MovieSceneService(factory).GetScenesAsync(movieId);
         Assert.Equal([0d, 601d], scenes.Select(s => s.StartSeconds));
         Assert.Null(scenes[0].EndSeconds);
         Assert.Equal(601d, scenes[0].EffectiveEndSeconds);
@@ -196,7 +197,7 @@ public sealed class SceneDetectionServiceTests : IDisposable
         var movieId = await SeedAsync();
         var service = CreateService();
         var suggestions = await ScanAsync(movieId, service);
-        await new MovieSceneService(factory).AddSceneAsync(movieId, 500, 700, "Long take");
+        await TestServices.MovieSceneService(factory).AddSceneAsync(movieId, 500, 700, "Long take");
 
         var result = await service.AcceptAsync(suggestions[0].Id);
 
@@ -210,7 +211,7 @@ public sealed class SceneDetectionServiceTests : IDisposable
         var movieId = await SeedAsync();
         var service = CreateService();
         await ScanAsync(movieId, service);
-        await new MovieSceneService(factory).AddSceneAsync(movieId, 500, 700, "Long take");
+        await TestServices.MovieSceneService(factory).AddSceneAsync(movieId, 500, 700, "Long take");
 
         var result = await service.AcceptAllAsync(movieId);
 
@@ -229,7 +230,7 @@ public sealed class SceneDetectionServiceTests : IDisposable
 
         Assert.Equal(2, result.Accepted);
         Assert.Empty(result.Errors);
-        var scenes = await new MovieSceneService(factory).GetScenesAsync(movieId);
+        var scenes = await TestServices.MovieSceneService(factory).GetScenesAsync(movieId);
         Assert.Equal([0d, 601d, 1800d], scenes.Select(s => s.StartSeconds));
     }
 

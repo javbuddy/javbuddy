@@ -22,7 +22,7 @@ public class SettingsDeoVrTests : InteractiveBunitContext
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
         Services.AddSingleton<IDeoVrGroupService>(new DeoVrGroupService(dbFactory));
-        Services.AddSingleton<IMovieGridQueryService>(new MovieGridQueryService(dbFactory));
+        Services.AddSingleton<IMovieGridQueryService>(TestServices.MovieGridQueryService(dbFactory));
         Services.AddSingleton(TimeProvider.System);
     }
 
@@ -39,6 +39,15 @@ public class SettingsDeoVrTests : InteractiveBunitContext
         var cut = Render<SettingsDeoVr>();
         cut.WaitForElement("#deovr-enabled");
         return cut;
+    }
+
+    /// <summary>Waits for the group editor and its match count. The library options load on the thread pool, so the click
+    /// that opens it returns before.</summary>
+    private static void WaitForEditor(IRenderedComponent<SettingsDeoVr> cut)
+    {
+        cut.WaitForAssertion(() => Assert.Contains("with a local file match.", cut.Find(".deovr-match-count").TextContent, StringComparison.Ordinal));
+        // Let the load's last continuation finish: while it holds the dispatcher, a click would only be queued.
+        cut.InvokeAsync(() => { }).GetAwaiter().GetResult();
     }
 
     [Fact]
@@ -135,7 +144,8 @@ public class SettingsDeoVrTests : InteractiveBunitContext
         var cut = RenderPage();
 
         cut.FindAll("button").Single(b => b.TextContent.Contains("Add group", StringComparison.Ordinal)).Click();
-        cut.WaitForAssertion(() => Assert.Contains("2 Got movies with a local file match.", cut.Find(".deovr-match-count").TextContent, StringComparison.Ordinal));
+        WaitForEditor(cut);
+        Assert.Contains("2 Got movies with a local file match.", cut.Find(".deovr-match-count").TextContent, StringComparison.Ordinal);
         Assert.Empty(cut.FindAll(".deovr-editor .btn-group")); // no All/Missing/Got buttons
         cut.Find("#deovr-group-name").Input("Amy");
         cut.FindAll(".deovr-editor button").First(b => b.TextContent.StartsWith("Filter", StringComparison.Ordinal)).Click();
@@ -179,7 +189,7 @@ public class SettingsDeoVrTests : InteractiveBunitContext
 
         cut.FindAll(".deovr-group").Single(g => g.TextContent.Contains("Rich", StringComparison.Ordinal))
             .QuerySelectorAll("button").Single(b => b.TextContent == "Edit").Click();
-        cut.WaitForElement(".deovr-editor");
+        WaitForEditor(cut);
         cut.FindAll("button").Single(b => b.TextContent == "Save group").Click();
 
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".deovr-editor")));
@@ -219,6 +229,7 @@ public class SettingsDeoVrTests : InteractiveBunitContext
         var cut = RenderPage();
 
         cut.FindAll("button").Single(b => b.TextContent.Contains("Add group", StringComparison.Ordinal)).Click();
+        WaitForEditor(cut);
         cut.FindAll("button").Single(b => b.TextContent == "Save group").Click();
 
         Assert.Contains("Give the group a name.", cut.Find(".alert-danger").TextContent, StringComparison.Ordinal);

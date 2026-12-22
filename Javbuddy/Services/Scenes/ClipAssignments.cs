@@ -11,12 +11,10 @@ public static class ClipAssignments
 {
     /// <summary>The cached thumb/preview rows of the given scenes, highlights or apexes (<paramref name="role"/>),
     /// from one query, ready to answer which media version each card should show.</summary>
-    /// <param name="servesVariant">Whether the media endpoint would serve a variant under the current cache mode;
-    /// null (tests without a media service) serves every variant.</param>
-    /// <param name="isCurrent">Whether a row is current for a window (unexpired, still on disk);
-    /// null (tests) falls back to the row matching the window and its file.</param>
+    /// <param name="servesVariant">Whether the media endpoint would serve a variant under the current cache mode.</param>
+    /// <param name="isCurrent">Whether a row is current for a window (unexpired, still on disk).</param>
     public static async Task<ClipMediaVersions> LoadClipMediaVersionsAsync(AppDbContext db, string role, IReadOnlyCollection<int> clipIds,
-        Func<string, bool>? servesVariant, Func<CachedImage, SceneMediaWindow, bool>? isCurrent, CancellationToken ct)
+        Func<string, bool> servesVariant, Func<CachedImage, SceneMediaWindow, bool> isCurrent, CancellationToken ct)
     {
         var rows = clipIds.Count == 0
             ? []
@@ -227,8 +225,8 @@ public static class ClipAssignments
 /// <summary>What <see cref="ClipAssignments.LoadClipMediaVersionsAsync"/> loaded.</summary>
 public sealed class ClipMediaVersions(
     ILookup<(int Index, string Variant), CachedImage> rows,
-    Func<string, bool>? servesVariant,
-    Func<CachedImage, SceneMediaWindow, bool>? isCurrent)
+    Func<string, bool> servesVariant,
+    Func<CachedImage, SceneMediaWindow, bool> isCurrent)
 {
     /// <summary>Nothing is cached for any of the clips, so no window needs to know its file.</summary>
     public bool IsEmpty => rows.Count == 0;
@@ -237,10 +235,8 @@ public sealed class ClipMediaVersions(
     /// window, else null: anything else would show as a broken image.</summary>
     public long? Of(int clipId, string variant, SceneMediaWindow window)
     {
-        if (servesVariant is not null && !servesVariant(variant)) return null;
+        if (!servesVariant(variant)) return null;
         var row = rows[(clipId, variant)].FirstOrDefault();
-        var current = row is not null && (isCurrent?.Invoke(row, window)
-            ?? (row.SceneStartMs == window.StartMs && row.SceneEndMs == window.EndMs && window.Source.Matches(row.SourceIdentity)));
-        return current ? row!.UpdatedAt.Ticks : null;
+        return row is not null && isCurrent(row, window) ? row.UpdatedAt.Ticks : null;
     }
 }

@@ -1,5 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Backups;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -77,7 +78,7 @@ public sealed class BackupServiceTests : IDisposable
         var settings = Substitute.For<IBackupSettingsService>();
         var reading = new TaskCompletionSource<BackupSettings>();
         settings.GetEffectiveAsync(Arg.Any<CancellationToken>()).Returns(reading.Task);
-        var service = new BackupService(env.Location, settings, env.Time, NullLogger<BackupService>.Instance);
+        var service = TestServices.BackupService(env.Location, settings, env.Time, NullLogger<BackupService>.Instance);
         var prune = service.PruneAsync();
         Assert.Null(service.TryList());
 

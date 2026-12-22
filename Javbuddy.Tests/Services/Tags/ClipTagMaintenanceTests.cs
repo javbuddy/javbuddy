@@ -43,7 +43,7 @@ public class ClipTagMaintenanceTests
             .ToDictionary(x => x.Name, x => (x.IsExplicit, x.FromClips));
     }
 
-    private static TagService Service(TestDbContextFactory factory) => new(factory, Substitute.For<INfoSyncService>());
+    private static TagService Service(TestDbContextFactory factory) => TestServices.TagService(factory, Substitute.For<INfoSyncService>());
 
     [Fact]
     public async Task Merge_MovesHighlightAndApexTagsToTheTarget_AndTheMovieKeepsItThroughItsClips()

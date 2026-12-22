@@ -49,7 +49,7 @@ public class LocalImageCacheServiceTests : IDisposable
         InFlightImageConversions? inFlightConversions = null)
     {
         libraryClient ??= Substitute.For<ITestLocalLibrary>();
-        metrics ??= new JavbuddyMetrics();
+        metrics ??= TestServices.JavbuddyMetrics();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
         return new LocalImageCacheService(libraryClient, cache, factory, metrics, maintenance, inFlightConversions ?? new InFlightImageConversions());
     }
@@ -254,7 +254,7 @@ public class LocalImageCacheServiceTests : IDisposable
         libraryClient.ResolveFirstExistingLocalFilePathAsync("ABC-123", Arg.Any<string[]>(), Arg.Any<CancellationToken>())
             .Returns(_ => release.Task);
 
-        var metrics = new JavbuddyMetrics();
+        var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
         var inFlight = new InFlightImageConversions();
 
@@ -322,7 +322,7 @@ public class LocalImageCacheServiceTests : IDisposable
         using var factory = new TestDbContextFactory();
         cache.Settings = ImageCacheSettings.Default with { Mode = ImageCacheMode.Thumbnails };
         var sourcePath = await WriteSourceAsync(role + ".jpg");
-        var metrics = new JavbuddyMetrics();
+        var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
         var service = CreateService(factory, cache, LibraryWith(sourcePath), metrics);
 

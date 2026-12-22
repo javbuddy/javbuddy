@@ -19,7 +19,7 @@ public interface IVrMergeService
     Task<VrMergeResult> MergeAsync(VrMergeRequest request, IProgress<FfmpegProgress>? progress, CancellationToken ct = default);
 }
 
-public class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJournal? stagingJournal = null) : IVrMergeService
+public class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJournal stagingJournal) : IVrMergeService
 {
     public async Task<VrMergeCandidate?> DetectAsync(string folderPath, CancellationToken ct = default)
     {
@@ -143,10 +143,10 @@ public class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJournal? s
         // exception from ffmpeg or the probe), the staging file is removed.
         // Recorded before the staging file exists, so a merge the process didn't survive is
         // cleaned up on the next start (see LibraryStagingJournal).
-        LibraryStagingRecord? journalEntry;
+        LibraryStagingRecord journalEntry;
         try
         {
-            journalEntry = stagingJournal?.Begin(new LibraryStagingEntry(outputPath, mergingPath, BackupPath: null));
+            journalEntry = stagingJournal.Begin(new LibraryStagingEntry(outputPath, mergingPath, BackupPath: null));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

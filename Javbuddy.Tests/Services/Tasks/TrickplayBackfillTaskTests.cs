@@ -17,9 +17,10 @@ public class TrickplayBackfillTaskTests : IDisposable
     private readonly TrickplayStore store;
     private readonly TrickplayQueue queue = new(
         new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(),
-        new TaskActivityTracker(new ScheduledTaskChangeNotifier(), TimeProvider.System),
+        new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System),
         TimeProvider.System,
-        NullLogger<TrickplayQueue>.Instance);
+        NullLogger<TrickplayQueue>.Instance,
+        new DatabaseMaintenanceGate());
 
     public TrickplayBackfillTaskTests()
     {

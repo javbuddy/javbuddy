@@ -12,7 +12,7 @@ public sealed class StoredClipActorsWallTests : IDisposable
     private readonly ISceneWallQueryService wall;
     private int movieId, aikaId, rinId, sceneId, hiddenSceneId, highlightId, apexId;
 
-    public StoredClipActorsWallTests() => wall = new RefreshingSceneWall(factory, new SceneWallQueryService(factory, new MovieSceneService(factory)));
+    public StoredClipActorsWallTests() => wall = new RefreshingSceneWall(factory, TestServices.SceneWallQueryService(factory, TestServices.MovieSceneService(factory)));
 
     public void Dispose() => factory.Dispose();
 
@@ -48,7 +48,7 @@ public sealed class StoredClipActorsWallTests : IDisposable
         var byRin = new SceneWallFilter(ActorIds: [rinId]);
         Assert.Empty((await wall.GetApexPageAsync(byRin, SceneWallSort.ReleaseDate, 0, 0, 48)).Cards);
 
-        var result = await new MovieHighlightService(factory).UpdateHighlightAsync(highlightId, 10, 100, null, actorIds: [rinId]);
+        var result = await TestServices.MovieHighlightService(factory).UpdateHighlightAsync(highlightId, 10, 100, null, actorIds: [rinId]);
         Assert.True(result.Success);
 
         var page = await wall.GetApexPageAsync(byRin, SceneWallSort.ReleaseDate, 0, 0, 48);

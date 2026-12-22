@@ -114,7 +114,7 @@ public sealed class ClipActorRefreshDeadlockTests : IDisposable
     public async Task DeletingAnApex_TheRefreshIsStoringActorsFor_DoesNotDeadlock()
     {
         var (first, _, _) = await SeedAsync();
-        var service = new MovieApexService(factory);
+        var service = TestServices.MovieApexService(factory);
         var apexId = (await service.AddApexAsync(first, 60, [])).ApexId!.Value;
 
         // The refresh has the movie locked and is about to store rows pointing at the apex.

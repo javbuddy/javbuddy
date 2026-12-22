@@ -34,7 +34,7 @@ public class TorrentSortStepNavigationTests : BunitContext
 
         var pathMapping = Substitute.For<IPathMappingService>();
         pathMapping.TranslateAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call => call.Arg<string>());
-        var state = new TorrentSortWizardState(
+        var state = TestServices.TorrentSortWizardState(
             Substitute.For<ITorrentSortService>(), pathMapping, Substitute.For<ITestLocalLibrary>(), factory,
             new ConfigurationBuilder().Build(), Substitute.For<IVrMergeService>(), Substitute.For<IVrMergeJobTracker>(),
             Substitute.For<IFfmpegBinaryResolver>());

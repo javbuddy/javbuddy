@@ -61,10 +61,8 @@ public class MovieExtraFanartStillsService(
     IFfmpegClient ffmpegClient,
     IMovieExtraFanartService extraFanartService,
     ILogger<MovieExtraFanartStillsService> logger,
-    ImageUploadSettings? uploadSettings = null) : IMovieExtraFanartStillsService
+    ImageUploadSettings uploadSettings) : IMovieExtraFanartStillsService
 {
-    private readonly ImageUploadSettings uploadSettings = uploadSettings ?? ImageUploadSettings.Default;
-
     public const int MinCount = 1;
     public const int MaxCount = 20;
     public const int DefaultCount = 10;

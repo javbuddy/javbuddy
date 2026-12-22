@@ -15,13 +15,13 @@ public class TorrentGrabServiceTests
             qBittorrentClient ?? Substitute.For<IQBittorrentClient>(),
             new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(System.Net.HttpStatusCode.NotFound)),
             factory,
-            new TorrentChangeNotifier(),
+            TestServices.TorrentChangeNotifier(),
             metrics);
 
     [Fact]
     public async Task GrabAsync_MovieHasNoCode_RecordsFailureOutcome()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
         using var factory = new TestDbContextFactory();
 
@@ -35,7 +35,7 @@ public class TorrentGrabServiceTests
     [Fact]
     public async Task GrabAsync_MagnetAccepted_RecordsSuccessOutcome()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
         using var factory = new TestDbContextFactory();
         var qBittorrentClient = Substitute.For<IQBittorrentClient>();
@@ -61,7 +61,7 @@ public class TorrentGrabServiceTests
     [Fact]
     public async Task GrabAsync_CallerCancelsOnceQBittorrentAcceptedTheTorrent_StillTracksIt()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var factory = new TestDbContextFactory();
         using var cts = new CancellationTokenSource();
         var qBittorrentClient = Substitute.For<IQBittorrentClient>();

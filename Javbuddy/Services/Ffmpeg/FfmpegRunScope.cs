@@ -6,8 +6,8 @@ namespace Javbuddy.Services.Ffmpeg;
 
 /// <summary>Per-run helper handed to a process lifecycle body by <c>FfmpegClient</c>: starts the process at low priority,
 /// kills it, and watches its stderr, counting priority failures and kills as they happen and remembering the failure
-/// reason for the run's outcome metric. <paramref name="metrics"/> is optional, like on the client.</summary>
-public sealed class FfmpegRunScope(string operation, JavbuddyMetrics? metrics, Action<Process>? setPriority = null)
+/// reason for the run's outcome metric.</summary>
+public sealed class FfmpegRunScope(string operation, JavbuddyMetrics metrics, Action<Process>? setPriority = null)
 {
     private readonly Action<Process> setPriority = setPriority ?? (p => p.PriorityClass = ProcessPriorityClass.BelowNormal);
 
@@ -34,7 +34,7 @@ public sealed class FfmpegRunScope(string operation, JavbuddyMetrics? metrics, A
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or PlatformNotSupportedException)
         {
             // Only a nicety (the process may already have exited, or the OS refused).
-            metrics?.FfmpegPriorityDowngradeFailures.Add(1);
+            metrics.FfmpegPriorityDowngradeFailures.Add(1);
         }
     }
 
@@ -46,7 +46,7 @@ public sealed class FfmpegRunScope(string operation, JavbuddyMetrics? metrics, A
         {
             if (process.HasExited) return;
             process.Kill(entireProcessTree: true);
-            metrics?.FfmpegKills.Add(1, new KeyValuePair<string, object?>("operation", operation));
+            metrics.FfmpegKills.Add(1, new KeyValuePair<string, object?>("operation", operation));
         }
         catch (InvalidOperationException)
         {

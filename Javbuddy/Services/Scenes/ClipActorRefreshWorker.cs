@@ -10,13 +10,13 @@ namespace Javbuddy.Services.Scenes;
 /// <summary>Refreshes movies whose stored effective actors are stale: on startup — after the
 /// upgrade every movie is, so that is the first fill — and whenever ClipActorRefreshSignal fires. One batch of
 /// movies at a time (ClipActorSync.RefreshStaleAsync), so a movie is never refreshed twice at once. A movie whose
-/// plain tags changed through its actor tags gets the .nfo drift check (scopeFactory, left out in tests).</summary>
+/// plain tags changed through its actor tags gets the .nfo drift check.</summary>
 public sealed class ClipActorRefreshWorker(
     IDbContextFactory<AppDbContext> dbFactory,
     ClipActorRefreshSignal signal,
     ILogger<ClipActorRefreshWorker> logger,
-    IServiceScopeFactory? scopeFactory = null,
-    DatabaseMaintenanceGate? maintenanceGate = null) : BackgroundService
+    IServiceScopeFactory scopeFactory,
+    DatabaseMaintenanceGate maintenanceGate) : BackgroundService
 {
     // Below this a pass is routine (an edit or two); above it, worth one line in the log.
     private const int LogThreshold = 50;
@@ -46,7 +46,7 @@ public sealed class ClipActorRefreshWorker(
 
     private async Task RefreshAsync(CancellationToken ct)
     {
-        using var access = maintenanceGate is null ? null : await maintenanceGate.EnterSharedAsync(ct);
+        using var access = await maintenanceGate.EnterSharedAsync(ct);
         var started = Stopwatch.GetTimestamp();
         using var span = JavbuddyTracing.StartRoot("clip actor refresh");
         int count;
@@ -75,7 +75,6 @@ public sealed class ClipActorRefreshWorker(
 
     private async Task CheckNfoAsync(int movieId, CancellationToken ct)
     {
-        if (scopeFactory is null) return;
         await using var scope = scopeFactory.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<INfoSyncService>().CheckMovieNfoConflictAsync(movieId, ct);
     }

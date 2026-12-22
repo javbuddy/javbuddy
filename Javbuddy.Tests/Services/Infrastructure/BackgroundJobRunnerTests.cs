@@ -1,4 +1,5 @@
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -19,7 +20,7 @@ public class BackgroundJobRunnerTests
         services.AddScoped<ScopedProbe>();
         var provider = services.BuildServiceProvider();
         var logger = Substitute.For<ILogger<BackgroundJobRunner>>();
-        return (new BackgroundJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), logger), logger);
+        return (TestServices.BackgroundJobRunner(provider.GetRequiredService<IServiceScopeFactory>(), logger), logger);
     }
 
     [Fact]
@@ -143,7 +144,7 @@ public class BackgroundJobRunnerTests
         var (runner, _) = CreateRunner();
         ScopedProbe? probe = null;
 
-        var result = await BackgroundJobRunner.RunTracked(runner, "tracked", CancellationToken.None, (services, _) =>
+        var result = await runner.RunTracked("tracked", CancellationToken.None, (services, _) =>
         {
             probe = services.GetRequiredService<ScopedProbe>();
             return Task.FromResult(42);
@@ -160,7 +161,7 @@ public class BackgroundJobRunnerTests
         var started = new TaskCompletionSource();
         var cleanedUp = false;
 
-        var tracked = BackgroundJobRunner.RunTracked(runner, "long rewrite", CancellationToken.None, async (_, ct) =>
+        var tracked = runner.RunTracked("long rewrite", CancellationToken.None, async (_, ct) =>
         {
             try
             {
@@ -189,7 +190,7 @@ public class BackgroundJobRunnerTests
         using var cts = new CancellationTokenSource();
         var started = new TaskCompletionSource();
 
-        var tracked = BackgroundJobRunner.RunTracked(runner, "cancel me", cts.Token, async (_, ct) =>
+        var tracked = runner.RunTracked("cancel me", cts.Token, async (_, ct) =>
         {
             started.SetResult();
             await Task.Delay(Timeout.Infinite, ct);
@@ -206,7 +207,7 @@ public class BackgroundJobRunnerTests
     {
         var (runner, _) = CreateRunner();
 
-        var tracked = BackgroundJobRunner.RunTracked<int>(runner, "broken", CancellationToken.None, (_, _) => throw new InvalidOperationException("boom"));
+        var tracked = runner.RunTracked<int>("broken", CancellationToken.None, (_, _) => throw new InvalidOperationException("boom"));
 
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => tracked.WaitAsync(TimeSpan.FromSeconds(5)));
         Assert.Equal("boom", ex.Message);
@@ -219,7 +220,7 @@ public class BackgroundJobRunnerTests
         await runner.StopAsync(CancellationToken.None);
         var ran = false;
 
-        var tracked = BackgroundJobRunner.RunTracked(runner, "late", CancellationToken.None, (_, _) => { ran = true; return Task.FromResult(1); });
+        var tracked = runner.RunTracked("late", CancellationToken.None, (_, _) => { ran = true; return Task.FromResult(1); });
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => tracked.WaitAsync(TimeSpan.FromSeconds(5)));
         Assert.False(ran);

@@ -25,9 +25,9 @@ public interface ITagRuleService
 }
 
 /// <summary>The rules that shape the tag library automatically: replacement rules, the ignore list and the
-/// non-Latin auto-ignore setting, and applying them to the whole library. clipActors, when present, wakes the
+/// non-Latin auto-ignore setting, and applying them to the whole library. clipActors wakes the
 /// stored-actor refresh after a library pass marked every movie stale.</summary>
-public class TagRuleService(IDbContextFactory<AppDbContext> dbFactory, ClipActorRefreshSignal? clipActors = null) : ITagRuleService
+public class TagRuleService(IDbContextFactory<AppDbContext> dbFactory, ClipActorRefreshSignal clipActors) : ITagRuleService
 {
     public async Task<IReadOnlyList<TagReplacementRuleItem>> GetReplacementRulesAsync(CancellationToken ct = default)
     {
@@ -98,7 +98,7 @@ public class TagRuleService(IDbContextFactory<AppDbContext> dbFactory, ClipActor
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var count = await TagNormalization.ApplyToLibraryAsync(db, ct);
-        clipActors?.Signal();
+        clipActors.Signal();
         return count;
     }
 
@@ -160,7 +160,7 @@ public class TagRuleService(IDbContextFactory<AppDbContext> dbFactory, ClipActor
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var count = await TagNormalization.ApplyToLibraryAsync(db, ct);
-        clipActors?.Signal();
+        clipActors.Signal();
         return count;
     }
 
@@ -190,7 +190,7 @@ public class TagRuleService(IDbContextFactory<AppDbContext> dbFactory, ClipActor
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var count = await TagNormalization.ApplyToLibraryAsync(db, ct);
-        clipActors?.Signal();
+        clipActors.Signal();
         return count;
     }
 }

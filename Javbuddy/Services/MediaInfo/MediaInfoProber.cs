@@ -91,7 +91,7 @@ public interface IMediaInfoProber
 
 public class MediaInfoProber(
     IDbContextFactory<AppDbContext> dbFactory,
-    MediaProbeGate? probeGate = null,
+    MediaProbeGate probeGate,
     Func<string, MediaProbeResult>? nativeProbe = null,
     TimeSpan? probeTimeout = null) : IMediaInfoProber
 {
@@ -109,7 +109,6 @@ public class MediaInfoProber(
     public const int ProbeRevision = 1;
 
     private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
-    private readonly MediaProbeGate probeGate = probeGate ?? new MediaProbeGate();
     private readonly Func<string, MediaProbeResult> nativeProbe = nativeProbe ?? ProbeCore;
     private readonly TimeSpan probeTimeout = probeTimeout ?? DefaultProbeTimeout;
 

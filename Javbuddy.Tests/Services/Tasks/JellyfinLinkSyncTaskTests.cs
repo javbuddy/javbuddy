@@ -1,7 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Jellyfin;
 using Javbuddy.Services.MediaServer;
-using Javbuddy.Services.Movies;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -34,7 +33,7 @@ public class JellyfinLinkSyncTaskTests
     }
 
     private static async Task<string?> RunAsync(IJellyfinClient client, TestDbContextFactory factory) =>
-        await new JellyfinLinkSyncTask(client, factory, EmptyConfiguration()).RunAsync(CancellationToken.None, new RecordingProgress());
+        await TestServices.JellyfinLinkSyncTask(client, factory, EmptyConfiguration()).RunAsync(CancellationToken.None, new RecordingProgress());
 
     private static IConfiguration EmptyConfiguration() => new ConfigurationBuilder().Build();
 
@@ -55,7 +54,7 @@ public class JellyfinLinkSyncTaskTests
         jellyfinClient.LookupMovieAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
             .Returns(new MediaServerLookupResult(true, new List<MediaServerItemDto>(), null));
 
-        var task = new JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration());
+        var task = TestServices.JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration());
         var progress = new RecordingProgress();
 
         await task.RunAsync(CancellationToken.None, progress);
@@ -73,7 +72,7 @@ public class JellyfinLinkSyncTaskTests
         var jellyfinClient = Substitute.For<IJellyfinClient>();
         jellyfinClient.GetLookupSettingsAsync(Arg.Any<CancellationToken>()).Returns((JellyfinSettings?)null);
 
-        var task = new JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration());
+        var task = TestServices.JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration());
         var progress = new RecordingProgress();
 
         var summary = await task.RunAsync(CancellationToken.None, progress);
@@ -102,7 +101,7 @@ public class JellyfinLinkSyncTaskTests
         jellyfinClient.LookupPersonAsync("Mikami Yua", Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
             .Returns(new JellyfinPersonLookupResult(true, new JellyfinPersonDto { Id = "jf-person-123", Name = "Mikami Yua" }));
 
-        var task = new JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration());
+        var task = TestServices.JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration());
         var progress = new RecordingProgress();
 
         var summary = await task.RunAsync(CancellationToken.None, progress);
@@ -144,7 +143,7 @@ public class JellyfinLinkSyncTaskTests
         jellyfinClient.LookupPersonAsync("Mikami Yua", Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
             .Returns(new JellyfinPersonLookupResult(true, new JellyfinPersonDto { Id = "jf-person-123", ServerId = "server-from-person" }));
 
-        await new JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration()).RunAsync(CancellationToken.None, new RecordingProgress());
+        await TestServices.JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration()).RunAsync(CancellationToken.None, new RecordingProgress());
 
         await using var verify = await factory.CreateDbContextAsync();
         Assert.Equal("server-from-person", (await verify.Actors.FindAsync(actorId))!.JellyfinServerId);
@@ -169,7 +168,7 @@ public class JellyfinLinkSyncTaskTests
         jellyfinClient.LookupPersonAsync("Mikami Yua", Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
             .Returns(new JellyfinPersonLookupResult(true, new JellyfinPersonDto { Id = "jf-person-123" }));
 
-        await new JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration()).RunAsync(CancellationToken.None, new RecordingProgress());
+        await TestServices.JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration()).RunAsync(CancellationToken.None, new RecordingProgress());
 
         await using var verify = await factory.CreateDbContextAsync();
         Assert.Equal("server-from-system-info", (await verify.Actors.FindAsync(actorId))!.JellyfinServerId);
@@ -192,7 +191,7 @@ public class JellyfinLinkSyncTaskTests
         var jellyfinClient = ReachableJellyfin();
         jellyfinClient.GetServerIdAsync(Arg.Any<CancellationToken>()).Returns("server-1");
 
-        await new JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration()).RunAsync(CancellationToken.None, new RecordingProgress());
+        await TestServices.JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration()).RunAsync(CancellationToken.None, new RecordingProgress());
 
         await using var verify = await factory.CreateDbContextAsync();
         var byName = await verify.Actors.ToDictionaryAsync(a => a.FirstName!, a => a.JellyfinServerId);
@@ -215,7 +214,7 @@ public class JellyfinLinkSyncTaskTests
 
         var jellyfinClient = ReachableJellyfin();
 
-        await new JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration()).RunAsync(CancellationToken.None, new RecordingProgress());
+        await TestServices.JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration()).RunAsync(CancellationToken.None, new RecordingProgress());
 
         await jellyfinClient.DidNotReceive().GetServerIdAsync(Arg.Any<CancellationToken>());
     }
@@ -242,7 +241,7 @@ public class JellyfinLinkSyncTaskTests
         jellyfinClient.LookupPersonAsync("Known Alias", Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
             .Returns(new JellyfinPersonLookupResult(true, new JellyfinPersonDto { Id = "jf-alias-456", Name = "Known Alias" }));
 
-        var task = new JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration());
+        var task = TestServices.JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration());
         var progress = new RecordingProgress();
 
         await task.RunAsync(CancellationToken.None, progress);
@@ -272,7 +271,7 @@ public class JellyfinLinkSyncTaskTests
                 new() { Id = "jf-1", Name = "AAA-001 Match", ServerId = "srv-1" }
             }, null));
 
-        var notifier = new MovieChangeNotifier();
+        var notifier = TestServices.MovieChangeNotifier();
         var notified = false;
         notifier.Changed += () => notified = true;
 
@@ -302,7 +301,7 @@ public class JellyfinLinkSyncTaskTests
         jellyfinClient.GetLookupSettingsAsync(Arg.Any<CancellationToken>()).Returns(new JellyfinSettings());
         jellyfinClient.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns(new MediaServerTestResult(false, "timed out"));
 
-        var summary = await new JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration()).RunAsync(CancellationToken.None, new RecordingProgress());
+        var summary = await TestServices.JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration()).RunAsync(CancellationToken.None, new RecordingProgress());
 
         Assert.Contains("not reachable", summary);
         await jellyfinClient.DidNotReceive().LookupMovieAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>());
@@ -322,7 +321,7 @@ public class JellyfinLinkSyncTaskTests
         jellyfinClient.LookupMovieAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
             .Returns(new MediaServerLookupResult(false, null, "timed out"));
 
-        var summary = await new JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration()).RunAsync(CancellationToken.None, new RecordingProgress());
+        var summary = await TestServices.JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration()).RunAsync(CancellationToken.None, new RecordingProgress());
 
         Assert.Contains("stopped after 3 consecutive failed lookups", summary);
         await jellyfinClient.Received(3).LookupMovieAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>());
@@ -344,7 +343,7 @@ public class JellyfinLinkSyncTaskTests
         jellyfinClient.LookupMovieAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
             .Returns(fail, fail, ok, fail, fail, ok);
 
-        var summary = await new JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration()).RunAsync(CancellationToken.None, new RecordingProgress());
+        var summary = await TestServices.JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration()).RunAsync(CancellationToken.None, new RecordingProgress());
 
         Assert.DoesNotContain("stopped", summary);
         await jellyfinClient.Received(6).LookupMovieAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>());
@@ -366,7 +365,7 @@ public class JellyfinLinkSyncTaskTests
         jellyfinClient.LookupMovieAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
             .Returns(new MediaServerLookupResult(true, new List<MediaServerItemDto>(), null));
 
-        await new JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration()).RunAsync(CancellationToken.None, new RecordingProgress());
+        await TestServices.JellyfinLinkSyncTask(jellyfinClient, factory, EmptyConfiguration()).RunAsync(CancellationToken.None, new RecordingProgress());
 
         await jellyfinClient.DidNotReceive().LookupPersonAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>());
     }

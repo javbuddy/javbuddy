@@ -21,7 +21,7 @@ public class ActorServiceTests
             db.Actors.Add(actor);
             await db.SaveChangesAsync();
         }
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         Assert.True(await service.ExistsAsync(actor.Id));
         Assert.False(await service.ExistsAsync(actor.Id + 1));
@@ -31,7 +31,7 @@ public class ActorServiceTests
     public async Task GetByRouteNameAsync_ReturnsNull_ForEmptyOrWhitespace()
     {
         using var factory = new TestDbContextFactory();
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         var result = await service.GetByRouteNameAsync("   ");
         Assert.Null(result);
@@ -50,7 +50,7 @@ public class ActorServiceTests
             await db.SaveChangesAsync();
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         var actor1 = await service.GetByRouteNameAsync("mikami yua");
         Assert.NotNull(actor1);
@@ -80,7 +80,7 @@ public class ActorServiceTests
             await db.SaveChangesAsync();
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         Assert.Equal("Ichiiyūka", (await service.GetByRouteNameAsync("Ichiiyūka"))?.FirstName);
         Assert.Equal("Ichiiyūka", (await service.GetByRouteNameAsync("ichiiyūka"))?.FirstName);
@@ -101,7 +101,7 @@ public class ActorServiceTests
             actorId = actor.Id;
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         var found = await service.GetByIdAsync(actorId);
         Assert.NotNull(found);
@@ -115,7 +115,7 @@ public class ActorServiceTests
     public async Task UpdateAsync_RejectsEmptyFirstName()
     {
         using var factory = new TestDbContextFactory();
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         var result = await service.UpdateAsync(new ActorUpdateModel
         {
@@ -141,7 +141,7 @@ public class ActorServiceTests
             targetId = target.Id;
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         var result = await service.UpdateAsync(new ActorUpdateModel
         {
@@ -167,7 +167,7 @@ public class ActorServiceTests
             actorId = actor.Id;
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         var result = await service.UpdateAsync(new ActorUpdateModel
         {
@@ -196,7 +196,7 @@ public class ActorServiceTests
             await db.SaveChangesAsync();
             actorId = actor.Id;
         }
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         // 2020 kept with a new cup, 2022 dropped, 2024 added.
         var result = await service.UpdateAsync(new ActorUpdateModel
@@ -258,7 +258,7 @@ public class ActorServiceTests
             db.Actors.Add(new Actor { FirstName = "Cup" });
             await db.SaveChangesAsync();
         }
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         var id = (await service.GetByRouteNameAsync("Cup"))!.Id;
 
         var result = await service.UpdateAsync(new ActorUpdateModel { Id = id, FirstName = "Cup", CupSizePeriods = [new() { CupSize = "C" }] });
@@ -282,7 +282,7 @@ public class ActorServiceTests
             actorId = actor.Id;
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         var result = await service.UpdateAsync(new ActorUpdateModel
         {
@@ -344,7 +344,7 @@ public class ActorServiceTests
             await db.SaveChangesAsync();
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         var result = await service.UpdateAsync(new ActorUpdateModel
         {
             Id = actorId,
@@ -383,7 +383,7 @@ public class ActorServiceTests
             actorId = actor.Id;
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         await service.DeleteAsync(actorId);
 
         await using (var db = await factory.CreateDbContextAsync())
@@ -412,7 +412,7 @@ public class ActorServiceTests
             Assert.False(movie.HasUnmatchedActors);
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         await service.DeleteAsync(actorId);
 
         await using (var db = await factory.CreateDbContextAsync())
@@ -436,7 +436,7 @@ public class ActorServiceTests
             await db.SaveChangesAsync();
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         var found = await service.GetByRouteNameAsync("alternate stage name");
 
         Assert.NotNull(found);
@@ -459,7 +459,7 @@ public class ActorServiceTests
             sourceId = source.Id;
         }
 
-        var service = new ActorMergeService(factory);
+        var service = TestServices.ActorMergeService(factory);
         var candidates = await service.GetMergeCandidatesAsync(sourceId);
 
         Assert.Equal(2, candidates.Count);
@@ -473,7 +473,7 @@ public class ActorServiceTests
     public async Task SearchActorsAsync_ReturnsEmpty_ForBlankSearch()
     {
         using var factory = new TestDbContextFactory();
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         var results = await service.SearchActorsAsync("   ");
         Assert.Empty(results);
@@ -493,7 +493,7 @@ public class ActorServiceTests
             await db.SaveChangesAsync();
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         var results = await service.SearchActorsAsync("yua");
 
         Assert.Equal(2, results.Count);
@@ -525,7 +525,7 @@ public class ActorServiceTests
             await db.SaveChangesAsync();
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         var results = await service.SearchActorsAsync("mikam");
 
         Assert.True(results.Single(r => r.Id == withImageId).HasImage);
@@ -536,7 +536,7 @@ public class ActorServiceTests
     public async Task MergeAsync_Fails_WhenMergingIntoSelf()
     {
         using var factory = new TestDbContextFactory();
-        var service = new ActorMergeService(factory);
+        var service = TestServices.ActorMergeService(factory);
 
         var result = await service.MergeAsync(1, 1);
         Assert.False(result.Success);
@@ -564,8 +564,8 @@ public class ActorServiceTests
             await db.SaveChangesAsync();
             (sourceId, emptyTargetId, datedTargetId) = (source.Id, emptyTarget.Id, datedTarget.Id);
         }
-        var service = new ActorService(factory);
-        var merges = new ActorMergeService(factory);
+        var service = TestServices.ActorService(factory);
+        var merges = TestServices.ActorMergeService(factory);
 
         Assert.True((await merges.MergeAsync(sourceId, emptyTargetId)).Success);
         var source2Id = (await service.GetByRouteNameAsync("Source2"))!.Id;
@@ -591,7 +591,7 @@ public class ActorServiceTests
             (sourceId, targetId) = (source.Id, target.Id);
         }
 
-        Assert.True((await new ActorMergeService(factory).MergeAsync(sourceId, targetId)).Success);
+        Assert.True((await TestServices.ActorMergeService(factory).MergeAsync(sourceId, targetId)).Success);
 
         await using var check = await factory.CreateDbContextAsync();
         var merged = await check.Actors.SingleAsync();
@@ -643,7 +643,7 @@ public class ActorServiceTests
         }
 
         var imageCacheService = NSubstitute.Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>();
-        var service = new ActorMergeService(factory, imageCacheService);
+        var service = TestServices.ActorMergeService(factory, imageCacheService);
 
         var result = await service.MergeAsync(sourceId, targetId);
 
@@ -710,7 +710,7 @@ public class ActorServiceTests
             await db.SaveChangesAsync();
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         Assert.True(await service.HasImageAsync(actorWithCacheId));
         Assert.False(await service.HasImageAsync(actorWithoutImageId));
@@ -721,7 +721,7 @@ public class ActorServiceTests
     public async Task GetActorCardsAsync_ReturnsEmptyList_WhenNoActorsExist()
     {
         using var factory = new TestDbContextFactory();
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         var result = await service.GetActorCardsAsync();
 
@@ -781,7 +781,7 @@ public class ActorServiceTests
             await db.SaveChangesAsync();
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         var result = await service.GetActorCardsAsync();
 
         Assert.Equal(3, result.Count);
@@ -821,7 +821,7 @@ public class ActorServiceTests
             actorId = actor.Id;
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         // Toggle from false -> true
         var status1 = await service.ToggleFavoriteAsync(actorId);
@@ -852,7 +852,7 @@ public class ActorServiceTests
     public async Task ToggleFavoriteAsync_ReturnsFalse_WhenActorNotFound()
     {
         using var factory = new TestDbContextFactory();
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         var result = await service.ToggleFavoriteAsync(9999);
         Assert.False(result);
@@ -873,7 +873,7 @@ public class ActorServiceTests
             a2Id = a2.Id;
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         var cards = await service.GetActorCardsAsync();
 
         var card1 = cards.Single(c => c.Id == a1Id);
@@ -906,7 +906,7 @@ public class ActorServiceTests
             await db.SaveChangesAsync();
         }
 
-        var card = (await new ActorService(factory).GetActorCardsAsync()).Single(c => c.Id == actorId);
+        var card = (await TestServices.ActorService(factory).GetActorCardsAsync()).Single(c => c.Id == actorId);
 
         Assert.Equal(1, card.CensoredCount);
         Assert.Equal(2, card.UncensoredCount);
@@ -940,7 +940,7 @@ public class ActorServiceTests
             sharedApexId = shared.Id;
         }
 
-        var result = await new ActorMergeService(factory, Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>()).MergeAsync(sourceId, targetId);
+        var result = await TestServices.ActorMergeService(factory, Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>()).MergeAsync(sourceId, targetId);
 
         Assert.True(result.Success);
         await using (var db = await factory.CreateDbContextAsync())
@@ -977,7 +977,7 @@ public class ActorServiceTests
             sharedId = shared.Id;
         }
 
-        var result = await new ActorMergeService(factory, Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>()).MergeAsync(sourceId, targetId);
+        var result = await TestServices.ActorMergeService(factory, Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>()).MergeAsync(sourceId, targetId);
 
         Assert.True(result.Success);
         await using (var db = await factory.CreateDbContextAsync())
@@ -1022,7 +1022,7 @@ public class ActorServiceTests
             await db.SaveChangesAsync();
         }
 
-        var result = await new ActorMergeService(factory, Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>()).MergeAsync(sourceId, targetId);
+        var result = await TestServices.ActorMergeService(factory, Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>()).MergeAsync(sourceId, targetId);
 
         Assert.True(result.Success);
         await using (var db = await factory.CreateDbContextAsync())
@@ -1049,7 +1049,7 @@ public class ActorServiceTests
             targetId = target.Id;
         }
 
-        var service = new ActorMergeService(factory);
+        var service = TestServices.ActorMergeService(factory);
         var result = await service.MergeAsync(sourceId, targetId);
 
         Assert.True(result.Success);
@@ -1085,7 +1085,7 @@ public class ActorServiceTests
             actorId = actor.Id;
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         var cards = await service.GetActorCardsAsync();
 
         var card = cards.Single(c => c.Id == actorId);
@@ -1124,7 +1124,7 @@ public class ActorServiceTests
             factorySubstitute.CreateDbContextAsync(Arg.Any<CancellationToken>())
                 .Returns(_ => Task.FromResult(new Javbuddy.Data.AppDbContext(options)));
 
-            var service = new ActorService(factorySubstitute);
+            var service = TestServices.ActorService(factorySubstitute);
             var cards = await service.GetActorCardsAsync();
             Assert.Single(cards);
             Assert.Contains("Momona Kito", cards[0].Aliases!);
@@ -1140,7 +1140,7 @@ public class ActorServiceTests
     public async Task CreateAsync_TrimsNamesAndPersistsActor()
     {
         using var factory = new TestDbContextFactory();
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         var result = await service.CreateAsync("  Yua ", " Mikami  ");
 
@@ -1156,7 +1156,7 @@ public class ActorServiceTests
     public async Task CreateAsync_BlankLastName_StoresNull()
     {
         using var factory = new TestDbContextFactory();
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         await service.CreateAsync("Remu", "  ");
 
@@ -1168,7 +1168,7 @@ public class ActorServiceTests
     public async Task CreateAsync_ReturnsFail_WhenNameExistsCaseInsensitively()
     {
         using var factory = new TestDbContextFactory();
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         await service.CreateAsync("Yua", "Mikami");
 
         var result = await service.CreateAsync("YUA", "Mikami");
@@ -1183,7 +1183,7 @@ public class ActorServiceTests
     public async Task CreateAsync_ReturnsFail_WhenFirstNameBlank()
     {
         using var factory = new TestDbContextFactory();
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         var result = await service.CreateAsync("  ", "Mikami");
 
@@ -1194,7 +1194,7 @@ public class ActorServiceTests
     public async Task AddAliasAsync_ReturnsFail_WhenAliasIsEmptyOrWhitespace()
     {
         using var factory = new TestDbContextFactory();
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         var emptyResult = await service.AddAliasAsync(1, "");
         Assert.False(emptyResult.Success);
@@ -1209,7 +1209,7 @@ public class ActorServiceTests
     public async Task AddAliasAsync_ReturnsFail_WhenActorNotFound()
     {
         using var factory = new TestDbContextFactory();
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         var result = await service.AddAliasAsync(999, "Some Alias");
         Assert.False(result.Success);
@@ -1230,7 +1230,7 @@ public class ActorServiceTests
             actorId = actor.Id;
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         var result = await service.AddAliasAsync(actorId, "momona kito");
 
         Assert.False(result.Success);
@@ -1257,7 +1257,7 @@ public class ActorServiceTests
             actorId = actor.Id;
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         // DisplayName
         var r1 = await service.AddAliasAsync(actorId, "Yua Mikami");
@@ -1291,7 +1291,7 @@ public class ActorServiceTests
             expectedName = a2.DisplayName;
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         var result = await service.AddAliasAsync(a1Id, "Eimi Fukada");
 
         Assert.False(result.Success);
@@ -1316,7 +1316,7 @@ public class ActorServiceTests
             expectedName = a2.DisplayName;
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         var result = await service.AddAliasAsync(a1Id, "Alternate Name");
 
         Assert.False(result.Success);
@@ -1341,7 +1341,7 @@ public class ActorServiceTests
             movieId = movie.Id;
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         var result = await service.AddAliasAsync(actorId, "Momona Kito");
 
         Assert.True(result.Success);
@@ -1372,7 +1372,7 @@ public class ActorServiceTests
             actorId = actor.Id;
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         var result = await service.RemoveAliasAsync(actorId, 999);
 
         Assert.False(result.Success);
@@ -1411,7 +1411,7 @@ public class ActorServiceTests
             Assert.True(await db.MovieActors.AnyAsync(ma => ma.MovieId == movieId && ma.ActorId == actorId));
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         var result = await service.RemoveAliasAsync(actorId, aliasId);
 
         Assert.True(result.Success);
@@ -1445,7 +1445,7 @@ public class ActorServiceTests
             (actorId, aliasId, movieId) = (actor.Id, alias.Id, movie.Id);
         }
 
-        var result = await new ActorService(factory).RemoveAliasAsync(actorId, aliasId);
+        var result = await TestServices.ActorService(factory).RemoveAliasAsync(actorId, aliasId);
 
         // The sync already rewrote the alias credit to the main name, so the movie stays linked.
         Assert.True(result.Success);
@@ -1458,7 +1458,7 @@ public class ActorServiceTests
     public async Task GetPortraitInfoAsync_NoImages_ReturnsAllFalse()
     {
         using var factory = new TestDbContextFactory();
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         var info = await service.GetPortraitInfoAsync(999);
         Assert.False(info.HasImage);
@@ -1489,7 +1489,7 @@ public class ActorServiceTests
             await db.SaveChangesAsync();
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         var info = await service.GetPortraitInfoAsync(actorId);
 
         Assert.True(info.HasImage);
@@ -1529,7 +1529,7 @@ public class ActorServiceTests
             var dataStore = Substitute.For<Javbuddy.Services.Images.IActorImageDataStore>();
             dataStore.ExistsAsync(sourceStorageId, ".jpg", Arg.Any<CancellationToken>()).Returns(true);
 
-            var service = new ActorService(factory, dataStore: dataStore);
+            var service = TestServices.ActorService(factory, dataStore: dataStore);
             var info = await service.GetPortraitInfoAsync(actorId);
 
             Assert.True(info.HasImage);
@@ -1575,7 +1575,7 @@ public class ActorServiceTests
             await db.SaveChangesAsync();
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         var info = await service.GetPortraitInfoAsync(actorId);
 
         Assert.Equal(newerUpdatedAt.Ticks, info.ImageVersion);
@@ -1601,7 +1601,7 @@ public class ActorServiceTests
             actorId = actor.Id;
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         var result = await service.UpdateAsync(new ActorUpdateModel { Id = actorId, FirstName = "Yua", LastName = "Mikami", CupSize = submitted });
 
         Assert.Equal(success, result.Success);
@@ -1630,7 +1630,7 @@ public class ActorServiceTests
             actorId = actor.Id;
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         var model = new ActorUpdateModel
         {
             Id = actorId,
@@ -1690,7 +1690,7 @@ public class ActorServiceTests
             targetId = target.Id;
         }
 
-        var service = new ActorMergeService(factory);
+        var service = TestServices.ActorMergeService(factory);
         var result = await service.MergeAsync(sourceId, targetId);
 
         Assert.True(result.Success);
@@ -1741,7 +1741,7 @@ public class ActorServiceTests
             targetId = target.Id;
         }
 
-        var service = new ActorMergeService(factory);
+        var service = TestServices.ActorMergeService(factory);
         var result = await service.MergeAsync(sourceId, targetId);
 
         Assert.True(result.Success);
@@ -1772,7 +1772,7 @@ public class ActorServiceTests
             await db.SaveChangesAsync();
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         var cards = await service.GetActorCardsAsync();
 
         Assert.Equal(2, cards.Count);
@@ -1804,7 +1804,7 @@ public class ActorServiceTests
             actorId = actor.Id;
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         var result = await service.UpdateAsync(new ActorUpdateModel
         {
             Id = actorId,
@@ -1834,7 +1834,7 @@ public class ActorServiceTests
             actorId = actor.Id;
         }
 
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
         var result = await service.UpdateAsync(new ActorUpdateModel { Id = actorId, FirstName = "Yua", LastName = "Mikami", BirthDate = null });
 
         Assert.True(result.Success);
@@ -1856,7 +1856,7 @@ public class ActorServiceTests
             await db.SaveChangesAsync();
             (favoriteId, plainId) = (favorite.Id, plain.Id);
         }
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         Assert.True((await service.SetFavoriteAsync(favoriteId, true)).Success);
         Assert.True((await service.SetFavoriteAsync(plainId, true)).Success);
@@ -1897,7 +1897,7 @@ public class ActorServiceTests
             await db.SaveChangesAsync();
             placeholderId = placeholder.Id;
         }
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         Assert.False((await service.SetFavoriteAsync(placeholderId + 1000, true)).Success);
         var refused = await service.SetFavoriteAsync(placeholderId, true);
@@ -1922,7 +1922,7 @@ public class ActorServiceTests
             await db.SaveChangesAsync();
             (existingId, otherId) = (existing.Id, other.Id);
         }
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         var created = await service.CreateAsync("Yua", "Mikami");
         Assert.False(created.Success);
@@ -1951,7 +1951,7 @@ public class ActorServiceTests
             await db.SaveChangesAsync();
             actorId = actor.Id;
         }
-        var service = new ActorService(factory);
+        var service = TestServices.ActorService(factory);
 
         var read = await service.GetByIdAsync(actorId);
         Assert.NotNull(read);

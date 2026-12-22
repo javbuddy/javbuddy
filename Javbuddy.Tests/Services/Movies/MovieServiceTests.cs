@@ -1,6 +1,5 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Javinizer;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
@@ -50,10 +49,10 @@ public class MovieServiceTests
         var localLibraryClient = new TestLocalLibrary(
             factory,
             config,
-            new LibraryFolderIndexCache(),
+            TestServices.LibraryFolderIndexCache(),
             Substitute.For<IMediaInfoProber>());
         var nfoSync = new NfoSyncService(factory, localLibraryClient, NullLogger<NfoSyncService>.Instance);
-        return (new MovieService(factory, movieChangeNotifier, nfoSync, javinizerClient), nfoSync);
+        return (TestServices.MovieService(factory, movieChangeNotifier, nfoSync, javinizerClient), nfoSync);
     }
 
     private static MovieViewDto CreateScrapedMovie() => new()
@@ -87,7 +86,7 @@ public class MovieServiceTests
             movieId = movie.Id;
         }
 
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         await service.ToggleStatusAsync(movieId);
 
         await using var readDb = await factory.CreateDbContextAsync();
@@ -121,7 +120,7 @@ public class MovieServiceTests
                 using var check = factory.CreateDbContext();
                 primarySavedWhenRecording = check.MovieFiles.Single(f => f.Id == rifeId).IsPrimary;
             });
-        var result = await new MovieService(factory, mainVideoChanged: mainVideoChanged).SetPrimaryFileAsync(movieId, rifeId);
+        var result = await TestServices.MovieService(factory, mainVideoChanged: mainVideoChanged).SetPrimaryFileAsync(movieId, rifeId);
 
         Assert.True(result.Success);
         Assert.False(primarySavedWhenRecording);
@@ -157,7 +156,7 @@ public class MovieServiceTests
             (movieId, otherFileId) = (movie.Id, otherFile.Id);
         }
 
-        var result = await new MovieService(factory).SetPrimaryFileAsync(movieId, otherFileId);
+        var result = await TestServices.MovieService(factory).SetPrimaryFileAsync(movieId, otherFileId);
 
         Assert.False(result.Success);
         await using var readDb = await factory.CreateDbContextAsync();
@@ -169,7 +168,7 @@ public class MovieServiceTests
     public async Task ToggleStatusAsync_UnknownId_DoesNothing()
     {
         using var factory = new TestDbContextFactory();
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
 
         await service.ToggleStatusAsync(999);
         // No exception is the assertion — nothing to reload.
@@ -188,10 +187,10 @@ public class MovieServiceTests
             movieId = movie.Id;
         }
 
-        var notifier = new MovieChangeNotifier();
+        var notifier = TestServices.MovieChangeNotifier();
         var notifications = 0;
         notifier.Changed += () => notifications++;
-        var service = new MovieService(factory, notifier);
+        var service = TestServices.MovieService(factory, notifier);
 
         Assert.True(await service.ToggleFavoriteAsync(movieId));
         await using (var readDb = await factory.CreateDbContextAsync())
@@ -225,10 +224,10 @@ public class MovieServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await SeedMovieAsync(factory, new Movie { Code = "ABC-123" });
-        var notifier = new MovieChangeNotifier();
+        var notifier = TestServices.MovieChangeNotifier();
         var notifications = 0;
         notifier.Changed += () => notifications++;
-        var service = new MovieService(factory, notifier);
+        var service = TestServices.MovieService(factory, notifier);
 
         Assert.True(await service.SetStatusAsync(movieId, MovieStatus.Got));
         Assert.True(await service.SetStatusAsync(movieId, MovieStatus.Got));
@@ -253,10 +252,10 @@ public class MovieServiceTests
         using var factory = new TestDbContextFactory();
         var favoritedAt = new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc);
         var movieId = await SeedMovieAsync(factory, new Movie { Code = "ABC-123", IsFavorite = true, FavoritedAt = favoritedAt });
-        var notifier = new MovieChangeNotifier();
+        var notifier = TestServices.MovieChangeNotifier();
         var notifications = 0;
         notifier.Changed += () => notifications++;
-        var service = new MovieService(factory, notifier);
+        var service = TestServices.MovieService(factory, notifier);
 
         Assert.True(await service.SetFavoriteAsync(movieId, true));
 
@@ -290,7 +289,7 @@ public class MovieServiceTests
     public async Task Setters_UnknownId_ReturnFalse()
     {
         using var factory = new TestDbContextFactory();
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
 
         Assert.False(await service.SetStatusAsync(999, MovieStatus.Got));
         Assert.False(await service.SetFavoriteAsync(999, true));
@@ -300,7 +299,7 @@ public class MovieServiceTests
     public async Task ToggleFavoriteAsync_UnknownId_ReturnsFalse()
     {
         using var factory = new TestDbContextFactory();
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
 
         Assert.False(await service.ToggleFavoriteAsync(999));
     }
@@ -318,7 +317,7 @@ public class MovieServiceTests
             movieId = movie.Id;
         }
 
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         await service.DeleteAsync(movieId);
 
         await using var readDb = await factory.CreateDbContextAsync();
@@ -329,7 +328,7 @@ public class MovieServiceTests
     public async Task DeleteAsync_PreservesHistoryAndRepeatedDeletionUpdatesOneRow()
     {
         using var factory = new TestDbContextFactory();
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         var before = DateTime.UtcNow;
         for (var i = 0; i < 2; i++)
         {
@@ -362,9 +361,9 @@ public class MovieServiceTests
         var localLibraryClient = new TestLocalLibrary(
             factory,
             config,
-            new LibraryFolderIndexCache(),
+            TestServices.LibraryFolderIndexCache(),
             Substitute.For<IMediaInfoProber>());
-        return new MovieService(factory, folderResolver: localLibraryClient, nfoStore: localLibraryClient);
+        return TestServices.MovieService(factory, folderResolver: localLibraryClient, nfoStore: localLibraryClient);
     }
 
     private static async Task<int> AddMovieAsync(TestDbContextFactory factory, string code)
@@ -440,7 +439,7 @@ public class MovieServiceTests
         localLibraryClient.ResolveMovieFolderPathAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(folder);
         localLibraryClient.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns([root.Path]);
         var movieId = await AddMovieAsync(factory, "ABC-123");
-        var service = new MovieService(factory, folderResolver: localLibraryClient, nfoStore: localLibraryClient);
+        var service = TestServices.MovieService(factory, folderResolver: localLibraryClient, nfoStore: localLibraryClient);
 
         var result = await service.DeleteAsync(movieId, deleteFiles: true);
         var preview = await service.GetFolderDeletePreviewAsync(movieId);
@@ -585,7 +584,7 @@ public class MovieServiceTests
         localLibraryClient.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns([root.Path]);
         var movieId = await AddMovieAsync(factory, "ABC-123");
 
-        var result = await new MovieService(factory, folderResolver: localLibraryClient, nfoStore: localLibraryClient).DeleteAsync(movieId, deleteFiles: true);
+        var result = await TestServices.MovieService(factory, folderResolver: localLibraryClient, nfoStore: localLibraryClient).DeleteAsync(movieId, deleteFiles: true);
 
         Assert.False(result.Success);
         Assert.Contains("doesn't match ABC-123", result.ErrorMessage);
@@ -642,11 +641,11 @@ public class MovieServiceTests
             movieId = movie.Id;
         }
 
-        var notifier = new MovieChangeNotifier();
+        var notifier = TestServices.MovieChangeNotifier();
         var notified = false;
         notifier.Changed += () => notified = true;
 
-        var service = new MovieService(factory, notifier);
+        var service = TestServices.MovieService(factory, notifier);
         await service.ToggleStatusAsync(movieId);
 
         Assert.True(notified);
@@ -665,11 +664,11 @@ public class MovieServiceTests
             movieId = movie.Id;
         }
 
-        var notifier = new MovieChangeNotifier();
+        var notifier = TestServices.MovieChangeNotifier();
         var notified = false;
         notifier.Changed += () => notified = true;
 
-        var service = new MovieService(factory, notifier);
+        var service = TestServices.MovieService(factory, notifier);
         await service.DeleteAsync(movieId);
 
         Assert.True(notified);
@@ -690,7 +689,7 @@ public class MovieServiceTests
             movieId = movie.Id;
         }
 
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         var result = await service.AddActorToMovieAsync(movieId, actorId);
 
         Assert.True(result.Success);
@@ -718,7 +717,7 @@ public class MovieServiceTests
             movieId = movie.Id;
         }
 
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         var result = await service.AddActorToMovieAsync(movieId, actorId);
 
         Assert.False(result.Success);
@@ -740,7 +739,7 @@ public class MovieServiceTests
             movieId = movie.Id;
         }
 
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         var result = await service.AddActorToMovieAsync(movieId, actorId);
 
         Assert.True(result.Success);
@@ -769,7 +768,7 @@ public class MovieServiceTests
             movieId = movie.Id;
         }
 
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         var result = await service.RemoveActorFromMovieAsync(movieId, actorId);
 
         Assert.True(result.Success);
@@ -794,7 +793,7 @@ public class MovieServiceTests
             movieId = movie.Id;
         }
 
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         var result = await service.RemoveActorFromMovieAsync(movieId, actorId);
 
         Assert.False(result.Success);
@@ -820,7 +819,7 @@ public class MovieServiceTests
             movieId = movie.Id;
         }
 
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         var result = await service.RemoveActorFromMovieAsync(movieId, "Untracked One");
 
         Assert.True(result.Success);
@@ -850,7 +849,7 @@ public class MovieServiceTests
             movieId = movie.Id;
         }
 
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         var result = await service.RemoveActorFromMovieAsync(movieId, "Untracked One");
 
         Assert.True(result.Success);
@@ -874,7 +873,7 @@ public class MovieServiceTests
             movieId = movie.Id;
         }
 
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         var result = await service.RemoveActorFromMovieAsync(movieId, "Nonexistent");
 
         Assert.False(result.Success);
@@ -894,7 +893,7 @@ public class MovieServiceTests
             movieId = movie.Id;
         }
 
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         var result = await service.RemoveActorFromMovieAsync(movieId, "   ");
 
         Assert.False(result.Success);
@@ -905,7 +904,7 @@ public class MovieServiceTests
     public async Task RemoveActorFromMovieAsync_ByName_NotifiesChangeAndChecksNfoConflict()
     {
         using var factory = new TestDbContextFactory();
-        var notifier = new MovieChangeNotifier();
+        var notifier = TestServices.MovieChangeNotifier();
         var nfoSync = Substitute.For<INfoSyncService>();
         bool notified = false;
         notifier.Changed += () => notified = true;
@@ -919,7 +918,7 @@ public class MovieServiceTests
             movieId = movie.Id;
         }
 
-        var service = new MovieService(factory, movieChangeNotifier: notifier, nfoSyncService: nfoSync);
+        var service = TestServices.MovieService(factory, movieChangeNotifier: notifier, nfoSyncService: nfoSync);
         var result = await service.RemoveActorFromMovieAsync(movieId, "Untracked One");
 
         Assert.True(result.Success);
@@ -975,11 +974,11 @@ public class MovieServiceTests
             movieId = movie.Id;
         }
 
-        var notifier = new MovieChangeNotifier();
+        var notifier = TestServices.MovieChangeNotifier();
         var notified = false;
         notifier.Changed += () => notified = true;
 
-        var service = new MovieService(factory, notifier);
+        var service = TestServices.MovieService(factory, notifier);
         await service.AddActorToMovieAsync(movieId, actorId);
 
         Assert.True(notified);
@@ -1010,7 +1009,7 @@ public class MovieServiceTests
             MetaDirector: "Director",
             MetaDescription: "Overview text.");
 
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         var result = await service.UpdateMetadataAsync(movieId, update);
 
         Assert.True(result.Success);
@@ -1042,7 +1041,7 @@ public class MovieServiceTests
         library.ResolveMovieFolderPathAsync("ABC-100", Arg.Any<CancellationToken>()).Returns("/library/ABC-100");
         library.CreateNfoAsync("ABC-100", Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
 
-        var result = await new MovieService(factory, folderResolver: library, nfoStore: library).UpdateMetadataAsync(movieId, TitleOnlyUpdate("Edited"));
+        var result = await TestServices.MovieService(factory, folderResolver: library, nfoStore: library).UpdateMetadataAsync(movieId, TitleOnlyUpdate("Edited"));
 
         Assert.True(result.Success);
         Assert.Null(result.ErrorMessage);
@@ -1060,7 +1059,7 @@ public class MovieServiceTests
         library.ResolveNfoFilePathAsync("ABC-100", Arg.Any<CancellationToken>()).Returns((string?)null);
         library.ResolveMovieFolderPathAsync("ABC-100", Arg.Any<CancellationToken>()).Returns("/library/ABC-100");
 
-        var result = await new MovieService(factory, folderResolver: library, nfoStore: library)
+        var result = await TestServices.MovieService(factory, folderResolver: library, nfoStore: library)
             .UpdateMetadataAsync(movieId, TitleOnlyUpdate("Edited"), createMissingNfo: false);
 
         Assert.True(result.Success);
@@ -1080,7 +1079,7 @@ public class MovieServiceTests
         library.ResolveMovieFolderPathAsync("ABC-100", Arg.Any<CancellationToken>()).Returns("/library/ABC-100");
         library.CreateNfoAsync("ABC-100", Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(false);
 
-        var result = await new MovieService(factory, folderResolver: library, nfoStore: library).UpdateMetadataAsync(movieId, TitleOnlyUpdate("Edited"));
+        var result = await TestServices.MovieService(factory, folderResolver: library, nfoStore: library).UpdateMetadataAsync(movieId, TitleOnlyUpdate("Edited"));
 
         Assert.True(result.Success);
         Assert.False(string.IsNullOrWhiteSpace(result.ErrorMessage));
@@ -1096,7 +1095,7 @@ public class MovieServiceTests
         var library = Substitute.For<ITestLocalLibrary>();
         library.ResolveNfoFilePathAsync("ABC-100", Arg.Any<CancellationToken>()).Returns("/library/ABC-100/ABC-100.nfo");
 
-        var result = await new MovieService(factory, folderResolver: library, nfoStore: library).UpdateMetadataAsync(movieId, TitleOnlyUpdate("Edited"));
+        var result = await TestServices.MovieService(factory, folderResolver: library, nfoStore: library).UpdateMetadataAsync(movieId, TitleOnlyUpdate("Edited"));
 
         Assert.Null(result.ErrorMessage);
         await library.DidNotReceiveWithAnyArgs().CreateNfoAsync(default!, default!, default);
@@ -1107,7 +1106,7 @@ public class MovieServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await AddMovieAsync(factory, "ABC-100");
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
 
         await service.UpdateMetadataAsync(movieId, TitleOnlyUpdate("A") with { ContentType = MovieContentType.Decensored });
         await using (var db = await factory.CreateDbContextAsync())
@@ -1135,7 +1134,7 @@ public class MovieServiceTests
 
         var update = new MovieMetadataUpdate(null, null, null, null, "   ", null, null, null, null);
 
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         var result = await service.UpdateMetadataAsync(movieId, update);
 
         Assert.True(result.Success);
@@ -1150,7 +1149,7 @@ public class MovieServiceTests
     public async Task UpdateMetadataAsync_UnknownMovie_Fails()
     {
         using var factory = new TestDbContextFactory();
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
 
         var update = new MovieMetadataUpdate(null, null, null, null, null, null, null, null, null);
         var result = await service.UpdateMetadataAsync(999, update);
@@ -1171,11 +1170,11 @@ public class MovieServiceTests
             movieId = movie.Id;
         }
 
-        var notifier = new MovieChangeNotifier();
+        var notifier = TestServices.MovieChangeNotifier();
         var notified = false;
         notifier.Changed += () => notified = true;
 
-        var service = new MovieService(factory, notifier);
+        var service = TestServices.MovieService(factory, notifier);
         var update = new MovieMetadataUpdate(null, null, null, null, null, null, null, null, null);
         await service.UpdateMetadataAsync(movieId, update);
 
@@ -1425,7 +1424,7 @@ public class MovieServiceTests
             movieId = movie.Id;
         }
 
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         var result = await service.FetchJavinizerMetadataAsync(movieId);
 
         Assert.False(result.Success);
@@ -1441,7 +1440,7 @@ public class MovieServiceTests
         var javinizerClient = Substitute.For<IJavinizerClient>();
         javinizerClient.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns((string?)null);
 
-        var result = await new MovieService(factory, javinizerClient: javinizerClient).FetchJavinizerMetadataAsync(movieId);
+        var result = await TestServices.MovieService(factory, javinizerClient: javinizerClient).FetchJavinizerMetadataAsync(movieId);
 
         Assert.False(result.Success);
         Assert.True(result.NotConfigured);
@@ -1453,7 +1452,7 @@ public class MovieServiceTests
     {
         using var factory = new TestDbContextFactory();
         var javinizerClient = Substitute.For<IJavinizerClient>();
-        var service = new MovieService(factory, javinizerClient: javinizerClient);
+        var service = TestServices.MovieService(factory, javinizerClient: javinizerClient);
 
         var result = await service.FetchJavinizerMetadataAsync(999);
 
@@ -1479,7 +1478,7 @@ public class MovieServiceTests
         javinizerClient.ScrapeAsync("ABC-100", Arg.Any<CancellationToken>())
             .Returns(new JavinizerScrapeResult(true, scraped, null));
 
-        var service = new MovieService(factory, javinizerClient: javinizerClient);
+        var service = TestServices.MovieService(factory, javinizerClient: javinizerClient);
         var result = await service.FetchJavinizerMetadataAsync(movieId);
 
         Assert.True(result.Success);
@@ -1511,7 +1510,7 @@ public class MovieServiceTests
         javinizerClient.ScrapeAsync("ABC-100", Arg.Any<CancellationToken>())
             .Returns(new JavinizerScrapeResult(true, scraped, null));
 
-        var result = await new MovieService(factory, javinizerClient: javinizerClient).FetchJavinizerMetadataAsync(movieId);
+        var result = await TestServices.MovieService(factory, javinizerClient: javinizerClient).FetchJavinizerMetadataAsync(movieId);
 
         Assert.Equal("Mikami Yua", result.Actresses);
     }
@@ -1533,7 +1532,7 @@ public class MovieServiceTests
         javinizerClient.ScrapeAsync("ABC-100", Arg.Any<CancellationToken>())
             .Returns(new JavinizerScrapeResult(false, null, "code not found"));
 
-        var service = new MovieService(factory, javinizerClient: javinizerClient);
+        var service = TestServices.MovieService(factory, javinizerClient: javinizerClient);
         var result = await service.FetchJavinizerMetadataAsync(movieId);
 
         Assert.False(result.Success);
@@ -1556,7 +1555,7 @@ public class MovieServiceTests
         var scraped = CreateScrapedMovie();
         var options = new MovieMetadataImportOptions { ImportTitle = true, ImportStudio = true };
 
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         var result = await service.ApplyJavinizerMetadataAsync(movieId, scraped, options);
 
         Assert.True(result.Success);
@@ -1587,7 +1586,7 @@ public class MovieServiceTests
         var scraped = CreateScrapedMovie();
         var options = new MovieMetadataImportOptions { ImportActresses = true };
 
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         var result = await service.ApplyJavinizerMetadataAsync(movieId, scraped, options);
 
         Assert.True(result.Success);
@@ -1614,7 +1613,7 @@ public class MovieServiceTests
         var scraped = CreateScrapedMovie();
         var options = new MovieMetadataImportOptions { ImportTitle = true };
 
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         var result = await service.ApplyJavinizerMetadataAsync(movieId, scraped, options);
 
         Assert.True(result.Success);
@@ -1640,7 +1639,7 @@ public class MovieServiceTests
         var scraped = CreateScrapedMovie();
         var options = new MovieMetadataImportOptions { ImportCover = true };
 
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         var result = await service.ApplyJavinizerMetadataAsync(movieId, scraped, options);
 
         Assert.True(result.Success);
@@ -1654,7 +1653,7 @@ public class MovieServiceTests
     public async Task ApplyJavinizerMetadataAsync_UnknownMovie_Fails()
     {
         using var factory = new TestDbContextFactory();
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
 
         var result = await service.ApplyJavinizerMetadataAsync(999, CreateScrapedMovie(), new MovieMetadataImportOptions());
 
@@ -1674,11 +1673,11 @@ public class MovieServiceTests
             movieId = movie.Id;
         }
 
-        var notifier = new MovieChangeNotifier();
+        var notifier = TestServices.MovieChangeNotifier();
         var notified = false;
         notifier.Changed += () => notified = true;
 
-        var service = new MovieService(factory, notifier);
+        var service = TestServices.MovieService(factory, notifier);
         await service.ApplyJavinizerMetadataAsync(movieId, CreateScrapedMovie(), new MovieMetadataImportOptions { ImportTitle = true });
 
         Assert.True(notified);
@@ -1823,7 +1822,7 @@ public class MovieServiceTests
         }
 
         var scraped = new MovieViewDto { Id = "XYZ-999", Title = "Clean Movie Title" };
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         var result = await service.ApplyJavinizerMetadataAsync(movieId, scraped, new MovieMetadataImportOptions { ImportTitle = true });
 
         Assert.True(result.Success);
@@ -1846,7 +1845,7 @@ public class MovieServiceTests
         }
 
         var scraped = new MovieViewDto { Id = "XYZ-999", Title = "XYZ-999 Already Prefixed Title" };
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         var result = await service.ApplyJavinizerMetadataAsync(movieId, scraped, new MovieMetadataImportOptions { ImportTitle = true });
 
         Assert.True(result.Success);
@@ -1873,7 +1872,7 @@ public class MovieServiceTests
     {
         using var factory = new TestDbContextFactory();
         var (movieId, primaryId, otherId) = await SeedVrMovieAsync(factory);
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
 
         Assert.True((await service.SetVrTypeAsync(movieId, primaryId, "VR180 TB")).Success);
         Assert.True((await service.SetVrTypeAsync(movieId, otherId, null)).Success);
@@ -1891,7 +1890,7 @@ public class MovieServiceTests
     {
         using var factory = new TestDbContextFactory();
         var (movieId, primaryId, _) = await SeedVrMovieAsync(factory);
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         await service.SetVrTypeAsync(movieId, primaryId, null);
 
         Assert.True((await service.SetVrTypeAsync(movieId, primaryId, "ignored", detect: true)).Success);
@@ -1908,7 +1907,7 @@ public class MovieServiceTests
     {
         using var factory = new TestDbContextFactory();
         var (movieId, primaryId, _) = await SeedVrMovieAsync(factory);
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
 
         Assert.False((await service.SetVrTypeAsync(movieId, primaryId, "VR720")).Success);
         Assert.False((await service.SetVrTypeAsync(movieId + 1, primaryId, "VR")).Success);
@@ -1919,7 +1918,7 @@ public class MovieServiceTests
     {
         using var factory = new TestDbContextFactory();
         var (movieId, primaryId, otherId) = await SeedVrMovieAsync(factory);
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
 
         Assert.True((await service.SetFileContentTypeAsync(movieId, otherId, MovieContentType.Decensored)).Success);
 
@@ -1941,7 +1940,7 @@ public class MovieServiceTests
     {
         using var factory = new TestDbContextFactory();
         var (movieId, primaryId, _) = await SeedVrMovieAsync(factory);
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
 
         Assert.False((await service.SetFileContentTypeAsync(movieId, primaryId, (MovieContentType)99)).Success);
         Assert.False((await service.SetFileContentTypeAsync(movieId + 1, primaryId, MovieContentType.Decensored)).Success);
@@ -1952,7 +1951,7 @@ public class MovieServiceTests
     {
         using var factory = new TestDbContextFactory();
         var (movieId, _, otherId) = await SeedVrMovieAsync(factory);
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
         await service.SetFileContentTypeAsync(movieId, otherId, MovieContentType.Decensored);
 
         Assert.True((await service.SetPrimaryFileAsync(movieId, otherId)).Success);
@@ -1966,7 +1965,7 @@ public class MovieServiceTests
     {
         using var factory = new TestDbContextFactory();
         var (movieId, primaryId, otherId) = await SeedVrMovieAsync(factory);
-        var service = new MovieService(factory);
+        var service = TestServices.MovieService(factory);
 
         await service.UpdateMetadataAsync(movieId, TitleOnlyUpdate("A") with { ContentType = MovieContentType.Uncensored });
 

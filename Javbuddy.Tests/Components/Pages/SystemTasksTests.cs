@@ -3,7 +3,6 @@ using Javbuddy.Components.Pages;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
-using Javbuddy.Services.Metrics;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
@@ -32,10 +31,10 @@ public class SystemTasksTests : InteractiveBunitContext
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
 
-        var notifier = new ScheduledTaskChangeNotifier();
+        var notifier = TestServices.ScheduledTaskChangeNotifier();
         Services.AddSingleton(notifier);
 
-        var metrics = new JavbuddyMetrics();
+        var metrics = TestServices.JavbuddyMetrics();
         Services.AddSingleton(metrics);
 
         Services.AddSingleton(Substitute.For<ILogger<SystemTasks>>());
@@ -45,6 +44,7 @@ public class SystemTasksTests : InteractiveBunitContext
         Services.AddScoped<ScheduledTaskRunner>();
         Services.AddScoped<IScheduledTaskOverviewService, ScheduledTaskOverviewService>();
         Services.AddSingleton(Substitute.For<ILogger<BackgroundJobRunner>>());
+        Services.AddSingleton<DatabaseMaintenanceGate>();
         Services.AddSingleton<BackgroundJobRunner>();
         Services.AddSingleton<ScheduledTaskLauncher>();
 

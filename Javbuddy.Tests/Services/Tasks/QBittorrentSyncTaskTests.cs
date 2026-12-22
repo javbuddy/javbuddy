@@ -13,7 +13,7 @@ public class QBittorrentSyncTaskTests
     private sealed class Fixture : IDisposable
     {
         public TestDbContextFactory Factory { get; } = new();
-        public TorrentChangeNotifier Notifier { get; } = new();
+        public TorrentChangeNotifier Notifier { get; } = TestServices.TorrentChangeNotifier();
         public IQBittorrentClient Client { get; } = Substitute.For<IQBittorrentClient>();
         public int Notifications { get; private set; }
 
@@ -49,7 +49,7 @@ public class QBittorrentSyncTaskTests
         public async Task<List<TorrentDownload>> RunAllAsync(params QBittorrentTorrentDto[] live)
         {
             Client.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true, [.. live]));
-            var task = new QBittorrentSyncTask(Client, Factory, Notifier);
+            var task = TestServices.QBittorrentSyncTask(Client, Factory, Notifier);
             await task.RunAsync(CancellationToken.None, new Progress<TaskProgress>());
             await using var db = await Factory.CreateDbContextAsync();
             return await db.TorrentDownloads.OrderBy(d => d.Id).ToListAsync();
@@ -58,7 +58,7 @@ public class QBittorrentSyncTaskTests
         public async Task<TorrentDownload> RunAsync(params QBittorrentTorrentDto[] live)
         {
             Client.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(new QBittorrentTorrentsResult(true, [.. live]));
-            var task = new QBittorrentSyncTask(Client, Factory, Notifier);
+            var task = TestServices.QBittorrentSyncTask(Client, Factory, Notifier);
             await task.RunAsync(CancellationToken.None, new Progress<TaskProgress>());
             await using var db = await Factory.CreateDbContextAsync();
             return await db.TorrentDownloads.SingleAsync();
@@ -67,7 +67,7 @@ public class QBittorrentSyncTaskTests
         public async Task<string?> RunFailedAsync()
         {
             Client.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(QBittorrentTorrentsResult.Failure("down"));
-            var task = new QBittorrentSyncTask(Client, Factory, Notifier);
+            var task = TestServices.QBittorrentSyncTask(Client, Factory, Notifier);
             return await task.RunAsync(CancellationToken.None, new Progress<TaskProgress>());
         }
 
@@ -164,7 +164,7 @@ public class QBittorrentSyncTaskTests
             return new QBittorrentTorrentsResult(true, [Tagged("first", 1)]);
         });
 
-        await new QBittorrentSyncTask(f.Client, f.Factory, f.Notifier).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+        await TestServices.QBittorrentSyncTask(f.Client, f.Factory, f.Notifier).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
 
         await using var db = await f.Factory.CreateDbContextAsync();
         var rows = await db.TorrentDownloads.OrderBy(d => d.Id).ToListAsync();

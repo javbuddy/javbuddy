@@ -1,4 +1,5 @@
 using Javbuddy.Services.Movies;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -21,7 +22,7 @@ public class NewMovieArtworkWorkerTests
         });
         await using var provider = new ServiceCollection().AddSingleton(service).BuildServiceProvider();
         var signal = new NewMovieArtworkSignal();
-        var worker = new NewMovieArtworkWorker(provider.GetRequiredService<IServiceScopeFactory>(), signal, NullLogger<NewMovieArtworkWorker>.Instance);
+        var worker = TestServices.NewMovieArtworkWorker(provider.GetRequiredService<IServiceScopeFactory>(), signal, NullLogger<NewMovieArtworkWorker>.Instance);
 
         await worker.StartAsync(CancellationToken.None);
         Assert.True(await ran.WaitAsync(TimeSpan.FromSeconds(5)), "startup pass");
@@ -45,7 +46,7 @@ public class NewMovieArtworkWorkerTests
             return Task.FromResult(0);
         });
         await using var provider = new ServiceCollection().AddSingleton(service).BuildServiceProvider();
-        var worker = new NewMovieArtworkWorker(provider.GetRequiredService<IServiceScopeFactory>(), new NewMovieArtworkSignal(),
+        var worker = TestServices.NewMovieArtworkWorker(provider.GetRequiredService<IServiceScopeFactory>(), new NewMovieArtworkSignal(),
             NullLogger<NewMovieArtworkWorker>.Instance, retryDelay: TimeSpan.FromMilliseconds(10));
 
         await worker.StartAsync(CancellationToken.None);

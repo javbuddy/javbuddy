@@ -1,7 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
@@ -42,9 +41,9 @@ public class MovieCleanupServiceTests
             .AddInMemoryCollection(new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = root.Path })
             .Build();
         var localLibraryClient = new TestLocalLibrary(
-            factory, config, new LibraryFolderIndexCache(),
+            factory, config, TestServices.LibraryFolderIndexCache(),
             Substitute.For<IMediaInfoProber>());
-        return (new MovieCleanupService(factory, localLibraryClient), root);
+        return (TestServices.MovieCleanupService(factory, localLibraryClient), root);
     }
 
     /// <summary>Loads the movies behind a queue of IDs, in queue order, so tests can
@@ -302,7 +301,7 @@ public class MovieCleanupServiceTests
         var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.ResolveMovieFolderPathAsync("OUT-1", Arg.Any<CancellationToken>()).Returns(folder);
         localLibraryClient.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns([root.Path]);
-        var service = new MovieCleanupService(factory, localLibraryClient);
+        var service = TestServices.MovieCleanupService(factory, localLibraryClient);
 
         int movieId;
         await using (var db = await factory.CreateDbContextAsync())
@@ -351,10 +350,10 @@ public class MovieCleanupServiceTests
             db.Movies.AddRange(refused, deleted);
             await db.SaveChangesAsync();
         }
-        var notifier = new MovieChangeNotifier();
+        var notifier = TestServices.MovieChangeNotifier();
         var notified = 0;
         notifier.Changed += () => notified++;
-        var service = new MovieCleanupService(factory, localLibraryClient, notifier);
+        var service = TestServices.MovieCleanupService(factory, localLibraryClient, notifier);
 
         Assert.False((await service.DeleteAsync(refused.Id)).Success);
         Assert.Equal(0, notified);
@@ -1019,7 +1018,7 @@ public class MovieCleanupServiceTests
     [Fact]
     public void SessionTracker_RecordEdit_KeepsOnlyTheNetChange()
     {
-        var tracker = new MovieCleanupSessionTracker();
+        var tracker = TestServices.MovieCleanupSessionTracker();
         tracker.StartSession([1, 2], CleanupOrder.Random);
 
         tracker.RecordEdit(CleanupEdit.Tag(1, 5, "Drama", added: true));
@@ -1036,7 +1035,7 @@ public class MovieCleanupServiceTests
     [Fact]
     public void SessionTracker_RecordEdit_IgnoredWithoutAnOpenSession()
     {
-        var tracker = new MovieCleanupSessionTracker();
+        var tracker = TestServices.MovieCleanupSessionTracker();
         tracker.RecordEdit(CleanupEdit.Tag(1, 5, "Drama", added: true));
 
         tracker.StartSession([1], CleanupOrder.Random);
@@ -1049,7 +1048,7 @@ public class MovieCleanupServiceTests
     [Fact]
     public void SessionTracker_DirectUsage_PreservesStateThreadSafely()
     {
-        var tracker = new MovieCleanupSessionTracker();
+        var tracker = TestServices.MovieCleanupSessionTracker();
         Assert.False(tracker.HasActiveSession);
         Assert.Null(tracker.ActiveSession);
 
@@ -1323,7 +1322,7 @@ public class MovieCleanupServiceTests
     [Fact]
     public void StartSession_DefaultsToCleanupMode()
     {
-        var tracker = new MovieCleanupSessionTracker();
+        var tracker = TestServices.MovieCleanupSessionTracker();
 
         Assert.Equal(CleanupMode.Cleanup, tracker.StartSession([], CleanupOrder.Random).Mode);
         Assert.Equal(CleanupMode.Review, tracker.StartSession([], CleanupOrder.Random, mode: CleanupMode.Review).Mode);
@@ -1396,7 +1395,7 @@ public class MovieCleanupServiceTests
     [Fact]
     public void StartSession_StoresUnreviewedOnlyFlag()
     {
-        var tracker = new MovieCleanupSessionTracker();
+        var tracker = TestServices.MovieCleanupSessionTracker();
 
         Assert.False(tracker.StartSession([], CleanupOrder.Random, unreviewedOnly: false).UnreviewedOnly);
         Assert.True(tracker.StartSession([], CleanupOrder.Random, unreviewedOnly: true).UnreviewedOnly);

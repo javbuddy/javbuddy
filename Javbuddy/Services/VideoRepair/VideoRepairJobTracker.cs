@@ -38,9 +38,9 @@ public interface IVideoRepairJobTracker
 }
 
 public class VideoRepairJobTracker(
-    TaskActivityTracker? activities = null,
-    ILogger<VideoRepairJobTracker>? logger = null,
-    BackgroundJobRunner? jobRunner = null) : IVideoRepairJobTracker
+    TaskActivityTracker activities,
+    ILogger<VideoRepairJobTracker> logger,
+    BackgroundJobRunner jobRunner) : IVideoRepairJobTracker
 {
     private readonly Dictionary<int, VideoRepairJob> jobs = [];
     private readonly Lock gate = new();
@@ -109,8 +109,7 @@ public class VideoRepairJobTracker(
             };
 
             var progress = new ImmediateProgress<FfmpegProgress>(p => job.LatestProgress = p);
-            job.Task = BackgroundJobRunner.RunTracked(
-                jobRunner,
+            job.Task = jobRunner.RunTracked(
                 $"{VideoFileJobs.Describe(kind)} ({movieCode})",
                 job.Cts.Token,
                 (services, ct) => RunAndRecordAsync(job, (p, token) => runRepair(services, p, token), progress, ct));
@@ -151,16 +150,16 @@ public class VideoRepairJobTracker(
         var jobName = VideoFileJobs.Describe(job.Kind);
         try
         {
-            logger?.LogInformation("Starting {Job} for movie {MovieCode} (File: {FileName})", jobName, job.MovieCode, job.FileName);
+            logger.LogInformation("Starting {Job} for movie {MovieCode} (File: {FileName})", jobName, job.MovieCode, job.FileName);
             await repairSlot.WaitAsync(ct);
             VideoRepairResult result;
             try
             {
                 activityId = job.Kind switch
                 {
-                    VideoFileJobKind.Chapters => activities?.Start($"Writing chapters · {job.MovieCode}", $"Writing scene chapters into {job.FileName}…"),
-                    VideoFileJobKind.Detection => activities?.Start($"Detecting scenes · {job.MovieCode}", $"Scanning {job.FileName} for scene boundaries…"),
-                    _ => activities?.Start($"Repairing · {job.MovieCode}", $"Lossless video repair of {job.FileName}…"),
+                    VideoFileJobKind.Chapters => activities.Start($"Writing chapters · {job.MovieCode}", $"Writing scene chapters into {job.FileName}…"),
+                    VideoFileJobKind.Detection => activities.Start($"Detecting scenes · {job.MovieCode}", $"Scanning {job.FileName} for scene boundaries…"),
+                    _ => activities.Start($"Repairing · {job.MovieCode}", $"Lossless video repair of {job.FileName}…"),
                 };
                 result = await runRepair(progress, ct);
                 if (result.Success)
@@ -171,25 +170,25 @@ public class VideoRepairJobTracker(
                         VideoFileJobKind.Detection => $"Scanned {job.FileName} for scene boundaries ({job.MovieCode}).",
                         _ => $"Repaired {job.FileName} ({job.MovieCode}).",
                     });
-                    logger?.LogInformation("Completed {Job} for movie {MovieCode}", jobName, job.MovieCode);
+                    logger.LogInformation("Completed {Job} for movie {MovieCode}", jobName, job.MovieCode);
                 }
                 else
                 {
                     CompleteActivity(activityId, result.ErrorMessage ?? $"Failed {jobName} for {job.FileName}.", failed: true);
-                    logger?.LogWarning("Failed {Job} for movie {MovieCode}: {Error}", jobName, job.MovieCode, result.ErrorMessage);
+                    logger.LogWarning("Failed {Job} for movie {MovieCode}: {Error}", jobName, job.MovieCode, result.ErrorMessage);
                 }
                 return result;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 CompleteActivity(activityId, $"Cancelled {jobName} for {job.MovieCode}.");
-                logger?.LogInformation("Cancelled {Job} for movie {MovieCode}", jobName, job.MovieCode);
+                logger.LogInformation("Cancelled {Job} for movie {MovieCode}", jobName, job.MovieCode);
                 throw;
             }
             catch (Exception ex)
             {
                 CompleteActivity(activityId, $"Unexpected error during {jobName} for {job.MovieCode}. Check server logs.", failed: true);
-                logger?.LogError(ex, "Unexpected error during {Job} for movie {MovieCode}", jobName, job.MovieCode);
+                logger.LogError(ex, "Unexpected error during {Job} for movie {MovieCode}", jobName, job.MovieCode);
                 throw;
             }
             finally
@@ -199,7 +198,7 @@ public class VideoRepairJobTracker(
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            logger?.LogInformation("Cancelled {Job} before it started for movie {MovieCode}", jobName, job.MovieCode);
+            logger.LogInformation("Cancelled {Job} before it started for movie {MovieCode}", jobName, job.MovieCode);
             throw;
         }
     }
@@ -208,7 +207,7 @@ public class VideoRepairJobTracker(
     {
         if (activityId is { } id)
         {
-            activities?.Complete(id, message, failed);
+            activities.Complete(id, message, failed);
         }
     }
 

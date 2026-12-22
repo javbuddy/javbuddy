@@ -44,25 +44,24 @@ public sealed class TorrentSortWizardState
         IVrMergeService vrMergeService,
         IVrMergeJobTracker vrMergeJobTracker,
         IFfmpegBinaryResolver ffmpegBinaryResolver,
-        TaskActivityTracker? activities = null,
-        TimeProvider? timeProvider = null,
-        ISortEditorLookupService? sortEditorLookup = null,
-        ILogger<OrganizeStep>? organizeLogger = null)
+        TaskActivityTracker activities,
+        TimeProvider timeProvider,
+        ISortEditorLookupService sortEditorLookup,
+        ILogger<OrganizeStep> organizeLogger)
     {
         this.torrentSortService = torrentSortService;
         this.pathMappingService = pathMappingService;
         this.folderResolver = folderResolver;
         this.dbFactory = dbFactory;
 
-        var time = timeProvider ?? TimeProvider.System;
         Session = new WizardSession(activities);
-        Merge = new MergeStep(Session, pathMappingService, vrMergeService, vrMergeJobTracker, ffmpegBinaryResolver, time);
+        Merge = new MergeStep(Session, pathMappingService, vrMergeService, vrMergeJobTracker, ffmpegBinaryResolver, timeProvider);
         Scan = new ScanStep(Session, torrentSortService);
-        Scrape = new ScrapeStep(Session, torrentSortService, configuration, time);
+        Scrape = new ScrapeStep(Session, torrentSortService, configuration, timeProvider);
         Review = new ReviewStep(Session, torrentSortService);
-        EditModal = new MovieEditModalState(Session, torrentSortService, dbFactory, sortEditorLookup ?? NullSortEditorLookup.Instance, time, Review.RefreshJobDataAsync);
+        EditModal = new MovieEditModalState(Session, torrentSortService, dbFactory, sortEditorLookup, timeProvider, Review.RefreshJobDataAsync);
         Preview = new PreviewStep(Session, torrentSortService);
-        Organize = new OrganizeStep(Session, torrentSortService, time, organizeLogger);
+        Organize = new OrganizeStep(Session, torrentSortService, timeProvider, organizeLogger);
         Cleanup = new CleanupStep(Session, torrentSortService);
     }
 

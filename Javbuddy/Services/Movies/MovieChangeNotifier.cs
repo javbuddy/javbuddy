@@ -1,5 +1,4 @@
 using Javbuddy.Services.Infrastructure;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.Services.Movies;
 
@@ -8,7 +7,7 @@ namespace Javbuddy.Services.Movies;
 /// running Add New or Library Import — without the user needing to refresh the page. Singleton:
 /// each circuit is a separate component-state world, so this is the one thing every circuit
 /// shares to signal across that boundary.</summary>
-public class MovieChangeNotifier(ILogger<MovieChangeNotifier>? logger = null)
+public class MovieChangeNotifier(ILogger<MovieChangeNotifier> logger)
 {
     /// <summary>Raised after one or more movies have been added. Handlers run on whatever thread
     /// called NotifyChanged — a Blazor component handling this must marshal back onto its own
@@ -17,5 +16,5 @@ public class MovieChangeNotifier(ILogger<MovieChangeNotifier>? logger = null)
 
     /// <summary>Raises <see cref="Changed"/>. Each subscriber runs in its own try/catch, so one that throws
     /// neither skips the rest nor fails the caller (often a background job mid-run).</summary>
-    public void NotifyChanged() => SafeEvent.Raise(Changed, logger ?? NullLogger<MovieChangeNotifier>.Instance, "MovieChangeNotifier.Changed");
+    public void NotifyChanged() => SafeEvent.Raise(Changed, logger, "MovieChangeNotifier.Changed");
 }

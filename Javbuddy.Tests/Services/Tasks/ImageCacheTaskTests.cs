@@ -116,7 +116,7 @@ public class ImageCacheTaskTests
                 .Returns(((string?)null, (string?)null));
         }
 
-        return new ImageCacheTask(localLibraryClient, localLibraryClient, movieImageCacheService, actorImageCacheService, cache, factory, dataStore, actorPhotoService: actorPhotoService,
+        return TestServices.ImageCacheTask(localLibraryClient, localLibraryClient, movieImageCacheService, actorImageCacheService, cache, factory, dataStore, actorPhotoService: actorPhotoService,
             deoVrSettingsService: deoVrSettingsService, deoVrThumbnailService: deoVrThumbnailService, deoVrTimelineService: deoVrTimelineService);
     }
 
@@ -1122,7 +1122,7 @@ public class ImageCacheTaskTests
         var library = CreateLocalLibraryClient();
         var movies = Substitute.For<ILocalImageCacheService>();
         var actors = Substitute.For<IActorImageCacheService>();
-        var task = new ImageCacheTask(library, library, movies, actors, cancelling, factory);
+        var task = TestServices.ImageCacheTask(library, library, movies, actors, cancelling, factory);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.RunAsync(cts.Token, NoopProgress));
 

@@ -1,5 +1,4 @@
 using Javbuddy.Services.Infrastructure;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.Services.Torrents;
 
@@ -7,7 +6,7 @@ namespace Javbuddy.Services.Torrents;
 /// about a grab or a sync update made from another circuit, without needing a refresh. Singleton,
 /// same shape as MovieChangeNotifier — see that type's remarks for why this needs to be a
 /// singleton at all.</summary>
-public class TorrentChangeNotifier(ILogger<TorrentChangeNotifier>? logger = null)
+public class TorrentChangeNotifier(ILogger<TorrentChangeNotifier> logger)
 {
     /// <summary>Raised after a TorrentDownload row is added or updated. Handlers run on whatever
     /// thread called NotifyChanged — a Blazor component handling this must marshal back onto its
@@ -16,5 +15,5 @@ public class TorrentChangeNotifier(ILogger<TorrentChangeNotifier>? logger = null
 
     /// <summary>Raises <see cref="Changed"/>. Each subscriber runs in its own try/catch, so one that throws
     /// neither skips the rest nor fails the caller (often a background job mid-run).</summary>
-    public void NotifyChanged() => SafeEvent.Raise(Changed, logger ?? NullLogger<TorrentChangeNotifier>.Instance, "TorrentChangeNotifier.Changed");
+    public void NotifyChanged() => SafeEvent.Raise(Changed, logger, "TorrentChangeNotifier.Changed");
 }

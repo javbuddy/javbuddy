@@ -8,7 +8,7 @@ namespace Javbuddy.Services.Torrents.SortWizard;
 /// javinizer-go job and the chosen destination — plus the single change notification the page
 /// re-renders on. Each step part takes this instead of the whole wizard state, so a part only sees
 /// what it can legitimately read or move.</summary>
-public sealed class WizardSession(TaskActivityTracker? activities = null)
+public sealed class WizardSession(TaskActivityTracker activities)
 {
     public event Action? Changed;
 
@@ -32,14 +32,9 @@ public sealed class WizardSession(TaskActivityTracker? activities = null)
         return false;
     }
 
-    public long? StartActivity(string message) =>
-        activities?.Start($"Sorting · {Torrent?.MovieCode ?? "movie sort"}", message);
+    public long StartActivity(string message) =>
+        activities.Start($"Sorting · {Torrent?.MovieCode ?? "movie sort"}", message);
 
-    public void CompleteActivity(long? activityId, string message, bool failed = false)
-    {
-        if (activityId is { } id)
-        {
-            activities?.Complete(id, message, failed);
-        }
-    }
+    public void CompleteActivity(long activityId, string message, bool failed = false) =>
+        activities.Complete(activityId, message, failed);
 }

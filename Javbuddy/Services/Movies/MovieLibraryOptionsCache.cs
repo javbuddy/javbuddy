@@ -12,16 +12,16 @@ public sealed class MovieLibraryOptionsCache : IDisposable
     public static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(30);
 
     private readonly TimeProvider timeProvider;
-    private readonly MovieChangeNotifier? changeNotifier;
+    private readonly MovieChangeNotifier changeNotifier;
     private readonly Lock gate = new();
     private Task<MovieLibraryOptions>? current;
     private DateTimeOffset loadedAt;
 
-    public MovieLibraryOptionsCache(TimeProvider timeProvider, MovieChangeNotifier? changeNotifier = null)
+    public MovieLibraryOptionsCache(TimeProvider timeProvider, MovieChangeNotifier changeNotifier)
     {
         this.timeProvider = timeProvider;
         this.changeNotifier = changeNotifier;
-        if (changeNotifier is not null) changeNotifier.Changed += Invalidate;
+        changeNotifier.Changed += Invalidate;
     }
 
     /// <summary>Drops the cached options: the next <see cref="GetAsync"/> loads again. A load already running keeps
@@ -52,6 +52,6 @@ public sealed class MovieLibraryOptionsCache : IDisposable
 
     public void Dispose()
     {
-        if (changeNotifier is not null) changeNotifier.Changed -= Invalidate;
+        changeNotifier.Changed -= Invalidate;
     }
 }

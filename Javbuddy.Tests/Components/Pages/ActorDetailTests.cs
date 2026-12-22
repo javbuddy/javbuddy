@@ -31,6 +31,9 @@ public class ActorDetailTests : InteractiveBunitContext
     public ActorDetailTests()
     {
         Services.AddSingleton(ImageUploadSettings.Default);
+        var photos = Substitute.For<IActorPhotoService>();
+        photos.GetGalleryAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new ActorPhotoGalleryData([], []));
+        Services.AddSingleton(photos);
         // The Scenes, Highlights and Apexes sections: empty unless a test gives them clips.
         sceneWall.GetPageAsync(Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new SceneWallPage([], 0));
@@ -42,7 +45,7 @@ public class ActorDetailTests : InteractiveBunitContext
         Services.AddSingleton(Substitute.For<ISceneMediaService>());
         Services.AddSingleton(Substitute.For<IHighlightMediaService>());
         Services.AddSingleton(Substitute.For<IApexMediaService>());
-        Services.AddSingleton(new SceneMediaQueue(Substitute.For<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance));
+        Services.AddSingleton(TestServices.SceneMediaQueue(Substitute.For<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance));
         // The sections' clip player.
         Services.AddSingleton(Substitute.For<IMovieHighlightService>());
         Services.AddSingleton(Substitute.For<IMovieApexService>());
@@ -66,7 +69,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
         var actor = new Actor { Id = 1, FirstName = "Redhead", LastName = "ABC-123", PlaceholderMovieId = 7 };
         var actorService = Substitute.For<IActorService>();
@@ -97,7 +100,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor
@@ -170,7 +173,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
@@ -225,7 +228,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var yua = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
@@ -271,7 +274,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var yua = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
@@ -304,7 +307,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
         var movieService = Substitute.For<Javbuddy.Services.Movies.IMovieService>();
         Services.AddSingleton(movieService);
@@ -345,7 +348,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
         var movieService = Substitute.For<Javbuddy.Services.Movies.IMovieService>();
         Services.AddSingleton(movieService);
@@ -385,7 +388,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
         var movieService = Substitute.For<Javbuddy.Services.Movies.IMovieService>();
         Services.AddSingleton(movieService);
@@ -461,7 +464,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
@@ -510,7 +513,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor
@@ -539,7 +542,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor
@@ -576,7 +579,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
@@ -603,7 +606,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor
@@ -646,7 +649,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actorService = Substitute.For<IActorService>();
@@ -680,7 +683,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor
@@ -731,7 +734,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor
@@ -766,7 +769,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor
@@ -800,7 +803,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor
@@ -835,7 +838,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor
@@ -863,7 +866,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor
@@ -907,7 +910,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor
@@ -937,7 +940,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor
@@ -975,7 +978,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor
@@ -1015,7 +1018,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor
@@ -1055,7 +1058,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor
@@ -1085,7 +1088,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
@@ -1126,7 +1129,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
@@ -1163,7 +1166,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
@@ -1205,7 +1208,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
@@ -1367,7 +1370,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
@@ -1409,7 +1412,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
@@ -1446,7 +1449,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
@@ -1485,7 +1488,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
@@ -1579,7 +1582,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
@@ -1617,7 +1620,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
         var actorService = Substitute.For<IActorService>();
@@ -1663,7 +1666,7 @@ public class ActorDetailTests : InteractiveBunitContext
         // comma-joined text would.
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
@@ -1706,7 +1709,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
@@ -1745,7 +1748,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor
@@ -1805,7 +1808,7 @@ public class ActorDetailTests : InteractiveBunitContext
     private IRenderedComponent<ActorDetail> RenderActorWithCupHistory(TestDbContextFactory factory, Actor actor)
     {
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actorService = Substitute.For<IActorService>();
@@ -1869,7 +1872,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor
@@ -1902,7 +1905,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor { Id = 9, FirstName = "Yua", LastName = "Mikami" };
@@ -1935,7 +1938,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
 
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
@@ -2009,7 +2012,7 @@ public class ActorDetailTests : InteractiveBunitContext
     private async Task<IRenderedComponent<ActorDetail>> RenderWithASceneAsync(TestDbContextFactory factory)
     {
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
         var actor = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
         var actorService = Substitute.For<IActorService>();
@@ -2059,7 +2062,7 @@ public class ActorDetailTests : InteractiveBunitContext
         JSInterop.Setup<string?>("lsPosterOptions.get").SetResult("""{"PosterSize":"small","ShowTitle":false}""");
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
-        Services.AddSingleton<IActorDetailQueryService>(new ActorDetailQueryService(factory));
+        Services.AddSingleton<IActorDetailQueryService>(TestServices.ActorDetailQueryService(factory));
         Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
         var yua = new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" };
         var actorService = Substitute.For<IActorService>();

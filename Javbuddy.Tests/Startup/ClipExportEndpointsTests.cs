@@ -2,6 +2,7 @@ using System.Text;
 using Javbuddy.Services.ClipExport;
 using Javbuddy.Services.Images;
 using Javbuddy.Startup;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -17,7 +18,7 @@ public sealed class ClipExportEndpointsTests : IDisposable
     {
         var cache = Substitute.For<ILocalImageCache>();
         cache.RootPath.Returns(root);
-        downloads = new ClipExportDownloads(cache);
+        downloads = TestServices.ClipExportDownloads(cache);
     }
 
     public void Dispose()

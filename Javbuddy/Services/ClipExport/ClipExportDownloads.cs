@@ -12,12 +12,12 @@ public sealed record ClipExportDownload(string Path, string FileName, string Con
 /// image cache root (the disposable <c>/cache</c> volume in Docker; named <see cref="TempExtension"/>, which cache maintenance
 /// ignores), reachable through a random single-use token. The download takes the token and deletes the file when the
 /// response is done; a clip nobody downloads, and anything a crash left behind, is deleted after <see cref="Lifetime"/>.</summary>
-public sealed class ClipExportDownloads(ILocalImageCache imageCache, TimeProvider? timeProvider = null)
+public sealed class ClipExportDownloads(ILocalImageCache imageCache, TimeProvider timeProvider)
 {
     /// <summary>How long a prepared clip waits for its download.</summary>
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(1);
 
-    private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider clock = timeProvider;
     private readonly ConcurrentDictionary<string, ClipExportDownload> pending = new(StringComparer.Ordinal);
 
     /// <summary>One export is cut at a time across the app, so two can't each pass the free-space check on the same space, or

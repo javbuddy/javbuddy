@@ -24,6 +24,7 @@ public class MovieDiscoverTests : BunitContext
         Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton<ScheduledTaskChangeNotifier>();
         Services.AddSingleton<TaskActivityTracker>();
+        Services.AddSingleton<DatabaseMaintenanceGate>();
         Services.AddSingleton<BackgroundJobRunner>();
         Services.AddSingleton<MovieDiscoveryLauncher>();
     }

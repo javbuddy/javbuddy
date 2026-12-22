@@ -95,7 +95,7 @@ public interface ITagService
     Task<OperationResult> SetMovieTagPropagatesDownAsync(int movieId, int tagId, bool propagatesDown, CancellationToken ct = default);
 }
 
-public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncService nfoSyncService, INfoDriftCheckQueue? driftChecks = null, ClipActorRefreshSignal? clipActors = null) : ITagService
+public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncService nfoSyncService, INfoDriftCheckQueue driftChecks, ClipActorRefreshSignal clipActors) : ITagService
 {
     private const string ActorTagsCannotMerge = "Actor tags can't be merged.";
 
@@ -349,7 +349,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         var movieIds = await db.MovieTags.Where(mt => mt.TagId == tagId).Select(mt => mt.MovieId).ToListAsync(ct);
         await TagNormalization.SyncMetaGenresAsync(db, movieIds, ct);
 
-        driftChecks?.Enqueue(movieIds);
+        driftChecks.Enqueue(movieIds);
 
         return TagOperationResult.Ok(tag);
     }
@@ -398,7 +398,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         var movieIds = await db.MovieTags.Where(mt => allAffectedTagIds.Contains(mt.TagId)).Select(mt => mt.MovieId).Distinct().ToListAsync(ct);
         await TagNormalization.SyncMetaGenresAsync(db, movieIds, ct);
 
-        driftChecks?.Enqueue(movieIds);
+        driftChecks.Enqueue(movieIds);
 
         return TagOperationResult.Ok(tag);
     }
@@ -537,7 +537,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
         await TagNormalization.SyncMetaGenresAsync(db, affectedMovieIds, ct);
 
-        driftChecks?.Enqueue(affectedMovieIds);
+        driftChecks.Enqueue(affectedMovieIds);
 
         return TagOperationResult.Ok(target);
     }
@@ -561,7 +561,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         await TagNormalization.SyncMetaGenresAsync(db, movieIds, ct);
 
         // After the save, in the background: a big tag can be on hundreds of movies.
-        driftChecks?.Enqueue(movieIds);
+        driftChecks.Enqueue(movieIds);
 
         return TagOperationResult.Ok(tag);
     }
@@ -590,7 +590,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
         await TagNormalization.SyncMetaGenresAsync(db, movieIds, ct);
 
-        driftChecks?.Enqueue(movieIds);
+        driftChecks.Enqueue(movieIds);
 
         return TagOperationResult.Ok(tag);
     }
@@ -651,7 +651,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
         await TagNormalization.SyncMetaGenresAsync(db, affectedMovieIds, ct);
 
-        driftChecks?.Enqueue(affectedMovieIds);
+        driftChecks.Enqueue(affectedMovieIds);
 
         return tagsToIgnore.Count;
     }
@@ -764,7 +764,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
         await TagNormalization.SyncMetaGenresAsync(db, affectedMovieIds, ct);
 
-        driftChecks?.Enqueue(affectedMovieIds);
+        driftChecks.Enqueue(affectedMovieIds);
 
         return TagOperationResult.Ok(target);
     }
@@ -888,7 +888,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
             await ClipActorStale.MarkAsync(db, movieId, ct);
             await transaction.CommitAsync(ct);
         }
-        clipActors?.Signal();
+        clipActors.Signal();
 
         // Then let the roll-up delete the now-unreferenced row. After the commit, not inside it: ClipTagSync waits for
         // other refreshes of its own, and one of them may be waiting for this transaction's write lock.

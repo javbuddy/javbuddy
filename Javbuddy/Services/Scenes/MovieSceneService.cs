@@ -98,12 +98,12 @@ public interface IMovieSceneService
 }
 
 /// <summary>CRUD for per-movie scene ranges; validation rules live in SceneRanges.
-/// sceneMedia, when present, removes a deleted scene's screenshot/preview and is told
+/// sceneMedia removes a deleted scene's screenshot/preview and is told
 /// about range edits so media generation waits for the layout to settle, and decides
 /// which media variants the scene list advertises.
-/// clipTags, when present, refreshes the movie's clip tags after a scene tag change or delete.
-/// clipActors, when present, wakes the stored-actor refresh after a delete the tracker can't see.</summary>
-public class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory, ISceneMediaService? sceneMedia = null, IClipTagSyncService? clipTags = null, ClipActorRefreshSignal? clipActors = null) : IMovieSceneService
+/// clipTags refreshes the movie's clip tags after a scene tag change or delete.
+/// clipActors wakes the stored-actor refresh after a delete the tracker can't see.</summary>
+public class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory, ISceneMediaService sceneMedia, IClipTagSyncService clipTags, ClipActorRefreshSignal clipActors) : IMovieSceneService
 {
     private const int TitleMaxLength = 200;
 
@@ -138,9 +138,9 @@ public class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory, IScene
             .ToLookup(e => e.SceneId, e => e.TagId);
         // Only media /scene-image would serve counts: sampled for the scene's current range, a variant
         // the current cache mode serves, unexpired and still on disk. Anything else would show as a
-        // broken image. Without a media service (tests), whatever is cached for the range counts.
+        // broken image.
         var media = await ClipAssignments.LoadClipMediaVersionsAsync(db, SceneMediaService.Role, sceneIds,
-            sceneMedia is null ? null : sceneMedia.ServesVariant, sceneMedia is null ? null : sceneMedia.IsCurrent, ct);
+            sceneMedia.ServesVariant, sceneMedia.IsCurrent, ct);
         var sources = await ClipMediaSource.LoadAsync(db, media.IsEmpty ? [] : ids, ct);
         long? MediaVersion(ResolvedScene resolved, string variant) =>
             media.Of(resolved.Scene.Id, variant, SceneMediaService.Window(resolved.Scene.StartSeconds, resolved.EffectiveEndSeconds, sources.GetValueOrDefault(resolved.Scene.MovieId)));
@@ -200,7 +200,7 @@ public class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory, IScene
 
         db.Scenes.Add(scene);
         await db.SaveChangesAsync(ct);
-        sceneMedia?.NoteScenesChanged(movieId);
+        sceneMedia.NoteScenesChanged(movieId);
         return SceneOperationResult.Ok(scene.Id);
     }
 
@@ -233,7 +233,7 @@ public class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory, IScene
         scene.EndSeconds = endSeconds;
         scene.Title = normalizedTitle;
         await db.SaveChangesAsync(ct);
-        if (rangeChanged) sceneMedia?.NoteScenesChanged(scene.MovieId);
+        if (rangeChanged) sceneMedia.NoteScenesChanged(scene.MovieId);
         return SceneOperationResult.Ok(scene.Id);
     }
 
@@ -248,14 +248,11 @@ public class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory, IScene
         }
         // ExecuteDelete bypasses ClipActorStaleInterceptor: what its highlights and apexes inherit changes.
         await ClipActorStale.MarkAsync(db, movieId.Value, ct);
-        clipActors?.Signal();
-        if (sceneMedia is not null)
-        {
-            await sceneMedia.DeleteForSceneAsync(sceneId, ct);
-            sceneMedia.NoteScenesChanged(movieId.Value);
-        }
+        clipActors.Signal();
+        await sceneMedia.DeleteForSceneAsync(sceneId, ct);
+        sceneMedia.NoteScenesChanged(movieId.Value);
         // Its tag links cascaded away with it.
-        if (clipTags is not null) await clipTags.RefreshAsync(movieId.Value, ct);
+        await clipTags.RefreshAsync(movieId.Value, ct);
         return SceneOperationResult.Ok(sceneId);
     }
 
@@ -302,7 +299,7 @@ public class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory, IScene
             db.SceneActors.Remove(link);
             db.SceneActorTags.RemoveRange(await db.SceneActorTags.Where(t => t.SceneId == sceneId && t.ActorId == actorId).ToListAsync(ct));
             await db.SaveChangesAsync(ct);
-            if (clipTags is not null) await clipTags.RefreshAsync(link.MovieId, ct);
+            await clipTags.RefreshAsync(link.MovieId, ct);
         }
         return SceneOperationResult.Ok(sceneId);
     }
@@ -333,7 +330,7 @@ public class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory, IScene
             scene.SceneActors.Add(new SceneActor { SceneId = sceneId, MovieId = scene.MovieId, ActorId = actorId });
         }
         await db.SaveChangesAsync(ct);
-        if (removedIds.Count > 0 && clipTags is not null) await clipTags.RefreshAsync(scene.MovieId, ct);
+        if (removedIds.Count > 0) await clipTags.RefreshAsync(scene.MovieId, ct);
         return SceneOperationResult.Ok(sceneId);
     }
 
@@ -354,7 +351,7 @@ public class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory, IScene
             db.SceneTags.Add(new SceneTag { SceneId = sceneId, TagId = tagId });
             await db.SaveChangesAsync(ct);
             // Rolls up to the movie, exact match: a subtag even when the movie has its parent.
-            if (clipTags is not null) await clipTags.RefreshAsync(movieId.Value, ct);
+            await clipTags.RefreshAsync(movieId.Value, ct);
         }
         return SceneOperationResult.Ok(sceneId);
     }
@@ -368,8 +365,8 @@ public class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory, IScene
         {
             // ExecuteDelete bypasses ClipActorStaleInterceptor: the tag may have passed down to the scene's clips.
             await ClipActorStale.MarkAsync(db, movieId.Value, ct);
-            clipActors?.Signal();
-            if (clipTags is not null) await clipTags.RefreshAsync(movieId.Value, ct);
+            clipActors.Signal();
+            await clipTags.RefreshAsync(movieId.Value, ct);
         }
         return SceneOperationResult.Ok(sceneId);
     }

@@ -3,6 +3,7 @@ using Javbuddy.Services.Metrics;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Services.Torrents.SortWizard;
 using Javbuddy.Services.VrMerge;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
@@ -11,9 +12,9 @@ namespace Javbuddy.Tests.Services.Torrents.SortWizard;
 public class MergeStepTests : IDisposable
 {
     private readonly string dir = Path.Combine(Path.GetTempPath(), "javbuddy-mergestep-" + Guid.NewGuid().ToString("N"));
-    private readonly JavbuddyMetrics metrics = new();
+    private readonly JavbuddyMetrics metrics = TestServices.JavbuddyMetrics();
     private readonly FakeTimeProvider time = new();
-    private readonly WizardSession session = new() { TorrentDownloadId = 7 };
+    private readonly WizardSession session = new(TestServices.TaskActivityTracker()) { TorrentDownloadId = 7 };
     private readonly IPathMappingService pathMapping = Substitute.For<IPathMappingService>();
     private readonly IVrMergeService mergeService = Substitute.For<IVrMergeService>();
     private readonly IFfmpegBinaryResolver ffmpeg = Substitute.For<IFfmpegBinaryResolver>();
@@ -23,7 +24,7 @@ public class MergeStepTests : IDisposable
     {
         Directory.CreateDirectory(dir);
         ffmpeg.IsAvailable.Returns(true);
-        tracker = new VrMergeJobTracker(metrics);
+        tracker = TestServices.VrMergeJobTracker(metrics, jobRunner: TestServices.BackgroundJobRunnerFor(() => mergeService));
     }
 
     public void Dispose()
@@ -294,8 +295,10 @@ public class MergeStepTests : IDisposable
     public async Task InitializeAsync_MergeAlreadyRunning_ReattachesInsteadOfStartingASecond()
     {
         var release = new TaskCompletionSource<VrMergeResult>();
+        var started = new TaskCompletionSource();
         var calls = 0;
-        var job = tracker.GetOrStart(7, (_, _) => { calls++; return release.Task; });
+        var job = tracker.GetOrStart(7, (_, _) => { calls++; started.SetResult(); return release.Task; });
+        await started.Task;
         await using var step = Create();
 
         await step.InitializeAsync("/raw", dir, CancellationToken.None);

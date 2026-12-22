@@ -12,7 +12,7 @@ namespace Javbuddy.Tests.Services.Movies;
 /// <see cref="IMovieGridQueryService.GetLibraryOptionsAsync"/> sees an edit.</summary>
 public sealed class MovieLibraryOptionsCacheTests : IDisposable
 {
-    private readonly MovieChangeNotifier notifier = new();
+    private readonly MovieChangeNotifier notifier = TestServices.MovieChangeNotifier();
     private readonly FakeTimeProvider time = new();
     private readonly MovieLibraryOptionsCache cache;
     private readonly TestDbContextFactory factory;
@@ -137,7 +137,7 @@ public sealed class MovieLibraryOptionsCacheTests : IDisposable
             await db.SaveChangesAsync();
             movieId = movie.Id;
         }
-        var movies = new MovieService(factory, notifier);
+        var movies = TestServices.MovieService(factory, notifier);
 
         var first = await Grid.GetLibraryOptionsAsync();
         // ExecuteUpdate skips the change tracker; the interceptor still sees which table it wrote.
@@ -280,7 +280,7 @@ public sealed class MovieLibraryOptionsCacheTests : IDisposable
             await db.SaveChangesAsync();
             actorId = actor.Id;
         }
-        var actors = new ActorService(factory);
+        var actors = TestServices.ActorService(factory);
 
         var before = await Grid.GetLibraryOptionsAsync();
         var result = await actors.UpdateAsync(new ActorUpdateModel { Id = actorId, FirstName = "Aika", LastName = "Mikami" });

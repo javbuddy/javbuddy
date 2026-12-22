@@ -44,9 +44,9 @@ public static class VideoFileReplacer
         IFfmpegClient ffmpegClient,
         Func<string, Task<FfmpegRunResult>> produce,
         Func<FfprobeMediaInfo, string?> verify,
-        ILogger? logger,
-        CancellationToken ct,
-        LibraryStagingJournal? journal = null)
+        ILogger logger,
+        LibraryStagingJournal journal,
+        CancellationToken ct)
     {
         if (!File.Exists(targetPath))
         {
@@ -82,14 +82,14 @@ public static class VideoFileReplacer
         var stagingPath = Path.Combine(dir, $"{nameWithoutExt}{MovieVersionParser.RepairStagingMarker}{Guid.NewGuid():N}{ext}");
         var bakPath = BackupPath(targetPath);
 
-        LibraryStagingRecord? journalEntry;
+        LibraryStagingRecord journalEntry;
         try
         {
-            journalEntry = journal?.Begin(new LibraryStagingEntry(targetPath, stagingPath, bakPath));
+            journalEntry = journal.Begin(new LibraryStagingEntry(targetPath, stagingPath, bakPath));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger?.LogError(ex, "Could not record the rewrite of {TargetPath} in the file-operation journal", targetPath);
+            logger.LogError(ex, "Could not record the rewrite of {TargetPath} in the file-operation journal", targetPath);
             return VideoRepairResult.Failed($"Couldn't record the rewrite in Javbuddy's data folder, so the file was left unchanged: {ex.Message}");
         }
 
@@ -97,7 +97,7 @@ public static class VideoFileReplacer
         using var journalScope = journalEntry;
         try
         {
-            logger?.LogInformation("Writing ffmpeg output for {TargetPath} to {StagingPath}", targetPath, stagingPath);
+            logger.LogInformation("Writing ffmpeg output for {TargetPath} to {StagingPath}", targetPath, stagingPath);
             var produced = await produce(stagingPath);
             if (!produced.Success)
             {
@@ -128,14 +128,14 @@ public static class VideoFileReplacer
 
             // The verified length goes in the journal before the original is moved aside: it is the
             // proof recovery needs before it would ever delete a parked original.
-            journalEntry?.Commit(stagingLength);
+            journalEntry.Commit(stagingLength);
 
             // Rotation. The backup name is new, so nothing already there is overwritten or deleted.
             File.Move(targetPath, bakPath);
             File.Move(stagingPath, targetPath);
             BestEffortFile.TryDeleteFile(bakPath);
 
-            logger?.LogInformation("Replaced {TargetPath} with the new file", targetPath);
+            logger.LogInformation("Replaced {TargetPath} with the new file", targetPath);
             return VideoRepairResult.Ok(targetPath);
         }
         catch (OperationCanceledException)
@@ -148,7 +148,7 @@ public static class VideoFileReplacer
         {
             BestEffortFile.TryDeleteFile(stagingPath);
             RestoreBackup(targetPath, bakPath);
-            logger?.LogError(ex, "Unexpected error while replacing {TargetPath}", targetPath);
+            logger.LogError(ex, "Unexpected error while replacing {TargetPath}", targetPath);
             return VideoRepairResult.Failed($"Replacing the video file failed: {ex.Message}");
         }
     }

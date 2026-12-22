@@ -51,7 +51,7 @@ public class JavbuddyMetricsGaugeTests
     [Fact]
     public void LastBackupAge_ScrapeCountsAsObserved()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
 
         recorder.SampleGauges();
@@ -62,7 +62,7 @@ public class JavbuddyMetricsGaugeTests
     [Fact]
     public void ScheduledTaskLastSuccess_ReportsUnixSecondsPerTask_AndNeverMovesBackwards()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
         metrics.RecordScheduledTaskSuccess("a", new DateTime(2026, 11, 20, 12, 0, 0, DateTimeKind.Utc));
         metrics.RecordScheduledTaskSuccess("a", new DateTime(2026, 11, 19, 12, 0, 0, DateTimeKind.Utc)); // older seed: ignored
@@ -81,7 +81,7 @@ public class JavbuddyMetricsGaugeTests
     [Fact]
     public void FfmpegGateGauges_ReportActiveAndQueuedPerGate_AndNoQueueForUngated()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
         metrics.FfmpegProcessStarted("none");
         metrics.FfmpegWaitStarted("short");
@@ -101,7 +101,7 @@ public class JavbuddyMetricsGaugeTests
     [Fact]
     public void FfmpegHistograms_CarryExplicitBucketBoundaries()
     {
-        using var metrics = new JavbuddyMetrics();
+        using var metrics = TestServices.JavbuddyMetrics();
         var advised = new Dictionary<string, IReadOnlyList<double>?>();
         using var listener = new System.Diagnostics.Metrics.MeterListener
         {

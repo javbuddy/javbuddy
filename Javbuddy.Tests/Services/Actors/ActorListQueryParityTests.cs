@@ -12,7 +12,7 @@ namespace Javbuddy.Tests.Services.Actors;
 public sealed class ActorListQueryParityTests : IDisposable
 {
     private readonly TestDbContextFactory factory = new();
-    private ActorService Service => new(factory);
+    private ActorService Service => TestServices.ActorService(factory);
 
     public void Dispose() => factory.Dispose();
 

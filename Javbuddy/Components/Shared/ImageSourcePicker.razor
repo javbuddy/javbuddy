@@ -64,8 +64,7 @@
     /// <summary>Raised when a URL import starts and ends, for a dialog that must stay open meanwhile.</summary>
     [Parameter] public EventCallback<bool> OnFetchingChanged { get; set; }
 
-    [Inject] private IServiceProvider Sp { get; set; } = default!;
-    private ImageUploadSettings UploadSettings => Sp.GetService<ImageUploadSettings>() ?? ImageUploadSettings.Default;
+    [Inject] private ImageUploadSettings UploadSettings { get; set; } = default!;
 
     private string imageUrlInput = string.Empty;
     private bool fetchingUrl;

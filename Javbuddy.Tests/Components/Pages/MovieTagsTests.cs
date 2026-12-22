@@ -6,7 +6,6 @@ using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Monitoring;
-using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Tags;
 using Javbuddy.Tests.TestSupport;
@@ -19,8 +18,8 @@ namespace Javbuddy.Tests.Components.Pages;
 public class MovieTagsTests : BunitContext
 {
     private static TagLibraryPassLauncher NewPassLauncher() =>
-        new(new BackgroundJobRunner(new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>()),
-            new TaskActivityTracker(new ScheduledTaskChangeNotifier(), TimeProvider.System));
+        new(TestServices.BackgroundJobRunner(new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>()),
+            new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System));
 
     [Fact]
     public void UntilTheTagsLoad_TheCountsAndListAreSlots_NotZeroOrNoTagsFound()
@@ -32,7 +31,7 @@ public class MovieTagsTests : BunitContext
         Services.AddSingleton(Substitute.For<ITagRuleService>());
         Services.AddSingleton(NewPassLauncher());
         Services.AddSingleton(Substitute.For<IActorTagService>());
-        Services.AddSingleton(new MovieFilterNavigationState());
+        Services.AddSingleton(TestServices.MovieFilterNavigationState());
 
         var cut = Render<MovieTags>();
 
@@ -53,14 +52,14 @@ public class MovieTagsTests : BunitContext
     public async Task DeletingATagWithSubtags_ShowsAnErrorInsteadOfThrowing()
     {
         using var factory = TestDbContextFactory.ForComponents();
-        var tagService = new TagService(factory, Substitute.For<INfoSyncService>());
+        var tagService = TestServices.TagService(factory, Substitute.For<INfoSyncService>());
         var parent = await tagService.CreateTagAsync("Cosplay");
         await tagService.CreateTagAsync("ram", parent.Tag!.Id);
         Services.AddSingleton<ITagService>(tagService);
         Services.AddSingleton(Substitute.For<ITagRuleService>());
         Services.AddSingleton(NewPassLauncher());
         Services.AddSingleton(Substitute.For<IActorTagService>());
-        Services.AddSingleton(new MovieFilterNavigationState());
+        Services.AddSingleton(TestServices.MovieFilterNavigationState());
 
         var cut = Render<MovieTags>();
         cut.WaitForState(() => cut.Markup.Contains("Select Cosplay"));
@@ -110,7 +109,7 @@ public class MovieTagsTests : BunitContext
         Services.AddSingleton(rules);
         Services.AddSingleton(NewPassLauncher());
         Services.AddSingleton(actorTags);
-        Services.AddSingleton(new MovieFilterNavigationState());
+        Services.AddSingleton(TestServices.MovieFilterNavigationState());
         return tagService;
     }
 

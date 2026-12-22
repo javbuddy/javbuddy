@@ -45,7 +45,7 @@ public class MovieAddServiceTests
                 .Returns(new JavinizerScrapeResult(false, null, "not configured"));
         }
 
-        notifier ??= new MovieChangeNotifier();
+        notifier ??= TestServices.MovieChangeNotifier();
         matcher ??= new LibraryCodeMatcher(new R18DevLibrarySnapshotCache(factory, TimeProvider.System, notifier));
         return new MovieAddService(factory, jellyfinClient, localLibraryClient, localLibraryClient, javinizerClient, notifier, matcher, NullLogger<MovieAddService>.Instance);
     }
@@ -296,7 +296,7 @@ public class MovieAddServiceTests
     public async Task AddIfNotTrackedAsync_AddedSinceTheSnapshot_ReturnsTheExistingMovieInsteadOfThrowing()
     {
         using var factory = new TestDbContextFactory();
-        var notifier = new MovieChangeNotifier();
+        var notifier = TestServices.MovieChangeNotifier();
         var matcher = new LibraryCodeMatcher(new R18DevLibrarySnapshotCache(factory, TimeProvider.System, notifier));
         Assert.Null((await matcher.MatchAsync("ABC-123")).Tracked);
         int existingId;

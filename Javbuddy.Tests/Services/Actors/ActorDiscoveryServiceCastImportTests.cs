@@ -27,7 +27,7 @@ public class ActorDiscoveryServiceCastImportTests : IDisposable
 
     public void Dispose() => factory.Dispose();
 
-    private ActorDiscoveryService Service() => new(factory, localLibrary, localLibrary, imageCache);
+    private ActorDiscoveryService Service() => TestServices.ActorDiscoveryService(factory, localLibrary, localLibrary, imageCache);
 
     private async Task<int> AddMovieAsync(string cast)
     {
@@ -39,7 +39,7 @@ public class ActorDiscoveryServiceCastImportTests : IDisposable
     }
 
     private async Task<MovieCastEntry> CastEntryAsync(int movieId, string name) =>
-        (await new MovieDetailQueryService(factory).GetCastAsync(movieId)).Single(c => c.Name == name);
+        (await TestServices.MovieDetailQueryService(factory).GetCastAsync(movieId)).Single(c => c.Name == name);
 
     [Fact]
     public async Task LatinCastName_BecomesATrackedActorLinkedToTheMovie()

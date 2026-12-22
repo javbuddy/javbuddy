@@ -7,7 +7,6 @@ using Javbuddy.Services.Common;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Metrics;
 using Javbuddy.Services.Scenes;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.Services.Ffmpeg;
 
@@ -63,15 +62,15 @@ public interface IFfmpegClient
 }
 
 /// <summary>Every ffmpeg/ffprobe run goes through <see cref="RunInstrumentedAsync{T}"/>, which takes the gate slot (if any)
-/// and records the run's metrics when <c>metrics</c> is given (it is optional so a client can be built without them).
+/// and records the run's metrics. The gates and timeouts are for tests; the app uses the process-wide ones.
 /// A run that never got a gate slot or a binary (binary missing, or cancelled while queued on a gate) is not counted; a
 /// <c>Process.Start</c> failure after that counts as a failed run with reason "other". So does any failure before the process
 /// exists, such as an IOException writing the concat or chapter temp files; the run's duration and active-process time include
 /// those temp-file writes.</summary>
-public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGate? longGate = null, FfmpegGate? shortGate = null, JavbuddyMetrics? metrics = null, FfmpegTimeouts? timeouts = null, ILogger<FfmpegClient>? logger = null) : IFfmpegClient
+public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, JavbuddyMetrics metrics, ILogger<FfmpegClient> logger, FfmpegGate? longGate = null, FfmpegGate? shortGate = null, FfmpegTimeouts? timeouts = null) : IFfmpegClient
 {
     private readonly FfmpegTimeouts timeouts = timeouts ?? new FfmpegTimeouts();
-    private readonly ILogger logger = (ILogger?)logger ?? NullLogger.Instance;
+    private readonly ILogger logger = logger;
 
     private readonly FfmpegGate longGate = longGate ?? FfmpegGate.Long;
     private readonly FfmpegGate shortGate = shortGate ?? FfmpegGate.Short;
@@ -721,7 +720,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
         var waited = Stopwatch.StartNew();
         if (gate is not null)
         {
-            metrics?.FfmpegWaitStarted(gateName);
+            metrics.FfmpegWaitStarted(gateName);
             try
             {
                 slot = gate.TryEnter();
@@ -739,14 +738,14 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
             }
             finally
             {
-                metrics?.FfmpegWaitEnded(gateName);
+                metrics.FfmpegWaitEnded(gateName);
             }
         }
 
         using (slot)
         {
             // Inside the using so nothing between taking the slot and disposing it can leak it.
-            if (gate is not null) metrics?.FfmpegGateWaitSeconds.Record(waited.Elapsed.TotalSeconds, new KeyValuePair<string, object?>("gate", gateName));
+            if (gate is not null) metrics.FfmpegGateWaitSeconds.Record(waited.Elapsed.TotalSeconds, new KeyValuePair<string, object?>("gate", gateName));
             var outcome = "failed";
             var scope = new FfmpegRunScope(operation, metrics);
             // The deadline covers the run itself, not the wait for a gate slot. A hung decode (stale network mount, a spinning file)
@@ -755,7 +754,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
             if (timeout is { } limit && onTimeout is not null) timeoutCts.CancelAfter(limit);
             scope.Token = timeoutCts.Token;
             var ran = Stopwatch.StartNew();
-            metrics?.FfmpegProcessStarted(gateName);
+            metrics.FfmpegProcessStarted(gateName);
             try
             {
                 var result = await body(scope);
@@ -778,25 +777,22 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, FfmpegGa
             {
                 var elapsedSeconds = ran.Elapsed.TotalSeconds;
                 activity.SetOutcome(outcome == "failed" ? "failure" : outcome, errorType: outcome == "failed" ? scope.FailureReason : null);
-                metrics?.FfmpegProcessEnded(gateName);
-                if (metrics is not null)
+                metrics.FfmpegProcessEnded(gateName);
+                var operationTag = new KeyValuePair<string, object?>("operation", operation);
+                metrics.FfmpegRuns.Add(1, operationTag, new KeyValuePair<string, object?>("outcome", outcome));
+                metrics.FfmpegDurationSeconds.Record(elapsedSeconds, operationTag);
+                if (outcome == "failed")
+                    metrics.FfmpegFailures.Add(1, operationTag, new KeyValuePair<string, object?>("reason", scope.FailureReason));
+                if (outcome == "success")
                 {
-                    var operationTag = new KeyValuePair<string, object?>("operation", operation);
-                    metrics.FfmpegRuns.Add(1, operationTag, new KeyValuePair<string, object?>("outcome", outcome));
-                    metrics.FfmpegDurationSeconds.Record(elapsedSeconds, operationTag);
-                    if (outcome == "failed")
-                        metrics.FfmpegFailures.Add(1, operationTag, new KeyValuePair<string, object?>("reason", scope.FailureReason));
-                    if (outcome == "success")
+                    if (inputDuration > TimeSpan.Zero)
                     {
-                        if (inputDuration > TimeSpan.Zero)
-                        {
-                            metrics.FfmpegInputMediaSeconds.Add(inputDuration.TotalSeconds, operationTag);
-                            if (elapsedSeconds > 0) metrics.FfmpegSpeedRatio.Record(inputDuration.TotalSeconds / elapsedSeconds, operationTag);
-                        }
-                        RecordBytes(metrics.FfmpegInputBytes, operationTag, io.InputPaths.Sum(FileLengthOrZero));
-                        RecordBytes(metrics.FfmpegOutputBytes, operationTag, io.OutputFile is null ? 0 : FileLengthOrZero(io.OutputFile));
-                        RecordBytes(metrics.FfmpegOutputBytes, operationTag, io.OutputDirectory is null ? 0 : DirectoryBytesOrZero(io.OutputDirectory));
+                        metrics.FfmpegInputMediaSeconds.Add(inputDuration.TotalSeconds, operationTag);
+                        if (elapsedSeconds > 0) metrics.FfmpegSpeedRatio.Record(inputDuration.TotalSeconds / elapsedSeconds, operationTag);
                     }
+                    RecordBytes(metrics.FfmpegInputBytes, operationTag, io.InputPaths.Sum(FileLengthOrZero));
+                    RecordBytes(metrics.FfmpegOutputBytes, operationTag, io.OutputFile is null ? 0 : FileLengthOrZero(io.OutputFile));
+                    RecordBytes(metrics.FfmpegOutputBytes, operationTag, io.OutputDirectory is null ? 0 : DirectoryBytesOrZero(io.OutputDirectory));
                 }
             }
         }

@@ -14,7 +14,7 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     private readonly TestDbContextFactory factory = new();
     private readonly MovieGridQueryService service;
 
-    public MovieGridQueryServiceTests() => service = new MovieGridQueryService(factory);
+    public MovieGridQueryServiceTests() => service = TestServices.MovieGridQueryService(factory);
 
     public void Dispose() => factory.Dispose();
 
@@ -684,7 +684,7 @@ public sealed class MovieGridQueryServiceTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        var page = await new MovieGridQueryService(factory).GetMissingPageAsync(sortDescending: true, skip: 0, take: 10);
+        var page = await TestServices.MovieGridQueryService(factory).GetMissingPageAsync(sortDescending: true, skip: 0, take: 10);
         var missing = page.Movies;
 
         Assert.Equal(2, page.TotalCount);
@@ -717,7 +717,7 @@ public sealed class MovieGridQueryServiceTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        var page = await new MovieGridQueryService(factory).GetMissingPageAsync(descending, skip: 0, take: 10);
+        var page = await TestServices.MovieGridQueryService(factory).GetMissingPageAsync(descending, skip: 0, take: 10);
 
         Assert.Equal(expected, page.Movies.Select(m => m.Code));
     }
@@ -736,7 +736,7 @@ public sealed class MovieGridQueryServiceTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        var page = await new MovieGridQueryService(factory).GetMissingPageAsync(sortDescending: false, skip: 3, take: 4);
+        var page = await TestServices.MovieGridQueryService(factory).GetMissingPageAsync(sortDescending: false, skip: 3, take: 4);
 
         Assert.Equal(10, page.TotalCount);
         Assert.Equal(["MIS-004", "MIS-005", "MIS-006", "MIS-007"], page.Movies.Select(m => m.Code));

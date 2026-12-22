@@ -45,17 +45,17 @@ public abstract class ClipEditorTestBase : BunitContext
         sceneMedia.ServesVariant(Arg.Any<string>()).Returns(true);
         highlightMedia.ServesVariant(Arg.Any<string>()).Returns(true);
         var clipTags = new ClipTagSyncService(factory, Substitute.For<INfoSyncService>());
-        sceneService = new MovieSceneService(factory, clipTags: clipTags);
-        highlightService = new MovieHighlightService(factory, clipTags: clipTags);
-        apexService = new MovieApexService(factory, clipTags: clipTags);
+        sceneService = TestServices.MovieSceneService(factory, clipTags: clipTags);
+        highlightService = TestServices.MovieHighlightService(factory, clipTags: clipTags);
+        apexService = TestServices.MovieApexService(factory, clipTags: clipTags);
         Services.AddSingleton<IMovieSceneService>(sceneService);
         Services.AddSingleton<IMovieHighlightService>(highlightService);
         Services.AddSingleton<IMovieApexService>(apexService);
         clipService = new MovieClipService(factory, sceneService, highlightService, apexService);
         Services.AddSingleton<IMovieClipService>(clipService);
-        Services.AddSingleton<IActorTagService>(new ActorTagService(factory));
+        Services.AddSingleton<IActorTagService>(TestServices.ActorTagService(factory));
         Services.AddSingleton<IClipTagInheritanceService>(new ClipTagInheritanceService(factory));
-        Services.AddSingleton<ITagService>(new TagService(factory, Substitute.For<INfoSyncService>()));
+        Services.AddSingleton<ITagService>(TestServices.TagService(factory, Substitute.For<INfoSyncService>()));
         Services.AddSingleton(chapterImport);
         Services.AddSingleton(Substitute.For<ISceneChapterWriteService>());
         Services.AddSingleton(Substitute.For<ISceneDetectionService>());
@@ -65,7 +65,7 @@ public abstract class ClipEditorTestBase : BunitContext
         Services.AddSingleton(clipExport);
         // A real queue whose worker resolves workerMedia, so a test can drive a "generated" event.
         var workerServices = new ServiceCollection().AddSingleton(workerMedia).BuildServiceProvider();
-        mediaQueue = new SceneMediaQueue(workerServices.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
+        mediaQueue = TestServices.SceneMediaQueue(workerServices.GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
         Services.AddSingleton(mediaQueue);
         module = JSInterop.SetupModule(ModulePath);
         module.Mode = JSRuntimeMode.Loose;

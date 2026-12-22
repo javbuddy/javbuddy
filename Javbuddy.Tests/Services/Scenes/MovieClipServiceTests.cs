@@ -16,9 +16,9 @@ public class MovieClipServiceTests
     public async Task GetClipsAsync_ReturnsWhatTheThreeServicesReturn()
     {
         using var factory = new TestDbContextFactory();
-        var scenes = new MovieSceneService(factory);
-        var highlights = new MovieHighlightService(factory);
-        var apexes = new MovieApexService(factory);
+        var scenes = TestServices.MovieSceneService(factory);
+        var highlights = TestServices.MovieHighlightService(factory);
+        var apexes = TestServices.MovieApexService(factory);
         int movieId;
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -51,7 +51,7 @@ public class MovieClipServiceTests
     public async Task GetClipsAsync_AMovieWithNoClips_IsEmptyNotMissing()
     {
         using var factory = new TestDbContextFactory();
-        var service = new MovieClipService(factory, new MovieSceneService(factory), new MovieHighlightService(factory), new MovieApexService(factory));
+        var service = new MovieClipService(factory, TestServices.MovieSceneService(factory), TestServices.MovieHighlightService(factory), TestServices.MovieApexService(factory));
 
         var clips = await service.GetClipsAsync(12345);
 
@@ -64,9 +64,9 @@ public class MovieClipServiceTests
     public async Task GetClipsWithTagsAsync_ResolvesTheMovieTagsTheClipsInherit()
     {
         using var factory = new TestDbContextFactory();
-        var scenes = new MovieSceneService(factory);
-        var highlights = new MovieHighlightService(factory);
-        var apexes = new MovieApexService(factory);
+        var scenes = TestServices.MovieSceneService(factory);
+        var highlights = TestServices.MovieHighlightService(factory);
+        var apexes = TestServices.MovieApexService(factory);
         int movieId;
         int tagId;
         await using (var db = await factory.CreateDbContextAsync())
@@ -97,7 +97,7 @@ public class MovieClipServiceTests
     public async Task GetClipsWithTagsAsync_AMovieThatDoesNotExist_IsEmpty()
     {
         using var factory = new TestDbContextFactory();
-        var service = new MovieClipService(factory, new MovieSceneService(factory), new MovieHighlightService(factory), new MovieApexService(factory));
+        var service = new MovieClipService(factory, TestServices.MovieSceneService(factory), TestServices.MovieHighlightService(factory), TestServices.MovieApexService(factory));
 
         var clips = await service.GetClipsWithTagsAsync(12345);
 

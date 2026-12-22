@@ -50,7 +50,7 @@ public interface IMovieDetailQueryService
 }
 
 /// <summary>Movie Detail's reads, kept out of the page so it doesn't open a DbContext itself.</summary>
-public class MovieDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, IMediaServerClient? mediaServer = null) : IMovieDetailQueryService
+public class MovieDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, IMediaServerClient mediaServer) : IMovieDetailQueryService
 {
     public async Task<Movie?> GetByCodeAsync(string code, CancellationToken ct = default)
     {
@@ -90,7 +90,7 @@ public class MovieDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, 
         .Include(m => m.MovieTags).ThenInclude(mt => mt.Tag).ThenInclude(t => t.ParentTag);
 
     public async Task<string?> GetJellyfinUrlAsync(Movie movie, CancellationToken ct = default) =>
-        mediaServer is not null && !string.IsNullOrWhiteSpace(movie.JellyfinItemId)
+        !string.IsNullOrWhiteSpace(movie.JellyfinItemId)
             ? await mediaServer.GetWebUrlAsync(movie.JellyfinItemId, movie.JellyfinServerId, ct)
             : null;
 

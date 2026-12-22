@@ -25,7 +25,7 @@ public interface IDiscoverySettingsService
 public class DiscoverySettingsService(
     IEnumerable<IStudioDiscoverySource> sources,
     IDbContextFactory<AppDbContext> dbFactory,
-    DiscoveryEnabledCache? enabledCache = null) : IDiscoverySettingsService
+    DiscoveryEnabledCache enabledCache) : IDiscoverySettingsService
 {
     private readonly List<IStudioDiscoverySource> sources = sources.ToList();
 
@@ -37,7 +37,7 @@ public class DiscoverySettingsService(
     }
 
     public Task<bool> IsAnyEnabledAsync(CancellationToken ct = default) =>
-        enabledCache is null ? LoadAnyEnabledAsync(ct) : enabledCache.GetOrLoadAsync(LoadAnyEnabledAsync, ct);
+        enabledCache.GetOrLoadAsync(LoadAnyEnabledAsync, ct);
 
     private async Task<bool> LoadAnyEnabledAsync(CancellationToken ct) =>
         (await GetSourcesAsync(ct)).Any(s => s.Enabled);
@@ -63,7 +63,7 @@ public class DiscoverySettingsService(
             }
         }
         await db.SaveChangesAsync(ct);
-        enabledCache?.Invalidate();
+        enabledCache.Invalidate();
     }
 
     /// <summary>Names of sources switched on; the scan runs exactly these (a source with no row is off).</summary>

@@ -2,7 +2,6 @@ using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Javinizer;
-using Javbuddy.Services.Metrics;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Services.Torrents.SortWizard;
@@ -28,7 +27,7 @@ public class TorrentSortWizardStateTests
         var ffmpegBinaryResolver = Substitute.For<IFfmpegBinaryResolver>();
         config ??= new ConfigurationBuilder().Build();
 
-        var state = new TorrentSortWizardState(torrentSortService, pathMappingService, localLibraryClient, factory, config, vrMergeService, vrMergeJobTracker, ffmpegBinaryResolver, activities,
+        var state = TestServices.TorrentSortWizardState(torrentSortService, pathMappingService, localLibraryClient, factory, config, vrMergeService, vrMergeJobTracker, ffmpegBinaryResolver, activities,
             timeProvider, lookup ?? Substitute.For<ISortEditorLookupService>());
         return (state, torrentSortService, pathMappingService, localLibraryClient);
     }
@@ -43,7 +42,7 @@ public class TorrentSortWizardStateTests
         var vrMergeJobTracker = Substitute.For<IVrMergeJobTracker>();
         var ffmpegBinaryResolver = Substitute.For<IFfmpegBinaryResolver>();
 
-        var state = new TorrentSortWizardState(
+        var state = TestServices.TorrentSortWizardState(
             torrentSortService, pathMappingService, localLibraryClient, factory,
             new ConfigurationBuilder().Build(), vrMergeService, vrMergeJobTracker, ffmpegBinaryResolver);
         return (state, pathMappingService, vrMergeService, vrMergeJobTracker, ffmpegBinaryResolver);
@@ -295,7 +294,7 @@ public class TorrentSortWizardStateTests
     public async Task StartBatchScrapeAsync_TracksAndCompletesActivityWhenPollingStops()
     {
         using var factory = new TestDbContextFactory();
-        var tracker = new TaskActivityTracker(new ScheduledTaskChangeNotifier(), TimeProvider.System);
+        var tracker = new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System);
         var (state, sortService, _, _) = CreateState(factory, activities: tracker);
         state.Scan.SelectedFilePaths.Add("/scratch/test/movie.mp4");
         state.Destination = "/media/jav";
@@ -503,7 +502,7 @@ public class TorrentSortWizardStateTests
     public async Task EditModal_SaveFailure_KeepsTheTypedGenresNotTheNormalizedOnes()
     {
         using var factory = new TestDbContextFactory();
-        await new Javbuddy.Services.Tags.TagRuleService(factory).AddIgnoredTagAsync("Sample", TagMatchMode.CaseInsensitive);
+        await TestServices.TagRuleService(factory).AddIgnoredTagAsync("Sample", TagMatchMode.CaseInsensitive);
         var (state, sortService, _, _) = CreateState(factory);
         state.EditModal.OpenEditModal("res-1", new MovieViewDto { Id = "ABC-123", Genres = [new GenreViewDto { Name = "Sample" }, new GenreViewDto { Name = "VR" }] });
         MovieViewDto? sent = null;
@@ -915,7 +914,7 @@ public class TorrentSortWizardStateTests
         // An exception escaping the click handler would leave the page on "Organizing…" until a
         // reload; it must land in the error banner (with Retry) instead.
         using var factory = new TestDbContextFactory();
-        var tracker = new TaskActivityTracker(new ScheduledTaskChangeNotifier(), TimeProvider.System);
+        var tracker = new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System);
         var (state, sortService, _, _) = CreateState(factory, activities: tracker);
         state.Destination = "/media/jav";
         var notified = 0;
@@ -963,7 +962,7 @@ public class TorrentSortWizardStateTests
     public async Task OrganizeAsync_TracksAndCompletesActivity()
     {
         using var factory = new TestDbContextFactory();
-        var tracker = new TaskActivityTracker(new ScheduledTaskChangeNotifier(), TimeProvider.System);
+        var tracker = new TaskActivityTracker(TestServices.ScheduledTaskChangeNotifier(), TimeProvider.System);
         var (state, sortService, _, _) = CreateState(factory, activities: tracker);
         state.Destination = "/media/jav";
         var gate = new TaskCompletionSource<OperationResult>();
@@ -1414,11 +1413,11 @@ public class TorrentSortWizardStateTests
         // simulating "still running" — reproduces navigating away from an active merge and back.
         // A substitute tracker wouldn't actually record the job GetOrStart is given here, so
         // InitializeAsync's own vrMergeJobTracker.Get(...) call would just see nothing running.
-        var vrMergeJobTracker = new VrMergeJobTracker(new JavbuddyMetrics());
+        var vrMergeJobTracker = TestServices.VrMergeJobTracker(TestServices.JavbuddyMetrics());
         var neverCompletes = new TaskCompletionSource<VrMergeResult>();
         vrMergeJobTracker.GetOrStart(downloadId, (progress, ct) => neverCompletes.Task);
 
-        var state = new TorrentSortWizardState(
+        var state = TestServices.TorrentSortWizardState(
             Substitute.For<ITorrentSortService>(), Substitute.For<IPathMappingService>(), Substitute.For<ITestLocalLibrary>(),
             factory, new ConfigurationBuilder().Build(), Substitute.For<IVrMergeService>(), vrMergeJobTracker, ffmpegBinaryResolver);
 

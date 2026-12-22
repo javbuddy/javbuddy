@@ -50,7 +50,7 @@ public class MovieCoverCropServiceTests
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
         var httpFactory = Substitute.For<IHttpClientFactory>();
 
-        var service = new MovieCoverCropService(factory, client, client, client, cache, maintenance, httpFactory);
+        var service = TestServices.MovieCoverCropService(factory, client, client, client, cache, maintenance, httpFactory);
         var result = await service.GetCropSourcesAsync("IPX-535");
 
         Assert.Equal("IPX-535", result.Code);
@@ -69,7 +69,7 @@ public class MovieCoverCropServiceTests
     public async Task RotateImageAsync_ReturnsRotatedPng_AndNullForUnusableInput()
     {
         using var factory = new TestDbContextFactory();
-        var service = new MovieCoverCropService(
+        var service = TestServices.MovieCoverCropService(
             factory,
             Substitute.For<ITestLocalLibrary>(),
             Substitute.For<ITestLocalLibrary>(),
@@ -131,7 +131,7 @@ public class MovieCoverCropServiceTests
                 var maintenance = Substitute.For<IImageCacheMaintenanceService>();
                 var httpFactory = Substitute.For<IHttpClientFactory>();
 
-                var service = new MovieCoverCropService(factory, client, client, client, cache, maintenance, httpFactory);
+                var service = TestServices.MovieCoverCropService(factory, client, client, client, cache, maintenance, httpFactory);
 
                 // Crop right half (e.g. 0.5 to 1.0)
                 var sourceBytes = CreateSampleImageBytes(1000, 700, SKColors.Purple);
@@ -206,7 +206,7 @@ public class MovieCoverCropServiceTests
             cache.QualityFull.Returns(82);
             cache.QualityThumb.Returns(85);
             cache.GetStoragePath(Arg.Any<Guid>()).Returns(call => Path.Combine(CacheDir, call.Arg<Guid>() + ".webp"));
-            Service = new MovieCoverCropService(Factory, Client, Client, Client, cache, Substitute.For<IImageCacheMaintenanceService>(), Substitute.For<IHttpClientFactory>());
+            Service = TestServices.MovieCoverCropService(Factory, Client, Client, Client, cache, Substitute.For<IImageCacheMaintenanceService>(), Substitute.For<IHttpClientFactory>());
         }
 
         public Task<MovieCoverCropSaveResult> SaveAsync() =>
@@ -372,7 +372,7 @@ public class MovieCoverCropServiceTests
             var maintenance = Substitute.For<IImageCacheMaintenanceService>();
             var httpFactory = Substitute.For<IHttpClientFactory>();
 
-            var service = new MovieCoverCropService(factory, client, client, client, cache, maintenance, httpFactory);
+            var service = TestServices.MovieCoverCropService(factory, client, client, client, cache, maintenance, httpFactory);
 
             var sourceBytes = CreateSampleImageBytes(1200, 800, SKColors.Crimson);
             var cropRect = new NormalizedCropRect(0.52, 0.0, 0.48, 1.0);
@@ -405,7 +405,7 @@ public class MovieCoverCropServiceTests
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
         var httpFactory = Substitute.For<IHttpClientFactory>();
 
-        var service = new MovieCoverCropService(factory, client, client, client, cache, maintenance, httpFactory);
+        var service = TestServices.MovieCoverCropService(factory, client, client, client, cache, maintenance, httpFactory);
 
         var result = await service.DownloadImageFromUrlAsync("https://pics.r18.com/digital/amateur/test.jpg");
 
@@ -414,7 +414,7 @@ public class MovieCoverCropServiceTests
     }
 
     private static MovieCoverCropService DownloadService(HttpMessageHandler handler, ImageUploadSettings? uploadSettings = null) =>
-        new(new TestDbContextFactory(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ILocalImageCache>(),
+        TestServices.MovieCoverCropService(new TestDbContextFactory(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ILocalImageCache>(),
             Substitute.For<IImageCacheMaintenanceService>(), new FakeHttpClientFactory(handler), uploadSettings);
 
     private static FakeHttpMessageHandler Responding(Func<HttpContent> content) =>
@@ -514,7 +514,7 @@ public class MovieCoverCropServiceTests
     {
         var http = Substitute.For<IHttpClientFactory>();
         http.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(Responding(() => new ByteArrayContent([1, 2, 3]))));
-        var service = new MovieCoverCropService(new TestDbContextFactory(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ILocalImageCache>(),
+        var service = TestServices.MovieCoverCropService(new TestDbContextFactory(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ILocalImageCache>(),
             Substitute.For<IImageCacheMaintenanceService>(), http);
 
         await service.DownloadImageFromUrlAsync("https://example.com/cover.jpg");
@@ -535,7 +535,7 @@ public class MovieCoverCropServiceTests
         }
         var http = Substitute.For<IHttpClientFactory>();
         http.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(Responding(() => new ByteArrayContent([1, 2, 3]))));
-        var service = new MovieCoverCropService(factory, Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ILocalImageCache>(),
+        var service = TestServices.MovieCoverCropService(factory, Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ILocalImageCache>(),
             Substitute.For<IImageCacheMaintenanceService>(), http);
 
         var bytes = await service.GetSourceBytesAsync("IPX-535", sourceKey);

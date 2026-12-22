@@ -34,10 +34,10 @@ public interface IMovieBulkEditService
 public sealed class MovieBulkEditService(
     IDbContextFactory<AppDbContext> dbFactory,
     ITagService tags,
-    MovieChangeNotifier? movieChangeNotifier = null,
-    TimeProvider? timeProvider = null) : IMovieBulkEditService
+    MovieChangeNotifier movieChangeNotifier,
+    TimeProvider timeProvider) : IMovieBulkEditService
 {
-    private readonly TimeProvider time = timeProvider ?? TimeProvider.System;
+    private readonly TimeProvider time = timeProvider;
 
     public async Task<MovieBulkEditOutcome> ApplyAsync(IReadOnlyList<int> movieIds, MovieBulkEdit edit, CancellationToken ct = default)
     {
@@ -120,7 +120,7 @@ public sealed class MovieBulkEditService(
 
         if (changed)
         {
-            movieChangeNotifier?.NotifyChanged();
+            movieChangeNotifier.NotifyChanged();
         }
         return new MovieBulkEditOutcome(null, results);
     }
