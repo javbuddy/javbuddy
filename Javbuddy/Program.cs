@@ -50,8 +50,11 @@ builder.Services.AddHttpContextAccessor();
 // Blazor Server's default circuit timeout (30s ClientTimeoutInterval / 15s KeepAliveInterval) is
 // tuned for a responsive server: a thread-pool hiccup during a long local-library scan (see
 // ThreadPool.SetMinThreads above) can delay a keep-alive pong past it and silently dispose the
-// circuit, so it just stops receiving live updates. More tolerant timeouts give transient load room
-// to recover.
+// circuit, so it just stops receiving live updates. A more tolerant client timeout gives transient
+// load room to recover. KeepAliveInterval stays at its 15s default: the browser drops the connection
+// when it hears nothing from the server for its own 30s serverTimeout, and Microsoft's guidance is
+// that this be at least twice the keep-alive interval, so a longer interval would leave less slack
+// for the very stalls this is meant to ride out.
 //
 // MaximumReceiveMessageSize's default (32KB) also needs raising: a component that persists
 // prerendered state via PersistentComponentState hands it back as one protected, base64-encoded
@@ -63,7 +66,6 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.Configure<Microsoft.AspNetCore.SignalR.HubOptions>(options =>
 {
     options.ClientTimeoutInterval = TimeSpan.FromSeconds(60);
-    options.KeepAliveInterval = TimeSpan.FromSeconds(20);
     options.MaximumReceiveMessageSize = 128 * 1024;
 });
 

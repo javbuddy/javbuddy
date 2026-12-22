@@ -147,7 +147,7 @@ public class TagCreateModalTests : BunitContext
             .Add(x => x.Show, true)
             .Add(x => x.OnClose, () => closed = true));
 
-        await cut.Find(".modal-shell-backdrop").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
+        await cut.PressEscapeInModalAsync();
 
         Assert.True(closed);
     }

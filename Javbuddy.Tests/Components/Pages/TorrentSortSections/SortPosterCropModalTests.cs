@@ -104,7 +104,7 @@ public class SortPosterCropModalTests : BunitContext
     }
 
     [Fact]
-    public void EscapeAndBackdropClose_UnlessASaveIsRunning_AndSitsAboveTheDrawer()
+    public async Task EscapeAndBackdropClose_UnlessASaveIsRunning_AndSitsAboveTheDrawer()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         var svc = Substitute.For<ITorrentSortService>();
@@ -117,7 +117,7 @@ public class SortPosterCropModalTests : BunitContext
 
         Assert.Contains("z-index: 1060", cut.Find(".modal-shell-backdrop").GetAttribute("style"));
         Assert.Equal("Crop poster · A", cut.Find(".modal-shell-title").TextContent);
-        cut.Find(".modal-shell-backdrop").KeyDown(new Microsoft.AspNetCore.Components.Web.KeyboardEventArgs { Key = "Escape" });
+        await cut.PressEscapeInModalAsync();
         cut.Find(".modal-shell-backdrop").Click();
         Assert.Equal(2, closed);
     }

@@ -15,11 +15,41 @@ internal static class BunitDefaults
 
 internal static class BunitJSInteropExtensions
 {
-    /// <summary>ModalShell imports its focus-on-open module whenever a dialog opens; bUnit's default Strict
-    /// JSInterop throws on that unconfigured import, so a test that renders any ModalShell host allows it here
-    /// (a test of the focus call itself sets the module up explicitly instead).</summary>
-    internal static void AllowModalShell(this BunitJSInterop jsInterop) =>
+    /// <summary>ModalShell binds its Escape key and imports its focus-on-open module whenever a dialog opens; bUnit's
+    /// default Strict JSInterop throws on those unconfigured calls, so a test that renders any ModalShell host allows
+    /// them here (a test of the calls themselves sets them up explicitly instead).</summary>
+    internal static void AllowModalShell(this BunitJSInterop jsInterop)
+    {
+        jsInterop.AllowEscapeKeys();
         jsInterop.SetupModule("./Components/Shared/ModalShell.razor.js").Mode = JSRuntimeMode.Loose;
+    }
+
+    /// <summary>A ModalShell, an open DropdownMenuButton menu, a SlideOverDrawer and an opened ToolbarMenuButton bind
+    /// Escape with app-shell.js's <c>javbuddyKeys.bindEscape</c>; a test that renders one under bUnit's Strict
+    /// JSInterop allows that call here.</summary>
+    internal static BunitJSInterop AllowEscapeKeys(this BunitJSInterop jsInterop)
+    {
+        jsInterop.SetupVoid(EscapeKeyTestExtensions.BindEscape, _ => true).SetVoidResult();
+        return jsInterop;
+    }
+}
+
+/// <summary>Escape in a dialog is heard in the browser (app-shell.js's <c>javbuddyKeys</c>), not by a Blazor key
+/// handler, so a bUnit test presses it by making the call that script makes.</summary>
+internal static class EscapeKeyTestExtensions
+{
+    internal const string BindEscape = "javbuddyKeys.bindEscape";
+
+    /// <summary>Presses Escape in the open ModalShell under <paramref name="cut"/> whose backdrop matches
+    /// <paramref name="backdropSelector"/> (the only one by default).</summary>
+    internal static Task PressEscapeInModalAsync(this IRenderedComponent<Microsoft.AspNetCore.Components.IComponent> cut, string backdropSelector = ".modal-shell-backdrop")
+    {
+        // FindComponents skips the root, so a ModalShell under test is taken as is.
+        var shell = cut.Instance as Javbuddy.Components.Shared.ModalShell
+            ?? cut.FindComponents<Javbuddy.Components.Shared.ModalShell>()
+                .Single(m => m.Nodes.OfType<AngleSharp.Dom.IElement>().First().Matches(backdropSelector)).Instance;
+        return cut.InvokeAsync(() => shell.HandleBoundKey("Escape"));
+    }
 }
 
 /// <summary>A BunitContext with its <c>RendererInfo</c> set, which bUnit leaves unset (a component reading

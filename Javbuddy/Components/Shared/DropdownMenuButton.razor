@@ -1,3 +1,6 @@
+@implements IDisposable
+@inject IJSRuntime JS
+
 @if (ShowClear)
 {
     <div class="btn-group btn-group-sm dropdown-menu-group" role="group">
@@ -24,7 +27,7 @@ else
 }
 @if (ShowMenu)
 {
-    <div class="sort-dropdown-menu" @onkeydown="OnKeyDownAsync" style="@(MenuMinWidth is not null ? $"min-width:{MenuMinWidth}" : null)">
+    <div class="sort-dropdown-menu" @ref="menuRef" style="@(MenuMinWidth is not null ? $"min-width:{MenuMinWidth}" : null)">
         @ChildContent
     </div>
 }
@@ -39,7 +42,9 @@ else
     /// because blur fires before a click inside registers, which breaks menus holding sliders and selects.
     /// A backdrop inside this component would sit in its own wrapper's stacking context and cover earlier
     /// siblings' toggles, which is why it isn't rendered here. <see cref="OnClose"/> adds Escape, from the
-    /// toggle or anywhere in the menu, which also returns focus to the toggle.</summary>
+    /// toggle or anywhere in the menu, which also returns focus to the toggle. The menu's Escape is heard in
+    /// the browser (javbuddyKeys in app-shell.js): a Blazor key handler on it would send every key typed into a
+    /// filter's search box to the server and re-render the whole menu.</summary>
     [Parameter, EditorRequired] public string Label { get; set; } = "";
     [Parameter] public string Arrow { get; set; } = "▼";
     [Parameter] public bool Active { get; set; }
@@ -55,12 +60,45 @@ else
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
     private ElementReference toggleButton;
+    private ElementReference menuRef;
+    private bool menuBound;
+    private DotNetObjectReference<DropdownMenuButton>? selfRef;
 
-    private async Task OnKeyDownAsync(KeyboardEventArgs e)
+    // The menu element is rendered fresh each time it opens, so it's bound each time.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (e.Key != "Escape" || !ShowMenu || !OnClose.HasDelegate)
+        if (!ShowMenu)
+        {
+            menuBound = false;
+            return;
+        }
+        if (menuBound || !OnClose.HasDelegate)
+            return;
+        menuBound = true;
+        try
+        {
+            selfRef ??= DotNetObjectReference.Create(this);
+            await JS.InvokeVoidAsync("javbuddyKeys.bindEscape", menuRef, selfRef, null);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    // The toggles' keys stay Blazor handlers: they're buttons, not text fields, and don't hold the menu.
+    private Task OnKeyDownAsync(KeyboardEventArgs e) => e.Key == "Escape" ? CloseFromEscapeAsync() : Task.CompletedTask;
+
+    /// <summary>Called from app-shell.js (javbuddyKeys) for Escape pressed anywhere in the open menu.</summary>
+    [JSInvokable]
+    public Task HandleBoundKey(string key) => key == "Escape" ? CloseFromEscapeAsync() : Task.CompletedTask;
+
+    private async Task CloseFromEscapeAsync()
+    {
+        if (!ShowMenu || !OnClose.HasDelegate)
             return;
         await OnClose.InvokeAsync();
         await toggleButton.FocusAsync();
     }
+
+    public void Dispose() => selfRef?.Dispose();
 }

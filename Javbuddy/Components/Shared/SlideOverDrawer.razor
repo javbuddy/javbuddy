@@ -1,6 +1,9 @@
+@implements IDisposable
+@inject IJSRuntime JS
+
 @if (Show)
 {
-    <div class="slide-over-drawer-overlay" data-backdrop-dismiss tabindex="0" @ref="overlayRef" @onkeydown="OnKeyDown" @onclick="Close">
+    <div class="slide-over-drawer-overlay" data-backdrop-dismiss tabindex="0" @ref="overlayRef" @onclick="Close">
         <div class="slide-over-drawer-panel @(Wide ? "slide-over-drawer-panel-wide" : null)" @onclick:stopPropagation="true">
             <div class="slide-over-drawer-head">
                 <h2>@Title</h2>
@@ -19,7 +22,8 @@
     /// <summary>Generic slide-over drawer shell — Settings &gt; Connections' status grid
     /// and Settings &gt; Metadata's card grid both use this to host one item's edit
     /// form at a time, replacing per-page centered-modal implementations. Same
-    /// overlay/backdrop/focus/Escape pattern as <see cref="ProwlarrSearchModal"/>.</summary>
+    /// overlay/backdrop/focus/Escape pattern as <see cref="ProwlarrSearchModal"/>. Escape and Ctrl+Enter
+    /// are heard in the browser (javbuddyKeys in app-shell.js), so typing in the form doesn't re-render the drawer.</summary>
     [Parameter] public bool Show { get; set; }
     [Parameter, EditorRequired] public string Title { get; set; } = "";
     [Parameter] public RenderFragment? ChildContent { get; set; }
@@ -34,6 +38,7 @@
     private ElementReference overlayRef;
     private bool shouldFocusOverlay;
     private bool prevShow;
+    private DotNetObjectReference<SlideOverDrawer>? selfRef;
 
     protected override void OnParametersSet()
     {
@@ -49,15 +54,29 @@
         if (shouldFocusOverlay)
         {
             shouldFocusOverlay = false;
+            try
+            {
+                // The overlay is rendered fresh each time the drawer opens, so its keys are bound each time.
+                selfRef ??= DotNetObjectReference.Create(this);
+                await JS.InvokeVoidAsync("javbuddyKeys.bindEscape", overlayRef, selfRef, new { ctrlEnter = OnCtrlEnter.HasDelegate });
+            }
+            catch (JSDisconnectedException)
+            {
+            }
             await overlayRef.FocusAsync();
         }
     }
 
     private async Task Close() => await OnClose.InvokeAsync();
 
-    private async Task OnKeyDown(KeyboardEventArgs e)
+    /// <summary>Called from app-shell.js (javbuddyKeys) for Escape or Ctrl+Enter pressed anywhere in the drawer.</summary>
+    [JSInvokable]
+    public async Task HandleBoundKey(string key)
     {
-        if (e.Key == "Escape") await Close();
-        else if (e.Key == "Enter" && e.CtrlKey && OnCtrlEnter.HasDelegate) await OnCtrlEnter.InvokeAsync();
+        if (!Show) return;
+        if (key == "Escape") await Close();
+        else if (key == "Ctrl+Enter" && OnCtrlEnter.HasDelegate) await OnCtrlEnter.InvokeAsync();
     }
+
+    public void Dispose() => selfRef?.Dispose();
 }

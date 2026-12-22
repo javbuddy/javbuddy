@@ -3,7 +3,6 @@ using Javbuddy.Components.Shared;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Tests.TestSupport;
-using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
@@ -149,8 +148,7 @@ public class ActorAliasModalTests : BunitContext
         Assert.Equal(1, closeCount);
 
         // Escape key
-        var backdrop = cut.Find(".modal-shell-backdrop");
-        await cut.InvokeAsync(() => backdrop.KeyDown(new KeyboardEventArgs { Key = "Escape" }));
+        await cut.PressEscapeInModalAsync();
         Assert.Equal(2, closeCount);
     }
 }

@@ -139,10 +139,10 @@ export function measureTagOverflow(container) {
         const row = e.target.closest?.('.scene-wall-tags[data-open]');
         if (!row || row.contains(e.relatedTarget)) return;
         row.removeAttribute('data-open');
-        if (stale.delete(row)) measureTags(row.parentElement);
+        if (stale.delete(row)) measureTags([row.parentElement]);
     });
 
-    const resizes = new ResizeObserver(entries => entries.forEach(e => measureTags(e.target)));
+    const resizes = new ResizeObserver(entries => measureTags(entries.map(e => e.target)));
     const observe = root => root.querySelectorAll?.('.scene-wall-tags-slot').forEach(slot => resizes.observe(slot));
     new MutationObserver(mutations => {
         const changed = new Set();
@@ -152,7 +152,7 @@ export function measureTagOverflow(container) {
             const slot = (m.target.nodeType === Node.ELEMENT_NODE ? m.target : m.target.parentElement)?.closest('.scene-wall-tags-slot');
             if (slot) changed.add(slot);
         }
-        changed.forEach(measureTags);
+        measureTags([...changed]);
     }).observe(container, { childList: true, subtree: true, characterData: true });
     observe(container);
 }
@@ -160,27 +160,50 @@ export function measureTagOverflow(container) {
 // Open rows whose measuring waits for them to close.
 const stale = new WeakSet();
 
-function measureTags(slot) {
-    if (!slot.isConnected) return;
-    const row = slot.querySelector('.scene-wall-tags');
-    const badge = row?.querySelector('.scene-wall-tags-more');
-    if (!badge) return;
-    // An open tray wraps its chips, so it's measured once it closes.
-    if (row.hasAttribute('data-open')) {
-        stale.add(row);
-        return;
+// Measures a batch of rows in phases (every row's writes, then every row's reads) rather than row by row:
+// a window shift on the Scenes wall hands over hundreds of rows at once, and interleaving a reset with a
+// measurement per row forced a synchronous layout for each of them; this way the batch costs two.
+function measureTags(slots) {
+    const rows = [];
+    for (const slot of slots) {
+        if (!slot.isConnected) continue;
+        const row = slot.querySelector('.scene-wall-tags');
+        const badge = row?.querySelector('.scene-wall-tags-more');
+        if (!badge) continue;
+        // An open tray wraps its chips, so it's measured once it closes.
+        if (row.hasAttribute('data-open')) {
+            stale.add(row);
+            continue;
+        }
+        rows.push({ row, badge, chips: [...row.querySelectorAll('.scene-wall-tag')] });
     }
-    const chips = [...row.querySelectorAll('.scene-wall-tag')];
-    chips.forEach(chip => chip.removeAttribute('data-cut'));
-    row.removeAttribute('data-overflow');
-    if (row.scrollWidth <= row.clientWidth) return;
 
-    // Measured at its widest, so whatever count it ends up with still fits.
-    badge.dataset.count = `+${chips.length}`;
-    row.setAttribute('data-overflow', '');
-    const limit = row.getBoundingClientRect().right - badge.offsetWidth - parseFloat(getComputedStyle(row).columnGap || '0');
-    let shown = 0;
-    while (shown < chips.length && chips[shown].getBoundingClientRect().right <= limit) shown++;
-    chips.slice(shown).forEach(chip => chip.setAttribute('data-cut', ''));
-    badge.dataset.count = `+${chips.length - shown}`;
+    // Writes: back to every chip shown.
+    for (const r of rows) {
+        r.chips.forEach(chip => chip.removeAttribute('data-cut'));
+        r.row.removeAttribute('data-overflow');
+    }
+
+    // Reads: which rows overflow.
+    const overflowing = rows.filter(r => r.row.scrollWidth > r.row.clientWidth);
+
+    // Writes: the badge, measured at its widest, so whatever count it ends up with still fits.
+    for (const r of overflowing) {
+        r.badge.dataset.count = `+${r.chips.length}`;
+        r.row.setAttribute('data-overflow', '');
+    }
+
+    // Reads: how many chips fit before the badge.
+    for (const r of overflowing) {
+        const limit = r.row.getBoundingClientRect().right - r.badge.offsetWidth - parseFloat(getComputedStyle(r.row).columnGap || '0');
+        let shown = 0;
+        while (shown < r.chips.length && r.chips[shown].getBoundingClientRect().right <= limit) shown++;
+        r.shown = shown;
+    }
+
+    // Writes: cut the rest.
+    for (const r of overflowing) {
+        r.chips.slice(r.shown).forEach(chip => chip.setAttribute('data-cut', ''));
+        r.badge.dataset.count = `+${r.chips.length - r.shown}`;
+    }
 }

@@ -142,9 +142,10 @@
         // data-blurhash, and its average colour in the server-rendered background-color) decoded to a tiny
         // canvas and set as the background image, which the browser scales up smoothly. A background rather
         // than a child canvas, because Blazor patches this element's children by position and must not find
-        // a foreign one. A hash is decoded once (hashes are per movie, so this mostly saves a card that mounts again).
+        // a foreign one. A hash is decoded once and kept in a least-recently-used cache (hashes are per movie, so this
+        // mostly saves a card that mounts again as the virtualized grids scroll back over it).
         var B83 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~';
-        var BW = 12, BH = 18, blurCache = Object.create(null), blurCacheSize = 0;
+        var BW = 12, BH = 18, BLUR_CACHE_MAX = 2000, blurCache = new Map();
         function dec83(s, a, b) {
             var v = 0;
             for (var i = a; i < b; i++) v = v * 83 + B83.indexOf(s.charAt(i));
@@ -156,8 +157,18 @@
             return Math.round((v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055) * 255);
         }
         function signSquare(x) { return x * Math.abs(x); }
+        function cachedBlurUrl(hash) {
+            var url = blurCache.get(hash);
+            if (url) {
+                // Most recently used goes last; the first entry is the one evicted.
+                blurCache.delete(hash);
+                blurCache.set(hash, url);
+            }
+            return url;
+        }
         function blurUrl(hash) {
-            if (blurCache[hash]) return blurCache[hash];
+            var cached = cachedBlurUrl(hash);
+            if (cached) return cached;
             var size = dec83(hash, 0, 1), nx = size % 9 + 1, ny = Math.floor(size / 9) + 1;
             if (hash.length !== 6 + 2 * (nx * ny - 1)) return null;
             var max = (dec83(hash, 1, 2) + 1) / 166, colors = [], dc = dec83(hash, 2, 6);
@@ -194,15 +205,20 @@
                 }
             }
             ctx.putImageData(img, 0, 0);
-            if (blurCacheSize >= 2000) { blurCache = Object.create(null); blurCacheSize = 0; }
-            blurCacheSize++;
-            return (blurCache[hash] = 'url(' + canvas.toDataURL() + ')');
+            if (blurCache.size >= BLUR_CACHE_MAX) blurCache.delete(blurCache.keys().next().value);
+            var url = 'url(' + canvas.toDataURL() + ')';
+            blurCache.set(hash, url);
+            return url;
+        }
+        var BLUR = '.poster-image[data-blurhash]';
+        function needsPaint(el) {
+            var hash = el.getAttribute('data-blurhash');
+            // Reused for another movie, or Blazor rewrote the style attribute: repaint; otherwise nothing to do.
+            return !!hash && !(el.__blurHash === hash && el.style.backgroundImage);
         }
         function paint(el) {
+            if (!el.isConnected || !needsPaint(el)) return;
             var hash = el.getAttribute('data-blurhash');
-            if (!hash) return;
-            // Reused for another movie, or Blazor rewrote the style attribute: repaint; otherwise nothing to do.
-            if (el.__blurHash === hash && el.style.backgroundImage) return;
             try {
                 var url = blurUrl(hash);
                 if (!url) return;
@@ -211,23 +227,48 @@
                 el.__blurHash = hash;
             } catch (e) { /* the plain colour stays */ }
         }
+        // A window of new cards can bring hundreds of unseen hashes at once, so decoding is budgeted: a hash
+        // already decoded paints at once, and the rest are decoded a few milliseconds' worth per frame (the
+        // first batch before the next paint), each card showing its server-rendered average colour until then.
+        var DECODE_BUDGET_MS = 6, blurQueue = new Set(), blurFrame = 0;
+        function queuePaint(el) {
+            if (!needsPaint(el)) return;
+            if (cachedBlurUrl(el.getAttribute('data-blurhash'))) paint(el);
+            else blurQueue.add(el);
+        }
+        function drainBlurQueue() {
+            blurFrame = 0;
+            var start = performance.now();
+            var it = blurQueue.values();
+            for (var next = it.next(); !next.done; next = it.next()) {
+                blurQueue.delete(next.value);
+                paint(next.value);
+                if (performance.now() - start >= DECODE_BUDGET_MS) break;
+            }
+            if (blurQueue.size && !blurFrame) blurFrame = requestAnimationFrame(drainBlurQueue);
+        }
         function paintWithin(node) {
             if (node.nodeType !== 1) return;
-            if (node.matches('.poster-image[data-blurhash]')) paint(node);
-            var els = node.querySelectorAll('.poster-image[data-blurhash]');
-            for (var i = 0; i < els.length; i++) paint(els[i]);
+            if (node.matches(BLUR)) queuePaint(node);
+            var els = node.querySelectorAll(BLUR);
+            for (var i = 0; i < els.length; i++) queuePaint(els[i]);
         }
         new MutationObserver(function (records) {
             for (var i = 0; i < records.length; i++) {
-                if (records[i].type === 'attributes') {
-                    paintWithin(records[i].target);
+                var r = records[i];
+                if (r.type === 'attributes') {
+                    // Every inline-style write in the document lands here (grid spacers, scrub bars, zoom), so
+                    // only the changed element itself is checked: neither attribute affects its descendants.
+                    if (r.target.matches(BLUR)) queuePaint(r.target);
                     continue;
                 }
-                for (var j = 0; j < records[i].addedNodes.length; j++) {
-                    flag(records[i].addedNodes[j]);
-                    paintWithin(records[i].addedNodes[j]);
+                for (var j = 0; j < r.addedNodes.length; j++) {
+                    flag(r.addedNodes[j]);
+                    paintWithin(r.addedNodes[j]);
                 }
             }
+            // A fresh batch gets its first slice before the next paint; one already draining keeps its frames.
+            if (blurQueue.size && !blurFrame) drainBlurQueue();
         }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-blurhash', 'style'] });
     })();
 
@@ -279,6 +320,55 @@
                 e.stopImmediatePropagation();
             }
         }, true);
+    })();
+
+    (function () {
+        // Escape (and, where asked, Ctrl+Enter) for a container that closes on it: a dialog, a drawer, a dropdown
+        // menu. A Blazor @onkeydown on the container hears every key pressed anywhere inside it, so each one typed
+        // into a field there cost a SignalR round trip and a re-render of the container and all its child content
+        // (every row of an expanded filter list, a whole form). Listening here instead, only the keys the container
+        // acts on reach .NET, as VideoPlayerShell.razor.js does for the player: the host's [JSInvokable]
+        // HandleBoundKey(key) receives "Escape" or "Ctrl+Enter". Here rather than in a module, so binding is one
+        // interop call sent with the container's first render, with no module import before it: a dialog that
+        // focuses a button of its own as it opens must already hear an Escape pressed the moment it has focus.
+        // Kept per element (the listener is on it, so it goes away with it): a host that is disposed late can't
+        // unbind another one's element.
+        var bound = new WeakMap();
+        // Set on an event by a container bound with stopPropagation, so enclosing bound containers ignore it.
+        var STOPPED = '__javbuddyKeysStopped';
+        function unbindEscape(element) {
+            var onKeyDown = element && bound.get(element);
+            if (!onKeyDown) return;
+            element.removeEventListener('keydown', onKeyDown);
+            delete element.dataset.escapeBound;
+            bound.delete(element);
+        }
+        window.javbuddyKeys = {
+            // options: { ctrlEnter: also forward Ctrl+Enter;
+            //            stopPropagation: keep every key pressed inside from reaching enclosing bound containers, as
+            //            Blazor's @onkeydown:stopPropagation does for enclosing Blazor handlers (a dialog over a
+            //            drawer: Esc closes only the dialog). The event itself still bubbles, so Blazor's own
+            //            handlers inside keep working. }
+            bindEscape: function (element, dotNetRef, options) {
+                unbindEscape(element);
+                if (!(element instanceof HTMLElement) || !dotNetRef) return;
+                var ctrlEnter = !!(options && options.ctrlEnter);
+                var stopPropagation = !!(options && options.stopPropagation);
+                var onKeyDown = function (event) {
+                    if (event[STOPPED]) return;
+                    if (stopPropagation) event[STOPPED] = true;
+                    var key = event.key === 'Escape' ? 'Escape'
+                        : ctrlEnter && event.key === 'Enter' && event.ctrlKey ? 'Ctrl+Enter'
+                        : null;
+                    if (key) dotNetRef.invokeMethodAsync('HandleBoundKey', key).catch(function () { });
+                };
+                element.addEventListener('keydown', onKeyDown);
+                // An attribute Blazor never renders, so it survives its re-renders: tests wait for it.
+                element.dataset.escapeBound = '';
+                bound.set(element, onKeyDown);
+            },
+            unbindEscape: unbindEscape
+        };
     })();
 
     // Needs window.Blazor, which blazor.web.js (the last script in <body>) defines.

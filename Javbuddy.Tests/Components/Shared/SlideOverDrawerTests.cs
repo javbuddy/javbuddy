@@ -1,12 +1,18 @@
 using Bunit;
 using Javbuddy.Components.Shared;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Web;
 
 namespace Javbuddy.Tests.Components.Shared;
 
 public class SlideOverDrawerTests : BunitContext
 {
+
+    public SlideOverDrawerTests()
+    {
+        JSInterop.AllowEscapeKeys();
+    }
+
     [Fact]
     public void ShowFalse_RendersNothing()
     {
@@ -88,7 +94,7 @@ public class SlideOverDrawerTests : BunitContext
     }
 
     [Fact]
-    public void Wide_AddsWideClass_AndCtrlEnterRaisesCallback_EscapeCloses()
+    public async Task Wide_AddsWideClass_AndCtrlEnterRaisesCallback_EscapeCloses()
     {
         var ctrlEnter = 0;
         var closed = 0;
@@ -102,12 +108,26 @@ public class SlideOverDrawerTests : BunitContext
         });
 
         Assert.Contains("slide-over-drawer-panel-wide", cut.Find(".slide-over-drawer-panel").ClassList);
-        cut.Find(".slide-over-drawer-overlay").KeyDown(new KeyboardEventArgs { Key = "Enter", CtrlKey = true });
-        cut.Find(".slide-over-drawer-overlay").KeyDown(new KeyboardEventArgs { Key = "Enter" });
-        cut.Find(".slide-over-drawer-overlay").KeyDown(new KeyboardEventArgs { Key = "Escape" });
+        // The keys are heard in the browser (javbuddyKeys), bound to the overlay with Ctrl+Enter on; only those two reach .NET.
+        var bind = Assert.Single(JSInterop.Invocations, i => i.Identifier == EscapeKeyTestExtensions.BindEscape);
+        Assert.Contains("ctrlEnter = True", bind.Arguments[2]?.ToString());
+        Assert.DoesNotContain(cut.Find(".slide-over-drawer-overlay").Attributes, a => a.Name.Equals("blazor:onkeydown", StringComparison.OrdinalIgnoreCase));
+        await cut.InvokeAsync(() => cut.Instance.HandleBoundKey("Ctrl+Enter"));
+        await cut.InvokeAsync(() => cut.Instance.HandleBoundKey("Escape"));
 
         Assert.Equal(1, ctrlEnter);
         Assert.Equal(1, closed);
+    }
+
+    [Fact]
+    public void ReopeningTheDrawer_BindsTheNewOverlayAgain()
+    {
+        var cut = Render<SlideOverDrawer>(p => p.Add(x => x.Show, true).Add(x => x.Title, "T").Add(x => x.OnClose, EventCallback.Empty));
+        cut.Render(p => p.Add(x => x.Show, false));
+        cut.Render(p => p.Add(x => x.Show, true));
+        cut.Render(p => p.Add(x => x.Title, "T2"));
+
+        Assert.Equal(2, JSInterop.Invocations.Count(i => i.Identifier == EscapeKeyTestExtensions.BindEscape));
     }
 
     [Fact]

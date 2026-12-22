@@ -29,6 +29,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
 
     public SettingsMetadataTests()
     {
+        JSInterop.AllowEscapeKeys();
         connectionStatusService.GetLocalLibraryStatusAsync(Arg.Any<CancellationToken>())
             .Returns(new ConnectionStatus("locallibrary", false, false, "Not configured"));
         Services.AddSingleton(connectionStatusService);
