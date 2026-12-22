@@ -15,8 +15,8 @@ public static class BackupRestoreApplier
 {
     /// <summary>True when a staged restore replaced the SQLite database. A restore that fails is kept staged (and logged),
     /// so it is retried at the next start instead of silently vanishing; one that succeeds is consumed. Throws only when
-    /// the current database was moved aside and can't be put back, and then the app must not start: it would create an
-    /// empty one in its place.</summary>
+    /// the current database was moved aside and can't be put back (<see cref="DatabaseSetAsideException"/>, already logged),
+    /// and then the app must not start: it would create an empty one in its place.</summary>
     public static async Task<bool> ApplyPendingAsync(BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct = default)
     {
         // Before anything else, so a start after an interrupted restore finds the database where it belongs.
@@ -119,8 +119,10 @@ public static class BackupRestoreApplier
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogCritical(ex, "Could not put the database back after a failed restore. It is at {Path}, with its -wal and -shm files "
-                + "next to it if it had any; the next start tries again.", databasePath + AsideSuffix);
+            logger.LogCritical(ex, "Could not put the database back after a failed restore, so Javbuddy will not start: it would create an "
+                + "empty one. Nothing is lost: the database is at {Aside}. Fix the cause and start again to have it put back, or do it by hand: "
+                + "rename {Aside}-wal (if it exists) to {Database}-wal, then {Aside} to {Database}.",
+                databasePath + AsideSuffix, databasePath + AsideSuffix, databasePath, databasePath + AsideSuffix, databasePath);
             throw new DatabaseSetAsideException(databasePath + AsideSuffix, ex);
         }
     }
@@ -131,7 +133,7 @@ public static class BackupRestoreApplier
         && TryDelete(databasePath + AsideSuffix, logger);
 
     /// <summary>The database is still where <see cref="SwapIn"/> set it aside, so there is none to start with.</summary>
-    private sealed class DatabaseSetAsideException(string path, Exception inner)
+    internal sealed class DatabaseSetAsideException(string path, Exception inner)
         : IOException($"The database could not be put back from {path} after a failed restore.", inner);
 
     /// <summary>True when a staged restore replaced the Postgres database's contents. Call it after migrations, so the
@@ -274,6 +276,10 @@ public static class BackupRestoreApplier
         try
         {
             File.Delete(path);
+            return true;
+        }
+        catch (DirectoryNotFoundException)
+        {
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

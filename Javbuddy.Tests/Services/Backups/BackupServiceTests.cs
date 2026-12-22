@@ -390,6 +390,20 @@ public sealed class BackupServiceTests : IDisposable
         Assert.Equal([null, null, null], await ReadFilesAsync(path + ".replaced"));
     }
 
+    [Fact]
+    public async Task PrepareAsync_WhenTheDatabaseCannotBePutBack_RefusesToStart_AndLeavesEveryFile()
+    {
+        var path = env.Location.DatabasePath;
+        // A log beside the missing database blocks putting back the one that was set aside with it.
+        await WriteFilesAsync(path, null, "other wal", null);
+        await WriteFilesAsync(path + ".replaced", "main", "wal", null);
+
+        Assert.False(await DatabaseStartup.PrepareAsync(env.Factory, env.Location, env.Time, NullLogger.Instance));
+
+        Assert.Equal([null, "other wal", null], await ReadFilesAsync(path));
+        Assert.Equal(["main", "wal", null], await ReadFilesAsync(path + ".replaced"));
+    }
+
     private static readonly string[] DatabaseFileSuffixes = ["", "-wal", "-shm"];
 
     /// <summary>Makes the database, -wal and -shm files at <paramref name="path"/> hold these texts; null for no file.</summary>
