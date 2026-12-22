@@ -109,6 +109,16 @@ public sealed class TorrentDownloadSourceUrlMigrationTests : IDisposable
     private static async Task UpgradeAsync(IDbContextFactory<AppDbContext> factory)
     {
         await SeedAsync(factory);
+        await using (var db = factory.CreateDbContext())
+        {
+            // The newest download was deleted: its id must stay used.
+            var deleted = new TorrentDownload { MovieId = (await db.Movies.SingleAsync()).Id, MovieCode = "URL-001" };
+            db.TorrentDownloads.Add(deleted);
+            await db.SaveChangesAsync();
+            Assert.Equal(3, deleted.Id);
+            db.TorrentDownloads.Remove(deleted);
+            await db.SaveChangesAsync();
+        }
         var columnsBefore = await ColumnsAsync(factory);
         var schemaBefore = await OtherSchemaAsync(factory);
         Assert.Contains("SourceUrl", columnsBefore);
@@ -122,9 +132,10 @@ public sealed class TorrentDownloadSourceUrlMigrationTests : IDisposable
         Assert.Equal(schemaBefore, await OtherSchemaAsync(factory));
         await AssertDownloadsAsync(factory);
         await using var after = factory.CreateDbContext();
-        after.TorrentDownloads.Add(new TorrentDownload { MovieId = (await after.Movies.SingleAsync()).Id, MovieCode = "URL-001" });
+        var added = new TorrentDownload { MovieId = (await after.Movies.SingleAsync()).Id, MovieCode = "URL-001" };
+        after.TorrentDownloads.Add(added);
         await after.SaveChangesAsync();
-        Assert.Equal(3, await after.TorrentDownloads.CountAsync());
+        Assert.Equal(4, added.Id);
     }
 
     /// <summary>Two downloads with a saved link, in a database that still has the column.</summary>
@@ -167,15 +178,13 @@ public sealed class TorrentDownloadSourceUrlMigrationTests : IDisposable
         Assert.All(rows, d => Assert.Equal(new DateTime(2026, 1, 3, 3, 4, 5, DateTimeKind.Utc), d.SortedAt));
     }
 
-    /// <summary>TorrentDownloads' columns with their type and nullability, by name. Not their defaults: SQLite drops a
-    /// column by rebuilding the table from the model, which has none, so the leftover default of AddedOutsideJavbuddy's
-    /// own migration goes. EF Core always writes that column.</summary>
+    /// <summary>TorrentDownloads' columns with their type, nullability and default, by name.</summary>
     private static async Task<List<string>> ColumnsAsync(IDbContextFactory<AppDbContext> factory)
     {
         await using var db = factory.CreateDbContext();
         var rows = await QueryAsync(db, db.Database.IsSqlite()
-            ? """SELECT name || '|' || type || '|' || "notnull" FROM pragma_table_info('TorrentDownloads') ORDER BY name"""
-            : """SELECT column_name || '|' || udt_name || '|' || is_nullable FROM information_schema.columns WHERE table_name = 'TorrentDownloads' ORDER BY column_name COLLATE "C" """);
+            ? """SELECT name || '|' || type || '|' || "notnull" || '|' || coalesce(dflt_value, '') FROM pragma_table_info('TorrentDownloads') ORDER BY name"""
+            : """SELECT column_name || '|' || udt_name || '|' || is_nullable || '|' || coalesce(column_default, '') FROM information_schema.columns WHERE table_name = 'TorrentDownloads' ORDER BY column_name COLLATE "C" """);
         return [.. rows.Select(r => r.StartsWith("SourceUrl|", StringComparison.Ordinal) ? "SourceUrl" : r)];
     }
 

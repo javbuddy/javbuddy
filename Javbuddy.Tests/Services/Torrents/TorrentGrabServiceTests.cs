@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Javbuddy.Models;
 using Javbuddy.Services.Metrics;
 using Javbuddy.Services.Prowlarr;
@@ -9,6 +10,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
+using OpenTelemetry;
+using OpenTelemetry.Trace;
 
 namespace Javbuddy.Tests.Services.Torrents;
 
@@ -124,6 +127,40 @@ public class TorrentGrabServiceTests
         // The provider does capture what HttpClient logs.
         using var other = await clients.CreateClient("logged").GetAsync("https://other.test/logged");
         Assert.Contains(logs.Messages, m => m.Contains("other.test/logged", StringComparison.Ordinal));
+    }
+
+    /// <summary>A trace keeps a URL's path too, masking only its query.</summary>
+    [Fact]
+    public async Task GrabAsync_KeepsTheLinkOutOfTraces()
+    {
+        var spans = new SpanCollector();
+        using var tracing = Sdk.CreateTracerProviderBuilder().AddHttpClientInstrumentation().AddProcessor(spans).Build();
+        var services = new ServiceCollection();
+        services.AddJavbuddyHttpClients(new ConfigurationBuilder().Build());
+        await using var provider = services.BuildServiceProvider();
+        var clients = provider.GetRequiredService<IHttpClientFactory>();
+        using var metrics = new JavbuddyMetrics();
+        using var factory = new TestDbContextFactory();
+        var service = new TorrentGrabService(Substitute.For<IQBittorrentClient>(), clients, factory, new TorrentChangeNotifier(), metrics);
+
+        // Nothing listens on port 1; the span is made, with its URL, before the connection is refused.
+        var result = await service.GrabAsync(new Movie { Code = "ABC-126" },
+            new ReleaseResourceDto { DownloadUrl = "http://127.0.0.1:1/download/passkey-secret/1.torrent", Title = "Release" });
+
+        Assert.False(result.Success);
+        Assert.Contains("127.0.0.1:1", result.ErrorMessage);
+        Assert.DoesNotContain("secret", result.ErrorMessage);
+        Assert.DoesNotContain(spans.Urls, url => url.Contains("passkey-secret", StringComparison.Ordinal));
+        // Other requests are still traced.
+        await Assert.ThrowsAsync<HttpRequestException>(() => clients.CreateClient().GetAsync("http://127.0.0.1:1/traced-after-a-grab"));
+        Assert.Contains(spans.Urls, url => url.Contains("traced-after-a-grab", StringComparison.Ordinal));
+    }
+
+    private sealed class SpanCollector : BaseProcessor<Activity>
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<string> Urls { get; } = new();
+
+        public override void OnEnd(Activity data) => Urls.Enqueue(data.GetTagItem("url.full") as string ?? "");
     }
 
     private sealed class CapturingLoggerProvider : ILoggerProvider, ILogger
