@@ -1306,21 +1306,36 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
     }
 
     [Theory]
-    [InlineData("delete_movie", "id", "movieId")]
-    [InlineData("delete_actor", "id", "actorId")]
-    [InlineData("delete_tag", "id", "tagId")]
-    [InlineData("update_tag", "id", "tagId")]
-    [InlineData("get_movie", "id", "movieId")]
-    [InlineData("dismiss_discovery_candidate", "id", "candidateId")]
-    public async Task AnUnknownOrOldArgumentName_IsAToolErrorNamingTheRightOnes(string tool, string old, string argument)
+    [InlineData("delete_movie", "id", "delete_movie requires movieId; it takes movieId. (arguments: movieId)")]
+    [InlineData("delete_actor", "id", "delete_actor requires actorId; it takes actorId. (arguments: actorId)")]
+    [InlineData("delete_tag", "id", "delete_tag requires tagId; it takes tagId. (arguments: tagId)")]
+    [InlineData("update_tag", "id", "update_tag requires tagId; it takes tagId, name, parentTagId, topLevel. (arguments: tagId)")]
+    [InlineData("dismiss_discovery_candidate", "id", "dismiss_discovery_candidate requires candidateId; it takes candidateId. (arguments: candidateId)")]
+    [InlineData("merge_actors", "sourceId", "merge_actors requires sourceActorId, targetActorId; it takes sourceActorId, targetActorId. (arguments: sourceActorId, targetActorId)")]
+    [InlineData("get_movie", "id", "Send either movieId or code, not both.")]
+    [InlineData("get_actor", "id", "Send either actorId or the actor's name, not both.")]
+    public async Task AnOldArgumentName_IsAToolErrorNamingTheRightOnes(string tool, string old, string error)
     {
         await using var client = await ConnectAsync();
 
         var result = await CallAsync(client, tool, new() { [old] = 1 });
 
         Assert.True(result.IsError);
-        Assert.StartsWith($"Invalid arguments: {tool} has no argument named {old}; it takes {argument}", Text(result));
-        Assert.EndsWith($"(arguments: {old})", Text(result));
+        Assert.Equal($"Invalid arguments: {error}", Text(result));
+    }
+
+    [Fact]
+    public async Task ArgumentsAClientAddsToEveryCall_AreIgnored()
+    {
+        var movie = await SeedAsync(new Movie { Code = "MCPEXTRA-1" });
+        await using var client = await ConnectAsync();
+
+        // What n8n's AI Agent sends along with the tool's own arguments.
+        var status = await CallAsync(client, "get_queue_status", new() { ["toolCallId"] = "call_1", ["sessionId"] = "s" });
+        var detail = Structured(await CallAsync(client, "get_movie", new() { ["movieId"] = movie.Id, ["toolCallId"] = "call_2", ["chatInput"] = "hi" }));
+
+        Assert.True(status.IsError is not true, Text(status));
+        Assert.Equal(movie.Id, detail.GetProperty("id").GetInt32());
     }
 
     [Fact]
@@ -1333,17 +1348,13 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         await using var client = await ConnectAsync();
 
         var old = await CallAsync(client, "remove_download", new() { ["ids"] = new[] { row.Id } });
-        var both = await CallAsync(client, "remove_download", new() { ["downloadIds"] = new[] { row.Id }, ["ids"] = new[] { row.Id } });
         var none = await CallAsync(client, "remove_download", []);
         var nothing = await CallAsync(client, "remove_download", new() { ["downloadIds"] = null });
         var empty = await CallAsync(client, "remove_download", new() { ["downloadIds"] = Array.Empty<int>() });
 
-        Assert.Equal("Invalid arguments: remove_download has no argument named ids; it takes downloadIds. (arguments: ids)", Text(old));
-        Assert.Equal(Text(old), Text(both));
-        Assert.Equal("Invalid arguments: remove_download requires downloadIds. (arguments: downloadIds)", Text(none));
-        Assert.Equal(Text(none), Text(nothing));
+        Assert.All([old, none, nothing], r => Assert.Equal("Invalid arguments: remove_download requires downloadIds; it takes downloadIds. (arguments: downloadIds)", Text(r)));
         Assert.Equal("Invalid arguments: downloadIds must hold between 1 and 200 ids. (arguments: downloadIds)", Text(empty));
-        Assert.All([old, both, none, nothing, empty], r => Assert.True(r.IsError));
+        Assert.All([old, none, nothing, empty], r => Assert.True(r.IsError));
         await factory.QBittorrent.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
         Assert.Null((await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == row.Id))).RemovedFromClientAt);
     }
