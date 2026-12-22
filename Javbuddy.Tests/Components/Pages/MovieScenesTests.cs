@@ -154,7 +154,7 @@ public class MovieScenesTests : BunitContext
         Assert.Empty(cut.FindAll(".scene-wall-media img"));
         Assert.Single(cut.FindAll(".scene-preview-shimmer"));
         Assert.Empty(cut.FindAll(".scene-preview-none"));
-        media.Received(1).EnsureQueuedAsync(30, Arg.Any<CancellationToken>());
+        media.Received(1).EnsureQueuedForMoviesAsync(Arg.Is<IReadOnlyCollection<int>>(ids => ids.SequenceEqual(new[] { 30 })), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -460,7 +460,7 @@ public class MovieScenesTests : BunitContext
 
         Assert.Empty(cut.FindAll(".scene-wall-media img"));
         Assert.Single(cut.FindAll(".scene-preview-shimmer"));
-        highlightMedia.Received(1).EnsureQueuedAsync(20, Arg.Any<CancellationToken>());
+        highlightMedia.Received(1).EnsureQueuedForMoviesAsync(Arg.Is<IReadOnlyCollection<int>>(ids => ids.SequenceEqual(new[] { 20 })), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -581,8 +581,8 @@ public class MovieScenesTests : BunitContext
 
         Render<MovieScenes>();
 
-        highlightMedia.Received(1).EnsureQueuedAsync(10, Arg.Any<CancellationToken>());
-        media.DidNotReceive().EnsureQueuedAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+        highlightMedia.Received(1).EnsureQueuedForMoviesAsync(Arg.Is<IReadOnlyCollection<int>>(ids => ids.SequenceEqual(new[] { 10 })), Arg.Any<CancellationToken>());
+        media.DidNotReceive().EnsureQueuedForMoviesAsync(Arg.Is<IReadOnlyCollection<int>>(ids => ids.Count > 0), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1038,7 +1038,7 @@ public class MovieScenesTests : BunitContext
         Assert.Empty(cut.FindAll(".scene-wall-card img"));
         Assert.Empty(cut.FindAll(".scene-wall-card video"));
         Assert.Single(cut.FindAll(".scene-preview-shimmer"));
-        apexMedia.Received(1).EnsureQueuedAsync(20, Arg.Any<CancellationToken>());
+        apexMedia.Received(1).EnsureQueuedForMoviesAsync(Arg.Is<IReadOnlyCollection<int>>(ids => ids.SequenceEqual(new[] { 20 })), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1052,7 +1052,7 @@ public class MovieScenesTests : BunitContext
         Assert.Single(cut.FindAll(".scene-wall-card img"));
         Assert.Empty(cut.FindAll(".scene-wall-card video"));
         Assert.Empty(cut.FindAll(".scene-preview-live"));
-        apexMedia.Received(1).EnsureQueuedAsync(20, Arg.Any<CancellationToken>());
+        apexMedia.Received(1).EnsureQueuedForMoviesAsync(Arg.Is<IReadOnlyCollection<int>>(ids => ids.SequenceEqual(new[] { 20 })), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1063,7 +1063,7 @@ public class MovieScenesTests : BunitContext
 
         Render<MovieScenes>();
 
-        apexMedia.DidNotReceive().EnsureQueuedAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+        apexMedia.DidNotReceive().EnsureQueuedForMoviesAsync(Arg.Is<IReadOnlyCollection<int>>(ids => ids.Count > 0), Arg.Any<CancellationToken>());
     }
 
     [Fact]

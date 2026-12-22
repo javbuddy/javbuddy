@@ -396,7 +396,7 @@ public sealed class ApiDownloadOperationsTests : IDisposable
     [Fact]
     public async Task TakeOver_UsesTheLibrarysCodeForAFuzzyMatch_AndAnswersTheQueueRow()
     {
-        matcher.MatchAsync("ABP-001", Arg.Any<CancellationToken>()).Returns(new LibraryCodeMatch("ABP-001", "ABP1", new Movie { Id = 3, Code = "ABP-1" }, null));
+        matcher.MatchAsync("ABP-001", Arg.Any<CancellationToken>()).Returns(new LibraryCodeMatch("ABP-001", "ABP1", new TrackedMovieRef(3, "ABP-1", MovieStatus.Missing), null));
         takeover.TakeOverAsync("abc", "ABP-1", Arg.Any<CancellationToken>()).Returns(new TorrentTakeoverResult(true, null, 11));
         queue.GetActiveAsync(Arg.Any<CancellationToken>()).Returns([new TorrentDownload { Id = 11, MovieId = 3, MovieCode = "ABP-1", AddedOutsideJavbuddy = true }]);
 

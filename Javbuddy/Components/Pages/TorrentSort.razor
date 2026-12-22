@@ -750,6 +750,6 @@ else
     public async ValueTask DisposeAsync()
     {
         State.OnChange -= OnStateChanged;
-        await State.DisposeAsync();
+        await State.CloseAsync();
     }
 }

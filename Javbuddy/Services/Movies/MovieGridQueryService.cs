@@ -94,6 +94,10 @@ public interface IMovieGridQueryService
     /// play. Only the columns those lists render, untracked.</summary>
     Task<List<Movie>> GetWithFilesAsync(MovieGridFilter filter, MovieGridSort sort, CancellationToken ct = default);
 
+    /// <summary>How many movies <see cref="GetWithFilesAsync"/> would list for <paramref name="filter"/>, counted in the
+    /// database — the DeoVR group editor's match count.</summary>
+    Task<int> CountWithFilesAsync(MovieGridFilter filter, CancellationToken ct = default);
+
     /// <summary>The tracked actors linked to any movie, by name — the same list as
     /// <see cref="MovieLibraryOptions.Actors"/>, on its own for a caller that already has the rest of
     /// the summary.</summary>
@@ -391,6 +395,13 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
                 MetaRuntimeMinutes = m.MetaRuntimeMinutes,
             })
             .ToListAsync(ct);
+    }
+
+    public async Task<int> CountWithFilesAsync(MovieGridFilter filter, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await BuildFilterQuery(db, filter)
+            .CountAsync(m => m.Status == MovieStatus.Got && m.MovieFiles.Any(), ct);
     }
 
     // The four single-list readers below serve the page restored from its prerendered state; they read the same cached options.

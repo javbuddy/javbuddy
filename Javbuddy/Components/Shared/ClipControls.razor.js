@@ -4,7 +4,7 @@
 // in a playlist, moves to the next clip. Previous/Next and P/N also go through .NET.
 // Runs in the browser like ScrubBar.razor.js, whose trickplay, preview and fullscreen helpers it
 // reuses. Loop is remembered in localStorage, which may be unavailable (private mode, blocked).
-import { bindFullscreen, bindTouchScrub, bindTransport, formatTime, placePreview, trickplayThumbnails } from './ScrubBar.razor.js';
+import { bindFullscreen, bindTouchScrub, bindTransport, formatTime, placePreview, releaseTrickplayThumbnails, trickplayThumbnails } from './ScrubBar.razor.js';
 
 const LOOP_KEY = 'javbuddy-clip-loop';
 // Keyed by a per-component string, not the root element: the component is disposed after its element has left
@@ -260,6 +260,7 @@ export function init(root, dotnet, options, newClip, key) {
         transport.unbind();
         unbindFullscreen();
         if (frame) cancelAnimationFrame(frame);
+        if (thumb) releaseTrickplayThumbnails(thumb);
     };
     instances.set(key, state);
     return state.loop;

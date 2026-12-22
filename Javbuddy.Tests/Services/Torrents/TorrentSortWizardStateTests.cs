@@ -289,7 +289,7 @@ public class TorrentSortWizardStateTests
         Assert.Equal(WizardStep.Scraping, state.Step);
         Assert.Null(state.Scrape.StartError);
 
-        await state.DisposeAsync();
+        await state.CloseAsync();
     }
 
     [Fact]
@@ -311,7 +311,7 @@ public class TorrentSortWizardStateTests
 
         Assert.Equal(new TaskActivity("Sorting · movie sort", "Scraping metadata…", true), tracker.Current);
 
-        await state.DisposeAsync();
+        await state.CloseAsync();
 
         Assert.Equal(new TaskActivity("Sorting · movie sort", "Stopped monitoring metadata scrape.", false), tracker.Current);
     }
@@ -1432,7 +1432,7 @@ public class TorrentSortWizardStateTests
         // available" instead of the in-progress merge.
         Assert.True(state.Merge.FfmpegAvailable);
 
-        await state.DisposeAsync();
+        await state.CloseAsync();
     }
 
     [Fact]

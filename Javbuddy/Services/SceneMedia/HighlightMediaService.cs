@@ -22,6 +22,10 @@ public interface IHighlightMediaService
     /// <summary>Queues every highlight of the movie that lacks current media, or its own trickplay set.</summary>
     Task EnsureQueuedAsync(int movieId, CancellationToken ct = default);
 
+    /// <summary><see cref="EnsureQueuedAsync(int, CancellationToken)"/> for several movies with one read of their
+    /// highlights, cache rows and files — a scene wall page's worth.</summary>
+    Task EnsureQueuedForMoviesAsync(IReadOnlyCollection<int> movieIds, CancellationToken ct = default);
+
     /// <summary>Returns the movie id when anything was written, null otherwise.</summary>
     Task<int?> GenerateAsync(int highlightId, CancellationToken ct = default);
 
@@ -85,27 +89,31 @@ public class HighlightMediaService(
         return null;
     }
 
-    public async Task EnsureQueuedAsync(int movieId, CancellationToken ct = default)
+    public Task EnsureQueuedAsync(int movieId, CancellationToken ct = default) => EnsureQueuedForMoviesAsync([movieId], ct);
+
+    public async Task EnsureQueuedForMoviesAsync(IReadOnlyCollection<int> movieIds, CancellationToken ct = default)
     {
+        if (movieIds.Count == 0) return;
         // Not image cache, so not limited by its mode.
-        if (highlightTrickplay is not null) await highlightTrickplay.EnsureQueuedAsync(movieId, ct);
+        if (highlightTrickplay is not null) await highlightTrickplay.EnsureQueuedForMoviesAsync(movieIds, ct);
 
         var variants = generator.EnabledVariants;
         if (variants.Count == 0) return;
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var highlights = await db.MovieHighlights.AsNoTracking().Where(h => h.MovieId == movieId).ToListAsync(ct);
+        var highlights = await db.MovieHighlights.AsNoTracking().Where(h => movieIds.Contains(h.MovieId)).ToListAsync(ct);
         if (highlights.Count == 0) return;
         var ids = highlights.Select(h => h.Id).ToList();
-        var rows = await db.CachedImages.AsNoTracking().Where(c => c.Role == Role && ids.Contains(c.Index)).ToListAsync(ct);
-        var source = await ClipMediaSource.LoadAsync(db, movieId, ct);
-        foreach (var highlight in highlights)
+        var rows = (await db.CachedImages.AsNoTracking().Where(c => c.Role == Role && ids.Contains(c.Index)).ToListAsync(ct))
+            .ToLookup(r => r.Index);
+        var sources = await ClipMediaSource.LoadAsync(db, [.. highlights.Select(h => h.MovieId).Distinct()], ct);
+        foreach (var highlight in MovieOrder.As(highlights, movieIds, h => h.MovieId))
         {
-            var window = Window(highlight.StartSeconds, highlight.EndSeconds, source);
-            var current = rows.Where(r => r.Index == highlight.Id && generator.IsCurrent(r, window)).Select(r => r.Variant).ToHashSet();
+            var window = Window(highlight.StartSeconds, highlight.EndSeconds, sources[highlight.MovieId]);
+            var current = rows[highlight.Id].Where(r => generator.IsCurrent(r, window)).Select(r => r.Variant).ToHashSet();
             if (!variants.All(current.Contains))
             {
-                queue.EnqueueHighlight(highlight.Id, movieId, window);
+                queue.EnqueueHighlight(highlight.Id, highlight.MovieId, window);
             }
         }
     }

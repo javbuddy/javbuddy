@@ -24,8 +24,11 @@ public enum WizardStep
 /// <summary>Thin coordinator for the TorrentSort wizard page: owns one part per step (see
 /// <c>Services/Torrents/SortWizard/</c>) and the <see cref="WizardSession"/> they share, does the
 /// initial load, and holds the few actions that span parts. The page binds to the parts
-/// (<c>State.Merge</c>, <c>State.Scan</c>, …) and to the shared session data forwarded here.</summary>
-public sealed class TorrentSortWizardState : IAsyncDisposable
+/// (<c>State.Merge</c>, <c>State.Scan</c>, …) and to the shared session data forwarded here.
+/// <para>Deliberately not <see cref="IAsyncDisposable"/>: it's a transient resolved from the circuit's scope, and the
+/// container keeps every disposable transient it creates until that scope (the whole tab) ends — so each wizard visit,
+/// with its batch-job data and previews, would stay alive. The page that owns it calls <see cref="CloseAsync"/>.</para></summary>
+public sealed class TorrentSortWizardState
 {
     private readonly ITorrentSortService torrentSortService;
     private readonly IPathMappingService pathMappingService;
@@ -156,7 +159,9 @@ public sealed class TorrentSortWizardState : IAsyncDisposable
         _ => ""
     };
 
-    public async ValueTask DisposeAsync()
+    /// <summary>Stops the wizard's background work (scrape polling, merges, organize) and cancels any preview. Called by
+    /// the page when it goes away.</summary>
+    public async ValueTask CloseAsync()
     {
         await Scrape.DisposeAsync();
         await Merge.DisposeAsync();

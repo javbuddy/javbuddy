@@ -189,7 +189,7 @@ public class ActorClipsSectionTests : InteractiveBunitContext
 
         RenderSection(PlayerClipKind.Highlight);
 
-        highlightMedia.Received().EnsureQueuedAsync(40, Arg.Any<CancellationToken>());
+        highlightMedia.Received().EnsureQueuedForMoviesAsync(Arg.Is<IReadOnlyCollection<int>>(ids => ids.SequenceEqual(new[] { 40 })), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -218,7 +218,7 @@ public class ActorClipsSectionTests : InteractiveBunitContext
 
         RenderSection(PlayerClipKind.Apex);
 
-        apexMedia.Received(1).EnsureQueuedAsync(30, Arg.Any<CancellationToken>());
+        apexMedia.Received(1).EnsureQueuedForMoviesAsync(Arg.Is<IReadOnlyCollection<int>>(ids => ids.SequenceEqual(new[] { 30 })), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -233,7 +233,7 @@ public class ActorClipsSectionTests : InteractiveBunitContext
         var cut = RenderSection(PlayerClipKind.Apex);
 
         Assert.Single(cut.FindAll(".actor-clips"));
-        apexMedia.DidNotReceive().EnsureQueuedAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+        apexMedia.DidNotReceive().EnsureQueuedForMoviesAsync(Arg.Is<IReadOnlyCollection<int>>(ids => ids.Count > 0), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -246,7 +246,7 @@ public class ActorClipsSectionTests : InteractiveBunitContext
 
         RenderSection(PlayerClipKind.Apex);
 
-        apexMedia.DidNotReceive().EnsureQueuedAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+        apexMedia.DidNotReceive().EnsureQueuedForMoviesAsync(Arg.Is<IReadOnlyCollection<int>>(ids => ids.Count > 0), Arg.Any<CancellationToken>());
     }
 
     [Fact]

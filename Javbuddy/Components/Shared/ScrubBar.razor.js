@@ -137,6 +137,7 @@ export function init(root, config, videoSelector, key) {
         document.removeEventListener('timeupdate', onTimeUpdate, true);
         unbindFullscreen();
         transport?.unbind();
+        if (thumb) releaseTrickplayThumbnails(thumb);
     });
 }
 
@@ -162,6 +163,14 @@ const PRELOAD_CONCURRENCY = 2;
 // layout was swapped (ClipControls' setTrickplay) doesn't draw the old movie's thumbnail, and the
 // old call's decoded sheets are freed.
 const thumbOwners = new WeakMap();
+
+// Frees the decoded sheets of `thumb`'s latest trickplayThumbnails() call when its player goes away,
+// rather than leaving up to DECODED_BUDGET_BYTES of ImageBitmaps to the GC. A sheet still decoding is
+// closed when it finishes, as for a replaced call.
+export function releaseTrickplayThumbnails(thumb) {
+    thumbOwners.get(thumb)?.release();
+    thumbOwners.delete(thumb);
+}
 
 // Sizes `thumb` for the trickplay layout in `config` and returns a function that shows the
 // thumbnail for a point in the video. Also used by ClipControls.razor.js and

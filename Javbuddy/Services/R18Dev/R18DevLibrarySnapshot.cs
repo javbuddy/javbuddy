@@ -7,7 +7,7 @@ namespace Javbuddy.Services.R18Dev;
 /// with the canonical-key sets the status filters need. Immutable once built, so it can be shared across requests.</summary>
 public sealed class R18DevLibrarySnapshot
 {
-    public R18DevLibrarySnapshot(List<Movie> movies, List<DeletedMovie> deleted)
+    public R18DevLibrarySnapshot(List<TrackedMovieRef> movies, List<DeletedMovie> deleted)
     {
         Movies = movies;
         Deleted = deleted;
@@ -21,7 +21,7 @@ public sealed class R18DevLibrarySnapshot
 
     private readonly Lazy<LibraryCodeIndex> index;
 
-    public List<Movie> Movies { get; }
+    public List<TrackedMovieRef> Movies { get; }
 
     public List<DeletedMovie> Deleted { get; }
 

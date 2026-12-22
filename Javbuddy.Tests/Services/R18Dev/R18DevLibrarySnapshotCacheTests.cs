@@ -38,6 +38,40 @@ public class R18DevLibrarySnapshotCacheTests
     }
 
     [Fact]
+    public async Task Snapshot_IsDroppedWhenItsLifetimeEnds_WithoutAnotherCall()
+    {
+        using var factory = new TestDbContextFactory();
+        var time = new FakeTimeProvider();
+        using var cache = new R18DevLibrarySnapshotCache(factory, time);
+        await AddMovieAsync(factory, "ABC-001");
+
+        await cache.GetAsync();
+        time.Advance(R18DevLibrarySnapshotCache.Lifetime - TimeSpan.FromSeconds(1));
+        Assert.True(cache.HasSnapshot);
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        Assert.False(cache.HasSnapshot);
+    }
+
+    [Fact]
+    public async Task Snapshot_ReloadedAfterExpiry_IsNotDroppedByTheEarlierTimer()
+    {
+        using var factory = new TestDbContextFactory();
+        var time = new FakeTimeProvider();
+        var notifier = new MovieChangeNotifier();
+        using var cache = new R18DevLibrarySnapshotCache(factory, time, notifier);
+
+        await cache.GetAsync();
+        time.Advance(TimeSpan.FromSeconds(5));
+        notifier.NotifyChanged();
+        await cache.GetAsync();
+
+        // The first load's lifetime ends here; the second one's doesn't.
+        time.Advance(TimeSpan.FromSeconds(5));
+        Assert.True(cache.HasSnapshot);
+    }
+
+    [Fact]
     public async Task GetAsync_ReloadsRightAfterTheLibraryChangeIsReported()
     {
         using var factory = new TestDbContextFactory();

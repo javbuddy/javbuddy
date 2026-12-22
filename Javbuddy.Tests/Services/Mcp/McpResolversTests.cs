@@ -46,7 +46,7 @@ public sealed class McpResolversTests
     {
         var movie = new Movie { Id = 1, Code = "ABP-1" };
         matcher.MatchAsync("118abp00001", Arg.Any<CancellationToken>())
-            .Returns(new LibraryCodeMatch("118ABP-00001", "ABP1", new Movie { Id = 1, Code = "ABP-1" }, null));
+            .Returns(new LibraryCodeMatch("118ABP-00001", "ABP1", new TrackedMovieRef(1, "ABP-1", MovieStatus.Missing), null));
         details.GetByCodeAsync("ABP-1", Arg.Any<CancellationToken>()).Returns(movie);
 
         var outcome = await McpResolvers.ResolveMovieAsync(null, " 118abp00001 ", matcher, details, default);

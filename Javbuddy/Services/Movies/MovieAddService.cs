@@ -55,7 +55,7 @@ public class MovieAddService(
     {
         if ((await codeMatcher.MatchAsync(code, ct)).Tracked is { } tracked)
         {
-            return new MovieAddOutcome(null, tracked);
+            return new MovieAddOutcome(null, new Movie { Id = tracked.Id, Code = tracked.Code, Status = tracked.Status });
         }
 
         Movie movie;

@@ -1,3 +1,5 @@
+@implements IDisposable
+
 @if (!AlwaysExpanded)
 {
     <FilterGroupHeader Text="@($"{GroupLabel}{(ActiveCount > 0 ? $" ({ActiveCount})" : "")}")" Active="ActiveCount > 0" Expanded="expanded" OnToggle="ToggleExpanded" />
@@ -18,18 +20,25 @@
             }
         </div>
     }
+    var matches = FilteredOptions.ToList();
+    var shown = Shown(matches);
+    var flat = !string.IsNullOrWhiteSpace(searchTerm) || shown.Count < matches.Count;
     <div class="@(Searchable ? "multiselect-scroll-area" : null)">
-        @foreach (var option in FilteredOptions)
+        @foreach (var option in shown)
         {
-            var nested = option.IsNested && string.IsNullOrWhiteSpace(searchTerm);
+            var nested = option.IsNested && !flat;
             <DropdownToggleItem Class="@($"sort-dropdown-subitem {(nested ? "sort-dropdown-nested" : null)} {(option.IsExcluded ? "multiselect-excluded" : null)}")"
                                 Label="@(nested ? option.NestedLabel : option.Label)" Active="option.IsSelected" Excluded="option.IsExcluded"
                                 Title="@(Excludable ? (option.IsSelected ? "Click to exclude" : option.IsExcluded ? "Click to clear" : "Click to include") : null)"
                                 OnClick="option.OnClick" />
         }
-        @if (Searchable && !FilteredOptions.Any())
+        @if (Searchable && matches.Count == 0)
         {
             <div class="multiselect-empty">No matches.</div>
+        }
+        else if (shown.Count < matches.Count)
+        {
+            <div class="multiselect-more">@(matches.Count - shown.Count) more — refine the search</div>
         }
     </div>
 }
@@ -65,8 +74,16 @@
     [Parameter] public bool MatchAll { get; set; }
     [Parameter] public EventCallback<bool> OnMatchAllChanged { get; set; }
 
+    /// <summary>The most rows a Searchable group renders at once: an actor-name group can hold every tracked actor, and
+    /// rendering (and re-diffing on every click) thousands of rows is what made it slow. Past this the selected and
+    /// excluded options are pinned on top, then the first matches, and the search narrows the rest.</summary>
+    public const int MaxRenderedOptions = 100;
+
     private bool expanded;
     private string searchTerm = "";
+    // What was last typed; in a list longer than MaxRenderedOptions it becomes searchTerm only once typing pauses.
+    private string typedTerm = "";
+    private readonly Debouncer searchDebouncer = new();
 
     /// <summary>Whether an option's click steps it through include and exclude (see <see cref="MultiSelectOption.IsExcluded"/>),
     /// which only changes the options' hover hint; the stepping itself is the caller's.</summary>
@@ -86,9 +103,41 @@
 
     private void ToggleExpanded() => expanded = !expanded;
 
-    private void OnSearchInput(ChangeEventArgs e) => searchTerm = e.Value?.ToString() ?? "";
+    private List<MultiSelectOption> Shown(List<MultiSelectOption> matches)
+    {
+        if (!Searchable || matches.Count <= MaxRenderedOptions) return matches;
+        var pinned = matches.Where(o => o.IsSelected || o.IsExcluded).ToList();
+        return [.. pinned, .. matches.Where(o => !o.IsSelected && !o.IsExcluded).Take(Math.Max(MaxRenderedOptions - pinned.Count, 0))];
+    }
 
-    private Task SelectAllVisible() => OnSelectAll.InvokeAsync(FilteredOptions.Select(o => o.Label).ToList());
+    // A short list filters on every keystroke; a long one waits for a pause in typing, so it isn't re-filtered
+    // per key.
+    private async Task OnSearchInput(ChangeEventArgs e)
+    {
+        var term = e.Value?.ToString() ?? "";
+        typedTerm = term;
+        if (Options.Count <= MaxRenderedOptions)
+        {
+            searchDebouncer.Cancel();
+            searchTerm = term;
+            return;
+        }
+        await searchDebouncer.RunAsync(_ =>
+        {
+            searchTerm = term;
+            return Task.CompletedTask;
+        });
+    }
+
+    // Select All acts on what was typed, even if the debounced search hasn't caught up yet.
+    private Task SelectAllVisible()
+    {
+        searchDebouncer.Cancel();
+        searchTerm = typedTerm;
+        return OnSelectAll.InvokeAsync(FilteredOptions.Select(o => o.Label).ToList());
+    }
 
     private Task SelectNone() => OnSelectNone.InvokeAsync();
+
+    public void Dispose() => searchDebouncer.Dispose();
 }

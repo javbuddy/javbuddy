@@ -156,4 +156,46 @@ public class MultiSelectFilterGroupTests : BunitContext
         var plain = Render<MultiSelectFilterGroup>(p => p.Add(x => x.GroupLabel, "Genre").Add(x => x.Options, options).Add(x => x.AlwaysExpanded, true));
         Assert.All(plain.FindAll("button"), b => Assert.Null(b.GetAttribute("title")));
     }
+
+    private static List<MultiSelectOption> ManyOptions(int count, params int[] selected) =>
+        [.. Enumerable.Range(1, count).Select(i => new MultiSelectOption($"Actor {i:D4}", selected.Contains(i), EventCallback.Empty))];
+
+    [Fact]
+    public void LongList_RendersOnlyTheCap_WithTheSelectedPinnedOnTop_AndSaysHowManyMore()
+    {
+        var cut = RenderWithActions(null, ManyOptions(500, 250, 499));
+        cut.Find(".sort-dropdown-item").Click();
+
+        var items = cut.FindAll(".multiselect-scroll-area .sort-dropdown-item");
+        Assert.Equal(MultiSelectFilterGroup.MaxRenderedOptions, items.Count);
+        Assert.Equal(["Actor 0250✓", "Actor 0499✓", "Actor 0001"], items.Take(3).Select(i => i.TextContent.Trim()));
+        Assert.Equal("400 more — refine the search", cut.Find(".multiselect-more").TextContent.Trim());
+    }
+
+    [Fact]
+    public void LongList_FiltersOnceTypingPauses()
+    {
+        var cut = RenderWithActions(null, ManyOptions(500));
+        cut.Find(".sort-dropdown-item").Click();
+
+        cut.Find(".multiselect-search-input").Input("Actor 012");
+
+        cut.WaitForAssertion(() =>
+            Assert.Equal(Enumerable.Range(120, 10).Select(i => $"Actor {i:D4}"),
+                cut.FindAll(".multiselect-scroll-area .sort-dropdown-item").Select(i => i.TextContent.Trim())));
+        Assert.Empty(cut.FindAll(".multiselect-more"));
+    }
+
+    [Fact]
+    public void LongList_SelectAll_UsesWhatWasTyped_EvenBeforeTheSearchCatchesUp()
+    {
+        IReadOnlyList<string>? received = null;
+        var cut = RenderWithActions(p => p.Add(x => x.OnSelectAll, EventCallback.Factory.Create<IReadOnlyList<string>>(this, labels => received = labels)), ManyOptions(500));
+        cut.Find(".sort-dropdown-item").Click();
+
+        cut.Find(".multiselect-search-input").Input("Actor 0499");
+        cut.FindAll(".multiselect-action-link")[0].Click();
+
+        Assert.Equal(["Actor 0499"], received);
+    }
 }

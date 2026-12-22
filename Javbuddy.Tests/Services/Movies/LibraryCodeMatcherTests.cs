@@ -8,7 +8,7 @@ namespace Javbuddy.Tests.Services.Movies;
 
 public class LibraryCodeMatcherTests
 {
-    private static Movie Tracked(int id, string code, MovieStatus status = MovieStatus.Got) => new() { Id = id, Code = code, Status = status };
+    private static TrackedMovieRef Tracked(int id, string code, MovieStatus status = MovieStatus.Got) => new(id, code, status);
 
     private static DeletedMovie Deleted(string code) => new()
     {
@@ -58,7 +58,7 @@ public class LibraryCodeMatcherTests
     [Fact]
     public void Match_UntrackedCodeInDeleteHistory_IsDeleted_ExactOrCanonical()
     {
-        var index = new LibraryCodeIndex([], [Deleted("MIDE-001")]);
+        var index = new LibraryCodeIndex(Array.Empty<TrackedMovieRef>(), [Deleted("MIDE-001")]);
 
         Assert.Equal("MIDE-001", index.Match("mide001").Deleted?.Code);
         Assert.Equal("MIDE-001", index.Match("MIDE-00001").Deleted?.Code);

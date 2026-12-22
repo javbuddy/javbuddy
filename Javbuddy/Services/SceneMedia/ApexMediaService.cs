@@ -24,6 +24,10 @@ public interface IApexMediaService
     /// <summary>Queues every apex of the movie that lacks current media.</summary>
     Task EnsureQueuedAsync(int movieId, CancellationToken ct = default);
 
+    /// <summary><see cref="EnsureQueuedAsync(int, CancellationToken)"/> for several movies with one read of their
+    /// apexes, cache rows and files — a scene wall page's worth.</summary>
+    Task EnsureQueuedForMoviesAsync(IReadOnlyCollection<int> movieIds, CancellationToken ct = default);
+
     /// <summary>Returns the movie id when anything was written, null otherwise.</summary>
     Task<int?> GenerateAsync(int apexId, CancellationToken ct = default);
 
@@ -103,24 +107,28 @@ public class ApexMediaService(
         return null;
     }
 
-    public async Task EnsureQueuedAsync(int movieId, CancellationToken ct = default)
+    public Task EnsureQueuedAsync(int movieId, CancellationToken ct = default) => EnsureQueuedForMoviesAsync([movieId], ct);
+
+    public async Task EnsureQueuedForMoviesAsync(IReadOnlyCollection<int> movieIds, CancellationToken ct = default)
     {
+        if (movieIds.Count == 0) return;
         var variants = Variants.Where(ServesVariant).ToList();
         if (variants.Count == 0) return;
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var apexes = await db.MovieApexes.AsNoTracking().Where(a => a.MovieId == movieId).ToListAsync(ct);
+        var apexes = await db.MovieApexes.AsNoTracking().Where(a => movieIds.Contains(a.MovieId)).ToListAsync(ct);
         if (apexes.Count == 0) return;
         var ids = apexes.Select(a => a.Id).ToList();
-        var rows = await db.CachedImages.AsNoTracking().Where(c => c.Role == Role && ids.Contains(c.Index)).ToListAsync(ct);
-        var source = await ClipMediaSource.LoadAsync(db, movieId, ct);
-        foreach (var apex in apexes)
+        var rows = (await db.CachedImages.AsNoTracking().Where(c => c.Role == Role && ids.Contains(c.Index)).ToListAsync(ct))
+            .ToLookup(r => r.Index);
+        var sources = await ClipMediaSource.LoadAsync(db, [.. apexes.Select(a => a.MovieId).Distinct()], ct);
+        foreach (var apex in MovieOrder.As(apexes, movieIds, a => a.MovieId))
         {
-            var window = Window(apex.Seconds, source);
-            var current = rows.Where(r => r.Index == apex.Id && generator.IsCurrent(r, window)).Select(r => r.Variant).ToHashSet();
+            var window = Window(apex.Seconds, sources[apex.MovieId]);
+            var current = rows[apex.Id].Where(r => generator.IsCurrent(r, window)).Select(r => r.Variant).ToHashSet();
             if (!variants.All(current.Contains))
             {
-                queue.EnqueueApex(apex.Id, movieId, window);
+                queue.EnqueueApex(apex.Id, apex.MovieId, window);
             }
         }
     }
