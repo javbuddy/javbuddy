@@ -45,6 +45,7 @@ public class ActorsTests : BunitContext
 
         Assert.Equal("Filter by name", cut.Find("input[type='search']").GetAttribute("aria-label"));
     }
+
     [Fact]
     public void FilterChange_AsksTheServiceForTheFilteredPage()
     {

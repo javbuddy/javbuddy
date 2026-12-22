@@ -143,6 +143,7 @@ public class TorrentSortReviewScreenshotActionsTests : BunitContext
             ["Select one.mp4", "Select two.txt"],
             cut.FindAll(".sort-file-row input[type=checkbox]").Select(c => c.GetAttribute("aria-label"))));
     }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]

@@ -226,6 +226,7 @@ public class MovieCleanupTests : BunitContext
         pending.SetResult(OperationResult.Fail("database is locked"));
         cut.WaitForAssertion(() => Assert.False(cut.Find("#cleanup-order").HasAttribute("disabled")));
     }
+
     [Fact]
     public void ClickingBlacklist_CallsServiceAndAdvancesToTheNextCard()
     {

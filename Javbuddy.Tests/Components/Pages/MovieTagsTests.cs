@@ -114,6 +114,7 @@ public class MovieTagsTests : BunitContext
         Assert.Equal("Search actor tags", cut.Find("input[placeholder='Search tags…']").GetAttribute("aria-label"));
         Assert.Equal("Sort actor tags", cut.Find("select.form-select").GetAttribute("aria-label"));
     }
+
     [Fact]
     public void TheCatalogIsLoadedOnce_NotOncePerList()
     {

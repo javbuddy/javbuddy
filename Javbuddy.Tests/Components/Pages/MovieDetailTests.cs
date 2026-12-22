@@ -1898,6 +1898,7 @@ public class MovieDetailTests : InteractiveBunitContext
         Assert.Equal("button", poster.GetAttribute("type"));
         Assert.Equal("View large poster", poster.GetAttribute("aria-label"));
     }
+
     [Fact]
     public async Task ALateCloseFromTheLightbox_LeavesTheCropModalOpen()
     {
