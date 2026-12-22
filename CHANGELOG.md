@@ -168,7 +168,7 @@ Conventions:
 - **Grabbing a torrent qBittorrent already has says so (#308).** It used to show only "qBittorrent returned 409".
 - **The disk space checks before an upgrade's backup or a database vacuum measure the right volume (#308).** With a volume mounted at `/data`, a folder such as `/database` was counted as part of it.
 - **A bulk .nfo push started while Javbuddy shuts down ends as failed instead of staying "running" (#308).**
-- **A malformed page from minnano-av.com or a studio site can no longer tie up a CPU core, nor an oversized one from minnano-av.com the memory (#308).** Matching a pattern in a page gives up after 5 seconds, and a minnano-av.com page over 5 MB is refused.
+- **A malformed page from minnano-av.com or a studio site can no longer tie up a CPU core, nor an oversized one the memory (#308).** Matching a pattern in a page gives up after 5 seconds, and a page over 5 MB is refused.
 - **Searching the tag tree and ignoring or merging tags disregard upper and lower case in every system language (#308).** With a Turkish locale, `BIKINI` didn't find `bikini`.
 - **Labels, a filter name and heading levels for screen readers** in Settings › Connections and the torrent sort wizard (#308).
 - **The "queued" message on System › Tasks goes away** after a few seconds (#308).
