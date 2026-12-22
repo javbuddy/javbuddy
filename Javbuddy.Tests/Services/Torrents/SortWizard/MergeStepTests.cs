@@ -247,6 +247,30 @@ public class MergeStepTests : IDisposable
     }
 
     [Fact]
+    public async Task StartMergeAsync_Throws_ShowsTheError_AndNotifiesThePage()
+    {
+        mergeService.DetectAsync(dir, Arg.Any<CancellationToken>()).Returns(Candidate(dir, "a.mp4", "b.mp4"));
+        var release = new TaskCompletionSource<VrMergeResult>();
+        mergeService.MergeAsync(Arg.Any<VrMergeRequest>(), Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<CancellationToken>())
+            .Returns(release.Task);
+        await using var step = Create();
+        step.MergeSourcePath = dir;
+        await step.DetectMergeCandidateAsync();
+        session.Step = WizardStep.Merge;
+
+        await step.StartMergeAsync();
+        var job = tracker.Get(7)!;
+        release.SetException(new IOException("output already exists"));
+        await Assert.ThrowsAsync<IOException>(() => job.Task!);
+        time.Advance(TimeSpan.FromSeconds(1));
+        await WaitForAsync(() => step.MergeError is not null);
+
+        Assert.Equal("Merge failed: output already exists", step.MergeError);
+        Assert.False(step.Merging);
+        Assert.Equal(WizardStep.Merge, session.Step);
+    }
+
+    [Fact]
     public async Task CancelMerge_CancelsTheTrackedJob_AndReportsCancelled()
     {
         mergeService.DetectAsync(dir, Arg.Any<CancellationToken>()).Returns(Candidate(dir, "a.mp4", "b.mp4"));

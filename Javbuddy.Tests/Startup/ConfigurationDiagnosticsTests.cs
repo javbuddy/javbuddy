@@ -34,7 +34,8 @@ public class ConfigurationDiagnosticsTests
             ("ImageCache:Mode", "allmovies"),
             ("ImageCache:TtlHours", "1.5"),
             ("ImageCache:MaxSizeMb", ""),
-            ("QBittorrent:SyncIntervalSeconds", " ")));
+            // Removed setting (#297): a leftover value is ignored, whatever it holds.
+            ("QBittorrent:SyncIntervalSeconds", "often")));
 
         Assert.Empty(problems);
     }
