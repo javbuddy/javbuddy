@@ -1,5 +1,6 @@
 using Javbuddy.Data;
 using Javbuddy.Services.SceneMedia;
+using Javbuddy.Services.Scenes;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Trickplay;
@@ -25,6 +26,10 @@ public interface IHighlightTrickplayService
     /// <summary><see cref="EnsureQueuedAsync(int, CancellationToken)"/> for several movies at once, reading their
     /// highlights and main files together (a scene wall page's worth).</summary>
     Task<int> EnsureQueuedForMoviesAsync(IReadOnlyCollection<int> movieIds, CancellationToken ct = default);
+
+    /// <summary><see cref="EnsureQueuedAsync(int, CancellationToken)"/> from highlights and a main file the caller has
+    /// just loaded, reading only the sets already stored.</summary>
+    Task<int> EnsureQueuedForHighlightsAsync(int movieId, string code, ClipMediaSource source, IReadOnlyList<HighlightItem> highlights, CancellationToken ct = default);
 
     /// <summary>Returns the movie id when a set was written, null otherwise.</summary>
     Task<int?> GenerateAsync(int highlightId, CancellationToken ct = default);
@@ -72,19 +77,40 @@ public sealed class HighlightTrickplayService(
         var queued = 0;
         foreach (var highlight in MovieOrder.As(highlights, movieIds, h => h.MovieId))
         {
-            if (!mains.TryGetValue(highlight.MovieId, out var main) || main.Identity is not { } fileIdentity
-                || HighlightTrickplay.Identity(fileIdentity, highlight.StartSeconds, highlight.EndSeconds) is not { } identity
-                || await store.GetSetAsync(main.Code, identity, ct) is not null)
-            {
-                continue;
-            }
-
-            if (queue.EnqueueHighlightTrickplay(highlight.Id, highlight.MovieId, HighlightMediaService.Window(highlight.StartSeconds, highlight.EndSeconds, ClipMediaSource.From(main))))
+            if (mains.TryGetValue(highlight.MovieId, out var main)
+                && await TryEnqueueAsync(highlight.Id, highlight.MovieId, main.Code, ClipMediaSource.From(main), highlight.StartSeconds, highlight.EndSeconds, ct))
             {
                 queued++;
             }
         }
         return queued;
+    }
+
+    public async Task<int> EnsureQueuedForHighlightsAsync(int movieId, string code, ClipMediaSource source, IReadOnlyList<HighlightItem> highlights, CancellationToken ct = default)
+    {
+        // Only what tells one file from another, as GenerateAsync marks a failure with.
+        var file = new ClipMediaSource(null, source.FileName, source.Identity, false);
+        var queued = 0;
+        foreach (var highlight in highlights)
+        {
+            if (await TryEnqueueAsync(highlight.Id, movieId, code, file, highlight.StartSeconds, highlight.EndSeconds, ct))
+            {
+                queued++;
+            }
+        }
+        return queued;
+    }
+
+    private async Task<bool> TryEnqueueAsync(int highlightId, int movieId, string code, ClipMediaSource source, double startSeconds, double endSeconds, CancellationToken ct)
+    {
+        if (source.Identity is not { } fileIdentity
+            || HighlightTrickplay.Identity(fileIdentity, startSeconds, endSeconds) is not { } identity
+            || await store.GetSetAsync(code, identity, ct) is not null)
+        {
+            return false;
+        }
+
+        return queue.EnqueueHighlightTrickplay(highlightId, movieId, HighlightMediaService.Window(startSeconds, endSeconds, source));
     }
 
     public async Task<int?> GenerateAsync(int highlightId, CancellationToken ct = default)
