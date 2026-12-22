@@ -110,7 +110,7 @@ public class Movie : IMediaTechnicalInfo
     // the expensive work (native MediaInfo probe, full .nfo re-parse) unless something actually
     // changed. Null means "never recorded" — the first observation after this field was
     // introduced establishes the baseline without treating it as a change (see
-    // LocalLibraryClient.RefreshMediaInfoOnlyAsync / RefreshLocalMetadataIfNfoChangedAsync /
+    // MovieLocalRefreshService.RefreshMediaInfoOnlyAsync / RefreshLocalMetadataIfNfoChangedAsync /
     // SyncImagesSignatureAsync), so rolling this out to an existing library can't mass-fire "this
     // changed" for every movie that was merely never tracked before.
     public DateTime? MediaVideoFileLastWriteUtc { get; set; }
@@ -210,7 +210,7 @@ public class Movie : IMediaTechnicalInfo
     /// (for poster/fanart) last-write times, plus extrafanart count/total size — not a
     /// cryptographic hash, just enough to notice "something in the image set changed" without
     /// statting every extrafanart file individually on every scan. See
-    /// LocalLibraryClient.ComputeImagesSignature.</summary>
+    /// MovieFolderFiles.ComputeImagesSignature.</summary>
     public string? MediaImagesSignature { get; set; }
 
     // Technical media info gathered via MediaInfo (see Services/MediaInfo) from the same local
@@ -222,7 +222,7 @@ public class Movie : IMediaTechnicalInfo
     /// <summary>Just the video file's name (no directory) — MediaInfo's own classic report calls
     /// this "Complete name" and shows the full path there, but this app deliberately never surfaces
     /// the local filesystem layout (it commonly runs in Docker with real user media mounted in).
-    /// Set alongside LocalFileSizeBytes wherever that is (LocalLibraryClient), not by the probe itself.</summary>
+    /// Set alongside LocalFileSizeBytes wherever that is (MovieLocalRefreshService), not by the probe itself.</summary>
     public string? MediaVideoFileName { get; set; }
 
     public string? MediaContainerFormat { get; set; }
@@ -307,7 +307,7 @@ public class Movie : IMediaTechnicalInfo
             : Code ?? $"Movie #{Id}";
 
     /// <summary>Whether a local video file was found for the movie — what the player needs, since it
-    /// streams the local file. LocalLibraryClient clears LocalFileSizeBytes when the
+    /// streams the local file. MovieLocalRefreshService clears LocalFileSizeBytes when the
     /// file goes missing.</summary>
     /// <summary>Not stored: the Movies grid's projection fills it with the poster's
     /// <see cref="Javbuddy.Services.Images.PosterVersion"/> for its thumbnail URL.</summary>

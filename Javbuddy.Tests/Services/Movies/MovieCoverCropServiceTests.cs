@@ -2,7 +2,6 @@ using System.Net;
 using Javbuddy.Models;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -41,7 +40,7 @@ public class MovieCoverCropServiceTests
             await db.SaveChangesAsync();
         }
 
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         client.ResolveMovieFolderPathAsync("IPX-535", Arg.Any<CancellationToken>())
             .Returns((string?)null);
         client.ListExtraFanartFileNamesAsync("IPX-535", Arg.Any<CancellationToken>())
@@ -51,7 +50,7 @@ public class MovieCoverCropServiceTests
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
         var httpFactory = Substitute.For<IHttpClientFactory>();
 
-        var service = new MovieCoverCropService(factory, client, cache, maintenance, httpFactory);
+        var service = new MovieCoverCropService(factory, client, client, client, cache, maintenance, httpFactory);
         var result = await service.GetCropSourcesAsync("IPX-535");
 
         Assert.Equal("IPX-535", result.Code);
@@ -72,7 +71,9 @@ public class MovieCoverCropServiceTests
         using var factory = new TestDbContextFactory();
         var service = new MovieCoverCropService(
             factory,
-            Substitute.For<ILocalLibraryClient>(),
+            Substitute.For<ITestLocalLibrary>(),
+            Substitute.For<ITestLocalLibrary>(),
+            Substitute.For<ITestLocalLibrary>(),
             Substitute.For<ILocalImageCache>(),
             Substitute.For<IImageCacheMaintenanceService>(),
             Substitute.For<IHttpClientFactory>());
@@ -114,7 +115,7 @@ public class MovieCoverCropServiceTests
                 await db.SaveChangesAsync();
             }
 
-            var client = Substitute.For<ILocalLibraryClient>();
+            var client = Substitute.For<ITestLocalLibrary>();
             client.ResolveMovieFolderPathAsync("IPX-535", Arg.Any<CancellationToken>())
                 .Returns(tempDir);
 
@@ -130,7 +131,7 @@ public class MovieCoverCropServiceTests
                 var maintenance = Substitute.For<IImageCacheMaintenanceService>();
                 var httpFactory = Substitute.For<IHttpClientFactory>();
 
-                var service = new MovieCoverCropService(factory, client, cache, maintenance, httpFactory);
+                var service = new MovieCoverCropService(factory, client, client, client, cache, maintenance, httpFactory);
 
                 // Crop right half (e.g. 0.5 to 1.0)
                 var sourceBytes = CreateSampleImageBytes(1000, 700, SKColors.Purple);
@@ -186,7 +187,7 @@ public class MovieCoverCropServiceTests
         public string MovieDir { get; } = Path.Combine(Path.GetTempPath(), "javbuddy_test_" + Guid.NewGuid());
         public string CacheDir { get; } = Path.Combine(Path.GetTempPath(), "javbuddy_cache_" + Guid.NewGuid());
         public TestDbContextFactory Factory { get; } = new();
-        public ILocalLibraryClient Client { get; } = Substitute.For<ILocalLibraryClient>();
+        public ITestLocalLibrary Client { get; } = Substitute.For<ITestLocalLibrary>();
         public MovieCoverCropService Service { get; }
 
         public LocalSaveFixture()
@@ -205,7 +206,7 @@ public class MovieCoverCropServiceTests
             cache.QualityFull.Returns(82);
             cache.QualityThumb.Returns(85);
             cache.GetStoragePath(Arg.Any<Guid>()).Returns(call => Path.Combine(CacheDir, call.Arg<Guid>() + ".webp"));
-            Service = new MovieCoverCropService(Factory, Client, cache, Substitute.For<IImageCacheMaintenanceService>(), Substitute.For<IHttpClientFactory>());
+            Service = new MovieCoverCropService(Factory, Client, Client, Client, cache, Substitute.For<IImageCacheMaintenanceService>(), Substitute.For<IHttpClientFactory>());
         }
 
         public Task<MovieCoverCropSaveResult> SaveAsync() =>
@@ -355,7 +356,7 @@ public class MovieCoverCropServiceTests
             await db.SaveChangesAsync();
         }
 
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         client.ResolveMovieFolderPathAsync("IPX-999", Arg.Any<CancellationToken>())
             .Returns((string?)null);
 
@@ -371,7 +372,7 @@ public class MovieCoverCropServiceTests
             var maintenance = Substitute.For<IImageCacheMaintenanceService>();
             var httpFactory = Substitute.For<IHttpClientFactory>();
 
-            var service = new MovieCoverCropService(factory, client, cache, maintenance, httpFactory);
+            var service = new MovieCoverCropService(factory, client, client, client, cache, maintenance, httpFactory);
 
             var sourceBytes = CreateSampleImageBytes(1200, 800, SKColors.Crimson);
             var cropRect = new NormalizedCropRect(0.52, 0.0, 0.48, 1.0);
@@ -399,12 +400,12 @@ public class MovieCoverCropServiceTests
     public async Task DownloadImageFromUrlAsync_DefunctUrl_ReturnsError()
     {
         using var factory = new TestDbContextFactory();
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
         var httpFactory = Substitute.For<IHttpClientFactory>();
 
-        var service = new MovieCoverCropService(factory, client, cache, maintenance, httpFactory);
+        var service = new MovieCoverCropService(factory, client, client, client, cache, maintenance, httpFactory);
 
         var result = await service.DownloadImageFromUrlAsync("https://pics.r18.com/digital/amateur/test.jpg");
 
@@ -413,7 +414,7 @@ public class MovieCoverCropServiceTests
     }
 
     private static MovieCoverCropService DownloadService(HttpMessageHandler handler, ImageUploadSettings? uploadSettings = null) =>
-        new(new TestDbContextFactory(), Substitute.For<ILocalLibraryClient>(), Substitute.For<ILocalImageCache>(),
+        new(new TestDbContextFactory(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ILocalImageCache>(),
             Substitute.For<IImageCacheMaintenanceService>(), new FakeHttpClientFactory(handler), uploadSettings);
 
     private static FakeHttpMessageHandler Responding(Func<HttpContent> content) =>
@@ -513,7 +514,7 @@ public class MovieCoverCropServiceTests
     {
         var http = Substitute.For<IHttpClientFactory>();
         http.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(Responding(() => new ByteArrayContent([1, 2, 3]))));
-        var service = new MovieCoverCropService(new TestDbContextFactory(), Substitute.For<ILocalLibraryClient>(), Substitute.For<ILocalImageCache>(),
+        var service = new MovieCoverCropService(new TestDbContextFactory(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ILocalImageCache>(),
             Substitute.For<IImageCacheMaintenanceService>(), http);
 
         await service.DownloadImageFromUrlAsync("https://example.com/cover.jpg");
@@ -534,7 +535,7 @@ public class MovieCoverCropServiceTests
         }
         var http = Substitute.For<IHttpClientFactory>();
         http.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(Responding(() => new ByteArrayContent([1, 2, 3]))));
-        var service = new MovieCoverCropService(factory, Substitute.For<ILocalLibraryClient>(), Substitute.For<ILocalImageCache>(),
+        var service = new MovieCoverCropService(factory, Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ILocalImageCache>(),
             Substitute.For<IImageCacheMaintenanceService>(), http);
 
         var bytes = await service.GetSourceBytesAsync("IPX-535", sourceKey);

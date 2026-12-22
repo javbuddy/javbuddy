@@ -1,5 +1,4 @@
 using Javbuddy.Models;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using NSubstitute;
@@ -10,7 +9,7 @@ public class MovieStreamServiceTests : IDisposable
 {
     private readonly string tempFolder = Directory.CreateTempSubdirectory("javbuddy-stream-test-").FullName;
     private readonly TestDbContextFactory dbFactory = new();
-    private readonly ILocalLibraryClient localLibraryClient = Substitute.For<ILocalLibraryClient>();
+    private readonly ITestLocalLibrary localLibraryClient = Substitute.For<ITestLocalLibrary>();
 
     public void Dispose()
     {

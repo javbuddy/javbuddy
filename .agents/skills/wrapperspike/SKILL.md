@@ -59,6 +59,7 @@ using Javbuddy.Services.MediaInfo;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection; // needed for ServiceCollection
 
 var services = new ServiceCollection();
@@ -82,7 +83,9 @@ var config = new ConfigurationBuilder()
     .Build();
 
 var prober = new MediaInfoProber(dbFactory);
-var client = new LocalLibraryClient(dbFactory, config, new MemoryCache(new MemoryCacheOptions()), prober, /* ILogger<LocalLibraryClient> */ Microsoft.Extensions.Logging.Abstractions.NullLogger<LocalLibraryClient>.Instance);
+var folders = new LibraryFolderResolver(dbFactory, config, new LibraryFolderIndexCache());
+var nfoStore = new LocalNfoStore(folders, NullLogger<LocalNfoStore>.Instance);
+var client = new LocalLibraryClient(folders, nfoStore, prober, NullLogger<LocalLibraryClient>.Instance);
 
 // ... call the real method(s) under test, print what happened ...
 ```

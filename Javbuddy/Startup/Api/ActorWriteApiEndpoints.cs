@@ -111,8 +111,8 @@ public static class ActorWriteApiEndpoints
     public static Task<IResult> RemoveAliasAsync(HttpContext http, int id, int aliasId, IActorService actors, CancellationToken ct) =>
         ApiActorOperations.RemoveAliasAsync(id, aliasId, actors, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> MergeAsync(HttpContext http, int id, ActorMergeRequest? request, IActorService actors, CancellationToken ct) =>
-        ApiActorOperations.MergeAsync(id, request?.TargetActorId, request?.UpdateNfoOnDisk == true, actors, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> MergeAsync(HttpContext http, int id, ActorMergeRequest? request, IActorService actors, IActorMergeService merges, CancellationToken ct) =>
+        ApiActorOperations.MergeAsync(id, request?.TargetActorId, request?.UpdateNfoOnDisk == true, actors, merges, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> DeleteAsync(int id, IActorService actors, CancellationToken ct) =>
         ApiActorOperations.DeleteAsync(id, actors, ct).ToResultAsync(_ => TypedResults.NoContent());

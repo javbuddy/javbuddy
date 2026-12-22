@@ -79,7 +79,7 @@ public static class ServiceRegistration
         services.AddHttpClient(RemoteImageDownloader.ImportClientName)
             .ConfigureHttpClient(client => client.DefaultRequestHeaders.UserAgent.ParseAdd(defaultUserAgent))
             .ConfigurePrimaryHttpMessageHandler(PublicAddressGuard.CreateHandler);
-        // Backs LocalLibraryClient's short-lived cache of each library root's top-level folder listing —
+        // Backs LibraryFolderResolver's short-lived cache of each library root's top-level folder listing —
         // see GetRootFolderIndex for why a poster request must not enumerate a network share.
         services.AddMemoryCache();
 
@@ -96,7 +96,10 @@ public static class ServiceRegistration
         services.AddScoped<IMediaServerClient>(sp => sp.GetRequiredService<IJellyfinClient>());
         services.AddSingleton<LibraryFolderIndexCache>();
         services.AddSingleton<LocalLibraryRootPathsCache>();
+        services.AddScoped<ILibraryFolderResolver, LibraryFolderResolver>();
+        services.AddScoped<ILocalNfoStore, LocalNfoStore>();
         services.AddScoped<ILocalLibraryClient, LocalLibraryClient>();
+        services.AddScoped<IMovieLocalRefreshService, MovieLocalRefreshService>();
         services.AddSingleton<MediaProbeGate>();
         services.AddScoped<IMediaInfoProber, MediaInfoProber>();
         services.AddScoped<IQBittorrentClient, QBittorrentClient>();
@@ -242,6 +245,8 @@ public static class ServiceRegistration
         services.AddScoped<IDiscoverySettingsService, DiscoverySettingsService>();
         services.AddScoped<IActorDiscoveryService, ActorDiscoveryService>();
         services.AddScoped<IActorService, ActorService>();
+        services.AddScoped<IActorMergeService, ActorMergeService>();
+        services.AddScoped<IActorImportService, ActorImportService>();
         services.AddScoped<INfoSyncService, NfoSyncService>();
         services.AddScoped<ITagService, TagService>();
         services.AddScoped<ITagRuleService, TagRuleService>();

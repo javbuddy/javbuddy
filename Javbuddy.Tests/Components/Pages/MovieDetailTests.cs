@@ -9,7 +9,6 @@ using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Jellyfin;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
@@ -33,7 +32,7 @@ namespace Javbuddy.Tests.Components.Pages;
 /// end to end (click → service → DB → reload).</summary>
 public class MovieDetailTests : InteractiveBunitContext
 {
-    private readonly ILocalLibraryClient localLibraryClient = Substitute.For<ILocalLibraryClient>();
+    private readonly ITestLocalLibrary localLibraryClient = Substitute.For<ITestLocalLibrary>();
     private readonly IMovieExtraFanartService extraFanartService = Substitute.For<IMovieExtraFanartService>();
 
     private TestDbContextFactory SetUpServices(
@@ -84,7 +83,7 @@ public class MovieDetailTests : InteractiveBunitContext
         Services.AddSingleton(nfoSync);
         Services.AddSingleton(Substitute.For<INfoHistoryService>());
 
-        Services.AddSingleton<IMovieService>(new MovieService(factory, nfoSyncService: nfoSync, localLibraryClient: localLibraryClient));
+        Services.AddSingleton<IMovieService>(new MovieService(factory, nfoSyncService: nfoSync, folderResolver: localLibraryClient, nfoStore: localLibraryClient));
         Services.AddSingleton<ITagService>(new TagService(factory, nfoSync));
         Services.AddSingleton<IActorService>(new ActorService(factory));
         Services.AddSingleton(Substitute.For<IActorDiscoveryService>());
@@ -98,7 +97,7 @@ public class MovieDetailTests : InteractiveBunitContext
 
         localLibraryClient.ListExtraFanartFileNamesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(new List<string>());
-        Services.AddSingleton(localLibraryClient);
+        Services.AddLocalLibrary(localLibraryClient);
         Services.AddSingleton(extraFanartService);
         Services.AddSingleton(Substitute.For<IMovieExtraFanartStillsService>());
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IMoviePosterGenerationService>());
@@ -2271,7 +2270,7 @@ public class MovieDetailTests : InteractiveBunitContext
         return new ReadSpies(query, scenes, highlights, apexes, clips, imageServing, jellyfin);
     }
 
-    private static async Task AssertEveryPartReadTimesAsync(ReadSpies spies, ILocalLibraryClient library, int times, int castTimes)
+    private static async Task AssertEveryPartReadTimesAsync(ReadSpies spies, ITestLocalLibrary library, int times, int castTimes)
     {
         await spies.Query.Received(times).GetByCodeAsync("ABC-123", Arg.Any<CancellationToken>());
         await spies.ImageServing.Received(times).GetPosterVersionAsync("ABC-123", Arg.Any<CancellationToken>());

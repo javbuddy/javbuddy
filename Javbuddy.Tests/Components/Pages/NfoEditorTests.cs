@@ -4,6 +4,7 @@ using Javbuddy.Components.Pages.MovieDetailSections;
 using Javbuddy.Models;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Nfo;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
@@ -11,13 +12,13 @@ namespace Javbuddy.Tests.Components.Pages;
 
 public class NfoEditorTests : BunitContext
 {
-    private readonly ILocalLibraryClient localLibrary = Substitute.For<ILocalLibraryClient>();
+    private readonly ITestLocalLibrary localLibrary = Substitute.For<ITestLocalLibrary>();
     private readonly INfoSyncService nfoSync = Substitute.For<INfoSyncService>();
     private readonly INfoHistoryService history = Substitute.For<INfoHistoryService>();
 
     public NfoEditorTests()
     {
-        Services.AddSingleton(localLibrary);
+        Services.AddLocalLibrary(localLibrary);
         Services.AddSingleton(nfoSync);
         Services.AddSingleton(history);
         JSInterop.Mode = JSRuntimeMode.Loose;

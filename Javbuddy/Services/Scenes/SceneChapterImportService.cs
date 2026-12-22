@@ -35,7 +35,7 @@ public interface ISceneChapterImportService
 /// MovieVideoFiles.FindMainAsync.</summary>
 public class SceneChapterImportService(
     IDbContextFactory<AppDbContext> dbFactory,
-    ILocalLibraryClient localLibraryClient,
+    ILibraryFolderResolver folderResolver,
     IFfmpegClient ffmpegClient) : ISceneChapterImportService
 {
     // Chapter ends within this of the next chapter's start are treated as contiguous.
@@ -136,7 +136,7 @@ public class SceneChapterImportService(
 
     private async Task<(string FileName, FfprobeMediaInfo Info)?> ProbeMainFileAsync(int movieId, CancellationToken ct)
     {
-        var file = await MovieVideoFiles.FindMainAsync(dbFactory, localLibraryClient, movieId, ct);
+        var file = await MovieVideoFiles.FindMainAsync(dbFactory, folderResolver, movieId, ct);
         if (file is null)
         {
             return null;

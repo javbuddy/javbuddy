@@ -61,7 +61,7 @@ public static class ClipMediaExtensions
 /// the apex or changing that file makes it stale. Generation shares ClipMediaGenerator and the single SceneMediaQueue worker.</summary>
 public class ApexMediaService(
     IDbContextFactory<AppDbContext> dbFactory,
-    ILocalLibraryClient localLibraryClient,
+    ILibraryFolderResolver folderResolver,
     IFfmpegClient ffmpegClient,
     ILocalImageCache imageCache,
     IImageCacheMaintenanceService cacheMaintenance,
@@ -74,7 +74,7 @@ public class ApexMediaService(
 
     private static readonly string[] Variants = [SceneMediaService.VariantThumb, SceneMediaService.VariantPreview];
 
-    private readonly ClipMediaGenerator generator = new(dbFactory, localLibraryClient, ffmpegClient, imageCache, cacheMaintenance);
+    private readonly ClipMediaGenerator generator = new(dbFactory, folderResolver, ffmpegClient, imageCache, cacheMaintenance);
 
     public static SceneMediaWindow Window(double seconds, ClipMediaSource source) =>
         new(SceneMediaService.StartMs(seconds), SceneMediaService.StartMs(seconds), source);

@@ -7,7 +7,6 @@ using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Movies;
@@ -42,9 +41,9 @@ public class MovieCleanupServiceTests
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = root.Path })
             .Build();
-        var localLibraryClient = new LocalLibraryClient(
+        var localLibraryClient = new TestLocalLibrary(
             factory, config, new LibraryFolderIndexCache(),
-            Substitute.For<IMediaInfoProber>(), NullLogger<LocalLibraryClient>.Instance);
+            Substitute.For<IMediaInfoProber>());
         return (new MovieCleanupService(factory, localLibraryClient), root);
     }
 
@@ -300,7 +299,7 @@ public class MovieCleanupServiceTests
         using var root = new TempRoot();
         using var elsewhere = new TempRoot();
         var folder = elsewhere.AddMovieFolder("OUT-1");
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.ResolveMovieFolderPathAsync("OUT-1", Arg.Any<CancellationToken>()).Returns(folder);
         localLibraryClient.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns([root.Path]);
         var service = new MovieCleanupService(factory, localLibraryClient);

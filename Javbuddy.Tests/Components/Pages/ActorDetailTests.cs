@@ -54,6 +54,9 @@ public class ActorDetailTests : InteractiveBunitContext
         Services.AddSingleton(TimeProvider.System);
         Services.AddSingleton(Substitute.For<IJellyfinClient>());
         Services.AddSingleton(Substitute.For<IMinnanoAvClient>());
+        // Injected by the page's merge and MinnanoAV search modals.
+        Services.AddSingleton(Substitute.For<IActorMergeService>());
+        Services.AddSingleton(Substitute.For<IActorImportService>());
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Movies.IMovieService>());
         JSInterop.Mode = JSRuntimeMode.Loose;
     }
@@ -546,11 +549,13 @@ public class ActorDetailTests : InteractiveBunitContext
             LastName = "Mikami"
         };
 
+        var mergeService = Substitute.For<IActorMergeService>();
         var actorService = Substitute.For<IActorService>();
         actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>())
             .Returns(actor);
-        actorService.GetMergeCandidatesAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>())
+        mergeService.GetMergeCandidatesAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(new List<ActorMergeCandidate>());
+        Services.AddSingleton(mergeService);
         Services.AddSingleton(actorService);
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
         Services.AddSingleton(Substitute.For<INfoSyncService>());

@@ -13,7 +13,7 @@ public class LocalActorMetadataSourceTests
     public async Task LookupAsync_DiscoversKanjiKanaAliasesAndThumbnail_FromMovieNfo()
     {
         using var factory = new TestDbContextFactory();
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
 
         localLibraryClient.GetMovieActorsAsync("ABP-123", Arg.Any<CancellationToken>())
             .Returns([
@@ -29,7 +29,7 @@ public class LocalActorMetadataSourceTests
         localLibraryClient.ResolveActorImagePathAsync("ABP-123", Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns((string?)null);
 
-        var source = new LocalActorMetadataSource(localLibraryClient, factory);
+        var source = new LocalActorMetadataSource(localLibraryClient, localLibraryClient, factory);
 
         var context = new ActorEnrichmentContext(
             ActorId: 1,
@@ -54,7 +54,7 @@ public class LocalActorMetadataSourceTests
     public async Task LookupAsync_ReturnsNull_WhenActorNotFoundInMovieNfo()
     {
         using var factory = new TestDbContextFactory();
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
 
         localLibraryClient.GetMovieActorsAsync("ABP-123", Arg.Any<CancellationToken>())
             .Returns([
@@ -68,7 +68,7 @@ public class LocalActorMetadataSourceTests
         localLibraryClient.ResolveActorImagePathAsync("ABP-123", Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns((string?)null);
 
-        var source = new LocalActorMetadataSource(localLibraryClient, factory);
+        var source = new LocalActorMetadataSource(localLibraryClient, localLibraryClient, factory);
 
         var context = new ActorEnrichmentContext(
             ActorId: 1,
@@ -95,7 +95,7 @@ public class LocalActorMetadataSourceTests
             await db.SaveChangesAsync();
         }
 
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.GetMovieActorsAsync("SSNI-001", Arg.Any<CancellationToken>())
             .Returns([
                 new LocalActorMetadata
@@ -108,7 +108,7 @@ public class LocalActorMetadataSourceTests
         localLibraryClient.ResolveActorImagePathAsync("SSNI-001", Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns((string?)null);
 
-        var source = new LocalActorMetadataSource(localLibraryClient, factory);
+        var source = new LocalActorMetadataSource(localLibraryClient, localLibraryClient, factory);
 
         var context = new ActorEnrichmentContext(
             ActorId: 1,
@@ -138,7 +138,7 @@ public class LocalActorMetadataSourceTests
             await db.SaveChangesAsync();
         }
 
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.GetMovieActorsAsync("SSNI-001", Arg.Any<CancellationToken>())
             .Returns([new LocalActorMetadata { Name = "Mikami Yua", AltName = "三上悠亜" }]);
         localLibraryClient.GetMovieActorsAsync("IPX-002", Arg.Any<CancellationToken>())
@@ -146,7 +146,7 @@ public class LocalActorMetadataSourceTests
         localLibraryClient.ResolveActorImagePathAsync(Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
             .Returns((string?)null);
 
-        var source = new LocalActorMetadataSource(localLibraryClient, factory);
+        var source = new LocalActorMetadataSource(localLibraryClient, localLibraryClient, factory);
         var runCache = new ActorEnrichmentRunCache();
 
         var first = await source.LookupAsync(UnlinkedContext(1, "Mikami Yua", "Yua", "Mikami") with { RunCache = runCache });

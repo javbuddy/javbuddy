@@ -5,16 +5,15 @@ using Javbuddy.Services.Settings;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.LocalLibrary;
 
 public class LocalLibraryRootPathsCacheTests
 {
-    private static LocalLibraryClient Client(TestDbContextFactory factory, LocalLibraryRootPathsCache cache, IConfiguration? configuration = null, LibraryFolderIndexCache? folderIndexes = null) =>
+    private static TestLocalLibrary Client(TestDbContextFactory factory, LocalLibraryRootPathsCache cache, IConfiguration? configuration = null, LibraryFolderIndexCache? folderIndexes = null) =>
         new(factory, configuration ?? new ConfigurationBuilder().Build(), folderIndexes ?? new LibraryFolderIndexCache(),
-            Substitute.For<IMediaInfoProber>(), NullLogger<LocalLibraryClient>.Instance, rootPathsCache: cache);
+            Substitute.For<IMediaInfoProber>(), rootPathsCache: cache);
 
     [Fact]
     public async Task SavedRootsAreReadOnce_AndReadAgainAfterTheyAreSaved()

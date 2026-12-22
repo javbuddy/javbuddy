@@ -32,6 +32,7 @@ namespace Javbuddy.Services.Tasks;
 ///    no longer tracked), then sweeps the whole cache directory for any file neither table
 ///    references any more.</summary>
 public class ImageCacheTask(
+    ILibraryFolderResolver folderResolver,
     ILocalLibraryClient localLibraryClient,
     ILocalImageCacheService movieImageCacheService,
     IActorImageCacheService actorImageCacheService,
@@ -162,7 +163,7 @@ public class ImageCacheTask(
         var processed = 0;
         var failed = 0;
 
-        var roots = await localLibraryClient.GetRootPathsAsync(ct) ?? [];
+        var roots = await folderResolver.GetRootPathsAsync(ct) ?? [];
         var allRootsOffline = roots.Count > 0 && roots.All(r => !Directory.Exists(r));
         if (allRootsOffline)
         {
@@ -238,7 +239,7 @@ public class ImageCacheTask(
             }
             extraFanartCounts[code] = extraNames.Count;
 
-            var extraFolder = extraNames.Count > 0 ? await localLibraryClient.ResolveMovieFolderPathAsync(code, ct) : null;
+            var extraFolder = extraNames.Count > 0 ? await folderResolver.ResolveMovieFolderPathAsync(code, ct) : null;
             for (var i = 0; extraFolder is not null && i < extraNames.Count; i++)
             {
                 if (ct.IsCancellationRequested) break;

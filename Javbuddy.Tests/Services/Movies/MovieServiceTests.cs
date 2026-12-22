@@ -47,12 +47,11 @@ public class MovieServiceTests
     {
         var inMemory = new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = root.Path };
         var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
-        var localLibraryClient = new LocalLibraryClient(
+        var localLibraryClient = new TestLocalLibrary(
             factory,
             config,
             new LibraryFolderIndexCache(),
-            Substitute.For<IMediaInfoProber>(),
-            NullLogger<LocalLibraryClient>.Instance);
+            Substitute.For<IMediaInfoProber>());
         var nfoSync = new NfoSyncService(factory, localLibraryClient, NullLogger<NfoSyncService>.Instance);
         return (new MovieService(factory, movieChangeNotifier, nfoSync, javinizerClient), nfoSync);
     }
@@ -360,13 +359,12 @@ public class MovieServiceTests
     {
         var inMemory = new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = rootPath };
         var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
-        var localLibraryClient = new LocalLibraryClient(
+        var localLibraryClient = new TestLocalLibrary(
             factory,
             config,
             new LibraryFolderIndexCache(),
-            Substitute.For<IMediaInfoProber>(),
-            NullLogger<LocalLibraryClient>.Instance);
-        return new MovieService(factory, localLibraryClient: localLibraryClient);
+            Substitute.For<IMediaInfoProber>());
+        return new MovieService(factory, folderResolver: localLibraryClient, nfoStore: localLibraryClient);
     }
 
     private static async Task<int> AddMovieAsync(TestDbContextFactory factory, string code)
@@ -438,11 +436,11 @@ public class MovieServiceTests
         using var root = new TempRoot();
         using var elsewhere = new TempRoot();
         var folder = elsewhere.AddMovieFolder("ABC-123");
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.ResolveMovieFolderPathAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(folder);
         localLibraryClient.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns([root.Path]);
         var movieId = await AddMovieAsync(factory, "ABC-123");
-        var service = new MovieService(factory, localLibraryClient: localLibraryClient);
+        var service = new MovieService(factory, folderResolver: localLibraryClient, nfoStore: localLibraryClient);
 
         var result = await service.DeleteAsync(movieId, deleteFiles: true);
         var preview = await service.GetFolderDeletePreviewAsync(movieId);
@@ -582,12 +580,12 @@ public class MovieServiceTests
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
         var folder = root.AddMovieFolder("Some Other Movie");
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.ResolveMovieFolderPathAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(folder);
         localLibraryClient.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns([root.Path]);
         var movieId = await AddMovieAsync(factory, "ABC-123");
 
-        var result = await new MovieService(factory, localLibraryClient: localLibraryClient).DeleteAsync(movieId, deleteFiles: true);
+        var result = await new MovieService(factory, folderResolver: localLibraryClient, nfoStore: localLibraryClient).DeleteAsync(movieId, deleteFiles: true);
 
         Assert.False(result.Success);
         Assert.Contains("doesn't match ABC-123", result.ErrorMessage);
@@ -1039,12 +1037,12 @@ public class MovieServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await AddMovieAsync(factory, "ABC-100");
-        var library = Substitute.For<ILocalLibraryClient>();
+        var library = Substitute.For<ITestLocalLibrary>();
         library.ResolveNfoFilePathAsync("ABC-100", Arg.Any<CancellationToken>()).Returns((string?)null);
         library.ResolveMovieFolderPathAsync("ABC-100", Arg.Any<CancellationToken>()).Returns("/library/ABC-100");
         library.CreateNfoAsync("ABC-100", Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(true);
 
-        var result = await new MovieService(factory, localLibraryClient: library).UpdateMetadataAsync(movieId, TitleOnlyUpdate("Edited"));
+        var result = await new MovieService(factory, folderResolver: library, nfoStore: library).UpdateMetadataAsync(movieId, TitleOnlyUpdate("Edited"));
 
         Assert.True(result.Success);
         Assert.Null(result.ErrorMessage);
@@ -1058,11 +1056,11 @@ public class MovieServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await AddMovieAsync(factory, "ABC-100");
-        var library = Substitute.For<ILocalLibraryClient>();
+        var library = Substitute.For<ITestLocalLibrary>();
         library.ResolveNfoFilePathAsync("ABC-100", Arg.Any<CancellationToken>()).Returns((string?)null);
         library.ResolveMovieFolderPathAsync("ABC-100", Arg.Any<CancellationToken>()).Returns("/library/ABC-100");
 
-        var result = await new MovieService(factory, localLibraryClient: library)
+        var result = await new MovieService(factory, folderResolver: library, nfoStore: library)
             .UpdateMetadataAsync(movieId, TitleOnlyUpdate("Edited"), createMissingNfo: false);
 
         Assert.True(result.Success);
@@ -1077,12 +1075,12 @@ public class MovieServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await AddMovieAsync(factory, "ABC-100");
-        var library = Substitute.For<ILocalLibraryClient>();
+        var library = Substitute.For<ITestLocalLibrary>();
         library.ResolveNfoFilePathAsync("ABC-100", Arg.Any<CancellationToken>()).Returns((string?)null);
         library.ResolveMovieFolderPathAsync("ABC-100", Arg.Any<CancellationToken>()).Returns("/library/ABC-100");
         library.CreateNfoAsync("ABC-100", Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(false);
 
-        var result = await new MovieService(factory, localLibraryClient: library).UpdateMetadataAsync(movieId, TitleOnlyUpdate("Edited"));
+        var result = await new MovieService(factory, folderResolver: library, nfoStore: library).UpdateMetadataAsync(movieId, TitleOnlyUpdate("Edited"));
 
         Assert.True(result.Success);
         Assert.False(string.IsNullOrWhiteSpace(result.ErrorMessage));
@@ -1095,10 +1093,10 @@ public class MovieServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = await AddMovieAsync(factory, "ABC-100");
-        var library = Substitute.For<ILocalLibraryClient>();
+        var library = Substitute.For<ITestLocalLibrary>();
         library.ResolveNfoFilePathAsync("ABC-100", Arg.Any<CancellationToken>()).Returns("/library/ABC-100/ABC-100.nfo");
 
-        var result = await new MovieService(factory, localLibraryClient: library).UpdateMetadataAsync(movieId, TitleOnlyUpdate("Edited"));
+        var result = await new MovieService(factory, folderResolver: library, nfoStore: library).UpdateMetadataAsync(movieId, TitleOnlyUpdate("Edited"));
 
         Assert.Null(result.ErrorMessage);
         await library.DidNotReceiveWithAnyArgs().CreateNfoAsync(default!, default!, default);

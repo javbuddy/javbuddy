@@ -16,19 +16,20 @@ public class TorrentSortServiceTests
     private static TorrentSortService CreateService(
         TestDbContextFactory factory,
         IJavinizerClient javinizerClient,
-        ILocalLibraryClient? localLibraryClient = null,
+        ITestLocalLibrary? localLibraryClient = null,
         TorrentChangeNotifier? changeNotifier = null,
         IQBittorrentClient? qBittorrentClient = null,
         MovieChangeNotifier? movieChangeNotifier = null) =>
         new(
             javinizerClient,
-            localLibraryClient ?? Substitute.For<ILocalLibraryClient>(),
+            localLibraryClient ??= Substitute.For<ITestLocalLibrary>(),
+            localLibraryClient,
             qBittorrentClient ?? Substitute.For<IQBittorrentClient>(),
             factory,
             changeNotifier ?? new TorrentChangeNotifier(),
             movieChangeNotifier);
 
-    private static (IJavinizerClient JavinizerClient, ILocalLibraryClient LocalLibraryClient) SetUpOrganizedJob(string jobId, int movieId, bool localMatchFound)
+    private static (IJavinizerClient JavinizerClient, ITestLocalLibrary LocalLibraryClient) SetUpOrganizedJob(string jobId, int movieId, bool localMatchFound)
     {
         var javinizerClient = Substitute.For<IJavinizerClient>();
         javinizerClient.OrganizeAsync(jobId, Arg.Any<OrganizePreviewRequestDto>(), Arg.Any<CancellationToken>())
@@ -38,7 +39,7 @@ public class TorrentSortServiceTests
         javinizerClient.GetBatchJobAsync(jobId, false, Arg.Any<CancellationToken>())
             .Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto { Status = JavinizerJobStatus.Organized }, null));
 
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         localLibraryClient.RefreshLocalMetadataAsync(movieId, Arg.Any<CancellationToken>())
             .Returns(new OperationResult(localMatchFound, localMatchFound ? null : "No local folder found for this code."));
 
@@ -344,9 +345,9 @@ public class TorrentSortServiceTests
 
     private const long TorrentVideoSize = 10;
 
-    private static ILocalLibraryClient LibraryWithVideo(bool found = true, bool withVideo = true, long videoSize = TorrentVideoSize, string folder = "/lib/ABC-123")
+    private static ITestLocalLibrary LibraryWithVideo(bool found = true, bool withVideo = true, long videoSize = TorrentVideoSize, string folder = "/lib/ABC-123")
     {
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         var metadata = new LocalMovieMetadata();
         if (withVideo) metadata.VideoFiles.Add(new LocalVideoFileMetadata { FileName = "ABC-123.mp4", IsPrimary = true, FileSizeBytes = videoSize });
         client.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), Arg.Any<bool>())

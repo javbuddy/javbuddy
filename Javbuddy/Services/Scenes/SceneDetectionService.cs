@@ -45,7 +45,7 @@ public interface ISceneDetectionService
 /// be worked through while it runs. Nothing becomes a scene until the user accepts it.</summary>
 public class SceneDetectionService(
     IDbContextFactory<AppDbContext> dbFactory,
-    ILocalLibraryClient localLibraryClient,
+    ILibraryFolderResolver folderResolver,
     IFfmpegClient ffmpegClient,
     IVideoRepairJobTracker jobTracker,
     IMovieSceneService sceneService,
@@ -55,7 +55,7 @@ public class SceneDetectionService(
 
     public async Task<VideoRepairJob> StartAsync(int movieId, CancellationToken ct = default)
     {
-        var file = await MovieVideoFiles.FindMainAsync(dbFactory, localLibraryClient, movieId, ct)
+        var file = await MovieVideoFiles.FindMainAsync(dbFactory, folderResolver, movieId, ct)
             ?? throw new InvalidOperationException("The movie's video file couldn't be found locally.");
 
         var job = jobTracker.GetOrStart(

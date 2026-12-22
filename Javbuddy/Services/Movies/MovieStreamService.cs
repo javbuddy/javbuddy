@@ -29,17 +29,17 @@ public interface IMovieStreamService
 /// <summary>One of a movie's versions in the player's picker.</summary>
 public sealed record MovieVersionOption(int FileId, string Label, bool IsPrimary);
 
-public sealed class MovieStreamService(IDbContextFactory<AppDbContext> dbFactory, ILocalLibraryClient localLibraryClient) : IMovieStreamService
+public sealed class MovieStreamService(IDbContextFactory<AppDbContext> dbFactory, ILibraryFolderResolver folderResolver) : IMovieStreamService
 {
     /// <summary>The player's stream URL for a movie: its main file, or the version fileId.</summary>
     public static string StreamUrl(int movieId, int? fileId = null) =>
         fileId is null ? $"/stream/movies/{movieId}" : $"/stream/movies/{movieId}?fileId={fileId}";
 
     public async Task<string?> GetMainFilePathAsync(int movieId, CancellationToken ct = default) =>
-        await InsideRootsAsync(await MovieVideoFiles.FindMainAsync(dbFactory, localLibraryClient, movieId, ct), ct);
+        await InsideRootsAsync(await MovieVideoFiles.FindMainAsync(dbFactory, folderResolver, movieId, ct), ct);
 
     public async Task<string?> GetFilePathAsync(int movieId, int fileId, CancellationToken ct = default) =>
-        await InsideRootsAsync(await MovieVideoFiles.FindAsync(dbFactory, localLibraryClient, movieId, fileId, ct), ct);
+        await InsideRootsAsync(await MovieVideoFiles.FindAsync(dbFactory, folderResolver, movieId, fileId, ct), ct);
 
     public async Task<string?> GetVrTypeAsync(int movieId, int? fileId = null, CancellationToken ct = default)
     {
@@ -72,7 +72,7 @@ public sealed class MovieStreamService(IDbContextFactory<AppDbContext> dbFactory
     {
         if (file is null) return null;
 
-        var roots = await localLibraryClient.GetRootPathsAsync(ct);
+        var roots = await folderResolver.GetRootPathsAsync(ct);
         return PathContainment.IsInsideAny(file.Path, roots) ? Path.GetFullPath(file.Path) : null;
     }
 

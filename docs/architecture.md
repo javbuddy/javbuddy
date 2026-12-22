@@ -42,6 +42,8 @@ The same long-lived-circuit reasoning is why Blazor CSS isolation (`.razor.css`)
 
 `Services/<Integration>/*Client.cs` — one subfolder per external integration, each client extending `ApiClientBase<TSettings>` rather than hand-rolling timeout/error/settings boilerplate again. A few per-subject subfolders (local filesystem scanning, a native library wrapper, a local SQLite dump reader) aren't HTTP integrations and don't extend `ApiClientBase`.
 
+`Services/LocalLibrary/` keeps reading the library apart from changing the database. `LibraryFolderResolver` knows the configured roots and finds a movie's folder; every path into the library starts there, so its checks (a code must be one safe path segment) apply to all of them. `LocalNfoStore` and `LocalLibraryClient` read what the folder holds; of the two only `LocalNfoStore` writes, and only the `.nfo`, through `NfoFileWriter`. `MovieLocalRefreshService` is the domain service on top: it applies what was read to the movie, its cast and tags, crops an uncropped `poster.jpg` on a full refresh, and starts the media work a changed video needs. Depend on the narrowest one that does the job. The first three don't call the refresh service.
+
 `Services/Tasks/` holds the background task scheduler and individual task implementations (System > Tasks).
 
 Dependency direction: Razor pages/components → concrete services (`Services/<Group>/*Service.cs`) → integration clients / `Infrastructure/` / `IDbContextFactory<AppDbContext>`. Components should not inject `IDbContextFactory<AppDbContext>` or an integration client directly for anything beyond a single read-only display query — mutation and non-trivial or cross-cutting queries belong in a service.
