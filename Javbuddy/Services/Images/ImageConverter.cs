@@ -33,6 +33,13 @@ public static class ImageConverter
         return longerEdge > FullMaxEdge && PixelCount(codec.GetScaledDimensions((float)FullMaxEdge / longerEdge)) > MaxDecodedPixels;
     }
 
+    /// <summary>Whether an exception means an image can't be read, decoded or written, for steps that do without it.
+    /// Corrupt data gives no codec rather than an exception. A <see cref="TypeInitializationException"/> is SkiaSharp's
+    /// native library failing to load (outside Docker, usually a missing libfontconfig): a rescan or a finished torrent
+    /// sort must still go through then, only without the image.</summary>
+    public static bool IsUnreadableImage(Exception ex) =>
+        ex is IOException or UnauthorizedAccessException or InvalidOperationException or TypeInitializationException or DllNotFoundException;
+
     private static long PixelCount(SKSizeI size) => (long)size.Width * size.Height;
 
     /// <summary>Converts sourcePath to WebP bytes. If maxEdge is given and the source's longer
@@ -188,7 +195,7 @@ public static class ImageConverter
             if (codec is null || codec.EncodedOrigin == SKEncodedOrigin.TopLeft) return sourceBytes;
             origin = codec.EncodedOrigin;
         }
-        catch (InvalidOperationException)
+        catch (Exception ex) when (IsUnreadableImage(ex))
         {
             return sourceBytes;
         }
@@ -326,7 +333,7 @@ public static class ImageConverter
             using var codec = SKCodec.Create(posterFilePath);
             return codec is not null && codec.Info.Height > 0 && (double)codec.Info.Width / codec.Info.Height > 1.05;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception ex) when (IsUnreadableImage(ex))
         {
             return false;
         }
@@ -348,7 +355,7 @@ public static class ImageConverter
             ReplaceThroughTempFile(posterFilePath, data.ToArray());
             return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception ex) when (IsUnreadableImage(ex))
         {
             return false;
         }

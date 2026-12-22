@@ -54,7 +54,7 @@ In Linux, Docker, and shell environments, nested JSON configuration keys use dou
 | `Database:Provider` | `Database__Provider` | `Sqlite` | Database provider: `Sqlite` or `Postgres` (see [PostgreSQL](#postgresql)). |
 | `ConnectionStrings:Default` | `ConnectionStrings__Default` | `Data Source=Javbuddy.db` | SQLite connection string or database file path; with `Postgres`, an Npgsql connection string (required, no default). |
 | `Data:Path` | `Data__Path` | the working directory (`/data` in Docker) | The data folder when the database is `Postgres`, which has no file to sit next to. With SQLite (the default) it has no effect, even when set: the data folder is always the folder of the database file in `ConnectionStrings__Default`. The data folder holds the default backup folder (`backups/`, unless `Backup__Path` is set), the r18.dev reference database (`Javbuddy.r18dev.db`; with SQLite it's named after the database file, so `Javbuddy.db` gives `Javbuddy.r18dev.db`) and `file-operations/`, the journal that lets Javbuddy clean up at the next start after a video repair, chapter write or VR merge was interrupted mid-run (putting a parked original back where its video is missing). The Docker image sets it to `/data`, the same folder as its SQLite file, so both providers keep these files in `/data`. |
-| `DataProtection:KeysPath` | `DataProtection__KeysPath` | *(system default)* | Directory for the ASP.NET Data Protection XML keyring, which encrypts antiforgery tokens and Blazor's page state; keeping it lets pages opened before a restart still work afterwards. Javbuddy has no login, so it protects no sign-in cookies. |
+| `DataProtection:KeysPath` | `DataProtection__KeysPath` | *(system default)* | Directory for the ASP.NET Data Protection XML keyring, which encrypts antiforgery tokens and Blazor's page state; keeping it means the tokens in pages opened before a restart stay valid afterwards. Javbuddy has no login, so it protects no sign-in cookies. |
 
 #### PostgreSQL
 
@@ -71,7 +71,7 @@ environment:
   ConnectionStrings__Default: "Host=db;Database=javbuddy;Username=javbuddy;Password=..."
 ```
 
-Or run Postgres next to Javbuddy. This complete Compose file creates the role and database on first start, so the SQL above isn't needed. Put `POSTGRES_PASSWORD=...` in a `.env` file next to it (avoid `;`, `'` and `"`, which mean something in a connection string), with `PUID` and `PGID` if yours aren't `1000`, and create the folders first (`mkdir -p data cache objects postgres`):
+Or run Postgres next to Javbuddy. This complete Compose file creates the role and database on first start, so the SQL above isn't needed. Put `POSTGRES_PASSWORD=...` in a `.env` file next to it (letters and digits are safest: `;`, `'` and `"` mean something in a connection string, `$` and ` #` in a `.env` file), with `PUID` and `PGID` if yours aren't `1000`, and create the folders first (`mkdir -p data cache objects postgres`):
 
 ```yaml
 services:

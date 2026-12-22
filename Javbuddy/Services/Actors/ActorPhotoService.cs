@@ -775,7 +775,7 @@ public sealed class ActorPhotoService(
                 return true;
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception ex) when (ImageConverter.IsUnreadableImage(ex))
         {
             // A missing or unreadable file has no ratio; a corrupt one just gives no codec.
         }
@@ -795,7 +795,7 @@ public sealed class ActorPhotoService(
                 return true;
             }
         }
-        catch (InvalidOperationException)
+        catch (Exception ex) when (ImageConverter.IsUnreadableImage(ex))
         {
             // Corrupt bytes just give no codec.
         }

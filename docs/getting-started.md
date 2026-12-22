@@ -197,7 +197,7 @@ Pick one. Don't use `chmod 777`, which lets every user and process on the host c
 | `UnauthorizedAccessException: Access to the path '/media/...' is denied` or `Permission denied` when saving an NFO, image or moving a movie | The library is read-only for the container user, or mounted `:ro`. |
 | Library Import or the rescan finds no folders, or a library folder shows as missing | The container user can't read the folder (no read or execute bit on a parent folder), or the mount path is wrong. |
 | `SQLite Error 14: 'unable to open database file'` or `attempt to write a readonly database` at startup | `/data` isn't writable by the container user (often a root-owned bind mount). |
-| The app can't write `dataprotection-keys`, or sessions reset on every restart | The same: `/data` is not writable. |
+| The app can't write `dataprotection-keys`, or forms on pages left open are refused after every restart | The same: `/data` is not writable. |
 | It worked as root or in a test, but not in the container | The path is accessible to you but not to the container's user (`PUID:PGID`, or UID `1654` without `user:`). Compare `ls -ldn` on the host with `docker exec ... id`. |
 
 ## 3. First run in Javbuddy

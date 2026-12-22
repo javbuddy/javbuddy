@@ -182,6 +182,16 @@ public class ImageConverterTests
     }
 
     [Fact]
+    public void IsUnreadableImage_CoversAMissingNativeLibrary_ButNotABug()
+    {
+        // What the first SkiaSharp call throws when libSkiaSharp or a library it needs can't be loaded.
+        Assert.True(ImageConverter.IsUnreadableImage(new TypeInitializationException("SkiaSharp.SkiaApi", new DllNotFoundException())));
+        Assert.True(ImageConverter.IsUnreadableImage(new ImageTooLargeException(new SKSizeI(1, 1))));
+        Assert.False(ImageConverter.IsUnreadableImage(new ArgumentNullException()));
+        Assert.False(ImageConverter.IsUnreadableImage(new OperationCanceledException()));
+    }
+
+    [Fact]
     public void ReplaceThroughTempFile_WhenTheMoveFails_RemovesTheTempFile()
     {
         var folder = Directory.CreateTempSubdirectory("javbuddy-poster-");
