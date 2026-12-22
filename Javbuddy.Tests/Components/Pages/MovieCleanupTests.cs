@@ -283,7 +283,7 @@ public class MovieCleanupTests : BunitContext
         Assert.Contains("Delete movie?", cut.Markup);
         _ = cleanupService.DidNotReceive().DeleteAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
 
-        cut.Find(".cleanup-modal-confirm-btn").Click();
+        cut.Find(".delete-confirm-confirm-btn").Click();
 
         _ = cleanupService.Received(1).DeleteAsync(1, Arg.Any<CancellationToken>());
         cleanupService.Received(1).AdvanceSession(Arg.Is<Movie>(m => m.Id == 1), CleanupOutcome.Deleted);
@@ -305,7 +305,7 @@ public class MovieCleanupTests : BunitContext
 
         var cut = Render<MovieCleanup>();
         cut.Find(".cleanup-delete-btn").Click();
-        cut.Find(".cleanup-modal-confirm-btn").Click();
+        cut.Find(".delete-confirm-confirm-btn").Click();
 
         Assert.Contains("Could not delete the movie's folder: permission denied", cut.Markup);
         Assert.DoesNotContain("Delete movie?", cut.Markup);
@@ -338,7 +338,7 @@ public class MovieCleanupTests : BunitContext
         var cut = Render<MovieCleanup>();
         Assert.Single(cut.FindAll("video.cleanup-video"));
         cut.Find(".cleanup-delete-btn").Click();
-        cut.Find(".cleanup-modal-confirm-btn").Click();
+        cut.Find(".delete-confirm-confirm-btn").Click();
 
         Assert.True(releasedBeforeDelete);
         // The player stays stopped after a failed delete (poster + Play button again), so a retry of
@@ -359,11 +359,35 @@ public class MovieCleanupTests : BunitContext
 
         var cut = Render<MovieCleanup>();
         cut.Find(".cleanup-delete-btn").Click();
-        cut.Find(".cleanup-modal-cancel-btn").Click();
+        cut.Find(".delete-confirm-cancel-btn").Click();
 
         Assert.DoesNotContain("Delete movie?", cut.Markup);
         Assert.Contains("DEL-1", cut.Find(".cleanup-code").TextContent);
         _ = cleanupService.DidNotReceive().DeleteAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task WhileTheDeleteRuns_TheDialogStaysOpenAndDisabled_AndEscapeDoesNothing()
+    {
+        var deleting = new TaskCompletionSource<OperationResult>();
+        var cleanupService = Substitute.For<IMovieCleanupService>();
+        cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
+        Queued([
+            new Movie { Id = 1, Code = "DEL-1", Status = MovieStatus.Got },
+        ]));
+        cleanupService.DeleteAsync(1, Arg.Any<CancellationToken>()).Returns(deleting.Task);
+        using var factory = SetUpServices(cleanupService);
+        var cut = Render<MovieCleanup>();
+        cut.Find(".cleanup-delete-btn").Click();
+
+        cut.Find(".delete-confirm-confirm-btn").Click();
+        await cut.PressEscapeInModalAsync();
+
+        Assert.True(cut.Find(".delete-confirm-confirm-btn").HasAttribute("disabled"));
+        Assert.True(cut.Find(".cleanup-delete-btn").HasAttribute("disabled"));
+        deleting.SetResult(OperationResult.Ok());
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".cleanup-summary")));
+        _ = cleanupService.Received(1).DeleteAsync(1, Arg.Any<CancellationToken>());
     }
 
     [Fact]

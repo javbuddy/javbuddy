@@ -277,22 +277,7 @@
 
         @if (showDeleteConfirm && !reviewMode)
         {
-            <div class="cleanup-modal-overlay">
-                <div class="cleanup-modal-box">
-                    <div class="cleanup-modal-head">Delete movie?</div>
-                    <div class="cleanup-modal-body">
-                        Delete <strong>@currentMovie.Code</strong> — @currentMovie.DisplayName — and its entire folder from disk? This can't be undone.
-                        @if (currentMovie.LocalFileSizeDisplay is { } freedSize)
-                        {
-                            <div class="cleanup-modal-freed">@freedSize will be freed.</div>
-                        }
-                    </div>
-                    <div class="cleanup-modal-foot">
-                        <button type="button" class="cleanup-btn cleanup-btn-outline cleanup-modal-cancel-btn" @onclick="CancelDelete" disabled="@acting">Cancel</button>
-                        <button type="button" class="cleanup-btn cleanup-btn-danger cleanup-modal-confirm-btn" @onclick="ConfirmDeleteAsync" disabled="@acting">Delete</button>
-                    </div>
-                </div>
-            </div>
+            <MovieCleanupDeleteDialog @key="currentMovie.Id" Movie="currentMovie" Busy="acting" OnConfirm="ConfirmDeleteAsync" OnCancel="CancelDelete" />
         }
 
         @if (!string.IsNullOrWhiteSpace(currentMovie.Code))

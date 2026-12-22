@@ -346,4 +346,16 @@ public class MovieTagsTests : BunitContext
         cut.WaitForAssertion(() => Assert.Contains("database is locked", cut.Find(".alert-danger").TextContent));
         Assert.False(cut.FindAll("button").First(b => b.TextContent.Trim() == "Add").HasAttribute("disabled"));
     }
+
+    [Fact]
+    public void TheRenameBox_HasAnAccessibleName()
+    {
+        RegisterServices([Item(1, "Solo")]);
+        var cut = Render<MovieTags>();
+        cut.WaitForElement("tbody tr");
+
+        RowButton(cut, "Solo", "Rename").Click();
+
+        Assert.Equal("New name for Solo", cut.Find("tbody input[type=text]").GetAttribute("aria-label"));
+    }
 }

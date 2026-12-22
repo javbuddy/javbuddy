@@ -57,7 +57,7 @@
                                 @if (State.RenamingTagId == tag.Id)
                                 {
                                     <div class="d-flex gap-2">
-                                        <input type="text" class="form-control form-control-sm" style="max-width: 220px;" @bind="State.RenameValue" @bind:event="oninput" />
+                                        <input type="text" class="form-control form-control-sm" style="max-width: 220px;" @bind="State.RenameValue" @bind:event="oninput" aria-label="New name for @tag.Name" />
                                         <button type="button" class="btn btn-sm btn-primary" @onclick="() => State.ConfirmRenameAsync(tag.Id)">Save</button>
                                         <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="State.CancelRename">Cancel</button>
                                     </div>

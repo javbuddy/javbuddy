@@ -387,7 +387,7 @@ export function releaseVideo(video) {
 export function isShortcutBlocked(event) {
     return event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey
         || isEditableElement(event.target) || isEditableElement(document.activeElement)
-        || document.querySelector('.image-lightbox-backdrop, .cleanup-modal-overlay, .delete-confirm-backdrop') !== null;
+        || document.querySelector('.image-lightbox-backdrop, .delete-confirm-backdrop') !== null;
 }
 
 // Touch scrubbing for a seek track (ScrubBar's and ClipControls'): a finger dragged along it previews
