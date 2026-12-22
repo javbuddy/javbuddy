@@ -140,6 +140,35 @@ public class NfoDriftPushLauncherTests
         Assert.All(ids.Skip(1), id => Assert.NotNull(h.Launcher.FindJob(id)));
     }
 
+    // A client that polls the push until it has ended may start the next one at once, without a 409.
+    [Fact]
+    public async Task APushThatReadsAsEnded_NoLongerBlocksTheNextOne()
+    {
+        var nfoSync = Substitute.For<INfoSyncService>();
+        var push = new TaskCompletionSource<NfoDriftPushResult>();
+        nfoSync.PushNfoDriftAsync(Arg.Any<IReadOnlyList<int>>(), Arg.Any<bool>(), Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
+            .Returns(push.Task);
+        using var services = new ServiceCollection().AddSingleton(nfoSync).BuildServiceProvider();
+        var activity = new ScheduledTaskChangeNotifier();
+        var launcher = new NfoDriftPushLauncher(
+            new BackgroundJobRunner(services.GetRequiredService<IServiceScopeFactory>(), Substitute.For<ILogger<BackgroundJobRunner>>()),
+            new TaskActivityTracker(activity, TimeProvider.System),
+            new MovieChangeNotifier(),
+            TimeProvider.System);
+        var task = launcher.TryQueue([1], includeExternal: false, out var started)!;
+        var runningOnceEnded = new List<bool>();
+        // Raised as the push reports its end in the activity list, before its task completes.
+        activity.ActivityChanged += () =>
+        {
+            if (launcher.FindJob(started!.Id)!.EndedAt is not null) runningOnceEnded.Add(launcher.IsRunning);
+        };
+
+        push.SetResult(new NfoDriftPushResult(1, 0, 0, 0));
+        await task;
+
+        Assert.False(Assert.Single(runningOnceEnded));
+    }
+
     private static async Task Eventually(Func<bool> condition)
     {
         for (var i = 0; i < 200 && !condition(); i++) await Task.Delay(25);

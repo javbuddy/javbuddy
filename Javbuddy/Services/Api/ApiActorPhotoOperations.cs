@@ -55,9 +55,19 @@ public static class ApiActorPhotoOperations
             return PhotosTooLarge(settings);
         }
         return contentLength > Usable(freeBytes)
-            ? ApiError.Unprocessable("There isn't enough free space on the server to receive this upload.")
+            ? NoSpaceForUpload()
             : null;
     }
+
+    private static ApiError NoSpaceForUpload() =>
+        ApiError.Unprocessable("There isn't enough free space on the server to receive this upload.");
+
+    /// <summary>Why reading an upload stopped at its size limit: the request limit, or for one that didn't say its length
+    /// the free space, when <see cref="UnknownLengthLimit"/> was that.</summary>
+    public static ApiError UploadCutOff(long? contentLength, long freeBytes, ImageUploadSettings settings) =>
+        contentLength is null && UnknownLengthLimit(freeBytes, settings) < PhotosRequestLimit(settings)
+            ? NoSpaceForUpload()
+            : PhotosTooLarge(settings);
 
     /// <summary>The most to read of a photo upload that doesn't say its length: the request limit, or what the volume can
     /// hold when that's less.</summary>

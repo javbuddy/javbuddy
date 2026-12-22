@@ -79,22 +79,30 @@ public sealed class NfoDriftPushLauncher(BackgroundJobRunner jobs, TaskActivityT
                 Update(job.Id, j => j.EndedAt is null ? j with { Processed = Math.Max(j.Processed, p.Current - 1) } : j);
                 activities.Update(activityId, p.Total is { } total ? $"Writing .nfo {p.Current} of {total}…" : "Writing .nfo files…");
             });
+            NfoDriftPushResult? result = null;
+            string? error = null;
             try
             {
-                var result = await services.GetRequiredService<INfoSyncService>()
+                result = await services.GetRequiredService<INfoSyncService>()
                     .PushNfoDriftAsync(movieIds, includeExternal, progress, ct);
-                Update(job.Id, j => j with { EndedAt = timeProvider.GetUtcNow().UtcDateTime, Processed = j.MovieCount, Result = result });
-                activities.Complete(activityId, Summary(result));
             }
             catch (Exception ex)
             {
-                Update(job.Id, j => j with { EndedAt = timeProvider.GetUtcNow().UtcDateTime, ErrorMessage = ex.Message });
-                activities.Complete(activityId, $"Writing .nfo files failed: {ex.Message}", failed: true);
+                error = ex.Message;
                 throw;
             }
             finally
             {
+                // Before the job reads as ended: a client that polls until then may start the next push at once.
                 Volatile.Write(ref running, 0);
+                Update(job.Id, j => j with
+                {
+                    EndedAt = timeProvider.GetUtcNow().UtcDateTime,
+                    Processed = result is null ? j.Processed : j.MovieCount,
+                    Result = result,
+                    ErrorMessage = error,
+                });
+                activities.Complete(activityId, result is null ? $"Writing .nfo files failed: {error}" : Summary(result), failed: result is null);
                 movieChanges.NotifyChanged();
             }
         });

@@ -209,5 +209,10 @@ public class ApiActorPhotoOperationsTests
 
         Assert.Equal(ApiActorPhotoOperations.PhotosRequestLimit(settings), ApiActorPhotoOperations.UnknownLengthLimit(long.MaxValue, settings));
         Assert.Equal(95, ApiActorPhotoOperations.UnknownLengthLimit(100, settings));
+
+        // The refusal names the limit that applied.
+        Assert.Contains("free space", ApiActorPhotoOperations.UploadCutOff(null, 100, settings).Message);
+        Assert.Contains("too large", ApiActorPhotoOperations.UploadCutOff(null, long.MaxValue, settings).Message);
+        Assert.Contains("too large", ApiActorPhotoOperations.UploadCutOff(50, 100, settings).Message);
     }
 }

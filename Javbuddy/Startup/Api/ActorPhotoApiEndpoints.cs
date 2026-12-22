@@ -232,7 +232,7 @@ public static class ActorPhotoApiEndpoints
             }
             var (form, problem) = await ReadFormAsync(
                 http,
-                () => ApiActorPhotoOperations.PhotosTooLarge(settings).ToProblem(),
+                () => ApiActorPhotoOperations.UploadCutOff(http.Request.ContentLength, freeBytes, settings).ToProblem(),
                 ct,
                 () => ApiActorPhotoOperations.TooManyPhotos(settings).ToProblem());
             if (form is null)
