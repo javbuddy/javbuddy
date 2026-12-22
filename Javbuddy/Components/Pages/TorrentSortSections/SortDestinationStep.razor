@@ -1,0 +1,51 @@
+@using Javbuddy.Services.Torrents.SortWizard
+
+@* Step 3: choosing where the sorted files go and starting the scrape. *@
+
+@if (Step.NoDestinationAliasesConfigured)
+{
+    <div class="alert alert-warning" style="max-width: 640px;">No destination aliases are configured. Set <code>Javinizer__DestinationAliases</code> environment variables before sorting.</div>
+}
+else
+{
+    <label class="sort-label">Destination</label>
+    <div class="d-flex gap-2 flex-wrap sort-input" style="max-width: 640px;">
+        @foreach (var alias in Step.DestinationAliases)
+        {
+            <button type="button" class="btn @(alias.Name == Step.SelectedDestinationAliasName ? "btn-outline-primary" : "btn-outline-secondary")" title="@alias.Path" @onclick="() => Step.SelectDestinationAlias(alias.Name)">
+                @alias.Name
+            </button>
+        }
+    </div>
+    @if (LocalRootHint is not null)
+    {
+        <p class="text-muted sort-hint">This movie's local library folder lives under <code>@LocalRootHint</code> on this app's own filesystem view — javinizer-go's destination should point at wherever that resolves to on its own filesystem view instead.</p>
+    }
+    <JavinizerDestinationAccessWarning />
+}
+
+<div class="d-flex gap-2 mt-3">
+    <button class="btn btn-outline-secondary" @onclick="OnBack">Back</button>
+    <button class="btn btn-primary" @onclick="OnStart" disabled="@(Step.StartingScrape || string.IsNullOrWhiteSpace(Destination))">
+        @(Step.StartingScrape ? "Starting…" : "Start Sorting")
+    </button>
+</div>
+
+@if (Step.StartError is not null)
+{
+    <div class="alert alert-danger mt-3" style="max-width: 640px;">@Step.StartError</div>
+}
+
+@code {
+    [Parameter, EditorRequired] public ScrapeStep Step { get; set; } = null!;
+
+    /// <summary>The path of the chosen destination, as javinizer-go sees it.</summary>
+    [Parameter] public string Destination { get; set; } = "";
+
+    /// <summary>The library root this movie's folder lives under, as Javbuddy sees it.</summary>
+    [Parameter] public string? LocalRootHint { get; set; }
+
+    [Parameter] public EventCallback OnBack { get; set; }
+
+    [Parameter] public EventCallback OnStart { get; set; }
+}

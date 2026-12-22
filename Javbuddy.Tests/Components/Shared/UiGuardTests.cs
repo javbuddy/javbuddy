@@ -119,6 +119,29 @@ public class UiGuardTests
         Assert.Equal(2, ticks);
     }
 
+    [Fact]
+    public async Task PollAsync_CancelledWhileWaiting_EndsQuietlyWithoutAnotherTick()
+    {
+        var clock = new FakeTimeProvider();
+        var logger = new ListLogger();
+        using var cts = new CancellationTokenSource();
+        var ticks = 0;
+
+        var loop = UiGuard.PollAsync(TimeSpan.FromSeconds(2), _ =>
+        {
+            ticks++;
+            return Task.FromResult(true);
+        }, logger, "Polling", cts.Token, clock);
+
+        // What a page's Dispose does.
+        cts.Cancel();
+        await loop.WaitAsync(TimeSpan.FromSeconds(10));
+        clock.Advance(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(0, ticks);
+        Assert.Empty(logger.Entries);
+    }
+
     private sealed class ListLogger : ILogger
     {
         public List<(LogLevel Level, Exception? Exception)> Entries { get; } = [];
