@@ -73,6 +73,9 @@ public record ActorOperationResult(bool Success, string? ErrorMessage = null, Ac
     /// <summary>Set when the change was refused because another actor already has the name: that actor's id.</summary>
     public int? DuplicateOfId { get; init; }
 
+    /// <summary>Set when the change was refused because the actor or one of their movies kept being changed elsewhere.</summary>
+    public bool IsConflict { get; init; }
+
     public static ActorOperationResult Ok(Actor actor) => new(true, null, actor);
     public static ActorOperationResult OkWithWarning(Actor actor, string warning) => new(true, null, actor, warning);
     public static ActorOperationResult Fail(string error) => new(false, error, null);
@@ -254,7 +257,7 @@ public class ActorService(
         }
         catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || DbConstraintErrors.IsDuplicateKey(ex))
         {
-            return ActorOperationResult.Fail(OperationResult.ChangedElsewhereMessage);
+            return ActorOperationResult.Fail("The actor or one of their movies was changed elsewhere in the meantime. Reload and try again.") with { IsConflict = true };
         }
     }
 

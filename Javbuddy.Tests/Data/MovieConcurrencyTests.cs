@@ -110,6 +110,77 @@ public sealed class MovieConcurrencyTests : IDisposable
     }
 
     [Fact]
+    public async Task TwoChangesToTheMoviesFiles_Conflict_EvenInDifferentFields()
+    {
+        var id = await SeedAsync(new Movie { Code = "VER-001", Status = MovieStatus.Missing, MediaVideoFileName = "a.mkv", FileCount = 1 });
+        await using var db = await factory.CreateDbContextAsync();
+        // Owned because of the file it read about, which another save just found gone.
+        (await db.Movies.SingleAsync(m => m.Id == id)).Status = MovieStatus.Got;
+
+        await EditAsync(id, m =>
+        {
+            m.MediaVideoFileName = null;
+            m.FileCount = 0;
+        });
+
+        await Assert.ThrowsAsync<MovieConflictException>(() => db.SaveChangesAsync());
+        Assert.Equal(MovieStatus.Missing, (await ReadAsync(id)).Status);
+    }
+
+    [Fact]
+    public async Task MediaDetails_AndAnEditedTitle_AreBothKept()
+    {
+        var id = await SeedAsync(new Movie { Code = "VER-001" });
+        await using var db = await factory.CreateDbContextAsync();
+        var movie = await db.Movies.SingleAsync(m => m.Id == id);
+        movie.MediaVideoFileName = "a.mkv";
+        movie.MovieFiles.Add(new MovieFile { FileName = "a.mkv" });
+
+        await EditAsync(id, m => m.MetaTitle = "Title");
+        await db.SaveChangesAsync();
+
+        var stored = await ReadAsync(id);
+        Assert.Equal(("Title", "a.mkv"), (stored.MetaTitle, stored.MediaVideoFileName));
+    }
+
+    [Fact]
+    public async Task TwoSavesRemovingTheSameFileRow_AreAConflictABatchSkips()
+    {
+        var id = await SeedAsync(new Movie { Code = "VER-001", MovieFiles = { new MovieFile { FileName = "a.mkv" } } });
+        await using var first = await factory.CreateDbContextAsync();
+        await using var second = await factory.CreateDbContextAsync();
+        foreach (var db in new[] { first, second })
+        {
+            db.MovieFiles.RemoveRange((await db.Movies.Include(m => m.MovieFiles).SingleAsync(m => m.Id == id)).MovieFiles);
+        }
+
+        await first.SaveChangesAsync();
+
+        Assert.Equal([id], await second.SaveSkippingConflictsAsync());
+    }
+
+    [Fact]
+    public async Task SaveDerivedAsync_ALinkRemovedElsewhereWithoutTheMovieChanging_IsWorkedOutAgain()
+    {
+        var id = await SeedAsync(new Movie { Code = "VER-001", MovieActors = { new MovieActor { Actor = new Actor { FirstName = "Aika" } } } });
+        await using var db = await factory.CreateDbContextAsync();
+        var passes = 0;
+
+        await db.SaveDerivedAsync(async _ =>
+        {
+            var movie = await db.Movies.Include(m => m.MovieActors).SingleAsync(m => m.Id == id);
+            db.MovieActors.RemoveRange(movie.MovieActors);
+            movie.UnmatchedActorNames = "Aika";
+            if (++passes > 1) return;
+            await using var other = await factory.CreateDbContextAsync();
+            await other.MovieActors.Where(ma => ma.MovieId == id).ExecuteDeleteAsync();
+        }, CancellationToken.None);
+
+        Assert.Equal(2, passes);
+        Assert.Equal("Aika", (await ReadAsync(id)).UnmatchedActorNames);
+    }
+
+    [Fact]
     public async Task CastLinksWorkedOutFromAnOlderMovie_Conflict()
     {
         var id = await SeedAsync(new Movie { Code = "VER-001" });

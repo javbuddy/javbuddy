@@ -27,7 +27,7 @@ public interface IConnectionSettingsSaveService
 /// single-row upsert onto its own settings table (see <see cref="SingleRowSettingsRepository{TSettings}"/>).
 /// Also serves each section's current row (or unsaved defaults) and Jellyfin's separate
 /// library-selection save, which only touches that one field.</summary>
-public class ConnectionSettingsSaveService(IDbContextFactory<AppDbContext> dbFactory, LocalLibraryRootPathsCache? rootPathsCache = null) : IConnectionSettingsSaveService
+public class ConnectionSettingsSaveService(IDbContextFactory<AppDbContext> dbFactory, LocalLibraryRootPathsCache? rootPathsCache = null, LibraryFolderIndexCache? folderIndexes = null) : IConnectionSettingsSaveService
 {
     private readonly SingleRowSettingsRepository<JavinizerSettings> javinizer = new SingleRowSettingsRepository<JavinizerSettings>(dbFactory, db => db.JavinizerSettings, x => x.Id,
             (existing, form) =>
@@ -82,6 +82,8 @@ public class ConnectionSettingsSaveService(IDbContextFactory<AppDbContext> dbFac
         {
             // Also when it throws: a save cancelled or cut off late may have been committed.
             rootPathsCache?.Invalidate();
+            // Saving is also how a root that was empty or not mounted yet is asked to be looked at again.
+            folderIndexes?.Invalidate();
         }
     }
     public Task SaveQBittorrentAsync(QBittorrentSettings settings, CancellationToken ct = default) => qbittorrent.SaveAsync(settings, ct);

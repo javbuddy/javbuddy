@@ -23,6 +23,8 @@ public sealed class MovieConflictException(IReadOnlyList<int> movieIds, Exceptio
 /// <item>A field both changed to different values is a <see cref="MovieConflictException"/>.</item>
 /// <item>So is any change of the movie under a save of something worked out from the movie as a whole: its cast and tag
 /// links, its unmatched names and its .nfo drift.</item>
+/// <item>The status, the content type, the VR format, the media details and the file rows describe one set of files
+/// (<see cref="IsFileState"/>), so two saves that both changed any of them conflict, even in different fields.</item>
 /// <item>Bookkeeping (<see cref="Bookkeeping"/>) neither raises the version nor conflicts; the last write wins.</item>
 /// </list>
 /// ExecuteUpdate doesn't come through here, so use it on movies for bookkeeping only.
@@ -65,7 +67,14 @@ internal static class MovieVersioning
         nameof(Movie.NfoBaselineJson),
     ];
 
-    /// <summary>Raises the version of every tracked movie this save edits, or whose cast or tag links it changes.
+    /// <summary>Whether the field says what files the movie has, or mirrors its primary one: "Got" because of a file that
+    /// another save just found gone would be wrong, though the two changed different fields.</summary>
+    private static bool IsFileState(string property) =>
+        !Bookkeeping.Contains(property)
+        && (property.StartsWith("Media", StringComparison.Ordinal)
+            || property is nameof(Movie.Status) or nameof(Movie.ContentType) or nameof(Movie.VrType) or nameof(Movie.FileCount) or nameof(Movie.LocalFileSizeBytes));
+
+    /// <summary>Raises the version of every tracked movie this save edits, or whose cast or tag links or file rows it changes.
     /// Counted from the version read, so doing it again for the same save changes nothing.</summary>
     public static void Stamp(AppDbContext db)
     {
@@ -73,7 +82,7 @@ internal static class MovieVersioning
         var movies = db.ChangeTracker.Entries<Movie>().Where(e => e.State is EntityState.Unchanged or EntityState.Modified).ToList();
         if (movies.Count == 0) return;
 
-        var relinked = RelinkedMovieIds(db);
+        var relinked = ChangedRowMovieIds(db, row => row is MovieActor or MovieTag or MovieFile);
         foreach (var entry in movies)
         {
             if (relinked.Contains(entry.Entity.Id) || (entry.State == EntityState.Modified && entry.Properties.Any(IsEdit)))
@@ -114,7 +123,8 @@ internal static class MovieVersioning
 
     private static bool Merge(AppDbContext db, List<EntityEntry<Movie>> pending, Dictionary<int, Movie> stored, DbUpdateException failure, bool giveUp)
     {
-        var relinked = RelinkedMovieIds(db);
+        var relinked = ChangedRowMovieIds(db, row => row is MovieActor or MovieTag);
+        var refiled = ChangedRowMovieIds(db, row => row is MovieFile);
         var moved = new List<(EntityEntry<Movie> Entry, Movie Stored)>();
         var conflicts = new List<int>();
         foreach (var entry in pending)
@@ -127,7 +137,7 @@ internal static class MovieVersioning
             }
             if (now.Version == entry.Property(m => m.Version).OriginalValue) continue;
 
-            if (entry.State == EntityState.Modified && (giveUp || relinked.Contains(id) || Conflicts(entry, now))) conflicts.Add(id);
+            if (entry.State == EntityState.Modified && (giveUp || relinked.Contains(id) || Conflicts(entry, now) || FilesConflict(entry, now, refiled.Contains(id)))) conflicts.Add(id);
             else moved.Add((entry, now));
         }
         if (conflicts.Count > 0) throw new MovieConflictException(conflicts, failure);
@@ -143,6 +153,20 @@ internal static class MovieVersioning
             var value = StoredValue(p, now);
             return !Same(p, value, p.OriginalValue) && !Same(p, value, p.CurrentValue);
         });
+
+    /// <summary>Both saves changed what files the movie has. The other one also did when it raised the version without
+    /// changing a field: then it changed only rows (a file's content type, a link), and which can't be told.</summary>
+    private static bool FilesConflict(EntityEntry<Movie> entry, Movie now, bool fileRowsChanged)
+    {
+        if (!fileRowsChanged && !entry.Properties.Any(p => p.IsModified && IsFileState(p.Metadata.Name))) return false;
+
+        var theirs = entry.Properties
+            .Where(p => !p.Metadata.IsShadowProperty() && p.Metadata.Name != nameof(Movie.Version) && !Bookkeeping.Contains(p.Metadata.Name))
+            .Where(p => !Same(p, StoredValue(p, now), p.OriginalValue))
+            .Select(p => p.Metadata.Name)
+            .ToList();
+        return theirs.Count == 0 || theirs.Any(IsFileState);
+    }
 
     /// <summary>The movie as stored now, with this save's own changes on top.</summary>
     private static void Rebase(EntityEntry<Movie> entry, Movie now)
@@ -173,14 +197,20 @@ internal static class MovieVersioning
             ? Math.Abs(a.Ticks - b.Ticks) < TimeSpan.TicksPerMicrosecond
             : property.Metadata.GetValueComparer().Equals(left, right);
 
-    private static HashSet<int> RelinkedMovieIds(AppDbContext db)
+    /// <summary>The movies with an added, changed or removed row of the given kinds.</summary>
+    private static HashSet<int> ChangedRowMovieIds(AppDbContext db, Func<object, bool> isKind)
     {
         var ids = new HashSet<int>();
         foreach (var entry in db.ChangeTracker.Entries())
         {
-            if (entry.State is EntityState.Unchanged or EntityState.Detached) continue;
-            if (entry.Entity is MovieActor cast) ids.Add(cast.MovieId);
-            else if (entry.Entity is MovieTag tag) ids.Add(tag.MovieId);
+            if (entry.State is EntityState.Unchanged or EntityState.Detached || !isKind(entry.Entity)) continue;
+            ids.Add(entry.Entity switch
+            {
+                MovieActor cast => cast.MovieId,
+                MovieTag tag => tag.MovieId,
+                MovieFile file => file.MovieId,
+                _ => throw new ArgumentOutOfRangeException(nameof(isKind)),
+            });
         }
         return ids;
     }
@@ -257,17 +287,31 @@ public static class MovieConcurrency
     /// <summary>Saves values worked out from what's stored (a movie's genre text from its tags, its cast links from its
     /// cast text): <paramref name="compute"/> reads and sets them on <paramref name="db"/>. The movies that changed
     /// elsewhere meanwhile are read again and worked out again, on their own. One that still conflicts after
-    /// <see cref="MaxAttempts"/> tries is left as the other writers have it: their own saves work these values out too.</summary>
+    /// <see cref="MaxAttempts"/> tries is left as the other writers have it: their own saves work these values out too.
+    /// Save everything else first: when a link was added or removed elsewhere without the movie changing, what's pending on
+    /// movies and their links is dropped and worked out again.</summary>
     /// <param name="compute">Gets the ids to look at again, or null for the first pass over everything.</param>
     public static async Task SaveDerivedAsync(this AppDbContext db, Func<IReadOnlyCollection<int>?, Task> compute, CancellationToken ct)
     {
         IReadOnlyCollection<int>? again = null;
         for (var tries = 1; tries <= MaxAttempts; tries++)
         {
-            await compute(again);
-            var skipped = await db.SaveSkippingConflictsAsync(ct);
-            if (skipped.Count == 0) return;
-            again = skipped;
+            try
+            {
+                await compute(again);
+                var skipped = await db.SaveSkippingConflictsAsync(ct);
+                if (skipped.Count == 0) return;
+                again = skipped;
+            }
+            // Handled here, not by the caller's retry: what it saved before this is stored, so redoing that would find an
+            // actor it just created to be a duplicate, or one it just merged to be gone.
+            catch (DbUpdateException ex) when (tries < MaxAttempts && MovieVersioning.MayBeLostRace(ex))
+            {
+                foreach (var entry in db.ChangeTracker.Entries().Where(e => e.Entity is Movie or MovieActor or MovieTag).ToList())
+                {
+                    entry.State = EntityState.Detached;
+                }
+            }
         }
     }
 

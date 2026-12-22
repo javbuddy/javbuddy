@@ -4,7 +4,6 @@ using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.Settings;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -13,8 +12,8 @@ namespace Javbuddy.Tests.Services.LocalLibrary;
 
 public class LocalLibraryRootPathsCacheTests
 {
-    private static LocalLibraryClient Client(TestDbContextFactory factory, LocalLibraryRootPathsCache cache, IConfiguration? configuration = null) =>
-        new(factory, configuration ?? new ConfigurationBuilder().Build(), new MemoryCache(new MemoryCacheOptions()),
+    private static LocalLibraryClient Client(TestDbContextFactory factory, LocalLibraryRootPathsCache cache, IConfiguration? configuration = null, LibraryFolderIndexCache? folderIndexes = null) =>
+        new(factory, configuration ?? new ConfigurationBuilder().Build(), folderIndexes ?? new LibraryFolderIndexCache(),
             Substitute.For<IMediaInfoProber>(), NullLogger<LocalLibraryClient>.Instance, rootPathsCache: cache);
 
     [Fact]
@@ -48,6 +47,38 @@ public class LocalLibraryRootPathsCacheTests
         await Assert.ThrowsAsync<OperationCanceledException>(() => settings.SaveLocalLibraryAsync(new LocalLibrarySettings { RootPaths = "/second" }));
 
         Assert.Equal(["/second"], await Client(factory, cache).GetRootPathsAsync());
+    }
+
+    [Fact]
+    public async Task ASave_AlsoDropsTheFolderListings_EvenWhenItFailsAfterItsCommit()
+    {
+        var root = Directory.CreateTempSubdirectory("javbuddy-roots-");
+        try
+        {
+            var failure = new FailAfterCommit();
+            using var factory = new TestDbContextFactory(failure);
+            var roots = new LocalLibraryRootPathsCache();
+            var indexes = new LibraryFolderIndexCache();
+            var settings = new ConnectionSettingsSaveService(factory, roots, indexes);
+            var saved = new LocalLibrarySettings { RootPaths = root.FullName };
+            await settings.SaveLocalLibraryAsync(saved);
+            var client = Client(factory, roots, folderIndexes: indexes);
+
+            // Found through the listing: the exact-name lookup is case-sensitive on Linux.
+            Assert.Null(await client.ResolveMovieFolderPathAsync("ABC-1"));
+            var folder = root.CreateSubdirectory("[x] ABC-001").FullName;
+            await File.WriteAllTextAsync(Path.Combine(folder, "ABC-001.nfo"), "<movie/>");
+            Assert.Null(await client.ResolveMovieFolderPathAsync("ABC-1"));
+
+            failure.Armed = true;
+            await Assert.ThrowsAsync<OperationCanceledException>(() => settings.SaveLocalLibraryAsync(saved));
+
+            Assert.Equal(folder, await client.ResolveMovieFolderPathAsync("ABC-1"));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
     }
 
     private sealed class FailAfterCommit : SaveChangesInterceptor

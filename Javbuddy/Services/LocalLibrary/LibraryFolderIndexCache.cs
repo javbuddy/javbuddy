@@ -29,6 +29,13 @@ public sealed class LibraryFolderIndexCache(TimeProvider? timeProvider = null)
         }
     }
 
+    /// <summary>Forgets every index, so the next lookup walks its root again. A walk still running serves only those
+    /// already waiting for it.</summary>
+    public void Invalidate()
+    {
+        lock (gate) entries.Clear();
+    }
+
     private IReadOnlyDictionary<string, string> Build(string root, Entry entry, Func<string, IReadOnlyDictionary<string, string>> build)
     {
         try

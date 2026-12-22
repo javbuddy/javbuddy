@@ -21,20 +21,24 @@ public static class ClipTagSync
         await Gate.WaitAsync(ct);
         try
         {
-            return await RefreshOnceAsync(db, movieId, ct);
-        }
-        catch (MovieConflictException)
-        {
-            // The context already tracked the movie, and it was changed since: start over from what's stored.
-            db.StopTracking([movieId]);
-            return await RefreshOnceAsync(db, movieId, ct);
-        }
-        catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
-        {
-            // Still possible from outside this process (a duplicate link; other constraint errors still throw); start over from what it saved. Only the MovieTag rows are
-            // dropped from the tracker; any other pending change of the caller's stays and is saved with the retry.
-            foreach (var entry in db.ChangeTracker.Entries<MovieTag>().ToList()) entry.State = EntityState.Detached;
-            return await RefreshOnceAsync(db, movieId, ct);
+            for (var tries = 1; ; tries++)
+            {
+                try
+                {
+                    return await RefreshOnceAsync(db, movieId, ct);
+                }
+                catch (MovieConflictException) when (tries < MovieConcurrency.MaxAttempts)
+                {
+                    // The movie or its tags were changed since they were read: start over from what's stored.
+                    db.StopTracking([movieId]);
+                }
+                catch (DbUpdateException ex) when (tries < MovieConcurrency.MaxAttempts && MovieVersioning.MayBeLostRace(ex))
+                {
+                    // A link added or removed by a writer that didn't raise the movie's version; start over from what it saved. Only the
+                    // MovieTag rows are dropped from the tracker; any other pending change of the caller's stays and is saved with the retry.
+                    foreach (var entry in db.ChangeTracker.Entries<MovieTag>().ToList()) entry.State = EntityState.Detached;
+                }
+            }
         }
         finally
         {
@@ -46,6 +50,11 @@ public static class ClipTagSync
 
     private static async Task<bool> RefreshOnceAsync(AppDbContext db, int movieId, CancellationToken ct)
     {
+        // Tracked, and read before the links, so changing one raises the movie's version: a rescan or an edit working from
+        // the older links then starts over instead of dropping the change.
+        var wasTracked = db.Movies.Local.FindEntry(movieId) is not null;
+        var movie = await db.Movies.FindAsync([movieId], ct);
+
         var wanted = (await db.SceneTags.Where(st => st.Scene.MovieId == movieId).Select(st => st.TagId)
                 .Concat(db.HighlightTags.Where(ht => ht.Highlight.MovieId == movieId).Select(ht => ht.TagId))
                 .Concat(db.ApexTags.Where(at => at.Apex.MovieId == movieId).Select(at => at.TagId))
@@ -83,6 +92,8 @@ public static class ClipTagSync
         }
 
         await db.SaveChangesAsync(ct);
+        // The library-wide pass refreshes many movies on one context.
+        if (movie is not null && !wasTracked) db.Entry(movie).State = EntityState.Detached;
         return changed;
     }
 }
