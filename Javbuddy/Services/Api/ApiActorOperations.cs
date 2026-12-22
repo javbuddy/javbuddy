@@ -1,13 +1,15 @@
 using System.Text.Json;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Movies;
 
 namespace Javbuddy.Services.Api;
 
 /// <summary>The tracked actors: the operations behind the REST actor routes and the MCP actor tools. An unknown actor
 /// is <see cref="ApiErrorKind.NotFound"/>, a name another actor has <see cref="ApiErrorKind.Conflict"/> naming that
-/// actor (<c>actorId</c>), and a service that refuses <see cref="ApiErrorKind.Unprocessable"/> with its reason.</summary>
+/// actor (<c>actorId</c>), an edit that kept losing to changes made elsewhere also a conflict, and a service that refuses
+/// <see cref="ApiErrorKind.Unprocessable"/> with its reason.</summary>
 public static class ApiActorOperations
 {
     /// <summary>The actor as the API answers it, or null when there's no such actor.</summary>
@@ -115,12 +117,12 @@ public static class ApiActorOperations
             : ApiError.ActorNotFound(id);
     }
 
-    /// <summary>The service's refusal: a conflict naming the actor that has the name (<c>actorId</c>), else its
-    /// reason.</summary>
+    /// <summary>The service's refusal: a conflict naming the actor that has the name (<c>actorId</c>) or because the actor
+    /// kept being changed elsewhere, else its reason.</summary>
     public static ApiError Refused(ActorOperationResult result) =>
         result.DuplicateOfId is { } existingId
             ? ApiError.Conflict(result.ErrorMessage ?? "Another actor has that name.", new Dictionary<string, object?> { ["actorId"] = existingId })
-            : ApiError.Unprocessable(result.ErrorMessage);
+            : ApiError.Refused(new OperationResult(false, result.ErrorMessage) { IsConflict = result.IsConflict });
 
     /// <summary>Overlays a PATCH /actors/{id} body (<see cref="ActorPatch"/>) onto <paramref name="current"/>, which the
     /// caller has already found: only the fields sent change, null or "" clears one.</summary>
@@ -150,7 +152,7 @@ public static class ApiActorOperations
             return ApiError.ActorNotFound(id);
         }
         var result = await actors.AddAliasAsync(id, name, ct);
-        return result.Success ? await GetDetailAsync(id, actors, pathBase, ct) : ApiError.Unprocessable(result.ErrorMessage);
+        return result.Success ? await GetDetailAsync(id, actors, pathBase, ct) : Refused(result);
     }
 
     /// <summary>Takes one of the actor's aliases off, by the id the actor lists it with; another actor's alias is
@@ -166,7 +168,7 @@ public static class ApiActorOperations
             return ApiError.NotFound($"Actor {id} has no alias with the id {aliasId}.");
         }
         var result = await actors.RemoveAliasAsync(id, aliasId, ct);
-        return result.Success ? await GetDetailAsync(id, actors, pathBase, ct) : ApiError.Unprocessable(result.ErrorMessage);
+        return result.Success ? await GetDetailAsync(id, actors, pathBase, ct) : Refused(result);
     }
 
     /// <summary>Deletes the actor, as Delete on their page does: their links to movies and the pictures Javbuddy stored
@@ -202,6 +204,6 @@ public static class ApiActorOperations
             return ApiError.ActorNotFound(targetId);
         }
         var result = await actors.MergeAsync(id, targetId, updateNfoOnDisk && !source.IsPlaceholder, ct);
-        return result.Success ? await GetDetailAsync(targetId, actors, pathBase, ct) : ApiError.Unprocessable(result.ErrorMessage);
+        return result.Success ? await GetDetailAsync(targetId, actors, pathBase, ct) : Refused(result);
     }
 }

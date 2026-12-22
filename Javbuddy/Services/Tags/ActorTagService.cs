@@ -96,6 +96,7 @@ public class ActorTagService(IDbContextFactory<AppDbContext> dbFactory, IClipTag
         var trimmed = name.Trim();
         if (trimmed.Length > 200) return TagOperationResult.Fail("Tag name cannot exceed 200 characters.");
 
+        using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         if (await db.Tags.AnyAsync(t => t.Name == trimmed, ct))
         {
@@ -116,7 +117,7 @@ public class ActorTagService(IDbContextFactory<AppDbContext> dbFactory, IClipTag
             db.Tags.Add(tag);
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
         {
             return TagOperationResult.Fail($"A tag named \"{trimmed}\" already exists.");
         }
@@ -125,6 +126,7 @@ public class ActorTagService(IDbContextFactory<AppDbContext> dbFactory, IClipTag
 
     public async Task<TagOperationResult> SetIsActorTagAsync(int tagId, bool isActorTag, CancellationToken ct = default)
     {
+        using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var tag = await db.Tags.Include(t => t.Subtags).FirstOrDefaultAsync(t => t.Id == tagId, ct);
         if (tag is null) return TagOperationResult.Fail("Tag not found.");
@@ -156,7 +158,6 @@ public class ActorTagService(IDbContextFactory<AppDbContext> dbFactory, IClipTag
         if (movieIds.Count > 0)
         {
             await TagNormalization.SyncMetaGenresAsync(db, movieIds, ct);
-            await db.SaveChangesAsync(ct);
 
             // After the save, in the background: a big tag can be on hundreds of movies.
             driftChecks?.Enqueue(movieIds);

@@ -72,7 +72,15 @@ public class TagRuleService(IDbContextFactory<AppDbContext> dbFactory, ClipActor
 
         var rule = new TagReplacementRule { SourceValue = trimmed, MatchMode = matchMode, TargetTagId = target.Id };
         db.TagReplacementRules.Add(rule);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
+        {
+            // Added by somebody else since the check above.
+            return TagOperationResult.Fail($"A rule for \"{trimmed}\" already exists.");
+        }
 
         return TagOperationResult.Ok(target);
     }
@@ -90,7 +98,6 @@ public class TagRuleService(IDbContextFactory<AppDbContext> dbFactory, ClipActor
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var count = await TagNormalization.ApplyToLibraryAsync(db, ct);
-        await db.SaveChangesAsync(ct);
         clipActors?.Signal();
         return count;
     }
@@ -127,7 +134,15 @@ public class TagRuleService(IDbContextFactory<AppDbContext> dbFactory, ClipActor
         }
 
         db.IgnoredTags.Add(new IgnoredTag { Value = trimmed, MatchMode = matchMode });
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
+        {
+            // Added by somebody else since the check above.
+            return OperationResult.Fail($"\"{trimmed}\" is already on the ignore list.");
+        }
 
         return OperationResult.Ok();
     }
@@ -145,7 +160,6 @@ public class TagRuleService(IDbContextFactory<AppDbContext> dbFactory, ClipActor
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var count = await TagNormalization.ApplyToLibraryAsync(db, ct);
-        await db.SaveChangesAsync(ct);
         clipActors?.Signal();
         return count;
     }
@@ -176,7 +190,6 @@ public class TagRuleService(IDbContextFactory<AppDbContext> dbFactory, ClipActor
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var count = await TagNormalization.ApplyToLibraryAsync(db, ct);
-        await db.SaveChangesAsync(ct);
         clipActors?.Signal();
         return count;
     }

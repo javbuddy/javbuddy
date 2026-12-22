@@ -80,6 +80,40 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
     public DbSet<NfoGeneration> NfoGenerations => Set<NfoGeneration>();
     public DbSet<DiscoverySourceSetting> DiscoverySourceSettings => Set<DiscoverySourceSetting>();
 
+    /// <summary>Saves with the movies' optimistic concurrency (see <see cref="MovieVersioning"/>).</summary>
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        for (var merges = 0; ; merges++)
+        {
+            MovieVersioning.Stamp(this);
+            try
+            {
+                return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+            }
+            catch (DbUpdateException ex) when (MovieVersioning.MayBeLostRace(ex))
+            {
+                if (!await MovieVersioning.MergeAsync(this, ex, giveUp: merges >= MovieVersioning.MaxMerges, cancellationToken)) throw;
+            }
+        }
+    }
+
+    /// <inheritdoc cref="SaveChangesAsync(bool, CancellationToken)"/>
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        for (var merges = 0; ; merges++)
+        {
+            MovieVersioning.Stamp(this);
+            try
+            {
+                return base.SaveChanges(acceptAllChangesOnSuccess);
+            }
+            catch (DbUpdateException ex) when (MovieVersioning.MayBeLostRace(ex))
+            {
+                if (!MovieVersioning.Merge(this, ex, giveUp: merges >= MovieVersioning.MaxMerges)) throw;
+            }
+        }
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<DeletedMovie>(entity =>
@@ -92,6 +126,7 @@ public class AppDbContext(DbContextOptions options) : DbContext(options)
 
         modelBuilder.Entity<Movie>(entity =>
         {
+            entity.Property(m => m.Version).IsConcurrencyToken();
             FileTimestamp(entity.Property(m => m.MediaVideoFileLastWriteUtc));
             FileTimestamp(entity.Property(m => m.MediaNfoLastWriteUtc));
             FileTimestamp(entity.Property(m => m.NfoBaselineLastWriteUtc));

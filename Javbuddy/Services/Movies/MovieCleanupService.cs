@@ -373,7 +373,10 @@ public class MovieCleanupService(
         return result;
     }
 
-    public async Task<OperationResult> DeleteAsync(int movieId, CancellationToken ct = default)
+    public Task<OperationResult> DeleteAsync(int movieId, CancellationToken ct = default) =>
+        MovieConcurrency.RunAsync(() => DeleteCoreAsync(movieId, ct));
+
+    private async Task<OperationResult> DeleteCoreAsync(int movieId, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies.FindAsync([movieId], ct);
@@ -429,7 +432,10 @@ public class MovieCleanupService(
             .ToListAsync(ct);
     }
 
-    private async Task<OperationResult> SetFlagAsync(int movieId, Action<Movie> apply, CancellationToken ct)
+    private Task<OperationResult> SetFlagAsync(int movieId, Action<Movie> apply, CancellationToken ct) =>
+        MovieConcurrency.RunAsync(() => SetFlagCoreAsync(movieId, apply, ct));
+
+    private async Task<OperationResult> SetFlagCoreAsync(int movieId, Action<Movie> apply, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies.FindAsync([movieId], ct);

@@ -478,6 +478,7 @@ public class MovieActorAssociationTests
             actor.Aliases.Add(new ActorAlias { Name = "Riona Minami" });
             var duplicated = new Movie { Code = "ABC-123", MetaActresses = "Mikami Yua, Riona Minami" };
             var clean = new Movie { Code = "DEF-456", MetaActresses = "Mikami Yua" };
+            clean.MovieActors.Add(new MovieActor { Actor = actor });
             seed.AddRange(actor, duplicated, clean);
             await seed.SaveChangesAsync();
             (duplicatedId, cleanId) = (duplicated.Id, clean.Id);

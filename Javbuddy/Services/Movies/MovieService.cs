@@ -132,7 +132,10 @@ public interface IMovieService
     /// the edits are still saved and the result is a success whose <see cref="OperationResult.ErrorMessage"/> is the
     /// warning to show. With <paramref name="createMissingNfo"/> false it writes no file at all (the MCP server, which
     /// never writes into the library).</summary>
-    Task<OperationResult> UpdateMetadataAsync(int movieId, MovieMetadataUpdate update, bool createMissingNfo = true, CancellationToken ct = default);
+    /// <param name="loaded">The values the edit started from (the modal's when it opened, a PATCH's when it was read).
+    /// Only the fields that differ from them are written, and when one of those was changed elsewhere since, nothing is
+    /// saved and the result is a conflict (<see cref="OperationResult.IsConflict"/>). Null writes every field.</param>
+    Task<OperationResult> UpdateMetadataAsync(int movieId, MovieMetadataUpdate update, bool createMissingNfo = true, MovieMetadataUpdate? loaded = null, CancellationToken ct = default);
 
     /// <summary>Writes a new .nfo from the movie's stored metadata when its folder has none, then marks the metadata
     /// as coming from a real file (so "Metadata incomplete" no longer lists it). Never touches an existing .nfo.
@@ -184,7 +187,10 @@ public class MovieService(
     IActorPhotoService? actorPhotos = null) : IMovieService
 {
 
-    public async Task<OperationResult> SetVrTypeAsync(int movieId, int fileId, string? vrType, bool detect = false, CancellationToken ct = default)
+    public Task<OperationResult> SetVrTypeAsync(int movieId, int fileId, string? vrType, bool detect = false, CancellationToken ct = default) =>
+        MovieConcurrency.RunAsync(() => SetVrTypeCoreAsync(movieId, fileId, vrType, detect, ct));
+
+    private async Task<OperationResult> SetVrTypeCoreAsync(int movieId, int fileId, string? vrType, bool detect, CancellationToken ct)
     {
         if (!detect && vrType is not null && !VrFormat.All.Contains(vrType))
         {
@@ -207,7 +213,10 @@ public class MovieService(
         return new OperationResult(true);
     }
 
-    public async Task<OperationResult> SetFileContentTypeAsync(int movieId, int fileId, MovieContentType contentType, CancellationToken ct = default)
+    public Task<OperationResult> SetFileContentTypeAsync(int movieId, int fileId, MovieContentType contentType, CancellationToken ct = default) =>
+        MovieConcurrency.RunAsync(() => SetFileContentTypeCoreAsync(movieId, fileId, contentType, ct));
+
+    private async Task<OperationResult> SetFileContentTypeCoreAsync(int movieId, int fileId, MovieContentType contentType, CancellationToken ct)
     {
         if (!Enum.IsDefined(contentType))
         {
@@ -229,7 +238,10 @@ public class MovieService(
         return new OperationResult(true);
     }
 
-    public async Task<OperationResult> SetPrimaryFileAsync(int movieId, int fileId, CancellationToken ct = default)
+    public Task<OperationResult> SetPrimaryFileAsync(int movieId, int fileId, CancellationToken ct = default) =>
+        MovieConcurrency.RunAsync(() => SetPrimaryFileCoreAsync(movieId, fileId, ct));
+
+    private async Task<OperationResult> SetPrimaryFileCoreAsync(int movieId, int fileId, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies.Include(m => m.MovieFiles).FirstOrDefaultAsync(m => m.Id == movieId, ct);
@@ -260,7 +272,10 @@ public class MovieService(
         return new OperationResult(true);
     }
 
-    public async Task ToggleStatusAsync(int movieId, CancellationToken ct = default)
+    public Task ToggleStatusAsync(int movieId, CancellationToken ct = default) =>
+        MovieConcurrency.RetryAsync(() => ToggleStatusCoreAsync(movieId, ct));
+
+    private async Task ToggleStatusCoreAsync(int movieId, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var tracked = await db.Movies.FindAsync([movieId], ct);
@@ -273,7 +288,10 @@ public class MovieService(
         }
     }
 
-    public async Task<bool> ToggleFavoriteAsync(int movieId, CancellationToken ct = default)
+    public Task<bool> ToggleFavoriteAsync(int movieId, CancellationToken ct = default) =>
+        MovieConcurrency.RetryAsync(() => ToggleFavoriteCoreAsync(movieId, ct));
+
+    private async Task<bool> ToggleFavoriteCoreAsync(int movieId, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var tracked = await db.Movies.FindAsync([movieId], ct);
@@ -291,7 +309,10 @@ public class MovieService(
     public Task<bool> SetFavoriteAsync(int movieId, bool isFavorite, CancellationToken ct = default) =>
         SetAsync(movieId, movie => MovieFlags.SetFavorite(movie, isFavorite, DateTime.UtcNow), ct);
 
-    private async Task<bool> SetAsync(int movieId, Func<Movie, bool> apply, CancellationToken ct)
+    private Task<bool> SetAsync(int movieId, Func<Movie, bool> apply, CancellationToken ct) =>
+        MovieConcurrency.RetryAsync(() => SetCoreAsync(movieId, apply, ct));
+
+    private async Task<bool> SetCoreAsync(int movieId, Func<Movie, bool> apply, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var tracked = await db.Movies.FindAsync([movieId], ct);
@@ -305,7 +326,10 @@ public class MovieService(
         return true;
     }
 
-    public async Task<OperationResult> DeleteAsync(int movieId, bool deleteFiles = false, CancellationToken ct = default)
+    public Task<OperationResult> DeleteAsync(int movieId, bool deleteFiles = false, CancellationToken ct = default) =>
+        MovieConcurrency.RunAsync(() => DeleteCoreAsync(movieId, deleteFiles, ct));
+
+    private async Task<OperationResult> DeleteCoreAsync(int movieId, bool deleteFiles, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var tracked = await db.Movies.FindAsync([movieId], ct);
@@ -353,7 +377,10 @@ public class MovieService(
 
     private const string LocalLibraryUnavailable = "The local library isn't available.";
 
-    public async Task<OperationResult> AddActorToMovieAsync(int movieId, int actorId, CancellationToken ct = default)
+    public Task<OperationResult> AddActorToMovieAsync(int movieId, int actorId, CancellationToken ct = default) =>
+        MovieConcurrency.RunAsync(() => AddActorToMovieCoreAsync(movieId, actorId, ct));
+
+    private async Task<OperationResult> AddActorToMovieCoreAsync(int movieId, int actorId, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
@@ -398,7 +425,10 @@ public class MovieService(
         return OperationResult.Ok();
     }
 
-    public async Task<OperationResult> RemoveActorFromMovieAsync(int movieId, int actorId, CancellationToken ct = default)
+    public Task<OperationResult> RemoveActorFromMovieAsync(int movieId, int actorId, CancellationToken ct = default) =>
+        MovieConcurrency.RunAsync(() => RemoveActorFromMovieCoreAsync(movieId, actorId, ct));
+
+    private async Task<OperationResult> RemoveActorFromMovieCoreAsync(int movieId, int actorId, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
@@ -440,7 +470,10 @@ public class MovieService(
         return OperationResult.Ok();
     }
 
-    public async Task<OperationResult> RemoveActorFromMovieAsync(int movieId, string actorName, CancellationToken ct = default)
+    public Task<OperationResult> RemoveActorFromMovieAsync(int movieId, string actorName, CancellationToken ct = default) =>
+        MovieConcurrency.RunAsync(() => RemoveActorFromMovieCoreAsync(movieId, actorName, ct));
+
+    private async Task<OperationResult> RemoveActorFromMovieCoreAsync(int movieId, string actorName, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(actorName))
         {
@@ -489,33 +522,30 @@ public class MovieService(
         return OperationResult.Ok();
     }
 
-    public async Task<OperationResult> UpdateMetadataAsync(int movieId, MovieMetadataUpdate update, bool createMissingNfo = true, CancellationToken ct = default)
+    public async Task<OperationResult> UpdateMetadataAsync(int movieId, MovieMetadataUpdate update, bool createMissingNfo = true, MovieMetadataUpdate? loaded = null, CancellationToken ct = default)
     {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var movie = await db.Movies.Include(m => m.MovieFiles).FirstOrDefaultAsync(m => m.Id == movieId, ct);
-        if (movie is null)
+        string? code = null;
+        var saved = await MovieConcurrency.RunAsync(async () =>
         {
-            return OperationResult.Fail("Movie not found.");
-        }
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
+            var movie = await db.Movies.Include(m => m.MovieFiles).FirstOrDefaultAsync(m => m.Id == movieId, ct);
+            if (movie is null)
+            {
+                return OperationResult.Fail("Movie not found.");
+            }
 
-        movie.Title = update.Title.TrimToNull();
-        movie.MetaTitle = update.MetaTitle.TrimToNull();
-        movie.MetaOriginalTitle = update.MetaOriginalTitle.TrimToNull();
-        movie.MetaReleaseDate = update.MetaReleaseDate;
-        movie.MetaStudio = update.MetaStudio.TrimToNull();
-        movie.MetaLabel = update.MetaLabel.TrimToNull();
-        movie.MetaSeries = update.MetaSeries.TrimToNull();
-        movie.MetaDirector = update.MetaDirector.TrimToNull();
-        movie.MetaDescription = update.MetaDescription.TrimToNull();
-        if (update.ContentType is { } contentType)
-        {
-            movie.ContentType = contentType;
-            // With local versions the primary one is the source of truth (it is mirrored onto the movie on refresh).
-            var primary = movie.MovieFiles.FirstOrDefault(f => f.IsPrimary);
-            if (primary is not null) primary.ContentType = contentType;
-        }
+            var changedElsewhere = ApplyMetadata(movie, update, loaded);
+            if (changedElsewhere.Count > 0)
+            {
+                return OperationResult.ChangedElsewhere(
+                    $"The {string.Join(", ", changedElsewhere)} of this movie {(changedElsewhere.Count == 1 ? "was" : "were")} changed elsewhere since you opened it, so nothing was saved. Reload the movie and try again.");
+            }
 
-        await db.SaveChangesAsync(ct);
+            await db.SaveChangesAsync(ct);
+            code = movie.Code;
+            return OperationResult.Ok();
+        });
+        if (!saved.Success) return saved;
         movieChangeNotifier?.NotifyChanged();
 
         // Never overwrites an existing .nfo — CheckMovieMetadataConflictAsync's
@@ -524,9 +554,9 @@ public class MovieService(
         // already only ever touch the DB. The one exception is a folder with no .nfo at all: there is
         // nothing to conflict with, so the first save creates it.
         string? nfoWarning = null;
-        if (createMissingNfo && localLibraryClient is not null && movie.Code is not null
-            && await localLibraryClient.ResolveNfoFilePathAsync(movie.Code, ct) is null
-            && await localLibraryClient.ResolveMovieFolderPathAsync(movie.Code, ct) is not null)
+        if (createMissingNfo && localLibraryClient is not null && code is not null
+            && await localLibraryClient.ResolveNfoFilePathAsync(code, ct) is null
+            && await localLibraryClient.ResolveMovieFolderPathAsync(code, ct) is not null)
         {
             var created = await CreateNfoAsync(movieId, ct);
             if (!created.Success)
@@ -544,6 +574,51 @@ public class MovieService(
         return new OperationResult(true, nfoWarning);
     }
 
+    /// <summary>Sets the fields the edit changed from <paramref name="loaded"/> (every field without it), and names the
+    /// ones among them that hold neither the loaded value nor the new one: somebody else changed those.</summary>
+    private static List<string> ApplyMetadata(Movie movie, MovieMetadataUpdate update, MovieMetadataUpdate? loaded)
+    {
+        var changedElsewhere = new List<string>();
+        void Apply<T>(string name, Func<MovieMetadataUpdate, T> read, T stored, Action<T> set)
+        {
+            var value = read(update);
+            if (loaded is not null)
+            {
+                var before = read(loaded);
+                if (EqualityComparer<T>.Default.Equals(value, before)) return;
+                if (!EqualityComparer<T>.Default.Equals(stored, before) && !EqualityComparer<T>.Default.Equals(stored, value))
+                {
+                    changedElsewhere.Add(name);
+                }
+            }
+            set(value);
+        }
+        void ApplyText(string name, Func<MovieMetadataUpdate, string?> read, string? stored, Action<string?> set) =>
+            Apply(name, u => read(u).TrimToNull(), stored.TrimToNull(), set);
+
+        ApplyText("title override", u => u.Title, movie.Title, v => movie.Title = v);
+        ApplyText("title", u => u.MetaTitle, movie.MetaTitle, v => movie.MetaTitle = v);
+        ApplyText("original title", u => u.MetaOriginalTitle, movie.MetaOriginalTitle, v => movie.MetaOriginalTitle = v);
+        Apply("release date", u => u.MetaReleaseDate, movie.MetaReleaseDate, v => movie.MetaReleaseDate = v);
+        ApplyText("studio", u => u.MetaStudio, movie.MetaStudio, v => movie.MetaStudio = v);
+        ApplyText("label", u => u.MetaLabel, movie.MetaLabel, v => movie.MetaLabel = v);
+        ApplyText("series", u => u.MetaSeries, movie.MetaSeries, v => movie.MetaSeries = v);
+        ApplyText("director", u => u.MetaDirector, movie.MetaDirector, v => movie.MetaDirector = v);
+        ApplyText("description", u => u.MetaDescription, movie.MetaDescription, v => movie.MetaDescription = v);
+        // Null leaves the content type alone.
+        if (update.ContentType is not null)
+        {
+            Apply("content type", u => u.ContentType, movie.ContentType, v =>
+            {
+                movie.ContentType = v!.Value;
+                // With local versions the primary one is the source of truth (it is mirrored onto the movie on refresh).
+                var primary = movie.MovieFiles.FirstOrDefault(f => f.IsPrimary);
+                if (primary is not null) primary.ContentType = v.Value;
+            });
+        }
+        return changedElsewhere;
+    }
+
     public async Task<OperationResult> CreateNfoAsync(int movieId, CancellationToken ct = default)
     {
         if (localLibraryClient is null)
@@ -553,6 +628,7 @@ public class MovieService(
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies
+            .AsNoTrackingWithIdentityResolution()
             .Include(m => m.MovieActors).ThenInclude(ma => ma.Actor)
             .Include(m => m.MovieTags).ThenInclude(mt => mt.Tag).ThenInclude(t => t.ParentTag)
             .FirstOrDefaultAsync(m => m.Id == movieId, ct);
@@ -566,9 +642,16 @@ public class MovieService(
             return OperationResult.Fail("Couldn't create the .nfo: the movie's folder wasn't found, isn't writable, or already has one.");
         }
 
-        movie.MetaSourceName = LocalLibraryMetadataMapper.LocalSourceName;
-        movie.MetaFetchedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
+        // On a context of its own: writing the file took a while, and the file is there now, so this part is what's redone
+        // when the movie was changed meanwhile.
+        await MovieConcurrency.RetryAsync(async () =>
+        {
+            await using var stampDb = await dbFactory.CreateDbContextAsync(ct);
+            if (await stampDb.Movies.FindAsync([movieId], ct) is not { } created) return;
+            created.MetaSourceName = LocalLibraryMetadataMapper.LocalSourceName;
+            created.MetaFetchedAt = DateTime.UtcNow;
+            await stampDb.SaveChangesAsync(ct);
+        });
         movieChangeNotifier?.NotifyChanged();
         return OperationResult.Ok();
     }
@@ -598,7 +681,10 @@ public class MovieService(
         return new MovieMetadataFetchResult(true, null, scrapeResult.Movie, actresses);
     }
 
-    public async Task<OperationResult> ApplyJavinizerMetadataAsync(int movieId, MovieViewDto scraped, MovieMetadataImportOptions options, CancellationToken ct = default)
+    public Task<OperationResult> ApplyJavinizerMetadataAsync(int movieId, MovieViewDto scraped, MovieMetadataImportOptions options, CancellationToken ct = default) =>
+        MovieConcurrency.RunAsync(() => ApplyJavinizerMetadataCoreAsync(movieId, scraped, options, ct), maxAttempts: 1);
+
+    private async Task<OperationResult> ApplyJavinizerMetadataCoreAsync(int movieId, MovieViewDto scraped, MovieMetadataImportOptions options, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies.FindAsync([movieId], ct);

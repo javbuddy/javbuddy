@@ -6,8 +6,8 @@ namespace Javbuddy.Startup.Api;
 /// <summary>The <c>/api/v1/actors</c> writes: add, profile edit, favorite, refresh from the library, aliases, and merging
 /// and deleting an actor. Each acts through the same service the actor pages use and the shared
 /// <see cref="ApiActorOperations"/> the MCP tools use. An unknown actor (or alias) in the path is a 404, a name another
-/// actor already has a 409 naming that actor, and a service that refuses a 422 with its reason. Each answers with the
-/// actor as it is afterwards (a merge with the actor merged into), except a delete, which answers 204.</summary>
+/// actor already has a 409 naming that actor, an edit that kept losing to changes made elsewhere a 409 too, and a
+/// service that refuses a 422 with its reason. Each answers with the actor as it is afterwards (a merge with the actor merged into), except a delete, which answers 204.</summary>
 public static class ActorWriteApiEndpoints
 {
     public static void MapActorWriteApiEndpoints(this RouteGroupBuilder api)
@@ -54,6 +54,7 @@ public static class ActorWriteApiEndpoints
             .Produces<ActorDetail>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         actors.MapDelete("/{id:int}/aliases/{aliasId:int}", RemoveAliasAsync)
@@ -61,6 +62,7 @@ public static class ActorWriteApiEndpoints
             .WithDescription("Movies credited only under that alias are no longer linked to the actor.")
             .Produces<ActorDetail>()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         actors.MapPost("/{id:int}/merge", MergeAsync)
@@ -70,6 +72,7 @@ public static class ActorWriteApiEndpoints
             .Produces<ActorDetail>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         actors.MapDelete("/{id:int}", DeleteAsync)

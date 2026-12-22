@@ -3,7 +3,6 @@ using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.MediaInfo;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -116,7 +115,7 @@ public class LocalLibraryClientTests
         };
         var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
 
-        var client = new LocalLibraryClient(factory, config, new MemoryCache(new MemoryCacheOptions()), Substitute.For<IMediaInfoProber>(), NullLogger<LocalLibraryClient>.Instance);
+        var client = new LocalLibraryClient(factory, config, new LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>(), NullLogger<LocalLibraryClient>.Instance);
         var paths = await client.GetRootPathsAsync();
 
         Assert.Equal(2, paths.Count);
@@ -136,7 +135,7 @@ public class LocalLibraryClientTests
             ["LocalLibrary:RootPaths:1"] = missing
         }).Build();
 
-        var client = new LocalLibraryClient(factory, config, new MemoryCache(new MemoryCacheOptions()), Substitute.For<IMediaInfoProber>(), NullLogger<LocalLibraryClient>.Instance);
+        var client = new LocalLibraryClient(factory, config, new LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>(), NullLogger<LocalLibraryClient>.Instance);
 
         Assert.Equal([missing], await client.GetUnreachableRootPathsAsync());
     }
@@ -152,7 +151,7 @@ public class LocalLibraryClientTests
         }
 
         var config = new ConfigurationBuilder().Build();
-        var client = new LocalLibraryClient(factory, config, new MemoryCache(new MemoryCacheOptions()), Substitute.For<IMediaInfoProber>(), NullLogger<LocalLibraryClient>.Instance);
+        var client = new LocalLibraryClient(factory, config, new LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>(), NullLogger<LocalLibraryClient>.Instance);
         var paths = await client.GetRootPathsAsync();
 
         Assert.Equal(2, paths.Count);
@@ -207,7 +206,7 @@ public class LocalLibraryClientTests
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = root.Path })
             .Build();
-        return new LocalLibraryClient(factory, config, new MemoryCache(new MemoryCacheOptions()), mediaInfoProber ?? Substitute.For<IMediaInfoProber>(), NullLogger<LocalLibraryClient>.Instance, trickplayTrigger, mainVideoChanged);
+        return new LocalLibraryClient(factory, config, new LibraryFolderIndexCache(), mediaInfoProber ?? Substitute.For<IMediaInfoProber>(), NullLogger<LocalLibraryClient>.Instance, trickplayTrigger, mainVideoChanged);
     }
 
     [Fact]
