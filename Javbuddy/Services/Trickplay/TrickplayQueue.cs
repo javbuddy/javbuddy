@@ -15,7 +15,7 @@ namespace Javbuddy.Services.Trickplay;
 /// file identity until the app restarts or a manual rescan asks for it. While it has work, the sidebar's task indicator shows its
 /// progress (TaskActivityTracker), since a library backfill can run for days: the current movie's
 /// percentage and an estimate of the time left for the whole queue.</summary>
-public sealed class TrickplayQueue(IServiceScopeFactory scopeFactory, TaskActivityTracker activities, TimeProvider timeProvider, ILogger<TrickplayQueue> logger) : BackgroundService
+public sealed class TrickplayQueue(IServiceScopeFactory scopeFactory, TaskActivityTracker activities, TimeProvider timeProvider, ILogger<TrickplayQueue> logger, DatabaseMaintenanceGate? maintenanceGate = null) : BackgroundService
 {
     private const string ActivityName = "Trickplay";
 
@@ -104,6 +104,7 @@ public sealed class TrickplayQueue(IServiceScopeFactory scopeFactory, TaskActivi
             using var span = JavbuddyTracing.StartRoot("trickplay generate", new KeyValuePair<string, object?>("javbuddy.movie.code", job.Code));
             try
             {
+                using var access = maintenanceGate is null ? null : await maintenanceGate.EnterSharedAsync(stoppingToken);
                 await using var scope = scopeFactory.CreateAsyncScope();
                 var result = await scope.ServiceProvider.GetRequiredService<ITrickplayGenerator>()
                     .GenerateAsync(job.MovieId, new ImmediateProgress<FfmpegProgress>(Report), job.Identity, stoppingToken);

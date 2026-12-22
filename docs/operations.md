@@ -31,7 +31,7 @@ Startup problems (a setting that doesn't parse, a database from a newer version,
 ## Health and metrics
 
 - `/healthz/live`: answers 200 whenever the process is serving, without checking anything.
-- `/healthz/ready`: 200 only when the database answers; 503 otherwise.
+- `/healthz/ready`: 200 only when the database answers; 503 otherwise, including when it takes longer than 3 seconds.
 - `/metrics`: Prometheus metrics, including Javbuddy's own series (see [Metrics](configuration.md#metrics-prometheus)).
 
 None of the three needs a login, so don't publish them beyond where you trust (see [Reverse proxy](reverse-proxy.md#behind-an-authenticating-proxy)). Point your orchestrator or uptime monitor at `/healthz/ready`.

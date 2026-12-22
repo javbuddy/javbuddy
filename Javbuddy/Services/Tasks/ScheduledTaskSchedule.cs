@@ -18,6 +18,40 @@ public static class ScheduledTaskSchedule
     /// <summary>How soon a failed run is retried (or the interval, when that's shorter).</summary>
     public static readonly TimeSpan FailureRetryDelay = TimeSpan.FromHours(1);
 
+    /// <summary>The longest wait after a run that did nothing because the task's feature is off.</summary>
+    public static readonly TimeSpan OffRecheckInterval = TimeSpan.FromDays(1);
+
+    /// <summary>How far apart the scheduler sets the first runs of tasks it sees for the first time together.</summary>
+    public static readonly TimeSpan FirstRunStagger = TimeSpan.FromMinutes(30);
+
+    /// <summary>The interval to work out the task's next due time with: its own, or <see cref="OffRecheckInterval"/> when
+    /// that's shorter and <paramref name="lastFinishedRun"/> only found the feature off.</summary>
+    public static TimeSpan IntervalAfter(IScheduledTask task, ScheduledTaskRun? lastFinishedRun)
+    {
+        var interval = task.GetInterval();
+        var wasOff = lastFinishedRun is { Success: true, ResultSummary: { } summary } && summary == task.OffSummary;
+        return wasOff && interval > OffRecheckInterval ? OffRecheckInterval : interval;
+    }
+
+    /// <summary>The first-seen times to store for <paramref name="tasks"/>, all seen for the first time at
+    /// <paramref name="nowUtc"/>. On a new database that's every task, and the daily ones would all come due on the same
+    /// tick a day later, so each task that waits an interval of an hour or more for its first run counts as seen
+    /// <see cref="FirstRunStagger"/> after the one before it.</summary>
+    public static List<ScheduledTaskBaseline> NewBaselines(IEnumerable<IScheduledTask> tasks, DateTime nowUtc)
+    {
+        var staggered = 0;
+        return tasks
+            .DistinctBy(t => t.Name, StringComparer.Ordinal)
+            .Select(t => new ScheduledTaskBaseline
+            {
+                TaskName = t.Name,
+                FirstSeenAt = t.RunImmediatelyWhenNeverRun || t.GetInterval() < TimeSpan.FromHours(1)
+                    ? nowUtc
+                    : nowUtc + FirstRunStagger * staggered++,
+            })
+            .ToList();
+    }
+
     /// <summary>A task is due one interval after its last successful run ended. A never-succeeded task is due one
     /// interval after it was first seen (<paramref name="firstSeenUtc"/>), or at once when
     /// <paramref name="runImmediatelyWhenNeverRun"/>. A run that ended without succeeding after that:

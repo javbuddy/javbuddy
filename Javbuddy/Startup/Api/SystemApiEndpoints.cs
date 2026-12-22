@@ -27,7 +27,7 @@ public static class SystemApiEndpoints
 
         system.MapPost("/tasks/{slug}/run", RunTaskAsync)
             .WithSummary("Run a task now, as System > Tasks' Run now does")
-            .WithDescription("Answers 202 once the run is queued, with Location pointing at the task to poll; a task already running is a 409.")
+            .WithDescription("Answers 202 once the run is queued, with Location pointing at the task to poll; a task already running is a 409. A run queued during a database vacuum starts, and shows up in the task's runs, once the vacuum is over.")
             .Produces<TaskDetail>(StatusCodes.Status202Accepted)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);

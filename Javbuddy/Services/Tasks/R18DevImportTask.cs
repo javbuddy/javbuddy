@@ -4,7 +4,7 @@ namespace Javbuddy.Services.Tasks;
 
 /// <summary>Downloads and imports the r18.dev database dump into its sidecar SQLite file (see
 /// R18DevDumpImporter), on a weekly interval matching r18.dev's own Tuesday publish cadence.
-/// A no-op — skipped, not run — while the r18.dev metadata source is disabled in Settings, since
+/// A no-op — skipped, not run, and checked again daily — while the r18.dev metadata source is disabled in Settings, since
 /// the whole feature is opt-in.</summary>
 public class R18DevImportTask(IR18DevDumpImporter importer, IR18DevSettingsService settingsService) : IScheduledTask
 {
@@ -18,13 +18,15 @@ public class R18DevImportTask(IR18DevDumpImporter importer, IR18DevSettingsServi
         "Downloads and imports the weekly r18.dev database dump for local metadata lookups. Skipped " +
         "while the r18.dev metadata source is disabled in Settings.";
 
+    public string? OffSummary => "skipped — r18.dev metadata source is disabled";
+
     public TimeSpan GetInterval() => Interval;
 
     public async Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress)
     {
         if (!(await settingsService.GetEffectiveAsync(ct)).Enabled)
         {
-            return "skipped — r18.dev metadata source is disabled";
+            return OffSummary;
         }
 
         var result = await importer.ImportAsync(progress, ct);

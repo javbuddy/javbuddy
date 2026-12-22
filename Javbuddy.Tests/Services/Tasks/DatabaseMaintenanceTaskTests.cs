@@ -1,5 +1,8 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Metrics;
+using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Tasks;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -50,6 +53,52 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
         }
         Assert.True(new FileInfo(dbPath).Length < sizeWithFreePages / 2, "the space should be returned to the disk too");
         Assert.StartsWith("optimized statistics, vacuumed ", summary);
+    }
+
+    [Fact]
+    public async Task ThroughTheRunner_WaitsForOtherBackgroundWork_ThenVacuums()
+    {
+        var dbPath = Path.Combine(dir.FullName, "busy.db");
+        var factory = new Factory(new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite($"Data Source={dbPath};Pooling=False")
+            .AddInterceptors(new SqlitePragmaInterceptor())
+            .Options);
+        await using (var db = factory.CreateDbContext())
+        {
+            await db.Database.EnsureCreatedAsync();
+            SqlitePragmaInterceptor.EnableWal(db.Database, NullLogger.Instance);
+            db.Tags.AddRange(Enumerable.Range(0, 4000).Select(i => new Tag { Name = $"Tag {i} {new string('x', 150)}" }));
+            await db.SaveChangesAsync();
+            await db.Tags.Where(t => t.Id > 100).ExecuteDeleteAsync();
+        }
+        var gate = new DatabaseMaintenanceGate();
+        using var metrics = new JavbuddyMetrics();
+        var runner = new ScheduledTaskRunner(factory, metrics, new ScheduledTaskChangeNotifier(), new ScheduledTaskCancellationRegistry(),
+            new ScheduledTaskRunTracker(), NullLogger<ScheduledTaskRunner>.Instance, gate);
+        var rescan = await gate.EnterSharedAsync();
+
+        // The task's own run must not hold the shared access its vacuum waits on.
+        var run = runner.RunAsync(new DatabaseMaintenanceTask(factory, gate), CancellationToken.None);
+        await using (var db = factory.CreateDbContext())
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(30);
+            while (!await db.ScheduledTaskRuns.AnyAsync(r => r.ProgressStage == "Waiting for other background work to finish"))
+            {
+                Assert.True(DateTime.UtcNow < deadline, "the run never reported that it's waiting");
+                await Task.Delay(100);
+            }
+            Assert.True(await SqliteMaintenance.GetFreeBytesAsync(db.Database, CancellationToken.None) > 0, "it must not vacuum while other work runs");
+        }
+        Assert.False(run.IsCompleted);
+
+        rescan.Dispose();
+        await run.WaitAsync(TimeSpan.FromSeconds(30));
+
+        await using var check = factory.CreateDbContext();
+        var row = await check.ScheduledTaskRuns.SingleAsync();
+        Assert.True(row.Success, row.ErrorMessage);
+        Assert.StartsWith("optimized statistics, vacuumed ", row.ResultSummary);
+        Assert.True(gate.EnterSharedAsync().IsCompletedSuccessfully, "the vacuum must release its access");
     }
 
     [Fact]

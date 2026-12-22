@@ -9,15 +9,19 @@ namespace Javbuddy.Services.Tasks;
 /// <summary>Keeps the SQLite database healthy: refreshes the query planner's statistics, without which it guesses how
 /// selective each index is, and vacuums the file to return the free pages that deleted rows leave behind (nothing
 /// else ever shrinks it). The vacuum rewrites the whole file and holds the write lock meanwhile, so it only runs once
-/// free pages make up a worthwhile share of the file. On Postgres it runs <c>VACUUM (ANALYZE)</c> instead, which does
+/// free pages make up a worthwhile share of the file, and waits until no other background work is running, which waits
+/// for it in turn (<see cref="DatabaseMaintenanceGate"/>). On Postgres it runs <c>VACUUM (ANALYZE)</c> instead, which does
 /// the same without locking anyone out (autovacuum also runs it on its own schedule).</summary>
-public sealed class DatabaseMaintenanceTask(IDbContextFactory<AppDbContext> dbFactory) : IScheduledTask
+public sealed class DatabaseMaintenanceTask(IDbContextFactory<AppDbContext> dbFactory, DatabaseMaintenanceGate? maintenanceGate = null) : IScheduledTask
 {
     private const double MinFreeShareToVacuum = 0.10;
+    private static readonly TimeSpan WaitNoticeDelay = TimeSpan.FromSeconds(2);
 
     public string Name => "Database Maintenance";
 
     public string Description => "Refreshes the database's query planner statistics and vacuums it to reclaim unused space.";
+
+    public bool EntersMaintenanceGateItself => true;
 
     public TimeSpan GetInterval() => TimeSpan.FromDays(7);
 
@@ -33,29 +37,61 @@ public sealed class DatabaseMaintenanceTask(IDbContextFactory<AppDbContext> dbFa
         await SqliteMaintenance.OptimizeAsync(db.Database, ct);
 
         progress.Report(new TaskProgress(1, 2, "Vacuuming"));
+        if (await FindReasonToSkipVacuumAsync(db, ct) is { } reason)
+        {
+            progress.Report(new TaskProgress(2, 2, "Vacuuming"));
+            return $"optimized statistics, skipped vacuum{reason}";
+        }
+
+        using var access = await EnterExclusiveAsync(ct, progress);
+        // The wait can take hours, over which free pages get reused and the disk fills up.
+        if (await FindReasonToSkipVacuumAsync(db, ct) is { } laterReason)
+        {
+            progress.Report(new TaskProgress(2, 2, "Vacuuming"));
+            return $"optimized statistics, skipped vacuum{laterReason}";
+        }
+
         var sizeBefore = await SqliteMaintenance.GetSizeBytesAsync(db.Database, ct);
-        var freeBytes = await SqliteMaintenance.GetFreeBytesAsync(db.Database, ct);
-        if (freeBytes < sizeBefore * MinFreeShareToVacuum)
-        {
-            progress.Report(new TaskProgress(2, 2, "Vacuuming"));
-            return $"optimized statistics, skipped vacuum ({ByteSizeFormatter.Format(freeBytes)} free of {ByteSizeFormatter.Format(sizeBefore)})";
-        }
-
-        if (new SqliteConnectionStringBuilder(db.Database.GetConnectionString()).DataSource is { Length: > 0 } dataSource
-            && dataSource != ":memory:"
-            && FindDiskSpaceShortfall(sizeBefore - freeBytes, Path.GetFullPath(dataSource), Path.GetFullPath(StartupTempFiles.SqliteTempPath()), DiskSpaceGuard.VolumeOf) is { } shortfall)
-        {
-            progress.Report(new TaskProgress(2, 2, "Vacuuming"));
-            return $"optimized statistics, skipped vacuum: it needs {ByteSizeFormatter.Format(shortfall.Needed)} free on {shortfall.Root}, "
-                + $"which has {ByteSizeFormatter.Format(shortfall.Available)}";
-        }
-
         var logTruncated = await SqliteMaintenance.VacuumAsync(db.Database, ct);
         var sizeAfter = await SqliteMaintenance.GetSizeBytesAsync(db.Database, ct);
         progress.Report(new TaskProgress(2, 2, "Vacuuming"));
 
         var summary = $"optimized statistics, vacuumed {ByteSizeFormatter.Format(sizeBefore)} → {ByteSizeFormatter.Format(sizeAfter)}";
         return logTruncated ? summary : summary + "; the write-ahead log was in use and shrinks at its next checkpoint";
+    }
+
+    private async Task<IDisposable?> EnterExclusiveAsync(CancellationToken ct, IProgress<TaskProgress> progress)
+    {
+        if (maintenanceGate is null) return null;
+
+        var entering = maintenanceGate.EnterExclusiveAsync(ct);
+        // Reported only once the wait outlasts the run's progress throttle, which would drop it right after the last report.
+        if (await Task.WhenAny(entering, Task.Delay(WaitNoticeDelay, CancellationToken.None)) != entering)
+        {
+            progress.Report(new TaskProgress(1, 2, "Waiting for other background work to finish"));
+        }
+        var access = await entering;
+        progress.Report(new TaskProgress(1, 2, "Vacuuming"));
+        return access;
+    }
+
+    /// <summary>Why a vacuum isn't worth it or possible now, to follow "skipped vacuum" in the summary; null to go ahead.</summary>
+    private static async Task<string?> FindReasonToSkipVacuumAsync(AppDbContext db, CancellationToken ct)
+    {
+        var size = await SqliteMaintenance.GetSizeBytesAsync(db.Database, ct);
+        var freeBytes = await SqliteMaintenance.GetFreeBytesAsync(db.Database, ct);
+        if (freeBytes < size * MinFreeShareToVacuum)
+        {
+            return $" ({ByteSizeFormatter.Format(freeBytes)} free of {ByteSizeFormatter.Format(size)})";
+        }
+
+        if (new SqliteConnectionStringBuilder(db.Database.GetConnectionString()).DataSource is { Length: > 0 } dataSource
+            && dataSource != ":memory:"
+            && FindDiskSpaceShortfall(size - freeBytes, Path.GetFullPath(dataSource), Path.GetFullPath(StartupTempFiles.SqliteTempPath()), DiskSpaceGuard.VolumeOf) is { } shortfall)
+        {
+            return $": it needs {ByteSizeFormatter.Format(shortfall.Needed)} free on {shortfall.Root}, which has {ByteSizeFormatter.Format(shortfall.Available)}";
+        }
+        return null;
     }
 
     private static async Task<string> RunPostgresAsync(AppDbContext db, CancellationToken ct, IProgress<TaskProgress> progress)
