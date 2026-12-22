@@ -47,16 +47,19 @@ public static class MovieWriteApiEndpoints
 
         movies.MapPut("/{id:int}/status", SetStatusAsync)
             .WithSummary("Set the movie's status: wanted or got")
+            .WithDescription("A 409 means the movie kept being changed elsewhere: read it again, then retry.")
             .Produces<MovieDetail>()
             .ProducesValidationProblem()
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
 
         movies.MapPut("/{id:int}/favorite", SetFavoriteAsync)
             .WithSummary("Set whether the movie is a favorite")
-            .WithDescription("Favoriting a favorite keeps the time it was first favorited.")
+            .WithDescription("Favoriting a favorite keeps the time it was first favorited. A 409 means the movie kept being changed elsewhere: read it again, then retry.")
             .Produces<MovieDetail>()
             .ProducesValidationProblem()
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
 
         movies.MapPut("/{id:int}/broken-bframes", SetBrokenBFramesAsync)
             .WithSummary("Flag or unflag the movie's video as having broken B-frames")
@@ -78,6 +81,7 @@ public static class MovieWriteApiEndpoints
 
         movies.MapPatch("/{id:int}/files/{fileId:int}", PatchFileAsync)
             .WithSummary("Make a version primary, or set its VR format or content type; returns the movie's versions")
+            .WithDescription("Applies the content type, then the VR format, then primary. A 409 or 422 stops there, and what was applied before it stays saved: read the movie again before retrying.")
             .Accepts<MovieFilePatch>("application/json")
             .Produces<IReadOnlyList<MovieVersion>>()
             .ProducesValidationProblem()

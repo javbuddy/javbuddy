@@ -31,7 +31,7 @@ Use this skill when:
 4. **Async Everywhere** - Prefer async APIs with proper cancellation support
 5. **Zero-Allocation Patterns** - Use `Span<T>` and `Memory<T>` for performance-critical code
 6. **API Design** - Accept abstractions, return appropriately specific types
-7. **Composition Over Inheritance** - Avoid abstract base classes, prefer composition
+7. **Composition Over Inheritance** - Prefer composition; abstract base classes only where the project prescribes them
 8. **Value Objects as Structs** - Use `readonly record struct` for value objects
 9. **Primary Constructors** - For classes/records whose constructor body is trivial (field assignment or a pure base-call forward), use a C# 12 primary constructor rather than a traditional constructor+field pair. A constructor with real logic in its body is correctly left traditional.
 
@@ -201,7 +201,7 @@ public sealed class EmailService
 
 ## Composition Over Inheritance
 
-**Avoid abstract base classes.** Use interfaces + composition. Use static helpers for shared logic. Use records with factory methods for variants.
+**Avoid abstract base classes**, except the infrastructure ones `AGENTS.md` and `docs/architecture.md` prescribe (`ApiClientBase<TSettings>`, `ThrottledScrapeClientBase<TSettings>`). Use interfaces + composition. Use static helpers for shared logic. Use records with factory methods for variants.
 
 See [composition-and-error-handling.md](composition-and-error-handling.md) for full examples.
 

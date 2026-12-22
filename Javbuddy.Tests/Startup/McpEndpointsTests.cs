@@ -1204,6 +1204,17 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
     }
 
     [Fact]
+    public async Task GrabRelease_WithABlankReleaseId_NamesTheSearchTool_NotTheRestRoute()
+    {
+        await using var client = await ConnectAsync();
+
+        var refused = await CallAsync(client, "grab_release", new() { ["movieId"] = 1, ["releaseId"] = " " });
+
+        Assert.Contains("search_releases", Text(refused));
+        Assert.DoesNotContain("/movies/", Text(refused));
+    }
+
+    [Fact]
     public async Task SearchReleases_ReturnsTheTop50BySeeders_WithTheTotal()
     {
         await SeedAsync(new Movie { Code = "MCPTOP-1" });

@@ -193,6 +193,22 @@ public sealed class McpResolversTests
     }
 
     [Fact]
+    public async Task CheckApprovedTag_RefusesAsResolvingByIdDoes_WithoutCountingItsUses()
+    {
+        tags.GetByIdAsync(1, Arg.Any<CancellationToken>()).Returns(new Tag { Id = 1, Name = "Drama" });
+        tags.GetByIdAsync(2, Arg.Any<CancellationToken>()).Returns(new Tag { Id = 2, Name = "New", NeedsReview = true, ParentTag = new Tag { Name = "Genre" } });
+        tags.GetByIdAsync(3, Arg.Any<CancellationToken>()).Returns(new Tag { Id = 3, Name = "Tall", IsActorTag = true });
+
+        Assert.Null(await McpResolvers.CheckApprovedTagAsync(1, tags, default));
+        var awaiting = await McpResolvers.CheckApprovedTagAsync(2, tags, default);
+        Assert.Equal(ApiErrorKind.Unprocessable, awaiting!.Kind);
+        Assert.Contains("Genre › New", awaiting.Message);
+        Assert.Equal(ApiErrorKind.NotFound, (await McpResolvers.CheckApprovedTagAsync(3, tags, default))!.Kind);
+        Assert.Equal(ApiErrorKind.NotFound, (await McpResolvers.CheckApprovedTagAsync(4, tags, default))!.Kind);
+        await tags.DidNotReceiveWithAnyArgs().GetTagItemAsync(default, default);
+    }
+
+    [Fact]
     public void Name_IsTheArgumentsWireName_OrNullWhenLeftOut()
     {
         Assert.Equal("got", McpResolvers.Name<ApiMovieStatus>(ApiMovieStatus.Got));

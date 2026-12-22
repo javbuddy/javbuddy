@@ -28,10 +28,17 @@ public sealed class McpDownloadDestructiveTools(
     public async Task<CallToolResult> GrabRelease(
         [Description("The movie's id, as search_releases returned it.")] int movieId,
         [Description("The release's releaseId from search_releases.")] string releaseId,
-        CancellationToken ct = default) =>
-        McpToolResults.From(
+        CancellationToken ct = default)
+    {
+        // The shared operation's message names the REST route.
+        if (string.IsNullOrWhiteSpace(releaseId))
+        {
+            return McpToolResults.Error(ApiError.Invalid("releaseId", "releaseId is required: one search_releases returned."));
+        }
+        return McpToolResults.From(
             await ApiDownloadOperations.GrabAsync(movieId, releaseId, details, qBittorrent, grabs, handoffs, ct),
             grab => $"Sent \"{grab.Title}\" to qBittorrent for {grab.Code} (movie id {grab.MovieId}); it's in the queue.");
+    }
 
     [McpServerTool(Name = "remove_download", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(QueueRemoval))]

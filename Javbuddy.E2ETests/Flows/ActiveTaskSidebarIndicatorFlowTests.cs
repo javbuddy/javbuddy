@@ -58,7 +58,6 @@ public class ActiveTaskSidebarIndicatorFlowTests
                 Assert.InRange(Math.Abs(buttonBounds.Y + buttonBounds.Height - height), 0, 1);
             }
 
-            await page.ScreenshotAsync(new() { Path = Path.Combine(Path.GetTempPath(), "javbuddy-115-sidebar.png") });
             await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
 
             lookupGate.SetResult();
