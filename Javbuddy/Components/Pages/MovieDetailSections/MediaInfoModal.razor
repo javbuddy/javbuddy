@@ -79,8 +79,7 @@
     // Sorted once per Movie value and only while the modal is open (the closed modal renders nothing),
     // not on every render; a new parameter set drops the cache.
     private IReadOnlyList<MovieFile> Files => sortedFiles ??= Movie.MovieFiles
-        .OrderByDescending(f => f.IsPrimary)
-        .ThenBy(f => f.FileName, StringComparer.OrdinalIgnoreCase)
+        .MainFirst()
         .ToList();
 
     // The active file starts at the primary one each time the modal opens, not on every parameter set.

@@ -14,7 +14,7 @@ namespace Javbuddy.Services.Mcp;
 [McpServerToolType]
 public sealed class McpActorPhotoDestructiveTools(IHttpContextAccessor http, IActorService actors, IActorPhotoService photos, IActorImageCacheService images)
 {
-    private string PathBase => http.HttpContext?.Request.PathBase.Value ?? "";
+    private string PathBase => http.PathBase();
 
     [McpServerTool(Name = "delete_actor_photo", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpDeleted))]

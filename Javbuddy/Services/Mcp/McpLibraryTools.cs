@@ -26,7 +26,7 @@ public sealed class McpLibraryTools(
     /// <summary>The most tags one approve_tags or ignore_tags call may take, as for the REST bulk route.</summary>
     public const int MaxBulkTags = 500;
 
-    private string PathBase => http.HttpContext?.Request.PathBase.Value ?? "";
+    private string PathBase => http.PathBase();
 
     [McpServerTool(Name = "list_actors", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<ActorSummary>))]

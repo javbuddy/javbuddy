@@ -28,7 +28,7 @@ public sealed class McpMovieTools(
     ITagService tags,
     IActorService actors)
 {
-    private string PathBase => http.HttpContext?.Request.PathBase.Value ?? "";
+    private string PathBase => http.PathBase();
 
     [McpServerTool(Name = "search_library", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(SearchResponse))]
@@ -199,9 +199,10 @@ public sealed class McpMovieTools(
         CancellationToken ct = default) =>
         await McpPaging.PageAsync(take, t => ApiMovieOperations.GetMissingAsync(desc, skip, t, grid, PathBase, ct), "wanted movies");
 
-    internal static string MovieSummaryLine(MovieDetail movie) =>
-        $"{movie.Code} (id {movie.Id}): {movie.Title ?? "(no title)"}, {ApiEnum.Name(movie.Status)}{(movie.IsFavorite ? ", favorite" : "")}.";
+    internal static string MovieSummaryLine(MovieDetail movie) => MovieSummaryLine(movie.Code, movie.Id, movie.Title, movie.Status, movie.IsFavorite);
 
-    internal static string MovieSummaryLine(McpMovieState movie) =>
-        $"{movie.Code} (id {movie.Id}): {movie.Title ?? "(no title)"}, {ApiEnum.Name(movie.Status)}{(movie.IsFavorite ? ", favorite" : "")}.";
+    internal static string MovieSummaryLine(McpMovieState movie) => MovieSummaryLine(movie.Code, movie.Id, movie.Title, movie.Status, movie.IsFavorite);
+
+    private static string MovieSummaryLine(string code, int id, string? title, ApiMovieStatus status, bool isFavorite) =>
+        $"{code} (id {id}): {title ?? "(no title)"}, {ApiEnum.Name(status)}{(isFavorite ? ", favorite" : "")}.";
 }

@@ -1,4 +1,5 @@
 using System.Net;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.MovieDiscovery.Sources;
 using Javbuddy.Tests.TestSupport;
 
@@ -35,5 +36,21 @@ public class UpTimelyDiscoverySourceTests
 
         Assert.Equal(fixture.SingleCardCode, item.Code);
         Assert.Equal([fixture.SingleCardGalleryImage1, fixture.SingleCardGalleryImage2], item.GalleryImageUrls);
+    }
+
+    [Fact]
+    public async Task ScanAsync_APageOverTheSizeCap_IsSkipped_InsteadOfBeingReadWhole()
+    {
+        var fixture = UpTimelySiteFixtures.All.Values.First();
+        var handler = new FakeHttpMessageHandler((request, _) =>
+        {
+            var content = request.RequestUri!.AbsolutePath == "/works/list/release"
+                ? fixture.SingleCardReleaseListingHtml + new string(' ', (int)ScraperDefaults.MaxPageBytes)
+                : "";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(content) });
+        });
+        var source = new UpTimelyDiscoverySource(fixture.BaseUrl, fixture.SourceName, logo: null, fixture.Studio, new FakeHttpClientFactory(handler));
+
+        Assert.Empty(await source.ScanAsync());
     }
 }

@@ -143,7 +143,7 @@ public class MovieHighlightService(IDbContextFactory<AppDbContext> dbFactory, IH
                         .ToList();
                     var tags = h.HighlightTags
                         .Select(ht => new SceneTagItem(ht.TagId, ht.Tag.Name, ht.Tag.ParentTag?.Name) { PropagatesDown = ht.PropagatesDown })
-                        .OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)
+                        .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
                         .ToList();
                     return new HighlightItem(h.Id, i + 1,
                         HighlightRanges.DisplayTitle(h.Title, i + 1, ActorTagLabel.ActorsToName(effectiveActors.Actors.Select(a => a.Name), castCount), tags.Select(t => t.Name)), h.Title,

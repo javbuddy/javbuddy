@@ -1108,4 +1108,44 @@ public class ImageCacheTaskTests
         Assert.Single(verifyDb.CachedImages);
         Assert.Equal("new", await File.ReadAllTextAsync(path));
     }
+
+    [Fact]
+    public async Task RunAsync_CancelledDuringTheFileSweep_EndsAsCancelled_NotAsFinished()
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempCacheRoot();
+        using var cts = new CancellationTokenSource();
+        var stray = cache.GetStoragePath(Guid.NewGuid());
+        await WriteOldFileAsync(stray, "stray");
+        // Cancelled when the sweep reads the cache folder, after the last database query.
+        var cancelling = new CancellingCache(cache, cts);
+        var library = CreateLocalLibraryClient();
+        var movies = Substitute.For<ILocalImageCacheService>();
+        var actors = Substitute.For<IActorImageCacheService>();
+        var task = new ImageCacheTask(library, library, movies, actors, cancelling, factory);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.RunAsync(cts.Token, NoopProgress));
+
+        Assert.True(File.Exists(stray));
+    }
+
+    private sealed class CancellingCache(ILocalImageCache inner, CancellationTokenSource cts) : ILocalImageCache
+    {
+        public string RootPath
+        {
+            get
+            {
+                cts.Cancel();
+                return inner.RootPath;
+            }
+        }
+
+        public int QualityFull => inner.QualityFull;
+
+        public int QualityThumb => inner.QualityThumb;
+
+        public ImageCacheSettings Settings => inner.Settings;
+
+        public string GetStoragePath(Guid storageId) => inner.GetStoragePath(storageId);
+    }
 }

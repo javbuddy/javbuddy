@@ -201,6 +201,7 @@ public class RemoteImageDownloaderTests
     [Theory]
     [InlineData(null, true)]
     [InlineData("image/webp", true)]
+    [InlineData("Image/JPEG", true)]
     [InlineData("application/octet-stream", true)]
     [InlineData("binary/octet-stream", true)]
     [InlineData("text/html", false)]

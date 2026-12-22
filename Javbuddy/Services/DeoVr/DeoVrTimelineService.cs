@@ -2,6 +2,7 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.Trickplay;
 using Microsoft.EntityFrameworkCore;
 
@@ -74,10 +75,7 @@ public sealed class DeoVrTimelineService(
             files = await db.MovieFiles.AsNoTracking().Where(f => f.Movie.Code == code).ToListAsync(ct);
         }
         // The same main file DeoVrService.GetVideoAsync points the timeline at.
-        var primary = files
-            .OrderByDescending(f => f.IsPrimary)
-            .ThenBy(f => f.FileName, StringComparer.OrdinalIgnoreCase)
-            .FirstOrDefault();
+        var primary = files.MainFirst().FirstOrDefault();
         var identity = primary is null ? null : TrickplayIdentity.For(primary.FileName, primary.DurationSeconds, primary.Width, primary.Height);
         if (identity is null || await store.GetSetAsync(code, identity, ct) is not { } set) return null;
 

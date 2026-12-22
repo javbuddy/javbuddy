@@ -79,8 +79,7 @@ public static class ServiceRegistration
         services.AddHttpClient(RemoteImageDownloader.ImportClientName)
             .ConfigureHttpClient(client => client.DefaultRequestHeaders.UserAgent.ParseAdd(defaultUserAgent))
             .ConfigurePrimaryHttpMessageHandler(PublicAddressGuard.CreateHandler);
-        // Backs LibraryFolderResolver's short-lived cache of each library root's top-level folder listing —
-        // see GetRootFolderIndex for why a poster request must not enumerate a network share.
+        // Remembers for a few minutes which remote covers couldn't be downloaded or decoded (see RemotePosterCropService).
         services.AddMemoryCache();
 
         return services;

@@ -1,4 +1,5 @@
 using Javbuddy.Data;
+using Javbuddy.Services.Movies;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Trickplay;
@@ -46,11 +47,7 @@ public static class TrickplayMainFiles
 
         return rows.Select(m =>
         {
-            // Ordered in memory so the name comparison matches MovieVideoFiles exactly.
-            var main = m.Files
-                .OrderByDescending(f => f.IsPrimary)
-                .ThenBy(f => f.FileName, StringComparer.OrdinalIgnoreCase)
-                .FirstOrDefault();
+            var main = m.Files.MainFirst(f => f.IsPrimary, f => f.FileName).FirstOrDefault();
             return new TrickplayMainFile(m.Id, m.Code!, main?.FileName, main?.DurationSeconds, main?.Width, main?.Height);
         }).ToList();
     }

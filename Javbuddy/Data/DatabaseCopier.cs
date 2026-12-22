@@ -20,17 +20,12 @@ public static class DatabaseCopier
         typeof(DatabaseCopier).GetMethod(nameof(CopyTableAsync), BindingFlags.NonPublic | BindingFlags.Static)!;
 
     /// <summary>Empties <paramref name="target"/>, copies all rows from <paramref name="source"/> into it and returns how many.
-    /// When the target is Postgres and some rows can't go into it (see <see cref="FindIncompatibleValuesAsync"/>), nothing
-    /// is written and it throws, naming every problem, so a restore can be fixed at the source rather than half-applied.
+    /// It doesn't look for rows a Postgres target would refuse: call <see cref="ThrowIfIncompatibleAsync"/> first, which
+    /// reads the whole source and names every problem. Without it the copy fails at the first one.
     /// Emptying deletes table by table, so the target must hold no rows that reference rows of their own table (a SQLite
     /// target, where a subtag would block deleting its parent tag): callers pass a fresh file or a truncated database.</summary>
     public static async Task<int> CopyAllAsync(AppDbContext source, AppDbContext target, CancellationToken ct = default)
     {
-        if (target.Database.ProviderName != source.Database.ProviderName && !target.Database.IsSqlite())
-        {
-            await ThrowIfIncompatibleAsync(source, target.Model, ct);
-        }
-
         var tables = TablesInInsertOrder(target.Model);
         // A freshly migrated database isn't empty: migrations seed some rows (the default DeoVR groups).
         foreach (var entityType in tables.Reverse())

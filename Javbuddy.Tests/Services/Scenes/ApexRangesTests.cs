@@ -1,3 +1,4 @@
+using System.Globalization;
 using Javbuddy.Services.Scenes;
 
 namespace Javbuddy.Tests.Services.Scenes;
@@ -327,5 +328,27 @@ public class ApexRangesTests
         Assert.Equal([aika, mei], shared.CombinedActors);
         Assert.Equal(ActorSource.Scene, shared.CombinedActorsFrom);
         Assert.Null(mixed.CombinedActorsFrom);
+    }
+
+    // English sorts "Ä" next to "A"; a clip's tags sort the same whatever the server's language is.
+    [Fact]
+    public void CombinedTags_OrderDoesNotDependOnTheServersLanguage()
+    {
+        var previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+        try
+        {
+            var group = Assert.Single(ApexRanges.Group(
+                [
+                    new ApexItem(1, 1, 100, [new SceneTagItem(1, "Ägypten", null)]),
+                    new ApexItem(2, 2, 101, [new SceneTagItem(2, "Zoom", null)]) { GroupLeaderId = 1 },
+                ], 600));
+
+            Assert.Equal(["Zoom", "Ägypten"], group.CombinedTags.Select(t => t.Name));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 }

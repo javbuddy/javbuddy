@@ -230,13 +230,11 @@
                 MetaDescription = Movie.MetaDescription,
                 ContentType = Movie.ContentType,
                 VrFormats = Movie.MovieFiles
-                    .OrderByDescending(f => f.IsPrimary)
-                    .ThenBy(f => f.FileName, StringComparer.OrdinalIgnoreCase)
+                    .MainFirst()
                     .Select(VrChoice.From)
                     .ToList(),
                 Versions = Movie.MovieFiles
-                    .OrderByDescending(f => f.IsPrimary)
-                    .ThenBy(f => f.FileName, StringComparer.OrdinalIgnoreCase)
+                    .MainFirst()
                     .Select(ContentTypeChoice.From)
                     .ToList(),
             };

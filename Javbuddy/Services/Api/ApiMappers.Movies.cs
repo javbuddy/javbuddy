@@ -181,7 +181,7 @@ public static partial class ApiMappers
 
     /// <summary>The primary version first, then by file name.</summary>
     public static IReadOnlyList<MovieVersion> ToMovieVersions(IEnumerable<MovieFile> files) =>
-        [.. files.OrderByDescending(f => f.IsPrimary).ThenBy(f => f.FileName, StringComparer.OrdinalIgnoreCase).Select(ToMovieVersion)];
+        [.. files.MainFirst().Select(ToMovieVersion)];
 
     public static MovieVersion ToMovieVersion(MovieFile file) => new(
         file.Id,

@@ -15,7 +15,7 @@ namespace Javbuddy.Services.Mcp;
 [McpServerToolType]
 public sealed class McpLibraryWriteTools(IHttpContextAccessor http, IActorService actors, ITagService tags)
 {
-    private string PathBase => http.HttpContext?.Request.PathBase.Value ?? "";
+    private string PathBase => http.PathBase();
 
     private static string ActorSummary(ActorDetail actor) => $"{actor.Name} (id {actor.Id}).";
 
@@ -44,7 +44,7 @@ public sealed class McpLibraryWriteTools(IHttpContextAccessor http, IActorServic
         {
             return McpToolResults.Error(ApiError.ActorNotFound(id));
         }
-        var body = McpMovieWriteTools.ToBodyObject(new Dictionary<string, string?>
+        var body = McpMappers.ToBodyObject(new Dictionary<string, string?>
         {
             ["firstName"] = firstName,
             ["lastName"] = lastName,
@@ -127,7 +127,7 @@ public sealed class McpLibraryWriteTools(IHttpContextAccessor http, IActorServic
         {
             return McpToolResults.Error(ApiError.Invalid("topLevel", "Send parentTagId or topLevel, not both."));
         }
-        var body = McpMovieWriteTools.ToBodyObject(new Dictionary<string, string?> { ["name"] = name });
+        var body = McpMappers.ToBodyObject(new Dictionary<string, string?> { ["name"] = name });
         if (parentTagId is { } parentId) body["parentTagId"] = parentId;
         if (topLevel == true) body["parentTagId"] = null;
         return McpToolResults.From(

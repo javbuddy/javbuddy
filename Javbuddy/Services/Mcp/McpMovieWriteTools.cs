@@ -31,7 +31,7 @@ public sealed class McpMovieWriteTools(
     /// <summary>The most movies one bulk_update_movies call may edit.</summary>
     public const int MaxBulkMovies = 200;
 
-    private string PathBase => http.HttpContext?.Request.PathBase.Value ?? "";
+    private string PathBase => http.PathBase();
 
     /// <summary>The movie's compact state, or the outcome's error.</summary>
     private static CallToolResult Movie(ApiOutcome<MovieDetail> outcome) =>
@@ -68,7 +68,7 @@ public sealed class McpMovieWriteTools(
     {
         var added = outcome.Existing is null;
         var id = outcome.Existing?.Id ?? outcome.Added!.Movie.Id;
-        var detail = await ApiMovieOperations.GetDetailAsync(id, details, http.HttpContext?.Request.PathBase.Value ?? "", ct);
+        var detail = await ApiMovieOperations.GetDetailAsync(id, details, http.PathBase(), ct);
         if (!detail.IsSuccess)
         {
             return McpToolResults.Error(detail.Error);
@@ -195,7 +195,7 @@ public sealed class McpMovieWriteTools(
             ["description"] = description,
             ["contentType"] = McpResolvers.Name(contentType),
         };
-        var outcome = await ApiMovieWriteOperations.PatchMetadataAsync(current, ToBody(edits), createMissingNfo: false, movies, details, PathBase, ct);
+        var outcome = await ApiMovieWriteOperations.PatchMetadataAsync(current, McpMappers.ToBody(edits), createMissingNfo: false, movies, details, PathBase, ct);
         if (!outcome.IsSuccess)
         {
             return McpToolResults.Error(outcome.Error);
@@ -332,20 +332,4 @@ public sealed class McpMovieWriteTools(
         [Description("true to flag, false to unflag.")] bool value,
         CancellationToken ct = default) =>
         Movie(await ApiMovieWriteOperations.SetBrokenBFramesAsync(id, value, cleanup, details, PathBase, ct));
-
-    /// <summary>A PATCH body of the given fields: each null one is left out (unchanged), an empty one sent as null
-    /// (cleared).</summary>
-    public static JsonElement ToBody(IReadOnlyDictionary<string, string?> fields) => JsonSerializer.SerializeToElement(ToBodyObject(fields));
-
-    /// <summary><see cref="ToBody"/> as an object a tool can add its non-text fields to.</summary>
-    public static JsonObject ToBodyObject(IReadOnlyDictionary<string, string?> fields)
-    {
-        var body = new JsonObject();
-        foreach (var (name, value) in fields)
-        {
-            if (value is null) continue;
-            body[name] = value.Length == 0 ? null : value;
-        }
-        return body;
-    }
 }

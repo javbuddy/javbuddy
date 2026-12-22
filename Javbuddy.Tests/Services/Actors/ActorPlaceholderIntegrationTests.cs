@@ -50,7 +50,7 @@ public class ActorPlaceholderIntegrationTests
         var library = Substitute.For<ITestLocalLibrary>();
         library.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns(new List<string>());
 
-        var stats = await new LibraryStatisticsService(factory, library, new LibraryStatisticsCache()).GetAsync();
+        var stats = await new LibraryStatisticsService(factory, library, new LibraryStatisticsCache(TimeProvider.System)).GetAsync();
 
         Assert.Equal(1, stats.Actors);
         Assert.Equal(["Hatano Yui"], stats.TopActors.Select(a => a.Label));

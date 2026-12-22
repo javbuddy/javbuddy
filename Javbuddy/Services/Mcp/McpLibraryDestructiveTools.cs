@@ -25,7 +25,7 @@ public sealed class McpLibraryDestructiveTools(
     /// <summary>The most tags one merge_tags call may merge, as for the REST bulk route.</summary>
     public const int MaxMergeTags = 500;
 
-    private string PathBase => http.HttpContext?.Request.PathBase.Value ?? "";
+    private string PathBase => http.PathBase();
 
     private static CallToolResult Deleted(ApiOutcome<string> outcome, string kind, int id, Func<string, string> summary) =>
         !outcome.IsSuccess ? McpToolResults.Error(outcome.Error) : McpToolResults.Ok(new McpDeleted(kind, id, outcome.Value), summary(outcome.Value));

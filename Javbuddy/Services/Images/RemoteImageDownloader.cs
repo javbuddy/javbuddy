@@ -47,7 +47,7 @@ public static class RemoteImageDownloader
     /// <summary>True for an image content type, or a missing / generic binary one, which image CDNs do send.</summary>
     public static bool IsImageMediaType(string? mediaType) =>
         mediaType is null
-        || mediaType.StartsWith("image/", StringComparison.Ordinal)
+        || mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
         || mediaType is "application/octet-stream" or "binary/octet-stream";
 
     /// <summary>Downloads an image a metadata provider handed us (<paramref name="url"/> is not user-typed, but it can still come from a local .nfo or a

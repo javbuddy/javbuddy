@@ -57,7 +57,7 @@
                 else
                 {
                     <div class="alias-list">
-                        @foreach (var alias in Actor.Aliases.OrderBy(a => a.Name))
+                        @foreach (var alias in Actor.Aliases.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase))
                         {
                             <div class="alias-row">
                                 <div class="alias-name-col">

@@ -447,15 +447,10 @@ public class LibraryRescanTask(
         // recorded root has no files, but only when every root is reachable could it not be on an offline one.
         if (!unreachableRoots.MayHide(null))
         {
-            var stale = await db.MovieFiles
+            // One statement, so a row deleted or a movie promoted meanwhile can't fail the run.
+            await db.MovieFiles
                 .Where(f => f.Movie.Status != MovieStatus.Got && f.Movie.LocalRootPath == null)
-                .ToListAsync(ct);
-            db.MovieFiles.RemoveRange(stale);
-        }
-
-        if (db.ChangeTracker.HasChanges())
-        {
-            await db.SaveChangesAsync(ct);
+                .ExecuteDeleteAsync(ct);
         }
 
         if (reverted > 0)

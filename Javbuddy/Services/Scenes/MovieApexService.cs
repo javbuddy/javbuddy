@@ -174,7 +174,7 @@ public class MovieApexService(
             return (IReadOnlyList<ApexItem>)apexesByMovie[movieId]
                 .Select((a, i) => new ApexItem(a.Id, i + 1, a.Seconds, a.ApexTags
                     .Select(at => new SceneTagItem(at.TagId, at.Tag.Name, at.Tag.ParentTag?.Name))
-                    .OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase)
+                    .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
                     .ToList())
                 {
                     IsFavorite = a.IsFavorite,

@@ -82,7 +82,7 @@ public class ActorMergeService(
         })
         .OrderByDescending(c => c.IsSuggested)
         .ThenByDescending(c => c.MovieCount)
-        .ThenBy(c => c.DisplayName)
+        .ThenBy(c => c.DisplayName, StringComparer.OrdinalIgnoreCase)
         .ToList();
     }
 

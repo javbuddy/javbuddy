@@ -91,6 +91,11 @@ Conventions:
 
 ### Fixed
 
+- **`ImageCache__Mode=Thumbnails` no longer converts every poster, fanart and extrafanart again on each Image Cache run (#308).** A cached thumbnail that is still current is kept, and the full-size copy that mode doesn't store is no longer made first and then deleted.
+- **A `poster.jfif`, `folder.jfif` or `fanart.jfif` in a movie's folder is shown (#308).** The library scan already counted it as the movie's artwork, but the image cache didn't look for it.
+- **More lists of tag, actor and studio names sort the same whatever the server's language (#308):** tags by number of movies, the tags of highlights and apexes (and so the titles of untitled ones), the tag and actor merge dialogs, an actor's aliases, the Actor Photos page's actor sort and actor list, and the studio filter on an actor's pages. Like the tag list, they now ignore case and otherwise go by character code, so a name starting with an accented letter comes after Z, and Japanese names can change places. The Actors page still sorts names by the server's language.
+- **A Library Rescan no longer fails when a movie is deleted while it removes leftover version rows (#308).** An Image Cache run cancelled while it deletes unused files now ends as cancelled, not as finished.
+- **Importing an actor portrait or extrafanart from a URL works when the server sends the image as `binary/octet-stream` (#308).** As before, only a file that really is a JPEG, PNG or WebP image is stored.
 - Cropping a landscape `poster.jpg` in the library no longer leaves a `poster.jpg.tmp` behind in the movie's folder when the cropped copy can't replace the poster, and neither does a cover crop that is cancelled while it's being saved.
 - **VR part detection no longer fails on full-width digits or very long numbers in file names (#301).** A part named with `１`, `２` or a hash-like run of 20 or more digits stopped the detection with an error; such parts are now put in number order like any other.
 - **A cover that can't be downloaded no longer holds up every page that shows it (#301).** A wanted or untracked movie's cover whose host is down or answers with an error was downloaded again, for up to 30 seconds, on each request. It is now left alone for 10 minutes after a failure.
@@ -165,7 +170,7 @@ Conventions:
 - **Grabbing a torrent qBittorrent already has says so (#308).** It used to show only "qBittorrent returned 409".
 - **The disk space checks before an upgrade's backup or a database vacuum measure the right volume (#308).** With a volume mounted at `/data`, a folder such as `/database` was counted as part of it.
 - **A bulk .nfo push started while Javbuddy shuts down ends as failed instead of staying "running" (#308).**
-- **A malformed page from minnano-av.com or a studio site can no longer tie up a CPU core, nor an oversized one from minnano-av.com the memory (#308).** Matching a pattern in a page gives up after 5 seconds, and a minnano-av.com page over 5 MB is refused.
+- **A malformed page from minnano-av.com or a studio site can no longer tie up a CPU core, nor an oversized one the memory (#308).** Matching a pattern in a page gives up after 5 seconds, and a page over 5 MB is refused.
 - **Searching the tag tree and ignoring or merging tags disregard upper and lower case in every system language (#308).** With a Turkish locale, `BIKINI` didn't find `bikini`.
 - **Labels, a filter name and heading levels for screen readers** in Settings › Connections and the torrent sort wizard (#308).
 - **The "queued" message on System › Tasks goes away** after a few seconds (#308).

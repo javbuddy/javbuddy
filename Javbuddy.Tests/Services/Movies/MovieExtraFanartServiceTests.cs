@@ -282,6 +282,21 @@ public sealed class MovieExtraFanartServiceTests : IDisposable
         Assert.False(Directory.Exists(ExtraDir));
     }
 
+    // A generic content type is let through, so the bytes decide.
+    [Fact]
+    public async Task AddFromUrlAsync_BinaryContentType_StoresAnImage_ButNothingElse()
+    {
+        var bytes = Image(SKEncodedImageFormat.Png);
+
+        var other = await CreateService(HttpReturning("<html/>"u8.ToArray(), "binary/octet-stream")).AddFromUrlAsync(movieId, "https://example.com/page");
+        Assert.False(other.Success);
+        Assert.False(Directory.Exists(ExtraDir));
+
+        var image = await CreateService(HttpReturning(bytes, "binary/octet-stream")).AddFromUrlAsync(movieId, "https://example.com/a");
+        Assert.True(image.Success);
+        Assert.Equal(bytes, await File.ReadAllBytesAsync(Path.Combine(ExtraDir, "fanart1.png")));
+    }
+
     [Fact]
     public async Task AddFromUrlAsync_InvalidUrl_Fails()
     {

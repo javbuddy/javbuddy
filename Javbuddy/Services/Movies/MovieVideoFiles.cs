@@ -1,4 +1,5 @@
 using Javbuddy.Data;
+using Javbuddy.Models;
 using Javbuddy.Services.LocalLibrary;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,6 +14,14 @@ public sealed record MovieVideoFile(string Code, string Path);
 /// media generation.</summary>
 public static class MovieVideoFiles
 {
+    /// <summary>A movie's versions with its main file first: the primary version, then by case-insensitive name. In
+    /// memory only, since a database orders names by its own collation.</summary>
+    public static IEnumerable<MovieFile> MainFirst(this IEnumerable<MovieFile> files) => files.MainFirst(f => f.IsPrimary, f => f.FileName);
+
+    /// <summary><see cref="MainFirst(IEnumerable{MovieFile})"/> for rows that hold only some of a version's columns.</summary>
+    public static IEnumerable<T> MainFirst<T>(this IEnumerable<T> files, Func<T, bool> isPrimary, Func<T, string> fileName) =>
+        files.OrderByDescending(isPrimary).ThenBy(fileName, StringComparer.OrdinalIgnoreCase);
+
     public static async Task<MovieVideoFile?> FindMainAsync(
         IDbContextFactory<AppDbContext> dbFactory, ILibraryFolderResolver folderResolver, int movieId, CancellationToken ct = default)
     {
@@ -28,8 +37,7 @@ public static class MovieVideoFiles
 
             code = movie.Code;
             fileName = movie.MovieFiles
-                .OrderByDescending(f => f.IsPrimary)
-                .ThenBy(f => f.FileName, StringComparer.OrdinalIgnoreCase)
+                .MainFirst()
                 .Select(f => f.FileName)
                 .FirstOrDefault() ?? movie.MediaVideoFileName;
         }

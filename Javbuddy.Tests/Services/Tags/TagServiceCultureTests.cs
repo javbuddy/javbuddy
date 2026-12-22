@@ -30,4 +30,20 @@ public sealed class TagServiceCultureTests : IDisposable
 
         Assert.Equal("bikini", Assert.Single(tree).Name);
     }
+
+    [Fact]
+    public async Task GetMergeCandidates_SortByNameLikeTheTagList_WhateverTheServersLanguage()
+    {
+        using var factory = new TestDbContextFactory();
+        var source = new Tag { Name = "bikini" };
+        await using (var db = factory.CreateDbContext())
+        {
+            db.Tags.AddRange(source, new Tag { Name = "Ägypten" }, new Tag { Name = "Zoom" });
+            await db.SaveChangesAsync();
+        }
+
+        var candidates = await new TagService(factory, Substitute.For<INfoSyncService>()).GetMergeCandidatesAsync(source.Id);
+
+        Assert.Equal(["Zoom", "Ägypten"], candidates.Select(c => c.Name));
+    }
 }
