@@ -1888,6 +1888,17 @@ public class MovieDetailTests : InteractiveBunitContext
     }
 
     [Fact]
+    public void ThePoster_IsAButtonWithAName_SoTheKeyboardReachesIt()
+    {
+        var cut = RenderMovieWithMetadata();
+
+        var poster = cut.Find(".movie-detail-poster-clickable");
+
+        Assert.Equal("BUTTON", poster.TagName);
+        Assert.Equal("button", poster.GetAttribute("type"));
+        Assert.Equal("View large poster", poster.GetAttribute("aria-label"));
+    }
+    [Fact]
     public async Task ALateCloseFromTheLightbox_LeavesTheCropModalOpen()
     {
         var cut = RenderMovieWithMetadata();

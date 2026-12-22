@@ -3,6 +3,7 @@ using Javbuddy.Components.Pages;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Ffmpeg;
+using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Services.VrMerge;
@@ -129,5 +130,25 @@ public class TorrentSortPreviewStepTests : BunitContext
 
         var steps = cut.FindAll("ol.sort-steps li");
         Assert.Equal("sort-step-active", steps[6].ClassName);
+    }
+
+    [Fact]
+    public async Task PreviewStep_UsesAStepHeadingWithTheMovieHeadingsUnderIt()
+    {
+        var (factory, torrentDownloadId, _) = SetUpServices();
+        using var f = factory;
+        var state = Services.GetRequiredService<TorrentSortWizardState>();
+
+        var cut = await RenderAtPreviewStepAsync(torrentDownloadId);
+        await cut.InvokeAsync(() =>
+        {
+            state.Preview.Previews["res-1"] = new OrganizePreviewResponseDto { FolderName = "ABC-123" };
+            state.Step = WizardStep.Preview;
+        });
+        cut.Render();
+
+        Assert.Equal("Organize Preview", cut.Find("h2").TextContent);
+        Assert.Equal("ABC-123", cut.Find(".sort-preview-card h3").TextContent);
+        Assert.Empty(cut.FindAll("h4, h5"));
     }
 }

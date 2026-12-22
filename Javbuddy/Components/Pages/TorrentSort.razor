@@ -119,7 +119,7 @@ else
                                 var chapterTitle = State.Merge.ChapterTitleFor(part.Path);
                                 <div class="sort-merge-file-row @(isExcluded ? "sort-file-row-unselected" : "")">
                                     <span>
-                                        <input type="checkbox" checked="@(!isExcluded)" @onchange="() => State.Merge.ToggleMergePart(part.Path)" />
+                                        <input type="checkbox" aria-label="Include @part.Name in the merge" checked="@(!isExcluded)" @onchange="() => State.Merge.ToggleMergePart(part.Path)" />
                                     </span>
                                     <span class="sort-merge-file-name" title="@part.Name">@part.Name</span>
                                     <span class="text-muted">@(chapterTitle ?? "excluded")</span>
@@ -214,7 +214,7 @@ else
                             var isSelected = State.Scan.SelectedFilePaths.Contains(path);
                             <div class="sort-file-row @(isSelected ? "" : "sort-file-row-unselected")" @key="f">
                                 <span>
-                                    <input type="checkbox" checked="@isSelected" @onchange="e => State.Scan.ToggleFileSelection(path, (bool)e.Value!)" />
+                                    <input type="checkbox" aria-label="Select @f.Name" checked="@isSelected" @onchange="e => State.Scan.ToggleFileSelection(path, (bool)e.Value!)" />
                                 </span>
                                 <span class="sort-file-name" title="@f.Name">@f.Name</span>
                                 <span class="sort-badge @(f.Matched ? "sort-badge-matched" : "sort-badge-unmatched")">@(f.Matched ? "Matched" : "Unmatched")</span>
@@ -291,7 +291,7 @@ else
     {
         <div class="sort-panel">
             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-                <h4 class="mb-0">Review Matched Movies</h4>
+                <h2 class="h4 mb-0">Review Matched Movies</h2>
                 <div class="d-flex gap-2">
                     <button class="btn btn-sm btn-outline-secondary" @onclick="() => State.Review.RefreshReviewAsync()" disabled="@State.Review.RefreshingJobData">
                         <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" class="me-1" aria-hidden="true"><path fill-rule="evenodd" d="M8 3a5 5 0 1 0 4.546 2.914.5.5 0 0 1 .908-.417A6 6 0 1 1 8 2v1z"/><path d="M8 4.466V.534a.25.25 0 0 1 .41-.192l2.36 1.966c.12.1.12.284 0 .384L8.41 4.658A.25.25 0 0 1 8 4.466z"/></svg>
@@ -362,6 +362,7 @@ else
                                     <div class="d-inline-flex align-items-center gap-1">
                                         <input class="form-control form-control-sm sort-fix-input"
                                                placeholder="e.g. IPX-535"
+                                               aria-label="Match code for @TorrentSortPreviewHelper.GetFileName(result.FilePath)"
                                                value="@State.Review.GetFixMatchInput(resultId)"
                                                @oninput="e => State.Review.SetFixMatchInput(resultId, e.Value?.ToString() ?? string.Empty)" />
                                         <button class="btn btn-outline-secondary btn-sm" @onclick="() => State.Review.FixMatchAsync(resultId)" disabled="@(State.Review.Rescraping.Contains(resultId) || string.IsNullOrWhiteSpace(State.Review.GetFixMatchInput(resultId)))">
@@ -389,9 +390,9 @@ else
                                     </div>
 
                                     <div class="sort-movie-info-col">
-                                        <h4 class="sort-movie-title" title="@(movie.DisplayTitle ?? movie.Title)">
+                                        <h3 class="sort-movie-title" title="@(movie.DisplayTitle ?? movie.Title)">
                                             @(movie.DisplayTitle ?? movie.Title ?? movie.Id)
-                                        </h4>
+                                        </h3>
                                         @if (!string.IsNullOrWhiteSpace(movie.OriginalTitle) && movie.OriginalTitle != movie.Title)
                                         {
                                             <p class="text-muted small mb-2">@movie.OriginalTitle</p>
@@ -523,7 +524,7 @@ else
     else if (State.Step == WizardStep.Preview)
     {
         <div class="sort-panel">
-            <h4 class="mb-3">Organize Preview</h4>
+            <h2 class="h4 mb-3">Organize Preview</h2>
             <p class="text-muted">Review the target destination paths and file names before applying changes.</p>
 
             @foreach (var (resultId, preview) in State.Preview.Previews)
@@ -538,7 +539,7 @@ else
                             <img class="sort-preview-thumb @(TorrentSortEditingHelper.HasCustomPoster(movie) ? "sort-poster-uncropped" : null)" src="@movie.PosterUrl" alt="Poster" />
                         }
                         <div class="flex-grow-1">
-                            <h5 class="mb-1">@(movie?.DisplayTitle ?? movie?.Title ?? preview.FolderName)</h5>
+                            <h3 class="h5 mb-1">@(movie?.DisplayTitle ?? movie?.Title ?? preview.FolderName)</h3>
                             <div class="sort-preview-tree small mb-2">
                                 <div class="sort-preview-tree-root"><code>@preview.FolderName</code>/</div>
                                 @{
