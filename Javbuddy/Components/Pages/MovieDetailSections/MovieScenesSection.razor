@@ -365,7 +365,10 @@
             // What was generated may be a highlight's trickplay set: load them again.
             highlightTrickplayLoadedFor = [];
             var clips = await ClipService.GetClipsAsync(movieId);
+            // The page may show another movie by now, and would put these clips on it.
+            if (disposed || movieId != Movie.Id) return;
             await OnScenesChanged.InvokeAsync(clips.Scenes);
+            if (disposed || movieId != Movie.Id) return;
             await OnHighlightsChanged.InvokeAsync(clips.Highlights);
             await OnApexesChanged.InvokeAsync(clips.Apexes);
         }, Logger, "Refreshing clips after media was generated");
@@ -621,12 +624,14 @@
     private async Task ToggleSceneFavoriteAsync(SceneItem scene)
     {
         var isFavorite = await SceneService.ToggleFavoriteAsync(scene.Id);
+        if (disposed) return;
         await OnScenesChanged.InvokeAsync(Scenes.Select(s => s.Id == scene.Id ? s with { IsFavorite = isFavorite } : s).ToList());
     }
 
     private async Task ToggleHighlightFavoriteAsync(HighlightItem highlight)
     {
         var isFavorite = await HighlightService.ToggleFavoriteAsync(highlight.Id);
+        if (disposed) return;
         await OnHighlightsChanged.InvokeAsync(Highlights.Select(h => h.Id == highlight.Id ? h with { IsFavorite = isFavorite } : h).ToList());
     }
 

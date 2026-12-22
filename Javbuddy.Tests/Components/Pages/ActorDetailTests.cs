@@ -1973,6 +1973,36 @@ public class ActorDetailTests : InteractiveBunitContext
     }
 
     [Fact]
+    public async Task AnotherActorsPage_IsNotOverwrittenByThePreviousActorsLateLoad()
+    {
+        using var factory = TestDbContextFactory.ForComponents();
+        Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
+        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
+        var query = Substitute.For<IActorDetailQueryService>();
+        var late = new TaskCompletionSource<List<Movie>>();
+        query.GetMoviesAsync(1, Arg.Any<CancellationToken>()).Returns(late.Task);
+        query.GetMoviesAsync(2, Arg.Any<CancellationToken>()).Returns(new List<Movie> { new() { Id = 20, Code = "BBB-002", Status = MovieStatus.Got } });
+        query.GetDownloadingCodesAsync(Arg.Any<CancellationToken>()).Returns(new HashSet<string>());
+        Services.AddSingleton(query);
+        var actorService = Substitute.For<IActorService>();
+        actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" });
+        actorService.GetByRouteNameAsync("Araki Noa", Arg.Any<CancellationToken>()).Returns(new Actor { Id = 2, FirstName = "Noa", LastName = "Araki" });
+        Services.AddSingleton(actorService);
+        Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
+        Services.AddSingleton(Substitute.For<INfoSyncService>());
+        var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
+
+        cut.Render(parameters => parameters.Add(p => p.RouteName, "Araki Noa"));
+        cut.WaitForAssertion(() => Assert.Contains("BBB-002", cut.Find(".actor-detail-movies").TextContent));
+        await cut.InvokeAsync(() => late.SetResult([new() { Id = 10, Code = "AAA-001", Status = MovieStatus.Got }]));
+        cut.Render();
+
+        Assert.Contains("BBB-002", cut.Find(".actor-detail-movies").TextContent);
+        Assert.DoesNotContain("AAA-001", cut.Markup);
+        Assert.Equal("Araki Noa", cut.Instance.PrerenderedHeader!.RouteName);
+    }
+
+    [Fact]
     public void TheHandedOverHeader_RoundTripsThroughJson_WithTheActorsAliasesAndCupSizes()
     {
         var header = new ActorDetail.ActorDetailHeader(

@@ -11,8 +11,8 @@ public interface IR18DevDumpService
     /// imported dump and clears the import bookkeeping, which would otherwise describe a dump that is gone.</summary>
     Task SaveAsync(R18DevSettings settings, bool wasEnabled, CancellationToken ct = default);
 
-    /// <summary>Deletes the imported dump, clears the import bookkeeping and saves the settings.</summary>
-    Task DeleteDumpAsync(R18DevSettings settings, CancellationToken ct = default);
+    /// <summary>Deletes the imported dump and clears the saved import bookkeeping; every other setting stays as saved.</summary>
+    Task DeleteDumpAsync(CancellationToken ct = default);
 }
 
 /// <summary>What Settings &gt; Metadata's r18.dev tile does with the imported dump: the file deletion
@@ -26,23 +26,15 @@ public class R18DevDumpService(IR18DevDumpStore dumpStore, IR18DevSettingsServic
         if (wasEnabled && !settings.Enabled)
         {
             dumpStore.DeleteDump();
-            ClearImportBookkeeping(settings);
+            settings.ClearImportBookkeeping();
         }
 
         await settingsService.SaveAsync(settings, ct);
     }
 
-    public async Task DeleteDumpAsync(R18DevSettings settings, CancellationToken ct = default)
+    public async Task DeleteDumpAsync(CancellationToken ct = default)
     {
         dumpStore.DeleteDump();
-        ClearImportBookkeeping(settings);
-        await settingsService.SaveAsync(settings, ct);
-    }
-
-    private static void ClearImportBookkeeping(R18DevSettings settings)
-    {
-        settings.LastImportedAt = null;
-        settings.LastImportSourceDate = null;
-        settings.LastImportSummary = null;
+        await settingsService.ClearImportBookkeepingAsync(ct);
     }
 }

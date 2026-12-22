@@ -3,6 +3,8 @@ using Javbuddy.Components.Pages;
 using Javbuddy.Components.Pages.MovieDiscoverSections;
 using Javbuddy.Components.Shared;
 using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.MovieDiscovery;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Tasks;
@@ -20,6 +22,35 @@ public class MovieDiscoverTests : BunitContext
         // exercises the module itself.
         JSInterop.Mode = JSRuntimeMode.Loose;
         SetDiscoveryEnabled(true);
+        Services.AddSingleton(TimeProvider.System);
+        Services.AddSingleton<ScheduledTaskChangeNotifier>();
+        Services.AddSingleton<TaskActivityTracker>();
+        Services.AddSingleton<BackgroundJobRunner>();
+        Services.AddSingleton<MovieDiscoveryLauncher>();
+    }
+
+    [Fact]
+    public async Task LeavingThePage_KeepsTheScanRunning_AndARevisitShowsItAndWhatItFound()
+    {
+        var discoveryService = Substitute.For<IMovieDiscoveryService>();
+        var scan = new TaskCompletionSource<MovieDiscoveryScanResult>();
+        CancellationToken token = default;
+        discoveryService.GetCandidateSectionsAsync(Arg.Any<CancellationToken>()).Returns([]);
+        discoveryService.RunScanAsync(Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
+            .Returns(call => { token = call.Arg<CancellationToken>(); return scan.Task; });
+        Services.AddSingleton(discoveryService);
+        var cut = Render<MovieDiscover>();
+        await cut.InvokeAsync(() => cut.Find("button.btn-primary").Click());
+
+        await DisposeComponentsAsync();
+        cut = Render<MovieDiscover>();
+
+        Assert.Contains("Scanning…", cut.Find(".scan-progress-label").TextContent);
+        discoveryService.GetCandidateSectionsAsync(Arg.Any<CancellationToken>()).Returns([S1Section(View(Candidate(1, "SIVR-501")))]);
+        scan.SetResult(new MovieDiscoveryScanResult(TotalFound: 1, NewCount: 1, AlreadyTrackedCount: 0));
+        cut.WaitForAssertion(() => Assert.Contains("SIVR-501", cut.Find("article.discover-candidate-card").TextContent));
+        Assert.Contains("1 new candidate", cut.Markup);
+        Assert.False(token.IsCancellationRequested);
     }
 
     private void SetDiscoveryEnabled(bool enabled)
@@ -269,6 +300,7 @@ public class MovieDiscoverTests : BunitContext
         Assert.Contains("Nothing new right now", cut.Markup);
 
         await cut.InvokeAsync(() => cut.Find("button.btn-primary").Click());
+        cut.WaitForElement("article.discover-candidate-card");
 
         await discoveryService.Received(1).RunScanAsync(Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>());
         Assert.Contains("Found 5 releases", cut.Markup);

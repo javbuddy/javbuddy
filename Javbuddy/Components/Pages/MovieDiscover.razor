@@ -2,9 +2,10 @@
 @using Javbuddy.Components.Pages.MovieDiscoverSections
 @using Javbuddy.Models
 @using Javbuddy.Services.MovieDiscovery
-@using Javbuddy.Services.Tasks
 @inject IMovieDiscoveryService DiscoveryService
 @inject IDiscoverySettingsService DiscoverySettings
+@inject MovieDiscoveryLauncher Launcher
+@inject ILogger<MovieDiscover> Logger
 @rendermode InteractiveServer
 @implements IDisposable
 
@@ -31,23 +32,23 @@
         }
     </div>
     <div class="discover-top-bar-actions">
-        <button class="btn btn-primary" @onclick="ScanAsync" disabled="@(scanning || !discoveryEnabled || sections is null)">
-            @(scanning ? "Scanning…" : "Scan Now")
+        <button class="btn btn-primary" @onclick="Scan" disabled="@(Launcher.IsRunning || !discoveryEnabled || sections is null)">
+            @(Launcher.IsRunning ? "Scanning…" : "Scan Now")
         </button>
-        @if (scanning && activeProgress is not null)
+        @if (Launcher.IsRunning)
         {
-            <span class="scan-progress-label text-muted small">@ProgressLabel</span>
-            <button type="button" class="btn btn-outline-danger btn-sm" @onclick="CancelScan">Cancel</button>
+            <span class="scan-progress-label text-muted small">@Launcher.ProgressLabel</span>
+            <button type="button" class="btn btn-outline-danger btn-sm" @onclick="Launcher.Cancel">Cancel</button>
         }
     </div>
 </div>
-@if (scanning)
+@if (Launcher.IsRunning)
 {
     <div class="progress discover-inline-progress" style="height: 4px; border-radius: 0;">
         <div class="progress-bar progress-bar-striped progress-bar-animated bg-info"
              role="progressbar"
-             style="width: @ProgressPercentage%"
-             aria-valuenow="@ProgressPercentage"
+             style="width: @Launcher.ProgressPercentage%"
+             aria-valuenow="@Launcher.ProgressPercentage"
              aria-valuemin="0"
              aria-valuemax="100">
         </div>
@@ -62,17 +63,22 @@
     </div>
 }
 
+@if (Launcher.ErrorMessage is { } scanError)
+{
+    <div class="alert alert-danger mt-3" style="max-width: 900px;">@scanError</div>
+}
+
 @if (errorMessage is not null)
 {
     <div class="alert alert-danger mt-3" style="max-width: 900px;">@errorMessage</div>
 }
 
-@if (infoMessage is not null)
+@if (Launcher.InfoMessage is { } infoMessage)
 {
     <div class="alert alert-info mt-3" style="max-width: 900px;">@infoMessage</div>
 }
 
-@if (lastScanResult is not null)
+@if (Launcher.LastResult is { } lastScanResult)
 {
     <div class="alert alert-info mt-3" style="max-width: 900px;">
         Scan complete. Found @lastScanResult.TotalFound release@(lastScanResult.TotalFound == 1 ? "" : "s")
@@ -224,12 +230,9 @@ else
 
 @code {
     private List<DiscoveredStudioSection>? sections;
-    private bool scanning;
     private int? addingCandidateId;
     private int? dismissingCandidateId;
     private string? errorMessage;
-    private string? infoMessage;
-    private MovieDiscoveryScanResult? lastScanResult;
     private List<(string Code, string Title)> recentlyAdded = new();
     private DiscoveredMovieCandidate? selectedGalleryCandidate;
 
@@ -238,52 +241,49 @@ else
     // Last column count each section's grid reported, to re-fit its window when the section shrinks.
     private readonly Dictionary<string, int> sectionColumns = new();
 
-    private TaskProgress? activeProgress;
-    private CancellationTokenSource? activeCts;
+    // The launcher's CompletedScans when the sections were last read: it moving on means a scan stored new ones.
+    private int loadedScan;
+    private int loadVersion;
+    private bool disposed;
 
     /// <summary>Anchor id for a studio's section, used by both the section's own <c>id</c> and the
     /// top-bar logo linking to it. <see cref="DiscoveredStudioSection.SourceName"/> (e.g. "S1",
     /// "Moodyz") is already a short, stable, URL-fragment-safe identifier per source.</summary>
     private static string SectionAnchorId(string sourceName) => $"discover-section-{sourceName}";
 
-    private string ProgressLabel
-    {
-        get
-        {
-            if (activeProgress is { } p)
-            {
-                var stage = !string.IsNullOrWhiteSpace(p.Stage) ? p.Stage : "Scanning";
-                return p.Total is { } total && total > 0
-                    ? $"{stage} ({p.Current}/{total})…"
-                    : $"{stage}…";
-            }
-            return "Scanning…";
-        }
-    }
-
-    private int ProgressPercentage
-    {
-        get
-        {
-            if (activeProgress is { Total: { } total, Current: var current } && total > 0)
-            {
-                return Math.Clamp((int)Math.Round((double)current / total * 100), 0, 100);
-            }
-            return 100;
-        }
-    }
-
     private bool discoveryEnabled = true;
 
     protected override async Task OnInitializedAsync()
     {
+        // The scan belongs to the launcher, not to this page: it goes on when the user leaves, and a scan already
+        // running is shown when they come back.
+        Launcher.Changed += OnLauncherChanged;
+        loadedScan = Launcher.CompletedScans;
         discoveryEnabled = await DiscoverySettings.IsAnyEnabledAsync();
         await LoadCandidatesAsync();
     }
 
+    private void OnLauncherChanged()
+    {
+        if (disposed) return;
+        UiGuard.Dispatch(InvokeAsync, async () =>
+        {
+            if (disposed) return;
+            if (loadedScan != Launcher.CompletedScans)
+            {
+                await UiGuard.RunAsync(LoadCandidatesAsync, Logger, e => errorMessage = e, "Could not load the scanned releases");
+            }
+            StateHasChanged();
+        }, Logger, "Refreshing Discover");
+    }
+
     private async Task LoadCandidatesAsync()
     {
-        sections = (await DiscoveryService.GetCandidateSectionsAsync()).ToList();
+        loadedScan = Launcher.CompletedScans;
+        var version = ++loadVersion;
+        var found = await DiscoveryService.GetCandidateSectionsAsync();
+        if (version != loadVersion) return;
+        sections = found.ToList();
         sectionWindows = new();
     }
 
@@ -329,46 +329,7 @@ else
         }
     }
 
-    private async Task ScanAsync()
-    {
-        activeCts?.Cancel();
-        activeCts?.Dispose();
-        activeCts = new CancellationTokenSource();
-        var ct = activeCts.Token;
-
-        scanning = true;
-        errorMessage = null;
-        infoMessage = null;
-        lastScanResult = null;
-        activeProgress = new TaskProgress(0, null, "Scanning");
-
-        var progress = new Progress<TaskProgress>(p =>
-        {
-            activeProgress = p;
-            _ = InvokeAsync(StateHasChanged);
-        });
-
-        try
-        {
-            lastScanResult = await DiscoveryService.RunScanAsync(progress, ct);
-            await LoadCandidatesAsync();
-        }
-        catch (OperationCanceledException)
-        {
-            infoMessage = "Scan was cancelled.";
-        }
-        catch (Exception ex)
-        {
-            errorMessage = $"Failed to scan for new releases: {ex.Message}";
-        }
-        finally
-        {
-            scanning = false;
-            activeProgress = null;
-        }
-    }
-
-    private void CancelScan() => activeCts?.Cancel();
+    private void Scan() => Launcher.TryScan();
 
     private void OpenGallery(DiscoveredMovieCandidate candidate)
     {
@@ -432,7 +393,7 @@ else
 
     public void Dispose()
     {
-        activeCts?.Cancel();
-        activeCts?.Dispose();
+        disposed = true;
+        Launcher.Changed -= OnLauncherChanged;
     }
 }

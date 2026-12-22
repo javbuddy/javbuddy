@@ -209,6 +209,9 @@ else
     private int imageCount;
     private bool r18DevEnabled;
     private string? loadedRouteName;
+    // Bumped by every load, so one that was overtaken (another actor was opened, or the page reloaded) drops what it
+    // still gets back instead of showing one actor's movies on another's page.
+    private int loadVersion;
     // The page's dialogs are mutually exclusive, so one value says which is open.
     private ActorDetailDialog openDialog;
     private bool deleting;
@@ -247,7 +250,8 @@ else
 
     /// <summary>The toolbar and hero's data, handed from the prerender to the interactive render: without it the
     /// interactive render would start empty and load it all again, so an in-app navigation showed the page, then an
-    /// empty frame, then the page. The movies are too many to hand over; their section loads them again.</summary>
+    /// empty frame, then the page. The movies are too many to hand over; their section loads them again. The photo
+    /// gallery hands over its own list.</summary>
     [PersistentState(AllowUpdates = true)]
     public ActorDetailHeader? PrerenderedHeader { get; set; }
 
@@ -263,7 +267,7 @@ else
         {
             handoverTaken = true;
             ApplyHeader(header);
-            await LoadMoviesAsync();
+            await LoadMoviesAsync(++loadVersion);
             return;
         }
         await LoadAsync();
@@ -271,7 +275,9 @@ else
 
     private async Task LoadAsync()
     {
-        var found = await ActorService.GetByRouteNameAsync(RouteName);
+        var version = ++loadVersion;
+        var routeName = RouteName;
+        var found = await ActorService.GetByRouteNameAsync(routeName);
         var info = ActorPortraitInfoNone;
         int photos = 0;
         var r18Dev = false;
@@ -286,10 +292,12 @@ else
                 : null;
         }
 
+        if (version != loadVersion) return;
         // The counts come from the movies, so the header is complete only once they're loaded.
-        ApplyHeader(new ActorDetailHeader(RouteName, found, info, photos, r18Dev, jellyfinUrl, null, false));
-        await LoadMoviesAsync();
-        PrerenderedHeader = new ActorDetailHeader(RouteName, found, info, photos, r18Dev, jellyfinUrl, movieCount, hasOwnedMovies);
+        ApplyHeader(new ActorDetailHeader(routeName, found, info, photos, r18Dev, jellyfinUrl, null, false));
+        await LoadMoviesAsync(version);
+        if (version != loadVersion) return;
+        PrerenderedHeader = new ActorDetailHeader(routeName, found, info, photos, r18Dev, jellyfinUrl, movieCount, hasOwnedMovies);
     }
 
     private static readonly ActorPortraitInfo ActorPortraitInfoNone = new(false, false, false);
@@ -312,11 +320,15 @@ else
         moviesLoaded = actor is null;
     }
 
-    private async Task LoadMoviesAsync()
+    private async Task LoadMoviesAsync(int version)
     {
         if (actor is null) return;
-        allMovies = await ActorDetailQuery.GetMoviesAsync(actor.Id);
-        downloadingCodes = await ActorDetailQuery.GetDownloadingCodesAsync();
+        var movies = await ActorDetailQuery.GetMoviesAsync(actor.Id);
+        if (version != loadVersion) return;
+        var downloading = await ActorDetailQuery.GetDownloadingCodesAsync();
+        if (version != loadVersion) return;
+        allMovies = movies;
+        downloadingCodes = downloading;
         movieCount = allMovies.Count;
         hasOwnedMovies = allMovies.Any(m => m.Status == MovieStatus.Got);
         moviesLoaded = true;
@@ -374,9 +386,12 @@ else
     private async Task ToggleFavorite()
     {
         if (actor is null) return;
+        var actorId = actor.Id;
         bool newStatus = false;
-        if (!await UiGuard.RunAsync(async () => newStatus = await ActorService.ToggleFavoriteAsync(actor.Id),
+        if (!await UiGuard.RunAsync(async () => newStatus = await ActorService.ToggleFavoriteAsync(actorId),
             Logger, e => actionError = e, "Could not update the favorite")) return;
+        // Another actor was opened meanwhile.
+        if (actor?.Id != actorId) return;
         actor.IsFavorite = newStatus;
         actor.FavoritedAt = newStatus ? DateTime.UtcNow : null;
 
