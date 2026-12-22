@@ -193,14 +193,16 @@
         disposed = true;
         try
         {
-            if (jsModuleTask is { IsCompletedSuccessfully: true })
+            // Also when the import is still pending, so its reference is released once it arrives.
+            if (jsModuleTask is not null)
             {
                 var module = await jsModuleTask;
                 await module.InvokeVoidAsync("dispose", gridId);
                 await module.DisposeAsync();
             }
         }
-        catch (JSDisconnectedException)
+        // JSException: the import itself failed, so there is nothing to release.
+        catch (Exception ex) when (ex is JSDisconnectedException or JSException or OperationCanceledException)
         {
         }
         finally

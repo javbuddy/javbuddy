@@ -31,13 +31,13 @@
     </Description>
     <FormFields>
         <div class="mb-3">
-            <label class="form-label">Base URL (internal API)</label>
-            <InputText class="form-control" @bind-Value="form.Settings!.BaseUrl" placeholder="http://localhost:9696" disabled="@form.IsLocked(nameof(ProwlarrSettings.BaseUrl))" />
+            <label class="form-label" for="prowlarr-base-url">Base URL (internal API)</label>
+            <InputText id="prowlarr-base-url" class="form-control" @bind-Value="form.Settings!.BaseUrl" placeholder="http://localhost:9696" disabled="@form.IsLocked(nameof(ProwlarrSettings.BaseUrl))" />
             <div class="form-text">Internal address used by this server to search Prowlarr API.</div>
         </div>
         <div class="mb-3">
-            <label class="form-label">External URL (optional)</label>
-            <InputText class="form-control" @bind-Value="form.Settings!.ExternalUrl" placeholder="https://prowlarr.yourdomain.com" disabled="@form.IsLocked(nameof(ProwlarrSettings.ExternalUrl))" />
+            <label class="form-label" for="prowlarr-external-url">External URL (optional)</label>
+            <InputText id="prowlarr-external-url" class="form-control" @bind-Value="form.Settings!.ExternalUrl" placeholder="https://prowlarr.yourdomain.com" disabled="@form.IsLocked(nameof(ProwlarrSettings.ExternalUrl))" />
             <div class="form-text">Public browser URL for links (falls back to Base URL if empty).</div>
         </div>
         <SecretInput TSettings="ProwlarrSettings" Form="form" Id="prowlarr-api-key" Label="API key" Placeholder="…" />

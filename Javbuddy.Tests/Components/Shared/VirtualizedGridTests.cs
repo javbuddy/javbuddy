@@ -1,5 +1,8 @@
 using Bunit;
 using Javbuddy.Components.Shared;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.JSInterop;
+using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -94,5 +97,51 @@ public class VirtualizedGridTests : BunitContext
 
         var dispose = Assert.Single(module.Invocations, i => i.Identifier == "dispose");
         Assert.Equal(gridId, dispose.Arguments[0]);
+    }
+
+    [Fact]
+    public async Task Dispose_WhileTheImportIsPending_ReleasesTheModuleOnceItArrives()
+    {
+        var js = Substitute.For<IJSRuntime>();
+        var reference = Substitute.For<IJSObjectReference>();
+        var import = new TaskCompletionSource<IJSObjectReference>();
+#pragma warning disable BL0016 // Stubbing the call, not making it.
+        js.InvokeAsync<IJSObjectReference>("import", Arg.Any<object?[]>()).Returns(new ValueTask<IJSObjectReference>(import.Task));
+#pragma warning restore BL0016
+        Services.AddSingleton(js);
+        var cut = RenderGrid();
+
+        var disposing = cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
+        import.SetResult(reference);
+        await disposing;
+
+        await reference.Received(1).DisposeAsync();
+    }
+
+    public static TheoryData<Exception> FailedImports => new()
+    {
+        // The circuit is gone, the import timed out on it, or the script couldn't be loaded.
+        new JSDisconnectedException("gone"),
+        new TaskCanceledException(),
+        new JSException("Failed to fetch dynamically imported module"),
+    };
+
+    [Theory]
+    [MemberData(nameof(FailedImports), DisableDiscoveryEnumeration = true)]
+    public async Task Dispose_WhenThePendingImportFails_DoesNotThrow(Exception failure)
+    {
+        var js = Substitute.For<IJSRuntime>();
+        var import = new TaskCompletionSource<IJSObjectReference>();
+#pragma warning disable BL0016 // Stubbing the call, not making it.
+        js.InvokeAsync<IJSObjectReference>("import", Arg.Any<object?[]>()).Returns(new ValueTask<IJSObjectReference>(import.Task));
+#pragma warning restore BL0016
+        Services.AddSingleton(js);
+        // Not ready, so only the disposal waits for the import.
+        var cut = RenderGrid(ready: false);
+
+        var disposing = cut.InvokeAsync(() => cut.Instance.DisposeAsync().AsTask());
+        import.SetException(failure);
+
+        await disposing;
     }
 }

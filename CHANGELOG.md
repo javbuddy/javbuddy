@@ -159,6 +159,10 @@ Conventions:
 - **Jumping far down a long poster grid stays where you jumped to (#363).** After dragging the scrollbar or a similar jump, the browser could move the page on by hundreds to thousands of pixels as the cards there loaded.
 - **API: adding photos answers exactly the photos that request added (#293).** The response was worked out by comparing the gallery before and after, so photos added by someone else at the same moment could be listed too.
 - **PostgreSQL: a save no longer fails with a deadlock while the stored clip actors refresh in the background (#365).** The refresh locks up to 100 movies at a time in no fixed order, so editing several movies, deleting or merging an actor, or **Apply Rules to Library** at the same moment could each end up waiting for the other, and PostgreSQL then aborted one of them, sometimes yours. The refresh and the tag-rule passes now take movies in the same order as every other save, and a write PostgreSQL still aborts for a deadlock is run again instead of failing. SQLite was never affected.
+- **Labels, a filter name and heading levels for screen readers** in Settings › Connections and the torrent sort wizard (#308).
+- **The "queued" message on System › Tasks goes away** after a few seconds (#308).
+- **A video repair finishing late no longer shows its result** in another movie's repair dialog (#308).
+- **A double click on Snooze or Blacklist in Movie Cleanup** no longer acts on the next movie too (#308).
 
 ### Security
 

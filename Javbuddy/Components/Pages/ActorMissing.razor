@@ -97,13 +97,13 @@ else
                        value="@textFilter"
                        @oninput="OnTextFilterInput" />
 
-                @if (showFilterDropdown || showSortDropdown)
+                @if (menus.AnyOpen)
                 {
-                    <div class="dropdown-backdrop" @onclick="CloseDropdowns"></div>
+                    <div class="dropdown-backdrop" @onclick="menus.Close"></div>
                 }
 
                 <div class="sort-dropdown-wrapper">
-                    <DropdownMenuButton Label="@($"Filter{(ActiveFilterCount > 0 ? $" ({ActiveFilterCount})" : "")}")" Active="ActiveFilterCount > 0" ShowMenu="showFilterDropdown" MenuMinWidth="280px" OnToggle="ToggleFilterDropdown" OnClose="CloseDropdowns">
+                    <DropdownMenuButton Label="@($"Filter{(ActiveFilterCount > 0 ? $" ({ActiveFilterCount})" : "")}")" Active="ActiveFilterCount > 0" ShowMenu="menus.IsOpen(ToolbarMenu.Filter)" MenuMinWidth="280px" OnToggle="@(() => menus.Toggle(ToolbarMenu.Filter))" OnClose="menus.Close">
                             <DropdownToggleItem Label="Hide previously deleted" Active="@(hidePreviouslyDeleted)" Pressed="@(hidePreviouslyDeleted)" OnClick="ToggleHidePreviouslyDeleted" />
                             <DropdownToggleItem Label="Hide duplicates" Active="@(hideDuplicates)" OnClick="ToggleHideDuplicates" />
                             <DropdownToggleItem Label="Hide distributor releases" Active="@(hideDistributorReleases)" OnClick="ToggleHideDistributorReleases" />
@@ -130,7 +130,7 @@ else
                 </div>
 
                 <div class="sort-dropdown-wrapper">
-                    <DropdownMenuButton Label="@($"Sort: {SortFieldLabel(sortField)}")" Arrow="@(sortDescending ? "▼" : "▲")" ShowMenu="showSortDropdown" OnToggle="ToggleSortDropdown" OnClose="CloseDropdowns">
+                    <DropdownMenuButton Label="@($"Sort: {SortFieldLabel(sortField)}")" Arrow="@(sortDescending ? "▼" : "▲")" ShowMenu="menus.IsOpen(ToolbarMenu.Sort)" OnToggle="@(() => menus.Toggle(ToolbarMenu.Sort))" OnClose="menus.Close">
                         @foreach (var field in SortFields)
                         {
                             <button type="button" class="sort-dropdown-item @(sortField == field ? "active" : "")" @onclick="() => SetSort(field)">
@@ -190,9 +190,6 @@ else
 
     private static readonly SortFieldOption[] SortFields = Enum.GetValues<SortFieldOption>();
 
-    [CascadingParameter]
-    public HttpContext? HttpContext { get; set; }
-
     private Actor? actor;
     private bool loaded;
     private bool loadingFilmography;
@@ -238,8 +235,7 @@ else
     private SortFieldOption sortField = SortFieldOption.ReleaseDate;
     private bool sortDescending = true;
 
-    private bool showFilterDropdown;
-    private bool showSortDropdown;
+    private readonly ToolbarMenus menus = new();
 
     private int totalDeduplicatedCount;
     private int missingCount;
@@ -262,7 +258,7 @@ else
         if (loadedRouteName == RouteName) return;
         loadedRouteName = RouteName;
         await LoadActorAsync();
-        if (actor is not null && r18DevEnabled && HttpContext is null)
+        if (actor is not null && r18DevEnabled && RendererInfo.IsInteractive)
         {
             await LoadFilmographyAsync();
         }
@@ -634,7 +630,7 @@ else
             sortField = field;
             sortDescending = field == SortFieldOption.ReleaseDate;
         }
-        showSortDropdown = false;
+        menus.Close();
         ApplyFiltersAndSort();
     }
 
@@ -645,24 +641,6 @@ else
         SortFieldOption.Title => "Title",
         _ => field.ToString()
     };
-
-    private void ToggleFilterDropdown()
-    {
-        showFilterDropdown = !showFilterDropdown;
-        showSortDropdown = false;
-    }
-
-    private void ToggleSortDropdown()
-    {
-        showSortDropdown = !showSortDropdown;
-        showFilterDropdown = false;
-    }
-
-    private void CloseDropdowns()
-    {
-        showFilterDropdown = false;
-        showSortDropdown = false;
-    }
 
     private async Task SaveR18DevName()
     {

@@ -1,4 +1,5 @@
 @inject IActorPhotoService ActorPhotoService
+@inject ImageUploadSettings UploadSettings
 
 @if (Show)
 {
@@ -55,11 +56,8 @@
     [Parameter] public IReadOnlyList<ActorPhotoAlbumSummary> Albums { get; set; } = [];
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback OnUploaded { get; set; }
-    [Inject] private IServiceProvider Sp { get; set; } = default!;
     private const string AcceptedTypes =
         ".jpg,.jpeg,.png,.webp,.gif,.mp4,.m4v,.webm,image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm";
-
-    private ImageUploadSettings UploadSettings => Sp.GetService<ImageUploadSettings>() ?? ImageUploadSettings.Default;
 
     private readonly List<IBrowserFile> files = [];
     private int? selectedAlbumId;

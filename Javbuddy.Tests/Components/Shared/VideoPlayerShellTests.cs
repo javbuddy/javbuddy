@@ -435,7 +435,7 @@ public class VideoPlayerShellTests : BunitContext
     [Fact]
     public void WithoutTrickplayOrAStoredDuration_TheScrubBarUsesTheVideosOwnLength()
     {
-        var module = JSInterop.SetupModule("./Components/Shared/ClipEditor.razor.js");
+        var module = JSInterop.SetupModule("./Components/Shared/VideoPlayerColumn.razor.js");
         module.Setup<double?>("duration", "video.video-player-video").SetResult(180d);
         var cut = Render<VideoPlayerShell>(p => p
             .Add(x => x.Show, true)
@@ -455,7 +455,7 @@ public class VideoPlayerShellTests : BunitContext
     [Fact]
     public void AStoredDuration_IsntReplacedByTheVideosOwn()
     {
-        var module = JSInterop.SetupModule("./Components/Shared/ClipEditor.razor.js");
+        var module = JSInterop.SetupModule("./Components/Shared/VideoPlayerColumn.razor.js");
         module.Setup<double?>("duration", "video.video-player-video").SetResult(999d);
         var cut = Render<VideoPlayerShell>(p => p
             .Add(x => x.Show, true)

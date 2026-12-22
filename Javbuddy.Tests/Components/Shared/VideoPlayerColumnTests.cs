@@ -273,7 +273,7 @@ public class VideoPlayerColumnTests : BunitContext
     [Fact]
     public void AnotherStream_ForgetsTheVideosOwnLength()
     {
-        var module = JSInterop.SetupModule("./Components/Shared/ClipEditor.razor.js");
+        var module = JSInterop.SetupModule("./Components/Shared/VideoPlayerColumn.razor.js");
         module.Setup<double?>("duration", "video.test-video").SetResult(180d);
         var cut = Render<VideoPlayerColumn>(p => p
             .Add(x => x.VideoClass, "test-video")

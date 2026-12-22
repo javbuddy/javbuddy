@@ -72,6 +72,18 @@ public class ConnectionSecretsTests : BunitContext
     }
 
     [Fact]
+    public async Task EveryFieldLabel_PointsAtItsField()
+    {
+        using var _ = (await ArrangeProwlarrAsync()).Db;
+
+        var cut = Render<ProwlarrConnectionSection>();
+
+        var labels = cut.FindAll("label.form-label");
+        Assert.Equal(3, labels.Count);
+        Assert.All(labels, label => Assert.NotNull(cut.Find($"input#{label.GetAttribute("for")}")));
+    }
+
+    [Fact]
     public async Task BlankSave_KeepsTheStoredKey()
     {
         using var db = (await ArrangeProwlarrAsync()).Db;

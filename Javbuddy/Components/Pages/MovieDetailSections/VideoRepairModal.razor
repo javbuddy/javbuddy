@@ -151,6 +151,7 @@
     private string? successMessage;
     private System.Threading.Timer? pollTimer;
     private VideoRepairJob? monitoredJob;
+    private bool disposed;
 
     // A chapter-writing job shares the tracker but isn't this modal's to show.
     private bool IsRunning => JobTracker.IsRunning(Movie.Id) && ActiveJob is { Kind: VideoFileJobKind.Repair };
@@ -239,6 +240,7 @@
             var result = await job.Task;
             await InvokeAsync(async () =>
             {
+                if (!IsStillFor(job)) return;
                 StopPolling();
                 if (result.Success)
                 {
@@ -257,6 +259,7 @@
         {
             await InvokeAsync(() =>
             {
+                if (!IsStillFor(job)) return;
                 StopPolling();
                 errorMessage = "Video repair was cancelled.";
                 StateHasChanged();
@@ -266,12 +269,16 @@
         {
             await InvokeAsync(() =>
             {
+                if (!IsStillFor(job)) return;
                 StopPolling();
                 errorMessage = $"Repair error: {ex.Message}";
                 StateHasChanged();
             });
         }
     }
+
+    // A job outlives the dialog, and the page may have gone, or moved on to another movie, by the time it ends.
+    private bool IsStillFor(VideoRepairJob job) => !disposed && job.MovieId == Movie.Id;
 
     private void CancelRepair()
     {
@@ -324,6 +331,7 @@
 
     public void Dispose()
     {
+        disposed = true;
         StopPolling();
     }
 }
