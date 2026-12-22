@@ -23,7 +23,7 @@ public sealed class McpActorPhotoTools(IHttpContextAccessor http, IActorService 
         UseStructuredContent = true, OutputSchemaType = typeof(McpActorGallery))]
     [Description("An actor's photo gallery: all their albums (id, name, photo count) and one page of their photos, newest first (id, album, when uploaded, aspect ratio, kind: still, animated or video, and links to the images).")]
     public async Task<CallToolResult> GetActorPhotos(
-        [Description("The actor's id.")] int actorId,
+        [Description("The actor's id (id in actor results).")] int actorId,
         [Description("How many photos to skip (default 0).")] int? skip = null,
         [Description("How many photos to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default)
@@ -53,7 +53,7 @@ public sealed class McpActorPhotoTools(IHttpContextAccessor http, IActorService 
         UseStructuredContent = true, OutputSchemaType = typeof(ActorPhotosAdded))]
     [Description("Fetch an image from a URL (a JPEG, PNG or WebP, within the upload size limit) and add it to an actor's photo gallery, into one of their albums when albumId is given. Each call adds another photo. This tool can't read local files, and no MCP tool uploads them. Files on the user's machine, such as a whole directory, are uploaded by the user: on the actor's page in the web UI, or through the JSON API's multipart route /api/v1/actors/{actorId}/photos, which needs the REST API key (Api__Key) that the user holds; it doesn't accept an MCP-only key. Tell the user these options rather than using a key from your MCP configuration on the JSON API. Returns the photo added, with its id.")]
     public async Task<CallToolResult> AddActorPhoto(
-        [Description("The actor's id.")] int actorId,
+        [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The image's http(s) URL.")] string url,
         [Description("The id of one of the actor's albums to put it in; leave out for none.")] int? albumId = null,
         CancellationToken ct = default) =>
@@ -66,7 +66,7 @@ public sealed class McpActorPhotoTools(IHttpContextAccessor http, IActorService 
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
     [Description("Set an actor's portrait (profile picture) from an image URL (a JPEG, PNG or WebP) or from one of their gallery photos by photoId; give exactly one. The whole image is used, not cropped. It replaces any portrait uploaded before. Returns the actor afterwards.")]
     public async Task<CallToolResult> SetActorPortrait(
-        [Description("The actor's id.")] int actorId,
+        [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The image's http(s) URL.")] string? url = null,
         [Description("The id of one of the actor's gallery photos, from get_actor_photos.")] int? photoId = null,
         CancellationToken ct = default) =>
@@ -78,7 +78,7 @@ public sealed class McpActorPhotoTools(IHttpContextAccessor http, IActorService 
         UseStructuredContent = true, OutputSchemaType = typeof(ActorAlbumItem))]
     [Description("Add an empty photo album to an actor's gallery. A name another of the actor's albums has is refused, naming that album's id. Returns the album.")]
     public async Task<CallToolResult> CreateActorAlbum(
-        [Description("The actor's id.")] int actorId,
+        [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The album's name (at most 100 characters).")] string name,
         CancellationToken ct = default) =>
         McpToolResults.From(
@@ -89,7 +89,7 @@ public sealed class McpActorPhotoTools(IHttpContextAccessor http, IActorService 
         UseStructuredContent = true, OutputSchemaType = typeof(ActorAlbumItem))]
     [Description("Rename one of an actor's photo albums. A name another of their albums has is refused. Returns the album afterwards.")]
     public async Task<CallToolResult> RenameActorAlbum(
-        [Description("The actor's id.")] int actorId,
+        [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The album's id, from get_actor_photos.")] int albumId,
         [Description("The new name (at most 100 characters).")] string name,
         CancellationToken ct = default) =>
@@ -101,7 +101,7 @@ public sealed class McpActorPhotoTools(IHttpContextAccessor http, IActorService 
         UseStructuredContent = true, OutputSchemaType = typeof(ActorPhotoItem))]
     [Description("Move one of an actor's photos into one of their albums, or, with albumId left out, out of any album. Returns the photo afterwards.")]
     public async Task<CallToolResult> MoveActorPhoto(
-        [Description("The actor's id.")] int actorId,
+        [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The photo's id, from get_actor_photos.")] int photoId,
         [Description("The id of the album to move it into; leave out to take it out of its album.")] int? albumId = null,
         CancellationToken ct = default) =>
