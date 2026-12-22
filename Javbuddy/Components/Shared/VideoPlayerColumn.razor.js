@@ -1,3 +1,6 @@
+// VideoPlayerColumn's own script: the video's length, its subtitle tracks and their remembered look, and the release of
+// removed videos.
+//
 // Lets go of a player's <video> once it leaves the page: when another movie or version gets a fresh
 // one, or the player closes. Taking a <video> out of the page only pauses it; it keeps its stream's
 // HTTP request open, and its buffered media, for as long as it isn't garbage-collected. The browser
@@ -35,4 +38,63 @@ function release(video) {
     // Back in the page by now means it was moved rather than removed.
     if (video.isConnected || !video.hasAttribute('src')) return;
     releaseVideo(video);
+}
+
+export function duration(selector) {
+    const video = document.querySelector(selector);
+    return video && Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null;
+}
+
+// Shows the video's index-th subtitle track and hides the rest; null hides them all, clearing any
+// cue still on screen (Blink/WebKit can leave the last one frozen over the next video).
+export function setSubtitleTrack(selector, index) {
+    const video = document.querySelector(selector);
+    if (!video) return;
+    Array.from(video.textTracks).forEach((track, i) => {
+        if (i === index) {
+            track.mode = "showing";
+            return;
+        }
+        // A disabled track exposes no cues, so remove them while it is merely hidden.
+        if (track.mode === "showing") {
+            track.mode = "hidden";
+            Array.from(track.activeCues ?? []).forEach(cue => track.removeCue(cue));
+        }
+        track.mode = "disabled";
+    });
+}
+
+const SUBTITLE_PREFS_KEY = "javbuddy-subtitles";
+const SUBTITLE_DEFAULTS = { enabled: true, size: "medium", background: "transparent" };
+const SUBTITLE_SIZES = { small: "75%", medium: "100%", large: "150%", xlarge: "200%" };
+const SUBTITLE_BACKGROUNDS = { transparent: "transparent", translucent: "rgba(0, 0, 0, 0.55)", solid: "#000" };
+
+// The remembered subtitle preferences; localStorage may be unavailable (private mode, blocked).
+export function subtitlePrefs() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(SUBTITLE_PREFS_KEY) ?? "{}");
+        return {
+            enabled: typeof saved.enabled === "boolean" ? saved.enabled : SUBTITLE_DEFAULTS.enabled,
+            size: Object.hasOwn(SUBTITLE_SIZES, saved.size) ? saved.size : SUBTITLE_DEFAULTS.size,
+            background: Object.hasOwn(SUBTITLE_BACKGROUNDS, saved.background) ? saved.background : SUBTITLE_DEFAULTS.background,
+        };
+    } catch {
+        return { ...SUBTITLE_DEFAULTS };
+    }
+}
+
+export function saveSubtitlePrefs(prefs) {
+    try {
+        localStorage.setItem(SUBTITLE_PREFS_KEY, JSON.stringify(prefs));
+    } catch {
+        // Not remembered, but the choice still applies to this player.
+    }
+}
+
+// Sets the custom properties the video's ::cue rule reads.
+export function applySubtitleStyle(selector, size, background) {
+    const video = document.querySelector(selector);
+    if (!video) return;
+    video.style.setProperty("--video-subtitle-font-size", SUBTITLE_SIZES[size] ?? SUBTITLE_SIZES.medium);
+    video.style.setProperty("--video-subtitle-background", SUBTITLE_BACKGROUNDS[background] ?? "transparent");
 }

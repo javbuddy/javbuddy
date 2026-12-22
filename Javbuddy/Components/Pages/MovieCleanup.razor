@@ -112,6 +112,8 @@
     }
     else
     {
+        @* The card's Snooze, Blacklist and Skip act on the movie they were drawn for (see IsClickForCard). *@
+        var cardMovie = currentMovie;
         <div class="cleanup-card">
             <VideoPlayerColumn @key="currentMovie.Id"
                                VideoClass="cleanup-video"
@@ -250,14 +252,14 @@
                         {
                             <button type="button" class="cleanup-btn cleanup-btn-danger cleanup-delete-btn" @onclick="RequestDelete" disabled="@acting">Delete</button>
                             <div class="cleanup-btn-row">
-                                <button type="button" class="cleanup-btn cleanup-btn-outline cleanup-snooze-btn" @onclick="SnoozeAsync" disabled="@acting">Snooze 90d</button>
-                                <button type="button" class="cleanup-btn cleanup-btn-outline cleanup-blacklist-btn" @onclick="BlacklistAsync" disabled="@acting">Blacklist</button>
+                                <button type="button" class="cleanup-btn cleanup-btn-outline cleanup-snooze-btn" @onclick="e => SnoozeAsync(cardMovie, e)" disabled="@acting">Snooze 90d</button>
+                                <button type="button" class="cleanup-btn cleanup-btn-outline cleanup-blacklist-btn" @onclick="e => BlacklistAsync(cardMovie, e)" disabled="@acting">Blacklist</button>
                             </div>
                         }
                         <div class="cleanup-btn-row">
                             @if (!reviewMode)
                             {
-                                <button type="button" class="cleanup-btn cleanup-btn-text cleanup-skip-btn" @onclick="Skip" disabled="@acting">Skip</button>
+                                <button type="button" class="cleanup-btn cleanup-btn-text cleanup-skip-btn" @onclick="() => Skip(cardMovie)" disabled="@acting">Skip</button>
                             }
                             <button type="button" class="cleanup-btn cleanup-btn-text cleanup-stop-btn" @onclick="Stop" disabled="@acting">Stop</button>
                         </div>
@@ -505,13 +507,18 @@
 
         try
         {
-            jsModule = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Pages/MovieCleanup.razor.js");
-            await jsModule.InvokeVoidAsync("initReviewShortcuts");
+            await (await ModuleAsync()).InvokeVoidAsync("initReviewShortcuts");
         }
         catch (JSDisconnectedException)
         {
         }
     }
+
+    // Every caller catches JSDisconnectedException.
+#pragma warning disable BL0016
+    private async Task<IJSObjectReference> ModuleAsync() =>
+        jsModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Pages/MovieCleanup.razor.js");
+#pragma warning restore BL0016
 
     public async ValueTask DisposeAsync()
     {
@@ -609,8 +616,7 @@
         {
             try
             {
-                await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Pages/MovieCleanup.razor.js");
-                await module.InvokeVoidAsync("releaseVideo", "video.cleanup-video");
+                await (await ModuleAsync()).InvokeVoidAsync("releaseVideo", "video.cleanup-video");
             }
             catch (JSDisconnectedException)
             {
@@ -625,13 +631,21 @@
         streamUrl = null;
     }
 
-    private async Task SnoozeAsync()
+    // Whether a click may act. Not while another action runs: a second click can arrive before the browser has drawn
+    // the button disabled. Not on a card that is gone.
+    private bool IsClickForCard(Movie movie) => !acting && movie.Id == currentMovie?.Id;
+
+    // The second click of a double click lands on the same button of the next card when the first was answered quickly.
+    // Skip lets it through: clicking quickly through several movies is normal there, and changes nothing.
+    private static bool IsRepeatClick(MouseEventArgs e) => e.Detail > 1;
+
+    private async Task SnoozeAsync(Movie movie, MouseEventArgs e)
     {
-        if (currentMovie is null) return;
+        if (IsRepeatClick(e) || !IsClickForCard(movie)) return;
         acting = true;
         await UiGuard.RunAsync(async () =>
         {
-            var result = await CleanupService.SnoozeAsync(currentMovie.Id);
+            var result = await CleanupService.SnoozeAsync(movie.Id);
             if (!result.Success)
             {
                 actionError = result.ErrorMessage;
@@ -642,13 +656,13 @@
         acting = false;
     }
 
-    private async Task BlacklistAsync()
+    private async Task BlacklistAsync(Movie movie, MouseEventArgs e)
     {
-        if (currentMovie is null) return;
+        if (IsRepeatClick(e) || !IsClickForCard(movie)) return;
         acting = true;
         await UiGuard.RunAsync(async () =>
         {
-            var result = await CleanupService.BlacklistAsync(currentMovie.Id);
+            var result = await CleanupService.BlacklistAsync(movie.Id);
             if (!result.Success)
             {
                 actionError = result.ErrorMessage;
@@ -694,8 +708,9 @@
         batchRepairing = false;
     }
 
-    private async Task Skip()
+    private async Task Skip(Movie movie)
     {
+        if (!IsClickForCard(movie)) return;
         acting = true;
         await UiGuard.RunAsync(async () =>
         {

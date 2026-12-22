@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
@@ -6,6 +7,7 @@ using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Tags;
+using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Api;
 
@@ -116,9 +118,7 @@ public static class ApiMovieWriteOperations
         {
             return ApiError.Invalid("status", $"status must be {string.Join(" or ", ApiEnum.Names<ApiMovieStatus>())}.");
         }
-        return await movies.SetStatusAsync(id, ApiMappers.ToMovieStatus(value), ct)
-            ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct)
-            : ApiError.MovieNotFound(id);
+        return await SetFlagAsync(id, () => movies.SetStatusAsync(id, ApiMappers.ToMovieStatus(value), ct), details, pathBase, ct);
     }
 
     public static async Task<ApiOutcome<MovieDetail>> SetFavoriteAsync(int id, bool? isFavorite, IMovieService movies, IMovieDetailQueryService details, string pathBase, CancellationToken ct)
@@ -127,9 +127,23 @@ public static class ApiMovieWriteOperations
         {
             return ApiError.Invalid("value", "value must be true or false.");
         }
-        return await movies.SetFavoriteAsync(id, value, ct)
-            ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct)
-            : ApiError.MovieNotFound(id);
+        return await SetFlagAsync(id, () => movies.SetFavoriteAsync(id, value, ct), details, pathBase, ct);
+    }
+
+    /// <summary>Runs a status or favorite setter, which answers false for an unknown movie and, unlike the writes that
+    /// return a result, throws when every retry lost to another save.</summary>
+    private static async Task<ApiOutcome<MovieDetail>> SetFlagAsync(int id, Func<Task<bool>> set, IMovieDetailQueryService details, string pathBase, CancellationToken ct)
+    {
+        bool found;
+        try
+        {
+            found = await set();
+        }
+        catch (DbUpdateException ex) when (MovieVersioning.MayBeLostRace(ex))
+        {
+            return ApiError.Conflict(OperationResult.ChangedElsewhereMessage);
+        }
+        return found ? await ApiMovieOperations.GetDetailAsync(id, details, pathBase, ct) : ApiError.MovieNotFound(id);
     }
 
     public static async Task<ApiOutcome<MovieDetail>> SetBrokenBFramesAsync(int id, bool? value, IMovieCleanupService cleanup, IMovieDetailQueryService details, string pathBase, CancellationToken ct)

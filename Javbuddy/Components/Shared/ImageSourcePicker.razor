@@ -92,10 +92,11 @@
         try
         {
             using var stream = file.OpenReadStream(UploadSettings.MaxSizeBytes);
-            using var ms = new MemoryStream();
-            await stream.CopyToAsync(ms);
+            // Read straight into one buffer of the file's size, rather than a growing stream copied out again.
+            var bytes = new byte[file.Size];
+            await stream.ReadExactlyAsync(bytes);
             var contentType = string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType;
-            await OnPicked.InvokeAsync(new PickedImage(ms.ToArray(), contentType));
+            await OnPicked.InvokeAsync(new PickedImage(bytes, contentType));
         }
         catch (Exception ex)
         {

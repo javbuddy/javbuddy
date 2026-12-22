@@ -3,7 +3,7 @@
 @using Javbuddy.Models
 @using Javbuddy.Services.QBittorrent
 @using Javbuddy.Services.Torrents
-@implements IAsyncDisposable
+@implements IDisposable
 @inject ITorrentQueueService QueueService
 @inject IQBittorrentClient QBittorrentClient
 @inject TorrentChangeNotifier ChangeNotifier
@@ -292,11 +292,10 @@ else
         return $"{(int)span.TotalMinutes}m {span.Seconds}s";
     }
 
-    public async ValueTask DisposeAsync()
+    public void Dispose()
     {
         ChangeNotifier.Changed -= OnChangedElsewhere;
         liveCts?.Cancel();
         liveCts?.Dispose();
-        await Task.CompletedTask;
     }
 }

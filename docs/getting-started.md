@@ -47,6 +47,7 @@ services:
       - /srv/jav/library:/media
       - /srv/jav/downloads:/downloads
     restart: unless-stopped
+    stop_grace_period: 35s   # Javbuddy takes up to 30 s to shut down; Docker would kill it after 10
 
   javinizer:
     image: ghcr.io/javinizer/javinizer-go:latest

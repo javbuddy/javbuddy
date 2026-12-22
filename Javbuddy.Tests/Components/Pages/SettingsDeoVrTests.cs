@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Data;
@@ -157,6 +158,7 @@ public class SettingsDeoVrTests : InteractiveBunitContext
         var filter = new MovieGridFilter(
             Library: "/lib/a",
             Resolutions: [MovieResolutionFilterOption.FourK],
+            ScanTypes: [MovieScanTypeFilterOption.Interlaced],
             ContentTypes: [MovieContentType.Uncensored],
             Codecs: ["HEVC"],
             Studios: ["Moodyz"],
@@ -183,23 +185,21 @@ public class SettingsDeoVrTests : InteractiveBunitContext
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".deovr-editor")));
         var saved = (await groups.ListAsync()).Single(g => g.Id == id);
         Assert.Equal(("title", false), (saved.Sort.Field, saved.Sort.Descending));
-        Assert.Equal(filter.Library, saved.Filter.Library);
-        Assert.Equal(filter.Text, saved.Filter.Text);
-        Assert.Equal(filter.Resolutions, saved.Filter.Resolutions);
-        Assert.Equal(filter.ContentTypes, saved.Filter.ContentTypes);
-        Assert.Equal(filter.Codecs, saved.Filter.Codecs);
-        Assert.Equal(filter.Studios, saved.Filter.Studios);
-        Assert.Equal(filter.Genres, saved.Filter.Genres);
-        Assert.Equal(filter.Features, saved.Filter.Features);
-        Assert.Equal(filter.NfoDriftKinds, saved.Filter.NfoDriftKinds);
-        Assert.Equal(filter.ActorIds, saved.Filter.ActorIds);
-        Assert.Equal(filter.ExcludedStudios, saved.Filter.ExcludedStudios);
-        Assert.Equal(filter.ExcludedGenres, saved.Filter.ExcludedGenres);
-        Assert.Equal(filter.ExcludedActorIds, saved.Filter.ExcludedActorIds);
-        Assert.Equal(filter.Counts, saved.Filter.Counts);
-        Assert.Equal(filter.Ranges, saved.Filter.Ranges);
-        Assert.Equal(["E"], saved.Filter.ActorAttributes!.CupSizes);
-        Assert.Equal(new IntRange(150, null), saved.Filter.ActorAttributes.Height);
+        // Every filter field, so a new one can't be dropped unnoticed: it has to be set above and survive the editor,
+        // or be listed as something a DeoVR group doesn't have.
+        string[] notInDeoVr =
+        [
+            nameof(MovieGridFilter.Status), nameof(MovieGridFilter.CodePrefix), nameof(MovieGridFilter.ActorTagIds),
+            nameof(MovieGridFilter.ExcludedActorTagIds), nameof(MovieGridFilter.ExcludedContentTypes),
+            nameof(MovieGridFilter.MatchAllGenres), nameof(MovieGridFilter.MatchAllActorTags),
+            nameof(MovieGridFilter.NonFavoritesOnly),
+        ];
+        foreach (var property in typeof(MovieGridFilter).GetProperties().Where(p => !notInDeoVr.Contains(p.Name)))
+        {
+            var expected = property.GetValue(filter);
+            Assert.True(expected is not null, $"Set {property.Name} in this test's filter.");
+            Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(property.GetValue(saved.Filter)));
+        }
     }
 
     [Fact]

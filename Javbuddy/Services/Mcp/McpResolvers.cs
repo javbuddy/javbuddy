@@ -106,10 +106,25 @@ public static class McpResolvers
 
         if (approvedOnly && tag.NeedsReview)
         {
-            return ApiError.Unprocessable($"The tag \"{TagLabel.Format(tag.ParentTagName, tag.Name)}\" is awaiting review. Approve it first (approve_tags), or use an approved tag.");
+            return AwaitingReview(tag.ParentTagName, tag.Name);
         }
         return ApiOutcome.Ok(tag);
     }
+
+    /// <summary>Why the tag can't be put on a movie (no such tag, an actor tag, or one awaiting review), else null. As
+    /// <see cref="ResolveTagAsync"/> by id with approvedOnly, without counting the tag's movies and scenes.</summary>
+    public static async Task<ApiError?> CheckApprovedTagAsync(int id, ITagService tags, CancellationToken ct)
+    {
+        var tag = await tags.GetByIdAsync(id, ct);
+        if (tag is null || tag.IsActorTag)
+        {
+            return ApiError.TagNotFound(id);
+        }
+        return tag.NeedsReview ? AwaitingReview(tag.ParentTag?.Name, tag.Name) : null;
+    }
+
+    private static ApiError AwaitingReview(string? parentName, string name) =>
+        ApiError.Unprocessable($"The tag \"{TagLabel.Format(parentName, name)}\" is awaiting review. Approve it first (approve_tags), or use an approved tag.");
 
     /// <summary>The tag <paramref name="name"/> names among <paramref name="candidates"/>: by its name, else as a
     /// subtag's label ("Parent › Name" or "Parent##Name"), ignoring case.</summary>

@@ -93,7 +93,7 @@
     </div>
 
     <section class="sme-section">
-        <h6 class="sme-label">Cast @SourceBadge("actresses")</h6>
+        <h3 class="h6 sme-label">Cast @SourceBadge("actresses")</h3>
         @FieldWarning(issues, SortQualityIssue.MissingActresses)
         @SourcePanel("actresses")
         <div class="sme-chips">
@@ -145,7 +145,7 @@
     </section>
 
     <section class="sme-section">
-        <h6 class="sme-label">Genres @SourceBadge("genres")</h6>
+        <h3 class="h6 sme-label">Genres @SourceBadge("genres")</h3>
         @SourcePanel("genres")
         <div class="sme-chips">
             @foreach (var genre in movie.Genres ?? [])
@@ -194,7 +194,7 @@
     @if (Review is not null && Result?.Movie is not null)
     {
         <section class="sme-section sme-media">
-            <h6 class="sme-label">Media</h6>
+            <h3 class="h6 sme-label">Media</h3>
             @if (Editor.MediaError is not null)
             {
                 <div class="alert alert-danger py-2 mb-2 sme-media-error">@Editor.MediaError</div>
@@ -219,7 +219,7 @@
     }
 
     <section class="sme-section sme-preview">
-        <h6 class="sme-label">Output preview@(Editor.LivePreviewLoading ? " …" : null)</h6>
+        <h3 class="h6 sme-label">Output preview@(Editor.LivePreviewLoading ? " …" : null)</h3>
         @if (Editor.LivePreviewError is not null)
         {
             <div class="sme-preview-error">Preview unavailable: @Editor.LivePreviewError</div>

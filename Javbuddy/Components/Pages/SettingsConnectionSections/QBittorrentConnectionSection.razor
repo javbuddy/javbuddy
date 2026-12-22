@@ -24,13 +24,13 @@
     </Description>
     <FormFields>
         <div class="mb-3">
-            <label class="form-label">Base URL (internal API)</label>
-            <InputText class="form-control" @bind-Value="form.Settings!.BaseUrl" placeholder="http://localhost:8080" disabled="@form.IsLocked(nameof(QBittorrentSettings.BaseUrl))" />
+            <label class="form-label" for="qbittorrent-base-url">Base URL (internal API)</label>
+            <InputText id="qbittorrent-base-url" class="form-control" @bind-Value="form.Settings!.BaseUrl" placeholder="http://localhost:8080" disabled="@form.IsLocked(nameof(QBittorrentSettings.BaseUrl))" />
             <div class="form-text">Internal address used by this server to talk to qBittorrent WebUI API.</div>
         </div>
         <div class="mb-3">
-            <label class="form-label">External URL (optional)</label>
-            <InputText class="form-control" @bind-Value="form.Settings!.ExternalUrl" placeholder="https://torrent.yourdomain.com" disabled="@form.IsLocked(nameof(QBittorrentSettings.ExternalUrl))" />
+            <label class="form-label" for="qbittorrent-external-url">External URL (optional)</label>
+            <InputText id="qbittorrent-external-url" class="form-control" @bind-Value="form.Settings!.ExternalUrl" placeholder="https://torrent.yourdomain.com" disabled="@form.IsLocked(nameof(QBittorrentSettings.ExternalUrl))" />
             <div class="form-text">Public browser URL for opening qBittorrent (falls back to Base URL if empty).</div>
         </div>
         <SecretInput TSettings="QBittorrentSettings" Form="form" Id="qbittorrent-api-key" Label="API key" Placeholder="…">
@@ -40,8 +40,8 @@
             </div>
         </SecretInput>
         <div class="mb-3">
-            <label class="form-label">Category</label>
-            <InputText class="form-control" @bind-Value="form.Settings!.Category" placeholder="Javbuddy" disabled="@form.IsLocked(nameof(QBittorrentSettings.Category))" />
+            <label class="form-label" for="qbittorrent-category">Category</label>
+            <InputText id="qbittorrent-category" class="form-control" @bind-Value="form.Settings!.Category" placeholder="Javbuddy" disabled="@form.IsLocked(nameof(QBittorrentSettings.Category))" />
             <div class="form-text">
                 Optional. Applied to every torrent this app adds, so they're kept separate from
                 other torrents in the same qBittorrent instance. Can also be set via
