@@ -291,14 +291,17 @@ public class VideoRepairJobTrackerTests
             Task.FromResult(VideoRepairResult.Failed("FFmpeg crashed")));
         var faulted = tracker.GetOrStart(2, null, "BOOM-002", "BOOM-002.mp4", (_, _) =>
             Task.FromException<VideoRepairResult>(new IOException("disk gone")));
+
+        Assert.False((await failed.Task!).Success);
+        await Assert.ThrowsAsync<IOException>(() => faulted.Task!);
+
+        // Started last: jobs begin on the thread pool in any order, and this one keeps the single
+        // repair slot until it's cancelled, so the other two would never run if it got there first.
         var cancelled = tracker.GetOrStart(3, null, "STOP-003", "STOP-003.mp4", async (_, ct) =>
         {
             await gate.Task.WaitAsync(ct);
             return VideoRepairResult.Ok("/never.mp4");
         });
-
-        Assert.False((await failed.Task!).Success);
-        await Assert.ThrowsAsync<IOException>(() => faulted.Task!);
         tracker.Cancel(3);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled.Task!);
 
