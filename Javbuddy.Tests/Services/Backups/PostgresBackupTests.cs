@@ -61,6 +61,87 @@ public sealed class PostgresBackupTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task SqliteBackup_RestoredIntoPostgres_NeverGivesOutADeletedRowsKeyAgain()
+    {
+        using var sqlite = new BackupTestEnvironment();
+        await AddTagsAsync(sqlite.Factory, "Tag", 4);
+        await using (var db = sqlite.Factory.CreateDbContext())
+        {
+            db.Actors.Add(new Actor { FirstName = "Mei" });
+            await db.SaveChangesAsync();
+            await db.Tags.Where(t => t.Id > 2).ExecuteDeleteAsync();
+            await db.Actors.ExecuteDeleteAsync();
+        }
+        var backup = await sqlite.Service.CreateAsync(BackupKind.Manual);
+
+        var (location, service, factory) = CreatePostgres();
+        await using (var archive = File.OpenRead(Path.Combine(sqlite.Location.Folder, backup.FileName)))
+        {
+            Assert.True((await service.ImportAsync(archive)).Success);
+        }
+        await RestoreAsync(location, service, (await service.ListAsync()).Single().FileName);
+
+        // Tags had 4 rows, Actors (now empty) had 1 and Movies never had any.
+        Assert.Equal((5, 2, 1), await NextKeysAsync(factory));
+    }
+
+    [PostgresFact]
+    public async Task PostgresBackup_RestoredTwice_NeverGivesOutADeletedRowsKeyAgain()
+    {
+        var (location, service, factory) = CreatePostgres();
+        await AddTagsAsync(factory, "Tag", 4);
+        await using (var db = factory.CreateDbContext())
+        {
+            db.Actors.Add(new Actor { FirstName = "Mei" });
+            await db.SaveChangesAsync();
+            await db.Tags.Where(t => t.Id > 2).ExecuteDeleteAsync();
+            await db.Actors.ExecuteDeleteAsync();
+        }
+
+        await RestoreAsync(location, service, (await service.CreateAsync(BackupKind.Manual)).FileName);
+        // Backed up again before anything is added, so the sequences are as the restore left them.
+        time.Advance(TimeSpan.FromHours(1));
+        await RestoreAsync(location, service, (await service.CreateAsync(BackupKind.Manual)).FileName);
+
+        Assert.Equal((5, 2, 1), await NextKeysAsync(factory));
+    }
+
+    [PostgresFact]
+    public async Task PostgresBackup_KeepsTheKeysItGaveOut_ForARestoreIntoSqlite()
+    {
+        var (location, _, factory) = CreatePostgres();
+        await AddTagsAsync(factory, "Tag", 4);
+        await using (var db = factory.CreateDbContext())
+        {
+            db.Actors.Add(new Actor { FirstName = "Mei" });
+            await db.SaveChangesAsync();
+            await db.Tags.Where(t => t.Id > 2).ExecuteDeleteAsync();
+            await db.Actors.ExecuteDeleteAsync();
+        }
+
+        var snapshot = Path.Combine(root.FullName, "snapshot.db");
+        await BackupDatabase.SnapshotAsync(location, snapshot, CancellationToken.None);
+
+        Assert.Equal((5, 2, 1), await NextKeysAsync(new SqliteFactory(snapshot)));
+    }
+
+    private async Task RestoreAsync(BackupLocation location, BackupService service, string fileName)
+    {
+        Assert.True((await service.StageRestoreAsync(fileName)).Success);
+        Assert.True(await BackupRestoreApplier.ApplyPendingToPostgresAsync(location, time, NullLogger.Instance));
+    }
+
+    /// <summary>The keys a new tag, actor and movie get.</summary>
+    private static async Task<(int Tag, int Actor, int Movie)> NextKeysAsync(IDbContextFactory<AppDbContext> factory)
+    {
+        await using var db = factory.CreateDbContext();
+        var (tag, actor, movie) = (new Tag { Name = "New" }, new Actor { FirstName = "New" }, new Movie { Code = "NEW-001" });
+        db.AddRange(tag, actor, movie);
+        await db.SaveChangesAsync();
+        return (tag.Id, actor.Id, movie.Id);
+    }
+
+    [PostgresFact]
     public async Task FailedRestore_LeavesTheDataAndKeepsTheRestoreStaged_WithoutAPreRestoreBackup()
     {
         var (location, service, factory) = CreatePostgres();
@@ -113,6 +194,12 @@ public sealed class PostgresBackupTests : IDisposable
         }
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         root.Delete(recursive: true);
+    }
+
+    private sealed class SqliteFactory(string path) : IDbContextFactory<AppDbContext>
+    {
+        public AppDbContext CreateDbContext() => new(
+            JavbuddyDatabase.Configure(new DbContextOptionsBuilder<AppDbContext>(), DatabaseProvider.Sqlite, $"Data Source={path};Pooling=False").Options);
     }
 
     private sealed class PostgresFactory(string connectionString) : IDbContextFactory<AppDbContext>
