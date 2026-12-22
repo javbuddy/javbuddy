@@ -91,6 +91,7 @@ Conventions:
 
 ### Fixed
 
+- Cropping a landscape `poster.jpg` in the library no longer leaves a `poster.jpg.tmp` behind in the movie's folder when the cropped copy can't replace the poster, and neither does a cover crop that is cancelled while it's being saved.
 - **VR part detection no longer fails on full-width digits or very long numbers in file names (#301).** A part named with `１`, `２` or a hash-like run of 20 or more digits stopped the detection with an error; such parts are now put in number order like any other.
 - **A cover that can't be downloaded no longer holds up every page that shows it (#301).** A wanted or untracked movie's cover whose host is down or answers with an error was downloaded again, for up to 30 seconds, on each request. It is now left alone for 10 minutes after a failure.
 - **Restoring a backup into PostgreSQL needs far less memory (#301).** The check for references to missing rows, made before anything is written, held every key and reference of every table as text; it now holds only the numeric keys still needed. It refuses the same backups with the same messages.

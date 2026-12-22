@@ -54,7 +54,7 @@ In Linux, Docker, and shell environments, nested JSON configuration keys use dou
 | `Database:Provider` | `Database__Provider` | `Sqlite` | Database provider: `Sqlite` or `Postgres` (see [PostgreSQL](#postgresql)). |
 | `ConnectionStrings:Default` | `ConnectionStrings__Default` | `Data Source=Javbuddy.db` | SQLite connection string or database file path; with `Postgres`, an Npgsql connection string (required, no default). |
 | `Data:Path` | `Data__Path` | the working directory (`/data` in Docker) | The data folder when the database is `Postgres`, which has no file to sit next to. With SQLite (the default) it has no effect, even when set: the data folder is always the folder of the database file in `ConnectionStrings__Default`. The data folder holds the default backup folder (`backups/`, unless `Backup__Path` is set), the r18.dev reference database (`Javbuddy.r18dev.db`; with SQLite it's named after the database file, so `Javbuddy.db` gives `Javbuddy.r18dev.db`) and `file-operations/`, the journal that lets Javbuddy clean up at the next start after a video repair, chapter write or VR merge was interrupted mid-run (putting a parked original back where its video is missing). The Docker image sets it to `/data`, the same folder as its SQLite file, so both providers keep these files in `/data`. |
-| `DataProtection:KeysPath` | `DataProtection__KeysPath` | *(system default)* | Directory for ASP.NET Data Protection XML keyring (persists auth cookies across container restarts). |
+| `DataProtection:KeysPath` | `DataProtection__KeysPath` | *(system default)* | Directory for the ASP.NET Data Protection XML keyring, which encrypts antiforgery tokens and Blazor's page state; keeping it means the tokens in pages opened before a restart stay valid afterwards. Javbuddy has no login, so it protects no sign-in cookies. |
 
 #### PostgreSQL
 
@@ -69,6 +69,48 @@ CREATE DATABASE javbuddy OWNER javbuddy;
 environment:
   Database__Provider: Postgres
   ConnectionStrings__Default: "Host=db;Database=javbuddy;Username=javbuddy;Password=..."
+```
+
+Or run Postgres next to Javbuddy. This complete Compose file creates the role and database on first start, so the SQL above isn't needed. Put `POSTGRES_PASSWORD=...` in a `.env` file next to it (letters and digits are safest: `;`, `'` and `"` mean something in a connection string, `$` and ` #` in a `.env` file), with `PUID` and `PGID` if yours aren't `1000`, and create the folders first (`mkdir -p data cache objects postgres`):
+
+```yaml
+services:
+  javbuddy:
+    image: ghcr.io/javbuddy/javbuddy:latest
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      - "8080:8080"
+    environment:
+      Database__Provider: Postgres
+      ConnectionStrings__Default: "Host=db;Database=javbuddy;Username=javbuddy;Password=${POSTGRES_PASSWORD}"
+      LocalLibrary__RootPaths__0: /media
+    volumes:
+      - ./data:/data        # key ring, backups and the r18.dev database still live here
+      - ./cache:/cache
+      - ./objects:/objects
+      - /path/to/your/library:/media
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    stop_grace_period: 35s   # Javbuddy takes up to 30 s to shut down; Docker would kill it after 10
+
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: javbuddy
+      POSTGRES_DB: javbuddy
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+    volumes:
+      - ./postgres:/var/lib/postgresql   # from 18, the image keeps its data in a subfolder of this
+    healthcheck:
+      # Over TCP, which the temporary server that sets up a new database doesn't listen on.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "javbuddy", "-d", "javbuddy"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 1m
+    restart: unless-stopped
 ```
 
 Behind **PgBouncer** in transaction pooling mode, point the connection string at PgBouncer and add `No Reset On Close=true`: PgBouncer hands each transaction to whichever server connection is free, so Npgsql's reset on returning a connection to its pool does nothing useful. Nothing in Javbuddy relies on session state (no session settings, advisory locks or `LISTEN`), the startup migration's lock is held for one transaction, and Npgsql doesn't use prepared statements unless you turn them on (below). Keep Npgsql's pool (`Maximum Pool Size`, default 100) at or below PgBouncer's `max_client_conn` for this client.
@@ -310,12 +352,12 @@ Javbuddy converts and caches cover posters, fanart, extrafanart, and actor image
 
 ### Image Upload
 
-Controls the maximum permitted file size and batch file count when uploading actor gallery photos or custom actor portraits, including URL imports.
+Controls the maximum permitted file size and batch file count for actor gallery photos, custom actor portraits, a movie's extrafanart images and replacement covers, including URL imports.
 
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
-| `ImageUpload:MaxSizeMb` | `ImageUpload__MaxSizeMb` | `20` | Maximum image upload file size in megabytes. Whatever its file size, an image over 120 megapixels (64 for PNG and GIF, which only decode at full size) is refused. Video clips (MP4/WebM) uploaded to an actor photo gallery are exempt, but count toward the API's limit for a whole upload request: this times `ImageUpload__MaxBatchFiles`, at least 4 GB. |
-| `ImageUpload:MaxBatchFiles` | `ImageUpload__MaxBatchFiles` | `500` | Maximum number of images allowed per actor photo upload batch. |
+| `ImageUpload:MaxSizeMb` | `ImageUpload__MaxSizeMb` | `20` | Maximum image upload file size in megabytes. Generated extrafanart stills are held to it too. Whatever its file size, an image over 120 megapixels (64 for PNG and GIF, which only decode at full size) is refused. Video clips (MP4/WebM) uploaded to an actor photo gallery are exempt, but count toward the API's limit for a whole upload request: this times `ImageUpload__MaxBatchFiles`, at least 4 GB. |
+| `ImageUpload:MaxBatchFiles` | `ImageUpload__MaxBatchFiles` | `500` | Maximum number of images allowed per batch of actor photos or extrafanart images. |
 
 ### Storage Tiers
 
@@ -374,7 +416,7 @@ What's traced:
 - **Page loads and API calls**: each HTTP request, except health probes (`/healthz/*`), the `/metrics` scrape, static files, the Blazor WebSocket, and video streams and backup downloads (their duration is the time spent sending the file, so a stream that's slow to start isn't traced either).
 - **Interactive pages**: once a page is interactive, its first render (`Render /movies/{RouteCode}`), each click or other event (named after the component and handler) and each in-page navigation (`Navigate /actors`) get their own traces, with the database queries and outgoing calls made while handling them.
 - **Database queries**: each query against Javbuddy's database, named after its operation and table (`SELECT Movies`), with its SQL in `db.query.text` (literal values are stripped; parameter values are only included with the opt-in above), and each r18.dev reference database lookup as one `r18dev {operation}` span covering the whole lookup. A query with parameters also gets a `javbuddy.db.parameters_hash` tag: within one run of Javbuddy, two queries with the same hash had the same parameter values, so a query repeated with the same hash is redundant work while one repeated with different hashes is a loop over different rows. The hash is keyed with a secret that changes on every start and never leaves the process, so it can't be matched against guessed values.
-- **Outgoing calls** to javinizer-go, Prowlarr, Jellyfin, qBittorrent and other services. Query strings are replaced with `*`, so an API key passed in a URL (as Jellyfin's is) never reaches a trace.
+- **Outgoing calls** to javinizer-go, Prowlarr, Jellyfin, qBittorrent and other services. Query strings are replaced with `*`, so an API key passed in a URL never reaches a trace.
 - **Background work**: each scheduled task run (`task Library Rescan`, linked to the click that started it when run from System > Tasks) and each item a background queue works through (trickplay, scene/highlight/apex media, `.nfo` drift checks, new-movie artwork, clip actor refreshes) is its own trace. Inside them, and inside requests: each ffmpeg/ffprobe run (`ffmpeg trickplay`, with an `ffmpeg gate wait` child when it had to queue behind other ffmpeg work), each MediaInfo probe, each movie's library metadata lookup, and each image conversion (`image convert`, with an `image conversion gate wait` child when it queued). An image request without an `image convert` child was served from the cache.
 
 A failed span has Error status, the standard `error.type` attribute (an exception's type, or a short reason such as ffmpeg's `no_such_file`) and, when an exception caused it, an `exception` event with its message and stack trace. Every span carries a `javbuddy.outcome` (`success`, `skipped`, `cancelled`, `failure`, `timeout` and so on).
