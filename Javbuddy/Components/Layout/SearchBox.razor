@@ -4,6 +4,7 @@
 @inject ISearchService SearchService
 @inject IR18DevReleaseBrowseService ReleaseBrowseService
 @inject NavigationManager Nav
+@inject TimeProvider Time
 @rendermode InteractiveServer
 @implements IDisposable
 
@@ -142,9 +143,13 @@
     private List<ActorSearchResult>? actorResults;
     private List<R18DevReleaseRow>? catalogResults;
     private const int CatalogResultCount = 5;
-    private readonly Debouncer debouncer = new();
+    private Debouncer debouncer = null!;
 
-    protected override void OnInitialized() => Nav.LocationChanged += OnLocationChanged;
+    protected override void OnInitialized()
+    {
+        debouncer = new Debouncer(Time);
+        Nav.LocationChanged += OnLocationChanged;
+    }
 
     private void OnFocus()
     {
@@ -231,6 +236,6 @@
     public void Dispose()
     {
         Nav.LocationChanged -= OnLocationChanged;
-        debouncer.Dispose();
+        debouncer?.Dispose();
     }
 }

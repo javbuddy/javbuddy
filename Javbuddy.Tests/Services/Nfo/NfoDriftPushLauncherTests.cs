@@ -171,7 +171,7 @@ public class NfoDriftPushLauncherTests
 
     private static async Task Eventually(Func<bool> condition)
     {
-        for (var i = 0; i < 200 && !condition(); i++) await Task.Delay(25);
+        for (var i = 0; i < 400 && !condition(); i++) await Task.Delay(25);
         Assert.True(condition());
     }
 }

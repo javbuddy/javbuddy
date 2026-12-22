@@ -1535,7 +1535,7 @@ public class MoviesTests : BunitContext
 
         cut.Find("input[type=search]").Input("AAA");
 
-        cut.WaitForAssertion(() => Assert.Equal(new[] { "AAA-001" }, RenderedCodes(cut)), TimeSpan.FromSeconds(2));
+        cut.WaitForAssertion(() => Assert.Equal(new[] { "AAA-001" }, RenderedCodes(cut)));
     }
 
     [Fact]
@@ -1996,7 +1996,7 @@ public class MoviesTests : BunitContext
             Assert.Equal("2", moviesRow.QuerySelector("span")!.TextContent.Trim());
             var gotRow = cut.FindAll(".movies-stats-row").First(r => r.TextContent.Contains("Got"));
             Assert.Equal("1", gotRow.QuerySelector("span")!.TextContent.Trim());
-        }, TimeSpan.FromSeconds(2));
+        });
     }
 
     [Fact]
@@ -2038,7 +2038,7 @@ public class MoviesTests : BunitContext
 
         Services.GetRequiredService<MovieChangeNotifier>().NotifyChanged();
 
-        cut.WaitForAssertion(() => Assert.Equal(2, grid.Calls("GetLibraryOptionsAsync")), TimeSpan.FromSeconds(2));
+        cut.WaitForAssertion(() => Assert.Equal(2, grid.Calls("GetLibraryOptionsAsync")));
     }
 
     [Fact]
@@ -2059,7 +2059,7 @@ public class MoviesTests : BunitContext
 
         // The first notification of a burst reads everything...
         notifier.NotifyChanged();
-        cut.WaitForAssertion(() => Assert.Equal(2, grid.Calls("GetLibraryOptionsAsync")), TimeSpan.FromSeconds(2));
+        cut.WaitForAssertion(() => Assert.Equal(2, grid.Calls("GetLibraryOptionsAsync")));
 
         // ...the ones right after it only the counts and the window.
         var statusBefore = grid.Calls("GetStatusCountsAsync");
@@ -2074,12 +2074,12 @@ public class MoviesTests : BunitContext
         {
             Assert.True(grid.Calls("GetStatusCountsAsync") > statusBefore);
             Assert.Contains("All (2)", cut.Markup);
-        }, TimeSpan.FromSeconds(2));
+        });
         Assert.Equal(2, grid.Calls("GetLibraryOptionsAsync"));
 
         // Once the interval has passed, the options catch up without another notification.
         time.Advance(TimeSpan.FromSeconds(8));
-        cut.WaitForAssertion(() => Assert.Equal(3, grid.Calls("GetLibraryOptionsAsync")), TimeSpan.FromSeconds(2));
+        cut.WaitForAssertion(() => Assert.Equal(3, grid.Calls("GetLibraryOptionsAsync")));
     }
 
     /// <summary>Replaces the grid query service with a pass-through that counts calls per method.</summary>
@@ -2138,7 +2138,7 @@ public class MoviesTests : BunitContext
             Assert.Equal("210", spacer.GetAttribute("data-total-count"));
             // Window start must remain at 30 (offset preserved in place, not reset to 0)
             Assert.Equal("30", spacer.GetAttribute("data-window-start"));
-        }, TimeSpan.FromSeconds(2));
+        });
     }
 
     private IR18DevReleaseBrowseService SetUpReleaseBrowsing()

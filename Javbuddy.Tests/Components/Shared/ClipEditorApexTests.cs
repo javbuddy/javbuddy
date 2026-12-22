@@ -95,6 +95,7 @@ public class ClipEditorApexTests : ClipEditorTestBase
     {
         await apexService.AddApexAsync(movieId, 125, []);
         var seek = module.Setup<bool>("seek", Selector, 120d);
+        seek.SetResult(true);
         var cut = RenderEditor();
 
         await cut.Find(".apex-editor-row").ClickAsync();

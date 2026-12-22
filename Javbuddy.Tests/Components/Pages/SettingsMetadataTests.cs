@@ -387,8 +387,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
         // The batch runs detached (fire-and-forget, like ImportNow) rather than blocking
         // the drawer for the whole run, so the click resolves quickly with a "queued" message.
         cut.WaitForAssertion(
-            () => Assert.Contains("Enrichment queued — see the sidebar for progress.", cut.Markup),
-            TimeSpan.FromSeconds(2));
+            () => Assert.Contains("Enrichment queued — see the sidebar for progress.", cut.Markup));
         Assert.DoesNotContain("progress-bar", cut.Markup);
         Assert.DoesNotContain("Cancel", cut.Markup);
 

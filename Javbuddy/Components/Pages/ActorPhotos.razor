@@ -4,6 +4,7 @@
 @implements IAsyncDisposable
 @inject IActorPhotoService ActorPhotoService
 @inject NavigationManager Nav
+@inject TimeProvider Time
 @inject IJSRuntime JS
 @inject ILogger<ActorPhotos> Logger
 @rendermode InteractiveServer
@@ -191,7 +192,7 @@ else
     private int queryVersion;
     private List<ActorWithPhotoCountSummary>? actorsWithPhotos;
     private string textFilter = "";
-    private readonly Debouncer textFilterDebouncer = new();
+    private Debouncer? textFilterDebouncer;
     private int? selectedActorId;
     private AlbumFilterOption albumFilter = AlbumFilterOption.All;
     private bool favoritesOnly;
@@ -249,7 +250,7 @@ else
         textFilter = e.Value?.ToString() ?? "";
 
         // A newer keystroke supersedes this one, so the filter, sort and regrouping run once typing pauses.
-        await textFilterDebouncer.RunAsync(_ => RebuildPhotosAsync());
+        await (textFilterDebouncer ??= new Debouncer(Time)).RunAsync(_ => RebuildPhotosAsync());
     }
 
     private void ToggleFilterDropdown()
@@ -340,7 +341,7 @@ else
 
     private async Task ResetFilters()
     {
-        textFilterDebouncer.Cancel();
+        textFilterDebouncer?.Cancel();
         textFilter = "";
         selectedActorId = null;
         albumFilter = AlbumFilterOption.All;
@@ -572,7 +573,7 @@ else
     public async ValueTask DisposeAsync()
     {
         disposed = true;
-        textFilterDebouncer.Dispose();
+        textFilterDebouncer?.Dispose();
         if (jsModule is not null)
         {
             try
