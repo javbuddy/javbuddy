@@ -10,14 +10,22 @@ namespace Javbuddy.Services.Backups;
 /// stands in for the pre-restore one, since both would hold the same data.</summary>
 public static class DatabaseStartup
 {
-    /// <summary>False when the app must not start: the database was migrated by a newer build, or the backup before an
-    /// upgrade failed (both logged, with the database left as it was).</summary>
+    /// <summary>False when the app must not start: the database was migrated by a newer build, the backup before an
+    /// upgrade failed, or a failed restore left the database set aside (all logged, with no data lost).</summary>
     public static async Task<bool> PrepareAsync(
         IDbContextFactory<AppDbContext> factory, BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct = default)
     {
         // SQLite: the file is swapped in before anything opens it, and the migrations below bring an older backup up to date.
-        var restored = location.Provider == DatabaseProvider.Sqlite
-            && await BackupRestoreApplier.ApplyPendingAsync(location, time, logger, ct);
+        bool restored;
+        try
+        {
+            restored = location.Provider == DatabaseProvider.Sqlite
+                && await BackupRestoreApplier.ApplyPendingAsync(location, time, logger, ct);
+        }
+        catch (BackupRestoreApplier.DatabaseSetAsideException)
+        {
+            return false;
+        }
 
         var keptBeforeUpgrade = false;
         Func<CancellationToken, Task>? backup = restored ? null : async token =>

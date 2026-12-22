@@ -91,6 +91,12 @@ Conventions:
 
 ### Fixed
 
+- **VR part detection no longer fails on full-width digits or very long numbers in file names (#301).** A part named with `１`, `２` or a hash-like run of 20 or more digits stopped the detection with an error; such parts are now put in number order like any other.
+- **A cover that can't be downloaded no longer holds up every page that shows it (#301).** A wanted or untracked movie's cover whose host is down or answers with an error was downloaded again, for up to 30 seconds, on each request. It is now left alone for 10 minutes after a failure.
+- **Restoring a backup into PostgreSQL needs far less memory (#301).** The check for references to missing rows, made before anything is written, held every key and reference of every table as text; it now holds only the numeric keys still needed. It refuses the same backups with the same messages.
+- **Importing a backup no longer blocks other backups while the file uploads (#301).**
+- **A SQLite restore that fails or is interrupted while swapping the database in keeps the current one whole (#301).** Its write-ahead log used to be deleted before the backup was moved into place, so if that move failed the latest changes were lost. The database and its log are now moved aside together and put back if anything fails, at the next start if Javbuddy was killed in between.
+- **An error while reporting ffmpeg progress can no longer hang the ffmpeg run (#301).**
 - **Cleanup's Delete can only delete the movie its dialog names (#303).** A second click on Delete before the button was greyed out, or the queue reloading under the open dialog, could delete the next movie's folder. A delete that fails with an error now also closes the dialog, which covered the reason.
 - **Stopping the container no longer cuts off work in progress (#308).** `docker-compose.yml` now sets `stop_grace_period: 35s`, as Javbuddy can take 30 seconds to shut down and Docker kills it after 10. Add the line to your own compose file.
 - **MCP: `grab_release` without a `releaseId` points at `search_releases` rather than a REST route (#308).**
@@ -156,6 +162,8 @@ Conventions:
 
 ### Security
 
+- **Images with an extreme number of pixels are refused before they are decoded (#301).** A small file can declare an image that takes gigabytes of memory to decode, enough to get Javbuddy killed. An image over 120 megapixels, or one over 64 megapixels in a format that only decodes at full size (PNG, GIF), is no longer converted, and uploading one says why. Large JPEG photos, 8K posters and 600 dpi scans stay within the limits.
+- **A VR merge refuses parts whose file or folder name contains a line break or another control character (#301).** Such a name could add its own instructions to the list of files ffmpeg merges.
 - **The release build is locked down and fails on known-vulnerable packages (#304).** CI jobs run with a read-only token unless they need more, every GitHub Action is pinned to a commit, a moderate, high or critical NuGet advisory (transitive packages included) fails the build, and the .NET SDK is pinned to 11.0 by `global.json`: building from source needs an 11.0 SDK.
 - **Settings › Connections no longer sends stored or environment API keys to the browser (#287).** The javinizer-go token and the Prowlarr, Jellyfin and qBittorrent keys used to be filled into their (masked) inputs, so they sat in the page and the live DOM for anyone who opened the page, and an env-set key was loaded the same way. Secrets are now write-only: the field starts empty and shows "(saved — leave blank to keep)" for a saved key or "Set via `Prowlarr__ApiKey`" for an environment one. Saving with the field blank keeps the saved key (including one saved meanwhile from another tab), typing a value replaces it, and a new **Clear saved value** link removes it. Test connection still uses the saved or environment key. The rule is in `docs/ui-guidelines.md` for future integrations.
 

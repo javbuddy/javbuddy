@@ -337,6 +337,34 @@ public class MovieCleanupServiceTests
     }
 
     [Fact]
+    public async Task DeleteAsync_NotifiesOnlyWhenTheMovieWasDeleted()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        using var elsewhere = new TempRoot();
+        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        localLibraryClient.ResolveMovieFolderPathAsync("OUT-1", Arg.Any<CancellationToken>()).Returns(elsewhere.AddMovieFolder("OUT-1"));
+        localLibraryClient.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns([root.Path]);
+        var refused = new Movie { Code = "OUT-1", Status = MovieStatus.Got };
+        var deleted = new Movie { Code = "DEL-1", Status = MovieStatus.Got };
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Movies.AddRange(refused, deleted);
+            await db.SaveChangesAsync();
+        }
+        var notifier = new MovieChangeNotifier();
+        var notified = 0;
+        notifier.Changed += () => notified++;
+        var service = new MovieCleanupService(factory, localLibraryClient, notifier);
+
+        Assert.False((await service.DeleteAsync(refused.Id)).Success);
+        Assert.Equal(0, notified);
+
+        Assert.True((await service.DeleteAsync(deleted.Id)).Success);
+        Assert.Equal(1, notified);
+    }
+
+    [Fact]
     public async Task DeleteAsync_NoResolvableFolder_StillRemovesTheDbRow()
     {
         using var factory = new TestDbContextFactory();

@@ -20,6 +20,72 @@ public class ImageConverterTests
     }
 
     [Fact]
+    public async Task AnImageWithTooManyPixels_IsRefusedByEveryConversion()
+    {
+        var bomb = TestImages.PngHeaderOnly(30_000, 30_000);
+        var path = Path.Combine(Path.GetTempPath(), $"bomb-{Guid.NewGuid():N}.png");
+        await File.WriteAllBytesAsync(path, bomb);
+        try
+        {
+            var crop = new NormalizedCropRect(0, 0, 0.1, 0.1);
+            Assert.Throws<ImageTooLargeException>(() => ImageConverter.ConvertToWebP(path, 400));
+            Assert.Throws<ImageTooLargeException>(() => ImageConverter.ConvertToJpeg(path, 400, 80));
+            Assert.Throws<ImageTooLargeException>(() => ImageConverter.ConvertToBothWebP(path));
+            Assert.Throws<ImageTooLargeException>(() => ImageConverter.ConvertPosterToBothWebP(path));
+            Assert.Throws<ImageTooLargeException>(() => ImageConverter.CropCoverToBothWebP(bomb));
+            Assert.Throws<ImageTooLargeException>(() => ImageConverter.ConvertBytesToBothWebP(bomb));
+            Assert.Throws<ImageTooLargeException>(() => ImageConverter.CropAndConvertToBothWebP(bomb, crop));
+            Assert.Throws<ImageTooLargeException>(() => ImageConverter.CropImageToJpeg(bomb, crop));
+            Assert.Throws<ImageTooLargeException>(() => ImageConverter.RotateQuarterTurnToPng(bomb, true));
+            Assert.Throws<ImageTooLargeException>(() => ImageConverter.RotateByDegreesToPng(bomb, 5));
+
+            // A landscape one would be cropped in place: it is left as it is.
+            var landscape = TestImages.PngHeaderOnly(40_000, 20_000);
+            await File.WriteAllBytesAsync(path, landscape);
+            Assert.False(await ImageConverter.EnsureLocalPosterCroppedAsync(path));
+            Assert.Equal(landscape, await File.ReadAllBytesAsync(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData(4320, 7680, false)] // an 8K poster
+    [InlineData(4960, 7016, false)] // A4 at 600 dpi
+    [InlineData(8000, 8000, false)]
+    [InlineData(8001, 8000, true)]
+    [InlineData(65_000, 65_000, true)]
+    public void ExceedsPixelLimit_Png_CountsItsFullSize(int width, int height, bool expected)
+    {
+        using var codec = SKCodec.Create(new MemoryStream(TestImages.PngHeaderOnly(width, height)));
+
+        Assert.Equal(expected, ImageConverter.ExceedsPixelLimit(codec));
+    }
+
+    [Fact]
+    public void AJpegLargerThanTheDecodeLimit_IsStillConverted_SinceItDecodesSmaller()
+    {
+        byte[] photo;
+        using (var bitmap = new SKBitmap(new SKImageInfo(12_000, 9_000, SKColorType.Gray8))) // 108 megapixels
+        using (var data = bitmap.Encode(SKEncodedImageFormat.Jpeg, 50))
+        {
+            photo = data.ToArray();
+        }
+
+        using (var codec = SKCodec.Create(new MemoryStream(photo)))
+        {
+            Assert.False(ImageConverter.ExceedsPixelLimit(codec));
+        }
+        using var full = SKBitmap.Decode(ImageConverter.ConvertBytesToBothWebP(photo).FullBytes);
+        Assert.Equal(ImageConverter.FullMaxEdge, full.Width);
+        // A small crop, which would be sharpest from the whole image.
+        using var cropped = SKBitmap.Decode(ImageConverter.CropAndConvertToBothWebP(photo, new NormalizedCropRect(0, 0, 0.1, 0.1)).FullBytes);
+        Assert.InRange(cropped.Width, 500, 1200);
+    }
+
+    [Fact]
     public void CropCoverToBothWebP_BytesThatAreNotAnImage_ThrowsInvalidOperation()
     {
         Assert.Throws<InvalidOperationException>(() => ImageConverter.CropCoverToBothWebP([1, 2, 3, 4]));

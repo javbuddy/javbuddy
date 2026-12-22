@@ -203,6 +203,29 @@ public class ActorPhotoServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task UploadAsync_RejectsAnImageWithTooManyPixels_BeforeStoringIt()
+    {
+        using var factory = new TestDbContextFactory();
+        int actorId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+            db.Actors.Add(actor);
+            await db.SaveChangesAsync();
+            actorId = actor.Id;
+        }
+
+        // With a source store nothing is converted at upload, so only an explicit check can refuse it.
+        var result = await CreateService(factory, new InMemoryDataStore())
+            .UploadAsync(actorId, [TestImages.PngHeaderOnly(30_000, 30_000)], albumId: null);
+
+        Assert.False(result.Success);
+        Assert.Contains("too many pixels", result.ErrorMessage);
+        await using var verify = await factory.CreateDbContextAsync();
+        Assert.Empty(await verify.ActorPhotos.ToListAsync());
+    }
+
+    [Fact]
     public async Task UploadAsync_RejectsImageExceedingConfiguredUploadLimit()
     {
         using var factory = new TestDbContextFactory();

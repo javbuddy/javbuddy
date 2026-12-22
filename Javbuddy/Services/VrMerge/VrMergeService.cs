@@ -101,6 +101,11 @@ public class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJournal? s
 
         foreach (var part in request.OrderedParts)
         {
+            if (VrPartDetector.HasControlCharacter(part.Path))
+            {
+                return VrMergeResult.Failed("A part's file or folder name contains a line break or another control character; rename it before merging.");
+            }
+
             if (!File.Exists(part.Path))
             {
                 return VrMergeResult.Failed($"\"{part.Name}\" no longer exists — it may have been moved or deleted since detection.");

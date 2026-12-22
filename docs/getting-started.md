@@ -263,4 +263,6 @@ When Javbuddy refuses to start, *Restore* on System → Backups isn't reachable.
 3. Unzip `Javbuddy.db` from the backup into `/data`.
 4. Start the version you want to run (it must be the version that made the backup, or a newer one): `docker compose up -d`. It migrates an older backup up to its schema.
 
+If the log says `Could not put the database back after a failed restore`, you don't need a backup: a restore was interrupted, and your database is still in `/data` as `Javbuddy.db.replaced`. Fix the cause the log names and start again, or stop Javbuddy, rename `Javbuddy.db.replaced-wal` (if it exists) to `Javbuddy.db-wal` and then `Javbuddy.db.replaced` to `Javbuddy.db`.
+
 **PostgreSQL:** stop Javbuddy, then drop and recreate its database (keep a dump of the old one until the restore works). Start the version you want to run; it creates the schema in the empty database. Then select the backup on **System → Backups** (the backup folder is still listed; use *Import* for a downloaded copy), *Restore* it and restart.

@@ -145,7 +145,9 @@ public static class DatabaseCopier
     {
         var problems = new List<string>();
         var references = new ReferenceCheck(targetModel);
-        foreach (var entityType in targetModel.GetEntityTypes().OrderBy(e => e.GetTableName(), StringComparer.Ordinal))
+        var scans = new List<TableScan>();
+        // Insert order, so the keys a table refers to are known when it is scanned.
+        foreach (var entityType in TablesInInsertOrder(targetModel))
         {
             var scan = new TableScan(entityType, references);
             if (scan.IsEmpty)
@@ -154,8 +156,11 @@ public static class DatabaseCopier
             }
             var task = (Task)ScanTableMethod.MakeGenericMethod(entityType.ClrType).Invoke(null, [source, scan, ct])!;
             await task;
-            problems.AddRange(scan.Problems());
+            references.CompleteTable(entityType);
+            scan.ReleaseKeys();
+            scans.Add(scan);
         }
+        problems.AddRange(scans.OrderBy(scan => scan.Table, StringComparer.Ordinal).SelectMany(scan => scan.Problems()));
         problems.AddRange(references.Problems());
         return problems;
     }
@@ -212,6 +217,11 @@ public static class DatabaseCopier
                 .ToList();
         }
 
+        public string Table => _table;
+
+        /// <summary>Drops the values seen, once the table is scanned; the clashes found stay.</summary>
+        public void ReleaseKeys() => _unique.ForEach(check => check.ReleaseKeys());
+
         public bool IsEmpty => _text.Count == 0 && _unique.Count == 0 && _referencedKeys.Count == 0 && _foreignKeys.Count == 0;
 
         public void Add(object row)
@@ -263,21 +273,26 @@ public static class DatabaseCopier
         }
     }
 
-    /// <summary>Every foreign key's values checked against the keys they reference, once every table has been scanned.
-    /// Values are compared as stored, with case-insensitive (citext) columns lower-cased as Postgres compares them.</summary>
+    /// <summary>Every foreign key's values checked against the keys they reference, while the tables are scanned in insert
+    /// order: a table's referenced keys are all known before any other table refers to them, so a reference is looked up as
+    /// its row is read and only the ones without a row are kept, and a table's keys are dropped once the last table
+    /// referring to them is done. Values are compared as stored, with case-insensitive (citext) columns lower-cased as
+    /// Postgres compares them.</summary>
     private sealed class ReferenceCheck
     {
         private const int MaxExamples = 3;
 
-        private readonly Dictionary<IKey, HashSet<string>> _keys = [];
-        private readonly Dictionary<IForeignKey, Dictionary<string, int>> _references = [];
+        private readonly Dictionary<IKey, HashSet<RowKey>> _keys = [];
+        private readonly Dictionary<IKey, int> _uncheckedForeignKeys = [];
+        private readonly Dictionary<IForeignKey, Dictionary<RowKey, int>> _missing = [];
 
         public ReferenceCheck(IModel model)
         {
             foreach (var foreignKey in model.GetEntityTypes().SelectMany(e => e.GetForeignKeys()))
             {
-                _keys.TryAdd(foreignKey.PrincipalKey, new HashSet<string>(StringComparer.Ordinal));
-                _references[foreignKey] = new Dictionary<string, int>(StringComparer.Ordinal);
+                _keys.TryAdd(foreignKey.PrincipalKey, []);
+                _uncheckedForeignKeys[foreignKey.PrincipalKey] = _uncheckedForeignKeys.GetValueOrDefault(foreignKey.PrincipalKey) + 1;
+                _missing[foreignKey] = [];
             }
         }
 
@@ -295,31 +310,65 @@ public static class DatabaseCopier
         public void AddReference(IForeignKey foreignKey, object row)
         {
             // A row with any NULL in the foreign key references nothing.
-            if (KeyOf(foreignKey.Properties, row) is { } value)
+            if (KeyOf(foreignKey.Properties, row) is { } value && !_keys[foreignKey.PrincipalKey].Contains(value))
             {
-                var counts = _references[foreignKey];
+                var counts = _missing[foreignKey];
                 counts[value] = counts.GetValueOrDefault(value) + 1;
+            }
+        }
+
+        /// <summary>Call after a table's last row.</summary>
+        public void CompleteTable(IEntityType entityType)
+        {
+            foreach (var foreignKey in entityType.GetForeignKeys())
+            {
+                var keys = _keys[foreignKey.PrincipalKey];
+                if (foreignKey.PrincipalEntityType == entityType)
+                {
+                    // A row can refer to a later one of its own table (a subtag to its parent), read only after it.
+                    foreach (var found in _missing[foreignKey].Keys.Where(keys.Contains).ToList())
+                    {
+                        _missing[foreignKey].Remove(found);
+                    }
+                }
+                if (--_uncheckedForeignKeys[foreignKey.PrincipalKey] == 0)
+                {
+                    _keys[foreignKey.PrincipalKey] = [];
+                }
             }
         }
 
         public IEnumerable<string> Problems()
         {
-            foreach (var (foreignKey, counts) in _references.OrderBy(r => r.Key.DeclaringEntityType.GetTableName(), StringComparer.Ordinal))
+            foreach (var (foreignKey, missing) in _missing.OrderBy(r => r.Key.DeclaringEntityType.GetTableName(), StringComparer.Ordinal))
             {
-                var keys = _keys[foreignKey.PrincipalKey];
-                var missing = counts.Where(reference => !keys.Contains(reference.Key)).ToList();
                 if (missing.Count == 0)
                 {
                     continue;
                 }
-                var examples = string.Join(", ", missing.Take(MaxExamples).Select(reference => reference.Key.Replace('\u001f', '/')));
+                var examples = string.Join(", ", missing.Keys.Take(MaxExamples).Select(key => key.Describe(foreignKey.Properties.Count)));
                 yield return $"{foreignKey.DeclaringEntityType.GetTableName()} ({string.Join(", ", foreignKey.Properties.Select(p => p.GetColumnName()))}): "
-                    + $"{missing.Sum(reference => reference.Value)} row(s) refer to a {foreignKey.PrincipalEntityType.GetTableName()} row that doesn't exist ({examples})";
+                    + $"{missing.Values.Sum()} row(s) refer to a {foreignKey.PrincipalEntityType.GetTableName()} row that doesn't exist ({examples})";
             }
         }
 
-        private static string? KeyOf(IReadOnlyList<IProperty> properties, object row)
+        private static RowKey? KeyOf(IReadOnlyList<IProperty> properties, object row)
         {
+            // Every key today is one or two integers, held without allocating; anything else is compared as text.
+            if (properties.Count <= 2)
+            {
+                var first = StoredValue(properties[0], row);
+                var second = properties.Count == 2 ? StoredValue(properties[1], row) : 0;
+                if (first is null || second is null)
+                {
+                    return null;
+                }
+                if (first is int or long && second is int or long)
+                {
+                    return new RowKey(Convert.ToInt64(first), Convert.ToInt64(second), null);
+                }
+            }
+
             var parts = new string[properties.Count];
             for (var i = 0; i < properties.Count; i++)
             {
@@ -330,7 +379,15 @@ public static class DatabaseCopier
                 var text = Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
                 parts[i] = IsCaseInsensitive(properties[i]) ? text.ToLowerInvariant() : text;
             }
-            return string.Join("\u001f", parts);
+            return new RowKey(0, 0, string.Join("\u001f", parts));
+        }
+
+        /// <summary>A key's values: one or two integers, or the text of any other kind of key.</summary>
+        private readonly record struct RowKey(long First, long Second, string? Text)
+        {
+            public string Describe(int columns) =>
+                Text?.Replace('\u001f', '/')
+                ?? (columns == 1 ? FormattableString.Invariant($"{First}") : FormattableString.Invariant($"{First}/{Second}"));
         }
     }
 
@@ -353,6 +410,8 @@ public static class DatabaseCopier
         public IReadOnlyList<IProperty> Properties { get; }
 
         public List<(string First, string Second)> Clashes { get; } = [];
+
+        public void ReleaseKeys() => _seen.Clear();
 
         public static UniqueCheck? TryCreate(IIndex index)
         {
