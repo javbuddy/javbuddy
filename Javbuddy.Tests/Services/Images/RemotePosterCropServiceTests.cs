@@ -74,7 +74,7 @@ public class RemotePosterCropServiceTests : IDisposable
             Assert.Equal(LocalImageCacheService.RolePoster, r.Role);
             Assert.Equal(CoverUrl, r.SourceUrl);
         });
-        await maintenance.Received().EnforceSizeLimitAsync(Arg.Is<long>(n => n > 0), Arg.Any<CancellationToken>());
+        maintenance.Received().ReportWritten(Arg.Is<long>(n => n > 0));
     }
 
     [Fact]

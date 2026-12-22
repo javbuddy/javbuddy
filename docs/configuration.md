@@ -302,7 +302,7 @@ Javbuddy converts and caches cover posters, fanart, extrafanart, and actor image
 | `ImageCache:Path` | `ImageCache__Path` | `<ContentRoot>/cache` | Filesystem directory for sharded on-disk WebP cache files. Must be a dedicated directory (see below). |
 | `ImageCache:Mode` | `ImageCache__Mode` | `LocalMovies` | Caching policy. Options: `Disabled`, `Thumbnails`, `LocalMovies`, `AllMovies`. |
 | `ImageCache:TtlHours` | `ImageCache__TtlHours` | *(none / unlimited)* | Number of hours before cached images are deemed stale and re-fetched/re-generated. |
-| `ImageCache:MaxSizeMb` | `ImageCache__MaxSizeMb` | *(none / unlimited)* | Maximum cache directory size in MB before evicting oldest cached files. |
+| `ImageCache:MaxSizeMb` | `ImageCache__MaxSizeMb` | *(none / unlimited)* | Maximum cache directory size in MB. Over it, the least recently used files are evicted in the background until the cache is at 90% of the limit, so it can go over for a moment. Clips being exported (`clip-exports/`) don't count. |
 | `ImageCache:QualityFull` | `ImageCache__QualityFull` | `82` | WebP conversion quality for full-size images (1-100). |
 | `ImageCache:QualityThumb` | `ImageCache__QualityThumb` | `85` | WebP conversion quality for thumbnails (1-100). |
 

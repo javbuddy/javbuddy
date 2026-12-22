@@ -181,6 +181,27 @@ public interface ILocalImageCache
         var relativePath = Path.GetRelativePath(RootPath, path);
         return relativePath != ".." && !relativePath.StartsWith(".." + Path.DirectorySeparatorChar);
     }
+
+    /// <summary>How stale a file's last-access time gets before <see cref="MarkServed"/> sets it again.</summary>
+    static readonly TimeSpan ServedTimeResolution = TimeSpan.FromHours(1);
+
+    /// <summary>Records that a cache file is being served, as its last-access time, which size-limit eviction orders by
+    /// (least recently used first). Set explicitly because volumes are commonly mounted <c>noatime</c>, and at most once per
+    /// <see cref="ServedTimeResolution"/>, so serving a grid of posters doesn't write metadata for each. The write time,
+    /// which the ETag is made of, stays. Does nothing for a file that isn't the cache's own (a library image served as is).</summary>
+    void MarkServed(FileInfo file)
+    {
+        if (!IsCachedFile(file.FullName) || !IsCacheFile(file.Directory?.Name ?? "", file.Name)) return;
+        try
+        {
+            var now = DateTime.UtcNow;
+            if (now - file.LastAccessTimeUtc >= ServedTimeResolution) file.LastAccessTimeUtc = now;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Evicted meanwhile, or not ours to touch: it only costs the file its place in the eviction order.
+        }
+    }
 }
 
 public class LocalImageCache(IConfiguration configuration, IWebHostEnvironment env) : ILocalImageCache

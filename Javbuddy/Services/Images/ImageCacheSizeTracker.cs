@@ -1,3 +1,5 @@
+using System.Threading.Channels;
+
 namespace Javbuddy.Services.Images;
 
 /// <summary>Running estimate of the image cache's size on disk, so enforcing the
@@ -10,9 +12,12 @@ public sealed class ImageCacheSizeTracker
     private long trackedBytes;
     private int hasBaseline;
 
+    private readonly Channel<bool> evictionRequests = Channel.CreateBounded<bool>(
+        new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
+
     /// <summary>Held by every scan that rebases the estimate. Two overlapping rebases would each
-    /// subtract the same evictions, and concurrent conversions that cross the limit together should
-    /// run one eviction pass rather than race each other over the same oldest files.</summary>
+    /// subtract the same evictions, and overlapping evictions should
+    /// run one eviction pass rather than race each other over the same files.</summary>
     public SemaphoreSlim ScanGate { get; } = new(1, 1);
 
     public bool HasBaseline => Volatile.Read(ref hasBaseline) == 1;
@@ -30,6 +35,11 @@ public sealed class ImageCacheSizeTracker
         Interlocked.Add(ref trackedBytes, scannedBytes - snapshot);
         Volatile.Write(ref hasBaseline, 1);
     }
+
+    /// <summary>Wakes <see cref="ImageCacheEvictionWorker"/>; requests made before it gets to them count as one.</summary>
+    public void RequestEviction() => evictionRequests.Writer.TryWrite(true);
+
+    public async Task WaitForEvictionRequestAsync(CancellationToken ct) => await evictionRequests.Reader.ReadAsync(ct);
 
     /// <summary>Drops the baseline so the next enforcement rescans the directory.</summary>
     public void Invalidate() => Volatile.Write(ref hasBaseline, 0);

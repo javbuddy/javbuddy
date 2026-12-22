@@ -200,6 +200,7 @@ public static class ServiceRegistration
         services.AddSingleton<ILocalImageCache, LocalImageCache>();
         services.AddSingleton<InFlightImageConversions>();
         services.AddSingleton<ImageCacheSizeTracker>();
+        services.AddHostedService<ImageCacheEvictionWorker>();
         services.AddSingleton(ImageUploadSettings.FromConfiguration(configuration));
         services.AddSingleton<IActorImageDataStore, ActorImageDataStore>();
         services.AddScoped<ILocalImageCacheService, LocalImageCacheService>();
