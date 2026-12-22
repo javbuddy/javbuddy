@@ -27,6 +27,7 @@ public class DiskSpaceGuardTests
 
     [Theory]
     [InlineData("/data", "/data", true)]
+    [InlineData("/data/", "/data", true)]
     [InlineData("/data/movies", "/data", true)]
     [InlineData("/database/javbuddy.db", "/data", false)]
     [InlineData("/database/javbuddy.db", "/", true)]

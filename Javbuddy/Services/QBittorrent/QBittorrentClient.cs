@@ -221,11 +221,15 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
                 // which for a single torrent nearly always means it is already there.
                 if (addResponse.StatusCode == HttpStatusCode.Conflict) return new QBittorrentAddResult(false, NotAddedMessage);
 
+                var body = await addResponse.Content.ReadAsStringAsync(token);
                 if (!addResponse.IsSuccessStatusCode)
                 {
-                    var body = await addResponse.Content.ReadAsStringAsync(token);
                     return new QBittorrentAddResult(false, $"qBittorrent returned {(int)addResponse.StatusCode}: {body}");
                 }
+
+                // How a version before 5.2.0 says the same, with a 200. It doesn't know API keys, but lets Javbuddy in when
+                // its authentication is bypassed for Javbuddy's address, and the grab would then count as sent.
+                if (body.Trim() == "Fails.") return new QBittorrentAddResult(false, NotAddedMessage);
 
                 return new QBittorrentAddResult(true, null);
             },

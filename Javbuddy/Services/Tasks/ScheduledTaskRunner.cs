@@ -387,6 +387,11 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
             if (!await writeGate.WaitAsync(0)) return;
             try
             {
+                // The run may have ended, final value written, between the report and getting here.
+                lock (sync)
+                {
+                    if (finished) return;
+                }
                 await WriteCoreAsync(value);
             }
             finally

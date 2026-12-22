@@ -48,8 +48,10 @@ public sealed class ScheduledTaskLauncher(BackgroundJobRunner jobs, ScheduledTas
     {
         if (!tracker.TryBegin(taskName)) return null;
 
-        return jobs.Enqueue(taskName, async (services, ct) =>
+        var began = false;
+        var job = jobs.Enqueue(taskName, async (services, ct) =>
         {
+            began = true;
             // The runner releases the claim itself once entered; anything failing before that (resolving the
             // task, creating the runner) would otherwise leave the task "running" until a restart.
             var entered = false;
@@ -67,5 +69,12 @@ public sealed class ScheduledTaskLauncher(BackgroundJobRunner jobs, ScheduledTas
                 if (!entered) tracker.Release(taskName);
             }
         }, entersMaintenanceGate: false); // the runner does, per task
+
+        // A job dropped at shutdown never gets that far, and would leave whoever waits for the task waiting.
+        _ = job.ContinueWith(_ =>
+        {
+            if (!began) tracker.Release(taskName);
+        }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+        return job;
     }
 }
