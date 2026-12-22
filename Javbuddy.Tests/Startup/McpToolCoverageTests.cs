@@ -488,7 +488,7 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
         return Assert.IsType<JsonElement>(result.StructuredContent);
     }
 
-    /// <summary>The parts of JSON Schema the SDK writes: type, enum, properties, required, items, anyOf and $ref. A
+    /// <summary>The parts of JSON Schema the SDK writes: type, enum, properties, required, items and $ref. A
     /// property the schema doesn't name is a mismatch too, unless it has additionalProperties (a dictionary).</summary>
     private static void AssertMatchesSchema(JsonElement root, JsonElement schema, JsonElement value, string path)
     {

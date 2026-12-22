@@ -66,16 +66,17 @@ public sealed class E2EFixture : IAsyncLifetime
         // populated before any test navigates to it.
         App.StartServer();
 
-        // A system Chromium is an opt-in through PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, for distributions outside
-        // Playwright's dependency installer. Otherwise, as on CI, the suite runs the browser build Playwright pins.
+        // A system Chromium is an opt-in through PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH. Otherwise, as on CI, the suite
+        // runs the browser build Playwright pins.
         var chromiumExecutablePath = Environment.GetEnvironmentVariable("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH");
         if (string.IsNullOrWhiteSpace(chromiumExecutablePath))
         {
             chromiumExecutablePath = null;
             // Downloads that build on first run (cached under PLAYWRIGHT_BROWSERS_PATH / the default user cache dir
-            // afterwards); --with-deps installs the OS packages Chromium needs on Linux and is a harmless no-op
-            // elsewhere.
-            var installExitCode = Microsoft.Playwright.Program.Main(["install", "--with-deps", "chromium"]);
+            // afterwards). Without --with-deps, which runs apt through sudo every time: a test run must not change
+            // the machine's packages. CI installs them in a step of its own; elsewhere, a launch that fails for a
+            // missing library names what to install.
+            var installExitCode = Microsoft.Playwright.Program.Main(["install", "chromium"]);
             if (installExitCode != 0)
             {
                 throw new InvalidOperationException($"Playwright browser install failed with exit code {installExitCode}.");

@@ -20,6 +20,7 @@ internal static class IsolatedAppSettings
         "Prowlarr:BaseUrl",
         "Prowlarr:ExternalUrl",
         "Prowlarr:ApiKey",
+        "Jellyfin:Enabled",
         "Jellyfin:BaseUrl",
         "Jellyfin:ExternalUrl",
         "Jellyfin:ApiKey",
@@ -38,6 +39,7 @@ internal static class IsolatedAppSettings
         "PathMapping:AppPrefix",
         "PathMapping:JavinizerPrefix",
         "PathMapping:QBittorrentPrefix",
+        "R18Dev:Enabled",
         "R18Dev:DumpSourceOverride",
         "DeoVr:Enabled",
     ];
@@ -62,12 +64,13 @@ internal static class IsolatedAppSettings
             builder.UseSetting(key, "");
         }
 
-        // Array settings bind as child keys ("...:0"), which UseSetting on the parent can't remove.
+        // Array settings bind as child keys ("...:0", "...:0:Name"), which UseSetting on the parent can't remove.
         builder.ConfigureAppConfiguration((context, config) =>
         {
             var childOverrides = ArrayKeys
-                .SelectMany(key => context.Configuration.GetSection(key).GetChildren())
-                .ToDictionary(child => child.Path, _ => (string?)"");
+                .SelectMany(key => context.Configuration.GetSection(key).AsEnumerable())
+                .Where(entry => entry.Value is not null)
+                .ToDictionary(entry => entry.Key, _ => (string?)"");
             if (childOverrides.Count > 0)
             {
                 config.AddInMemoryCollection(childOverrides);
