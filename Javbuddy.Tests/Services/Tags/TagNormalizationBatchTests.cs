@@ -1,7 +1,9 @@
+using System.Data.Common;
 using Javbuddy.Models;
 using Javbuddy.Services.Tags;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Javbuddy.Tests.Services.Tags;
 
@@ -69,6 +71,56 @@ public class TagNormalizationBatchTests
             + "\n--\n" + string.Join('\n', genres)
             + "\n--\n" + string.Join('\n', movieLinks.Select(l => $"{l.Code}|{l.Tag}|{l.IsExplicit}|{l.FromClips}|{l.PropagatesDown}").Order(StringComparer.Ordinal))
             + "\n--\n" + string.Join('\n', sceneLinks.Select(l => $"{l.Code}|{l.Tag}|{l.PropagatesDown}").Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task ApplyToLibraryAsync_SkipsAMovieDeletedWhileItRuns()
+    {
+        var deletion = new BeforeNextTransaction();
+        using var factory = new TestDbContextFactory(deletion);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            // A genre with no tag yet, so the pass has a link to add and a changed genre text to save for each.
+            db.Tags.Add(new Tag { Name = "New" });
+            await db.SaveChangesAsync();
+            db.TagReplacementRules.Add(new TagReplacementRule { SourceValue = "Old", TargetTagId = db.Tags.Single().Id });
+            db.Movies.AddRange(new Movie { Code = "KEEP-001", MetaGenres = "Old" }, new Movie { Code = "GONE-001", MetaGenres = "Old" });
+            await db.SaveChangesAsync();
+        }
+
+        // The pass has listed the movies by the time it opens its first transaction.
+        deletion.Run = async () =>
+        {
+            await using var other = await factory.CreateDbContextAsync();
+            Assert.Equal(1, await other.Movies.Where(m => m.Code == "GONE-001").ExecuteDeleteAsync());
+        };
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await TagNormalization.ApplyToLibraryAsync(db);
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Null(deletion.Run);
+        await using var check = await factory.CreateDbContextAsync();
+        Assert.Equal("KEEP-001=New", await check.Movies.Select(m => m.Code + "=" + m.MetaGenres).SingleAsync());
+        Assert.Equal("KEEP-001", await check.MovieTags.Select(l => l.Movie.Code).SingleAsync());
+    }
+
+    /// <summary>Runs something once, just before the next transaction opens.</summary>
+    private sealed class BeforeNextTransaction : DbTransactionInterceptor
+    {
+        public Func<Task>? Run { get; set; }
+
+        public override async ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
+            DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result, CancellationToken cancellationToken = default)
+        {
+            if (Run is { } run)
+            {
+                Run = null;
+                await run();
+            }
+            return result;
+        }
     }
 
     [Fact]

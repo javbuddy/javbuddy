@@ -2,6 +2,7 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Scenes;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace Javbuddy.Services.Tags;
 
@@ -148,10 +149,12 @@ public static class TagNormalization
     {
         var context = await LoadContextAsync(db, ct);
         // Only the id and the genre text are needed: the movies are not tracked, and the changed MetaGenres
-        // values are written back with ExecuteUpdate below.
+        // values are written back through placeholders below. In id order, so that the chunks' transactions lock movies
+        // in the order every other save does (see the save below).
         var movies = await db.Movies
             .AsNoTracking()
             .Where(m => m.MetaGenres != null && m.MetaGenres != "")
+            .OrderBy(m => m.Id)
             .Select(m => new { m.Id, m.MetaGenres })
             .ToListAsync(ct);
 
@@ -170,25 +173,29 @@ public static class TagNormalization
                 .GroupBy(link => link.MovieId)
                 .ToDictionary(group => group.Key, group => group.ToList());
 
-            var newGenres = new List<(int Id, string? MetaGenres)>();
-            foreach (var row in chunk)
+            // A movie deleted since the list was read has nothing to update, and saving its genres would fail the pass.
+            var existingIds = (await db.Movies.Where(m => chunkIds.Contains(m.Id)).Select(m => m.Id).ToListAsync(ct)).ToHashSet();
+
+            var changedMovies = new List<EntityEntry<Movie>>();
+            foreach (var row in chunk.Where(row => existingIds.Contains(row.Id)))
             {
                 var stub = new Movie { Id = row.Id, MetaGenres = row.MetaGenres };
                 await ApplyToMovieAsync(db, stub, SplitGenres(row.MetaGenres), context, linksByMovie.GetValueOrDefault(row.Id, []), ct);
                 if (stub.MetaGenres != row.MetaGenres)
                 {
-                    newGenres.Add((row.Id, stub.MetaGenres));
+                    var entry = db.Attach(stub);
+                    entry.Property(m => m.MetaGenres).IsModified = true;
+                    changedMovies.Add(entry);
                 }
             }
 
+            // One save for the genres and the stale flags ClipActorStaleInterceptor sets, so the movies are updated (on
+            // Postgres, locked) once, in id order. Writing the genres after the flags would go back to lower ids and
+            // could deadlock with ClipActorSync's batch, and a transaction that lost a deadlock isn't retried.
             await db.SaveChangesAsync(ct);
-            foreach (var (id, metaGenres) in newGenres)
-            {
-                await db.Movies.Where(m => m.Id == id).ExecuteUpdateAsync(set => set.SetProperty(m => m.MetaGenres, metaGenres), ct);
-            }
-
             await transaction.CommitAsync(ct);
             DetachEntries<MovieTag>(db);
+            foreach (var entry in changedMovies) entry.State = EntityState.Detached;
         }
 
         await ApplyToSceneTagsAsync(db, context, ct);
@@ -576,7 +583,13 @@ public static class TagNormalization
     private static async Task ApplyToSceneTagsAsync(AppDbContext db, NormalizationContext context, CancellationToken ct)
     {
         var tagsById = context.KnownTags.Where(t => t.Id != 0).ToDictionary(t => t.Id);
-        var sceneIds = await db.SceneTags.Select(link => link.SceneId).Distinct().OrderBy(id => id).ToListAsync(ct);
+        // By movie, so the chunks' saves, all in one transaction, mark (and on Postgres lock) the movies in id order.
+        var sceneIds = await db.SceneTags
+            .Select(link => new { link.Scene.MovieId, link.SceneId })
+            .Distinct()
+            .OrderBy(scene => scene.MovieId).ThenBy(scene => scene.SceneId)
+            .Select(scene => scene.SceneId)
+            .ToListAsync(ct);
 
         // Scenes in chunks, each chunk's links tracked only until saved (a scene's links are all in its chunk).
         // One transaction around the pass, so it still lands or fails as a whole.
