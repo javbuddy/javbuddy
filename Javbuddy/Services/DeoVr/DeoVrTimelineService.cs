@@ -110,6 +110,7 @@ public sealed class DeoVrTimelineService(
             return null;
         }
 
+        imageCache.MarkServed(new FileInfo(path));
         var lastModified = new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero);
         return new StoredObject(path, stream, stream.Length, lastModified, FileSystemObjectStore.ETagFor(lastModified, stream.Length));
     }
@@ -153,7 +154,7 @@ public sealed class DeoVrTimelineService(
             temp = null;
 
             await UpsertRowAsync(code, identity, storageId, ct);
-            await cacheMaintenance.EnforceSizeLimitAsync(bytes.Length, ct);
+            cacheMaintenance.ReportWritten(bytes.Length);
             return new DateTimeOffset(File.GetLastWriteTimeUtc(destination), TimeSpan.Zero);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DbUpdateException)

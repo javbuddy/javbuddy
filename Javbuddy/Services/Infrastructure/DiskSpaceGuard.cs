@@ -14,16 +14,18 @@ public static class DiskSpaceGuard
     {
         try
         {
-            var root = Path.GetPathRoot(folderPath);
-            if (string.IsNullOrEmpty(root)) return null;
+            // Elsewhere than on Windows a DriveInfo takes any folder and measures the volume it is on; the path's root would be
+            // "/", which says nothing about a volume mounted below it (a Docker volume, a NAS share).
+            var volume = OperatingSystem.IsWindows() ? Path.GetPathRoot(folderPath) : Path.GetFullPath(folderPath);
+            if (string.IsNullOrEmpty(volume)) return null;
 
-            var drive = new DriveInfo(root);
+            var drive = new DriveInfo(volume);
             if (drive.IsReady && drive.AvailableFreeSpace < requiredBytes * HeadroomFactor)
             {
                 return errorMessage;
             }
         }
-        catch (ArgumentException)
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
         {
         }
 

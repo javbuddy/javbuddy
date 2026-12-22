@@ -372,7 +372,7 @@ public class ActorImageCacheService(
             resultFullPath = srcPath;
         }
 
-        await cacheMaintenance.EnforceSizeLimitAsync(addedBytes, ct);
+        cacheMaintenance.ReportWritten(addedBytes);
 
         return (destThumbPath, resultFullPath);
     }
@@ -440,7 +440,7 @@ public class ActorImageCacheService(
 
         await DeletePreviousSourcesAsync(existingList, sourceStorageId);
 
-        await cacheMaintenance.EnforceSizeLimitAsync((long)thumbBytes.Length + fullBytes.Length, ct);
+        cacheMaintenance.ReportWritten((long)thumbBytes.Length + fullBytes.Length);
 
         return (destThumbPath, destFullPath);
     }
@@ -696,7 +696,7 @@ public class ActorImageCacheService(
             resultFullPath = destThumbPath;
         }
 
-        await cacheMaintenance.EnforceSizeLimitAsync(addedBytes, ct);
+        cacheMaintenance.ReportWritten(addedBytes);
 
         return (destThumbPath, resultFullPath);
     }
@@ -795,7 +795,7 @@ public class ActorImageCacheService(
         await ILocalImageCache.WriteFileAtomicallyAsync(fullPath, fullBytes, ct);
         // The remote fallback can restore both variants into one file, the full bytes overwriting the thumb.
         var addedBytes = thumbPath == fullPath ? fullBytes.Length : (long)thumbBytes.Length + fullBytes.Length;
-        await cacheMaintenance.EnforceSizeLimitAsync(addedBytes, ct);
+        cacheMaintenance.ReportWritten(addedBytes);
     }
 
     private static bool IsFresh(ActorImage cached, FileInfo srcInfo, string sourceCode) =>

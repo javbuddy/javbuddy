@@ -670,7 +670,7 @@ public class ActorPhotoServiceTests : IDisposable
         Assert.True(File.Exists(thumb));
         Assert.True(File.Exists(full));
         var reportedBytes = maintenance.ReceivedCalls()
-            .Where(call => call.GetMethodInfo().Name == nameof(IImageCacheMaintenanceService.EnforceSizeLimitAsync))
+            .Where(call => call.GetMethodInfo().Name == nameof(IImageCacheMaintenanceService.ReportWritten))
             .Sum(call => (long)call.GetArguments()[0]!);
         Assert.Equal(new FileInfo(thumb).Length + new FileInfo(full).Length, reportedBytes);
 

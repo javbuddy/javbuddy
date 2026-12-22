@@ -1,4 +1,5 @@
 using Javbuddy.Data;
+using Javbuddy.Services.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Images;
@@ -9,11 +10,15 @@ public interface IImageCacheMaintenanceService
 {
     Task<ImageCacheStats> GetStatsAsync(CancellationToken ct = default);
 
-    /// <summary>Records addedBytes just written to the cache and, once the tracked total passes the
-    /// configured size limit, evicts the oldest cache entries until the cache is back down to
-    /// EvictionTargetRatio of the limit. The directory is only scanned when the tracked total is
-    /// over the limit (or not yet known). A null limit leaves the cache untouched.</summary>
-    Task EnforceSizeLimitAsync(long addedBytes, CancellationToken ct = default);
+    /// <summary>Records <paramref name="addedBytes"/> just written to the cache and, once the tracked total passes the
+    /// configured size limit (or isn't known yet), wakes <see cref="ImageCacheEvictionWorker"/>. Never evicts itself, so the image
+    /// request that crossed the limit doesn't pay for it. Does nothing without a limit.</summary>
+    void ReportWritten(long addedBytes);
+
+    /// <summary>When the tracked total is over the size limit (or not known yet), scans the cache directory and evicts the least
+    /// recently used entries (see <see cref="ILocalImageCache.MarkServed"/>) until the cache is back down to EvictionTargetRatio
+    /// of the limit. Without a limit the cache is left untouched.</summary>
+    Task EvictIfOverLimitAsync(CancellationToken ct = default);
 
     /// <summary>Deletes movie-cache rows and every cached file under the cache directory. Actor rows
     /// are deliberately retained so newly stored actor-image sources can regenerate their variants.</summary>
@@ -98,19 +103,22 @@ public class ImageCacheMaintenanceService(ILocalImageCache imageCache, IDbContex
         return new ImageCacheStats(movieImageRows, actorImageRows, stillImageFileCount, stillImageBytes, previewFileCount, previewBytes, timelineFileCount, timelineBytes);
     }
 
-    public async Task EnforceSizeLimitAsync(long addedBytes, CancellationToken ct = default)
+    public void ReportWritten(long addedBytes)
+    {
+        if (imageCache.Settings.MaxSizeBytes is null) return;
+
+        sizeTracker.Add(addedBytes);
+        if (NeedsScan()) sizeTracker.RequestEviction();
+    }
+
+    public async Task EvictIfOverLimitAsync(CancellationToken ct = default)
     {
         if (imageCache.Settings.MaxSizeBytes is not { } maxSizeBytes) return;
-
-        var trackedBytes = sizeTracker.Add(addedBytes);
-        if (sizeTracker.HasBaseline && trackedBytes <= maxSizeBytes) return;
 
         await sizeTracker.ScanGate.WaitAsync(ct);
         try
         {
-            // Another caller may have evicted while this one waited for the gate.
-            if (sizeTracker.HasBaseline && sizeTracker.TrackedBytes <= maxSizeBytes) return;
-            await ScanAndEvictAsync(maxSizeBytes, ct);
+            if (NeedsScan()) await ScanAndEvictAsync(maxSizeBytes, ct);
         }
         finally
         {
@@ -118,50 +126,71 @@ public class ImageCacheMaintenanceService(ILocalImageCache imageCache, IDbContex
         }
     }
 
+    private bool NeedsScan() => !sizeTracker.HasBaseline || sizeTracker.TrackedBytes > imageCache.Settings.MaxSizeBytes;
+
+    // What eviction keeps of each file: a cache can hold hundreds of thousands, so no FileInfo or path per file.
+    private readonly record struct CacheEntry(Guid StorageId, string Extension, long Length, DateTime LastUsedUtc);
+
     private async Task ScanAndEvictAsync(long maxSizeBytes, CancellationToken ct)
     {
         var snapshot = sizeTracker.TrackedBytes;
-        var files = Directory.Exists(imageCache.RootPath)
-            ? ILocalImageCache.EnumerateFileInfos(imageCache.RootPath)
-                .OrderBy(file => file.LastWriteTimeUtc)
-                .ToList()
-            : [];
-        var totalBytes = files.Sum(file => file.Length);
-        if (totalBytes > maxSizeBytes)
+        var totalBytes = 0L;
+        var entries = new List<CacheEntry>();
+        if (Directory.Exists(imageCache.RootPath))
         {
-            var targetBytes = (long)(maxSizeBytes * EvictionTargetRatio);
-            await using var db = await dbFactory.CreateDbContextAsync(ct);
-            // Rows go in batches rather than one statement per evicted file. If eviction is cut short, up to
-            // a batch of rows can briefly point at deleted files; lookups re-check the file, so that is harmless.
-            var evictedStorageIds = new List<Guid>(EvictionRowBatchSize);
-            foreach (var file in files)
+            foreach (var file in ILocalImageCache.EnumerateFileInfos(imageCache.RootPath))
             {
                 ct.ThrowIfCancellationRequested();
-                if (totalBytes <= targetBytes) break;
-
-                var storageIdText = Path.GetFileNameWithoutExtension(file.Name);
-                if (!Guid.TryParseExact(storageIdText, "N", out var storageId)) continue;
-
-                File.Delete(file.FullName);
-                totalBytes -= file.Length;
-                evictedStorageIds.Add(storageId);
-                if (evictedStorageIds.Count >= EvictionRowBatchSize)
+                long length;
+                DateTime lastUsed;
+                try
                 {
-                    await DeleteRowsAsync(db, evictedStorageIds, ct);
+                    length = file.Length;
+                    lastUsed = file.LastAccessTimeUtc > file.LastWriteTimeUtc ? file.LastAccessTimeUtc : file.LastWriteTimeUtc;
+                }
+                catch (IOException)
+                {
+                    // Deleted or moved into place since it was listed.
+                    continue;
+                }
+
+                totalBytes += length;
+                // A file still being written (ab….tmp.webm) counts toward the size but isn't an entry to evict.
+                if (Guid.TryParseExact(Path.GetFileNameWithoutExtension(file.Name), "N", out var storageId))
+                {
+                    entries.Add(new CacheEntry(storageId, string.Intern(file.Extension), length, lastUsed));
                 }
             }
-            await DeleteRowsAsync(db, evictedStorageIds, ct);
+        }
+
+        if (totalBytes > maxSizeBytes)
+        {
+            entries.Sort((a, b) => a.LastUsedUtc.CompareTo(b.LastUsedUtc));
+            var targetBytes = (long)(maxSizeBytes * EvictionTargetRatio);
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
+            var next = 0;
+            while (totalBytes > targetBytes && next < entries.Count)
+            {
+                var batch = new List<CacheEntry>(EvictionRowBatchSize);
+                for (var remaining = totalBytes; remaining > targetBytes && next < entries.Count && batch.Count < EvictionRowBatchSize; next++)
+                {
+                    batch.Add(entries[next]);
+                    remaining -= entries[next].Length;
+                }
+
+                // Rows first: an image requested in between is then converted under a new storage id, rather than back to
+                // the file about to be deleted. If this is cut short, the files left without a row are swept or evicted later.
+                var storageIds = batch.Select(entry => entry.StorageId).ToList();
+                await db.CachedImages.Where(image => storageIds.Contains(image.StorageId)).ExecuteDeleteAsync(ct);
+                foreach (var entry in batch)
+                {
+                    var path = Path.ChangeExtension(imageCache.GetStoragePath(entry.StorageId), entry.Extension);
+                    if (BestEffortFile.TryDeleteFile(path) || !File.Exists(path)) totalBytes -= entry.Length;
+                }
+            }
         }
 
         sizeTracker.Rebase(snapshot, totalBytes);
-    }
-
-    private static async Task DeleteRowsAsync(AppDbContext db, List<Guid> storageIds, CancellationToken ct)
-    {
-        if (storageIds.Count == 0) return;
-        var batch = storageIds.ToList();
-        storageIds.Clear();
-        await db.CachedImages.Where(image => batch.Contains(image.StorageId)).ExecuteDeleteAsync(ct);
     }
 
     public async Task PurgeAsync(CancellationToken ct = default)

@@ -168,7 +168,7 @@ public class MovieCoverCropServiceTests
                 }
 
                 await client.Received(1).SyncImagesSignatureAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
-                await maintenance.Received(1).EnforceSizeLimitAsync(Arg.Any<long>(), Arg.Any<CancellationToken>());
+                maintenance.Received(1).ReportWritten(Arg.Any<long>());
             }
             finally
             {

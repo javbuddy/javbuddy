@@ -683,7 +683,7 @@ public sealed class ActorPhotoService(
         var path = imageCache.GetStoragePath(storageId);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         await File.WriteAllBytesAsync(path, bytes, ct);
-        if (cacheMaintenance is not null) await cacheMaintenance.EnforceSizeLimitAsync(bytes.Length, ct);
+        if (cacheMaintenance is not null) cacheMaintenance.ReportWritten(bytes.Length);
     }
 
     private async Task DeleteFilesAsync(IEnumerable<ActorPhoto> photos)

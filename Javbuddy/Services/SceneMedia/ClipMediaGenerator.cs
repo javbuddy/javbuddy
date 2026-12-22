@@ -74,17 +74,25 @@ public sealed class ClipMediaGenerator(
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             var temp = ILocalImageCache.TempPath(destination);
 
-            var result = variant == SceneMediaService.VariantThumb
-                ? await ffmpegClient.ExtractStillWebpAsync(file.Path, stillAt, leftEyeOnly, temp, ct)
-                : await ffmpegClient.ExtractPreviewVideoAsync(file.Path, previewAt, previewSeconds, leftEyeOnly, temp, ct);
-            if (!result.Success || !File.Exists(temp) || new FileInfo(temp).Length == 0)
+            try
             {
+                var result = variant == SceneMediaService.VariantThumb
+                    ? await ffmpegClient.ExtractStillWebpAsync(file.Path, stillAt, leftEyeOnly, temp, ct)
+                    : await ffmpegClient.ExtractPreviewVideoAsync(file.Path, previewAt, previewSeconds, leftEyeOnly, temp, ct);
+                if (!result.Success || !File.Exists(temp) || new FileInfo(temp).Length == 0)
+                {
+                    failedAny = true;
+                    continue;
+                }
+
+                File.Move(temp, destination, overwrite: true);
+            }
+            finally
+            {
+                // Gone already when it was moved into place; a failed, cancelled or timed-out encode leaves it.
                 BestEffortFile.TryDeleteFile(temp);
-                failedAny = true;
-                continue;
             }
 
-            File.Move(temp, destination, overwrite: true);
             addedBytes += new FileInfo(destination).Length;
             await UpsertRowAsync(file.Code, role, index, variant, storageId, window, ct);
             wroteAny = true;
@@ -92,7 +100,7 @@ public sealed class ClipMediaGenerator(
 
         if (addedBytes > 0)
         {
-            await cacheMaintenance.EnforceSizeLimitAsync(addedBytes, ct);
+            cacheMaintenance.ReportWritten(addedBytes);
         }
         return new ClipGenerateOutcome(wroteAny, failedAny);
     }

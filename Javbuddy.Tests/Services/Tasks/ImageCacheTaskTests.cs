@@ -45,6 +45,13 @@ public class ImageCacheTaskTests
         }
     }
 
+    /// <summary>Writes a cache file that predates the run by more than the sweep's margin.</summary>
+    private static async Task WriteOldFileAsync(string path, string content)
+    {
+        await File.WriteAllTextAsync(path, content);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-1));
+    }
+
     private static IProgress<TaskProgress> NoopProgress => new Progress<TaskProgress>();
 
     private static IDeoVrSettingsService DeoVrSettings(bool enabled)
@@ -603,7 +610,7 @@ public class ImageCacheTaskTests
 
         await File.WriteAllTextAsync(cache.GetStoragePath(liveMovieImageId), "movie image bytes");
         await File.WriteAllTextAsync(cache.GetStoragePath(liveActorImageId), "actor image bytes");
-        await File.WriteAllTextAsync(cache.GetStoragePath(strayId), "orphaned bytes");
+        await WriteOldFileAsync(cache.GetStoragePath(strayId), "orphaned bytes");
 
         // Its local source still exists (not the sourceless-poster case covered by a dedicated
         // test below), so the poster row must not be pruned as stale.
@@ -630,7 +637,7 @@ public class ImageCacheTaskTests
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot();
         var strayId = Guid.NewGuid();
-        await File.WriteAllTextAsync(cache.GetStoragePath(strayId), "orphaned bytes");
+        await WriteOldFileAsync(cache.GetStoragePath(strayId), "orphaned bytes");
         var name = Guid.NewGuid().ToString("N");
         string[] durable =
         [
@@ -661,7 +668,7 @@ public class ImageCacheTaskTests
         ILocalImageCache imageCache = cache;
         var leftover = ILocalImageCache.TempPath(imageCache.GetStoragePath(Guid.NewGuid(), "preview"));
         Directory.CreateDirectory(Path.GetDirectoryName(leftover)!);
-        await File.WriteAllTextAsync(leftover, "half a video");
+        await WriteOldFileAsync(leftover, "half a video");
 
         await CreateTask(factory, cache).RunAsync(CancellationToken.None, NoopProgress);
 
@@ -693,7 +700,7 @@ public class ImageCacheTaskTests
         }
         var legacyPath = imageCache.GetStoragePath(preview.StorageId);
         var videoPath = imageCache.GetStoragePath(preview);
-        await File.WriteAllTextAsync(legacyPath, "animated webp bytes");
+        await WriteOldFileAsync(legacyPath, "animated webp bytes");
         await File.WriteAllTextAsync(videoPath, "webm bytes");
 
         var movieImageCacheService = Substitute.For<ILocalImageCacheService>();
@@ -944,5 +951,97 @@ public class ImageCacheTaskTests
         var kept = Assert.Single(verifyDb.CachedImages);
         Assert.Equal("ABC-123", kept.Code);
         Assert.True(File.Exists(cache.GetStoragePath(storageId)), "cached poster must be preserved when roots are offline");
+    }
+
+    [Fact]
+    public async Task RunAsync_NeverSweepsFilesWrittenDuringTheRun()
+    {
+        // Regression for #300: an image converted, or a preview still being encoded, while the cleanup runs isn't among the rows
+        // it read, and used to be deleted as unreferenced.
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempCacheRoot();
+        ILocalImageCache imageCache = cache;
+        using (var db = factory.CreateDbContext())
+        {
+            db.Movies.Add(new Movie { Code = "ABC-123" });
+            db.SaveChanges();
+        }
+        var converted = cache.GetStoragePath(Guid.NewGuid());
+        var encoding = ILocalImageCache.TempPath(imageCache.GetStoragePath(Guid.NewGuid(), "preview"));
+        Directory.CreateDirectory(Path.GetDirectoryName(encoding)!);
+        var images = Substitute.For<ILocalImageCacheService>();
+        images.GetOrCreateBothAsync(default!, default!, default, default).ReturnsForAnyArgs(_ =>
+        {
+            File.WriteAllText(converted, "just converted");
+            File.WriteAllText(encoding, "half a video");
+            return ((string?)null, (string?)null);
+        });
+
+        await CreateTask(factory, cache, movieImageCacheService: images).RunAsync(CancellationToken.None, NoopProgress);
+
+        Assert.True(File.Exists(converted));
+        Assert.True(File.Exists(encoding));
+    }
+
+    [Fact]
+    public async Task RunAsync_KeepsTheImagesOfAnActorAndAMovieAddedDuringTheRun()
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempCacheRoot();
+        using (var db = factory.CreateDbContext())
+        {
+            db.Movies.Add(new Movie { Code = "ABC-123" });
+            db.Actors.Add(new Actor { FirstName = "First" });
+            db.SaveChanges();
+        }
+        var actorImages = Substitute.For<IActorImageCacheService>();
+        actorImages.GetOrCreateBothAsync(default, default).ReturnsForAnyArgs(_ =>
+        {
+            // Both lists of what's tracked have been read by now.
+            using var db = factory.CreateDbContext();
+            var actor = new Actor { FirstName = "Second" };
+            db.Actors.Add(actor);
+            db.Movies.Add(new Movie { Code = "NEW-001" });
+            db.SaveChanges();
+            db.CachedImages.Add(new CachedImage { Code = "NEW-001", Role = "poster", Variant = "thumb", StorageId = Guid.NewGuid() });
+            db.ActorImages.Add(new ActorImage { ActorId = actor.Id, SourceMovieCode = "NEW-001", Variant = "thumb", StorageId = Guid.NewGuid() });
+            db.ActorPhotos.Add(new ActorPhoto { ActorId = actor.Id, ThumbStorageId = Guid.NewGuid(), FullStorageId = Guid.NewGuid() });
+            db.SaveChanges();
+            return ((string?)null, (string?)null);
+        });
+
+        await CreateTask(factory, cache, actorImageCacheService: actorImages).RunAsync(CancellationToken.None, NoopProgress);
+
+        using var verifyDb = factory.CreateDbContext();
+        Assert.Single(verifyDb.CachedImages);
+        Assert.Single(verifyDb.ActorImages);
+        Assert.Single(verifyDb.ActorPhotos);
+    }
+
+    [Fact]
+    public async Task RunAsync_CleanupReadsEveryBatchOfRows()
+    {
+        // More rows than one cleanup batch, alternating live and orphaned: each is judged, and only the live ones' files stay.
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempCacheRoot();
+        var rows = Enumerable.Range(0, 2300)
+            .Select(i => new CachedImage { Code = i % 2 == 0 ? "ABC-123" : "GONE-001", Role = "poster", Index = i, Variant = "full", StorageId = Guid.NewGuid() })
+            .ToList();
+        using (var db = factory.CreateDbContext())
+        {
+            db.Movies.Add(new Movie { Code = "ABC-123" });
+            db.CachedImages.AddRange(rows);
+            db.SaveChanges();
+        }
+        foreach (var row in rows) await WriteOldFileAsync(cache.GetStoragePath(row.StorageId), "x");
+        var images = Substitute.For<ILocalImageCacheService>();
+        images.GetOrCreateBothAsync(default!, default!, default, default).ReturnsForAnyArgs(("thumb", "full"));
+
+        var summary = await CreateTask(factory, cache, movieImageCacheService: images).RunAsync(CancellationToken.None, NoopProgress);
+
+        Assert.Contains("pruned 1150 orphaned rows / 1150 orphaned files", summary);
+        using var verifyDb = factory.CreateDbContext();
+        Assert.Equal(1150, verifyDb.CachedImages.Count(c => c.Code == "ABC-123"));
+        Assert.All(rows, row => Assert.Equal(row.Code == "ABC-123", File.Exists(cache.GetStoragePath(row.StorageId))));
     }
 }

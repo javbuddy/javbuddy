@@ -195,7 +195,7 @@ public sealed class SceneMediaServiceTests : IDisposable
         Assert.Equal([".webm", ".webp"], rows.Select(r => Path.GetExtension(((ILocalImageCache)imageCache).GetStoragePath(r))));
         // The scene runs 600–3600 s (the movie's end): preview 2098–2102 around the middle, still at its first frame.
         Assert.Equal([("still", 2098d, 0d, false), ("preview", 2098d, 4d, false)], calls);
-        await maintenance.Received(1).EnforceSizeLimitAsync(13, Arg.Any<CancellationToken>());
+        maintenance.Received(1).ReportWritten(13);
         Assert.Empty(Directory.GetFiles(imageCache.RootPath, "*.tmp.*", SearchOption.AllDirectories));
     }
 
