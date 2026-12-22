@@ -1,6 +1,6 @@
 namespace Javbuddy.Services.LocalLibrary;
 
-/// <summary>The library roots saved on the Connections page, kept in memory: the media worker resolves every clip's
+/// <summary>The library roots saved on Settings → Metadata, kept in memory: the media worker resolves every clip's
 /// video file through them. Saving the Local Library settings invalidates it. Roots set in the environment are not
 /// kept here.</summary>
 public sealed class LocalLibraryRootPathsCache
