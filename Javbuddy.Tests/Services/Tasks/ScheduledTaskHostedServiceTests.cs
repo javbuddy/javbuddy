@@ -45,7 +45,8 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
         public Task WaitForRunAsync() => ran.WaitAsync(Failsafe);
     }
 
-    private readonly TestDbContextFactory factory = new();
+    // The service's loop and the tasks it starts use the database while a test reads it.
+    private readonly TestDbContextFactory factory = TestDbContextFactory.WithConnectionPerContext();
     private readonly JavbuddyMetrics metrics = TestServices.JavbuddyMetrics();
     private readonly SignalingFakeTimeProvider time = new();
     private readonly ScheduledTaskRunTracker tracker = new();

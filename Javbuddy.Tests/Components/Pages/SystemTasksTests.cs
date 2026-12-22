@@ -28,7 +28,8 @@ public class SystemTasksTests : InteractiveBunitContext
 
     private (TestDbContextFactory Factory, ScheduledTaskChangeNotifier Notifier) SetUpServices(params IScheduledTask[] tasks)
     {
-        var factory = TestDbContextFactory.ForComponents();
+        // "Run now" starts a real job that writes its run while the page reloads the tables.
+        var factory = TestDbContextFactory.ForComponentsWithConnectionPerContext();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
 
         var notifier = TestServices.ScheduledTaskChangeNotifier();
