@@ -78,7 +78,7 @@
             pages. Entirely optional: leave this disabled and nothing is downloaded or shown.
         </p>
 
-        <EditForm Model="settings" OnValidSubmit="Save" FormName="r18dev-settings">
+        <EditForm Model="settings" OnValidSubmit="SaveRequested" FormName="r18dev-settings">
             <DataAnnotationsValidator />
             <div class="form-check mb-3">
                 @if (R18DevSettingsService.IsEnabledSetByEnvironment)
@@ -123,10 +123,10 @@
 
             <div class="d-flex gap-2">
                 <button class="btn btn-primary" type="submit">Save</button>
-                <button class="btn btn-outline-secondary" type="button" @onclick="ImportNow" disabled="@importing">
+                <button class="btn btn-outline-secondary" type="button" @onclick="ImportRequested" disabled="@importing">
                     @(importing ? "Importing…" : "Import now")
                 </button>
-                <button class="btn btn-outline-danger" type="button" @onclick="DeleteDumpNow" disabled="@(!R18DevDumpService.IsDumpAvailable())">
+                <button class="btn btn-outline-danger" type="button" @onclick="DeleteDumpRequested" disabled="@(!R18DevDumpService.IsDumpAvailable())">
                     Delete dump
                 </button>
             </div>
@@ -145,6 +145,16 @@
             }
         </EditForm>
     </SlideOverDrawer>
+}
+
+@if (dumpConfirmation is { } confirmation)
+{
+    <DeleteConfirmDialog Title="@confirmation.Title"
+                         Message="@confirmation.Message"
+                         ConfirmText="@confirmation.ConfirmText"
+                         Busy="confirmingDump"
+                         OnConfirm="ConfirmDumpDeletionAsync"
+                         OnCancel="() => dumpConfirmation = null" />
 }
 
 @if (discoverySources is not null)
@@ -268,7 +278,13 @@
     private bool saved;
     private bool importing;
     private string? importMessage;
-    private bool wasEnabledOnOpen;
+    // Enabled as saved, whatever the form's checkbox says now: saving it from on to off deletes the dump.
+    private bool savedEnabled;
+    private DumpConfirmation? dumpConfirmation;
+    private bool confirmingDump;
+
+    // What is about to delete the imported dump, waiting for the user's OK.
+    private sealed record DumpConfirmation(string Title, string Message, string ConfirmText, Func<Task> Confirmed);
 
     private MediaInfoSettings? mediaInfoSettings;
 
@@ -314,6 +330,7 @@
         {
             PrerenderedFirstScreen = null;
             settings = prerendered.R18Dev;
+            savedEnabled = settings.Enabled;
             r18DevEffective = prerendered.R18DevEffective;
             minnanoAvSettings = prerendered.MinnanoAv;
             discoverySources = prerendered.DiscoverySources;
@@ -336,6 +353,7 @@
     private async Task LoadAsync()
     {
         settings = await R18DevSettingsService.GetStoredAsync();
+        savedEnabled = settings.Enabled;
         r18DevEffective = await R18DevSettingsService.GetEffectiveAsync();
         minnanoAvSettings = await MinnanoAvSettingsService.GetAsync();
         discoverySources = await DiscoverySettingsService.GetSourcesAsync();
@@ -398,13 +416,43 @@
 
         saved = false;
         importMessage = null;
-        wasEnabledOnOpen = settings.Enabled;
         showModal = true;
     }
 
     private void CloseModal() => showModal = false;
 
-    private Task Save() => TrySaveAsync();
+    private const string DumpLossMessage =
+        "Catalog browse, the Missing pages, Discover's matching and release previews stop working until the dump is downloaded and imported again.";
+
+    private bool SavingDeletesTheDump => settings is not null && savedEnabled && !settings.Enabled && R18DevDumpService.IsDumpAvailable();
+
+    private Task SaveRequested() => ConfirmIfSavingDeletesTheDumpAsync(TrySaveAsync);
+
+    private Task ImportRequested() => ConfirmIfSavingDeletesTheDumpAsync(ImportNow);
+
+    // Import now saves the form first, so it can switch the source off just as Save does.
+    private Task ConfirmIfSavingDeletesTheDumpAsync(Func<Task> save)
+    {
+        if (!SavingDeletesTheDump) return save();
+        saved = false;
+        dumpConfirmation = new("Disable r18.dev?", $"Disabling deletes the imported dump. {DumpLossMessage}", "Disable and delete dump", save);
+        return Task.CompletedTask;
+    }
+
+    private void DeleteDumpRequested()
+    {
+        saved = false;
+        dumpConfirmation = new("Delete the r18.dev dump?", DumpLossMessage, "Delete dump", DeleteDumpNow);
+    }
+
+    private async Task ConfirmDumpDeletionAsync()
+    {
+        if (confirmingDump || dumpConfirmation is not { } confirmation) return;
+        confirmingDump = true;
+        await confirmation.Confirmed();
+        confirmingDump = false;
+        dumpConfirmation = null;
+    }
 
     private async Task<bool> TrySaveAsync()
     {
@@ -412,8 +460,8 @@
 
         return saved = await UiGuard.RunAsync(async () =>
         {
-            await R18DevDumpService.SaveAsync(settings, wasEnabledOnOpen);
-            wasEnabledOnOpen = settings.Enabled;
+            await R18DevDumpService.SaveAsync(settings, savedEnabled);
+            savedEnabled = settings.Enabled;
             r18DevEffective = await R18DevSettingsService.GetEffectiveAsync();
         }, Logger, e => r18DevError = e, "Could not save the r18.dev settings");
     }
@@ -422,12 +470,13 @@
     {
         if (settings is null) return;
 
-        saved = await UiGuard.RunAsync(async () =>
+        importMessage = null;
+        if (await UiGuard.RunAsync(() => R18DevDumpService.DeleteDumpAsync(), Logger, e => r18DevError = e, "Could not delete the dump"))
         {
-            await R18DevDumpService.DeleteDumpAsync(settings);
-            wasEnabledOnOpen = settings.Enabled;
-            r18DevEffective = await R18DevSettingsService.GetEffectiveAsync();
-        }, Logger, e => r18DevError = e, "Could not delete the dump");
+            // Only the bookkeeping: what else was changed in the form is still unsaved.
+            settings.ClearImportBookkeeping();
+            importMessage = "Dump deleted.";
+        }
     }
 
     private async Task ImportNow()

@@ -1,0 +1,68 @@
+using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Monitoring;
+using Javbuddy.Services.Tasks;
+
+namespace Javbuddy.Services.Actors;
+
+/// <summary>Runs the Import actors page's library scan and its imports, and keeps their results (the candidates still
+/// to review, the last import's outcome) until the next scan, so leaving the page neither stops a job halfway nor
+/// loses what it found.</summary>
+public sealed class ActorDiscoveryLauncher(
+    BackgroundJobRunner jobs, TaskActivityTracker activities, TimeProvider timeProvider, ILogger<ActorDiscoveryLauncher> logger)
+    : UserJobLauncher(jobs, activities, timeProvider, logger)
+{
+    private bool importing;
+
+    public bool IsScanning => IsRunning && !importing;
+
+    public bool IsImporting => IsRunning && importing;
+
+    /// <summary>The last completed scan; <see cref="Candidates"/> has what is left of its candidates.</summary>
+    public ActorScanResult? ScanResult { get; private set; }
+
+    /// <summary>The scanned candidates not imported yet. Replaced, never changed in place.</summary>
+    public IReadOnlyList<DiscoveredActorCandidate> Candidates { get; private set; } = [];
+
+    /// <summary>The last import's outcome, until another job starts.</summary>
+    public ActorImportResult? LastImport { get; private set; }
+
+    /// <summary>Everyone imported since the last scan. Replaced, never changed in place.</summary>
+    public IReadOnlyList<string> ImportedNames { get; private set; } = [];
+
+    /// <summary>Starts a scan; false when a scan or import is already running.</summary>
+    public bool TryScan(ActorDiscoverySource source) => TryStart(
+        "Actor scan", "Scan", "Failed to scan local library for actors",
+        new TaskProgress(0, null, "Scanning movies"),
+        (services, progress, ct) => services.GetRequiredService<IActorDiscoveryService>().ScanAsync(source, progress, ct),
+        () =>
+        {
+            importing = false;
+            LastImport = null;
+        },
+        result =>
+        {
+            ScanResult = result;
+            Candidates = [.. result.Candidates];
+            ImportedNames = [];
+            return $"Found {result.Candidates.Count} actor{(result.Candidates.Count == 1 ? "" : "s")} to review.";
+        });
+
+    /// <summary>Starts importing the candidates; false when there are none or a scan or import is already running.</summary>
+    public bool TryImport(IReadOnlyList<DiscoveredActorCandidate> candidates) => candidates.Count > 0 && TryStart(
+        "Actor import", "Import", "Failed to import actors",
+        new TaskProgress(0, candidates.Count, "Importing actors"),
+        (services, progress, ct) => services.GetRequiredService<IActorDiscoveryService>().ImportCandidatesAsync(candidates, progress, ct),
+        () =>
+        {
+            importing = true;
+            LastImport = null;
+        },
+        result =>
+        {
+            LastImport = result;
+            var done = candidates.Select(c => c.Key).ToHashSet();
+            Candidates = [.. Candidates.Where(c => !done.Contains(c.Key))];
+            ImportedNames = [.. ImportedNames.Union(result.ImportedNames, StringComparer.OrdinalIgnoreCase)];
+            return $"Imported {result.ImportedCount} actor{(result.ImportedCount == 1 ? "" : "s")}.";
+        });
+}

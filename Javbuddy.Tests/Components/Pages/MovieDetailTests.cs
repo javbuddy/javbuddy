@@ -2379,6 +2379,60 @@ public class MovieDetailTests : InteractiveBunitContext
     }
 
     [Fact]
+    public async Task AnotherMoviesPage_IsNotOverwrittenByThePreviousMoviesLateLoad()
+    {
+        var imageServing = Substitute.For<IImageServingService>();
+        using var factory = SetUpServices(imageServing: imageServing);
+        using (var db = factory.CreateDbContext())
+        {
+            db.Movies.Add(new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got, MetaTitle = "First movie" });
+            db.Movies.Add(new Movie { Id = 2, Code = "DEF-456", Status = MovieStatus.Got, MetaTitle = "Second movie" });
+            db.SaveChanges();
+        }
+        var spies = SpyOnReads(factory, imageServing);
+        var late = new TaskCompletionSource<MovieClips>();
+        spies.Clips.GetClipsAsync(1, Arg.Any<CancellationToken>()).Returns(late.Task);
+        var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
+
+        cut.Render(p => p.Add(x => x.RouteCode, "DEF-456"));
+        cut.WaitForAssertion(() => Assert.Contains("Second movie", cut.Find("h1.movie-detail-title").TextContent));
+        await cut.InvokeAsync(() => late.SetResult(new MovieClips([new SceneItem(1, 0, "Late scene", null, 0, 60, 60)], [], [])));
+        cut.Render();
+
+        Assert.Contains("Second movie", cut.Find("h1.movie-detail-title").TextContent);
+        Assert.DoesNotContain("Late scene", cut.Markup);
+        // The first movie's load stopped where it was overtaken.
+        await spies.Scenes.DidNotReceive().GetCastOptionsAsync(1, Arg.Any<CancellationToken>());
+        await spies.Scenes.Received(1).GetCastOptionsAsync(2, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task AReloadThatOvertakesAnother_AlsoReadsWhatThatOneWasFor()
+    {
+        var imageServing = Substitute.For<IImageServingService>();
+        using var factory = SetUpServices(imageServing: imageServing);
+        using (var db = factory.CreateDbContext())
+        {
+            db.Movies.Add(JellyfinLinkedMovie());
+            db.SaveChanges();
+        }
+        var spies = SpyOnReads(factory, imageServing);
+        var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
+        var late = new TaskCompletionSource<string>();
+        imageServing.GetPosterVersionAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(_ => late.Task, _ => Task.FromResult("v3"));
+
+        var full = cut.InvokeAsync(() => cut.FindComponent<MovieDetailToolbar>().Instance.OnReload.InvokeAsync(MovieParts.All));
+        var tagsOnly = cut.InvokeAsync(() => cut.FindComponent<MovieGenresSection>().Instance.OnChanged.InvokeAsync());
+        await tagsOnly;
+        late.SetResult("v2");
+        await full;
+
+        cut.WaitForAssertion(() => Assert.EndsWith("v=v3", cut.Find(".movie-detail-poster img").GetAttribute("src")));
+        // The first load and the overtaking one; the overtaken one never got that far.
+        await spies.Clips.Received(2).GetClipsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public void ChangingTheRouteCode_DropsAnNfoEditorLoadingStateOfThePreviousMovie()
     {
         using var factory = SetUpServices();

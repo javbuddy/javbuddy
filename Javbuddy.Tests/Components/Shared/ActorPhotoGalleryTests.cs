@@ -8,7 +8,7 @@ using NSubstitute;
 
 namespace Javbuddy.Tests.Components.Shared;
 
-public class ActorPhotoGalleryTests : BunitContext
+public class ActorPhotoGalleryTests : InteractiveBunitContext
 {
     public ActorPhotoGalleryTests()
     {
@@ -36,6 +36,47 @@ public class ActorPhotoGalleryTests : BunitContext
 
         Assert.Equal(shouldShowFilter, cut.FindAll(".actor-photo-album-pill")
             .Any(button => button.TextContent.Contains("Uncategorized")));
+    }
+
+    [Theory]
+    [InlineData(100, true)]
+    [InlineData(1000, false)]
+    public void ThePrerender_HandsOverTheGallery_UnlessItIsTooLarge(int photoCount, bool handedOver)
+    {
+        Interactive = false;
+        var service = Substitute.For<IActorPhotoService>();
+        var gallery = new ActorPhotoGalleryData(
+            [new ActorPhotoAlbumSummary(1, "Album", 1)],
+            [.. Enumerable.Range(1, photoCount).Select(id => new ActorPhotoSummary(id, id == 1 ? 1 : null, DateTime.UtcNow, 0.6667, true))]);
+        service.GetGalleryAsync(7, Arg.Any<CancellationToken>()).Returns(gallery);
+        Services.AddSingleton(service);
+
+        var cut = Render<ActorPhotoGallery>(parameters => parameters.Add(component => component.ActorId, 7));
+
+        var handover = cut.Instance.PrerenderedGallery;
+        Assert.Equal(handedOver, handover is not null);
+        if (handover is null) return;
+        var back = HandoverJson.RoundTrip(handover);
+        Assert.Equal(7, back.ActorId);
+        Assert.Equal(gallery.Photos, back.Gallery.Photos);
+        Assert.Equal(gallery.Albums, back.Gallery.Albums);
+    }
+
+    [Fact]
+    public void AnotherActorsGallery_IsNotReplacedByThePreviousActorsLateOne()
+    {
+        var service = Substitute.For<IActorPhotoService>();
+        var late = new TaskCompletionSource<ActorPhotoGalleryData>();
+        service.GetGalleryAsync(7, Arg.Any<CancellationToken>()).Returns(late.Task);
+        service.GetGalleryAsync(8, Arg.Any<CancellationToken>()).Returns(new ActorPhotoGalleryData([], [new ActorPhotoSummary(1, null, DateTime.UtcNow)]));
+        Services.AddSingleton(service);
+        var cut = Render<ActorPhotoGallery>(parameters => parameters.Add(component => component.ActorId, 7));
+
+        cut.Render(parameters => parameters.Add(component => component.ActorId, 8));
+        late.SetResult(new ActorPhotoGalleryData([], [new ActorPhotoSummary(2, null, DateTime.UtcNow), new ActorPhotoSummary(3, null, DateTime.UtcNow)]));
+        cut.Render();
+
+        cut.WaitForAssertion(() => Assert.Equal("(1)", cut.Find(".actor-photo-count").TextContent));
     }
 
     [Fact]
