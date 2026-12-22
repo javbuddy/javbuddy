@@ -90,6 +90,7 @@ Conventions:
 
 ### Fixed
 
+- **Cleanup's Delete can only delete the movie its dialog names (#303).** A second click on Delete before the button was greyed out, or the queue reloading under the open dialog, could delete the next movie's folder. A delete that fails with an error now also closes the dialog, which covered the reason.
 - **Accessibility basics (#307).** The poster on Movie Detail opens the large view from the keyboard too (it is a button with a visible focus ring). The Torrent Sort file checkboxes and match-code field, the Actors name filter and the Tags page's search and sort controls have names a screen reader can read, the Torrent Sort step headings no longer skip from level 1 to 4 and 5, and Movie Cleanup's Queue order is disabled, like the other controls, while an action runs.
 - **DeoVR requests sent as POST answer 404 when there is nothing to serve (#305).** With the integration off, or for a movie that does not exist, a POST to `/deovr` or `/deovr/movies/{id}` answered 400 (a failed antiforgery check while building the not-found page). Missing DeoVR resources now answer a bare 404.
 - **"Open in Jellyfin" no longer opens a different movie with a similar code (#298).** Jellyfin's search for `ABP-123` also returns `ABP-1234`, and the first result was linked. A result is now linked only when its file path, name or original title has the movie's code as a whole; this also applies when adding or rescanning a movie. A wrong link made earlier stays until you use **Rescan** on that movie and Jellyfin has the right one.
