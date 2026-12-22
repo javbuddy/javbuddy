@@ -130,7 +130,7 @@ public class DatabaseCopierTests
             var movieId = await db.Movies.Select(m => m.Id).FirstAsync();
             var drifted = await db.Movies.SingleAsync(m => m.Code == "NUL-1");
             drifted.NfoConflictDetails = new string('d', 5000);
-            db.TorrentDownloads.Add(new TorrentDownload { MovieId = movieId, MovieCode = "X", SourceUrl = "http://prowlarr/download?link=" + new string('l', 3000) });
+            db.TorrentDownloads.Add(new TorrentDownload { MovieId = movieId, MovieCode = "X", ReleaseTitle = new string('l', 3000) });
             await db.SaveChangesAsync();
             // A reference to a tag that doesn't exist, which SQLite stores while its foreign keys are off.
             await db.Database.OpenConnectionAsync();

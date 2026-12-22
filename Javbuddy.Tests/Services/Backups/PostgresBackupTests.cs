@@ -61,6 +61,124 @@ public sealed class PostgresBackupTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task SqliteBackup_RestoredIntoPostgres_NeverGivesOutADeletedRowsKeyAgain()
+    {
+        using var sqlite = new BackupTestEnvironment();
+        await AddTagsAsync(sqlite.Factory, "Tag", 4);
+        await using (var db = sqlite.Factory.CreateDbContext())
+        {
+            db.Actors.Add(new Actor { FirstName = "Mei" });
+            await db.SaveChangesAsync();
+            await db.Tags.Where(t => t.Id > 2).ExecuteDeleteAsync();
+            await db.Actors.ExecuteDeleteAsync();
+        }
+        var backup = await sqlite.Service.CreateAsync(BackupKind.Manual);
+
+        var (location, service, factory) = CreatePostgres();
+        await using (var archive = File.OpenRead(Path.Combine(sqlite.Location.Folder, backup.FileName)))
+        {
+            Assert.True((await service.ImportAsync(archive)).Success);
+        }
+        await RestoreAsync(location, service, (await service.ListAsync()).Single().FileName);
+
+        // Tags had 4 rows, Actors (now empty) had 1 and Movies never had any.
+        Assert.Equal((5, 2, 1), await NextKeysAsync(factory));
+    }
+
+    [PostgresFact]
+    public async Task PostgresBackup_RestoredTwice_NeverGivesOutADeletedRowsKeyAgain()
+    {
+        var (location, service, factory) = CreatePostgres();
+        await AddTagsAsync(factory, "Tag", 4);
+        await using (var db = factory.CreateDbContext())
+        {
+            db.Actors.Add(new Actor { FirstName = "Mei" });
+            await db.SaveChangesAsync();
+            await db.Tags.Where(t => t.Id > 2).ExecuteDeleteAsync();
+            await db.Actors.ExecuteDeleteAsync();
+        }
+
+        await RestoreAsync(location, service, (await service.CreateAsync(BackupKind.Manual)).FileName);
+        // Backed up again before anything is added, so the sequences are as the restore left them.
+        time.Advance(TimeSpan.FromHours(1));
+        await RestoreAsync(location, service, (await service.CreateAsync(BackupKind.Manual)).FileName);
+
+        Assert.Equal((5, 2, 1), await NextKeysAsync(factory));
+    }
+
+    [PostgresFact]
+    public async Task PostgresBackup_RestoredIntoSqlite_NeverGivesOutADeletedRowsKeyAgain()
+    {
+        var (location, service, factory) = CreatePostgres();
+        await AddTagsAsync(factory, "Tag", 4);
+        await using (var db = factory.CreateDbContext())
+        {
+            db.Actors.Add(new Actor { FirstName = "Mei" });
+            await db.SaveChangesAsync();
+            await db.Tags.Where(t => t.Id > 2).ExecuteDeleteAsync();
+            await db.Actors.ExecuteDeleteAsync();
+        }
+
+        var backup = await service.CreateAsync(BackupKind.Manual);
+
+        using var sqlite = new BackupTestEnvironment();
+        await using (var archive = File.OpenRead(Path.Combine(location.Folder, backup.FileName)))
+        {
+            Assert.True((await sqlite.Service.ImportAsync(archive)).Success);
+        }
+        Assert.True((await sqlite.Service.StageRestoreAsync((await sqlite.Service.ListAsync()).Single().FileName)).Success);
+        Assert.True(await BackupRestoreApplier.ApplyPendingAsync(sqlite.Location, time, NullLogger.Instance));
+
+        Assert.Equal((5, 2, 1), await NextKeysAsync(sqlite.Factory));
+    }
+
+    [PostgresTheory]
+    [InlineData("DELETE FROM sqlite_sequence", 3)]
+    [InlineData("UPDATE sqlite_sequence SET seq = 'x'", 3)]
+    [InlineData("UPDATE sqlite_sequence SET seq = NULL", 3)]
+    [InlineData("UPDATE sqlite_sequence SET seq = -5", 3)]
+    [InlineData("UPDATE sqlite_sequence SET seq = 1", 3)]
+    [InlineData("UPDATE sqlite_sequence SET seq = 2147483647", 3)]
+    [InlineData("UPDATE sqlite_sequence SET seq = 9223372036854775807", 3)]
+    [InlineData("INSERT INTO sqlite_sequence (name, seq) VALUES ('Tags', 9), ('Nope', 4), (NULL, 4)", 10)]
+    [InlineData("INSERT INTO sqlite_sequence (name, seq) VALUES (CAST(x'54FF' AS TEXT), 9), (CAST(x'54FE' AS TEXT), 9)", 3)]
+    public async Task Restore_WithDamagedCounters_StillWorks_AndNeverReusesAKeyInUse(string damage, int nextTag)
+    {
+        using var sqlite = new BackupTestEnvironment();
+        await AddTagsAsync(sqlite.Factory, "Tag", 2);
+        var snapshot = Path.Combine(root.FullName, "damaged.db");
+        await BackupDatabase.SnapshotAsync(sqlite.Location, snapshot, CancellationToken.None);
+        await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={snapshot};Pooling=False"))
+        {
+            await connection.OpenAsync();
+            await using var command = connection.CreateCommand();
+            command.CommandText = damage;
+            await command.ExecuteNonQueryAsync();
+        }
+        var (location, _, factory) = CreatePostgres();
+
+        await BackupDatabase.RestoreIntoPostgresAsync(snapshot, location.ConnectionString, CancellationToken.None);
+
+        Assert.Equal(nextTag, (await NextKeysAsync(factory)).Tag);
+    }
+
+    private async Task RestoreAsync(BackupLocation location, BackupService service, string fileName)
+    {
+        Assert.True((await service.StageRestoreAsync(fileName)).Success);
+        Assert.True(await BackupRestoreApplier.ApplyPendingToPostgresAsync(location, time, NullLogger.Instance));
+    }
+
+    /// <summary>The keys a new tag, actor and movie get.</summary>
+    private static async Task<(int Tag, int Actor, int Movie)> NextKeysAsync(IDbContextFactory<AppDbContext> factory)
+    {
+        await using var db = factory.CreateDbContext();
+        var (tag, actor, movie) = (new Tag { Name = "New" }, new Actor { FirstName = "New" }, new Movie { Code = "NEW-001" });
+        db.AddRange(tag, actor, movie);
+        await db.SaveChangesAsync();
+        return (tag.Id, actor.Id, movie.Id);
+    }
+
+    [PostgresFact]
     public async Task FailedRestore_LeavesTheDataAndKeepsTheRestoreStaged_WithoutAPreRestoreBackup()
     {
         var (location, service, factory) = CreatePostgres();

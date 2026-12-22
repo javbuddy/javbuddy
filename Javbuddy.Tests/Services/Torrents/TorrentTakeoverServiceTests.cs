@@ -143,7 +143,6 @@ public class TorrentTakeoverServiceTests
         Assert.Equal(TorrentDownloadStatus.Seeding, row.Status);
         Assert.NotNull(row.CompletedAt);
         Assert.True(row.AddedOutsideJavbuddy);
-        Assert.Null(row.SourceUrl);
         Assert.Equal(1, f.Notifications);
     }
 

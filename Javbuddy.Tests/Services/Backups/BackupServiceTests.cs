@@ -1,6 +1,7 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Backups;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -228,6 +229,26 @@ public sealed class BackupServiceTests : IDisposable
         var preRestore = Assert.Single(await env.Service.ListAsync(), e => e.Kind == BackupKind.PreRestore);
         Assert.Equal(8, preRestore.Manifest.Tags);
         Assert.False(File.Exists(env.Location.DatabasePath + ".restoring"));
+    }
+
+    [Fact]
+    public async Task ARestoredBackup_NeverGivesOutADeletedRowsKeyAgain()
+    {
+        await env.AddTagsAsync(4);
+        await using (var db = env.Factory.CreateDbContext())
+        {
+            await db.Tags.Where(t => t.Id > 2).ExecuteDeleteAsync();
+        }
+        var backup = await env.Service.CreateAsync(BackupKind.Manual);
+
+        Assert.True((await env.Service.StageRestoreAsync(backup.FileName)).Success);
+        Assert.True(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance));
+
+        await using var restored = env.Factory.CreateDbContext();
+        var tag = new Tag { Name = "New" };
+        restored.Tags.Add(tag);
+        await restored.SaveChangesAsync();
+        Assert.Equal(5, tag.Id);
     }
 
     [Fact]

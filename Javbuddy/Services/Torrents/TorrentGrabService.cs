@@ -6,6 +6,7 @@ using Javbuddy.Services.Metrics;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
 using Microsoft.EntityFrameworkCore;
+using OpenTelemetry;
 
 namespace Javbuddy.Services.Torrents;
 
@@ -90,7 +91,6 @@ public class TorrentGrabService(
                 ReleaseTitle = release.Title,
                 Indexer = release.Indexer,
                 Size = release.Size,
-                SourceUrl = url,
                 Status = TorrentDownloadStatus.Queued
             });
             await db.SaveChangesAsync(CancellationToken.None);
@@ -118,6 +118,8 @@ public class TorrentGrabService(
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(DownloadTimeout);
+        // Not traced, as the client isn't logged: a trace keeps the URL's path, which can hold a tracker's passkey.
+        using var untraced = SuppressInstrumentationScope.Begin();
 
         try
         {
