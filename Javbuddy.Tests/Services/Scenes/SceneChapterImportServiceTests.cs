@@ -1,6 +1,5 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Ffmpeg;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -11,7 +10,7 @@ namespace Javbuddy.Tests.Services.Scenes;
 public sealed class SceneChapterImportServiceTests : IDisposable
 {
     private readonly TestDbContextFactory factory = new();
-    private readonly ILocalLibraryClient localLibrary = Substitute.For<ILocalLibraryClient>();
+    private readonly ITestLocalLibrary localLibrary = Substitute.For<ITestLocalLibrary>();
     private readonly IFfmpegClient ffmpeg = Substitute.For<IFfmpegClient>();
     private readonly string folder = Path.Combine(Path.GetTempPath(), "javbuddy-tests-" + Guid.NewGuid().ToString("N"));
 

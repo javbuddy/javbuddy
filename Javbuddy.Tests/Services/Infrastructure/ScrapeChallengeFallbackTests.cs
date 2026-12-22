@@ -269,4 +269,15 @@ public class ScrapeChallengeFallbackTests
         await Assert.ThrowsAsync<ScrapeBlockedException>(() => client.SearchPerformersAsync("美帆"));
         await solver.DidNotReceiveWithAnyArgs().PostFormAsync(default!, default!, default, default);
     }
+
+    [Fact]
+    public async Task APageOverTheSizeCap_FailsTheRequest_InsteadOfBeingReadWhole()
+    {
+        using var dbFactory = new TestDbContextFactory();
+        await SaveMinnanoAsync(dbFactory, useSolver: false);
+        var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, ListHtml + new string(' ', (int)ScraperDefaults.MaxPageBytes));
+        var client = new MinnanoAvClient(new FakeHttpClientFactory(handler), dbFactory);
+
+        await Assert.ThrowsAsync<HttpRequestException>(() => client.SearchPerformersAsync("美帆"));
+    }
 }

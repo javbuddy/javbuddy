@@ -14,7 +14,7 @@ public class NfoHistoryServiceTests
     {
         public string? Content { get; set; } = "<movie>v0</movie>";
 
-        public ILocalLibraryClient Client { get; } = Substitute.For<ILocalLibraryClient>();
+        public ITestLocalLibrary Client { get; } = Substitute.For<ITestLocalLibrary>();
 
         public FakeNfo()
         {

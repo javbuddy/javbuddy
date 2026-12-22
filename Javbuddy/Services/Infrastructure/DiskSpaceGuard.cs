@@ -47,9 +47,18 @@ public static class DiskSpaceGuard
     public static (string Root, long Available) VolumeOf(string path)
     {
         var drive = DriveInfo.GetDrives()
-            .Where(d => d.IsReady && path.StartsWith(d.RootDirectory.FullName,
-                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            .Where(d => d.IsReady && IsOnVolume(path, d.RootDirectory.FullName))
             .MaxBy(d => d.RootDirectory.FullName.Length);
         return drive is null ? (path, long.MaxValue) : (drive.RootDirectory.FullName, drive.AvailableFreeSpace);
+    }
+
+    /// <summary>Whether <paramref name="path"/> is a volume's root or below it: a volume mounted at <c>/data</c> doesn't
+    /// hold <c>/database</c>.</summary>
+    public static bool IsOnVolume(string path, string volumeRoot)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return path.StartsWith(volumeRoot, comparison)
+            && (path.Length == volumeRoot.Length || Path.EndsInDirectorySeparator(volumeRoot)
+                || path[volumeRoot.Length] == Path.DirectorySeparatorChar);
     }
 }

@@ -18,12 +18,12 @@ namespace Javbuddy.Tests.Services.Tasks;
 // "unable to delete/modify user-function due to active statements" — so these use a connection per context, as production does.
 public class LibraryRescanTaskTests
 {
-    private static ILocalLibraryClient CreateLocalLibraryClient(
+    private static ITestLocalLibrary CreateLocalLibraryClient(
         bool anyRootReachable = true,
         List<string>? folderCodes = null,
         Func<string, LocalLookupResult>? metadataLookup = null)
     {
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         client.AnyRootReachableAsync(Arg.Any<CancellationToken>()).Returns(anyRootReachable);
         client.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns([]);
         client.ListMovieCodesAsync(Arg.Any<CancellationToken>()).Returns(folderCodes ?? []);
@@ -68,7 +68,7 @@ public class LibraryRescanTaskTests
 
     /// <summary>The real client on a temp directory: the folder listing and the folder lookup are where a
     /// code/folder-name mismatch would show, which a substitute would hide. Only the native probe is stubbed.</summary>
-    private static LocalLibraryClient CreateRealClient(TestDbContextFactory factory, TempLibrary library)
+    private static TestLocalLibrary CreateRealClient(TestDbContextFactory factory, TempLibrary library)
     {
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = library.Root })
@@ -76,8 +76,8 @@ public class LibraryRescanTaskTests
         var prober = Substitute.For<IMediaInfoProber>();
         prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(new MediaProbeResult { Success = true, DurationSeconds = 5400, Width = 1920, Height = 1080 });
-        return new LocalLibraryClient(
-            factory, config, new LibraryFolderIndexCache(), prober, NullLogger<LocalLibraryClient>.Instance);
+        return new TestLocalLibrary(
+            factory, config, new LibraryFolderIndexCache(), prober);
     }
 
     private static async Task<int> AddMovieAsync(TestDbContextFactory factory, Movie movie)
@@ -98,7 +98,8 @@ public class LibraryRescanTaskTests
         using var library = new TempLibrary();
         library.AddFolder(folderName, folderName + ".mp4", folderName + ".nfo");
         var id = await AddMovieAsync(factory, new Movie { Code = code, Status = MovieStatus.Missing, MetaTitle = $"{code} Scraped guess", MetaRuntimeMinutes = 120 });
-        var task = new LibraryRescanTask(factory, CreateRealClient(factory, library), NullLogger<LibraryRescanTask>.Instance);
+        var client = CreateRealClient(factory, library);
+        var task = new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance);
 
         var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
         // A second run must neither revert it nor import its folder as another movie.
@@ -139,7 +140,8 @@ public class LibraryRescanTaskTests
             await db.SaveChangesAsync();
         }, db => db.ChangeTracker.Entries<Movie>().Any(e => e.Property(m => m.Status).IsModified));
 
-        var summary = await new LibraryRescanTask(factory, CreateRealClient(factory, library), NullLogger<LibraryRescanTask>.Instance)
+        var client = CreateRealClient(factory, library);
+        var summary = await new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance)
             .RunAsync(CancellationToken.None, NoopProgress);
 
         Assert.True(before.Ran);
@@ -159,7 +161,8 @@ public class LibraryRescanTaskTests
         library.AddFolder("ABC-123", files);
         await AddMovieAsync(factory, new Movie { Code = "ABC-123", Status = MovieStatus.Missing, MetaTitle = "Kept" });
 
-        var summary = await new LibraryRescanTask(factory, CreateRealClient(factory, library), NullLogger<LibraryRescanTask>.Instance)
+        var client = CreateRealClient(factory, library);
+        var summary = await new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance)
             .RunAsync(CancellationToken.None, NoopProgress);
 
         await using var db = await factory.CreateDbContextAsync();
@@ -176,7 +179,7 @@ public class LibraryRescanTaskTests
         await AddMovieAsync(factory, new Movie { Code = "ABC-123", Status = MovieStatus.Missing });
         var client = CreateLocalLibraryClient(folderCodes: ["XYZ-999"]);
 
-        await new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
+        await new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
 
         await client.DidNotReceive().TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), Arg.Any<bool>());
     }
@@ -191,7 +194,7 @@ public class LibraryRescanTaskTests
             folderCodes: [code],
             metadataLookup: c => new LocalLookupResult(true, "/media/" + c, new LocalMovieMetadata { Title = "T" }, null));
 
-        await new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
+        await new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
 
         await using var db = await factory.CreateDbContextAsync();
         Assert.Equal(expected, (await db.Movies.SingleAsync()).ContentType);
@@ -211,7 +214,7 @@ public class LibraryRescanTaskTests
             metadataLookup: code => new LocalLookupResult(true, "/media/" + code, new LocalMovieMetadata { Title = "T" }, null));
         var signal = new NewMovieArtworkSignal();
 
-        await new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance, newMovieArtworkSignal: signal)
+        await new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance, newMovieArtworkSignal: signal)
             .RunAsync(CancellationToken.None, NoopProgress);
 
         await using var check = await factory.CreateDbContextAsync();
@@ -241,7 +244,7 @@ public class LibraryRescanTaskTests
             return new OperationResult(true, null);
         });
 
-        await new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance, newMovieArtworkSignal: signal)
+        await new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance, newMovieArtworkSignal: signal)
             .RunAsync(CancellationToken.None, NoopProgress);
 
         Assert.False(signalledBeforeProbe);
@@ -257,7 +260,7 @@ public class LibraryRescanTaskTests
             folderCodes: ["ABC-123"],
             metadataLookup: code => new LocalLookupResult(true, "/media/" + code, new LocalMovieMetadata { Title = "Discovered Title" }, null));
 
-        var task = new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance);
+        var task = new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance);
         var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
 
         await using var db = await factory.CreateDbContextAsync();
@@ -280,7 +283,7 @@ public class LibraryRescanTaskTests
         }
 
         var client = CreateLocalLibraryClient(folderCodes: ["abc123"]);
-        var task = new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance);
+        var task = new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance);
         await task.RunAsync(CancellationToken.None, NoopProgress);
 
         await using var verifyDb = await factory.CreateDbContextAsync();
@@ -299,7 +302,7 @@ public class LibraryRescanTaskTests
         }
 
         var client = CreateLocalLibraryClient(folderCodes: ["ABC-123"]);
-        var task = new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance);
+        var task = new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance);
         var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
 
         await using var verifyDb = await factory.CreateDbContextAsync();
@@ -330,7 +333,7 @@ public class LibraryRescanTaskTests
 
         // The movie's folder no longer shows up in the current listing.
         var client = CreateLocalLibraryClient(folderCodes: []);
-        var task = new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance);
+        var task = new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance);
         var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
 
         await using var verifyDb = await factory.CreateDbContextAsync();
@@ -357,7 +360,7 @@ public class LibraryRescanTaskTests
         }
 
         var client = CreateLocalLibraryClient(folderCodes: ["ABC-123"]);
-        var task = new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance);
+        var task = new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance);
         await task.RunAsync(CancellationToken.None, NoopProgress);
 
         await using var verifyDb = await factory.CreateDbContextAsync();
@@ -381,7 +384,7 @@ public class LibraryRescanTaskTests
         var client = CreateLocalLibraryClient(folderCodes: []);
         client.ResolveMovieFolderPathAsync("NEW-001", Arg.Any<CancellationToken>()).Returns("/library/NEW-001");
         client.ResolveMovieFolderPathAsync("GONE-001", Arg.Any<CancellationToken>()).Returns((string?)null);
-        var task = new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance);
+        var task = new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance);
 
         var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
 
@@ -408,7 +411,7 @@ public class LibraryRescanTaskTests
         }
 
         var client = CreateLocalLibraryClient(folderCodes: ["KEEP-002"]);
-        await new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
+        await new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
 
         await using var verifyDb = await factory.CreateDbContextAsync();
         Assert.Equal(["b.mp4"], await verifyDb.MovieFiles.Select(f => f.FileName).ToListAsync());
@@ -445,7 +448,8 @@ public class LibraryRescanTaskTests
             await db.SaveChangesAsync();
         }
 
-        var summary = await new LibraryRescanTask(factory, CreateRealClient(factory, library), NullLogger<LibraryRescanTask>.Instance)
+        var client = CreateRealClient(factory, library);
+        var summary = await new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance)
             .RunAsync(CancellationToken.None, NoopProgress);
 
         await using var verifyDb = await factory.CreateDbContextAsync();
@@ -493,7 +497,7 @@ public class LibraryRescanTaskTests
 
         var client = CreateLocalLibraryClient(folderCodes: []);
         client.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns(["/offline"]);
-        await new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
+        await new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
 
         await using var verifyDb = await factory.CreateDbContextAsync();
         Assert.Equal(expected, (await verifyDb.Movies.SingleAsync()).Status);
@@ -515,7 +519,7 @@ public class LibraryRescanTaskTests
 
         var client = CreateLocalLibraryClient(folderCodes: []);
         client.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns(anyRootOffline ? ["/offline"] : []);
-        await new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
+        await new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
 
         await using var verifyDb = await factory.CreateDbContextAsync();
         Assert.Equal(expectedRows, await verifyDb.MovieFiles.CountAsync());
@@ -534,7 +538,7 @@ public class LibraryRescanTaskTests
         }
 
         var client = CreateLocalLibraryClient(folderCodes: []);
-        await new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
+        await new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
 
         await using var verifyDb = await factory.CreateDbContextAsync();
         Assert.Equal(0, await verifyDb.MovieFiles.CountAsync());
@@ -552,7 +556,7 @@ public class LibraryRescanTaskTests
 
         // If this were treated as "an empty library", the Got movie above would be wrongly reverted.
         var client = CreateLocalLibraryClient(anyRootReachable: false, folderCodes: []);
-        var task = new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance);
+        var task = new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance);
         var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
 
         await using var verifyDb = await factory.CreateDbContextAsync();
@@ -567,7 +571,7 @@ public class LibraryRescanTaskTests
     public async Task RunAsync_CallsMediaInfoAndFolderStateSyncForEveryGotMovie_NotMissing()
     {
         // The retry/change-eligibility decisions (has the video/nfo/images actually changed since
-        // last time?) now live inside LocalLibraryClient's own methods — see LocalLibraryClientTests
+        // last time?) now live inside TestLocalLibrary's own methods — see LocalLibraryClientTests
         // — not as a query-level filter here. The task's only job is: call these for every Got
         // movie, regardless of prior scan state, and never for a Missing movie (no local file to
         // check at all).
@@ -584,7 +588,7 @@ public class LibraryRescanTaskTests
         }
 
         var client = CreateLocalLibraryClient(folderCodes: ["AAA-001", "AAA-002"]);
-        var task = new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance);
+        var task = new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance);
         await task.RunAsync(CancellationToken.None, NoopProgress);
 
         await client.Received(1).RefreshMediaInfoOnlyAsync(gotId, Arg.Any<CancellationToken>());
@@ -613,7 +617,7 @@ public class LibraryRescanTaskTests
         }
 
         var client = CreateLocalLibraryClient(folderCodes: ["AAA-001", "AAA-002"]);
-        var task = new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance);
+        var task = new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance);
         var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
 
         await client.Received(1).RefreshFolderStateAsync(alreadyScannedId, Arg.Any<CancellationToken>());
@@ -645,7 +649,7 @@ public class LibraryRescanTaskTests
         client.RefreshMediaInfoOnlyAsync(healthyId, Arg.Any<CancellationToken>())
             .Returns(new OperationResult(true, null));
 
-        var task = new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance);
+        var task = new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance);
         var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
 
         Assert.Contains("probed MediaInfo for 1/2 Got movies", summary);
@@ -660,7 +664,7 @@ public class LibraryRescanTaskTests
         nfoSync.DetectAllMovieConflictsAsync(Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
             .Returns(new ActorNfoConflictBatchResult(5, 2, []));
 
-        var task = new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance, nfoSync);
+        var task = new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance, nfoSync);
         var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
 
         await nfoSync.Received(1).DetectAllMovieConflictsAsync(Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>());
@@ -679,7 +683,7 @@ public class LibraryRescanTaskTests
         var notifiedCount = 0;
         notifier.Changed += () => notifiedCount++;
 
-        var task = new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance, movieChangeNotifier: notifier);
+        var task = new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance, movieChangeNotifier: notifier);
         await task.RunAsync(CancellationToken.None, NoopProgress);
 
         Assert.True(notifiedCount >= 1);
@@ -700,7 +704,7 @@ public class LibraryRescanTaskTests
         var notifiedCount = 0;
         notifier.Changed += () => notifiedCount++;
 
-        var task = new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance, movieChangeNotifier: notifier);
+        var task = new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance, movieChangeNotifier: notifier);
         await task.RunAsync(CancellationToken.None, NoopProgress);
 
         Assert.True(notifiedCount >= 1);
@@ -719,6 +723,8 @@ public class LibraryRescanTaskTests
 
         var task = new LibraryRescanTask(
             factory,
+            client,
+            client,
             client,
             NullLogger<LibraryRescanTask>.Instance,
             movieChangeNotifier: notifier,
@@ -739,7 +745,7 @@ public class LibraryRescanTaskTests
         var notified = false;
         notifier.Changed += () => notified = true;
 
-        var task = new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance, movieChangeNotifier: notifier);
+        var task = new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance, movieChangeNotifier: notifier);
         await task.RunAsync(CancellationToken.None, NoopProgress);
 
         Assert.True(notified);

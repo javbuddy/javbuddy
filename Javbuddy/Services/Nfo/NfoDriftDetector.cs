@@ -328,8 +328,8 @@ public static class NfoDriftDetector
     }
 
     /// <summary>Reads the first non-empty element among <paramref name="names"/> — supports the
-    /// same "more than one dialect in the wild" element-name fallbacks as LocalLibraryClient's
-    /// own LocalNfoParser (e.g. studio/maker).</summary>
+    /// same "more than one dialect in the wild" element-name fallbacks as
+    /// LocalNfoParser (e.g. studio/maker).</summary>
     private static string? ReadScalarElement(XElement root, params string[] names)
     {
         foreach (var name in names)

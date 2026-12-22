@@ -36,6 +36,7 @@ public class MovieAddService(
     IDbContextFactory<AppDbContext> dbFactory,
     IMediaServerClient mediaServerClient,
     ILocalLibraryClient localLibraryClient,
+    IMovieLocalRefreshService localRefresh,
     IJavinizerClient javinizerClient,
     MovieChangeNotifier movieChangeNotifier,
     ILibraryCodeMatcher codeMatcher,
@@ -43,7 +44,6 @@ public class MovieAddService(
 {
     private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
     private readonly IMediaServerClient mediaServerClient = mediaServerClient;
-    private readonly ILocalLibraryClient localLibraryClient = localLibraryClient;
     private readonly IJavinizerClient javinizerClient = javinizerClient;
     private readonly MovieChangeNotifier movieChangeNotifier = movieChangeNotifier;
 
@@ -152,7 +152,7 @@ public class MovieAddService(
             // The movie and its metadata are saved by now, so a failed sync must not fail the add.
             try
             {
-                var sync = await localLibraryClient.RefreshMediaInfoOnlyAsync(movie.Id, ct);
+                var sync = await localRefresh.RefreshMediaInfoOnlyAsync(movie.Id, ct);
                 if (!sync.Success)
                 {
                     logger.LogInformation("Syncing the files of {Code} after adding it: {Message}", code, sync.ErrorMessage);

@@ -2,7 +2,6 @@ using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.DeoVr;
 using Javbuddy.Services.Images;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -62,9 +61,9 @@ public class ImageCacheTaskTests
         return settings;
     }
 
-    private static ILocalLibraryClient CreateLocalLibraryClient()
+    private static ITestLocalLibrary CreateLocalLibraryClient()
     {
-        var client = Substitute.For<ILocalLibraryClient>();
+        var client = Substitute.For<ITestLocalLibrary>();
         client.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns(new List<string>());
         client.ListExtraFanartFileNamesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new List<string>());
         return client;
@@ -80,7 +79,7 @@ public class ImageCacheTaskTests
         TempCacheRoot cache,
         ILocalImageCacheService? movieImageCacheService = null,
         IActorImageCacheService? actorImageCacheService = null,
-        ILocalLibraryClient? localLibraryClient = null,
+        ITestLocalLibrary? localLibraryClient = null,
         IActorPhotoService? actorPhotoService = null,
         IDeoVrSettingsService? deoVrSettingsService = null,
         IDeoVrThumbnailService? deoVrThumbnailService = null,
@@ -117,7 +116,7 @@ public class ImageCacheTaskTests
                 .Returns(((string?)null, (string?)null));
         }
 
-        return new ImageCacheTask(localLibraryClient, movieImageCacheService, actorImageCacheService, cache, factory, dataStore, actorPhotoService: actorPhotoService,
+        return new ImageCacheTask(localLibraryClient, localLibraryClient, movieImageCacheService, actorImageCacheService, cache, factory, dataStore, actorPhotoService: actorPhotoService,
             deoVrSettingsService: deoVrSettingsService, deoVrThumbnailService: deoVrThumbnailService, deoVrTimelineService: deoVrTimelineService);
     }
 

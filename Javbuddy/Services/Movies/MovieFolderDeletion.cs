@@ -21,17 +21,17 @@ public static class MovieFolderDeletion
     /// deleting Missing "ABC-1" is refused. A folder that is itself a symbolic link is refused too:
     /// the delete would remove only the link while the preview listed the target's files.</summary>
     public static async Task<(string? Folder, string? Error)> ResolveAsync(
-        ILocalLibraryClient localLibraryClient, AppDbContext db, int movieId, string? code, CancellationToken ct = default)
+        ILibraryFolderResolver folderResolver, AppDbContext db, int movieId, string? code, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(code)) return (null, null);
 
-        var folder = await localLibraryClient.ResolveMovieFolderPathAsync(code, ct);
+        var folder = await folderResolver.ResolveMovieFolderPathAsync(code, ct);
         if (folder is null || !Directory.Exists(folder)) return (null, null);
 
         var comparison = PathComparison;
         var fullFolder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         var parent = Path.GetDirectoryName(fullFolder);
-        var roots = await localLibraryClient.GetRootPathsAsync(ct);
+        var roots = await folderResolver.GetRootPathsAsync(ct);
         var underRoot = parent is not null && roots
             .Where(root => !string.IsNullOrWhiteSpace(root))
             .Any(root => string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)), parent, comparison));
@@ -52,7 +52,7 @@ public static class MovieFolderDeletion
         }
 
         var exact = FolderNameIsExactly(folderName, code);
-        if (await FindOtherClaimantAsync(localLibraryClient, db, movieId, folderName, fullFolder, exact, ct) is { } claimant)
+        if (await FindOtherClaimantAsync(folderResolver, db, movieId, folderName, fullFolder, exact, ct) is { } claimant)
         {
             return (null, $"Refusing to delete \"{folder}\": it also belongs to {claimant}, which is tracked as a separate movie.");
         }
@@ -65,9 +65,9 @@ public static class MovieFolderDeletion
     /// <see cref="RetryingDirectoryDelete"/>). Returns the error to show, or null on success —
     /// including when no folder resolves, since there's then nothing on disk to delete.</summary>
     public static async Task<string?> DeleteAsync(
-        ILocalLibraryClient localLibraryClient, AppDbContext db, int movieId, string? code, CancellationToken ct = default)
+        ILibraryFolderResolver folderResolver, AppDbContext db, int movieId, string? code, CancellationToken ct = default)
     {
-        var (folder, error) = await ResolveAsync(localLibraryClient, db, movieId, code, ct);
+        var (folder, error) = await ResolveAsync(folderResolver, db, movieId, code, ct);
         if (error is not null || folder is null) return error;
         try
         {
@@ -137,7 +137,7 @@ public static class MovieFolderDeletion
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
     private static async Task<string?> FindOtherClaimantAsync(
-        ILocalLibraryClient localLibraryClient, AppDbContext db, int movieId, string folderName, string fullFolder, bool exact, CancellationToken ct)
+        ILibraryFolderResolver folderResolver, AppDbContext db, int movieId, string folderName, string fullFolder, bool exact, CancellationToken ct)
     {
         var otherCodes = await db.Movies.AsNoTracking()
             .Where(m => m.Id != movieId)
@@ -154,7 +154,7 @@ public static class MovieFolderDeletion
             // The folder is named exactly this movie's code; another movie that only matches it
             // through zero-padding reaches it by the fuzzy lookup, not because it's that movie's.
             if (exact && !FolderNameIsExactly(folderName, other)) continue;
-            var otherFolder = await localLibraryClient.ResolveMovieFolderPathAsync(other, ct);
+            var otherFolder = await folderResolver.ResolveMovieFolderPathAsync(other, ct);
             if (otherFolder is not null
                 && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(otherFolder)), fullFolder, PathComparison))
             {

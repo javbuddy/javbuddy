@@ -1,6 +1,7 @@
 @using Javbuddy.Models
 @implements IDisposable
 @inject IActorService ActorService
+@inject IActorMergeService ActorMergeService
 
 @if (Show && SourceActor is not null)
 {
@@ -307,7 +308,7 @@
         isSearching = true;
         try
         {
-            var loaded = await ActorService.GetMergeCandidatesAsync(SourceActor.Id, searchQuery, ct);
+            var loaded = await ActorMergeService.GetMergeCandidatesAsync(SourceActor.Id, searchQuery, ct);
             if (version != loadVersion) return;
             candidates = loaded;
             if (selectedTarget is null && candidates.Count > 0 && candidates[0].IsSuggested)
@@ -351,7 +352,7 @@
         ActorOperationResult result;
         try
         {
-            result = await ActorService.MergeAsync(SourceActor.Id, selectedTarget.Id, updateNfoOnDisk && !SourceActor.IsPlaceholder);
+            result = await ActorMergeService.MergeAsync(SourceActor.Id, selectedTarget.Id, updateNfoOnDisk && !SourceActor.IsPlaceholder);
         }
         finally
         {

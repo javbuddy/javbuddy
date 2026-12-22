@@ -1,6 +1,5 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Images;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Metrics;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -45,11 +44,11 @@ public class LocalImageCacheServiceTests : IDisposable
     private static LocalImageCacheService CreateService(
         TestDbContextFactory factory,
         ILocalImageCache cache,
-        ILocalLibraryClient? libraryClient = null,
+        ITestLocalLibrary? libraryClient = null,
         JavbuddyMetrics? metrics = null,
         InFlightImageConversions? inFlightConversions = null)
     {
-        libraryClient ??= Substitute.For<ILocalLibraryClient>();
+        libraryClient ??= Substitute.For<ITestLocalLibrary>();
         metrics ??= new JavbuddyMetrics();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
         return new LocalImageCacheService(libraryClient, cache, factory, metrics, maintenance, inFlightConversions ?? new InFlightImageConversions());
@@ -77,7 +76,7 @@ public class LocalImageCacheServiceTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        var libraryClient = Substitute.For<ILocalLibraryClient>();
+        var libraryClient = Substitute.For<ITestLocalLibrary>();
         // Source file is offline/unreachable on disk
         libraryClient.ResolveFirstExistingLocalFilePathAsync("ABC-123", Arg.Any<string[]>(), Arg.Any<CancellationToken>())
             .Returns((string?)null);
@@ -112,7 +111,7 @@ public class LocalImageCacheServiceTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        var libraryClient = Substitute.For<ILocalLibraryClient>();
+        var libraryClient = Substitute.For<ITestLocalLibrary>();
         libraryClient.ResolveFirstExistingLocalFilePathAsync("ABC-123", Arg.Any<string[]>(), Arg.Any<CancellationToken>())
             .Returns((string?)null);
 
@@ -126,7 +125,7 @@ public class LocalImageCacheServiceTests : IDisposable
     public async Task GetOrCreateAsync_SourceOffline_ReturnsNull_WhenNoCacheExists()
     {
         using var factory = new TestDbContextFactory();
-        var libraryClient = Substitute.For<ILocalLibraryClient>();
+        var libraryClient = Substitute.For<ITestLocalLibrary>();
         libraryClient.ResolveFirstExistingLocalFilePathAsync("ABC-123", Arg.Any<string[]>(), Arg.Any<CancellationToken>())
             .Returns((string?)null);
 
@@ -172,7 +171,7 @@ public class LocalImageCacheServiceTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        var libraryClient = Substitute.For<ILocalLibraryClient>();
+        var libraryClient = Substitute.For<ITestLocalLibrary>();
         libraryClient.ResolveFirstExistingLocalFilePathAsync("ABC-123", Arg.Any<string[]>(), Arg.Any<CancellationToken>())
             .Returns((string?)null);
 
@@ -188,7 +187,7 @@ public class LocalImageCacheServiceTests : IDisposable
     public async Task GetOrCreateBothAsync_SourceOffline_ReturnsNulls_WhenNoCacheExists()
     {
         using var factory = new TestDbContextFactory();
-        var libraryClient = Substitute.For<ILocalLibraryClient>();
+        var libraryClient = Substitute.For<ITestLocalLibrary>();
         libraryClient.ResolveFirstExistingLocalFilePathAsync("ABC-123", Arg.Any<string[]>(), Arg.Any<CancellationToken>())
             .Returns((string?)null);
 
@@ -204,7 +203,7 @@ public class LocalImageCacheServiceTests : IDisposable
     public async Task GetOrCreateAsync_OriginalVariant_ReturnsExtraFanartSourceFile_WithoutConverting()
     {
         using var factory = new TestDbContextFactory();
-        var libraryClient = Substitute.For<ILocalLibraryClient>();
+        var libraryClient = Substitute.For<ITestLocalLibrary>();
         libraryClient.ListExtraFanartFileNamesAsync("ABC-123", Arg.Any<CancellationToken>())
             .Returns(new List<string> { "01.jpg" });
         libraryClient.ResolveLiveExtraFanartFilePathAsync("ABC-123", "01.jpg", Arg.Any<CancellationToken>())
@@ -223,7 +222,7 @@ public class LocalImageCacheServiceTests : IDisposable
     public async Task GetOrCreateAsync_OriginalVariant_ReturnsNull_ForNonExtraFanartRoles()
     {
         using var factory = new TestDbContextFactory();
-        var libraryClient = Substitute.For<ILocalLibraryClient>();
+        var libraryClient = Substitute.For<ITestLocalLibrary>();
         libraryClient.ResolveFirstExistingLocalFilePathAsync("ABC-123", Arg.Any<string[]>(), Arg.Any<CancellationToken>())
             .Returns("/library/ABC-123/poster.jpg");
 
@@ -251,7 +250,7 @@ public class LocalImageCacheServiceTests : IDisposable
         // Hold every request at source resolution, then release them all at once, so they all
         // reach the cache-miss path together — without de-duplication each would convert.
         var release = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var libraryClient = Substitute.For<ILocalLibraryClient>();
+        var libraryClient = Substitute.For<ITestLocalLibrary>();
         libraryClient.ResolveFirstExistingLocalFilePathAsync("ABC-123", Arg.Any<string[]>(), Arg.Any<CancellationToken>())
             .Returns(_ => release.Task);
 
@@ -290,7 +289,7 @@ public class LocalImageCacheServiceTests : IDisposable
             await File.WriteAllBytesAsync(sourcePath, data.ToArray());
         }
 
-        var libraryClient = Substitute.For<ILocalLibraryClient>();
+        var libraryClient = Substitute.For<ITestLocalLibrary>();
         libraryClient.ResolveFirstExistingLocalFilePathAsync("ABC-123", Arg.Any<string[]>(), Arg.Any<CancellationToken>())
             .Returns(sourcePath);
 

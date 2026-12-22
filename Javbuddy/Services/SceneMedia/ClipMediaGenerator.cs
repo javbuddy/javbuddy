@@ -23,7 +23,7 @@ public readonly record struct ClipGenerateOutcome(bool WroteAny, bool FailedAny)
 /// cache role, the index and the range.</summary>
 public sealed class ClipMediaGenerator(
     IDbContextFactory<AppDbContext> dbFactory,
-    ILocalLibraryClient localLibraryClient,
+    ILibraryFolderResolver folderResolver,
     IFfmpegClient ffmpegClient,
     ILocalImageCache imageCache,
     IImageCacheMaintenanceService cacheMaintenance)
@@ -55,8 +55,8 @@ public sealed class ClipMediaGenerator(
 
         // Exactly the file the rows get stamped with: no falling back to another video in the folder.
         var file = window.Source.FileId is { } fileId
-            ? await MovieVideoFiles.FindAsync(dbFactory, localLibraryClient, movieId, fileId, ct)
-            : await MovieVideoFiles.FindMainAsync(dbFactory, localLibraryClient, movieId, ct);
+            ? await MovieVideoFiles.FindAsync(dbFactory, folderResolver, movieId, fileId, ct)
+            : await MovieVideoFiles.FindMainAsync(dbFactory, folderResolver, movieId, ct);
         var probe = file is null ? null : await ffmpegClient.ProbeAsync(file.Path, ct);
         if (file is null || probe is null) return ClipGenerateOutcome.Failed;
 

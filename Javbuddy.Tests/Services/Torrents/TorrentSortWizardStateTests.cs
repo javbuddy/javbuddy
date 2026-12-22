@@ -2,7 +2,6 @@ using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Javinizer;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Metrics;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Torrents;
@@ -18,12 +17,12 @@ namespace Javbuddy.Tests.Services.Torrents;
 
 public class TorrentSortWizardStateTests
 {
-    private static (TorrentSortWizardState State, ITorrentSortService TorrentSortService, IPathMappingService PathMappingService, ILocalLibraryClient LocalLibraryClient)
+    private static (TorrentSortWizardState State, ITorrentSortService TorrentSortService, IPathMappingService PathMappingService, ITestLocalLibrary LocalLibraryClient)
         CreateState(TestDbContextFactory factory, IConfiguration? config = null, TaskActivityTracker? activities = null, ISortEditorLookupService? lookup = null, TimeProvider? timeProvider = null)
     {
         var torrentSortService = Substitute.For<ITorrentSortService>();
         var pathMappingService = Substitute.For<IPathMappingService>();
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         var vrMergeService = Substitute.For<IVrMergeService>();
         var vrMergeJobTracker = Substitute.For<IVrMergeJobTracker>();
         var ffmpegBinaryResolver = Substitute.For<IFfmpegBinaryResolver>();
@@ -39,7 +38,7 @@ public class TorrentSortWizardStateTests
     {
         var torrentSortService = Substitute.For<ITorrentSortService>();
         var pathMappingService = Substitute.For<IPathMappingService>();
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         var vrMergeService = Substitute.For<IVrMergeService>();
         var vrMergeJobTracker = Substitute.For<IVrMergeJobTracker>();
         var ffmpegBinaryResolver = Substitute.For<IFfmpegBinaryResolver>();
@@ -1420,7 +1419,7 @@ public class TorrentSortWizardStateTests
         vrMergeJobTracker.GetOrStart(downloadId, (progress, ct) => neverCompletes.Task);
 
         var state = new TorrentSortWizardState(
-            Substitute.For<ITorrentSortService>(), Substitute.For<IPathMappingService>(), Substitute.For<ILocalLibraryClient>(),
+            Substitute.For<ITorrentSortService>(), Substitute.For<IPathMappingService>(), Substitute.For<ITestLocalLibrary>(),
             factory, new ConfigurationBuilder().Build(), Substitute.For<IVrMergeService>(), vrMergeJobTracker, ffmpegBinaryResolver);
 
         await state.InitializeAsync(downloadId);

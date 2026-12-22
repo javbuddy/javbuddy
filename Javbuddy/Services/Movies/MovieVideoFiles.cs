@@ -14,7 +14,7 @@ public sealed record MovieVideoFile(string Code, string Path);
 public static class MovieVideoFiles
 {
     public static async Task<MovieVideoFile?> FindMainAsync(
-        IDbContextFactory<AppDbContext> dbFactory, ILocalLibraryClient localLibraryClient, int movieId, CancellationToken ct = default)
+        IDbContextFactory<AppDbContext> dbFactory, ILibraryFolderResolver folderResolver, int movieId, CancellationToken ct = default)
     {
         string code;
         string? fileName;
@@ -34,7 +34,7 @@ public static class MovieVideoFiles
                 .FirstOrDefault() ?? movie.MediaVideoFileName;
         }
 
-        var folder = await localLibraryClient.ResolveMovieFolderPathAsync(code, ct);
+        var folder = await folderResolver.ResolveMovieFolderPathAsync(code, ct);
         if (folder is null || !Directory.Exists(folder))
         {
             return null;
@@ -51,7 +51,7 @@ public static class MovieVideoFiles
     /// <summary>One specific version of a movie: the MovieFile fileId, only when it
     /// belongs to movieId and exists in the movie's local folder. Never falls back to another file.</summary>
     public static async Task<MovieVideoFile?> FindAsync(
-        IDbContextFactory<AppDbContext> dbFactory, ILocalLibraryClient localLibraryClient, int movieId, int fileId, CancellationToken ct = default)
+        IDbContextFactory<AppDbContext> dbFactory, ILibraryFolderResolver folderResolver, int movieId, int fileId, CancellationToken ct = default)
     {
         string? code;
         string? fileName;
@@ -65,7 +65,7 @@ public static class MovieVideoFiles
         }
         if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(fileName)) return null;
 
-        var folder = await localLibraryClient.ResolveMovieFolderPathAsync(code, ct);
+        var folder = await folderResolver.ResolveMovieFolderPathAsync(code, ct);
         if (folder is null) return null;
 
         var path = System.IO.Path.Combine(folder, fileName);

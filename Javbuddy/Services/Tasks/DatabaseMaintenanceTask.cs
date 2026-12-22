@@ -98,6 +98,8 @@ public sealed class DatabaseMaintenanceTask(IDbContextFactory<AppDbContext> dbFa
     {
         progress.Report(new TaskProgress(0, 1, "Vacuuming and analyzing"));
         var sizeBefore = await PostgresMaintenance.GetSizeBytesAsync(db.Database, ct);
+        // A large or bloated database takes longer than the 30-second default; cancelling the task still stops it.
+        db.Database.SetCommandTimeout(0);
         await PostgresMaintenance.VacuumAnalyzeAsync(db.Database, ct);
         var sizeAfter = await PostgresMaintenance.GetSizeBytesAsync(db.Database, ct);
         progress.Report(new TaskProgress(1, 1, "Vacuuming and analyzing"));

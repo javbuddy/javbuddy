@@ -108,4 +108,21 @@ public class ScheduledTaskRunTrackerTests
         Assert.False(tracker.IsRunning("a"));
         Assert.Null(tracker.GetLastCompletion("a"));
     }
+
+    [Fact]
+    public async Task WaitUntilIdleAsync_AlsoEndsOnRelease_AndCanBeCancelled()
+    {
+        var tracker = new ScheduledTaskRunTracker();
+        tracker.TryBegin("a");
+        using var cts = new CancellationTokenSource();
+        var cancelled = tracker.WaitUntilIdleAsync("a", cts.Token);
+        var released = tracker.WaitUntilIdleAsync("a");
+
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+        Assert.False(released.IsCompleted);
+
+        tracker.Release("a");
+        await released.WaitAsync(TimeSpan.FromSeconds(30));
+    }
 }

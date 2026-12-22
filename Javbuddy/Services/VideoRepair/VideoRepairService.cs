@@ -28,7 +28,8 @@ public interface IVideoRepairService
 
 public class VideoRepairService(
     IDbContextFactory<AppDbContext> dbFactory,
-    ILocalLibraryClient localLibraryClient,
+    ILibraryFolderResolver folderResolver,
+    IMovieLocalRefreshService localRefresh,
     IFfmpegClient ffmpegClient,
     IVideoRepairJobTracker jobTracker,
     MovieChangeNotifier? movieChangeNotifier = null,
@@ -162,7 +163,7 @@ public class VideoRepairService(
             clearsBrokenFlag = movieFileId is null || movie.MovieFiles.Count <= 1;
         }
 
-        var folder = await localLibraryClient.ResolveMovieFolderPathAsync(movieCode, ct);
+        var folder = await folderResolver.ResolveMovieFolderPathAsync(movieCode, ct);
         if (folder is null || !Directory.Exists(folder))
         {
             return VideoRepairResult.Failed($"Local media folder for {movieCode} was not found.");
@@ -263,7 +264,7 @@ public class VideoRepairService(
     {
         try
         {
-            var refresh = await localLibraryClient.RefreshMediaInfoOnlyAsync(movieId, CancellationToken.None);
+            var refresh = await localRefresh.RefreshMediaInfoOnlyAsync(movieId, CancellationToken.None);
             if (refresh is { Success: false })
             {
                 logger?.LogWarning("Media info refresh after repair of movie #{MovieId} failed: {Error}", movieId, refresh.ErrorMessage);

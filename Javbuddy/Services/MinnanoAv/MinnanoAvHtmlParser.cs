@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
+using Javbuddy.Services.Infrastructure;
 
 namespace Javbuddy.Services.MinnanoAv;
 
@@ -10,39 +11,39 @@ public static partial class MinnanoAvHtmlParser
 
     [GeneratedRegex(
         @"<td><a href=""(?<path>actress\d+\.html)[^""]*""><img src=""(?<img>[^""]+)""[^>]*/?></a></td>\s*<td class=""details"">(?<content>.*?)</td>\s*<td>",
-        RegexOptions.Singleline)]
+        RegexOptions.Singleline, ScraperDefaults.RegexTimeoutMilliseconds)]
     private static partial Regex SearchResultRowRegex();
 
-    [GeneratedRegex(@"<h2 class=""ttl""><a[^>]*>(?<name>.*?)</a></h2>", RegexOptions.Singleline)]
+    [GeneratedRegex(@"<h2 class=""ttl""><a[^>]*>(?<name>.*?)</a></h2>", RegexOptions.Singleline, ScraperDefaults.RegexTimeoutMilliseconds)]
     private static partial Regex SearchResultNameRegex();
 
-    [GeneratedRegex(@"<p class=""furi"">(?<line>[^<]*)</p>")]
+    [GeneratedRegex(@"<p class=""furi"">(?<line>[^<]*)</p>", RegexOptions.None, ScraperDefaults.RegexTimeoutMilliseconds)]
     private static partial Regex FuriLineRegex();
 
     // Detail page header, e.g. <td><h2>通野未帆 （とおのみほ / Tohno Miho）</h2></td>
     // or <td><h2>みさ（同人モデル） （みさ / Misa）</h2></td>
-    [GeneratedRegex(@"<td><h2>(?<kanji>[^<]+?)\s*[（(](?<kana>[^\s/()（）<]+)\s*/\s*(?<romaji>[^()（）<]+)[)）]</h2></td>")]
+    [GeneratedRegex(@"<td><h2>(?<kanji>[^<]+?)\s*[（(](?<kana>[^\s/()（）<]+)\s*/\s*(?<romaji>[^()（）<]+)[)）]</h2></td>", RegexOptions.None, ScraperDefaults.RegexTimeoutMilliseconds)]
     private static partial Regex DetailHeaderRegex();
 
-    [GeneratedRegex(@"<span>別名</span><p>(?<name>[^<]+?)(?:\s*[（(][^<()（）/]*/[^<()（）]*[)）])?\s*(?=<|$)")]
+    [GeneratedRegex(@"<span>別名</span><p>(?<name>[^<]+?)(?:\s*[（(][^<()（）/]*/[^<()（）]*[)）])?\s*(?=<|$)", RegexOptions.None, ScraperDefaults.RegexTimeoutMilliseconds)]
     private static partial Regex AliasRegex();
 
-    [GeneratedRegex(@"<span>生年月日</span><p>(?<y>\d{4})年(?<m>\d{1,2})月(?<d>\d{1,2})日")]
+    [GeneratedRegex(@"<span>生年月日</span><p>(?<y>\d{4})年(?<m>\d{1,2})月(?<d>\d{1,2})日", RegexOptions.None, ScraperDefaults.RegexTimeoutMilliseconds)]
     private static partial Regex BirthDateRegex();
 
-    [GeneratedRegex(@"<span>サイズ</span><p>(?<content>.*?)</p>", RegexOptions.Singleline)]
+    [GeneratedRegex(@"<span>サイズ</span><p>(?<content>.*?)</p>", RegexOptions.Singleline, ScraperDefaults.RegexTimeoutMilliseconds)]
     private static partial Regex SizeLineRegex();
 
-    [GeneratedRegex(@"T(?<height>\d+)")]
+    [GeneratedRegex(@"T(?<height>\d+)", RegexOptions.None, ScraperDefaults.RegexTimeoutMilliseconds)]
     private static partial Regex HeightRegex();
 
-    [GeneratedRegex(@"B(?<bust>\d+)(?:\([^)]*?(?<cup>[A-Za-z])カップ[^)]*\))?")]
+    [GeneratedRegex(@"B(?<bust>\d+)(?:\([^)]*?(?<cup>[A-Za-z])カップ[^)]*\))?", RegexOptions.None, ScraperDefaults.RegexTimeoutMilliseconds)]
     private static partial Regex BustCupRegex();
 
-    [GeneratedRegex(@"W(?<waist>\d+)")]
+    [GeneratedRegex(@"W(?<waist>\d+)", RegexOptions.None, ScraperDefaults.RegexTimeoutMilliseconds)]
     private static partial Regex WaistRegex();
 
-    [GeneratedRegex(@"H(?<hips>\d+)")]
+    [GeneratedRegex(@"H(?<hips>\d+)", RegexOptions.None, ScraperDefaults.RegexTimeoutMilliseconds)]
     private static partial Regex HipsRegex();
 
     // The actress's own applied tags (distinct from the "AV女優 人気のタグ" sidebar widget, which
@@ -51,10 +52,10 @@ public static partial class MinnanoAvHtmlParser
     // "引退" chip inside THIS scoped block is the most reliable retirement signal on this site —
     // the AV出演期間 (active years) line doesn't always get an end year filled in even for a
     // retired performer.
-    [GeneratedRegex(@"<span>タグ</span>\s*<div class=""tagarea"">(?<tags>.*?)</div>", RegexOptions.Singleline)]
+    [GeneratedRegex(@"<span>タグ</span>\s*<div class=""tagarea"">(?<tags>.*?)</div>", RegexOptions.Singleline, ScraperDefaults.RegexTimeoutMilliseconds)]
     private static partial Regex ProfileTagsRegex();
 
-    [GeneratedRegex(@"<meta property=""og:image"" content=""(?<img>[^""]+)""")]
+    [GeneratedRegex(@"<meta property=""og:image"" content=""(?<img>[^""]+)""", RegexOptions.None, ScraperDefaults.RegexTimeoutMilliseconds)]
     private static partial Regex OgImageRegex();
 
     public static IReadOnlyList<MinnanoAvSearchResult> ParseSearchResults(string html, string baseUrl = DefaultBaseUrl)

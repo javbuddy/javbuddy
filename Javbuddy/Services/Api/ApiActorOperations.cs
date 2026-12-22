@@ -189,7 +189,7 @@ public static class ApiActorOperations
     /// their movies, and the merged actor is deleted. <paramref name="updateNfoOnDisk"/> also rewrites the name in their
     /// movies' .nfo files (never for an unidentified performer, as in the dialog). Merging into itself or into an
     /// unidentified performer is refused. The target afterwards.</summary>
-    public static async Task<ApiOutcome<ActorDetail>> MergeAsync(int id, int? targetActorId, bool updateNfoOnDisk, IActorService actors, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<ActorDetail>> MergeAsync(int id, int? targetActorId, bool updateNfoOnDisk, IActorService actors, IActorMergeService merges, string pathBase, CancellationToken ct)
     {
         if (targetActorId is not { } targetId)
         {
@@ -203,7 +203,7 @@ public static class ApiActorOperations
         {
             return ApiError.ActorNotFound(targetId);
         }
-        var result = await actors.MergeAsync(id, targetId, updateNfoOnDisk && !source.IsPlaceholder, ct);
+        var result = await merges.MergeAsync(id, targetId, updateNfoOnDisk && !source.IsPlaceholder, ct);
         return result.Success ? await GetDetailAsync(targetId, actors, pathBase, ct) : Refused(result);
     }
 }

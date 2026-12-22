@@ -4,7 +4,6 @@ using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Javinizer;
-using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Services.VrMerge;
 using Javbuddy.Tests.TestSupport;
@@ -43,7 +42,7 @@ public class TorrentSortPreviewStepTests : BunitContext
         pathMappingService.TranslateAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(callInfo => callInfo.Arg<string>());
 
-        var localLibraryClient = Substitute.For<ILocalLibraryClient>();
+        var localLibraryClient = Substitute.For<ITestLocalLibrary>();
         var vrMergeService = Substitute.For<IVrMergeService>();
         var vrMergeJobTracker = Substitute.For<IVrMergeJobTracker>();
         var ffmpegResolver = Substitute.For<IFfmpegBinaryResolver>();

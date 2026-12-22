@@ -56,6 +56,8 @@ public class MovieDetailActionsFlowTests
             await Expect(posterCard2).ToHaveCountAsync(0);
 
             var filterBtn = page.GetByRole(AriaRole.Button, new() { Name = "Filter (1)", Exact = true });
+            // The page reached in-app is prerendered first: a click before its handlers are attached is dropped.
+            await filterBtn.WaitForInteractiveAsync();
             await filterBtn.ClickAsync();
             var genreFilterDropdownBtn = page.GetByRole(AriaRole.Button, new() { Name = "Genre (1)" });
             await Expect(genreFilterDropdownBtn).ToBeVisibleAsync();
@@ -99,6 +101,8 @@ public class MovieDetailActionsFlowTests
             await Expect(posterCard2).ToHaveCountAsync(0);
 
             var filterBtn = page.GetByRole(AriaRole.Button, new() { Name = "Filter (1)", Exact = true });
+            // The page reached in-app is prerendered first: a click before its handlers are attached is dropped.
+            await filterBtn.WaitForInteractiveAsync();
             await filterBtn.ClickAsync();
             var studioFilterDropdownBtn = page.GetByRole(AriaRole.Button, new() { Name = "Studio (1)" });
             await Expect(studioFilterDropdownBtn).ToBeVisibleAsync();

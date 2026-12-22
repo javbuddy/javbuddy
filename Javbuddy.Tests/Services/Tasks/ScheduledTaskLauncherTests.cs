@@ -102,6 +102,18 @@ public class ScheduledTaskLauncherTests
     }
 
     [Fact]
+    public async Task QueueAndWait_WhileTheAppIsShuttingDown_NeverLeavesAWaiterBehind()
+    {
+        using var factory = new TestDbContextFactory();
+        var (launcher, runner) = CreateLauncher(factory, new FakeTask("Library Rescan", _ => Task.FromResult<string?>("done")));
+        await runner.StopAsync(CancellationToken.None);
+
+        await launcher.QueueAndWaitAsync("Library Rescan").WaitAsync(TimeSpan.FromSeconds(30));
+        // Waits for the first one's claim, which no run is there to release.
+        await launcher.QueueAndWaitAsync("Library Rescan").WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    [Fact]
     public async Task Queue_UnknownTaskName_DoesNothing()
     {
         using var factory = new TestDbContextFactory();

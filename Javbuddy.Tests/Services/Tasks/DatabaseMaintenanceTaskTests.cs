@@ -1,3 +1,4 @@
+using System.Data.Common;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
@@ -6,6 +7,7 @@ using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Tasks;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.Tests.Services.Tasks;
@@ -143,7 +145,8 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
     [Javbuddy.Tests.TestSupport.PostgresFact]
     public async Task RunAsync_OnPostgres_VacuumsAndAnalyzes()
     {
-        using var factory = new Javbuddy.Tests.TestSupport.TestDbContextFactory();
+        var timeouts = new VacuumTimeouts();
+        using var factory = new Javbuddy.Tests.TestSupport.TestDbContextFactory(timeouts);
         await using (var db = factory.CreateDbContext())
         {
             db.Tags.AddRange(Enumerable.Range(0, 50).Select(i => new Tag { Name = $"Tag {i}" }));
@@ -153,12 +156,26 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
         var summary = await new DatabaseMaintenanceTask(factory).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
 
         Assert.StartsWith("vacuumed and analyzed the database (", summary);
+        // 0: no limit, since a large database takes longer than the 30-second default.
+        Assert.Equal([0], timeouts.Seconds);
         await using var check = factory.CreateDbContext();
         // VACUUM (ANALYZE) records when it last ran on each table.
         var analyzed = await check.Database
             .SqlQueryRaw<DateTime?>("SELECT last_analyze AS \"Value\" FROM pg_stat_user_tables WHERE relname = 'Tags'")
             .SingleAsync();
         Assert.NotNull(analyzed);
+    }
+
+    private sealed class VacuumTimeouts : DbCommandInterceptor
+    {
+        public List<int> Seconds { get; } = [];
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.StartsWith("VACUUM", StringComparison.Ordinal)) Seconds.Add(command.CommandTimeout);
+            return ValueTask.FromResult(result);
+        }
     }
 
     private sealed class Factory(DbContextOptions<AppDbContext> options) : IDbContextFactory<AppDbContext>

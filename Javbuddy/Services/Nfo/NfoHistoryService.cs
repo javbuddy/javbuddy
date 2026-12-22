@@ -14,13 +14,13 @@ public interface INfoHistoryService
     Task<IReadOnlyList<NfoGenerationItem>> GetGenerationsAsync(int movieId, CancellationToken ct = default);
 
     /// <summary>Overwrites the movie's .nfo with <paramref name="content"/> (see
-    /// ILocalLibraryClient.SaveRawNfoAsync) and keeps the replaced content as a generation.
+    /// ILocalNfoStore.SaveRawNfoAsync) and keeps the replaced content as a generation.
     /// Returns false if the .nfo couldn't be found or written.</summary>
     Task<bool> SaveAsync(int movieId, string content, NfoWriteTrigger trigger = NfoWriteTrigger.ManualEdit, CancellationToken ct = default);
 
     /// <summary>The Edit .nfo modal's save: overwrites the movie's .nfo with <paramref name="content"/> only while
     /// the file still holds <paramref name="expectedContent"/>, the text the editor was opened on (see
-    /// ILocalLibraryClient.SaveRawNfoIfUnchangedAsync), and keeps that replaced text as a generation. Returns
+    /// ILocalNfoStore.SaveRawNfoIfUnchangedAsync), and keeps that replaced text as a generation. Returns
     /// FileChanged, writing nothing, when something else rewrote the .nfo meanwhile, so a stale editor can't revert
     /// it.</summary>
     Task<ConditionalNfoSaveResult> SaveIfUnchangedAsync(int movieId, string expectedContent, string content, CancellationToken ct = default);
@@ -35,7 +35,7 @@ public interface INfoHistoryService
 /// instead of a ".nfo.bak" next to the file in the media folder. Every Javbuddy .nfo write goes
 /// through NfoFileWriter, which returns the content it replaced; the writer's caller stores it via
 /// <see cref="AddGenerationAsync"/>. History is lost with the database, which is accepted.</summary>
-public class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory, ILocalLibraryClient localLibraryClient) : INfoHistoryService
+public class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory, ILocalNfoStore nfoStore) : INfoHistoryService
 {
     public const int GenerationsKept = 5;
 
@@ -87,7 +87,7 @@ public class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory, ILocal
         var code = await db.Movies.Where(m => m.Id == movieId).Select(m => m.Code).FirstOrDefaultAsync(ct);
         if (string.IsNullOrWhiteSpace(code)) return false;
 
-        var previousContent = await localLibraryClient.SaveRawNfoAsync(code, content, ct);
+        var previousContent = await nfoStore.SaveRawNfoAsync(code, content, ct);
         if (previousContent is null) return false;
 
         await AddGenerationAsync(db, movieId, previousContent, content, trigger, ct);
@@ -101,7 +101,7 @@ public class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory, ILocal
         var code = await db.Movies.Where(m => m.Id == movieId).Select(m => m.Code).FirstOrDefaultAsync(ct);
         if (string.IsNullOrWhiteSpace(code)) return ConditionalNfoSaveResult.NotFoundOrUnwritable;
 
-        var result = await localLibraryClient.SaveRawNfoIfUnchangedAsync(code, expectedContent, content, ct);
+        var result = await nfoStore.SaveRawNfoIfUnchangedAsync(code, expectedContent, content, ct);
         if (result is not ConditionalNfoSaveResult.Saved) return result;
 
         // The write only happens while the file still matched expectedContent, so that's what it replaced.

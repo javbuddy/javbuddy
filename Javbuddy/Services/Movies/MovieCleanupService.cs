@@ -138,7 +138,7 @@ public interface IMovieCleanupService
 
 public class MovieCleanupService(
     IDbContextFactory<AppDbContext> dbFactory,
-    ILocalLibraryClient localLibraryClient,
+    ILibraryFolderResolver folderResolver,
     MovieChangeNotifier? movieChangeNotifier = null,
     IMovieCleanupSessionTracker? sessionTracker = null,
     IActorImageCacheService? actorImageCache = null,
@@ -385,7 +385,7 @@ public class MovieCleanupService(
             return OperationResult.Fail("Movie not found.");
         }
 
-        return await MovieDeletion.DeleteAsync(db, movie, deleteFiles: true, localLibraryClient, actorImageCache, actorPhotos, movieChangeNotifier, ct);
+        return await MovieDeletion.DeleteAsync(db, movie, deleteFiles: true, folderResolver, actorImageCache, actorPhotos, movieChangeNotifier, ct);
     }
 
     public Task<OperationResult> SnoozeAsync(int movieId, CancellationToken ct = default) =>

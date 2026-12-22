@@ -35,7 +35,7 @@ public interface IClipExportService
 
 public sealed class ClipExportService(
     IDbContextFactory<AppDbContext> dbFactory,
-    ILocalLibraryClient localLibraryClient,
+    ILibraryFolderResolver folderResolver,
     IFfmpegClient ffmpegClient,
     IFfmpegBinaryResolver binaryResolver,
     IApexPlaybackSettingsService apexPlayback,
@@ -67,7 +67,7 @@ public sealed class ClipExportService(
         var clip = await LoadClipAsync(kind, id, ct);
         if (clip is null) return ClipExportResult.Failed("That clip no longer exists.");
 
-        var file = await MovieVideoFiles.FindMainAsync(dbFactory, localLibraryClient, clip.MovieId, ct);
+        var file = await MovieVideoFiles.FindMainAsync(dbFactory, folderResolver, clip.MovieId, ct);
         if (file is null) return ClipExportResult.Failed("The movie's video file wasn't found.");
 
         var probe = await ffmpegClient.ProbeAsync(file.Path, ct);

@@ -75,7 +75,7 @@ Real example — a safety-guard test verifying a task does nothing when it detec
 ```csharp
 // If this were treated as "an empty library", the Got movie above would be wrongly reverted.
 var client = CreateLocalLibraryClient(anyRootReachable: false, folderCodes: []);
-var task = new LibraryRescanTask(factory, client, NullLogger<LibraryRescanTask>.Instance);
+var task = new LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance);
 var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
 
 await using var verifyDb = await factory.CreateDbContextAsync();
