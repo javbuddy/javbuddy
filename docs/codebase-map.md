@@ -133,7 +133,7 @@ How the two providers work and how to change the schema: [database-workflow.md](
 | `DatabaseMigrations.cs` | Migrates at startup; refuses a database migrated by a newer build |
 | `DbText.cs` / `DbConstraintErrors.cs` | Case-insensitive comparisons and duplicate-key detection that work on both providers |
 | `SqliteNullOrdering.cs` / `PostgresDeadlockRetryStrategy.cs` | Makes Postgres sort NULL as SQLite does; reruns a save a deadlock aborted |
-| `SqlitePragmaInterceptor.cs` / `SqliteMaintenance.cs` / `PostgresMaintenance.cs` | Connection PRAGMAs and whole-database upkeep |
+| `SqlitePragmaInterceptor.cs` / `SqliteMaintenance.cs` / `PostgresMaintenance.cs` | Connection PRAGMAs, whole-database upkeep, and the id counters a backup carries |
 | `DatabaseCopier.cs` / `OlderSchema.cs` | Copies one database's rows into another of either provider (portable backups), including from an older schema |
 | `DataDirectory.cs` | Where backups and the r18.dev database live |
 | `MovieConcurrency.cs` | `Movie.Version` conflicts and retries |

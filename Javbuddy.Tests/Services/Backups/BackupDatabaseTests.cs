@@ -1,5 +1,8 @@
+using Javbuddy.Data;
+using Javbuddy.Models;
 using Javbuddy.Services.Backups;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Tests.Services.Backups;
 
@@ -35,6 +38,27 @@ public sealed class BackupDatabaseTests : IDisposable
         await release;
 
         Assert.Equal(2, await env.TagCountAsync(snapshot));
+    }
+
+    [Fact]
+    public async Task CopyIntoSnapshot_CarriesOverTheHighestKeysGivenOut_AlsoOfAnEmptiedTable()
+    {
+        await env.AddTagsAsync(4);
+        await using (var db = env.Factory.CreateDbContext())
+        {
+            db.Actors.Add(new Actor { FirstName = "Mei" });
+            await db.SaveChangesAsync();
+            await db.Tags.Where(t => t.Id > 2).ExecuteDeleteAsync();
+            await db.Actors.ExecuteDeleteAsync();
+        }
+        Directory.CreateDirectory(env.Location.Folder);
+        var snapshot = Path.Combine(env.Location.Folder, "copy.db");
+
+        await BackupDatabase.CopyIntoSnapshotAsync(schema => schema.OpenSqlite(env.Location.ConnectionString), snapshot, CancellationToken.None);
+
+        await using var copy = OlderSchema.Current.OpenSqlite($"Data Source={snapshot};Pooling=False");
+        var lastKeys = await SqliteMaintenance.GetLastKeysAsync(copy.Database, CancellationToken.None);
+        Assert.Equal((4, 1, 0), (lastKeys["Tags"], lastKeys["Actors"], lastKeys.GetValueOrDefault("Movies")));
     }
 
     /// <summary>A connection holding the database file's exclusive lock, which a WAL database otherwise only takes

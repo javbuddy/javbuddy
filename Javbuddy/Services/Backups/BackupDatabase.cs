@@ -68,6 +68,11 @@ public static class BackupDatabase
         await using (var write = await target.Database.BeginTransactionAsync(ct))
         {
             await DatabaseCopier.CopyAllAsync(source, target, ct);
+            // The rows alone would forget the keys of deleted ones, and a restore would give those out again.
+            var lastKeys = source.Database.IsSqlite()
+                ? await SqliteMaintenance.GetLastKeysAsync(source.Database, ct)
+                : await PostgresMaintenance.GetLastKeysAsync(source.Database, source.Model, ct);
+            await SqliteMaintenance.RaiseLastKeysAsync(target.Database, lastKeys, ct);
             await write.CommitAsync(ct);
         }
         await read.CommitAsync(ct);
@@ -114,7 +119,9 @@ public static class BackupDatabase
     /// <summary>Replaces everything in the Postgres database with the rows of the SQLite backup at
     /// <paramref name="backupPath"/>, in one transaction: on any failure (such as a NUL character in text, which
     /// SQLite allows) nothing changes. The backup file is first migrated to the current schema, which
-    /// brings a backup made by an older version up to date. Returns the number of rows restored.</summary>
+    /// brings a backup made by an older version up to date. New rows continue after the highest key the backed-up database
+    /// had given out, as they would have there, or after the highest key left in a table those migrations rebuilt. Returns the
+    /// number of rows restored.</summary>
     public static async Task<int> RestoreIntoPostgresAsync(string backupPath, string postgresConnectionString, CancellationToken ct)
     {
         await using var source = OpenContext(backupPath);
@@ -123,7 +130,8 @@ public static class BackupDatabase
         await using var transaction = await target.Database.BeginTransactionAsync(ct);
         await PostgresMaintenance.TruncateAllAsync(target.Database, target.Model, ct);
         var rows = await DatabaseCopier.CopyAllAsync(source, target, ct);
-        await PostgresMaintenance.ResetIdentitySequencesAsync(target.Database, target.Model, ct);
+        await PostgresMaintenance.ResetIdentitySequencesAsync(
+            target.Database, target.Model, ct, await SqliteMaintenance.GetLastKeysAsync(source.Database, ct));
         await transaction.CommitAsync(ct);
         return rows;
     }
