@@ -145,12 +145,12 @@ public class MovieApexService(
 
     private async Task<IReadOnlyDictionary<int, IReadOnlyList<ApexItem>>> GetApexesForMoviesAsync(AppDbContext db, List<int> movies, IReadOnlyDictionary<int, ClipActorsResult> effective, CancellationToken ct)
     {
-        var apexes = await db.MovieApexes.AsNoTracking()
+        var apexes = await db.ReadSnapshotAsync(() => db.MovieApexes.AsNoTracking()
             .Include(a => a.ApexTags).ThenInclude(at => at.Tag).ThenInclude(t => t.ParentTag)
             .Include(a => a.ApexActors).ThenInclude(aa => aa.MovieActor).ThenInclude(ma => ma.Actor)
             .Where(a => movies.Contains(a.MovieId))
             .OrderBy(a => a.Seconds).ThenBy(a => a.Id)
-            .ToListAsync(ct);
+            .ToListAsync(ct), ct);
         var ids = apexes.Select(a => a.Id).ToList();
         var exclusions = (await db.ApexTagExclusions.AsNoTracking().Where(e => movies.Contains(e.MovieId)).Select(e => new { e.ApexId, e.TagId }).ToListAsync(ct))
             .ToLookup(e => e.ApexId, e => e.TagId);

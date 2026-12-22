@@ -203,7 +203,7 @@ public class ActorService(
         // ToUpper() also folds "ū" to "Ū", so a name like "Ichiiyūka" could never match.
         // NOCASE still ignores ASCII case and compares every other character exactly. The name columns
         // are NOCASE already; a concatenation loses the column's collation, so it needs it explicitly.
-        return await db.Actors
+        return await db.ReadSnapshotAsync(() => db.Actors
             .AsNoTracking()
             .Include(a => a.Aliases)
             .Include(a => a.CupSizePeriods)
@@ -211,7 +211,7 @@ public class ActorService(
                 && ((a.LastName == null && a.FirstName == route)
                     || (a.PlaceholderMovieId == null && a.LastName != null && DbText.NoCase(a.LastName + " " + a.FirstName) == route)
                     || (a.PlaceholderMovieId != null && DbText.NoCase(a.FirstName + " (" + a.LastName + ")") == route)
-                    || a.Aliases.Any(al => al.Name == route)), ct);
+                    || a.Aliases.Any(al => al.Name == route)), ct), ct);
     }
 
     public async Task<bool> ExistsAsync(int id, CancellationToken ct = default)

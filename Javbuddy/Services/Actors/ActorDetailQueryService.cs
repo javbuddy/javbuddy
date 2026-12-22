@@ -47,7 +47,7 @@ public class ActorDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, 
     public async Task<List<Movie>> GetMoviesAsync(int actorId, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var rows = await db.Movies
+        var rows = await db.ReadSnapshotAsync(() => db.Movies
             .AsNoTracking()
             .Where(m => m.MovieActors.Any(link => link.ActorId == actorId))
             .OrderByDescending(m => m.CreatedAt)
@@ -96,7 +96,7 @@ public class ActorDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, 
                 Apexes = m.Apexes.Count(),
                 ActorIds = m.MovieActors.Select(ma => ma.ActorId).ToList(),
             })
-            .ToListAsync(ct);
+            .ToListAsync(ct), ct);
 
         var tagIds = rows.SelectMany(r => r.TagIds).Distinct().ToList();
         var tags = (await db.Tags.AsNoTracking()

@@ -109,11 +109,11 @@ public class MovieHighlightService(IDbContextFactory<AppDbContext> dbFactory, IH
 
     private async Task<IReadOnlyDictionary<int, IReadOnlyList<HighlightItem>>> GetHighlightsForMoviesAsync(AppDbContext db, List<int> movies, IReadOnlyDictionary<int, ClipActorsResult> effective, CancellationToken ct)
     {
-        var highlightsByMovie = (await db.MovieHighlights.AsNoTracking()
+        var highlightsByMovie = (await db.ReadSnapshotAsync(() => db.MovieHighlights.AsNoTracking()
                 .Include(h => h.HighlightTags).ThenInclude(ht => ht.Tag).ThenInclude(t => t.ParentTag)
                 .Include(h => h.HighlightActors).ThenInclude(ha => ha.MovieActor).ThenInclude(ma => ma.Actor)
                 .Where(h => movies.Contains(h.MovieId))
-                .ToListAsync(ct))
+                .ToListAsync(ct), ct))
             .ToLookup(h => h.MovieId);
         var ids = highlightsByMovie.SelectMany(g => g).Select(h => h.Id).ToList();
         var exclusions = (await db.HighlightTagExclusions.AsNoTracking().Where(e => movies.Contains(e.MovieId)).Select(e => new { e.HighlightId, e.TagId }).ToListAsync(ct))

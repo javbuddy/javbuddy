@@ -30,6 +30,7 @@ public class ActorImportService(
             var kanjiMatch = await db.Actors
                 .AsNoTracking()
                 .Include(a => a.Aliases)
+                .AsSingleQuery()
                 .FirstOrDefaultAsync(a => a.PlaceholderMovieId == null && a.JapaneseNameKanji != null && a.JapaneseNameKanji.Replace(" ", "").Replace("　", "").ToLower() == compact.ToLower(), ct);
             if (kanjiMatch is not null) return kanjiMatch;
         }
@@ -40,6 +41,7 @@ public class ActorImportService(
             .AsNoTracking()
             .Where(a => a.PlaceholderMovieId == null)
             .OrderBy(a => a.Id)
+            .AsSingleQuery()
             .Select(a => new { a.Id, a.FirstName, a.LastName, Aliases = a.Aliases.Select(al => al.Name).ToList() })
             .ToListAsync(ct);
 

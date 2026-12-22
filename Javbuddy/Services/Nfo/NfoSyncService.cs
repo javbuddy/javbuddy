@@ -327,10 +327,10 @@ public class NfoSyncService(
             .ToListAsync(ct);
 
         // Actors and tags loaded for the post-write drift re-check (RecordWrite).
-        var movies = await WithActorsAndTags(db.Movies)
+        var movies = await db.ReadSnapshotAsync(() => WithActorsAndTags(db.Movies)
             .Where(m => movieIds.Contains(m.Id))
             .OrderBy(m => m.Code)
-            .ToListAsync(ct);
+            .ToListAsync(ct), ct);
 
         var results = new List<ActorNfoMovieResult>();
         int updatedCount = 0;
@@ -497,11 +497,11 @@ public class NfoSyncService(
             ct.ThrowIfCancellationRequested();
             await using var db = await dbFactory.CreateDbContextAsync(ct);
 
-            var movies = await WithActorsAndTags(db.Movies)
+            var movies = await db.ReadSnapshotAsync(() => WithActorsAndTags(db.Movies)
                 .Where(m => m.Status == MovieStatus.Got && m.Code != null && m.Id > lastId)
                 .OrderBy(m => m.Id)
                 .Take(chunkSize)
-                .ToListAsync(ct);
+                .ToListAsync(ct), ct);
             if (movies.Count == 0) break;
 
             var anyDirty = false;
@@ -675,10 +675,11 @@ public class NfoSyncService(
 
     /// <summary>The movie, tracked, with what a drift check compares and a proposed .nfo is built from.</summary>
     private static Task<Movie?> LoadForNfoAsync(AppDbContext db, int movieId, CancellationToken ct) =>
-        WithActorsAndTags(db.Movies).FirstOrDefaultAsync(m => m.Id == movieId, ct);
+        db.ReadSnapshotAsync(() => WithActorsAndTags(db.Movies).FirstOrDefaultAsync(m => m.Id == movieId, ct), ct);
 
     /// <summary>Includes the actors (with aliases) and tags (with parents) <see cref="NfoDriftDetector"/> and
-    /// <see cref="ApplyProposedChanges"/> read.</summary>
+    /// <see cref="ApplyProposedChanges"/> read. The aliases are a collection inside a collection, so even a lookup by id
+    /// runs in <see cref="ReadSnapshot.ReadSnapshotAsync"/>.</summary>
     private static IQueryable<Movie> WithActorsAndTags(IQueryable<Movie> movies) =>
         movies
             .AsSplitQuery()
@@ -773,8 +774,8 @@ public class NfoSyncService(
     public async Task<string?> GenerateProposedNfoAsync(int movieId, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var movie = await WithActorsAndTags(db.Movies.AsNoTrackingWithIdentityResolution())
-            .FirstOrDefaultAsync(m => m.Id == movieId, ct);
+        var movie = await db.ReadSnapshotAsync(() => WithActorsAndTags(db.Movies.AsNoTrackingWithIdentityResolution())
+            .FirstOrDefaultAsync(m => m.Id == movieId, ct), ct);
 
         if (movie is null || string.IsNullOrWhiteSpace(movie.Code)) return null;
 
