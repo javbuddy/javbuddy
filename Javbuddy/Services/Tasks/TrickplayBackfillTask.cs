@@ -95,6 +95,7 @@ public sealed class TrickplayBackfillTask(
         {
             var rows = await db.Movies.AsNoTracking()
                 .Where(m => m.Code != null && m.Code != "")
+                .AsSingleQuery()
                 .Select(m => new
                 {
                     m.Id,

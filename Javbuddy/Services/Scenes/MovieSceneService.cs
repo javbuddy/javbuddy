@@ -128,11 +128,11 @@ public class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory, IScene
     {
         var durations = (await db.Movies.Where(m => ids.Contains(m.Id)).Select(m => new { m.Id, m.MediaDurationSeconds }).ToListAsync(ct))
             .ToDictionary(m => m.Id, m => m.MediaDurationSeconds);
-        var scenes = await db.Scenes.AsNoTracking()
+        var scenes = await db.ReadSnapshotAsync(() => db.Scenes.AsNoTracking()
             .Where(s => ids.Contains(s.MovieId))
             .Include(s => s.SceneActors).ThenInclude(sa => sa.MovieActor).ThenInclude(ma => ma.Actor)
             .Include(s => s.SceneTags).ThenInclude(st => st.Tag).ThenInclude(t => t.ParentTag)
-            .ToListAsync(ct);
+            .ToListAsync(ct), ct);
         var sceneIds = scenes.Select(s => s.Id).ToList();
         var exclusions = (await db.SceneTagExclusions.AsNoTracking().Where(e => ids.Contains(e.MovieId)).Select(e => new { e.SceneId, e.TagId }).ToListAsync(ct))
             .ToLookup(e => e.SceneId, e => e.TagId);

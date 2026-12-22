@@ -178,6 +178,7 @@ public class JellyfinLinkSyncTask(
                         || a.Aliases.Any(alias => alias.CreatedAt > a.JellyfinCheckedAt)
                         || a.MovieActors.Any(ma => ma.Movie.JellyfinItemId != null && ma.Movie.JellyfinCheckedAt > a.JellyfinCheckedAt)))
                 .OrderBy(a => a.Id)
+                .AsSingleQuery()
                 .Select(a => new ActorTarget(a.Id, a.FirstName, a.LastName, a.JapaneseNameKanji,
                     a.Aliases.OrderBy(alias => alias.Id).Select(alias => alias.Name).ToList(), a.JellyfinCheckedAt, a.JellyfinRetryAt))
                 .ToListAsync(ct);

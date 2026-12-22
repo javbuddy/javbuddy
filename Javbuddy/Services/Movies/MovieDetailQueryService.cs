@@ -129,6 +129,7 @@ public class MovieDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, 
 
         var linkedActors = (await db.MovieActors
             .Where(link => link.MovieId == movie.Id && link.Actor.PlaceholderMovieId == null)
+            .AsSingleQuery()
             .Select(link => new
             {
                 link.Actor.Id,
