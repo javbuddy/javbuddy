@@ -219,7 +219,6 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         {
             d.Hash = "apiq1hash";
             d.SavePath = "/downloads/server-path";
-            d.SourceUrl = "http://prowlarr.test/download?apikey=prowlarr-secret";
         });
         await SeedDownloadAsync(movie, "APIQ-1 sorted", d => d.SortedAt = DateTime.UtcNow);
         var client = Client();
@@ -239,7 +238,6 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         Assert.Equal("/movies/APIQ-1", item.GetProperty("webUrl").GetString());
         Assert.DoesNotContain(live.GetProperty("items").EnumerateArray(), i => i.GetProperty("releaseTitle").GetString() == "APIQ-1 sorted");
         Assert.DoesNotContain("server-path", live.ToString());
-        Assert.DoesNotContain("prowlarr-secret", live.ToString());
     }
 
     [Fact]

@@ -90,7 +90,6 @@ public class TorrentGrabService(
                 ReleaseTitle = release.Title,
                 Indexer = release.Indexer,
                 Size = release.Size,
-                SourceUrl = url,
                 Status = TorrentDownloadStatus.Queued
             });
             await db.SaveChangesAsync(CancellationToken.None);

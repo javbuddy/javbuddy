@@ -84,7 +84,6 @@ public class ActivityHistoryTests : InteractiveBunitContext
         using (var db = factory.CreateDbContext())
         {
             var stored = db.TorrentDownloads.Single(d => d.Id == seeded.Id);
-            stored.SourceUrl = "magnet:?xt=urn:btih:abc";
             stored.ContentPath = "/downloads/abc";
             db.SaveChanges();
         }
@@ -97,7 +96,6 @@ public class ActivityHistoryTests : InteractiveBunitContext
         var row = Assert.Single(handedOver.History!.Rows);
         Assert.Equal(("Completed Release", TorrentDownloadStatus.Completed), (row.ReleaseTitle, row.Status));
         Assert.NotNull(row.RemovedFromClientAt);
-        Assert.Null(row.SourceUrl);
         Assert.Null(row.ContentPath);
         var back = HandoverJson.RoundTrip(handedOver);
         Assert.Equal(1, back.History!.TotalCount);

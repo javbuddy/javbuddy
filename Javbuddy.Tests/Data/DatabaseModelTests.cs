@@ -92,7 +92,7 @@ public class DatabaseModelTests
         var postgres = TestPostgres.CreateMigratedDatabase();
         try
         {
-            var url = "http://prowlarr/download?link=" + new string('l', 3000);
+            var releaseTitle = new string('l', 3000);
             await using (var db = PostgresContext(postgres))
             {
                 var movie = new Movie { Code = "LONG-1", Title = new string('A', 310), NfoConflictDetails = new string('d', 5000) };
@@ -106,7 +106,7 @@ public class DatabaseModelTests
                     ActressNames = [.. Enumerable.Range(0, 100).Select(i => $"伊藤舞雪{i}")],
                 });
                 await db.SaveChangesAsync();
-                db.TorrentDownloads.Add(new TorrentDownload { MovieId = movie.Id, MovieCode = "LONG-1", SourceUrl = url });
+                db.TorrentDownloads.Add(new TorrentDownload { MovieId = movie.Id, MovieCode = "LONG-1", ReleaseTitle = releaseTitle });
                 await db.SaveChangesAsync();
             }
 
@@ -114,7 +114,7 @@ public class DatabaseModelTests
             var stored = await read.Movies.SingleAsync();
             Assert.Equal(310, stored.Title!.Length);
             Assert.Equal(5000, stored.NfoConflictDetails!.Length);
-            Assert.Equal(url, (await read.TorrentDownloads.SingleAsync()).SourceUrl);
+            Assert.Equal(releaseTitle, (await read.TorrentDownloads.SingleAsync()).ReleaseTitle);
             Assert.Equal(100, (await read.DiscoveredMovieCandidates.SingleAsync()).ActressNames.Count);
         }
         finally
