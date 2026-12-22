@@ -94,6 +94,7 @@ public static class ServiceRegistration
         services.AddScoped<IChallengeSolverClient, FlareSolverrClient>();
         services.AddScoped<IJellyfinClient, JellyfinClient>();
         services.AddScoped<IMediaServerClient>(sp => sp.GetRequiredService<IJellyfinClient>());
+        services.AddSingleton<LocalLibraryRootPathsCache>();
         services.AddScoped<ILocalLibraryClient, LocalLibraryClient>();
         services.AddSingleton<MediaProbeGate>();
         services.AddScoped<IMediaInfoProber, MediaInfoProber>();
