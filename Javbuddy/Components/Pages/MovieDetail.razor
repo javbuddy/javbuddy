@@ -79,9 +79,9 @@ else
             <div class="movie-detail-sidebar">
                 @if (HasFetchedMetadata)
                 {
-                    <div class="movie-detail-poster movie-detail-poster-clickable" @onclick="() => OpenDialog(MovieDetailDialog.PosterLightbox)" title="Click to view large poster">
+                    <button type="button" class="movie-detail-poster movie-detail-poster-clickable" @onclick="() => OpenDialog(MovieDetailDialog.PosterLightbox)" title="Click to view large poster" aria-label="View large poster">
                         <img src="@PosterFullUrl()" alt="Cover" />
-                    </div>
+                    </button>
                 }
                 else
                 {

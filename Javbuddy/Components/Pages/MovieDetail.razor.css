@@ -88,6 +88,13 @@
     }
 
 .movie-detail-poster-clickable {
+    /* A <button>, for the keyboard: none of the browser's button chrome around the cover, and the page's
+       text colour and alignment for the alt text a cover that fails to load shows. */
+    display: block;
+    padding: 0;
+    border: 0;
+    color: inherit;
+    text-align: inherit;
     cursor: pointer;
     transition: opacity 0.15s ease, transform 0.15s ease;
 }
@@ -95,6 +102,11 @@
     .movie-detail-poster-clickable:hover {
         opacity: 0.88;
         transform: scale(1.02);
+    }
+
+    .movie-detail-poster-clickable:focus-visible {
+        outline: 2px solid var(--jb-accent);
+        outline-offset: 3px;
     }
 
 .movie-detail-poster-placeholder {

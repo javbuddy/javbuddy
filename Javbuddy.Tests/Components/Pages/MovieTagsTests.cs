@@ -99,6 +99,23 @@ public class MovieTagsTests : BunitContext
         cut.FindAll("tbody tr input[type=checkbox]").Select(c => c.GetAttribute("aria-label")!.Substring("Select ".Length));
 
     [Fact]
+    public void TheSearchAndSortControls_HaveAccessibleNames()
+    {
+        RegisterServices([Item(1, "Solo")]);
+
+        var cut = Render<MovieTags>();
+        cut.WaitForElement("tbody tr");
+
+        Assert.Equal("Search tags", cut.Find("input[placeholder='Search tags…']").GetAttribute("aria-label"));
+        Assert.Equal("Sort tags", cut.Find("select.form-select").GetAttribute("aria-label"));
+
+        cut.FindAll(".tags-rail-item").Single(b => b.TextContent.Contains("Actor Tags")).Click();
+
+        Assert.Equal("Search actor tags", cut.Find("input[placeholder='Search tags…']").GetAttribute("aria-label"));
+        Assert.Equal("Sort actor tags", cut.Find("select.form-select").GetAttribute("aria-label"));
+    }
+
+    [Fact]
     public void TheCatalogIsLoadedOnce_NotOncePerList()
     {
         var tagService = RegisterServices([Item(1, "Solo"), Item(2, "Cosplay")]);

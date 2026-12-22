@@ -209,6 +209,25 @@ public class MovieCleanupTests : BunitContext
     }
 
     [Fact]
+    public void QueueOrder_IsDisabledWhileAnActionRuns()
+    {
+        var cleanupService = Substitute.For<IMovieCleanupService>();
+        cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(Queued([new Movie { Id = 1, Code = "BLK-1", Status = MovieStatus.Got }]));
+        var pending = new TaskCompletionSource<OperationResult>();
+        cleanupService.BlacklistAsync(1, Arg.Any<CancellationToken>()).Returns(pending.Task);
+        using var factory = SetUpServices(cleanupService);
+        var cut = Render<MovieCleanup>();
+        Assert.False(cut.Find("#cleanup-order").HasAttribute("disabled"));
+
+        cut.Find(".cleanup-blacklist-btn").Click();
+
+        cut.WaitForAssertion(() => Assert.True(cut.Find("#cleanup-order").HasAttribute("disabled")));
+        pending.SetResult(OperationResult.Fail("database is locked"));
+        cut.WaitForAssertion(() => Assert.False(cut.Find("#cleanup-order").HasAttribute("disabled")));
+    }
+
+    [Fact]
     public void ClickingBlacklist_CallsServiceAndAdvancesToTheNextCard()
     {
         var cleanupService = Substitute.For<IMovieCleanupService>();
