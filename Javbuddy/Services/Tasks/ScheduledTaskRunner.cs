@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Metrics;
 using Javbuddy.Services.Monitoring;
 using Microsoft.EntityFrameworkCore;
@@ -10,7 +11,7 @@ namespace Javbuddy.Services.Tasks;
 /// <summary>Wraps a single IScheduledTask execution with a persisted ScheduledTaskRun row —
 /// queued/started/ended, success/failure, and a summary — so both the automatic scheduler and
 /// a manual "Run Now" click get identical history tracking.</summary>
-public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, JavbuddyMetrics metrics, ScheduledTaskChangeNotifier changeNotifier, ScheduledTaskCancellationRegistry cancellationRegistry, ScheduledTaskRunTracker tracker, ILogger<ScheduledTaskRunner> logger)
+public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, JavbuddyMetrics metrics, ScheduledTaskChangeNotifier changeNotifier, ScheduledTaskCancellationRegistry cancellationRegistry, ScheduledTaskRunTracker tracker, ILogger<ScheduledTaskRunner> logger, DatabaseMaintenanceGate? maintenanceGate = null)
 {
 
     private static readonly TimeSpan RunRetention = TimeSpan.FromDays(90);
@@ -33,6 +34,8 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
         ScheduledTaskCompletion? completion = null;
         try
         {
+            // Before the queued row is saved, which a running vacuum would block too.
+            using var access = maintenanceGate is not null && !task.EntersMaintenanceGateItself ? await maintenanceGate.EnterSharedAsync(ct) : null;
             completion = await RunClaimedAsync(task, ct, onRecorded);
         }
         finally

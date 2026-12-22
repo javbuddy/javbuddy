@@ -5,8 +5,9 @@ namespace Javbuddy.Services.Infrastructure;
 /// lifetime, has its exceptions observed and logged here, and receives a token that fires on
 /// application shutdown — <see cref="StopAsync"/> cancels it and waits (bounded by the host's
 /// shutdown timeout) for in-flight jobs to finish. Callers pass a self-contained delegate over
-/// immutable inputs, so a job never retains the component that queued it.</summary>
-public sealed class BackgroundJobRunner(IServiceScopeFactory scopeFactory, ILogger<BackgroundJobRunner> logger) : IHostedService
+/// immutable inputs, so a job never retains the component that queued it. A job holds shared access to the
+/// <see cref="DatabaseMaintenanceGate"/> while it runs, so one queued during a database vacuum starts after it.</summary>
+public sealed class BackgroundJobRunner(IServiceScopeFactory scopeFactory, ILogger<BackgroundJobRunner> logger, DatabaseMaintenanceGate? maintenanceGate = null) : IHostedService
 {
     private readonly IServiceScopeFactory scopeFactory = scopeFactory;
     private readonly ILogger<BackgroundJobRunner> logger = logger;
@@ -18,7 +19,9 @@ public sealed class BackgroundJobRunner(IServiceScopeFactory scopeFactory, ILogg
     /// returned task completes when the job ends and never faults — failures are logged here —
     /// so fire-and-forget callers can safely discard it. Jobs queued after shutdown has begun
     /// are dropped.</summary>
-    public Task Enqueue(string jobName, Func<IServiceProvider, CancellationToken, Task> work)
+    /// <param name="entersMaintenanceGate">False when <paramref name="work"/> enters the
+    /// <see cref="DatabaseMaintenanceGate"/> itself (a scheduled task's run).</param>
+    public Task Enqueue(string jobName, Func<IServiceProvider, CancellationToken, Task> work, bool entersMaintenanceGate = true)
     {
         ArgumentNullException.ThrowIfNull(work);
 
@@ -30,7 +33,7 @@ public sealed class BackgroundJobRunner(IServiceScopeFactory scopeFactory, ILogg
                 return Task.CompletedTask;
             }
 
-            var job = Task.Run(() => RunAsync(jobName, work, stopping.Token));
+            var job = Task.Run(() => RunAsync(jobName, work, entersMaintenanceGate, stopping.Token));
             running.Add(job);
             _ = job.ContinueWith(Forget, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
             return job;
@@ -107,10 +110,11 @@ public sealed class BackgroundJobRunner(IServiceScopeFactory scopeFactory, ILogg
         }
     }
 
-    private async Task RunAsync(string jobName, Func<IServiceProvider, CancellationToken, Task> work, CancellationToken ct)
+    private async Task RunAsync(string jobName, Func<IServiceProvider, CancellationToken, Task> work, bool entersMaintenanceGate, CancellationToken ct)
     {
         try
         {
+            using var access = entersMaintenanceGate && maintenanceGate is not null ? await maintenanceGate.EnterSharedAsync(ct) : null;
             await using var scope = scopeFactory.CreateAsyncScope();
             await work(scope.ServiceProvider, ct);
         }

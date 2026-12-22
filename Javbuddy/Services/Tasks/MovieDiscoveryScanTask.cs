@@ -9,14 +9,16 @@ public class MovieDiscoveryScanTask(IMovieDiscoveryService discoveryService, IDi
     public string Name => "Movie Discovery Scan";
 
     public string Description =>
-        "Scans studio sites (currently S1) for new and upcoming releases not yet tracked, " +
-        "surfacing them on Movies > Discover. Does nothing until a source is enabled in Settings > Metadata.";
+        "Scans the studio sites enabled in Settings > Metadata for new and upcoming releases not yet tracked, " +
+        "surfacing them on Movies > Discover. Does nothing until one is enabled.";
+
+    public string? OffSummary => "discovery is off (enable a source in Settings > Metadata)";
 
     public TimeSpan GetInterval() => DefaultInterval;
 
     public async Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress)
     {
-        if (!await settings.IsAnyEnabledAsync(ct)) return "discovery is off (enable a source in Settings > Metadata)";
+        if (!await settings.IsAnyEnabledAsync(ct)) return OffSummary;
 
         var result = await discoveryService.RunScanAsync(progress, ct);
         return $"found {result.TotalFound}, {result.NewCount} new, {result.AlreadyTrackedCount} already tracked";

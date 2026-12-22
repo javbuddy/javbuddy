@@ -25,7 +25,7 @@ public class ScheduledTaskHostedService(IServiceScopeFactory scopeFactory, Sched
 
     // A task that has never run (a new task, or a fresh/reset database) doesn't fire on the first tick, which would be
     // surprising for a long task like ImageCacheTask on a large library: it waits a full interval from when the
-    // scheduler first saw it. That time is stored (ScheduledTaskBaseline), so an app restarted more often than the
+    // scheduler first saw it (plus an offset per task, so they don't all start together). That time is stored (ScheduledTaskBaseline), so an app restarted more often than the
     // interval still runs it eventually. A task that fell overdue while the app was off still catches up right after
     // restart. Baselines never change once stored, so they're read once and kept here.
     private readonly Dictionary<string, DateTime> baselines = new(StringComparer.Ordinal);
@@ -78,10 +78,7 @@ public class ScheduledTaskHostedService(IServiceScopeFactory scopeFactory, Sched
                 foreach (var (name, firstSeen) in await ScheduledTaskSchedule.LoadBaselinesAsync(db, ct)) baselines[name] = firstSeen;
 
                 var now = time.GetUtcNow().UtcDateTime;
-                var added = tasks.Select(t => t.Name).Distinct(StringComparer.Ordinal)
-                    .Where(name => !baselines.ContainsKey(name))
-                    .Select(name => new ScheduledTaskBaseline { TaskName = name, FirstSeenAt = now })
-                    .ToList();
+                var added = ScheduledTaskSchedule.NewBaselines(tasks.Where(t => !baselines.ContainsKey(t.Name)), now);
                 if (added.Count > 0)
                 {
                     db.ScheduledTaskBaselines.AddRange(added);
@@ -134,15 +131,16 @@ public class ScheduledTaskHostedService(IServiceScopeFactory scopeFactory, Sched
             using (SuppressInstrumentationScope.Begin())
             {
                 // A task without run history has no row to read, so its in-memory last runs are all there is.
+                ScheduledTaskRun? lastFinishedRun = null;
                 var lastRuns = ScheduledTaskLastRuns.None;
                 if (task.RecordRunHistory)
                 {
                     await using var db = await dbFactory.CreateDbContextAsync(ct);
-                    (_, lastRuns) = await ScheduledTaskSchedule.LoadLastRunsAsync(db, task.Name, ct);
+                    (lastFinishedRun, lastRuns) = await ScheduledTaskSchedule.LoadLastRunsAsync(db, task.Name, ct);
                 }
                 lastRuns = tracker.Merge(task.Name, lastRuns);
 
-                due = ScheduledTaskSchedule.IsDue(lastRuns, time.GetUtcNow().UtcDateTime, firstSeen(task.Name), task.GetInterval(), task.RunImmediatelyWhenNeverRun);
+                due = ScheduledTaskSchedule.IsDue(lastRuns, time.GetUtcNow().UtcDateTime, firstSeen(task.Name), ScheduledTaskSchedule.IntervalAfter(task, lastFinishedRun), task.RunImmediatelyWhenNeverRun);
             }
 
             if (!due) continue;

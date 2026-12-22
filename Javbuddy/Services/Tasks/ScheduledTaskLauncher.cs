@@ -65,6 +65,6 @@ public sealed class ScheduledTaskLauncher(BackgroundJobRunner jobs, ScheduledTas
             {
                 if (!entered) tracker.Release(taskName);
             }
-        });
+        }, entersMaintenanceGate: false); // the runner does, per task
     }
 }
