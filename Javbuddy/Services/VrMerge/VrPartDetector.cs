@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using Javbuddy.Services.Common;
@@ -75,17 +76,26 @@ public static partial class VrPartDetector
     }
 
     /// <summary>Builds an ffmpeg concat-demuxer list, one "file '...'" line per part, escaping
-    /// single quotes the way the concat demuxer requires (' -> '\'').</summary>
+    /// single quotes the way the concat demuxer requires (' -> '\''). Throws for a path
+    /// <see cref="HasControlCharacter"/> refuses, since the format has no way to escape a line break.</summary>
     public static string BuildConcatList(IReadOnlyList<string> absolutePaths)
     {
         var sb = new StringBuilder();
         foreach (var path in absolutePaths)
         {
+            if (HasControlCharacter(path))
+            {
+                throw new ArgumentException("A part's path contains a control character.", nameof(absolutePaths));
+            }
             sb.Append($"file '{path.Replace("'", "'\\''")}'\n");
         }
 
         return sb.ToString();
     }
+
+    /// <summary>Whether a path contains a control character. File names come from torrents and Linux allows a line break
+    /// in one, which would end its line in the concat list and let the rest of the name add directives of its own.</summary>
+    public static bool HasControlCharacter(string path) => path.Any(char.IsControl);
 
     public static bool IsVideoFile(string name) => MediaFileTypes.IsReleaseVideo(name);
 
@@ -137,16 +147,30 @@ public static partial class VrPartDetector
 
         for (var i = 0; i < Math.Min(tokensA.Count, tokensB.Count); i++)
         {
-            var (ta, tb) = (tokensA[i], tokensB[i]);
-            var cmp = char.IsDigit(ta[0]) && char.IsDigit(tb[0])
-                ? long.Parse(ta).CompareTo(long.Parse(tb))
-                : string.CompareOrdinal(ta, tb);
+            var bothNumbers = char.IsDigit(tokensA[i][0]) && char.IsDigit(tokensB[i][0]);
+            var (ta, tb) = (ToAsciiDigits(tokensA[i]), ToAsciiDigits(tokensB[i]));
+            var cmp = bothNumbers ? CompareNumbers(ta, tb) : string.CompareOrdinal(ta, tb);
             if (cmp != 0) return cmp;
         }
 
         return tokensA.Count != tokensB.Count
             ? tokensA.Count.CompareTo(tokensB.Count)
             : string.CompareOrdinal(a, b);
+    }
+
+    /// <summary>A digit run in ASCII digits: \d also matches the full-width digits common in Japanese names (０-９).
+    /// Any other run is returned as it is.</summary>
+    private static string ToAsciiDigits(string token) =>
+        char.IsDigit(token[0]) ? string.Concat(token.Select(c => (char)('0' + CharUnicodeInfo.GetDecimalDigitValue(c)))) : token;
+
+    /// <summary>Compares two ASCII digit runs by value without parsing them, so a run of any length works: ignoring
+    /// leading zeros, the longer one is larger, and equally long ones compare digit by digit.</summary>
+    private static int CompareNumbers(string a, string b)
+    {
+        var (digitsA, digitsB) = (a.TrimStart('0'), b.TrimStart('0'));
+        return digitsA.Length != digitsB.Length
+            ? digitsA.Length.CompareTo(digitsB.Length)
+            : string.CompareOrdinal(digitsA, digitsB);
     }
 
     [GeneratedRegex(@"\d+|\D+")]

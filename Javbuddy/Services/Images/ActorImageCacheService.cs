@@ -753,6 +753,11 @@ public class ActorImageCacheService(
                 return new(false, ErrorMessage: $"Unsupported image format '{codec.EncodedFormat}'. Please provide a JPEG, PNG, or WebP image.");
         }
 
+        if (ImageConverter.ExceedsPixelLimit(codec))
+        {
+            return new(false, ErrorMessage: $"The image has too many pixels ({codec.Info.Width} × {codec.Info.Height}). Please provide a smaller one.");
+        }
+
         return new(true, Bytes: imageBytes, ContentType: contentType);
     }
 

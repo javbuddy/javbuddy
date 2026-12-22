@@ -122,6 +122,16 @@ public sealed class MovieExtraFanartServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AddAsync_ImageWithTooManyPixels_IsRefusedAndWritesNothing()
+    {
+        var result = await CreateService().AddAsync(movieId, [Item(TestImages.PngHeaderOnly(30_000, 30_000))]);
+
+        Assert.False(result.Success);
+        Assert.Contains("too many pixels", result.ErrorMessage);
+        Assert.Empty(ListExtra());
+    }
+
+    [Fact]
     public async Task AddAsync_InvalidImageInBatch_WritesNothing()
     {
         var result = await CreateService().AddAsync(movieId,

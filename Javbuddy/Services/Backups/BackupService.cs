@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Metrics;
@@ -45,6 +46,9 @@ public sealed class BackupService(
     public const long MaxArchiveBytes = 4L * 1024 * 1024 * 1024;
 
     private readonly SemaphoreSlim gate = new(1, 1);
+
+    /// <summary>Names of the scratch folders imports are using, which they do outside the lock.</summary>
+    private readonly ConcurrentDictionary<string, bool> importFolders = new();
 
     public bool RestorePending => File.Exists(location.PendingDatabasePath);
 
@@ -199,45 +203,61 @@ public sealed class BackupService(
 
     public async Task<OperationResult> ImportAsync(Stream archive, CancellationToken ct = default)
     {
-        await gate.WaitAsync(ct);
+        // The upload is received outside the lock: a slow client would otherwise block every backup until it is done.
+        // Its folder is registered before it exists, so a prune running meanwhile doesn't take it for a leftover.
+        var workFolder = BackupArchive.NewWorkFolderPath(location.Folder);
+        importFolders.TryAdd(Path.GetFileName(workFolder), true);
         try
         {
-            Directory.CreateDirectory(location.Folder);
-            var work = BackupArchive.CreateWorkFolder(location.Folder);
+            Directory.CreateDirectory(workFolder);
+            var zipPath = Path.Combine(workFolder, "import.zip");
+            await using (var file = new FileStream(zipPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            {
+                await CopyBoundedAsync(archive, file, MaxArchiveBytes, ct);
+            }
+
+            await gate.WaitAsync(ct);
             try
             {
-                var zipPath = Path.Combine(work.FullName, "import.zip");
-                await using (var file = new FileStream(zipPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
-                {
-                    await CopyBoundedAsync(archive, file, MaxArchiveBytes, ct);
-                }
-
-                if (await ValidateArchiveAsync(zipPath, work.FullName, ct) is { } error)
-                {
-                    return OperationResult.Fail(error);
-                }
-
-                var manifest = BackupArchive.ReadManifest(zipPath)!;
-                var target = UniquePath(location.Folder, BackupKind.Manual, time.GetUtcNow().UtcDateTime);
-                File.Move(zipPath, target);
-                logger.LogInformation("Imported database backup {File} (made {Created:u} by Javbuddy {Version}).",
-                    Path.GetFileName(target), manifest.CreatedUtc, manifest.AppVersion);
-                PublishLastBackup();
-                return OperationResult.Ok();
-            }
-            catch (InvalidDataException ex)
-            {
-                return OperationResult.Fail(ex.Message);
+                return await AddImportedAsync(zipPath, workFolder, ct);
             }
             finally
             {
-                work.Delete(recursive: true);
+                gate.Release();
             }
+        }
+        catch (InvalidDataException ex)
+        {
+            return OperationResult.Fail(ex.Message);
         }
         finally
         {
-            gate.Release();
+            try
+            {
+                if (Directory.Exists(workFolder)) Directory.Delete(workFolder, recursive: true);
+            }
+            finally
+            {
+                importFolders.TryRemove(Path.GetFileName(workFolder), out _);
+            }
         }
+    }
+
+    /// <summary>Validates a received archive and moves it into the list. Callers hold the lock.</summary>
+    private async Task<OperationResult> AddImportedAsync(string zipPath, string workFolder, CancellationToken ct)
+    {
+        if (await ValidateArchiveAsync(zipPath, workFolder, ct) is { } error)
+        {
+            return OperationResult.Fail(error);
+        }
+
+        var manifest = BackupArchive.ReadManifest(zipPath)!;
+        var target = UniquePath(location.Folder, BackupKind.Manual, time.GetUtcNow().UtcDateTime);
+        File.Move(zipPath, target);
+        logger.LogInformation("Imported database backup {File} (made {Created:u} by Javbuddy {Version}).",
+            Path.GetFileName(target), manifest.CreatedUtc, manifest.AppVersion);
+        PublishLastBackup();
+        return OperationResult.Ok();
     }
 
     public async Task<OperationResult> StageRestoreAsync(string fileName, CancellationToken ct = default)
@@ -310,7 +330,8 @@ public sealed class BackupService(
     }
 
     /// <summary>Deletes scratch folders a crashed or killed backup or import left behind. Callers hold the lock and
-    /// every operation removes its own scratch folder before releasing it, so any that exist are leftovers.</summary>
+    /// every operation removes its own scratch folder before releasing it, so any that exist are leftovers, apart from
+    /// those of imports, which are listed in <see cref="importFolders"/>.</summary>
     private void RemoveLeftoverScratchFolders()
     {
         if (!Directory.Exists(location.Folder))
@@ -320,6 +341,7 @@ public sealed class BackupService(
 
         foreach (var folder in Directory.EnumerateDirectories(location.Folder, ".tmp-*"))
         {
+            if (importFolders.ContainsKey(Path.GetFileName(folder))) continue;
             try
             {
                 Directory.Delete(folder, recursive: true);

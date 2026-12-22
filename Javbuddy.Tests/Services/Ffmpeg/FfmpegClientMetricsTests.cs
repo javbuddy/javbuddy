@@ -56,6 +56,33 @@ public sealed class FfmpegClientMetricsTests : IDisposable
     private MetricsRecorder.Measurement Run(string operation, string outcome) =>
         Assert.Single(Of("javbuddy_ffmpeg_runs_total"), m => (string)m.Tags["operation"]! == operation && (string)m.Tags["outcome"]! == outcome);
 
+    private sealed class ThrowingProgress : IProgress<FfmpegProgress>
+    {
+        public int Calls { get; private set; }
+
+        public void Report(FfmpegProgress value)
+        {
+            Calls++;
+            throw new InvalidOperationException("callback failed");
+        }
+    }
+
+    [Fact]
+    public async Task Concat_ProgressCallbackThrows_KeepsDrainingStderrSoFfmpegCanExit()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        // About 400 KB of progress lines, more than a pipe holds: unread, the script would block for good.
+        var ffmpeg = Script("ffmpeg", "i=0; while [ $i -lt 8000 ]; do echo 'frame=1 time=00:00:01.00 bitrate=1000kbits/s speed=1x' >&2; i=$((i+1)); done");
+        var progress = new ThrowingProgress();
+
+        var result = await Client(ffmpeg).ConcatWithChaptersAsync(
+            new FfmpegConcatRequest([new FfmpegConcatPart("/d/1.mp4", "A", 10_000_000)], Path.Combine(dir.FullName, "out.mp4")),
+            progress).WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal(1, progress.Calls);
+    }
+
     [Fact]
     public async Task Probe_Success_CountsARunWithADuration_AndNoMediaSeconds()
     {
