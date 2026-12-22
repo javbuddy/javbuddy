@@ -40,12 +40,12 @@ Put it at `<repo-root>/.scratch/seed-dev-db/`; the directory is ignored.
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../Javbuddy/Javbuddy.csproj" />
+    <ProjectReference Include="../../Javbuddy/Javbuddy.csproj" />
   </ItemGroup>
 </Project>
 ```
@@ -61,6 +61,7 @@ later without guessing which rows were seeded vs. real data, mirroring the
 ```csharp
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -68,7 +69,7 @@ const string prefix = "SEEDTEST"; // change per session so runs don't collide
 const int count = 500; // enough to force Movies.razor's virtualized window to slide
 
 var services = new ServiceCollection();
-services.AddDbContextFactory<AppDbContext>(o => o.UseSqlite("Data Source=../../../Javbuddy/Javbuddy.db"));
+services.AddDbContextFactory<AppDbContext>(o => o.UseSqlite("Data Source=../../Javbuddy/Javbuddy.db;Mode=ReadWrite"));
 var dbFactory = services.BuildServiceProvider().GetRequiredService<IDbContextFactory<AppDbContext>>();
 
 await using var db = await dbFactory.CreateDbContextAsync();
@@ -90,7 +91,8 @@ await db.SaveChangesAsync();
 Console.WriteLine($"Seeded {movies.Count} movies with prefix '{prefix}'.");
 ```
 
-Run with `dotnet run` from the project directory. If it fails with
+Run with `dotnet run` from the project directory (the database path is relative to it).
+`Mode=ReadWrite` makes a wrong path fail instead of creating an empty database. If it fails with
 `error CS0246: The type or namespace name 'ServiceCollection' could not be
 found`, add `using Microsoft.Extensions.DependencyInjection;` — the most
 common first-run error (same as `wrapperspike`).
@@ -106,7 +108,10 @@ Never leave seeded rows in the dev DB once you're done. Delete by the same
 prefix, through the same `DbContext` — not a raw `DELETE` statement:
 
 ```csharp
-var toRemove = await db.Movies.Where(m => m.Code!.StartsWith(prefix)).ToListAsync();
+// DbText.Like, not StartsWith: see docs/database-workflow.md, "Case-insensitive text".
+var toRemove = await db.Movies
+    .Where(m => DbText.Like(m.Code!, SqlLike.StartsWith(prefix), SqlLike.EscapeChar))
+    .ToListAsync();
 db.Movies.RemoveRange(toRemove);
 await db.SaveChangesAsync();
 Console.WriteLine($"Removed {toRemove.Count} seeded movies.");
