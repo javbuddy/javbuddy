@@ -155,6 +155,35 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         }
     }
 
+    /// <summary>What a tool's id arguments may name. An id of something new is added here.</summary>
+    private static readonly string[] IdThings = ["movie", "actor", "tag", "candidate", "download", "file", "album", "photo", "alias", "fetch", "release"];
+
+    /// <summary>Asserts every id argument names its thing (movieId, sourceActorId, tagIds, never a bare id or ids), and
+    /// that an argument taking a list has a plural name and one taking a single id a singular one.</summary>
+    internal static void AssertArgumentNames(IEnumerable<McpClientTool> tools)
+    {
+        foreach (var tool in tools)
+        {
+            foreach (var argument in tool.JsonSchema.TryGetProperty("properties", out var props) ? props.EnumerateObject().ToList() : [])
+            {
+                var type = argument.Value.GetProperty("type");
+                var isList = type.ValueKind == JsonValueKind.Array
+                    ? type.EnumerateArray().Any(t => t.GetString() == "array")
+                    : type.GetString() == "array";
+                Assert.True(!isList || argument.Name.EndsWith('s'), $"{tool.Name}'s {argument.Name} takes a list, so its name should be plural");
+
+                var suffix = new[] { "Ids", "Id" }.FirstOrDefault(s => argument.Name.EndsWith(s, StringComparison.OrdinalIgnoreCase));
+                if (suffix is null)
+                {
+                    continue;
+                }
+                var thing = argument.Name[..^suffix.Length];
+                Assert.True(IdThings.Any(t => thing.EndsWith(t, StringComparison.OrdinalIgnoreCase)), $"{tool.Name}'s {argument.Name} doesn't name what it's the id of (movieId, actorId, ...)");
+                Assert.True(isList == (suffix == "Ids"), $"{tool.Name}'s {argument.Name} should be {(isList ? "plural" : "singular")}");
+            }
+        }
+    }
+
     private async Task<McpClient> ConnectAsync(ApiAppFactory app)
     {
         var transport = new HttpClientTransport(
@@ -276,20 +305,20 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("get_movie")]
     [InlineData("list_movies")]
     [InlineData("list_tasks")]
-    [InlineData("tag_movie", "id")]
-    [InlineData("set_movie_favorite", "id", "isFavorite")]
-    [InlineData("set_actor_favorite", "id", "isFavorite")]
+    [InlineData("tag_movie", "movieId")]
+    [InlineData("set_movie_favorite", "movieId", "isFavorite")]
+    [InlineData("set_actor_favorite", "actorId", "isFavorite")]
     [InlineData("apply_movie_metadata", "fetchId", "fields")]
     [InlineData("bulk_update_movies", "movieIds")]
     [InlineData("search_releases")]
     [InlineData("get_download_history")]
     [InlineData("list_client_torrents")]
     [InlineData("take_over_torrent", "code", "hash")]
-    [InlineData("update_actor", "id")]
+    [InlineData("update_actor", "actorId")]
     [InlineData("add_actor_alias", "actorId", "name")]
     [InlineData("remove_actor_alias", "actorId", "aliasId")]
     [InlineData("create_tag", "name")]
-    [InlineData("update_tag", "id")]
+    [InlineData("update_tag", "tagId")]
     [InlineData("approve_tags", "tagIds")]
     [InlineData("get_actor_photos", "actorId")]
     [InlineData("add_actor_photo", "actorId", "url")]
@@ -351,10 +380,10 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var movie = await SeedAsync(new Movie { Code = "MCPENUM-1", Status = MovieStatus.Missing });
         await using var client = await ConnectAsync(factory);
 
-        var upper = Structured(await CallAsync(client, "set_movie_status", new() { ["id"] = movie.Id, ["status"] = " GOT " }));
-        var number = await CallAsync(client, "set_movie_status", new() { ["id"] = movie.Id, ["status"] = 0 });
-        var numberText = await CallAsync(client, "set_movie_status", new() { ["id"] = movie.Id, ["status"] = "0" });
-        var unknown = await CallAsync(client, "set_movie_status", new() { ["id"] = movie.Id, ["status"] = "missing" });
+        var upper = Structured(await CallAsync(client, "set_movie_status", new() { ["movieId"] = movie.Id, ["status"] = " GOT " }));
+        var number = await CallAsync(client, "set_movie_status", new() { ["movieId"] = movie.Id, ["status"] = 0 });
+        var numberText = await CallAsync(client, "set_movie_status", new() { ["movieId"] = movie.Id, ["status"] = "0" });
+        var unknown = await CallAsync(client, "set_movie_status", new() { ["movieId"] = movie.Id, ["status"] = "missing" });
         var sorted = Structured(await CallAsync(client, "list_movies", new() { ["text"] = "MCPENUM", ["sort"] = "Title", ["status"] = null }));
         var badField = await CallAsync(client, "apply_movie_metadata", new() { ["fetchId"] = "0123456789abcdef", ["fields"] = new[] { "Title", "nope" } });
 
@@ -415,7 +444,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     {
         await using var client = await ConnectAsync(factory);
 
-        var result = await CallAsync(client, "get_movie", new() { ["id"] = 987654 });
+        var result = await CallAsync(client, "get_movie", new() { ["movieId"] = 987654 });
 
         Assert.True(result.IsError);
         Assert.Equal("Not found: No movie has the id 987654.", Text(result));
@@ -428,7 +457,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     {
         await using var client = await ConnectAsync(factory);
 
-        var result = await CallAsync(client, "get_movie", new() { ["id"] = 1, ["code"] = "ABP-1" });
+        var result = await CallAsync(client, "get_movie", new() { ["movieId"] = 1, ["code"] = "ABP-1" });
 
         Assert.True(result.IsError);
         Assert.StartsWith("Invalid arguments:", Text(result));
@@ -449,7 +478,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.Equal(id, second.GetProperty("movie").GetProperty("id").GetInt32());
         Assert.Equal(1, await ReadAsync(db => db.Movies.CountAsync(m => m.Code!.StartsWith("MCPADD"))));
 
-        var updated = Structured(await CallAsync(client, "set_movie_status", new() { ["id"] = id, ["status"] = "got" }));
+        var updated = Structured(await CallAsync(client, "set_movie_status", new() { ["movieId"] = id, ["status"] = "got" }));
 
         Assert.Equal("got", updated.GetProperty("status").GetString());
         Assert.Equal(MovieStatus.Got, await ReadAsync(db => db.Movies.Where(m => m.Id == id).Select(m => m.Status).SingleAsync()));
@@ -464,10 +493,10 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var tagCount = await ReadAsync(db => db.Tags.CountAsync());
         await using var client = await ConnectAsync(factory);
 
-        var tagged = Structured(await CallAsync(client, "tag_movie", new() { ["id"] = movie.Id, ["tagName"] = "mcpapproved" }));
-        var again = Structured(await CallAsync(client, "tag_movie", new() { ["id"] = movie.Id, ["tagName"] = "McpApproved" }));
-        var pending = await CallAsync(client, "tag_movie", new() { ["id"] = movie.Id, ["tagName"] = "McpPending" });
-        var unknown = await CallAsync(client, "tag_movie", new() { ["id"] = movie.Id, ["tagName"] = "McpNoSuchTag" });
+        var tagged = Structured(await CallAsync(client, "tag_movie", new() { ["movieId"] = movie.Id, ["tagName"] = "mcpapproved" }));
+        var again = Structured(await CallAsync(client, "tag_movie", new() { ["movieId"] = movie.Id, ["tagName"] = "McpApproved" }));
+        var pending = await CallAsync(client, "tag_movie", new() { ["movieId"] = movie.Id, ["tagName"] = "McpPending" });
+        var unknown = await CallAsync(client, "tag_movie", new() { ["movieId"] = movie.Id, ["tagName"] = "McpNoSuchTag" });
 
         Assert.Contains(tagged.GetProperty("tags").EnumerateArray(), t => t.GetProperty("id").GetInt32() == approved.Id);
         Assert.Single(again.GetProperty("tags").EnumerateArray());
@@ -487,7 +516,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         await SeedAsync(new MovieTag { MovieId = movie.Id, TagId = tag.Id, IsExplicit = false, FromClips = true });
         await using var client = await ConnectAsync(factory);
 
-        var result = await CallAsync(client, "tag_movie", new() { ["id"] = movie.Id, ["tagId"] = tag.Id });
+        var result = await CallAsync(client, "tag_movie", new() { ["movieId"] = movie.Id, ["tagId"] = tag.Id });
 
         Assert.True(result.IsError is not true, Text(result));
         var link = await ReadAsync(db => db.MovieTags.SingleAsync(mt => mt.MovieId == movie.Id && mt.TagId == tag.Id));
@@ -502,7 +531,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var pending = await SeedAsync(new Tag { Name = "McpPendingById", NeedsReview = true });
         await using var client = await ConnectAsync(factory);
 
-        var result = await CallAsync(client, "tag_movie", new() { ["id"] = movie.Id, ["tagId"] = pending.Id });
+        var result = await CallAsync(client, "tag_movie", new() { ["movieId"] = movie.Id, ["tagId"] = pending.Id });
         var bulk = await CallAsync(client, "bulk_update_movies", new() { ["movieIds"] = new[] { movie.Id }, ["addTagIds"] = new[] { pending.Id } });
 
         Assert.True(result.IsError);
@@ -519,9 +548,9 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var tag = await SeedAsync(new Tag { Name = "McpUntag" });
         await using var client = await ConnectAsync(factory);
 
-        Structured(await CallAsync(client, "tag_movie", new() { ["id"] = movie.Id, ["tagId"] = tag.Id }));
-        var removed = Structured(await CallAsync(client, "untag_movie", new() { ["id"] = movie.Id, ["tagId"] = tag.Id }));
-        var again = Structured(await CallAsync(client, "untag_movie", new() { ["id"] = movie.Id, ["tagId"] = tag.Id }));
+        Structured(await CallAsync(client, "tag_movie", new() { ["movieId"] = movie.Id, ["tagId"] = tag.Id }));
+        var removed = Structured(await CallAsync(client, "untag_movie", new() { ["movieId"] = movie.Id, ["tagId"] = tag.Id }));
+        var again = Structured(await CallAsync(client, "untag_movie", new() { ["movieId"] = movie.Id, ["tagId"] = tag.Id }));
 
         Assert.Empty(removed.GetProperty("tags").EnumerateArray());
         Assert.Empty(again.GetProperty("tags").EnumerateArray());
@@ -559,7 +588,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var movie = await SeedAsync(new Movie { Code = "MCPFETCH-1" });
         await using var client = await ConnectAsync(factory);
 
-        var result = await CallAsync(client, "fetch_movie_metadata", new() { ["id"] = movie.Id });
+        var result = await CallAsync(client, "fetch_movie_metadata", new() { ["movieId"] = movie.Id });
 
         Assert.True(result.IsError);
         Assert.Equal("Not available: javinizer-go isn't configured.", Text(result));
@@ -610,9 +639,9 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         await using var client = await ConnectAsync(factory);
         var expected = new[] { "id", "code", "title", "status", "isFavorite", "hasBrokenBFrames", "tags", "cast", "review", "nfoDrift", "webUrl" };
 
-        var result = await CallAsync(client, "set_broken_bframes", new() { ["id"] = movie.Id, ["value"] = true });
-        var favorite = Structured(await CallAsync(client, "set_movie_favorite", new() { ["id"] = movie.Id, ["isFavorite"] = true }));
-        var detail = Structured(await CallAsync(client, "get_movie", new() { ["id"] = movie.Id }));
+        var result = await CallAsync(client, "set_broken_bframes", new() { ["movieId"] = movie.Id, ["value"] = true });
+        var favorite = Structured(await CallAsync(client, "set_movie_favorite", new() { ["movieId"] = movie.Id, ["isFavorite"] = true }));
+        var detail = Structured(await CallAsync(client, "get_movie", new() { ["movieId"] = movie.Id }));
 
         var state = Structured(result);
         Assert.Equal(expected.Order(), state.EnumerateObject().Select(p => p.Name).Order());
@@ -635,11 +664,11 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var movie = await SeedAsync(new Movie { Code = "MCPREVIEW-1", Status = MovieStatus.Got });
         await using var client = await ConnectAsync(factory);
 
-        var blacklisted = Structured(await CallAsync(client, "review_movie", new() { ["id"] = movie.Id, ["action"] = "blacklist" })).GetProperty("review");
-        var snoozed = Structured(await CallAsync(client, "review_movie", new() { ["id"] = movie.Id, ["action"] = "snooze" })).GetProperty("review");
-        var reviewed = Structured(await CallAsync(client, "review_movie", new() { ["id"] = movie.Id, ["action"] = "reviewed" })).GetProperty("review");
-        var unblacklisted = Structured(await CallAsync(client, "review_movie", new() { ["id"] = movie.Id, ["action"] = "unblacklist" })).GetProperty("review");
-        var detail = Structured(await CallAsync(client, "get_movie", new() { ["id"] = movie.Id })).GetProperty("review");
+        var blacklisted = Structured(await CallAsync(client, "review_movie", new() { ["movieId"] = movie.Id, ["action"] = "blacklist" })).GetProperty("review");
+        var snoozed = Structured(await CallAsync(client, "review_movie", new() { ["movieId"] = movie.Id, ["action"] = "snooze" })).GetProperty("review");
+        var reviewed = Structured(await CallAsync(client, "review_movie", new() { ["movieId"] = movie.Id, ["action"] = "reviewed" })).GetProperty("review");
+        var unblacklisted = Structured(await CallAsync(client, "review_movie", new() { ["movieId"] = movie.Id, ["action"] = "unblacklist" })).GetProperty("review");
+        var detail = Structured(await CallAsync(client, "get_movie", new() { ["movieId"] = movie.Id })).GetProperty("review");
 
         Assert.True(blacklisted.GetProperty("blacklisted").GetBoolean());
         Assert.Equal(JsonValueKind.Null, blacklisted.GetProperty("snoozedUntil").ValueKind);
@@ -656,7 +685,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var movie = await SeedAsync(new Movie { Code = "MCPMETA-1", MetaTitle = "Old", MetaSeries = "Series", MetaStudio = "Kept", MetaDescription = new string('d', 3000) });
         await using var client = await ConnectAsync(factory);
 
-        var result = Structured(await CallAsync(client, "update_movie_metadata", new() { ["id"] = movie.Id, ["title"] = "New", ["series"] = "", ["releaseDate"] = "2024-05-01" }));
+        var result = Structured(await CallAsync(client, "update_movie_metadata", new() { ["movieId"] = movie.Id, ["title"] = "New", ["series"] = "", ["releaseDate"] = "2024-05-01" }));
 
         Assert.Equal("New", result.GetProperty("movie").GetProperty("title").GetString());
         var fields = result.GetProperty("fields");
@@ -708,9 +737,9 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var actor = await SeedAsync(new Actor { FirstName = "Upd", LastName = "Mcpactor", JapaneseNameKanji = "漢字", HeightCm = 160, IsRetired = false });
         await using var client = await ConnectAsync(factory);
 
-        var result = await CallAsync(client, "update_actor", new() { ["id"] = actor.Id, ["japaneseNameKanji"] = "", ["bustCm"] = 85, ["isRetired"] = true });
-        var nothing = await CallAsync(client, "update_actor", new() { ["id"] = actor.Id });
-        var unknown = await CallAsync(client, "update_actor", new() { ["id"] = 987654, ["lastName"] = "X" });
+        var result = await CallAsync(client, "update_actor", new() { ["actorId"] = actor.Id, ["japaneseNameKanji"] = "", ["bustCm"] = 85, ["isRetired"] = true });
+        var nothing = await CallAsync(client, "update_actor", new() { ["actorId"] = actor.Id });
+        var unknown = await CallAsync(client, "update_actor", new() { ["actorId"] = 987654, ["lastName"] = "X" });
 
         var json = Structured(result);
         Assert.Equal(JsonValueKind.Null, json.GetProperty("japaneseNameKanji").ValueKind);
@@ -729,7 +758,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var actor = await SeedAsync(new Actor { FirstName = "Mine", LastName = "Mcpactordup" });
         await using var client = await ConnectAsync(factory);
 
-        var result = await CallAsync(client, "update_actor", new() { ["id"] = actor.Id, ["firstName"] = "Taken" });
+        var result = await CallAsync(client, "update_actor", new() { ["actorId"] = actor.Id, ["firstName"] = "Taken" });
 
         Assert.True(result.IsError);
         Assert.StartsWith("Conflict:", Text(result));
@@ -761,10 +790,10 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var created = Structured(await CallAsync(client, "create_tag", new() { ["name"] = "Mcptag New" }));
         var id = created.GetProperty("id").GetInt32();
         var duplicate = await CallAsync(client, "create_tag", new() { ["name"] = "Mcptag New" });
-        var nested = Structured(await CallAsync(client, "update_tag", new() { ["id"] = id, ["name"] = "Mcptag Renamed", ["parentTagId"] = parent.Id }));
-        var topLevel = Structured(await CallAsync(client, "update_tag", new() { ["id"] = id, ["topLevel"] = true }));
-        var both = await CallAsync(client, "update_tag", new() { ["id"] = id, ["parentTagId"] = parent.Id, ["topLevel"] = true });
-        var clearName = await CallAsync(client, "update_tag", new() { ["id"] = id, ["name"] = "" });
+        var nested = Structured(await CallAsync(client, "update_tag", new() { ["tagId"] = id, ["name"] = "Mcptag Renamed", ["parentTagId"] = parent.Id }));
+        var topLevel = Structured(await CallAsync(client, "update_tag", new() { ["tagId"] = id, ["topLevel"] = true }));
+        var both = await CallAsync(client, "update_tag", new() { ["tagId"] = id, ["parentTagId"] = parent.Id, ["topLevel"] = true });
+        var clearName = await CallAsync(client, "update_tag", new() { ["tagId"] = id, ["name"] = "" });
 
         Assert.False(created.GetProperty("needsReview").GetBoolean());
         Assert.Equal($"Conflict: A tag named \"Mcptag New\" already exists. (tagId {id})", Text(duplicate));
@@ -896,8 +925,8 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         await using var client = await ConnectAsync(factory);
 
         var list = Structured(await CallAsync(client, "list_discovery_candidates", new() { ["studio"] = "mcpone", ["take"] = 1 }));
-        var full = Structured(await CallAsync(client, "get_discovery_candidate", new() { ["id"] = first.Id }));
-        var unknown = await CallAsync(client, "get_discovery_candidate", new() { ["id"] = 987654 });
+        var full = Structured(await CallAsync(client, "get_discovery_candidate", new() { ["candidateId"] = first.Id }));
+        var unknown = await CallAsync(client, "get_discovery_candidate", new() { ["candidateId"] = 987654 });
 
         Assert.Equal(2, list.GetProperty("total").GetInt32());
         var item = Assert.Single(list.GetProperty("items").EnumerateArray());
@@ -1243,8 +1272,8 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         factory.QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(true);
         await using var client = await ConnectAsync();
 
-        var unknown = await CallAsync(client, "remove_download", new() { ["ids"] = new[] { row.Id, 987654 } });
-        var removed = Structured(await CallAsync(client, "remove_download", new() { ["ids"] = new[] { row.Id } }));
+        var unknown = await CallAsync(client, "remove_download", new() { ["downloadIds"] = new[] { row.Id, 987654 } });
+        var removed = Structured(await CallAsync(client, "remove_download", new() { ["downloadIds"] = new[] { row.Id } }));
 
         Assert.StartsWith("Not found:", Text(unknown));
         Assert.Equal([row.Id], removed.GetProperty("removed").EnumerateArray().Select(i => i.GetInt32()));
@@ -1261,9 +1290,72 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         factory.QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(false);
         await using var client = await ConnectAsync();
 
-        var result = await CallAsync(client, "remove_download", new() { ["ids"] = new[] { row.Id } });
+        var result = await CallAsync(client, "remove_download", new() { ["downloadIds"] = new[] { row.Id } });
 
         Assert.True(result.IsError);
+        Assert.Null((await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == row.Id))).RemovedFromClientAt);
+    }
+
+    [Fact]
+    public async Task ToolsList_IdArgumentsNameTheirThing_AndListsArePlural()
+    {
+        await using var client = await ConnectAsync();
+
+        // With Mcp__AllowDestructive=true, so every tool there is.
+        McpEndpointsTests.AssertArgumentNames(await client.ListToolsAsync(cancellationToken: CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData("delete_movie", "id", "delete_movie requires movieId; it takes movieId. (arguments: movieId)")]
+    [InlineData("delete_actor", "id", "delete_actor requires actorId; it takes actorId. (arguments: actorId)")]
+    [InlineData("delete_tag", "id", "delete_tag requires tagId; it takes tagId. (arguments: tagId)")]
+    [InlineData("update_tag", "id", "update_tag requires tagId; it takes tagId, name, parentTagId, topLevel. (arguments: tagId)")]
+    [InlineData("dismiss_discovery_candidate", "id", "dismiss_discovery_candidate requires candidateId; it takes candidateId. (arguments: candidateId)")]
+    [InlineData("merge_actors", "sourceId", "merge_actors requires sourceActorId, targetActorId; it takes sourceActorId, targetActorId. (arguments: sourceActorId, targetActorId)")]
+    [InlineData("get_movie", "id", "Send either movieId or code, not both.")]
+    [InlineData("get_actor", "id", "Send either actorId or the actor's name, not both.")]
+    public async Task AnOldArgumentName_IsAToolErrorNamingTheRightOnes(string tool, string old, string error)
+    {
+        await using var client = await ConnectAsync();
+
+        var result = await CallAsync(client, tool, new() { [old] = 1 });
+
+        Assert.True(result.IsError);
+        Assert.Equal($"Invalid arguments: {error}", Text(result));
+    }
+
+    [Fact]
+    public async Task ArgumentsAClientAddsToEveryCall_AreIgnored()
+    {
+        var movie = await SeedAsync(new Movie { Code = "MCPEXTRA-1" });
+        await using var client = await ConnectAsync();
+
+        // What n8n's AI Agent sends along with the tool's own arguments.
+        var status = await CallAsync(client, "get_queue_status", new() { ["toolCallId"] = "call_1", ["sessionId"] = "s" });
+        var detail = Structured(await CallAsync(client, "get_movie", new() { ["movieId"] = movie.Id, ["toolCallId"] = "call_2", ["chatInput"] = "hi" }));
+
+        Assert.True(status.IsError is not true, Text(status));
+        Assert.Equal(movie.Id, detail.GetProperty("id").GetInt32());
+    }
+
+    [Fact]
+    public async Task RemoveDownload_WithoutItsIds_OrUnderTheOldName_RemovesNothing()
+    {
+        var movie = await SeedAsync(new Movie { Code = "MCPRM-3" });
+        var row = await SeedAsync(new TorrentDownload { MovieId = movie.Id, MovieCode = "MCPRM-3", Hash = "mcprm3hash", Status = TorrentDownloadStatus.Seeding });
+        factory.QBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://qbittorrent.test");
+        factory.QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(true);
+        await using var client = await ConnectAsync();
+
+        var old = await CallAsync(client, "remove_download", new() { ["ids"] = new[] { row.Id } });
+        var none = await CallAsync(client, "remove_download", []);
+        var nothing = await CallAsync(client, "remove_download", new() { ["downloadIds"] = null });
+        var empty = await CallAsync(client, "remove_download", new() { ["downloadIds"] = Array.Empty<int>() });
+
+        Assert.All([old, none, nothing], r => Assert.Equal("Invalid arguments: remove_download requires downloadIds; it takes downloadIds. (arguments: downloadIds)", Text(r)));
+        Assert.Equal("Invalid arguments: downloadIds must hold between 1 and 200 ids. (arguments: downloadIds)", Text(empty));
+        Assert.All([old, none, nothing, empty], r => Assert.True(r.IsError));
+        await factory.QBittorrent.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
         Assert.Null((await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == row.Id))).RemovedFromClientAt);
     }
 
@@ -1288,8 +1380,8 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
             Assert.Equal(["MCPDEL-1.mp4"], preview.GetProperty("files").EnumerateArray().Select(f => f.GetProperty("path").GetString()));
             await using var client = await ConnectAsync();
 
-            var result = await CallAsync(client, "delete_movie", new() { ["id"] = movie.Id });
-            var again = await CallAsync(client, "delete_movie", new() { ["id"] = movie.Id });
+            var result = await CallAsync(client, "delete_movie", new() { ["movieId"] = movie.Id });
+            var again = await CallAsync(client, "delete_movie", new() { ["movieId"] = movie.Id });
 
             var json = Structured(result);
             Assert.Equal("movie", json.GetProperty("kind").GetString());
@@ -1320,8 +1412,8 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         var actor = await SeedAsync(new Actor { FirstName = "Gone", LastName = "Mcpdelactor" });
         await using var client = await ConnectAsync();
 
-        var json = Structured(await CallAsync(client, "delete_actor", new() { ["id"] = actor.Id }));
-        var unknown = await CallAsync(client, "delete_actor", new() { ["id"] = 987654 });
+        var json = Structured(await CallAsync(client, "delete_actor", new() { ["actorId"] = actor.Id }));
+        var unknown = await CallAsync(client, "delete_actor", new() { ["actorId"] = 987654 });
 
         Assert.Equal("actor", json.GetProperty("kind").GetString());
         Assert.Equal("Mcpdelactor Gone", json.GetProperty("name").GetString());
@@ -1339,9 +1431,9 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         var actorTag = await SeedAsync(new Tag { Name = "Mcpdeltag Actor Tag", IsActorTag = true });
         await using var client = await ConnectAsync();
 
-        var json = Structured(await CallAsync(client, "delete_tag", new() { ["id"] = tag.Id }));
-        var withSubtags = await CallAsync(client, "delete_tag", new() { ["id"] = parent.Id });
-        var onActorTag = await CallAsync(client, "delete_tag", new() { ["id"] = actorTag.Id });
+        var json = Structured(await CallAsync(client, "delete_tag", new() { ["tagId"] = tag.Id }));
+        var withSubtags = await CallAsync(client, "delete_tag", new() { ["tagId"] = parent.Id });
+        var onActorTag = await CallAsync(client, "delete_tag", new() { ["tagId"] = actorTag.Id });
 
         Assert.Equal("tag", json.GetProperty("kind").GetString());
         Assert.Equal("Mcpdeltag One", json.GetProperty("name").GetString());
@@ -1379,10 +1471,10 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         var target = await SeedAsync(new Actor { FirstName = "Target", LastName = "Mcpmerge" });
         await using var client = await ConnectAsync();
 
-        var self = await CallAsync(client, "merge_actors", new() { ["sourceId"] = target.Id, ["targetId"] = target.Id });
-        var unknownTarget = await CallAsync(client, "merge_actors", new() { ["sourceId"] = source.Id, ["targetId"] = 987654 });
-        var json = Structured(await CallAsync(client, "merge_actors", new() { ["sourceId"] = source.Id, ["targetId"] = target.Id }));
-        var again = await CallAsync(client, "merge_actors", new() { ["sourceId"] = source.Id, ["targetId"] = target.Id });
+        var self = await CallAsync(client, "merge_actors", new() { ["sourceActorId"] = target.Id, ["targetActorId"] = target.Id });
+        var unknownTarget = await CallAsync(client, "merge_actors", new() { ["sourceActorId"] = source.Id, ["targetActorId"] = 987654 });
+        var json = Structured(await CallAsync(client, "merge_actors", new() { ["sourceActorId"] = source.Id, ["targetActorId"] = target.Id }));
+        var again = await CallAsync(client, "merge_actors", new() { ["sourceActorId"] = source.Id, ["targetActorId"] = target.Id });
 
         Assert.StartsWith("Refused:", Text(self));
         Assert.Equal("Not found: No actor has the id 987654.", Text(unknownTarget));
@@ -1404,12 +1496,12 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         await SeedAsync(new MovieTag { MovieId = movie.Id, TagId = first.Id, IsExplicit = true });
         await using var client = await ConnectAsync();
 
-        var none = await CallAsync(client, "merge_tags", new() { ["sourceIds"] = Array.Empty<int>(), ["targetId"] = target.Id });
-        var unknown = await CallAsync(client, "merge_tags", new() { ["sourceIds"] = new[] { first.Id, 987654 }, ["targetId"] = target.Id });
-        var onlyTarget = await CallAsync(client, "merge_tags", new() { ["sourceIds"] = new[] { target.Id }, ["targetId"] = target.Id });
-        var json = Structured(await CallAsync(client, "merge_tags", new() { ["sourceIds"] = new[] { first.Id, second.Id, target.Id }, ["targetId"] = target.Id, ["createReplacementRule"] = true }));
+        var none = await CallAsync(client, "merge_tags", new() { ["sourceTagIds"] = Array.Empty<int>(), ["targetTagId"] = target.Id });
+        var unknown = await CallAsync(client, "merge_tags", new() { ["sourceTagIds"] = new[] { first.Id, 987654 }, ["targetTagId"] = target.Id });
+        var onlyTarget = await CallAsync(client, "merge_tags", new() { ["sourceTagIds"] = new[] { target.Id }, ["targetTagId"] = target.Id });
+        var json = Structured(await CallAsync(client, "merge_tags", new() { ["sourceTagIds"] = new[] { first.Id, second.Id, target.Id }, ["targetTagId"] = target.Id, ["createReplacementRule"] = true }));
 
-        Assert.Equal("Invalid arguments: sourceIds must hold between 1 and 500 ids. (arguments: sourceIds)", Text(none));
+        Assert.Equal("Invalid arguments: sourceTagIds must hold between 1 and 500 ids. (arguments: sourceTagIds)", Text(none));
         Assert.Equal("Not found: No tag has the id 987654.", Text(unknown));
         Assert.StartsWith("Refused:", Text(onlyTarget));
         Assert.Equal("merge", json.GetProperty("action").GetString());

@@ -111,13 +111,13 @@ public sealed class McpMovieTools(
 
     [McpServerTool(Name = "get_movie", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(MovieDetail))]
-    [Description("One movie with its metadata, tags, cast, versions (files) and flags, by id or by code. A code matches ignoring case, hyphens, zero-padding and distributor prefixes; matchedCode says what it matched.")]
+    [Description("One movie with its metadata, tags, cast, versions (files) and flags, by movieId or by code. A code matches ignoring case, hyphens, zero-padding and distributor prefixes; matchedCode says what it matched.")]
     public async Task<CallToolResult> GetMovie(
-        [Description("The movie's id.")] int? id = null,
-        [Description("The movie's code, instead of id.")] string? code = null,
+        [Description("The movie's id (id in movie results).")] int? movieId = null,
+        [Description("The movie's code, instead of movieId.")] string? code = null,
         CancellationToken ct = default)
     {
-        var resolved = await McpResolvers.ResolveMovieAsync(id, code, matcher, details, ct);
+        var resolved = await McpResolvers.ResolveMovieAsync(movieId, code, matcher, details, ct);
         if (!resolved.IsSuccess) return McpToolResults.Error(resolved.Error);
         var movie = await ApiMovieOperations.ToDetailAsync(resolved.Value.Movie, resolved.Value.MatchedCode, details, PathBase, ct);
         return McpToolResults.Ok(movie, MovieSummaryLine(movie));
@@ -127,11 +127,11 @@ public sealed class McpMovieTools(
         UseStructuredContent = true, OutputSchemaType = typeof(NfoStatus))]
     [Description("The movie's .nfo file checked against Javbuddy's metadata (drift direction and conflicts), with the .nfo Javbuddy would write. Changes nothing: neither the .nfo nor the drift recorded on the movie.")]
     public async Task<CallToolResult> GetMovieNfoStatus(
-        [Description("The movie's id.")] int? id = null,
-        [Description("The movie's code, instead of id.")] string? code = null,
+        [Description("The movie's id (id in movie results).")] int? movieId = null,
+        [Description("The movie's code, instead of movieId.")] string? code = null,
         CancellationToken ct = default)
     {
-        var resolved = await McpResolvers.ResolveMovieAsync(id, code, matcher, details, ct);
+        var resolved = await McpResolvers.ResolveMovieAsync(movieId, code, matcher, details, ct);
         if (!resolved.IsSuccess) return McpToolResults.Error(resolved.Error);
         var movie = resolved.Value.Movie;
         return McpToolResults.From(
@@ -143,11 +143,11 @@ public sealed class McpMovieTools(
         UseStructuredContent = true, OutputSchemaType = typeof(MovieClipList))]
     [Description("A movie's scenes, highlights and apexes, with their time ranges, tags (own, inherited, rolled up), actors and media URLs.")]
     public async Task<CallToolResult> GetMovieClips(
-        [Description("The movie's id.")] int? id = null,
-        [Description("The movie's code, instead of id.")] string? code = null,
+        [Description("The movie's id (id in movie results).")] int? movieId = null,
+        [Description("The movie's code, instead of movieId.")] string? code = null,
         CancellationToken ct = default)
     {
-        var resolved = await McpResolvers.ResolveMovieAsync(id, code, matcher, details, ct);
+        var resolved = await McpResolvers.ResolveMovieAsync(movieId, code, matcher, details, ct);
         if (!resolved.IsSuccess) return McpToolResults.Error(resolved.Error);
         var movie = resolved.Value.Movie;
         return McpToolResults.From(
