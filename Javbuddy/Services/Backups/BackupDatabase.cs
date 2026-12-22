@@ -2,6 +2,7 @@ using System.Data;
 using Javbuddy.Data;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Javbuddy.Services.Backups;
 
@@ -16,6 +17,8 @@ public sealed record DatabaseSummary(IReadOnlyList<string> AppliedMigrations, in
 /// snapshot or staged copy, and restoring one into Postgres.</summary>
 public static class BackupDatabase
 {
+    private const int RestoreTimeoutSeconds = 600;
+
     private static string Standalone(string path) => new SqliteConnectionStringBuilder
     {
         DataSource = path,
@@ -115,13 +118,24 @@ public static class BackupDatabase
     {
         await using var source = OpenContext(backupPath);
         await source.Database.MigrateAsync(ct);
-        await using var target = OpenPostgres(postgresConnectionString);
+        await using var target = OpenPostgres(WithRestoreTimeout(postgresConnectionString));
         await using var transaction = await target.Database.BeginTransactionAsync(ct);
         await PostgresMaintenance.TruncateAllAsync(target.Database, target.Model, ct);
         var rows = await DatabaseCopier.CopyAllAsync(source, target, ct);
         await PostgresMaintenance.ResetIdentitySequencesAsync(target.Database, target.Model, ct);
         await transaction.CommitAsync(ct);
         return rows;
+    }
+
+    /// <summary>The connection string with at least 10 minutes per statement: a large library's can outlast the 30-second
+    /// default, and there is still a limit, since the app waits for the restore to start. Set here rather than on the
+    /// context, because the commit only follows the connection string's timeout.</summary>
+    private static string WithRestoreTimeout(string connectionString)
+    {
+        var builder = new NpgsqlConnectionStringBuilder(connectionString);
+        // 0 means no limit.
+        if (builder.CommandTimeout is > 0 and < RestoreTimeoutSeconds) builder.CommandTimeout = RestoreTimeoutSeconds;
+        return builder.ToString();
     }
 
     /// <summary>A context on the Postgres database without the app's interceptors, so a copy is exact.</summary>

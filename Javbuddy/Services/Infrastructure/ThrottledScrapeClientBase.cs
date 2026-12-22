@@ -48,6 +48,8 @@ public abstract class ThrottledScrapeClientBase<TSettings>(
     {
         var client = httpClientFactory.CreateClient();
         client.Timeout = TimeSpan.FromSeconds(15);
+        // GetAsync and PostAsync buffer the whole body, and throw an HttpRequestException past this.
+        client.MaxResponseContentBufferSize = ScraperDefaults.MaxPageBytes;
         client.DefaultRequestHeaders.UserAgent.Clear();
         client.DefaultRequestHeaders.UserAgent.ParseAdd(ScraperDefaults.BrowserUserAgent);
         client.DefaultRequestHeaders.Accept.Clear();

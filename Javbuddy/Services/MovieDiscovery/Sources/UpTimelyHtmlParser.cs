@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text.RegularExpressions;
+using Javbuddy.Services.Infrastructure;
 
 namespace Javbuddy.Services.MovieDiscovery.Sources;
 
@@ -10,60 +12,63 @@ namespace Javbuddy.Services.MovieDiscovery.Sources;
 /// site's real markup — so one parser handles all of them; only
 /// the domain baked into card/actress links and the studio's display name vary per site, supplied
 /// via the constructor instead of one parser subclass per studio.</summary>
-public partial class UpTimelyHtmlParser
+public partial class UpTimelyHtmlParser(string baseUrl, string studio)
 {
-    private readonly string studio;
-    private readonly Regex cardRegex;
-    private readonly Regex actressLinkRegex;
-    private readonly Regex performerLinkRegex;
+    // Compiled once per site: a parser is created with every DI scope, and compiling a regex is slow.
+    private static readonly ConcurrentDictionary<string, SiteRegexes> RegexesByBaseUrl = new(StringComparer.Ordinal);
 
-    public UpTimelyHtmlParser(string baseUrl, string studio)
+    private readonly SiteRegexes regexes = RegexesByBaseUrl.GetOrAdd(baseUrl, SiteRegexes.For);
+
+    /// <summary>The patterns that contain the site's own domain.</summary>
+    private sealed record SiteRegexes(Regex Card, Regex ActressLink, Regex PerformerLink)
     {
-        this.studio = studio;
-        var escapedBaseUrl = Regex.Escape(baseUrl);
+        private static readonly TimeSpan Timeout = TimeSpan.FromMilliseconds(ScraperDefaults.RegexTimeoutMilliseconds);
 
-        // Shared card markup between both listing pages — identical on every site apart from the
-        // domain in the detail-page href.
-        cardRegex = new Regex(
-            $"""<div class="item">\s*<div class="c-card">.*?href="{escapedBaseUrl}/works/detail/(?<code>[A-Za-z0-9]+)".*?data-src="(?<cover>[^"]+)".*?<p class="text">(?<title>[^<]*)</p>""",
-            RegexOptions.Singleline | RegexOptions.Compiled);
-
-        actressLinkRegex = new Regex(
-            $"""href="{escapedBaseUrl}/actress/detail/\d+"[^>]*>(?<name>[^<]+)</a>""",
-            RegexOptions.Compiled);
-
-        performerLinkRegex = new Regex(
-            $"""href="{escapedBaseUrl}/(?:actress|actor)/detail/\d+"[^>]*>(?<name>[^<]+)</a>""",
-            RegexOptions.Compiled);
+        public static SiteRegexes For(string baseUrl)
+        {
+            var escapedBaseUrl = Regex.Escape(baseUrl);
+            return new SiteRegexes(
+                // Shared card markup between both listing pages — identical on every site apart from the
+                // domain in the detail-page href.
+                Card: new Regex(
+                    $"""<div class="item">\s*<div class="c-card">.*?href="{escapedBaseUrl}/works/detail/(?<code>[A-Za-z0-9]+)".*?data-src="(?<cover>[^"]+)".*?<p class="text">(?<title>[^<]*)</p>""",
+                    RegexOptions.Singleline | RegexOptions.Compiled, Timeout),
+                ActressLink: new Regex(
+                    $"""href="{escapedBaseUrl}/actress/detail/\d+"[^>]*>(?<name>[^<]+)</a>""",
+                    RegexOptions.Compiled, Timeout),
+                PerformerLink: new Regex(
+                    $"""href="{escapedBaseUrl}/(?:actress|actor)/detail/\d+"[^>]*>(?<name>[^<]+)</a>""",
+                    RegexOptions.Compiled, Timeout));
+        }
     }
 
     // Same per-date header format on every site, e.g. "<p>2026年9月15日発売</p>".
-    [GeneratedRegex(@"<p>(?<y>\d{4})年(?<m>\d{1,2})月(?<d>\d{1,2})日発売</p>")]
+    [GeneratedRegex(@"<p>(?<y>\d{4})年(?<m>\d{1,2})月(?<d>\d{1,2})日発売</p>", RegexOptions.None, ScraperDefaults.RegexTimeoutMilliseconds)]
     private static partial Regex ReleaseDateHeaderRegex();
 
     // The detail page's own image gallery is a Swiper carousel, identical markup on every site.
-    [GeneratedRegex(""""<div class="swiper-slide">\s*<img class="swiper-lazy" data-src="(?<image>[^"]+)"""")]
+    [GeneratedRegex(""""<div class="swiper-slide">\s*<img class="swiper-lazy" data-src="(?<image>[^"]+)"""", RegexOptions.None, ScraperDefaults.RegexTimeoutMilliseconds)]
     private static partial Regex GalleryImageRegex();
 
     // The detail page's "女優" (actress) field, identical structure on every site.
     [GeneratedRegex(
         """<div class="th">女優</div>\s*<div class="td">(?<body>.*?)(?:(?:</div>\s*)*(?:<div class="item">\s*)?<div class="th">|</div>\s*</div>\s*</div>|$)""",
-        RegexOptions.Singleline)]
+        RegexOptions.Singleline, ScraperDefaults.RegexTimeoutMilliseconds)]
     private static partial Regex ActressSectionRegex();
 
     // The detail page's "男優" (male actor) field when present.
     [GeneratedRegex(
         """<div class="th">男優</div>\s*<div class="td">(?<body>.*?)(?:(?:</div>\s*)*(?:<div class="item">\s*)?<div class="th">|</div>\s*</div>\s*</div>|$)""",
-        RegexOptions.Singleline)]
+        RegexOptions.Singleline, ScraperDefaults.RegexTimeoutMilliseconds)]
     private static partial Regex ActorSectionRegex();
 
-    [GeneratedRegex(@"<a [^>]*>(?<name>[^<]+)</a>")]
+    [GeneratedRegex(@"<a [^>]*>(?<name>[^<]+)</a>", RegexOptions.None, ScraperDefaults.RegexTimeoutMilliseconds)]
     private static partial Regex TagLinkRegex();
 
     // Every site's own "品番" (product code) field and detail-page URL slug have no hyphen (e.g.
     // "SIVR501") — normalized here to match the hyphenated convention javinizer-go/DMM use (e.g.
     // "SIVR-501") and that the rest of Javbuddy's Movie.Code values follow.
-    [GeneratedRegex(@"^(?<prefix>[A-Za-z]+)(?<num>\d+)$")]
+    [GeneratedRegex(@"^(?<prefix>[A-Za-z]+)(?<num>\d+)$", RegexOptions.None, ScraperDefaults.RegexTimeoutMilliseconds)]
     private static partial Regex CodeFormatRegex();
 
     public IReadOnlyList<DiscoveredMovieItem> ParseReleaseListing(string html)
@@ -78,7 +83,7 @@ public partial class UpTimelyHtmlParser
             .ToList();
 
         var items = new List<DiscoveredMovieItem>();
-        foreach (Match card in cardRegex.Matches(html))
+        foreach (Match card in regexes.Card.Matches(html))
         {
             var releaseDate = headers
                 .Where(h => h.Index <= card.Index)
@@ -92,7 +97,7 @@ public partial class UpTimelyHtmlParser
     public IReadOnlyList<DiscoveredMovieItem> ParseReserveListing(string html) =>
         // Only one release-window header for the whole page, not per item, so exact per-item
         // release dates aren't available here.
-        cardRegex.Matches(html)
+        regexes.Card.Matches(html)
             .Select(card => BuildItem(card, releaseDate: null, isUpcoming: true))
             .ToList();
 
@@ -118,7 +123,7 @@ public partial class UpTimelyHtmlParser
 
         var maleActorNames = ParseMaleActorNames(html).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        return actressLinkRegex.Matches(section.Groups["body"].Value)
+        return regexes.ActressLink.Matches(section.Groups["body"].Value)
             .Select(match => WebUtility.HtmlDecode(match.Groups["name"].Value.Trim()))
             .Where(name => !maleActorNames.Contains(name))
             .Distinct(StringComparer.Ordinal)
@@ -131,7 +136,7 @@ public partial class UpTimelyHtmlParser
         if (!section.Success) return [];
 
         var body = section.Groups["body"].Value;
-        var links = performerLinkRegex.Matches(body);
+        var links = regexes.PerformerLink.Matches(body);
         if (links.Count > 0)
         {
             return links

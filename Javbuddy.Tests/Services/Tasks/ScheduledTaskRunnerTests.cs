@@ -657,4 +657,28 @@ public class ScheduledTaskRunnerTests
         Assert.True((completion.StartedUtc - run.StartedAt!.Value).Duration() < TimeSpan.FromMicroseconds(1));
         Assert.Null(tracker.GetLastSuccess("Timed"));
     }
+
+    [Fact]
+    public async Task RunAsync_AProgressReportAfterTheRunEnded_IsDropped()
+    {
+        using var factory = new TestDbContextFactory();
+        var notifier = new ScheduledTaskChangeNotifier();
+        var updates = 0;
+        notifier.ProgressChanged += _ => Interlocked.Increment(ref updates);
+        IProgress<TaskProgress>? kept = null;
+        var task = new FakeTask("Late", (_, progress) =>
+        {
+            kept = progress;
+            return Task.FromResult<string?>(null);
+        });
+        await CreateRunner(factory, notifier: notifier).RunAsync(task, CancellationToken.None);
+
+        kept!.Report(new TaskProgress(5, 10));
+
+        // The write would run in the background.
+        await Task.Delay(200);
+        Assert.Equal(0, updates);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Null((await db.ScheduledTaskRuns.SingleAsync()).ProgressCurrent);
+    }
 }

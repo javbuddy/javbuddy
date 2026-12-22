@@ -104,6 +104,8 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
     public const string NotConfiguredMessage = "Set a base URL and API key first.";
     public const string ApiKeyRejectedMessage = "qBittorrent rejected the API key. Check the key; API keys need qBittorrent 5.2.0 or later.";
 
+    public const string NotAddedMessage = "qBittorrent didn't add the torrent; it probably has it already.";
+
     protected override string ServiceName => "qBittorrent";
     protected override string HttpClientName => "QBittorrent";
 
@@ -215,17 +217,19 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
                 using var addResponse = await client.SendAsync(addRequest, token);
                 if (IsRejected(addResponse)) return new QBittorrentAddResult(false, ApiKeyRejectedMessage);
 
-                var body = await addResponse.Content.ReadAsStringAsync(token);
+                // 5.2.0 and later (the first with API keys) answer 409, without a reason, when they added nothing,
+                // which for a single torrent nearly always means it is already there.
+                if (addResponse.StatusCode == HttpStatusCode.Conflict) return new QBittorrentAddResult(false, NotAddedMessage);
 
+                var body = await addResponse.Content.ReadAsStringAsync(token);
                 if (!addResponse.IsSuccessStatusCode)
                 {
                     return new QBittorrentAddResult(false, $"qBittorrent returned {(int)addResponse.StatusCode}: {body}");
                 }
 
-                if (body.Contains("Fails", StringComparison.OrdinalIgnoreCase))
-                {
-                    return new QBittorrentAddResult(false, "qBittorrent rejected the torrent.");
-                }
+                // How a version before 5.2.0 says the same, with a 200. It doesn't know API keys, but lets Javbuddy in when
+                // its authentication is bypassed for Javbuddy's address, and the grab would then count as sent.
+                if (body.Trim() == "Fails.") return new QBittorrentAddResult(false, NotAddedMessage);
 
                 return new QBittorrentAddResult(true, null);
             },

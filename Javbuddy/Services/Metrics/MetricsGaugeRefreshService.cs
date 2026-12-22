@@ -65,6 +65,10 @@ public class MetricsGaugeRefreshService(
                 }
                 first = false;
             }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
             catch (Exception ex)
             {
                 logger.LogError(ex, "Failed to refresh gauge metrics.");

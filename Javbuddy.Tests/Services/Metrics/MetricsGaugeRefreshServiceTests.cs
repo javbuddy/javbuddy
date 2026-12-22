@@ -504,4 +504,33 @@ public class MetricsGaugeRefreshServiceTests
         Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_image_cache_files" && (int)m.Value! == 3);
         Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_last_backup_age_seconds");
     }
+
+    [Fact]
+    public async Task StoppingDuringARefresh_IsNotLoggedAsAnError()
+    {
+        using var factory = new TestDbContextFactory();
+        var refreshing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cache = Substitute.For<IImageCacheMaintenanceService>();
+        cache.GetStatsAsync(Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            refreshing.SetResult();
+            await Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>());
+            return new ImageCacheStats(0, 0, 0, 0, 0, 0);
+        });
+        var services = new ServiceCollection()
+            .AddSingleton<Microsoft.EntityFrameworkCore.IDbContextFactory<Javbuddy.Data.AppDbContext>>(factory)
+            .AddSingleton(Substitute.For<IBackupService>())
+            .AddSingleton(cache)
+            .BuildServiceProvider();
+        using var metrics = new JavbuddyMetrics();
+        var logger = Substitute.For<Microsoft.Extensions.Logging.ILogger<MetricsGaugeRefreshService>>();
+        using var service = new MetricsGaugeRefreshService(services.GetRequiredService<IServiceScopeFactory>(), metrics, logger);
+
+        await service.StartAsync(CancellationToken.None);
+        await refreshing.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await service.StopAsync(CancellationToken.None);
+        await service.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.DoesNotContain(logger.ReceivedCalls(), c => c.GetMethodInfo().Name == "Log");
+    }
 }
