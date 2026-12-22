@@ -22,3 +22,6 @@ services:
       retries: 3
       start_period: 5m
     restart: unless-stopped
+    # On stop, Javbuddy lets running requests and background jobs finish or cancel for up to 30 s. Docker's
+    # default of 10 s would kill it in the middle.
+    stop_grace_period: 35s

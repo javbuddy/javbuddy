@@ -555,6 +555,7 @@ spec:
       securityContext:
         runAsNonRoot: true
         fsGroup: 1654
+      terminationGracePeriodSeconds: 35   # Javbuddy takes up to 30 s to shut down, the default
       containers:
         - name: javbuddy
           image: ghcr.io/javbuddy/javbuddy:latest   # or pin a release, e.g. :1.0.0

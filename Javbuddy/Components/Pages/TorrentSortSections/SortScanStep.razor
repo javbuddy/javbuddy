@@ -45,7 +45,7 @@ else
         <div class="sort-file-header-toolbar mt-3">
             <div class="d-flex align-items-center gap-2 flex-wrap">
                 <span class="text-muted small"><strong>@Step.SelectedFilePaths.Count</strong> of @nonDirFiles.Count file(s) selected</span>
-                <input class="form-control form-control-sm sort-filter-input" placeholder="Filter files…" @bind="Step.ScanFileFilter" @bind:event="oninput" />
+                <input class="form-control form-control-sm sort-filter-input" placeholder="Filter files…" aria-label="Filter files" @bind="Step.ScanFileFilter" @bind:event="oninput" />
             </div>
             <div class="btn-group btn-group-sm">
                 <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="Step.SelectMatchedFiles">Select matched</button>

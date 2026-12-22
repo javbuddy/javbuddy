@@ -207,6 +207,34 @@ public class SystemTasksTests : InteractiveBunitContext
     }
 
     [Fact]
+    public void QueuedBanner_GoesAwayAfterAFewSeconds()
+    {
+        SetUpServices();
+        var cut = Render<SystemTasks>();
+
+        cut.Find(".tasks-run-btn").Click();
+        cut.WaitForAssertion(() => Assert.Contains("Image Cache queued.", cut.Markup), TimeSpan.FromSeconds(5));
+
+        cut.WaitForAssertion(() => Assert.DoesNotContain("Image Cache queued.", cut.Markup), TimeSpan.FromSeconds(15));
+    }
+
+    [Fact]
+    public void ARunThatFails_ShowsItsErrorWithoutTheQueuedBanner()
+    {
+        SetUpServices();
+        var rows = new ScheduledTaskOverview([new ScheduledTaskRow("Image Cache", "Cache images", TimeSpan.FromHours(1), null, null, DateTime.UtcNow)], []);
+        var overview = Substitute.For<IScheduledTaskOverviewService>();
+        overview.GetOverviewAsync(Arg.Any<CancellationToken>()).Returns(_ => Task.FromResult(rows), _ => throw new InvalidOperationException("database is locked"));
+        Services.AddSingleton(overview);
+        var cut = Render<SystemTasks>();
+
+        cut.Find(".tasks-run-btn").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("Could not run Image Cache", cut.Markup), TimeSpan.FromSeconds(5));
+        Assert.DoesNotContain("Image Cache queued.", cut.Markup);
+    }
+
+    [Fact]
     public async Task ScheduledTasksChangedElsewhere_RefreshesQueue()
     {
         var (factory, notifier) = SetUpServices();

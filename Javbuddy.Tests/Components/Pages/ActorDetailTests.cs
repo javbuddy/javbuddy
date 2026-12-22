@@ -6,6 +6,7 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.ActorEnrichment;
 using Javbuddy.Services.Actors;
+using Javbuddy.Services.Images;
 using Javbuddy.Services.Jellyfin;
 using Javbuddy.Services.MinnanoAv;
 using Javbuddy.Services.Movies;
@@ -29,6 +30,7 @@ public class ActorDetailTests : InteractiveBunitContext
 
     public ActorDetailTests()
     {
+        Services.AddSingleton(ImageUploadSettings.Default);
         // The Scenes, Highlights and Apexes sections: empty unless a test gives them clips.
         sceneWall.GetPageAsync(Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new SceneWallPage([], 0));

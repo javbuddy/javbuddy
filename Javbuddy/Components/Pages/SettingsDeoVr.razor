@@ -358,25 +358,20 @@ else
         public string Name { get; set; } = string.Empty;
         public MovieGridFilterState Filter { get; } = new();
 
-        // No status: the DeoVR lists only ever hold Got movies (MovieGridQueryService.GetWithFilesAsync).
-        public MovieGridFilter ToFilter() => new(
-            Library: string.IsNullOrEmpty(Filter.Library) ? null : Filter.Library,
-            Resolutions: Filter.Resolutions.ToList(),
-            ScanTypes: Filter.ScanTypes.ToList(),
-            ContentTypes: Filter.ContentTypes.ToList(),
-            Codecs: Filter.Codecs.ToList(),
-            Studios: Filter.Studios.ToList(),
-            Genres: Filter.Genres.ToList(),
-            Features: Filter.Features.ToList(),
-            Text: string.IsNullOrWhiteSpace(Filter.Text) ? null : Filter.Text.Trim(),
-            NfoDriftKinds: Filter.NfoDriftKinds.ToList(),
-            ActorAttributes: Filter.ActorAttributes,
-            ActorIds: Filter.ActorIds.ToList(),
-            Counts: Filter.Counts.IsEmpty ? null : Filter.Counts,
-            Ranges: Filter.Ranges.IsEmpty ? null : Filter.Ranges,
-            ExcludedStudios: Filter.ExcludedStudios.ToList(),
-            ExcludedGenres: Filter.ExcludedGenres.ToList(),
-            ExcludedActorIds: Filter.ExcludedActorIds.ToList());
+        // The toolbar state's own mapping, so a new filter field is saved without being listed here, less what a DeoVR
+        // group doesn't have. No status: the lists only ever hold Got movies (MovieGridQueryService.GetWithFilesAsync).
+        public MovieGridFilter ToFilter() => Filter.ToFilter() with
+        {
+            Status = null,
+            CodePrefix = null,
+            ActorTagIds = null,
+            ExcludedActorTagIds = null,
+            ExcludedContentTypes = null,
+            MatchAllGenres = false,
+            MatchAllActorTags = false,
+            Library = string.IsNullOrEmpty(Filter.Library) ? null : Filter.Library,
+            Text = string.IsNullOrWhiteSpace(Filter.Text) ? null : Filter.Text.Trim(),
+        };
 
         public static GroupEditor From(DeoVrGroupDefinition group)
         {

@@ -7,8 +7,11 @@ on:
   release:
     types: [published]
 
+# A newer push to a pull request cancels its older run. Every other run (main, releases) gets a group of its
+# own, so each main commit is checked: a shared group would also drop all but the newest pending run.
+# docker-merge puts the publishing of those runs back in line.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 # Jobs that need more than reading the repository elevate for themselves below.
@@ -217,6 +220,38 @@ jobs:
           # rest, as THIRD-PARTY-NOTICES.md (shipped in the image) defines.
           labels: |
             org.opencontainers.image.licenses=MIT AND LGPL-2.1-or-later AND GPL-2.0-only AND LicenseRef-Third-Party-Notices
+      # Build into the runner's Docker first and start it, so an image that doesn't come up is never
+      # pushed. The push below reuses this build from the builder's cache. (The attestations it adds
+      # can't be loaded into Docker.)
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          load: true
+          tags: javbuddy:smoke
+          provenance: false
+          cache-from: type=gha,scope=${{ matrix.platform }}
+      - name: Smoke test the image
+        timeout-minutes: 3
+        run: |
+          # The image's own HEALTHCHECK, only more often; it has a minute to pass.
+          docker run -d --name smoke --health-interval 2s javbuddy:smoke
+          trap 'docker logs --tail 100 smoke; docker rm -f smoke' EXIT
+          for _ in $(seq 60); do
+            state=$(docker inspect -f '{{.State.Status}} {{.State.Health.Status}}' smoke)
+            case "$state" in "running starting") sleep 1 ;; *) break ;; esac
+          done
+          if [ "$state" != "running healthy" ]; then
+            echo "::error::The container did not become healthy: $state"
+            exit 1
+          fi
+          # The database is migrated and reachable, and ffmpeg has the encoders Javbuddy needs.
+          docker exec smoke busybox wget -q -O /dev/null http://127.0.0.1:8080/healthz/ready
+          encoders=$(docker exec smoke ffmpeg -hide_banner -encoders)
+          for encoder in libwebp libsvtav1; do
+            grep -qw "$encoder" <<< "$encoders" || { echo "::error::ffmpeg lacks $encoder"; exit 1; }
+          done
+          docker exec smoke ffprobe -hide_banner -version
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -249,6 +284,12 @@ jobs:
     permissions:
       contents: read
       packages: write
+    # main runs publish one at a time, none dropped while waiting (queue: max), so the check of what :edge
+    # holds and the push that replaces it can't interleave. A release doesn't move :edge and doesn't wait.
+    concurrency:
+      group: ci-publish-${{ github.event_name == 'push' && 'edge' || github.run_id }}
+      cancel-in-progress: false
+      queue: max
     steps:
       # A release's tag must match <Version> in Directory.Build.props, so the image's tags and the
       # app's reported version agree. Runs on releases only; main pushes (:edge) are untouched.
@@ -277,18 +318,57 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # Runs finish in any order, so an older commit's run must not put :edge back. It moves unless the
+      # commit it was built from (the image's revision label) is newer than this one.
+      - name: Check that :edge isn't already newer
+        id: edge
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ghcr.io/javbuddy/javbuddy:edge
+        run: |
+          move=true
+          if images=$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Image}}' 2> inspect.err); then
+            published=$(jq -r '."linux/amd64".config.Labels."org.opencontainers.image.revision" // empty' <<< "$images")
+            if [ -n "$published" ]; then
+              # "behind": this commit is an ancestor of the published one. A published commit GitHub no longer
+              # has (main was rewritten) can't hold :edge, or no later run could ever move it.
+              if ! status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$published...$GITHUB_SHA" --jq .status 2> compare.err); then
+                cat compare.err >&2
+                grep -q 'HTTP 404' compare.err || exit 1
+                echo "::warning::The edge tag's commit $published no longer exists; moving the tag."
+                status=gone
+              fi
+              if [ "$status" = behind ]; then
+                echo "::notice::Not moving the edge tag, which is at the newer $published; only the sha tag is pushed."
+                move=false
+              fi
+            else
+              echo "::warning::The edge tag's image names no commit, so its age can't be checked; moving the tag."
+            fi
+          elif ! grep -q ': not found$' inspect.err; then
+            cat inspect.err >&2
+            exit 1
+          fi
+          echo "move=$move" >> "$GITHUB_OUTPUT"
       # main pushes -> :edge + :sha-<short> only (never :latest);
       # published releases (tag vX.Y.Z) -> :X.Y.Z, :X.Y, :X and, when not a pre-release, :latest.
       # A pre-release (e.g. v1.0.0-rc.1) gets only its full version tag: metadata-action extends only
       # {{version}} for pre-releases, and the explicit latest rule below is gated on !prerelease.
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        env:
+          # The multi-arch index's own OCI annotations, which GHCR shows on the package page.
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: index
         with:
           images: ghcr.io/javbuddy/javbuddy
+          # As the images' label in docker-build.
+          annotations: |
+            org.opencontainers.image.licenses=MIT AND LGPL-2.1-or-later AND GPL-2.0-only AND LicenseRef-Third-Party-Notices
           flavor: |
             latest=false
           tags: |
-            type=raw,value=edge,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+            type=raw,value=edge,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.edge.outputs.move == 'true' }}
             type=sha,enable=${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
             type=raw,value=latest,enable=${{ github.event_name == 'release' && !github.event.release.prerelease }}
             type=semver,pattern={{version}}
@@ -297,8 +377,9 @@ jobs:
       - name: Create multi-arch manifest
         working-directory: ${{ runner.temp }}/digests
         run: |
-          docker buildx imagetools create \
-            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
+          # One argument per line, as annotation values hold spaces.
+          mapfile -t args < <(jq -r '(.tags[] | "--tag", .), (.annotations[] | "--annotation", .)' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          docker buildx imagetools create "${args[@]}" \
             $(printf 'ghcr.io/javbuddy/javbuddy@sha256:%s ' *)
       - name: Inspect
         run: docker buildx imagetools inspect ghcr.io/javbuddy/javbuddy:${{ steps.meta.outputs.version }}

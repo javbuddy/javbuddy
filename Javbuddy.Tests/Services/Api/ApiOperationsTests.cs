@@ -1,3 +1,4 @@
+using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Api;
@@ -8,6 +9,7 @@ using Javbuddy.Startup.Api;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Services.Api;
 
@@ -234,6 +236,21 @@ public class ApiOperationsTests
         Assert.Equal(409, Assert.IsType<ProblemHttpResult>(outcome.Error!.ToProblem()).StatusCode);
         var text = Assert.IsType<ModelContextProtocol.Protocol.TextContentBlock>(Assert.Single(Javbuddy.Services.Mcp.McpToolResults.Error(outcome.Error!).Content)).Text;
         Assert.Equal($"Conflict: {OperationResult.ChangedElsewhereMessage}", text);
+    }
+
+    [Fact]
+    public async Task AStatusOrFavoriteThatKeepsLosing_IsAConflict()
+    {
+        var movies = Substitute.For<IMovieService>();
+        var details = Substitute.For<IMovieDetailQueryService>();
+        movies.SetStatusAsync(5, MovieStatus.Got, Arg.Any<CancellationToken>()).ThrowsAsync(new MovieConflictException([5]));
+        movies.SetFavoriteAsync(5, true, Arg.Any<CancellationToken>()).ThrowsAsync(new MovieConflictException([5]));
+
+        var status = await ApiMovieWriteOperations.SetStatusAsync(5, ApiMovieStatus.Got, movies, details, "", default);
+        var favorite = await ApiMovieWriteOperations.SetFavoriteAsync(5, true, movies, details, "", default);
+
+        Assert.Equal((ApiErrorKind.Conflict, ApiErrorKind.Conflict), (status.Error!.Kind, favorite.Error!.Kind));
+        Assert.Equal(OperationResult.ChangedElsewhereMessage, status.Error.Message);
     }
 
     [Fact]

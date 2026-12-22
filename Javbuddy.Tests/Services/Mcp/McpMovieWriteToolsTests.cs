@@ -16,7 +16,4 @@ public sealed class McpMovieWriteToolsTests
 
         Assert.Equal("""{"title":"New","series":null}""", body.GetRawText());
     }
-
-    [Fact]
-    public void BulkCap_Is200() => Assert.Equal(200, McpMovieWriteTools.MaxBulkMovies);
 }

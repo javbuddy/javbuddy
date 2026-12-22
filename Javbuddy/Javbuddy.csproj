@@ -12,8 +12,8 @@
          conversions plus Movies page latency probes: vs Server GC + DATAS, peak RSS 523 -> 476 MB,
          idle RSS 282 -> 263 MB, GC committed 76 -> 58 MB; request latency (p99 varies 28-44 ms
          run to run under either), CPU and conversion time unchanged. GCConserveMemory=7 and a
-         256 MB GCHeapHardLimit made no measurable difference, because the managed heap stays
-         around 45 MB. Note the MSBuild property is ServerGarbageCollection, not ...Collector. -->
+         256 MB GCHeapHardLimit made no measurable difference, because the managed heap stayed
+         around 45 MB in that test (a large library reaches 180 MB and more). Note the MSBuild property is ServerGarbageCollection, not ...Collector. -->
     <ServerGarbageCollection>false</ServerGarbageCollection>
   </PropertyGroup>
 

@@ -75,6 +75,10 @@ public class ActorPhotoUploadFlowTests
             await Expect(modal.Locator(".preview-canvas").First).ToBeVisibleAsync();
 
             // 4b. The zoom slider and wheel zoom drive the cropper and readout in the browser.
+            // The toolbar is drawn before the script behind it is attached, and loading the image resets the zoom, so a
+            // slider moved earlier is lost: Save Photo is enabled once the first is done, data-ready says the second is.
+            await Expect(modal.GetByRole(AriaRole.Button, new() { Name = "Save Photo" })).ToBeEnabledAsync();
+            await Expect(modal.Locator(".cropper-viewport[data-ready]")).ToBeVisibleAsync();
             var zoomSlider = modal.Locator(".zoom-slider");
             var zoomReadout = modal.Locator(".zoom-controls .slider-value");
             await Expect(zoomReadout).ToHaveTextAsync("1.0×");

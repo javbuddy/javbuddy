@@ -51,13 +51,13 @@
             <div class="form-text">When disabled, no Jellyfin links are looked up and background link sync is skipped.</div>
         </div>
         <div class="mb-3">
-            <label class="form-label">Base URL (internal API)</label>
-            <InputText class="form-control" @bind-Value="form.Settings!.BaseUrl" placeholder="http://localhost:8096" disabled="@form.IsLocked(nameof(JellyfinSettings.BaseUrl))" />
+            <label class="form-label" for="jellyfin-base-url">Base URL (internal API)</label>
+            <InputText id="jellyfin-base-url" class="form-control" @bind-Value="form.Settings!.BaseUrl" placeholder="http://localhost:8096" disabled="@form.IsLocked(nameof(JellyfinSettings.BaseUrl))" />
             <div class="form-text">Internal address used by this server to query Jellyfin API.</div>
         </div>
         <div class="mb-3">
-            <label class="form-label">External URL (optional)</label>
-            <InputText class="form-control" @bind-Value="form.Settings!.ExternalUrl" placeholder="https://jellyfin.yourdomain.com" disabled="@form.IsLocked(nameof(JellyfinSettings.ExternalUrl))" />
+            <label class="form-label" for="jellyfin-external-url">External URL (optional)</label>
+            <InputText id="jellyfin-external-url" class="form-control" @bind-Value="form.Settings!.ExternalUrl" placeholder="https://jellyfin.yourdomain.com" disabled="@form.IsLocked(nameof(JellyfinSettings.ExternalUrl))" />
             <div class="form-text">Public browser URL for "Open in Jellyfin" buttons (falls back to Base URL if empty).</div>
         </div>
         <SecretInput TSettings="JellyfinSettings" Form="form" Id="jellyfin-api-key" Label="API key" Placeholder="…" />

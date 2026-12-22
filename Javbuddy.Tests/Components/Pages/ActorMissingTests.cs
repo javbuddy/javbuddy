@@ -146,9 +146,8 @@ public class ActorMissingTests : InteractiveBunitContext
             db.SaveChanges();
         }
 
-        var cut = Render<ActorMissing>(p => p
-            .Add(x => x.RouteName, "Yui Hatano")
-            .Add(x => x.HttpContext, new Microsoft.AspNetCore.Http.DefaultHttpContext()));
+        Interactive = false;
+        var cut = Render<ActorMissing>(p => p.Add(x => x.RouteName, "Yui Hatano"));
 
         Assert.Contains("Yui Hatano", cut.Markup);
         Assert.Contains("missing-loading-state", cut.Markup);

@@ -274,6 +274,19 @@ public class NavMenuTests : BunitContext
         });
     }
 
+    [Theory]
+    [InlineData("actors?q=x", true)]
+    [InlineData("actorsx", false)]
+    public void ActorsSection_MatchesWholePathSegmentsOnly(string url, bool active)
+    {
+        using var factory = SetUpServices();
+        var cut = Render<NavMenu>();
+
+        Services.GetRequiredService<NavigationManager>().NavigateTo(url);
+
+        cut.WaitForAssertion(() => Assert.Equal(active, cut.Find("a.nav-link[href='actors']").ClassList.Contains("active")));
+    }
+
     [Fact]
     public void Always_RendersTheSidebarCollapseToggle()
     {

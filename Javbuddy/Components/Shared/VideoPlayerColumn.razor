@@ -207,7 +207,7 @@
     private static readonly (string Value, string Label)[] BackgroundOptions = [("transparent", "Transparent"), ("translucent", "Semi-transparent"), ("solid", "Solid")];
 
     // The track showing, null for off. Whether subtitles are on, and their look, are remembered in the
-    // browser (see ClipEditor.razor.js) so they carry over from clip to clip and across visits.
+    // browser (see VideoPlayerColumn.razor.js) so they carry over from clip to clip and across visits.
     private int? subtitleIndex = 0;
     private string? subtitleKey;
     private bool subtitlesEnabled = true;
@@ -268,7 +268,7 @@
     // Every caller catches JSDisconnectedException (and ObjectDisposedException, once the player has closed).
 #pragma warning disable BL0016
     private async Task EnsureModuleAsync() =>
-        videoModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/ClipEditor.razor.js");
+        videoModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/VideoPlayerColumn.razor.js");
 #pragma warning restore BL0016
 
     private string SubtitlesTitle => subtitleIndex is { } n && n < Subtitles.Count ? $"Subtitles: {Subtitles[n].Label}" : "Subtitles: off";
@@ -344,8 +344,8 @@
         if (DurationSeconds is > 0 || !ShowTimeline) return;
         try
         {
-            videoModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/ClipEditor.razor.js");
-            videoDurationSeconds = await videoModule.InvokeAsync<double?>("duration", VideoSelector);
+            await EnsureModuleAsync();
+            videoDurationSeconds = await videoModule!.InvokeAsync<double?>("duration", VideoSelector);
         }
         // ObjectDisposedException: the player closed (disposing the module) while the event was in flight.
         catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException)
@@ -367,14 +367,12 @@
     // stream's connection open, and after a few movies of a playlist the browser's connections to the
     // server were all taken by streams no one was watching. One page-wide watcher, started by the first
     // column.
-    private IJSObjectReference? releaseModule;
-
     private async Task WatchVideoReleaseAsync()
     {
         try
         {
-            releaseModule = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/VideoPlayerColumn.razor.js");
-            await releaseModule.InvokeVoidAsync("watch");
+            await EnsureModuleAsync();
+            await videoModule!.InvokeVoidAsync("watch");
         }
         catch (Exception ex) when (ex is JSDisconnectedException or ObjectDisposedException)
         {
@@ -385,7 +383,6 @@
     {
         try
         {
-            if (releaseModule is not null) await releaseModule.DisposeAsync();
             if (videoModule is not null) await videoModule.DisposeAsync();
         }
         catch (JSDisconnectedException)

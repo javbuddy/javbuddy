@@ -32,9 +32,9 @@ else
                disabled="@(totalPhotoCount is null)"
                @oninput="OnTextFilterInput" />
 
-        @if (showFilterDropdown || showSortDropdown || showDensityDropdown)
+        @if (menus.AnyOpen)
         {
-            <div class="dropdown-backdrop" @onclick="CloseDropdowns"></div>
+            <div class="dropdown-backdrop" @onclick="menus.Close"></div>
         }
         <div class="sort-dropdown-wrapper">
             <DropdownMenuButton Label="@($"Filter{(ActiveFilterCount > 0 ? $" ({ActiveFilterCount})" : "")}")"
@@ -43,9 +43,9 @@ else
                                 OnClear="ResetFilters"
                                 ClearTitle="Reset all filters"
                                 ClearAriaLabel="Reset all filters"
-                                ShowMenu="showFilterDropdown"
-                                OnToggle="ToggleFilterDropdown"
-                                OnClose="CloseDropdowns">
+                                ShowMenu="menus.IsOpen(ToolbarMenu.Filter)"
+                                OnToggle="@(() => { if (totalPhotoCount is not null) menus.Toggle(ToolbarMenu.Filter); })"
+                                OnClose="menus.Close">
                 <DropdownToggleItem Label="All Actors" Active="@(selectedActorId is null)" OnClick="() => SetActorFilter(null)" />
                 @if (actorsWithPhotos is not null)
                 {
@@ -65,9 +65,9 @@ else
 
         <div class="sort-dropdown-wrapper">
             <DropdownMenuButton Label="@($"Size: {density}")"
-                                ShowMenu="showDensityDropdown"
-                                OnToggle="ToggleDensityDropdown"
-                                OnClose="CloseDropdowns">
+                                ShowMenu="menus.IsOpen(ToolbarMenu.Density)"
+                                OnToggle="@(() => menus.Toggle(ToolbarMenu.Density))"
+                                OnClose="menus.Close">
                 @foreach (var option in Enum.GetValues<PhotoDensity>())
                 {
                     var current = option;
@@ -79,9 +79,9 @@ else
         <div class="sort-dropdown-wrapper">
             <DropdownMenuButton Label="@($"Sort: {SortLabel(sort)}")"
                                 Arrow="@(sort == "oldest" ? "▲" : "▼")"
-                                ShowMenu="showSortDropdown"
-                                OnToggle="ToggleSortDropdown"
-                                OnClose="CloseDropdowns">
+                                ShowMenu="menus.IsOpen(ToolbarMenu.Sort)"
+                                OnToggle="@(() => { if (totalPhotoCount is not null) menus.Toggle(ToolbarMenu.Sort); })"
+                                OnClose="menus.Close">
                 <DropdownToggleItem Label="Newest" Active="@(sort == "newest")" OnClick="@(() => SetSort("newest"))" />
                 <DropdownToggleItem Label="Oldest" Active="@(sort == "oldest")" OnClick="@(() => SetSort("oldest"))" />
                 <DropdownToggleItem Label="Actor Name" Active="@(sort == "actor")" OnClick="@(() => SetSort("actor"))" />
@@ -197,9 +197,7 @@ else
     private AlbumFilterOption albumFilter = AlbumFilterOption.All;
     private bool favoritesOnly;
     private string sort = "newest";
-    private bool showFilterDropdown;
-    private bool showSortDropdown;
-    private bool showDensityDropdown;
+    private readonly ToolbarMenus menus = new();
     private PhotoDensity density = PhotoDensity.Medium;
     private int activeLightboxIndex = -1;
     private ElementReference gridContainerRef;
@@ -253,40 +251,10 @@ else
         await (textFilterDebouncer ??= new Debouncer(Time)).RunAsync(_ => RebuildPhotosAsync());
     }
 
-    private void ToggleFilterDropdown()
-    {
-        if (totalPhotoCount is null) return;
-        showFilterDropdown = !showFilterDropdown;
-        showSortDropdown = false;
-        showDensityDropdown = false;
-    }
-
-    private void CloseDropdowns()
-    {
-        showFilterDropdown = false;
-        showSortDropdown = false;
-        showDensityDropdown = false;
-    }
-
-    private void ToggleSortDropdown()
-    {
-        if (totalPhotoCount is null) return;
-        showSortDropdown = !showSortDropdown;
-        showFilterDropdown = false;
-        showDensityDropdown = false;
-    }
-
-    private void ToggleDensityDropdown()
-    {
-        showDensityDropdown = !showDensityDropdown;
-        showFilterDropdown = false;
-        showSortDropdown = false;
-    }
-
     private void SetDensity(PhotoDensity value)
     {
         density = value;
-        showDensityDropdown = false;
+        menus.Close();
         // Row height changes the placeholder's reserved height; the DOM grid itself is CSS-driven.
         StateHasChanged();
     }
@@ -294,21 +262,21 @@ else
     private async Task SetActorFilter(int? actorId)
     {
         selectedActorId = actorId;
-        showFilterDropdown = false;
+        menus.Close();
         await RebuildPhotosAsync();
     }
 
     private async Task SetAlbumFilter(AlbumFilterOption option)
     {
         albumFilter = option;
-        showFilterDropdown = false;
+        menus.Close();
         await RebuildPhotosAsync();
     }
 
     private async Task ToggleFavoritesOnly()
     {
         favoritesOnly = !favoritesOnly;
-        showFilterDropdown = false;
+        menus.Close();
         await RebuildPhotosAsync();
     }
 
@@ -316,7 +284,7 @@ else
     {
         sort = sortOption;
         randomSeed = Random.Shared.Next();
-        showSortDropdown = false;
+        menus.Close();
         await RebuildPhotosAsync();
     }
 
@@ -346,7 +314,7 @@ else
         selectedActorId = null;
         albumFilter = AlbumFilterOption.All;
         favoritesOnly = false;
-        showFilterDropdown = false;
+        menus.Close();
         await RebuildPhotosAsync();
     }
 
