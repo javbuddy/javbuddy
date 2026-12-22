@@ -3,11 +3,14 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Movies;
+using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Data;
@@ -161,6 +164,128 @@ public sealed class SplitQueryConsistencyTests : IDisposable
         between.AssertRan();
     }
 
+    [PostgresFact]
+    public async Task ActorLookups_WhileAnActorIsAdded()
+    {
+        await SeedAsync();
+        between.Arm("ActorAliases", () => WriteAsync(db => db.Actors.Add(NewActor())));
+
+        await using var db = await factory.CreateDbContextAsync();
+        var actors = await ActorMatching.LoadActorLookupsAsync(db);
+
+        between.AssertRan();
+        Assert.Equal(["Yuu"], Assert.Single(actors, a => a.DisplayName == "Yua").Aliases);
+    }
+
+    [PostgresFact]
+    public async Task MovieCast_WhileAnActorIsLinked()
+    {
+        var (movieId, _, _) = await SeedAsync();
+        between.Arm("ActorAliases", () => LinkNewActorAsync(movieId));
+
+        var detail = await new MovieDetailQueryService(factory).GetCastAsync(new Movie { Id = movieId, MetaActresses = "Yuu" });
+        var cleanup = await new MovieCleanupService(factory, Substitute.For<ITestLocalLibrary>()).GetMovieActorsAsync(movieId, "Yuu");
+
+        between.AssertRan();
+        Assert.NotNull(Assert.Single(detail).ActorId);
+        Assert.NotEmpty(cleanup);
+    }
+
+    /// <summary>A lookup by id, but with a collection inside a collection: the cast, and each actor's aliases.</summary>
+    [PostgresFact]
+    public async Task NfoMovieById_WhileAnActorIsLinked()
+    {
+        var (movieId, _, _) = await SeedAsync();
+        between.Arm("ActorAliases", () => LinkNewActorAsync(movieId));
+
+        await Nfo().GenerateProposedNfoAsync(movieId);
+        await Nfo().CheckMovieNfoDriftAsync(movieId, record: false);
+
+        between.AssertRan();
+    }
+
+    [PostgresFact]
+    public async Task NfoConflictScan_WhileAnActorIsLinked()
+    {
+        var (movieId, _, _) = await SeedAsync();
+        between.Arm("ActorAliases", () => LinkNewActorAsync(movieId));
+
+        await Nfo().DetectAllMovieConflictsAsync();
+
+        between.AssertRan();
+    }
+
+    [PostgresFact]
+    public async Task ActorNfoSync_WhileAnActorIsLinked()
+    {
+        var (movieId, actorId, _) = await SeedAsync();
+        // Before the actor's own aliases, and again before those of the movies' cast.
+        between.Arm("ActorAliases", () => LinkNewActorAsync(movieId));
+
+        await Nfo().SyncActorAsync(actorId);
+
+        between.AssertRan();
+    }
+
+    /// <summary>SQLite needs no such care: EF Core reads each collection while the statement for the rows is still open, and an
+    /// open statement keeps its connection on one snapshot. On a WAL file, as in the app, where another connection can
+    /// write meanwhile.</summary>
+    [Fact]
+    public async Task Sqlite_KeepsASplitQueryOnOneSnapshot()
+    {
+        var folder = Directory.CreateTempSubdirectory("javbuddy-split-");
+        try
+        {
+            var options = new DbContextOptionsBuilder<AppDbContext>();
+            JavbuddyDatabase.Configure(options, DatabaseProvider.Sqlite, $"Data Source={Path.Combine(folder.FullName, "test.db")};Pooling=False");
+            options.AddInterceptors(between);
+            await using (var seed = new AppDbContext(options.Options))
+            {
+                await seed.Database.EnsureCreatedAsync();
+                SqlitePragmaInterceptor.EnableWal(seed.Database, NullLogger.Instance);
+                seed.Movies.AddRange(NewMovieWithCast(), NewMovieWithCast());
+                await seed.SaveChangesAsync();
+            }
+            between.Arm("ActorAliases", async () =>
+            {
+                await using var other = new AppDbContext(options.Options);
+                foreach (var id in await other.Movies.Select(m => m.Id).ToListAsync())
+                {
+                    other.MovieActors.Add(new MovieActor { MovieId = id, Actor = NewActor() });
+                }
+                other.Movies.Add(NewMovieWithCast());
+                await other.SaveChangesAsync();
+            });
+
+            await using var db = new AppDbContext(options.Options);
+            var movies = await db.Movies.AsNoTracking().AsSplitQuery()
+                .Include(m => m.MovieActors).ThenInclude(ma => ma.Actor).ThenInclude(a => a.Aliases)
+                .OrderBy(m => m.Id)
+                .ToListAsync();
+
+            between.AssertRan();
+            Assert.Equal(2, movies.Count);
+            Assert.All(movies, m => Assert.Single(Assert.Single(m.MovieActors).Actor.Aliases));
+            Assert.Equal(3, await db.Movies.CountAsync());
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    private NfoSyncService Nfo()
+    {
+        var library = Substitute.For<ITestLocalLibrary>();
+        library.ResolveNfoFilePathAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((string?)null);
+        return new NfoSyncService(factory, library, NullLogger<NfoSyncService>.Instance);
+    }
+
+    private Movie NewMovieWithCast() => new() { Code = NextCode(), MovieActors = { new MovieActor { Actor = NewActor() } } };
+
+    private Task LinkNewActorAsync(int movieId) =>
+        WriteAsync(db => db.MovieActors.Add(new MovieActor { MovieId = movieId, Actor = NewActor() }));
+
     private int added;
 
     private string NextCode() => $"ADD-{++added:000}";
@@ -183,6 +308,7 @@ public sealed class SplitQueryConsistencyTests : IDisposable
         var movie = new Movie
         {
             Code = "SEED-001",
+            Status = MovieStatus.Got,
             LocalFileSizeBytes = 1,
             MovieFiles = { new MovieFile { FileName = "seed.mp4", IsPrimary = true } },
             MovieActors = { new MovieActor { Actor = actor } },

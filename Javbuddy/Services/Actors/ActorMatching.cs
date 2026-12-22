@@ -170,6 +170,7 @@ public static class ActorMatching
     public static async Task<List<ActorLookup>> LoadActorLookupsAsync(AppDbContext db, CancellationToken ct = default) =>
         (await db.Actors
             .Where(actor => actor.FirstName != null && actor.PlaceholderMovieId == null)
+            .AsSingleQuery()
             .Select(actor => new
             {
                 actor.Id,

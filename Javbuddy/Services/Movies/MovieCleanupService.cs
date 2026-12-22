@@ -298,6 +298,7 @@ public class MovieCleanupService(
         var linkedActors = await db.MovieActors
             .AsNoTracking()
             .Where(ma => ma.MovieId == movieId)
+            .AsSingleQuery()
             .Select(ma => new
             {
                 ma.Actor.Id,

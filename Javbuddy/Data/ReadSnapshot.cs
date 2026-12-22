@@ -10,7 +10,7 @@ namespace Javbuddy.Data;
 public static class ReadSnapshot
 {
     /// <summary>Runs <paramref name="read"/> in a repeatable-read transaction on Postgres. For a query with several
-    /// collections; one with a single collection uses <c>AsSingleQuery()</c> instead. Only for reading, and not inside a
+    /// collections or one inside another; one with a single collection uses <c>AsSingleQuery()</c> instead. Only for reading, and not inside a
     /// transaction (EF Core refuses a nested one).</summary>
     public static async Task<T> ReadSnapshotAsync<T>(this AppDbContext db, Func<Task<T>> read, CancellationToken ct = default)
     {
