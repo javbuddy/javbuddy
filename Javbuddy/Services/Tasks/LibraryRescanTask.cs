@@ -173,7 +173,14 @@ public class LibraryRescanTask(
                 progress.Report(new TaskProgress(++processed, candidates.Count, "Finding Missing movies whose files arrived"));
             }
 
-            promoted.AddRange(await PromoteChunkAsync(found, ct));
+            // A movie changed elsewhere while its folder's metadata was applied is read again and redone; one that keeps
+            // changing (or was marked Got meanwhile) is left for the next run.
+            for (var tries = 0; found.Count > 0 && tries < MovieConcurrency.MaxAttempts; tries++)
+            {
+                var (done, skipped) = await PromoteChunkAsync(found, ct);
+                promoted.AddRange(done);
+                found = found.Where(f => skipped.Contains(f.Id)).ToList();
+            }
         }
 
         if (promoted.Count > 0)
@@ -187,12 +194,11 @@ public class LibraryRescanTask(
     private const int ApplyChunkSize = 100;
 
     /// <summary>Marks the chunk's movies Got and applies their folders' metadata; returns each promoted movie with
-    /// whether its folder's metadata was generated (no .nfo). A movie that is no longer Missing is left alone.</summary>
-    private async Task<List<(int Id, bool NfoIsGenerated)>> PromoteChunkAsync(List<(int Id, LocalMovieMetadata Metadata)> found, CancellationToken ct)
+    /// whether its folder's metadata was generated (no .nfo), and the ids of those not saved because they were changed
+    /// elsewhere meanwhile. A movie that is no longer Missing is left alone.</summary>
+    private async Task<(List<(int Id, bool NfoIsGenerated)> Promoted, IReadOnlyCollection<int> Skipped)> PromoteChunkAsync(List<(int Id, LocalMovieMetadata Metadata)> found, CancellationToken ct)
     {
         var promoted = new List<(int Id, bool NfoIsGenerated)>();
-        if (found.Count == 0) return promoted;
-
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var ids = found.Select(f => f.Id).ToList();
         var movies = (await db.Movies.Where(m => ids.Contains(m.Id)).ToListAsync(ct)).ToDictionary(m => m.Id);
@@ -215,8 +221,9 @@ public class LibraryRescanTask(
             logger.LogDebug("Local video file found for Missing movie {Code} — marked Got", movie.Code);
         }
 
-        await db.SaveChangesAsync(ct);
-        return promoted;
+        var skipped = await tags.SaveAsync(ct);
+        promoted.RemoveAll(p => skipped.Contains(p.Id));
+        return (promoted, skipped);
     }
 
     /// <summary>Applying a promoted movie's .nfo blanks a runtime it lacks, so once ProbeMediaInfoAsync has
@@ -232,7 +239,8 @@ public class LibraryRescanTask(
             if (movie is null) continue;
             LocalLibraryMetadataMapper.FillMissingRuntimeFromMedia(movie, new LocalMovieMetadata { IsGenerated = nfoIsGenerated });
         }
-        await db.SaveChangesAsync(ct);
+        // Only a runtime somebody just set conflicts, and theirs stays.
+        await db.SaveSkippingConflictsAsync(ct);
     }
 
     /// <summary>Mirrors LibraryImport.razor's DiscoverFromLocalLibrary: any folder code with no
@@ -277,6 +285,11 @@ public class LibraryRescanTask(
                 {
                     return null;
                 }
+                // Added by somebody else since the tracked codes were read: theirs stays.
+                catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
+                {
+                    return null;
+                }
                 finally
                 {
                     var done = Interlocked.Increment(ref processed);
@@ -286,7 +299,13 @@ public class LibraryRescanTask(
             }));
 
             var rows = read.OfType<ImportedRow>().ToList();
-            await ApplyImportedChunkAsync(rows.Where(r => r.Metadata is not null).ToList(), ct);
+            var toApply = rows.Where(r => r.Metadata is not null).ToList();
+            // As in promoting: a movie changed elsewhere meanwhile is read again and redone.
+            for (var tries = 0; toApply.Count > 0 && tries < MovieConcurrency.MaxAttempts; tries++)
+            {
+                var skipped = await ApplyImportedChunkAsync(toApply, keepExisting: tries > 0, ct);
+                toApply = toApply.Where(r => skipped.Contains(r.MovieId)).ToList();
+            }
             imported += rows.Count;
 
             if (movieChangeNotifier is not null && DateTime.UtcNow - lastMovieChangeNotifyAt >= notifyThrottle)
@@ -321,10 +340,11 @@ public class LibraryRescanTask(
         return new ImportedRow(movie.Id, local.Found ? local.Metadata : null);
     }
 
-    private async Task ApplyImportedChunkAsync(List<ImportedRow> rows, CancellationToken ct)
+    /// <summary>Applies the folders' metadata and returns the ids of the movies not saved because they were changed
+    /// elsewhere meanwhile. With <paramref name="keepExisting"/> (the redo of those) a movie that has metadata by now
+    /// keeps it: it was edited, or a manual rescan imported the same folder.</summary>
+    private async Task<IReadOnlyCollection<int>> ApplyImportedChunkAsync(List<ImportedRow> rows, bool keepExisting, CancellationToken ct)
     {
-        if (rows.Count == 0) return;
-
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var ids = rows.Select(r => r.MovieId).ToList();
         var movies = (await db.Movies.Where(m => ids.Contains(m.Id)).ToListAsync(ct)).ToDictionary(m => m.Id);
@@ -335,6 +355,7 @@ public class LibraryRescanTask(
         foreach (var row in rows)
         {
             if (!movies.TryGetValue(row.MovieId, out var tracked)) continue;
+            if (keepExisting && LocalLibraryMetadataMapper.HasExistingMetadata(tracked)) continue;
 
             var metadata = row.Metadata!;
             LocalLibraryMetadataMapper.Apply(tracked, metadata);
@@ -346,7 +367,7 @@ public class LibraryRescanTask(
             }
         }
 
-        await db.SaveChangesAsync(ct);
+        return await tags.SaveAsync(ct);
     }
 
     /// <summary>Reverts any Got movie whose folder isn't in the current listing back to Missing,
@@ -412,10 +433,11 @@ public class LibraryRescanTask(
                 LocalLibraryMetadataMapper.ClearLocalFileData(movie);
                 db.MovieFiles.RemoveRange(movie.MovieFiles);
                 logger.LogDebug("Local file no longer found for {Code} — reverted to Missing", movie.Code);
-                reverted++;
             }
 
-            await db.SaveChangesAsync(ct);
+            // One whose file details changed meanwhile isn't gone after all; the next run looks at it again.
+            var skipped = await db.SaveSkippingConflictsAsync(ct);
+            reverted += movies.Count - skipped.Count;
             db.ChangeTracker.Clear();
         }
 
@@ -510,6 +532,11 @@ public class LibraryRescanTask(
             }
             catch (UnauthorizedAccessException)
             {
+            }
+            catch (DbUpdateConcurrencyException ex)
+            {
+                // The movie (or one of its files) kept being changed elsewhere, or was deleted: the next run catches up.
+                logger.LogDebug(ex, "{Stage}: movie {MovieId} was changed elsewhere meanwhile, skipped", stage, id);
             }
             finally
             {

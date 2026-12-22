@@ -13,7 +13,6 @@ using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tags;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -97,7 +96,7 @@ var cachedGrid = new MovieGridQueryService(factory, new MovieLibraryOptionsCache
 var search = new SearchService(factory);
 var detail = new MovieDetailQueryService(factory);
 var actors = new ActorService(factory);
-var localLibrary = new LocalLibraryClient(factory, new ConfigurationBuilder().Build(), new MemoryCache(new MemoryCacheOptions()),
+var localLibrary = new LocalLibraryClient(factory, new ConfigurationBuilder().Build(), new LibraryFolderIndexCache(),
     new MediaInfoProber(factory), NullLogger<LocalLibraryClient>.Instance);
 var tags = new TagService(factory, new NfoSyncService(factory, localLibrary, NullLogger<NfoSyncService>.Instance));
 var scenes = new SceneWallQueryService(factory, new MovieSceneService(factory));

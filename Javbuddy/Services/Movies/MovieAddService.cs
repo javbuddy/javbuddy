@@ -19,7 +19,8 @@ public interface IMovieAddService
 {
     /// <summary>Adds a new Missing movie by code and runs the same lookup chain as the manual
     /// "Add a movie" page: media server link lookup (never marks it Got), then metadata from
-    /// the local library first, falling back to javinizer-go.</summary>
+    /// the local library first, falling back to javinizer-go. A movie added under the same code meanwhile is returned
+    /// as it is.</summary>
     Task<MovieAddResult> AddAsync(string code, CancellationToken ct = default);
 
     /// <summary><see cref="AddAsync"/>, unless the library already tracks a movie the code matches the way codes match
@@ -63,7 +64,7 @@ public class MovieAddService(
         {
             movie = await InsertAsync(code, ct);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
         {
             // Added since the matcher's snapshot was taken, so the unique code index refused this one.
             if (await FindByCodeAsync(code, ct) is { } added) return new MovieAddOutcome(null, added);
@@ -81,8 +82,22 @@ public class MovieAddService(
             .FirstOrDefaultAsync(ct);
     }
 
-    public async Task<MovieAddResult> AddAsync(string code, CancellationToken ct = default) =>
-        await LookUpAsync(await InsertAsync(code, ct), code, ct);
+    public async Task<MovieAddResult> AddAsync(string code, CancellationToken ct = default)
+    {
+        Movie movie;
+        try
+        {
+            movie = await InsertAsync(code, ct);
+        }
+        catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
+        {
+            // The caller found no movie with this code, so another add or a rescan was first. Its own lookup fills it.
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
+            if (await db.Movies.AsNoTracking().FirstOrDefaultAsync(m => m.Code == code, ct) is { } added) return new MovieAddResult(added, true, null);
+            throw;
+        }
+        return await LookUpAsync(movie, code, ct);
+    }
 
     /// <summary>Saves the new Missing movie (the unique code index refuses a code already tracked) and clears its
     /// delete history.</summary>
@@ -110,22 +125,18 @@ public class MovieAddService(
 
         if (match is not null)
         {
-            await using var db = await dbFactory.CreateDbContextAsync(ct);
-            var tracked = await db.Movies.FindAsync([movie.Id], ct);
-            if (tracked is not null)
+            await UpdateAsync(movie.Id, (_, tracked) =>
             {
                 JellyfinMetadataMapper.ApplyMatch(tracked, match);
-                await db.SaveChangesAsync(ct);
-            }
+                return Task.CompletedTask;
+            }, ct);
         }
 
         // Metadata: local library folders first, javinizer-go as fallback.
         var local = await localLibraryClient.TryGetMetadataAsync(code, ct);
         if (local.Found && local.Metadata is not null)
         {
-            await using var db = await dbFactory.CreateDbContextAsync(ct);
-            var tracked = await db.Movies.FindAsync([movie.Id], ct);
-            if (tracked is not null)
+            await UpdateAsync(movie.Id, async (db, tracked) =>
             {
                 LocalLibraryMetadataMapper.Apply(tracked, local.Metadata);
                 LocalLibraryMetadataMapper.FillMissingRuntimeFromMedia(tracked, local.Metadata);
@@ -134,8 +145,7 @@ public class MovieAddService(
                 {
                     await TagNormalization.ApplyToMovieAsync(db, tracked, local.Metadata.Genres, ct);
                 }
-                await db.SaveChangesAsync(ct);
-            }
+            }, ct);
 
             // Metadata alone leaves MovieFiles, FileCount and VrType empty for a folder that already exists.
             // The rescan syncs the files and derives the VR format from them.
@@ -158,18 +168,26 @@ public class MovieAddService(
         var scrapeResult = await javinizerClient.ScrapeAsync(code, ct);
         if (scrapeResult.Success && scrapeResult.Movie is not null)
         {
-            await using var db = await dbFactory.CreateDbContextAsync(ct);
-            var tracked = await db.Movies.FindAsync([movie.Id], ct);
-            if (tracked is not null)
+            await UpdateAsync(movie.Id, async (db, tracked) =>
             {
                 MovieMetadataMapper.Apply(tracked, scrapeResult.Movie);
                 await MovieActorAssociation.SynchronizeAsync(db, tracked, ct);
                 await TagNormalization.ApplyToMovieAsync(db, tracked, scrapeResult.Movie.Genres?.Select(g => g.Name) ?? [], ct);
-                await db.SaveChangesAsync(ct);
-            }
+            }, ct);
             return new MovieAddResult(movie, true, null);
         }
 
         return new MovieAddResult(movie, false, scrapeResult.ErrorMessage);
     }
+
+    /// <summary>Changes and saves the movie just added, unless it was deleted meanwhile; redone when it was changed
+    /// meanwhile (a rescan or an open page can already reach it).</summary>
+    private Task UpdateAsync(int movieId, Func<AppDbContext, Movie, Task> change, CancellationToken ct) =>
+        MovieConcurrency.RetryAsync(async () =>
+        {
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
+            if (await db.Movies.FindAsync([movieId], ct) is not { } tracked) return;
+            await change(db, tracked);
+            await db.SaveChangesAsync(ct);
+        });
 }

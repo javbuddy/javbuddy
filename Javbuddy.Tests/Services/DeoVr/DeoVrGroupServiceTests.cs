@@ -36,6 +36,17 @@ public class DeoVrGroupServiceTests : IDisposable
         Assert.Empty(await Service().ListAsync());
     }
 
+    /// <summary>The seed inserts its id itself, which on Postgres doesn't by itself move the identity on.</summary>
+    [Fact]
+    public async Task SaveAsync_FirstGroupAddedToAFreshDatabase_GetsAnIdOfItsOwn()
+    {
+        await Service().SaveAsync(0, "Mine", new MovieGridFilter(), "title", false);
+
+        var groups = await Service().ListAsync();
+        Assert.Equal(["All movies", "Mine"], groups.Select(g => g.Name));
+        Assert.NotEqual(DeoVrGroup.AllMovies.Id, groups[1].Id);
+    }
+
     [Fact]
     public async Task SaveAsync_AddsAtTheEnd_AndRoundTripsTheFilterAndSort()
     {

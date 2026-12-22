@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Javbuddy.Services.Infrastructure;
 
 /// <summary>Shared plumbing for the HTML-scraping actor-metadata clients (minnano-av.com):
-/// effective settings from the single settings row, a per-instance request throttle so batch
+/// effective settings from the single settings row, the app-wide <see cref="ScrapeThrottle"/> so batch
 /// enrichment doesn't hammer the site, a browser-like configured <see cref="HttpClient"/>, and the
 /// connection test that is identical across sources.</summary>
 public abstract class ThrottledScrapeClientBase<TSettings>(
@@ -19,10 +19,10 @@ public abstract class ThrottledScrapeClientBase<TSettings>(
     string configSection,
     ILogger logger,
     IChallengeSolverClient? challengeSolver = null,
-    IConfiguration? configuration = null) where TSettings : class, IEnrichmentSourceSettings
+    IConfiguration? configuration = null,
+    ScrapeThrottle? throttle = null) where TSettings : class, IEnrichmentSourceSettings
 {
-    private readonly SemaphoreSlim throttleLock = new(1, 1);
-    private DateTime? lastRequestAtUtc;
+    private readonly ScrapeThrottle throttle = throttle ?? new ScrapeThrottle();
 
     /// <summary>Human-readable site name used in log messages.</summary>
     protected string SourceName { get; } = sourceName;
@@ -42,31 +42,6 @@ public abstract class ThrottledScrapeClientBase<TSettings>(
         return (baseUrl, settings?.RequestDelayMs ?? defaultRequestDelayMs, // "<Section>__UseChallengeSolver" overrides the saved checkbox; unset, a source uses the
         // solver (when one is configured) unless its saved setting says otherwise.
         ScrapeSourceEnvConfig.GetUseChallengeSolver(configuration, configSection) ?? settings?.UseChallengeSolver ?? true);
-    }
-
-    /// <summary>Waits out the configured throttling delay since the previous request made through
-    /// this client instance, so consecutive calls (e.g. during batch enrichment) don't hammer the site.</summary>
-    protected async Task ThrottleAsync(int delayMs, CancellationToken ct)
-    {
-        if (delayMs <= 0) return;
-
-        await throttleLock.WaitAsync(ct);
-        try
-        {
-            if (lastRequestAtUtc.HasValue)
-            {
-                var remaining = TimeSpan.FromMilliseconds(delayMs) - (DateTime.UtcNow - lastRequestAtUtc.Value);
-                if (remaining > TimeSpan.Zero)
-                {
-                    await Task.Delay(remaining, ct);
-                }
-            }
-            lastRequestAtUtc = DateTime.UtcNow;
-        }
-        finally
-        {
-            throttleLock.Release();
-        }
     }
 
     protected HttpClient CreateConfiguredClient()
@@ -101,7 +76,7 @@ public abstract class ThrottledScrapeClientBase<TSettings>(
         IReadOnlyList<KeyValuePair<string, string>>? form,
         CancellationToken ct)
     {
-        await ThrottleAsync(delayMs, ct);
+        await throttle.WaitAsync(SourceName, TimeSpan.FromMilliseconds(delayMs), ct);
 
         var client = CreateConfiguredClient();
         using var response = form is null

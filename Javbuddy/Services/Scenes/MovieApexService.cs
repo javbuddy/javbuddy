@@ -208,6 +208,7 @@ public class MovieApexService(
 
     public async Task<ApexOperationResult> AddApexAsync(int movieId, double seconds, IReadOnlyCollection<int> tagIds, IReadOnlyCollection<int>? actorIds = null, ApexWindowOverride? window = null, bool groupWithPrevious = false, CancellationToken ct = default)
     {
+        using var edits = await ApexGroupMaintenance.LockAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies.Where(m => m.Id == movieId).Select(m => new { m.MediaDurationSeconds }).FirstOrDefaultAsync(ct);
         if (movie is null)
@@ -261,6 +262,7 @@ public class MovieApexService(
             await ApexGroupMaintenance.RecomputeMovieAsync(db, movieId, movie.MediaDurationSeconds, defaultWindow, ct);
             await transaction.CommitAsync(ct);
         }
+        edits.Dispose();
         var tagsChanged = clipTags is not null && await clipTags.RefreshAsync(movieId, ct);
         // Made now rather than on the next visit, so hovering it soon shows its clip.
         if (apexMedia is not null) await apexMedia.EnsureQueuedAsync(movieId, ct);
@@ -269,6 +271,7 @@ public class MovieApexService(
 
     public async Task<ApexOperationResult> UpdateApexAsync(int apexId, double seconds, IReadOnlyCollection<int> tagIds, IReadOnlyCollection<int>? actorIds = null, ApexWindowOverride? window = null, bool? groupWithPrevious = null, CancellationToken ct = default)
     {
+        using var edits = await ApexGroupMaintenance.LockAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var apex = await db.MovieApexes.Include(a => a.Movie).Include(a => a.ApexTags).Include(a => a.ApexActors).FirstOrDefaultAsync(a => a.Id == apexId, ct);
         if (apex is null)
@@ -334,6 +337,7 @@ public class MovieApexService(
             await ApexGroupMaintenance.RecomputeMovieAsync(db, apex.MovieId, apex.Movie.MediaDurationSeconds, defaultWindow, ct);
             await transaction.CommitAsync(ct);
         }
+        edits.Dispose();
         var tagsChanged = clipTags is not null && await clipTags.RefreshAsync(apex.MovieId, ct);
         if (moved && apexMedia is not null) await apexMedia.EnsureQueuedAsync(apex.MovieId, ct);
         return ApexOperationResult.Ok(apex.Id) with { MovieTagsChanged = tagsChanged };
@@ -341,6 +345,7 @@ public class MovieApexService(
 
     public async Task<ApexOperationResult> SetGroupWithPreviousAsync(int apexId, bool groupWithPrevious, CancellationToken ct = default)
     {
+        using var edits = await ApexGroupMaintenance.LockAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var apex = await db.MovieApexes.FirstOrDefaultAsync(a => a.Id == apexId, ct);
         if (apex is null)
@@ -378,6 +383,7 @@ public class MovieApexService(
 
     public async Task<ApexOperationResult> DeleteApexAsync(int apexId, CancellationToken ct = default)
     {
+        using var edits = await ApexGroupMaintenance.LockAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movieId = await db.MovieApexes.Where(a => a.Id == apexId).Select(a => (int?)a.MovieId).FirstOrDefaultAsync(ct);
         if (movieId is null)
@@ -388,6 +394,9 @@ public class MovieApexService(
         // The delete and the regrouping it causes (a follower of the deleted leader takes over) land together.
         await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
+            // ExecuteDelete bypasses ClipActorStaleInterceptor. Before the delete, because this locks the movie's row on
+            // Postgres, which ClipActorSync also takes first: the other way round, each could hold what the other needs.
+            await ClipActorStale.MarkAsync(db, movieId.Value, ct);
             var deleted = await db.MovieApexes.Where(a => a.Id == apexId).ExecuteDeleteAsync(ct);
             if (deleted == 0)
             {
@@ -396,8 +405,7 @@ public class MovieApexService(
             await ApexGroupMaintenance.RecomputeMovieAsync(db, movieId.Value, defaultWindow, ct);
             await transaction.CommitAsync(ct);
         }
-        // ExecuteDelete bypasses ClipActorStaleInterceptor; its own rows cascade away with it.
-        await ClipActorStale.MarkAsync(db, movieId.Value, ct);
+        edits.Dispose();
         clipActors?.Signal();
         if (apexMedia is not null)
         {

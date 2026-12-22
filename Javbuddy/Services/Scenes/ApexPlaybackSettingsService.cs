@@ -73,6 +73,7 @@ public sealed class ApexPlaybackSettingsService(IDbContextFactory<AppDbContext> 
 
     public async Task RecomputeApexGroupsAsync(CancellationToken ct = default)
     {
+        using var edits = await ApexGroupMaintenance.LockAsync(ct);
         var window = await GetEffectiveAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         await ApexGroupMaintenance.RecomputeAllGroupedMoviesAsync(db, window, ct);

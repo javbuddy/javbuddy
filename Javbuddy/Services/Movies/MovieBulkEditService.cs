@@ -64,18 +64,24 @@ public sealed class MovieBulkEditService(
             return Refused($"\"{actorTag.Name}\" is an actor tag: add it to an actor in the movie, not to the movie.");
         }
 
-        var movies = await db.Movies.Where(m => ids.Contains(m.Id)).ToDictionaryAsync(m => m.Id, ct);
-        var changed = false;
         var now = time.GetUtcNow().UtcDateTime;
-        foreach (var movie in movies.Values)
+        // Both are set to a value, not flipped, so losing to another save just means setting them again.
+        var (movies, changed) = await MovieConcurrency.RetryAsync(async () =>
         {
-            if (edit.Status is { } status) changed |= MovieFlags.SetStatus(movie, status);
-            if (edit.IsFavorite is { } isFavorite) changed |= MovieFlags.SetFavorite(movie, isFavorite, now);
-        }
-        if (changed)
-        {
-            await db.SaveChangesAsync(ct);
-        }
+            db.ChangeTracker.Clear();
+            var loaded = await db.Movies.Where(m => ids.Contains(m.Id)).ToDictionaryAsync(m => m.Id, ct);
+            var anySet = false;
+            foreach (var movie in loaded.Values)
+            {
+                if (edit.Status is { } status) anySet |= MovieFlags.SetStatus(movie, status);
+                if (edit.IsFavorite is { } isFavorite) anySet |= MovieFlags.SetFavorite(movie, isFavorite, now);
+            }
+            if (anySet)
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            return (loaded, anySet);
+        });
 
         // The movies' own (explicit) links to the tags being added or removed; a clip-only link counts as absent.
         var ownTags = tagIds.Count == 0

@@ -1,6 +1,7 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 
 namespace Javbuddy.Tests.Services.Scenes;
@@ -31,6 +32,43 @@ public class ApexPlaybackSettingsServiceTests : IDisposable
         var row = Assert.Single(db.ApexPlaybackSettings);
         Assert.Equal((3d, 10d), (row.LeadInSeconds, row.TailSeconds));
         Assert.Equal(new ApexWindow(3, 10), await service.GetEffectiveAsync());
+    }
+
+    /// <summary>On Postgres a transaction doesn't keep the apexes it read from being changed (SQLite's does).</summary>
+    [PostgresFact]
+    public async Task RecomputeApexGroups_AnApexMovedMeanwhile_IsntGroupedByItsOldTime()
+    {
+        var before = new BeforeNextSave();
+        using var factory = new TestDbContextFactory(before);
+        var movie = new Movie { Code = "APEX-001", MediaDurationSeconds = 900 };
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+        }
+        var settings = new ApexPlaybackSettingsService(factory, new ConfigurationBuilder().Build());
+        var apexes = new MovieApexService(factory, playbackSettings: settings);
+        await apexes.AddApexAsync(movie.Id, 100, []);
+        var second = (await apexes.AddApexAsync(movie.Id, 104, [], groupWithPrevious: true)).ApexId!.Value;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            // So that the recompute has something to save.
+            await db.MovieApexes.ExecuteUpdateAsync(s => s.SetProperty(a => a.GroupLeaderId, (int?)null));
+        }
+
+        Task? move = null;
+        before.Do(async () =>
+        {
+            move = Task.Run(() => apexes.UpdateApexAsync(second, 500, []));
+            // Time enough to save, were nothing holding it back.
+            await Task.WhenAny(move, Task.Delay(500));
+        });
+        await settings.RecomputeApexGroupsAsync();
+        await move!.WaitAsync(TimeSpan.FromSeconds(30));
+
+        await using var check = await factory.CreateDbContextAsync();
+        var moved = await check.MovieApexes.SingleAsync(a => a.Id == second);
+        Assert.Equal((500d, null), (moved.Seconds, moved.GroupLeaderId));
     }
 
     [Fact]

@@ -83,6 +83,19 @@ public static partial class ApiMappers
         _ => throw new ArgumentOutOfRangeException(nameof(field), field, null),
     };
 
+    /// <summary>The movie's metadata as it is, for an edit to start from.</summary>
+    public static MovieMetadataUpdate ToMetadataUpdate(Movie movie) => new(
+        movie.Title,
+        movie.MetaTitle,
+        movie.MetaOriginalTitle,
+        movie.MetaReleaseDate,
+        movie.MetaStudio,
+        movie.MetaLabel,
+        movie.MetaSeries,
+        movie.MetaDirector,
+        movie.MetaDescription,
+        movie.ContentType);
+
     /// <summary>Overlays a PATCH /movies/{id}/metadata body onto <paramref name="current"/>: a field left out keeps its
     /// value, a text field or <c>releaseDate</c> sent as null or "" is cleared, and <c>contentType</c> changes only when
     /// sent (it can't be cleared). Field names match ignoring case. False, with <paramref name="errors"/> keyed by
@@ -91,16 +104,8 @@ public static partial class ApiMappers
     public static bool TryReadMetadataPatch(JsonElement body, Movie current, out MovieMetadataUpdate update, out Dictionary<string, string[]> errors)
     {
         errors = [];
-        update = new MovieMetadataUpdate(
-            current.Title,
-            current.MetaTitle,
-            current.MetaOriginalTitle,
-            current.MetaReleaseDate,
-            current.MetaStudio,
-            current.MetaLabel,
-            current.MetaSeries,
-            current.MetaDirector,
-            current.MetaDescription);
+        // Without the content type, which only changes when the body names it.
+        update = ToMetadataUpdate(current) with { ContentType = null };
         if (!IsNonEmptyObject(body, errors)) return false;
 
         foreach (var property in body.EnumerateObject())

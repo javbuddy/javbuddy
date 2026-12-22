@@ -73,6 +73,9 @@ public record ActorOperationResult(bool Success, string? ErrorMessage = null, Ac
     /// <summary>Set when the change was refused because another actor already has the name: that actor's id.</summary>
     public int? DuplicateOfId { get; init; }
 
+    /// <summary>Set when the change was refused because the actor or one of their movies kept being changed elsewhere.</summary>
+    public bool IsConflict { get; init; }
+
     public static ActorOperationResult Ok(Actor actor) => new(true, null, actor);
     public static ActorOperationResult OkWithWarning(Actor actor, string warning) => new(true, null, actor, warning);
     public static ActorOperationResult Fail(string error) => new(false, error, null);
@@ -243,7 +246,25 @@ public class ActorService(
             .FirstOrDefaultAsync(a => a.Id == id, ct);
     }
 
-    public async Task<ActorOperationResult> UpdateAsync(ActorUpdateModel model, CancellationToken ct = default)
+    /// <summary>Runs an edit again, from the start, when it lost to another one, so its own checks see what the other one
+    /// saved: a name or alias taken meanwhile is reported as the duplicate it now is, and a renamed actor's movies are
+    /// read again.</summary>
+    private static async Task<ActorOperationResult> RunAsync(Func<Task<ActorOperationResult>> attempt)
+    {
+        try
+        {
+            return await MovieConcurrency.RetryAsync(attempt);
+        }
+        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || DbConstraintErrors.IsDuplicateKey(ex))
+        {
+            return ActorOperationResult.Fail("The actor or one of their movies was changed elsewhere in the meantime. Reload and try again.") with { IsConflict = true };
+        }
+    }
+
+    public Task<ActorOperationResult> UpdateAsync(ActorUpdateModel model, CancellationToken ct = default) =>
+        RunAsync(() => UpdateCoreAsync(model, ct));
+
+    private async Task<ActorOperationResult> UpdateCoreAsync(ActorUpdateModel model, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(model.FirstName))
         {
@@ -418,7 +439,6 @@ public class ActorService(
         if (namesChanged && !actor.IsPlaceholder)
         {
             await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, ct);
-            await db.SaveChangesAsync(ct);
         }
 
         return ActorOperationResult.Ok(actor);
@@ -475,7 +495,10 @@ public class ActorService(
         }
     }
 
-    public async Task<ActorOperationResult> CreateAsync(string firstName, string? lastName, CancellationToken ct = default)
+    public Task<ActorOperationResult> CreateAsync(string firstName, string? lastName, CancellationToken ct = default) =>
+        RunAsync(() => CreateCoreAsync(firstName, lastName, ct));
+
+    private async Task<ActorOperationResult> CreateCoreAsync(string firstName, string? lastName, CancellationToken ct)
     {
         var first = firstName.TrimToNull();
         if (first is null)
@@ -499,11 +522,24 @@ public class ActorService(
         db.Actors.Add(actor);
         await db.SaveChangesAsync(ct);
         await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], ct: ct);
-        await db.SaveChangesAsync(ct);
         return ActorOperationResult.Ok(actor);
     }
 
     public async Task<ActorOperationResult> CreatePlaceholderAsync(int movieId, string? label = null, CancellationToken ct = default)
+    {
+        try
+        {
+            // Another one added at the same time takes the number: the next try picks the one after it.
+            return await MovieConcurrency.RetryAsync(() => CreatePlaceholderCoreAsync(movieId, label, ct));
+        }
+        catch (DbUpdateException)
+        {
+            // Taken by a real actor whose name happens to match: the unique name index refuses it.
+            return ActorOperationResult.Fail("That name is already in use. Try a different label.");
+        }
+    }
+
+    private async Task<ActorOperationResult> CreatePlaceholderCoreAsync(int movieId, string? label, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies.AsNoTracking().FirstOrDefaultAsync(m => m.Id == movieId, ct);
@@ -540,22 +576,16 @@ public class ActorService(
         var actor = new Actor { FirstName = name, LastName = movie.Code, PlaceholderMovieId = movieId };
         db.Actors.Add(actor);
         db.MovieActors.Add(new MovieActor { MovieId = movieId, Actor = actor });
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException)
-        {
-            // The name was taken between the check above and the insert (two requests at once), or by a real actor
-            // whose name happens to match: the unique name index refuses it either way.
-            return ActorOperationResult.Fail("That name is already in use. Try a different label.");
-        }
+        await db.SaveChangesAsync(ct);
         // Open Movies grids carry whether a movie has one.
         movieChangeNotifier?.NotifyChanged();
         return ActorOperationResult.Ok(actor);
     }
 
-    public async Task<ActorOperationResult> AddAliasAsync(int actorId, string aliasName, CancellationToken ct = default)
+    public Task<ActorOperationResult> AddAliasAsync(int actorId, string aliasName, CancellationToken ct = default) =>
+        RunAsync(() => AddAliasCoreAsync(actorId, aliasName, ct));
+
+    private async Task<ActorOperationResult> AddAliasCoreAsync(int actorId, string aliasName, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(aliasName))
         {
@@ -661,12 +691,14 @@ public class ActorService(
 
         // 6. Synchronize movie associations so movie matching reflects the new alias
         await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], ct: ct);
-        await db.SaveChangesAsync(ct);
 
         return ActorOperationResult.Ok(actor);
     }
 
-    public async Task<ActorOperationResult> RemoveAliasAsync(int actorId, int aliasId, CancellationToken ct = default)
+    public Task<ActorOperationResult> RemoveAliasAsync(int actorId, int aliasId, CancellationToken ct = default) =>
+        RunAsync(() => RemoveAliasCoreAsync(actorId, aliasId, ct));
+
+    private async Task<ActorOperationResult> RemoveAliasCoreAsync(int actorId, int aliasId, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
@@ -693,12 +725,14 @@ public class ActorService(
 
         // Synchronize movie associations so unlinked movies reflect the removed alias
         await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, ct);
-        await db.SaveChangesAsync(ct);
 
         return ActorOperationResult.Ok(actor);
     }
 
-    public async Task DeleteAsync(int id, CancellationToken ct = default)
+    public Task DeleteAsync(int id, CancellationToken ct = default) =>
+        MovieConcurrency.RetryAsync(() => DeleteCoreAsync(id, ct));
+
+    private async Task DeleteCoreAsync(int id, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var tracked = await db.Actors.FindAsync([id], ct);
@@ -732,7 +766,6 @@ public class ActorService(
             // is now unmatched. Same re-sync MergeAsync/RenameAsync already do after their own
             // actor-affecting changes.
             await MovieActorAssociation.SynchronizeActorsAsync(db, [], syncScopeBefore, ct);
-            await db.SaveChangesAsync(ct);
         }
     }
 
@@ -855,11 +888,14 @@ public class ActorService(
             .ToList();
     }
 
-    public async Task<ActorOperationResult> MergeAsync(
+    public Task<ActorOperationResult> MergeAsync(
         int sourceActorId,
         int targetActorId,
         bool updateNfoOnDisk = false,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        RunAsync(() => MergeCoreAsync(sourceActorId, targetActorId, updateNfoOnDisk, ct));
+
+    private async Task<ActorOperationResult> MergeCoreAsync(int sourceActorId, int targetActorId, bool updateNfoOnDisk, CancellationToken ct)
     {
         if (sourceActorId == targetActorId)
         {
@@ -1053,13 +1089,16 @@ public class ActorService(
         // 6. Synchronize movie-actor associations. An unidentified performer changed one movie's cast and nothing else.
         if (placeholderMovie is not null)
         {
-            await MovieActorAssociation.SynchronizeAsync(db, placeholderMovie, ct);
+            await db.SaveDerivedAsync(async _ =>
+            {
+                // Read again only after a conflict; until then it's the tracked movie.
+                if (await db.Movies.FindAsync([placeholderMovie.Id], ct) is { } movie) await MovieActorAssociation.SynchronizeAsync(db, movie, ct);
+            }, ct);
         }
         else
         {
             await MovieActorAssociation.SynchronizeActorsAsync(db, [target.Id], syncScopeBefore, ct);
         }
-        await db.SaveChangesAsync(ct);
 
         // The movie's cast text now names the target, which its .nfo may not: flag the drift now, as adding an actor does.
         if (placeholderMovie is not null && nfoSyncService is not null)
@@ -1389,7 +1428,7 @@ public class ActorService(
         CancellationToken ct = default)
     {
         options ??= new MinnanoAvImportOptions();
-        return ImportOrEnrichAsync(
+        return RunAsync(() => ImportOrEnrichAsync(
             targetActorId,
             (detail.Romaji ?? detail.Name, detail.Name, detail.Aliases),
             detail.ToImportedData(),
@@ -1398,7 +1437,7 @@ public class ActorService(
             options.ImportImage && !string.IsNullOrWhiteSpace(detail.ImageUrl)
                 ? (_, actorId, token) => ImportMinnanoAvImageAsync(actorId, detail.ImageUrl, token)
                 : null,
-            ct);
+            ct));
     }
 
     /// <summary>The shared import skeleton for a scraped performer: enrich the target actor (or the
@@ -1455,7 +1494,6 @@ public class ActorService(
         var photoWarning = importPhotos is null ? null : await importPhotos(db, actor.Id, ct);
 
         await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, ct);
-        await db.SaveChangesAsync(ct);
         return photoWarning is null ? ActorOperationResult.Ok(actor) : ActorOperationResult.OkWithWarning(actor, photoWarning);
     }
 

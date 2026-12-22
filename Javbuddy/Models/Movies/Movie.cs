@@ -10,6 +10,10 @@ public class Movie : IMediaTechnicalInfo
 {
     public int Id { get; set; }
 
+    /// <summary>Raised by every save that edits the movie, and checked by each: a save that read an older version is merged
+    /// or refused (see <see cref="Javbuddy.Data.MovieConflictException"/>). Never set it by hand.</summary>
+    public int Version { get; set; }
+
     // JSON (Movie Detail handing its prerendered movie to the interactive render) carries the files and tags, filled
     // into these read-only lists, but not the cast or the clips, which refer back to the movie.
     [JsonIgnore]

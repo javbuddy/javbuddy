@@ -591,14 +591,16 @@ public class TorrentSortService(
         var refreshResult = await localLibraryClient.RefreshLocalMetadataAsync(row.MovieId, ct);
         if (refreshResult.Success)
         {
-            await using var movieDb = await dbFactory.CreateDbContextAsync(ct);
-            var movie = await movieDb.Movies.FindAsync(new object[] { row.MovieId }, ct);
-            if (movie is not null)
+            await MovieConcurrency.RetryAsync(async () =>
             {
+                await using var movieDb = await dbFactory.CreateDbContextAsync(ct);
+                var movie = await movieDb.Movies.FindAsync(new object[] { row.MovieId }, ct);
+                if (movie is null) return;
+
                 movie.Status = MovieStatus.Got;
                 await movieDb.SaveChangesAsync(ct);
                 movieChangeNotifier?.NotifyChanged();
-            }
+            });
         }
 
         changeNotifier.NotifyChanged();
