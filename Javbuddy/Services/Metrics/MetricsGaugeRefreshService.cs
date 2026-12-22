@@ -15,8 +15,10 @@ namespace Javbuddy.Services.Metrics;
 /// domain task.
 /// The first pass runs at startup; after that the refresh is skipped while nothing has scraped the gauges
 /// recently, so an app nobody monitors never pays for it. The first scrape after an idle
-/// stretch still sees the last values, but it starts a refresh straight away, so the next scrape is current.
-/// The movie and actor counts are refreshed every minute; the expensive gauges at most every <see cref="ExpensiveInterval"/>:
+/// stretch still sees the last values, but it starts a refresh straight away, so the next scrape has current movie and
+/// actor counts; the expensive gauges are only refreshed then if they are due.
+/// The movie and actor counts are refreshed every minute; the expensive gauges at most every <see cref="ExpensiveInterval"/>
+/// after they were last refreshed successfully (each on its own, so one that failed or was skipped is retried on the next pass):
 /// the image cache (GetStatsAsync walks every file in the cache directory), the library composition (three
 /// GROUP BY scans of every movie file) and the last backup (opens every backup archive, and is skipped rather than
 /// waited for while a backup is being made; BackupService pushes it itself on every change it makes).</summary>
@@ -32,7 +34,10 @@ public class MetricsGaugeRefreshService(
     public static readonly TimeSpan ExpensiveInterval = TimeSpan.FromHours(1);
 
     private readonly TimeProvider timeProvider = timeProvider ?? TimeProvider.System;
-    private long lastExpensiveRefreshAt = -1;
+    // When each expensive gauge was last refreshed successfully (-1: never).
+    private long imageCacheRefreshedAt = -1;
+    private long lastBackupRefreshedAt = -1;
+    private long compositionRefreshedAt = -1;
 
     private readonly IServiceScopeFactory scopeFactory = scopeFactory;
     private readonly JavbuddyMetrics metrics = metrics;
@@ -108,14 +113,11 @@ public class MetricsGaugeRefreshService(
         return merged;
     }
 
-    /// <summary>One refresh pass: the cheap gauges always, the expensive ones when <see cref="ExpensiveInterval"/> has
-    /// passed since they were last refreshed (always on the first pass). Public so the cadence can be tested without
-    /// waiting for the refresh timer.</summary>
+    /// <summary>One refresh pass: the cheap gauges always, each expensive one when <see cref="ExpensiveInterval"/> has
+    /// passed since it was last refreshed successfully (always until it has been once). Public so the cadence can be
+    /// tested without waiting for the refresh timer.</summary>
     public async Task RefreshAsync(CancellationToken ct)
     {
-        var expensive = lastExpensiveRefreshAt < 0 || timeProvider.GetElapsedTime(lastExpensiveRefreshAt) >= ExpensiveInterval;
-        if (expensive) lastExpensiveRefreshAt = timeProvider.GetTimestamp();
-
         using var scope = scopeFactory.CreateScope();
         var dbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>();
         var cacheMaintenance = scope.ServiceProvider.GetRequiredService<IImageCacheMaintenanceService>();
@@ -134,7 +136,7 @@ public class MetricsGaugeRefreshService(
             logger.LogWarning(ex, "Failed to refresh the movie and actor count gauges.");
         }
 
-        if (expensive) await RefreshExpensiveAsync(scope, dbFactory, cacheMaintenance, ct);
+        await RefreshExpensiveAsync(scope, dbFactory, cacheMaintenance, ct);
 
         // Seeds the scheduled-task last-success gauge from persisted history so it survives a restart (retried on
         // later passes until it has worked once); ScheduledTaskRunner keeps it current afterwards.
@@ -164,46 +166,63 @@ public class MetricsGaugeRefreshService(
         }
     }
 
+    private bool IsDue(long refreshedAt) => refreshedAt < 0 || timeProvider.GetElapsedTime(refreshedAt) >= ExpensiveInterval;
+
     private async Task RefreshExpensiveAsync(
         IServiceScope scope, IDbContextFactory<AppDbContext> dbFactory, IImageCacheMaintenanceService cacheMaintenance, CancellationToken ct)
     {
-        try
+        if (IsDue(imageCacheRefreshedAt))
         {
-            var cacheStats = await cacheMaintenance.GetStatsAsync(ct);
-            metrics.UpdateImageCacheStats(cacheStats.FileCount, cacheStats.TotalBytes);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogWarning(ex, "Failed to refresh the image cache gauges.");
+            try
+            {
+                var cacheStats = await cacheMaintenance.GetStatsAsync(ct);
+                metrics.UpdateImageCacheStats(cacheStats.FileCount, cacheStats.TotalBytes);
+                imageCacheRefreshedAt = timeProvider.GetTimestamp();
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Failed to refresh the image cache gauges.");
+            }
         }
 
         // Backups are also pushed by BackupService on every change; this pass picks up changes made outside it (a file copied in).
-        try
+        if (IsDue(lastBackupRefreshedAt))
         {
-            // Not waited for while a backup operation holds the lock: it publishes the gauge itself when it's done.
-            if (scope.ServiceProvider.GetRequiredService<IBackupService>().TryList() is { } backups)
-                metrics.UpdateLastBackup(backups.Count > 0 ? backups.Max(b => b.Manifest.CreatedUtc) : null);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogWarning(ex, "Failed to refresh the last-backup gauge.");
+            try
+            {
+                // Not waited for while a backup operation holds the lock (it publishes the gauge itself when it's done),
+                // and then not counted as refreshed: the next pass tries again.
+                if (scope.ServiceProvider.GetRequiredService<IBackupService>().TryList() is { } backups)
+                {
+                    metrics.UpdateLastBackup(backups.Count > 0 ? backups.Max(b => b.Manifest.CreatedUtc) : null);
+                    lastBackupRefreshedAt = timeProvider.GetTimestamp();
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Failed to refresh the last-backup gauge.");
+            }
         }
 
-        try
+        if (IsDue(compositionRefreshedAt))
         {
-            await using var db = await dbFactory.CreateDbContextAsync(ct);
-            // Grouped in SQL on the raw stored values; normalized into bounded label values afterwards and merged.
-            var codecs = await db.MovieFiles.GroupBy(f => f.VideoCodec).Select(g => new { Value = g.Key, Count = g.Count() }).ToListAsync(ct);
-            var containers = await db.MovieFiles.GroupBy(f => f.ContainerFormat).Select(g => new { Value = g.Key, Count = g.Count() }).ToListAsync(ct);
-            var widths = await db.MovieFiles.GroupBy(f => f.Width).Select(g => new { Value = g.Key, Count = g.Count() }).ToListAsync(ct);
-            metrics.UpdateLibraryComposition(
-                Merge(codecs.Select(c => (LibraryMediaLabels.Codec(c.Value), c.Count))),
-                Merge(widths.Select(w => (LibraryMediaLabels.Resolution(w.Value), w.Count))),
-                Merge(containers.Select(c => (LibraryMediaLabels.Container(c.Value), c.Count))));
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            logger.LogWarning(ex, "Failed to refresh the library composition gauges.");
+            try
+            {
+                await using var db = await dbFactory.CreateDbContextAsync(ct);
+                // Grouped in SQL on the raw stored values; normalized into bounded label values afterwards and merged.
+                var codecs = await db.MovieFiles.GroupBy(f => f.VideoCodec).Select(g => new { Value = g.Key, Count = g.Count() }).ToListAsync(ct);
+                var containers = await db.MovieFiles.GroupBy(f => f.ContainerFormat).Select(g => new { Value = g.Key, Count = g.Count() }).ToListAsync(ct);
+                var widths = await db.MovieFiles.GroupBy(f => f.Width).Select(g => new { Value = g.Key, Count = g.Count() }).ToListAsync(ct);
+                metrics.UpdateLibraryComposition(
+                    Merge(codecs.Select(c => (LibraryMediaLabels.Codec(c.Value), c.Count))),
+                    Merge(widths.Select(w => (LibraryMediaLabels.Resolution(w.Value), w.Count))),
+                    Merge(containers.Select(c => (LibraryMediaLabels.Container(c.Value), c.Count))));
+                compositionRefreshedAt = timeProvider.GetTimestamp();
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogWarning(ex, "Failed to refresh the library composition gauges.");
+            }
         }
     }
 }

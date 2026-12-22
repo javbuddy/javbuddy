@@ -77,4 +77,21 @@ public class SystemStatusCacheTests
         Assert.NotNull(await staying);
         await systemStatus.Received(1).GetSubServiceHealthAsync(Arg.Any<ConfiguredIntegrations>(), Arg.Any<CancellationToken>());
     }
+
+    [Fact]
+    public async Task TheLifetimeCounts_FromWhenTheTestFinished_NotWhenItStarted()
+    {
+        var pending = new TaskCompletionSource<List<SubServiceHealth>>();
+        systemStatus.GetSubServiceHealthAsync(Arg.Any<ConfiguredIntegrations>(), Arg.Any<CancellationToken>()).Returns(pending.Task, Task.FromResult(new List<SubServiceHealth>()));
+
+        // An integration that takes longer than the whole lifetime to time out.
+        var slow = cache.GetAsync(CancellationToken.None);
+        time.Advance(SystemStatusCache.Lifetime + TimeSpan.FromSeconds(10));
+        pending.SetResult([]);
+        await slow;
+
+        time.Advance(SystemStatusCache.Lifetime - TimeSpan.FromSeconds(1));
+        Assert.Same(await slow, await cache.GetAsync(CancellationToken.None));
+        await systemStatus.Received(1).GetSubServiceHealthAsync(Arg.Any<ConfiguredIntegrations>(), Arg.Any<CancellationToken>());
+    }
 }

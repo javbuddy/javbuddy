@@ -84,14 +84,36 @@ public class RefreshCoalescerTests
     }
 
     [Fact]
-    public async Task AFailedRefresh_PropagatesToItsCaller_AndTheNextRequestStartsAfresh()
+    public async Task AFailedRefresh_IsTriedAgainAfterTheRetryDelay()
     {
-        using var coalescer = new RefreshCoalescer();
+        var time = new FakeTimeProvider();
+        using var coalescer = new RefreshCoalescer(time);
+        var attempts = 0;
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => coalescer.RunAsync(() => throw new InvalidOperationException()));
+        var run = coalescer.RunAsync(() => ++attempts == 1 ? throw new InvalidOperationException("database is locked") : Task.CompletedTask);
+        Assert.Equal(1, attempts);
+        time.Advance(RefreshCoalescer.RetryDelay - TimeSpan.FromMilliseconds(1));
+        Assert.Equal(1, attempts);
+
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        await run;
+        Assert.Equal(2, attempts);
+    }
+
+    [Fact]
+    public async Task AFailureThatOutlastsTheRetries_PropagatesToItsCaller_AndTheNextRequestStartsAfresh()
+    {
+        var time = new FakeTimeProvider();
+        using var coalescer = new RefreshCoalescer(time);
+        var attempts = 0;
+
+        var run = coalescer.RunAsync(() => { attempts++; throw new InvalidOperationException(); });
+        for (var i = 0; i < RefreshCoalescer.MaxRetries; i++) time.Advance(RefreshCoalescer.RetryDelay);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => run);
+        Assert.Equal(1 + RefreshCoalescer.MaxRetries, attempts);
         var ran = false;
         await coalescer.RunAsync(() => { ran = true; return Task.CompletedTask; });
-
         Assert.True(ran);
     }
 }
