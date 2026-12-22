@@ -36,13 +36,13 @@
     </Description>
     <FormFields>
         <div class="mb-3">
-            <label class="form-label">Base URL (internal API)</label>
-            <InputText class="form-control" @bind-Value="form.Settings!.BaseUrl" placeholder="http://localhost:8765" disabled="@form.IsLocked(nameof(JavinizerSettings.BaseUrl))" />
+            <label class="form-label" for="javinizer-base-url">Base URL (internal API)</label>
+            <InputText id="javinizer-base-url" class="form-control" @bind-Value="form.Settings!.BaseUrl" placeholder="http://localhost:8765" disabled="@form.IsLocked(nameof(JavinizerSettings.BaseUrl))" />
             <div class="form-text">Internal address used by this server to talk to javinizer-go API.</div>
         </div>
         <div class="mb-3">
-            <label class="form-label">External URL (optional)</label>
-            <InputText class="form-control" @bind-Value="form.Settings!.ExternalUrl" placeholder="https://javinizer.yourdomain.com" disabled="@form.IsLocked(nameof(JavinizerSettings.ExternalUrl))" />
+            <label class="form-label" for="javinizer-external-url">External URL (optional)</label>
+            <InputText id="javinizer-external-url" class="form-control" @bind-Value="form.Settings!.ExternalUrl" placeholder="https://javinizer.yourdomain.com" disabled="@form.IsLocked(nameof(JavinizerSettings.ExternalUrl))" />
             <div class="form-text">Public browser URL for links (falls back to Base URL if empty).</div>
         </div>
         <SecretInput TSettings="JavinizerSettings" Form="form" Id="javinizer-api-token" Label="API token" Placeholder="jvz_…" />

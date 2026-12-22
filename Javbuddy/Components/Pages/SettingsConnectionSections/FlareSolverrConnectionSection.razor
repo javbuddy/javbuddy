@@ -33,13 +33,13 @@
     </Description>
     <FormFields>
         <div class="mb-3">
-            <label class="form-label">Base URL</label>
-            <InputText class="form-control" @bind-Value="form.Settings!.BaseUrl" placeholder="http://flaresolverr:8191" disabled="@form.IsLocked(nameof(FlareSolverrSettings.BaseUrl))" />
+            <label class="form-label" for="flaresolverr-base-url">Base URL</label>
+            <InputText id="flaresolverr-base-url" class="form-control" @bind-Value="form.Settings!.BaseUrl" placeholder="http://flaresolverr:8191" disabled="@form.IsLocked(nameof(FlareSolverrSettings.BaseUrl))" />
             <div class="form-text">Address of the solver's <code>/v1</code> API.</div>
         </div>
         <div class="mb-3">
-            <label class="form-label">Timeout per request (ms)</label>
-            <InputNumber class="form-control" @bind-Value="form.Settings!.MaxTimeoutMs" min="5000" max="300000" disabled="@form.IsLocked(nameof(FlareSolverrSettings.MaxTimeoutMs))" />
+            <label class="form-label" for="flaresolverr-max-timeout-ms">Timeout per request (ms)</label>
+            <InputNumber id="flaresolverr-max-timeout-ms" class="form-control" @bind-Value="form.Settings!.MaxTimeoutMs" min="5000" max="300000" disabled="@form.IsLocked(nameof(FlareSolverrSettings.MaxTimeoutMs))" />
             <div class="form-text">How long the solver may spend on one page, solving the challenge included (default: 60000).</div>
         </div>
     </FormFields>
