@@ -25,7 +25,8 @@ public interface IR18DevDumpImporter
 /// and streams it into a fresh sidecar SQLite file, then atomically swaps it in. Reimplements
 /// javinizer-go's internal/r18devdump import pipeline for .NET: never holds the multi-GB
 /// decompressed dump in memory, and a failed import never touches the previously-working DB
-/// (built into a ".importing" temp file, only renamed over the live path on success).</summary>
+/// (built into a ".importing" temp file, only renamed over the live path on success). A dump that is
+/// cut off, holds no movies or holds less than half as many as the imported one counts as failed.</summary>
 public class R18DevDumpImporter(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : IR18DevDumpImporter
 {
     // r18.dev sits behind Cloudflare, which 403s the app's normal "Javbuddy/<version>" User-Agent
@@ -39,6 +40,11 @@ public class R18DevDumpImporter(IHttpClientFactory httpClientFactory, IDbContext
         "derived_video", "derived_actress", "derived_video_actress", "derived_maker", "derived_label", "derived_series",
         "derived_director", "derived_video_director", "derived_category", "derived_video_category", "source_dmm_trailer",
     };
+
+    private const int ProgressEveryRows = 10_000;
+
+    /// <summary>How long the download may deliver nothing before the import gives up.</summary>
+    public TimeSpan DownloadIdleTimeout { get; init; } = TimeSpan.FromMinutes(2);
 
     // Guards against two imports racing on the same ".importing" temp file — the scheduler can
     // fire this task on startup (never run before) in the same window as a manual "Import now"
@@ -84,19 +90,20 @@ public class R18DevDumpImporter(IHttpClientFactory httpClientFactory, IDbContext
             var (stream, resolvedLocation) = await OpenSourceStreamAsync(source, ct);
             await using (stream)
             {
-                await using var connection = new SqliteConnection($"Data Source={tempPath}");
+                // Unpooled so the file is closed, and can be deleted, however the import ends.
+                await using var connection = new SqliteConnection($"Data Source={tempPath};Pooling=False");
                 await connection.OpenAsync(ct);
                 CreateSchema(connection);
 
                 progress.Report(new TaskProgress(0, null, "Importing r18.dev dump"));
                 var counts = await ImportRowsAsync(connection, stream, progress, ct);
+                await EnsurePlausibleAsync(counts.Videos, dbPath, ct);
                 var sourceDate = ExtractSourceDate(resolvedLocation);
                 WriteDumpMeta(connection, resolvedLocation, sourceDate);
                 progress.Report(new TaskProgress(0, null, "Indexing r18.dev catalog"));
                 R18DevCatalogFacets.Build(connection, ct);
 
                 await connection.CloseAsync();
-                SqliteConnection.ClearPool(connection);
 
                 await MoveFileWithRetryAsync(tempPath, dbPath, ct);
                 BestEffortFile.TryDeleteFile(dbPath + "-journal");
@@ -133,24 +140,77 @@ public class R18DevDumpImporter(IHttpClientFactory httpClientFactory, IDbContext
         if (Uri.TryCreate(source, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
         {
             var client = httpClientFactory.CreateClient();
-            var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             request.Headers.UserAgent.ParseAdd(UserAgent);
             var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-            response.EnsureSuccessStatusCode();
+            try
+            {
+                response.EnsureSuccessStatusCode();
 
-            var finalUrl = response.RequestMessage?.RequestUri?.AbsolutePath ?? uri.AbsolutePath;
-            var body = await response.Content.ReadAsStreamAsync(ct);
-            Stream result = LooksGzipped(finalUrl) ? new GZipStream(body, CompressionMode.Decompress) : body;
-            return (result, finalUrl);
+                var finalUrl = response.RequestMessage?.RequestUri?.AbsolutePath ?? uri.AbsolutePath;
+                var body = await response.Content.ReadAsStreamAsync(ct);
+                return (await DecompressIfGzippedAsync(new DumpSourceStream(body, DownloadIdleTimeout, response), ct), finalUrl);
+            }
+            catch
+            {
+                response.Dispose();
+                throw;
+            }
         }
 
         var path = uri is { Scheme: "file" } ? uri.LocalPath : source;
-        var fileStream = File.OpenRead(path);
-        Stream fileResult = LooksGzipped(path) ? new GZipStream(fileStream, CompressionMode.Decompress) : fileStream;
-        return (fileResult, path);
+        return (await DecompressIfGzippedAsync(new DumpSourceStream(File.OpenRead(path)), ct), path);
     }
 
-    private static bool LooksGzipped(string path) => path.EndsWith(".gz", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Goes by the content, not the name: a redirect can end on a URL without ".gz".</summary>
+    private static async Task<Stream> DecompressIfGzippedAsync(DumpSourceStream source, CancellationToken ct)
+    {
+        try
+        {
+            return await source.IsGzipAsync(ct) ? new GZipStream(source, CompressionMode.Decompress) : source;
+        }
+        catch
+        {
+            await source.DisposeAsync();
+            throw;
+        }
+    }
+
+    /// <summary>Throws when the new catalog is clearly broken, so it doesn't replace the imported one.</summary>
+    private static async Task EnsurePlausibleAsync(int videoCount, string dbPath, CancellationToken ct)
+    {
+        if (videoCount == 0)
+        {
+            throw new InvalidDataException("the dump holds no movies (not an r18.dev database dump, or its format changed)");
+        }
+
+        var previousCount = await CountImportedVideosAsync(dbPath, ct);
+        if (videoCount * 2L < previousCount)
+        {
+            throw new InvalidDataException(
+                $"the dump holds only {videoCount:N0} movies, less than half of the {previousCount:N0} imported now. " +
+                "If that's expected, delete the dump in Settings > Metadata and import again.");
+        }
+    }
+
+    /// <summary>0 when there's no imported dump, or it can't be read (nothing worth keeping).</summary>
+    private static async Task<long> CountImportedVideosAsync(string dbPath, CancellationToken ct)
+    {
+        if (!File.Exists(dbPath)) return 0;
+
+        try
+        {
+            await using var connection = new SqliteConnection($"Data Source={dbPath};Mode=ReadOnly;Pooling=False");
+            await connection.OpenAsync(ct);
+            await using var cmd = connection.CreateCommand();
+            cmd.CommandText = "SELECT COUNT(*) FROM videos";
+            return (long)(await cmd.ExecuteScalarAsync(ct))!;
+        }
+        catch (SqliteException)
+        {
+            return 0;
+        }
+    }
 
     private static string? ExtractSourceDate(string location)
     {
@@ -349,7 +409,11 @@ public class R18DevDumpImporter(IHttpClientFactory httpClientFactory, IDbContext
         {
             // Total is left null throughout — the dump is a decompressing stream, so there's no
             // cheap way to know its total row count up front (see TaskProgress's own doc).
-            progress.Report(new TaskProgress(++rowsProcessed, null, "Importing r18.dev dump"));
+            // Throttled: the dump holds millions of rows.
+            if (++rowsProcessed % ProgressEveryRows == 0)
+            {
+                progress.Report(new TaskProgress(rowsProcessed, null, "Importing r18.dev dump"));
+            }
 
             if (row.Table != currentTable)
             {
@@ -467,6 +531,7 @@ public class R18DevDumpImporter(IHttpClientFactory httpClientFactory, IDbContext
 
         await transaction.CommitAsync(ct);
         await transaction.DisposeAsync();
+        progress.Report(new TaskProgress(rowsProcessed, null, "Importing r18.dev dump"));
         return new RowCounts(videoCount, actressCount);
     }
 

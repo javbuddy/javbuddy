@@ -26,11 +26,15 @@ public class R18DevSettings
     [StringLength(300)]
     public string? LastImportSummary { get; set; }
 
+    /// <summary>Why the latest import attempt failed; null once one succeeds.</summary>
+    public string? LastImportError { get; set; }
+
     /// <summary>Forgets the last import, once its dump is deleted.</summary>
     public void ClearImportBookkeeping()
     {
         LastImportedAt = null;
         LastImportSourceDate = null;
         LastImportSummary = null;
+        LastImportError = null;
     }
 }
