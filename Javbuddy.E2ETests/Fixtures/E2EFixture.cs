@@ -57,7 +57,7 @@ public sealed class E2EFixture : IAsyncLifetime
                 ["Jellyfin:ApiKey"] = FakeJellyfinServer.ApiKey,
                 ["QBittorrent:BaseUrl"] = FakeQBittorrent.Address,
                 ["QBittorrent:ApiKey"] = FakeQBittorrentServer.ApiKey,
-                // Never the developer's real object store.
+                // Where DbSeeding writes the pictures it seeds.
                 ["ObjectStore:Path"] = DbSeeding.ObjectStoreRoot,
             },
         };
@@ -66,34 +66,19 @@ public sealed class E2EFixture : IAsyncLifetime
         // populated before any test navigates to it.
         App.StartServer();
 
-        // A system Chromium opt-in supports distributions outside Playwright's dependency
-        // installer (which falls back to apt-get on other distributions). CI leaves this unset and keeps using
-        // Playwright's pinned browser build and Linux dependencies.
+        // A system Chromium is an opt-in through PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, for distributions outside
+        // Playwright's dependency installer. Otherwise, as on CI, the suite runs the browser build Playwright pins.
         var chromiumExecutablePath = Environment.GetEnvironmentVariable("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH");
         if (string.IsNullOrWhiteSpace(chromiumExecutablePath))
         {
-            if (File.Exists("/usr/sbin/chromium-browser"))
+            chromiumExecutablePath = null;
+            // Downloads that build on first run (cached under PLAYWRIGHT_BROWSERS_PATH / the default user cache dir
+            // afterwards); --with-deps installs the OS packages Chromium needs on Linux and is a harmless no-op
+            // elsewhere.
+            var installExitCode = Microsoft.Playwright.Program.Main(["install", "--with-deps", "chromium"]);
+            if (installExitCode != 0)
             {
-                chromiumExecutablePath = "/usr/sbin/chromium-browser";
-            }
-            else if (File.Exists("/usr/bin/chromium-browser"))
-            {
-                chromiumExecutablePath = "/usr/bin/chromium-browser";
-            }
-            else if (File.Exists("/usr/bin/chromium"))
-            {
-                chromiumExecutablePath = "/usr/bin/chromium";
-            }
-            else
-            {
-                // Downloads the Chromium build Playwright drives on first run (cached under
-                // PLAYWRIGHT_BROWSERS_PATH / the default user cache dir afterwards); --with-deps
-                // installs the OS packages Chromium needs on Linux and is a harmless no-op elsewhere.
-                var installExitCode = Microsoft.Playwright.Program.Main(["install", "--with-deps", "chromium"]);
-                if (installExitCode != 0)
-                {
-                    throw new InvalidOperationException($"Playwright browser install failed with exit code {installExitCode}.");
-                }
+                throw new InvalidOperationException($"Playwright browser install failed with exit code {installExitCode}.");
             }
         }
 
@@ -103,6 +88,7 @@ public sealed class E2EFixture : IAsyncLifetime
             Headless = true,
             ExecutablePath = chromiumExecutablePath,
         });
+        Console.WriteLine($"E2E browser: Chromium {Browser.Version} ({chromiumExecutablePath ?? "Playwright's build"})");
     }
 
     private readonly List<(IPage Page, string? TracePath)> _openPages = [];

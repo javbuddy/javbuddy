@@ -1190,7 +1190,7 @@ public class ActorDetailTests : InteractiveBunitContext
             var cards = cut.FindAll(".poster-card");
             Assert.Single(cards);
             Assert.Contains("SSNI-002", cards[0].TextContent);
-        }, TimeSpan.FromSeconds(2));
+        });
     }
 
     [Fact]

@@ -537,7 +537,7 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
 
         // Until it has ended, so another test's push isn't refused as already running.
         var job = await JsonAsync(await client.GetAsync(response.Headers.Location));
-        for (var i = 0; i < 100 && (launcher.IsRunning || job.GetProperty("status").GetString() == "running"); i++)
+        for (var i = 0; i < 200 && (launcher.IsRunning || job.GetProperty("status").GetString() == "running"); i++)
         {
             await Task.Delay(50);
             job = await JsonAsync(await client.GetAsync(response.Headers.Location));

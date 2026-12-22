@@ -541,7 +541,7 @@ public class ClipEditorSceneTests : ClipEditorTestBase
         await mediaQueue.StartAsync(CancellationToken.None);
         mediaQueue.Enqueue(sceneId, movieId, new SceneMediaWindow(600_000, 3_600_000));
 
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".scene-editor-thumb img")), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".scene-editor-thumb img")));
         await mediaQueue.StopAsync(CancellationToken.None);
     }
 

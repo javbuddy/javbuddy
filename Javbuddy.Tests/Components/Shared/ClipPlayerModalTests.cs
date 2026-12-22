@@ -215,7 +215,7 @@ public class ClipPlayerModalTests : BunitContext
         await mediaQueue.StartAsync(CancellationToken.None);
         mediaQueue.EnqueueHighlightTrickplay(4, 7, new SceneMediaWindow(90_000, 100_500));
 
-        cut.WaitForAssertion(() => Assert.Equal(clipSet, cut.FindComponent<ClipControls>().Instance.Trickplay), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.Equal(clipSet, cut.FindComponent<ClipControls>().Instance.Trickplay));
         await mediaQueue.StopAsync(CancellationToken.None);
     }
 

@@ -16,13 +16,15 @@ public interface IFfmpegBinaryResolver
     string? FfprobePath { get; }
 }
 
-public class FfmpegBinaryResolver(IConfiguration configuration) : IFfmpegBinaryResolver
+/// <param name="pathVariable">The PATH to search; the process's own when null. A test passes its own here rather than
+/// changing the process-wide variable under tests running beside it.</param>
+public class FfmpegBinaryResolver(IConfiguration configuration, Func<string?>? pathVariable = null) : IFfmpegBinaryResolver
 {
     public bool IsAvailable => FfmpegPath is not null && FfprobePath is not null;
-    public string? FfmpegPath { get; } = Resolve(configuration["Ffmpeg:Path"], "ffmpeg");
-    public string? FfprobePath { get; } = Resolve(configuration["Ffmpeg:ProbePath"], "ffprobe");
+    public string? FfmpegPath { get; } = Resolve(configuration["Ffmpeg:Path"], "ffmpeg", pathVariable);
+    public string? FfprobePath { get; } = Resolve(configuration["Ffmpeg:ProbePath"], "ffprobe", pathVariable);
 
-    private static string? Resolve(string? configuredPath, string binaryName)
+    private static string? Resolve(string? configuredPath, string binaryName, Func<string?>? pathVariable)
     {
         if (!string.IsNullOrWhiteSpace(configuredPath) && File.Exists(configuredPath))
         {
@@ -30,12 +32,12 @@ public class FfmpegBinaryResolver(IConfiguration configuration) : IFfmpegBinaryR
         }
 
         var exeSuffix = OperatingSystem.IsWindows() ? ".exe" : "";
-        return FindOnPath(binaryName + exeSuffix);
+        var path = pathVariable is null ? Environment.GetEnvironmentVariable("PATH") : pathVariable();
+        return FindOnPath(binaryName + exeSuffix, path);
     }
 
-    private static string? FindOnPath(string fileName)
+    private static string? FindOnPath(string fileName, string? pathVariable)
     {
-        var pathVariable = Environment.GetEnvironmentVariable("PATH");
         if (string.IsNullOrEmpty(pathVariable)) return null;
 
         foreach (var directory in pathVariable.Split(Path.PathSeparator))

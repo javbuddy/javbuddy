@@ -24,7 +24,7 @@ public class FfmpegBinaryResolverTests
             })
             .Build();
 
-        var resolver = WithPathOverride([System.IO.Path.GetDirectoryName(pathFfmpeg)!], () => new FfmpegBinaryResolver(config));
+        var resolver = new FfmpegBinaryResolver(config, PathOf(System.IO.Path.GetDirectoryName(pathFfmpeg)!));
 
         Assert.Equal(configuredFfmpeg, resolver.FfmpegPath);
         Assert.Equal(configuredFfprobe, resolver.FfprobePath);
@@ -38,7 +38,7 @@ public class FfmpegBinaryResolverTests
         var expectedFfmpeg = scratch.WriteFile(null, "ffmpeg" + ExeSuffix);
         scratch.WriteFile(null, "ffprobe" + ExeSuffix);
 
-        var resolver = WithPathOverride([scratch.Path], () => new FfmpegBinaryResolver(new ConfigurationBuilder().Build()));
+        var resolver = new FfmpegBinaryResolver(new ConfigurationBuilder().Build(), PathOf(scratch.Path));
 
         Assert.Equal(expectedFfmpeg, resolver.FfmpegPath);
         Assert.True(resolver.IsAvailable);
@@ -49,30 +49,16 @@ public class FfmpegBinaryResolverTests
     {
         using var scratch = new ScratchDirectory(); // empty — nothing named ffmpeg/ffprobe in it
 
-        var resolver = WithPathOverride([scratch.Path], () => new FfmpegBinaryResolver(new ConfigurationBuilder().Build()));
+        var resolver = new FfmpegBinaryResolver(new ConfigurationBuilder().Build(), PathOf(scratch.Path));
 
         Assert.Null(resolver.FfmpegPath);
         Assert.Null(resolver.FfprobePath);
         Assert.False(resolver.IsAvailable);
     }
 
-    /// <summary>Runs resolve with PATH replaced by exactly the given directories, so the dev
-    /// machine's own real ffmpeg install (if any) can't leak into a "not found" assertion, and a
-    /// scratch directory reliably counts as "found" instead of depending on the real PATH's
-    /// unpredictable contents.</summary>
-    private static FfmpegBinaryResolver WithPathOverride(IReadOnlyList<string> directories, Func<FfmpegBinaryResolver> resolve)
-    {
-        var original = Environment.GetEnvironmentVariable("PATH");
-        Environment.SetEnvironmentVariable("PATH", string.Join(Path.PathSeparator, directories));
-        try
-        {
-            return resolve();
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("PATH", original);
-        }
-    }
+    /// <summary>A PATH of exactly the given directories, so the dev machine's own ffmpeg install (if any) can't
+    /// leak into a "not found" assertion.</summary>
+    private static Func<string?> PathOf(params string[] directories) => () => string.Join(Path.PathSeparator, directories);
 
     private sealed class ScratchDirectory : IDisposable
     {

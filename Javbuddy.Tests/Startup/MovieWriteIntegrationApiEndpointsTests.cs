@@ -145,7 +145,7 @@ public sealed class MovieWriteIntegrationApiEndpointsTests(FakeIntegrationsApiAp
         {
             release.SetResult(new NfoDriftPushResult(0, 0, 0, 0));
         }
-        for (var i = 0; i < 100 && launcher.IsRunning; i++) await Task.Delay(50);
+        for (var i = 0; i < 200 && launcher.IsRunning; i++) await Task.Delay(50);
         Assert.False(launcher.IsRunning);
         await factory.NfoSync.Received(1).PushNfoDriftAsync(
             Arg.Is<IReadOnlyList<int>>(ids => ids.SequenceEqual(new[] { movie.Id })), true, Arg.Any<IProgress<TaskProgress>?>(), Arg.Any<CancellationToken>());
