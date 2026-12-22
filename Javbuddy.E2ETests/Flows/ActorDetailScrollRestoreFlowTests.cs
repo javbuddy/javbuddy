@@ -35,6 +35,11 @@ public class ActorDetailScrollRestoreFlowTests(E2EFixture fixture)
             var actorPath = $"/actors/{Uri.EscapeDataString(routeName)}";
             var page = await fixture.NewPageAsync();
             await page.SetViewportSizeAsync(1280, 720);
+            // A typed URL with a trailing slash is the same page, and its grid follows the scrolling too.
+            await page.GotoInteractiveAsync(actorPath + "/");
+            await page.EvaluateAsync("() => window.scrollTo({ top: 8000, behavior: 'instant' })");
+            await page.WaitForFunctionAsync("() => document.querySelector('.actor-detail-movies .virtualized-grid-spacer').dataset.windowStart !== '0'");
+
             await page.GotoInteractiveAsync(actorPath);
             var saved = await ScrollUntilSavedAsync(page, $"javbuddy-actor-detail-scroll-{routeName}", 8000);
             // Far enough down that the windowed grid has moved on from its first cards.
@@ -180,6 +185,8 @@ public class ActorDetailScrollRestoreFlowTests(E2EFixture fixture)
             Assert.True(maxScroll > 200, $"The page needs to scroll for this test; it only scrolls {maxScroll}px.");
 
             // Saved while the page was taller (the gallery expanded, say): the page can't reach it any more.
+            // Set from another page: the grid saves its own position when it starts and as the page is left, over this one.
+            await page.GotoInteractiveAsync("/system/status");
             await page.EvaluateAsync(
                 "([key, top]) => sessionStorage.setItem(key, String(top))",
                 new object[] { $"javbuddy-actor-detail-scroll-{routeName}", maxScroll + 400 });

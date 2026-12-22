@@ -404,6 +404,7 @@
     }
 
     function decodePath(path) {
+        path = path.replace(/\/+$/, '');
         try { return decodeURIComponent(path); } catch (e) { return path; }
     }
 

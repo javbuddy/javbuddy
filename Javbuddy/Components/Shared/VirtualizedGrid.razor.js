@@ -105,7 +105,9 @@ export function init(id, dotNetRef, gridWrapper, leadingSpacer, trailingSpacer, 
 }
 
 // location.pathname is percent-encoded and the page's route isn't, and which characters a link had encoded varies.
+// A typed URL may also end in a slash, which routes to the same page.
 function decodePath(path) {
+    path = path.replace(/\/+$/, '');
     try {
         return decodeURIComponent(path);
     } catch {

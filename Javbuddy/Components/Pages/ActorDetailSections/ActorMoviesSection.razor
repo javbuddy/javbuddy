@@ -111,6 +111,9 @@
     private GridWindow requestedWindow = new(0, GridWindow.InitialSize);
     private int gridColumns = 1;
 
+    // Hearts toggled on the first window's cards: the filmography being loaded may have been read before they were saved.
+    private readonly Dictionary<int, (bool IsFavorite, DateTime? FavoritedAt)> heartsWhileLoading = new();
+
     // The page reuses this component for another actor ("/actors/{RouteName}" to "/actors/{RouteName}"), so a new
     // route name or a newly loaded list starts the filters and the filter choices over from the new movies.
     protected override void OnParametersSet()
@@ -126,6 +129,7 @@
         {
             seenMovies = Movies;
             viewStale = true;
+            if (!Loading) ApplyHeartsWhileLoading();
             if (Movies.Count == 0)
             {
                 // The page empties the list while it loads an actor; the user's count and range filters are only
@@ -146,6 +150,16 @@
             seenRefreshToken = RefreshToken;
             viewStale = true;
         }
+    }
+
+    private void ApplyHeartsWhileLoading()
+    {
+        if (heartsWhileLoading.Count == 0) return;
+        foreach (var movie in Movies)
+        {
+            if (heartsWhileLoading.TryGetValue(movie.Id, out var heart)) (movie.IsFavorite, movie.FavoritedAt) = heart;
+        }
+        heartsWhileLoading.Clear();
     }
 
     private void PopulateAvailableOptions()
@@ -330,6 +344,7 @@
         movie.IsFavorite = isFavorite;
         // As MovieService stores it, for the Date favorited sort.
         movie.FavoritedAt = movie.IsFavorite ? DateTime.UtcNow : null;
+        if (Loading) heartsWhileLoading[movie.Id] = (movie.IsFavorite, movie.FavoritedAt);
         // Changed in place, so the view key can't see it; the Favorites filter and sort have to re-run.
         viewStale = true;
     }

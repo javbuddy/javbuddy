@@ -248,4 +248,21 @@ public class ActorMoviesSectionTests : BunitContext
 
         cut.WaitForAssertion(() => Assert.True(loaded.IsFavorite));
     }
+
+    [Fact]
+    public void AHeartSavedAfterTheFilmographyWasRead_IsKeptOnceItIsShown()
+    {
+        movieService.ToggleFavoriteAsync(1, Arg.Any<CancellationToken>()).Returns(true);
+        var cut = Render<ActorMoviesSection>(p => p
+            .Add(c => c.RouteName, "Mikami Yua")
+            .Add(c => c.Movies, [])
+            .Add(c => c.Loading, true)
+            .Add(c => c.FirstWindow, new ActorFilmographyWindow([MovieOf(1)], 0, new MovieStatusCounts(1, 0, 1))));
+        cut.Find(".poster-favorite").Click();
+
+        // Read before the toggle was saved, so without the favorite.
+        cut.Render(p => p.Add(c => c.Movies, new List<Movie> { MovieOf(1) }).Add(c => c.Loading, false).Add(c => c.FirstWindow, null));
+
+        Assert.Contains("active", cut.Find(".poster-favorite").ClassList);
+    }
 }
