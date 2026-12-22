@@ -391,6 +391,79 @@ public class MovieCleanupTests : BunitContext
     }
 
     [Fact]
+    public async Task ASecondConfirm_WhileTheFirstIsStillStoppingThePlayer_DeletesNothingMore()
+    {
+        var cleanupService = Substitute.For<IMovieCleanupService>();
+        cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
+        Queued([
+            new Movie { Id = 1, Code = "DEL-1", Status = MovieStatus.Got, LocalFileSizeBytes = 1_000_000 },
+            new Movie { Id = 2, Code = "DEL-2", Status = MovieStatus.Got, LocalFileSizeBytes = 1_000_000 },
+        ]));
+        cleanupService.DeleteAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        using var factory = SetUpServices(cleanupService);
+        var release = JSInterop.SetupModule("./Components/Pages/MovieCleanup.razor.js").SetupVoid("releaseVideo", "video.cleanup-video");
+        var cut = Render<MovieCleanup>();
+        cut.Find(".cleanup-delete-btn").Click();
+        var confirm = cut.FindComponent<DeleteConfirmDialog>().Instance.OnConfirm;
+
+        var first = cut.InvokeAsync(() => confirm.InvokeAsync());
+        var second = cut.InvokeAsync(() => confirm.InvokeAsync());
+        release.SetVoidResult();
+        await Task.WhenAll(first, second);
+
+        cut.WaitForAssertion(() => Assert.Contains("DEL-2", cut.Find(".cleanup-code").TextContent));
+        _ = cleanupService.Received(1).DeleteAsync(1, Arg.Any<CancellationToken>());
+        _ = cleanupService.DidNotReceive().DeleteAsync(2, Arg.Any<CancellationToken>());
+        Assert.Empty(cut.FindComponents<DeleteConfirmDialog>());
+    }
+
+    [Fact]
+    public async Task ReloadingTheQueueUnderTheDialog_NeverMovesTheDeleteToTheNewCard()
+    {
+        var counting = new TaskCompletionSource<int>();
+        var cleanupService = Substitute.For<IMovieCleanupService>();
+        var firstQueue = Queued([new Movie { Id = 1, Code = "DEL-1", Status = MovieStatus.Got }]);
+        var actorQueue = Queued([new Movie { Id = 2, Code = "DEL-2", Status = MovieStatus.Got }]);
+        cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<int?>(1) == 6 ? actorQueue : firstQueue);
+        using var factory = SetUpServices(cleanupService);
+        var cut = Render<MovieCleanup>();
+        cut.Find(".cleanup-delete-btn").Click();
+        var confirm = cut.FindComponent<DeleteConfirmDialog>().Instance.OnConfirm;
+
+        // The new card is loaded, but the reload that closes the dialog is still running.
+        cleanupService.GetBrokenBFrameCountAsync(Arg.Any<CancellationToken>()).Returns(counting.Task);
+        _ = cut.InvokeAsync(() => Services.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().NavigateTo("/movies/cleanup?actorId=6"));
+        cut.WaitForAssertion(() => Assert.Contains("DEL-2", cut.Find(".cleanup-code").TextContent));
+        Assert.Empty(cut.FindComponents<DeleteConfirmDialog>());
+        await cut.InvokeAsync(() => confirm.InvokeAsync());
+        counting.SetResult(0);
+
+        _ = cleanupService.DidNotReceive().DeleteAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public void ADeleteThatThrows_ClosesTheDialogSoTheReasonOnTheCardIsVisible()
+    {
+        var cleanupService = Substitute.For<IMovieCleanupService>();
+        cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
+        Queued([
+            new Movie { Id = 1, Code = "DEL-1", Status = MovieStatus.Got },
+        ]));
+        cleanupService.DeleteAsync(1, Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<OperationResult>(new InvalidOperationException("database is locked")));
+        using var factory = SetUpServices(cleanupService);
+        var cut = Render<MovieCleanup>();
+        cut.Find(".cleanup-delete-btn").Click();
+
+        cut.Find(".delete-confirm-confirm-btn").Click();
+
+        Assert.Contains("database is locked", cut.Find(".cleanup-action-error").TextContent);
+        Assert.Empty(cut.FindComponents<DeleteConfirmDialog>());
+        Assert.False(cut.Find(".cleanup-delete-btn").HasAttribute("disabled"));
+    }
+
+    [Fact]
     public void ClickingStop_EndsTheSessionAndShowsTheSummaryInsteadOfLeaving()
     {
         var cleanupService = Substitute.For<IMovieCleanupService>();
