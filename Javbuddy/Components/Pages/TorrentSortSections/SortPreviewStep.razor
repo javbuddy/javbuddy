@@ -1,0 +1,97 @@
+@using Javbuddy.Services.Javinizer
+@using Javbuddy.Services.Torrents.SortWizard
+
+@* Step 6: the target folders and files, and the organize run. *@
+
+<h2 class="h4 mb-3">Organize Preview</h2>
+<p class="text-muted">Review the target destination paths and file names before applying changes.</p>
+
+@foreach (var (resultId, preview) in Step.Previews)
+{
+    var result = Job?.Results?.Values.FirstOrDefault(r => r.ResultId == resultId);
+    var movie = result?.Movie;
+
+    <div class="sort-preview-card mb-3" @key="resultId">
+        <div class="d-flex gap-3 align-items-start">
+            @if (!string.IsNullOrWhiteSpace(movie?.PosterUrl))
+            {
+                <img class="sort-preview-thumb @(TorrentSortEditingHelper.HasCustomPoster(movie) ? "sort-poster-uncropped" : null)" src="@movie.PosterUrl" alt="Poster" />
+            }
+            <div class="flex-grow-1">
+                <h3 class="h5 mb-1">@(movie?.DisplayTitle ?? movie?.Title ?? preview.FolderName)</h3>
+                <div class="sort-preview-tree small mb-2">
+                    <div class="sort-preview-tree-root"><code>@preview.FolderName</code>/</div>
+                    @{
+                        var treeEntries = TorrentSortPreviewHelper.BuildFileTree(preview);
+                    }
+                    @if (treeEntries.Count == 0)
+                    {
+                        <div class="text-muted sort-preview-tree-item">No files to preview.</div>
+                    }
+                    else
+                    {
+                        var printedNestedHeader = false;
+                        @foreach (var entry in treeEntries)
+                        {
+                            @if (entry.IsNested && !printedNestedHeader)
+                            {
+                                printedNestedHeader = true;
+                                <div class="sort-preview-tree-item"><code>extrafanart</code>/</div>
+                            }
+                            <div class="sort-preview-tree-item @(entry.IsNested ? "sort-preview-tree-item-nested" : "")"><code>@entry.RelativePath</code></div>
+                        }
+                    }
+                </div>
+
+                @if (movie?.Id is { } matchedCode && !string.Equals(preview.FolderName, matchedCode, StringComparison.OrdinalIgnoreCase))
+                {
+                    <div class="alert alert-warning mt-2 mb-0 py-2">
+                        This won't match your local library's expected <code>@matchedCode</code> folder naming — check javinizer-go's <code>output.folder_format</code> setting.
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}
+
+@if (Step.PreviewError is not null)
+{
+    <div class="alert alert-danger mt-3">@Step.PreviewError</div>
+}
+
+@if (Organize.Organizing)
+{
+    <div class="sort-organize-progress">
+        <div class="sort-progress">
+            <div class="sort-progress-bar sort-progress-bar-indeterminate"></div>
+        </div>
+        <p class="text-muted">
+            Organizing… @(Organize.OrganizeElapsed?.ToString(@"mm\:ss") ?? "00:00") elapsed. This can take up to ~30 minutes depending on your setup — javinizer-go handles the move independently, so it's safe to close this tab.
+        </p>
+    </div>
+}
+
+<div class="d-flex gap-2 mt-3">
+    <button class="btn btn-outline-secondary" @onclick="OnBack" disabled="@Organize.Organizing">Back to Review</button>
+    <button class="btn btn-primary" @onclick="() => Organize.OrganizeAsync()" disabled="@Organize.Organizing">
+        @(Organize.Organizing ? "Organizing…" : "Organize")
+    </button>
+</div>
+
+@if (Organize.OrganizeError is not null)
+{
+    <div class="alert alert-danger mt-3">
+        @Organize.OrganizeError
+        <div class="mt-2"><button class="btn btn-outline-danger btn-sm" @onclick="() => Organize.OrganizeAsync()">Retry</button></div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public PreviewStep Step { get; set; } = null!;
+
+    [Parameter, EditorRequired] public OrganizeStep Organize { get; set; } = null!;
+
+    [Parameter] public BatchJobResponseDto? Job { get; set; }
+
+    [Parameter] public EventCallback OnBack { get; set; }
+}

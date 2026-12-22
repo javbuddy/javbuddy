@@ -1,0 +1,16 @@
+.sort-label {
+    display: block;
+    font-weight: 600;
+    margin-bottom: 0.3rem;
+}
+
+.sort-input {
+    margin-bottom: 0.4rem;
+    max-width: 640px;
+}
+
+.sort-hint {
+    font-size: 0.85rem;
+    margin-bottom: 0.75rem;
+    max-width: 640px;
+}

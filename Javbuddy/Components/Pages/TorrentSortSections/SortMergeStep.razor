@@ -1,0 +1,92 @@
+@using Javbuddy.Services.Torrents.SortWizard
+
+@* Step 1: finding and merging a multi-part VR release before the scan. *@
+
+@if (!Step.FfmpegAvailable)
+{
+    <div class="alert alert-warning">ffmpeg is not available on this instance, so multi-part VR merging is disabled.</div>
+    <button class="btn btn-primary mt-3" @onclick="Step.SkipMerge">Continue to Scan</button>
+}
+else if (Step.Merging)
+{
+    <p>Merging @Step.MergeIncludedPartsInOrder.Count part(s)…</p>
+    <div class="sort-progress">
+        <div class="sort-progress-bar" style="width: @((Step.MergeProgress?.PercentComplete ?? 0).ToString("0"))%"></div>
+    </div>
+    <p class="text-muted">@((Step.MergeProgress?.PercentComplete ?? 0).ToString("0"))% complete</p>
+    <button class="btn btn-outline-danger btn-sm" @onclick="Step.CancelMerge">Cancel Merge</button>
+}
+else
+{
+    <label class="sort-label" for="mergeSourcePath">Folder to scan for VR parts (as Javbuddy's own process sees it)</label>
+    <input id="mergeSourcePath" class="form-control sort-input" @bind="Step.MergeSourcePath" @bind:event="oninput" placeholder="e.g. D:\scratch\torrent\javbuddy\devr-041" />
+    @if (Step.MergeSourcePathAttempts.Count > 0 && Step.MergeCandidate is null)
+    {
+        <p class="text-muted sort-hint">
+            Tried: @string.Join(", ", Step.MergeSourcePathAttempts.Select(p => $"\"{p}\"")) — none exist on disk. Enter the path yourself,
+            or add an <a href="/settings/connections">app-side path mapping</a> so this pre-fills correctly next time.
+        </p>
+    }
+    <button class="btn btn-outline-secondary mt-2" @onclick="() => Step.DetectMergeCandidateAsync()" disabled="@(Step.DetectingMergeCandidate || string.IsNullOrWhiteSpace(Step.MergeSourcePath))">
+        @(Step.DetectingMergeCandidate ? "Scanning…" : "Detect Parts")
+    </button>
+
+    @if (Step.MergeError is not null)
+    {
+        <div class="alert alert-danger mt-3" style="max-width: 640px;">@Step.MergeError</div>
+    }
+
+    @if (Step.MergeCandidate is not null)
+    {
+        <div class="mt-3" style="max-width: 640px;">
+            <label class="sort-label" for="mergeCodeBase">Chapter title base</label>
+            <input id="mergeCodeBase" class="form-control sort-input" @bind="Step.MergeCodeBase" @bind:event="oninput" style="max-width: 260px;" />
+
+            @foreach (var warning in Step.MergeCandidate.Warnings)
+            {
+                <div class="alert alert-warning mt-2 mb-0 py-2">@warning</div>
+            }
+
+            <div class="sort-file-list mt-3">
+                @for (var i = 0; i < Step.MergeAllParts.Count; i++)
+                {
+                    var part = Step.MergeAllParts[i];
+                    var index = i;
+                    var isExcluded = Step.MergeExcludedPaths.Contains(part.Path);
+                    var chapterTitle = Step.ChapterTitleFor(part.Path);
+                    <div class="sort-merge-file-row @(isExcluded ? "sort-file-row-unselected" : "")">
+                        <span>
+                            <input type="checkbox" aria-label="Include @part.Name in the merge" checked="@(!isExcluded)" @onchange="() => Step.ToggleMergePart(part.Path)" />
+                        </span>
+                        <span class="sort-merge-file-name" title="@part.Name">@part.Name</span>
+                        <span class="text-muted">@(chapterTitle ?? "excluded")</span>
+                        <span class="text-muted">@ByteSizeFormatter.Format(part.SizeBytes)</span>
+                        <span class="text-muted">@(part.DurationSeconds > 0 ? TimeSpan.FromSeconds(part.DurationSeconds).ToString(@"hh\:mm\:ss") : "—")</span>
+                        <span class="text-muted">@(part.Width is > 0 && part.Height is > 0 ? $"{part.Width}x{part.Height}" : "—")</span>
+                        <div class="btn-group btn-group-sm">
+                            <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(index == 0)" @onclick="() => Step.MoveMergePart(index, index - 1)">↑</button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(index == Step.MergeAllParts.Count - 1)" @onclick="() => Step.MoveMergePart(index, index + 1)">↓</button>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <div class="d-flex gap-2 mt-3">
+                <button class="btn btn-outline-secondary" @onclick="Step.SkipMerge">Skip Merge</button>
+                <button class="btn btn-primary" @onclick="() => Step.StartMergeAsync()" disabled="@(Step.MergeIncludedPartsInOrder.Count < 2 || string.IsNullOrWhiteSpace(Step.MergeCodeBase))">
+                    Merge @Step.MergeIncludedPartsInOrder.Count Part(s)
+                </button>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="mt-3">
+            <button class="btn btn-outline-secondary" @onclick="Step.SkipMerge">Skip Merge</button>
+        </div>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public MergeStep Step { get; set; } = null!;
+}
