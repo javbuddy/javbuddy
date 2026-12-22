@@ -173,21 +173,45 @@ public static class ApiMovieOperations
         return ApiOutcome.Ok(await ToDetailAsync(movie, matchedCode, details, pathBase, ct));
     }
 
-    /// <summary>The movie's .nfo checked against Javbuddy's metadata, with the .nfo Javbuddy would write. Records the
-    /// drift it finds on the movie; never writes the .nfo.</summary>
-    public static async Task<ApiOutcome<NfoStatus>> GetNfoStatusAsync(int id, IMovieDetailQueryService details, INfoSyncService nfo, CancellationToken ct)
+    /// <summary>One page of the movies matching any of the grid's filters.</summary>
+    public static async Task<ApiOutcome<Page<MovieSummary>>> QueryAsync(MovieQueryRequest? request, IMovieGridQueryService grid, string pathBase, CancellationToken ct)
     {
-        if (await details.GetByIdAsync(id, ct) is null)
+        request ??= new MovieQueryRequest();
+        ApiPaging.TryResolve(request.Skip, request.Take, out var skip, out var take, out var errors);
+        ResolveSort(request.Sort, request.Desc, errors, out var sort);
+        if (errors.Count > 0)
         {
-            return ApiError.MovieNotFound(id);
+            return ApiError.Invalid(errors);
         }
-        var check = await nfo.CheckMovieMetadataConflictAsync(id, ct);
-        // Read again after the check, which records the drift direction it found.
-        if (await details.GetByIdAsync(id, ct) is not { } movie)
-        {
-            return ApiError.MovieNotFound(id);
-        }
-        var proposed = await nfo.GenerateProposedNfoAsync(id, ct);
-        return ApiOutcome.Ok(ApiMappers.ToNfoStatus(movie, check, proposed));
+        return ApiOutcome.Ok(await PageAsync(grid, ApiMappers.ToGridFilter(request.Filter), sort, skip, take, pathBase, ct));
     }
+
+    public static async Task<ApiOutcome<IReadOnlyList<MovieVersion>>> GetVersionsAsync(int id, IMovieDetailQueryService details, CancellationToken ct) =>
+        await details.GetFilesAsync(id, ct) is { } files
+            ? ApiOutcome.Ok(ApiMappers.ToMovieVersions(files))
+            : ApiError.MovieNotFound(id);
+
+    public static async Task<ApiOutcome<IReadOnlyList<CastMember>>> GetCastAsync(int id, IMovieDetailQueryService details, string pathBase, CancellationToken ct)
+    {
+        if (!await details.ExistsAsync(id, ct))
+        {
+            return ApiError.MovieNotFound(id);
+        }
+        var cast = await details.GetCastAsync(id, ct);
+        return ApiOutcome.Ok<IReadOnlyList<CastMember>>([.. cast.Select(c => ApiMappers.ToCastMember(c, pathBase))]);
+    }
+
+    /// <summary>What deleting the movie's folder would remove. Deletes nothing.</summary>
+    public static async Task<ApiOutcome<DeletePreview>> GetDeletePreviewAsync(int id, IMovieDetailQueryService details, IMovieService movies, CancellationToken ct) =>
+        await details.ExistsAsync(id, ct)
+            ? ApiOutcome.Ok(ApiMappers.ToDeletePreview(await movies.GetFolderDeletePreviewAsync(id, ct)))
+            : ApiError.MovieNotFound(id);
+
+    /// <summary>The movie's .nfo checked against Javbuddy's metadata, with the .nfo Javbuddy would write. With
+    /// <paramref name="record"/> the drift found is saved on the movie, else nothing changes; the .nfo is never
+    /// written.</summary>
+    public static async Task<ApiOutcome<NfoStatus>> GetNfoStatusAsync(int id, bool record, INfoSyncService nfo, CancellationToken ct) =>
+        await nfo.CheckMovieNfoDriftAsync(id, record, ct) is { } drift
+            ? ApiOutcome.Ok(ApiMappers.ToNfoStatus(drift, await nfo.GenerateProposedNfoAsync(id, ct)))
+            : ApiError.MovieNotFound(id);
 }

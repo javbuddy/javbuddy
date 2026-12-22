@@ -25,9 +25,9 @@ public sealed class McpActorPhotoDestructiveTools(IHttpContextAccessor http, IAc
         CancellationToken ct = default)
     {
         var outcome = await ApiActorPhotoOperations.DeletePhotoAsync(actorId, photoId, actors, photos, ct);
-        return outcome.Error is { } error
-            ? McpToolResults.Error(error)
-            : McpToolResults.Ok(new McpDeleted("photo", photoId, outcome.Value!), $"Deleted photo {photoId} of {outcome.Value} (actor {actorId}).");
+        return !outcome.IsSuccess
+            ? McpToolResults.Error(outcome.Error)
+            : McpToolResults.Ok(new McpDeleted("photo", photoId, outcome.Value), $"Deleted photo {photoId} of {outcome.Value} (actor {actorId}).");
     }
 
     [McpServerTool(Name = "delete_actor_album", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
@@ -39,10 +39,10 @@ public sealed class McpActorPhotoDestructiveTools(IHttpContextAccessor http, IAc
         CancellationToken ct = default)
     {
         var outcome = await ApiActorPhotoOperations.DeleteAlbumAsync(actorId, albumId, actors, photos, ct);
-        return outcome.Error is { } error
-            ? McpToolResults.Error(error)
+        return !outcome.IsSuccess
+            ? McpToolResults.Error(outcome.Error)
             : McpToolResults.Ok(
-                new McpDeleted("album", albumId, outcome.Value!.Name),
+                new McpDeleted("album", albumId, outcome.Value.Name),
                 $"Deleted the album {outcome.Value.Name} (id {albumId}) and its {outcome.Value.PhotoCount} photos.");
     }
 

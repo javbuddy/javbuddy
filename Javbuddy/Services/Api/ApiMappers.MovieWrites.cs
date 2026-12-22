@@ -3,6 +3,7 @@ using System.Text.Json;
 using Javbuddy.Models;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Nfo;
 
 namespace Javbuddy.Services.Api;
 
@@ -29,6 +30,20 @@ public static partial class ApiMappers
         result.JellyfinLinked,
         result.TrickplayQueued,
         RedactPaths(result.Message));
+
+    public static NfoPushJob ToNfoPushJob(NfoDriftPushJob job) => new(
+        job.Id,
+        job.EndedAt is null ? TaskRunStatus.Running : job.Result is null ? TaskRunStatus.Failed : TaskRunStatus.Succeeded,
+        job.MovieCount,
+        job.IncludeExternal,
+        job.StartedAt,
+        job.EndedAt,
+        job.Processed,
+        job.Result?.Written,
+        job.Result?.SkippedExternal,
+        job.Result?.StillDrifting,
+        job.Result?.Failed,
+        RedactPaths(job.ErrorMessage));
 
     public static JavinizerFetch ToJavinizerFetch(ApiHandoff handoff, IEnumerable<MovieMetadataFieldDiff> diff) =>
         new(handoff.Id, handoff.ExpiresAt.UtcDateTime, [.. diff.Select(d => new JavinizerFieldDiff(ToJavinizerField(d.Field), d.Current, d.Incoming, d.Changed))]);

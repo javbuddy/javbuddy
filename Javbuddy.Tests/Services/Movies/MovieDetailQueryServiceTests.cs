@@ -209,4 +209,32 @@ public class MovieDetailQueryServiceTests
         Assert.Null(await service.GetJellyfinUrlAsync(new Movie()));
         Assert.Null(await new MovieDetailQueryService(factory).GetJellyfinUrlAsync(new Movie { JellyfinItemId = "item", JellyfinServerId = "srv" }));
     }
+
+    // API-8 (#293): what the API needs to know about a movie without loading its whole detail graph.
+    [Fact]
+    public async Task ExistsFilesAndDrift_AnswerForAMovie_AndNullForNone()
+    {
+        using var factory = new TestDbContextFactory();
+        var movie = new Movie { Code = "ABC-200", Status = MovieStatus.Got, NfoDriftKind = NfoDriftKind.ExternalEdit };
+        movie.MovieFiles.Add(new MovieFile { FileName = "a.mp4", VersionTag = "Original" });
+        movie.MovieFiles.Add(new MovieFile { FileName = "b.mp4", VersionTag = "4K" });
+        var without = new Movie { Code = "ABC-201" };
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Movies.AddRange(movie, without);
+            await db.SaveChangesAsync();
+        }
+        var service = new MovieDetailQueryService(factory);
+
+        Assert.True(await service.ExistsAsync(movie.Id));
+        Assert.Equal(["a.mp4", "b.mp4"], (await service.GetFilesAsync(movie.Id))!.Select(f => f.FileName).Order());
+        Assert.Equal(NfoDriftKind.ExternalEdit, await service.GetNfoDriftAsync(movie.Id));
+
+        Assert.Empty((await service.GetFilesAsync(without.Id))!);
+        Assert.Equal(NfoDriftKind.None, await service.GetNfoDriftAsync(without.Id));
+
+        Assert.False(await service.ExistsAsync(999999));
+        Assert.Null(await service.GetFilesAsync(999999));
+        Assert.Null(await service.GetNfoDriftAsync(999999));
+    }
 }

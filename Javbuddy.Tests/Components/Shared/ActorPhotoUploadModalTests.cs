@@ -1,7 +1,6 @@
 using Bunit;
 using Javbuddy.Components.Shared;
 using Javbuddy.Services.Actors;
-using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
@@ -111,7 +110,7 @@ public class ActorPhotoUploadModalTests : BunitContext
     {
         var photoService = Substitute.For<IActorPhotoService>();
         photoService.UploadAsync(1, Arg.Any<IReadOnlyList<ActorPhotoUploadItem>>(), null, Arg.Any<IProgress<int>>())
-            .Returns(OperationResult.Ok());
+            .Returns(ActorPhotoUploadResult.Ok([1, 2]));
         Services.AddSingleton(photoService);
 
         var cut = Render<ActorPhotoUploadModal>(p => p

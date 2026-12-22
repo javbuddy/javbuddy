@@ -27,7 +27,7 @@ public sealed class McpLibraryDestructiveTools(
     private string PathBase => http.HttpContext?.Request.PathBase.Value ?? "";
 
     private static CallToolResult Deleted(ApiOutcome<string> outcome, string kind, int id, Func<string, string> summary) =>
-        outcome.Error is { } error ? McpToolResults.Error(error) : McpToolResults.Ok(new McpDeleted(kind, id, outcome.Value!), summary(outcome.Value!));
+        !outcome.IsSuccess ? McpToolResults.Error(outcome.Error) : McpToolResults.Ok(new McpDeleted(kind, id, outcome.Value), summary(outcome.Value));
 
     [McpServerTool(Name = "delete_movie", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpDeleted))]

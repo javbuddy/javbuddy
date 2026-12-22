@@ -274,7 +274,7 @@ if [ -n "$ALBUM" ]; then args+=(-F "albumId=$ALBUM"); fi
 curl -sS -H "X-Api-Key: $JAVBUDDY_API_KEY" "${args[@]}" "https://<host>/api/v1/actors/$ACTOR/photos"
 ```
 
-The gallery's limits apply: images up to `ImageUpload__MaxSizeMb`, at most `ImageUpload__MaxBatchFiles` files a request (split a larger folder), and one refused file refuses the whole request.
+The gallery's limits apply: images up to `ImageUpload__MaxSizeMb`, at most `ImageUpload__MaxBatchFiles` files a request (split a larger folder), and one refused file refuses the whole request. The whole request can hold at most the batch limit times the image size limit, and never less than 4 GB (with the defaults, about 10 GB), clips included; one over that, or over the free space where the server buffers uploads, is a 422.
 
 ### Path Mapping
 
@@ -314,7 +314,7 @@ Controls the maximum permitted file size and batch file count when uploading act
 
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
-| `ImageUpload:MaxSizeMb` | `ImageUpload__MaxSizeMb` | `20` | Maximum image upload file size in megabytes. Video clips (MP4/WebM) uploaded to an actor photo gallery are exempt. |
+| `ImageUpload:MaxSizeMb` | `ImageUpload__MaxSizeMb` | `20` | Maximum image upload file size in megabytes. Video clips (MP4/WebM) uploaded to an actor photo gallery are exempt, but count toward the API's limit for a whole upload request: this times `ImageUpload__MaxBatchFiles`, at least 4 GB. |
 | `ImageUpload:MaxBatchFiles` | `ImageUpload__MaxBatchFiles` | `500` | Maximum number of images allowed per actor photo upload batch. |
 
 ### Storage Tiers

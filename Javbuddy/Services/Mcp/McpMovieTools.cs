@@ -93,14 +93,14 @@ public sealed class McpMovieTools(
         if (actorName is not null)
         {
             var actor = await McpResolvers.ResolveActorAsync(actorId, actorName, actors, ct);
-            if (actor.Error is { } actorError) return McpToolResults.Error(actorError);
-            actorId = actor.Value!.Id;
+            if (!actor.IsSuccess) return McpToolResults.Error(actor.Error);
+            actorId = actor.Value.Id;
         }
         if (tagName is not null)
         {
             var tag = await McpResolvers.ResolveTagAsync(tagId, tagName, approvedOnly: false, tags, ct);
-            if (tag.Error is { } tagError) return McpToolResults.Error(tagError);
-            tagId = tag.Value!.Id;
+            if (!tag.IsSuccess) return McpToolResults.Error(tag.Error);
+            tagId = tag.Value.Id;
         }
         return await McpPaging.PageAsync(
             take,
@@ -118,24 +118,24 @@ public sealed class McpMovieTools(
         CancellationToken ct = default)
     {
         var resolved = await McpResolvers.ResolveMovieAsync(id, code, matcher, details, ct);
-        if (resolved.Error is { } error) return McpToolResults.Error(error);
-        var movie = await ApiMovieOperations.ToDetailAsync(resolved.Value!.Movie, resolved.Value.MatchedCode, details, PathBase, ct);
+        if (!resolved.IsSuccess) return McpToolResults.Error(resolved.Error);
+        var movie = await ApiMovieOperations.ToDetailAsync(resolved.Value.Movie, resolved.Value.MatchedCode, details, PathBase, ct);
         return McpToolResults.Ok(movie, MovieSummaryLine(movie));
     }
 
     [McpServerTool(Name = "get_movie_nfo_status", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(NfoStatus))]
-    [Description("The movie's .nfo file checked against Javbuddy's metadata (drift direction and conflicts), with the .nfo Javbuddy would write. Never writes the .nfo; records the drift it finds, as the Movies page's drift check does.")]
+    [Description("The movie's .nfo file checked against Javbuddy's metadata (drift direction and conflicts), with the .nfo Javbuddy would write. Changes nothing: neither the .nfo nor the drift recorded on the movie.")]
     public async Task<CallToolResult> GetMovieNfoStatus(
         [Description("The movie's id.")] int? id = null,
         [Description("The movie's code, instead of id.")] string? code = null,
         CancellationToken ct = default)
     {
         var resolved = await McpResolvers.ResolveMovieAsync(id, code, matcher, details, ct);
-        if (resolved.Error is { } error) return McpToolResults.Error(error);
-        var movie = resolved.Value!.Movie;
+        if (!resolved.IsSuccess) return McpToolResults.Error(resolved.Error);
+        var movie = resolved.Value.Movie;
         return McpToolResults.From(
-            await ApiMovieOperations.GetNfoStatusAsync(movie.Id, details, nfo, ct),
+            await ApiMovieOperations.GetNfoStatusAsync(movie.Id, record: false, nfo, ct),
             s => $"{movie.Code}: .nfo drift {s.Direction}{(s.HasConflict ? ", with a conflict" : "")}.");
     }
 
@@ -148,8 +148,8 @@ public sealed class McpMovieTools(
         CancellationToken ct = default)
     {
         var resolved = await McpResolvers.ResolveMovieAsync(id, code, matcher, details, ct);
-        if (resolved.Error is { } error) return McpToolResults.Error(error);
-        var movie = resolved.Value!.Movie;
+        if (!resolved.IsSuccess) return McpToolResults.Error(resolved.Error);
+        var movie = resolved.Value.Movie;
         return McpToolResults.From(
             await ApiClipOperations.GetMovieClipsAsync(movie.Id, details, clips, PathBase, ct),
             c => $"{movie.Code}: {c.Scenes.Count} scenes, {c.Highlights.Count} highlights, {c.Apexes.Count} apexes.");
@@ -174,14 +174,14 @@ public sealed class McpMovieTools(
         if (actorName is not null)
         {
             var actor = await McpResolvers.ResolveActorAsync(actorId, actorName, actors, ct);
-            if (actor.Error is { } actorError) return McpToolResults.Error(actorError);
-            actorId = actor.Value!.Id;
+            if (!actor.IsSuccess) return McpToolResults.Error(actor.Error);
+            actorId = actor.Value.Id;
         }
         if (tagName is not null)
         {
             var tag = await McpResolvers.ResolveTagAsync(tagId, tagName, approvedOnly: false, tags, ct);
-            if (tag.Error is { } tagError) return McpToolResults.Error(tagError);
-            tagId = tag.Value!.Id;
+            if (!tag.IsSuccess) return McpToolResults.Error(tag.Error);
+            tagId = tag.Value.Id;
         }
         return await McpPaging.PageAsync(
             take,

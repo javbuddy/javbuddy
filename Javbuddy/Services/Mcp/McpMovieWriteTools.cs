@@ -35,7 +35,7 @@ public sealed class McpMovieWriteTools(
 
     /// <summary>The movie's compact state, or the outcome's error.</summary>
     private static CallToolResult Movie(ApiOutcome<MovieDetail> outcome) =>
-        outcome.Error is { } error ? McpToolResults.Error(error) : MovieState(McpMappers.ToMovieState(outcome.Value!));
+        !outcome.IsSuccess ? McpToolResults.Error(outcome.Error) : MovieState(McpMappers.ToMovieState(outcome.Value));
 
     private static CallToolResult MovieState(McpMovieState state) => McpToolResults.Ok(state, McpMovieTools.MovieSummaryLine(state));
 
@@ -60,7 +60,7 @@ public sealed class McpMovieWriteTools(
         CancellationToken ct = default)
     {
         var outcome = await ApiMovieWriteOperations.AddAsync(code, adds, ct);
-        return outcome.Error is { } error ? McpToolResults.Error(error) : await AddedAsync(outcome.Value!, http, details, ct);
+        return !outcome.IsSuccess ? McpToolResults.Error(outcome.Error) : await AddedAsync(outcome.Value, http, details, ct);
     }
 
     /// <summary>The add's result: the movie just added, or the one the library already had.</summary>
@@ -69,11 +69,11 @@ public sealed class McpMovieWriteTools(
         var added = outcome.Existing is null;
         var id = outcome.Existing?.Id ?? outcome.Added!.Movie.Id;
         var detail = await ApiMovieOperations.GetDetailAsync(id, details, http.HttpContext?.Request.PathBase.Value ?? "", ct);
-        if (detail.Error is { } error)
+        if (!detail.IsSuccess)
         {
-            return McpToolResults.Error(error);
+            return McpToolResults.Error(detail.Error);
         }
-        var movie = McpMappers.ToMovieState(detail.Value!);
+        var movie = McpMappers.ToMovieState(detail.Value);
         return McpToolResults.Ok(
             new McpMovieAdd(added, added ? null : outcome.Existing!.Code, movie),
             added ? $"Added {movie.Code} (id {movie.Id}) as wanted." : $"Already in the library: {movie.Code} (id {movie.Id}), {ApiEnum.Name(movie.Status)}.");
@@ -111,11 +111,11 @@ public sealed class McpMovieWriteTools(
             return McpToolResults.Error(ApiError.MovieNotFound(id));
         }
         var tag = await McpResolvers.ResolveTagAsync(tagId, tagName, approvedOnly: true, tags, ct);
-        if (tag.Error is { } tagError)
+        if (!tag.IsSuccess)
         {
-            return McpToolResults.Error(tagError);
+            return McpToolResults.Error(tag.Error);
         }
-        var resolvedId = tag.Value!.Id;
+        var resolvedId = tag.Value.Id;
         // Only the movie's own tag counts: one held through a scene or highlight alone is made the movie's too.
         return movie.MovieTags.Any(t => t.TagId == resolvedId && t.IsExplicit)
             ? Movie(await ApiMovieOperations.GetDetailAsync(id, details, PathBase, ct))
@@ -196,11 +196,11 @@ public sealed class McpMovieWriteTools(
             ["contentType"] = McpResolvers.Name(contentType),
         };
         var outcome = await ApiMovieWriteOperations.PatchMetadataAsync(current, ToBody(edits), createMissingNfo: false, movies, details, PathBase, ct);
-        if (outcome.Error is { } error)
+        if (!outcome.IsSuccess)
         {
-            return McpToolResults.Error(error);
+            return McpToolResults.Error(outcome.Error);
         }
-        var result = outcome.Value!;
+        var result = outcome.Value;
         return await MetadataResultAsync(
             result.Movie,
             edits.Where(e => e.Value is not null).Select(e => e.Key),
@@ -235,15 +235,15 @@ public sealed class McpMovieWriteTools(
                 : ApiMovieWriteOperations.FetchGone());
         }
         var outcome = await ApiMovieWriteOperations.ApplyJavinizerAsync(movieId, fetchId, parsed, movies, details, handoffs, PathBase, ct);
-        if (outcome.Error is { } error)
+        if (!outcome.IsSuccess)
         {
-            return McpToolResults.Error(error);
+            return McpToolResults.Error(outcome.Error);
         }
         return await MetadataResultAsync(
-            outcome.Value!,
+            outcome.Value,
             parsed.Distinct().Select(ApiEnum.Name),
             null,
-            $"Applied {parsed.Distinct().Count()} fields to {outcome.Value!.Code}.",
+            $"Applied {parsed.Distinct().Count()} fields to {outcome.Value.Code}.",
             ct);
     }
 
@@ -297,7 +297,7 @@ public sealed class McpMovieWriteTools(
         {
             return McpToolResults.Error(ApiError.MovieNotFound(movieId));
         }
-        if (ApiMovieWriteOperations.VersionNotFound(movie, fileId) is { } versionNotFound)
+        if (ApiMovieWriteOperations.VersionNotFound(movieId, movie.MovieFiles, fileId) is { } versionNotFound)
         {
             return McpToolResults.Error(versionNotFound);
         }
@@ -307,9 +307,9 @@ public sealed class McpMovieWriteTools(
         if (vrType is not null) body["vrType"] = string.Equals(vrType.Trim(), "flat", StringComparison.OrdinalIgnoreCase) ? null : vrType;
         if (contentType is { } type) body["contentType"] = ApiEnum.Name(type);
         var outcome = await ApiMovieWriteOperations.PatchFileAsync(movieId, fileId, JsonSerializer.SerializeToElement(body), movies, details, ct);
-        return outcome.Error is { } error
-            ? McpToolResults.Error(error)
-            : McpToolResults.Ok(new McpList<MovieVersion>(outcome.Value!), $"Updated version {fileId} of {movie.Code}.");
+        return !outcome.IsSuccess
+            ? McpToolResults.Error(outcome.Error)
+            : McpToolResults.Ok(new McpList<MovieVersion>(outcome.Value), $"Updated version {fileId} of {movie.Code}.");
     }
 
     [McpServerTool(Name = "review_movie", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false,
@@ -321,7 +321,7 @@ public sealed class McpMovieWriteTools(
         CancellationToken ct = default)
     {
         var outcome = await ApiMovieWriteOperations.ReviewAsync(id, ApiEnum.Name(action), cleanup, details, ct);
-        return outcome.Error is { } error ? McpToolResults.Error(error) : Movie(await ApiMovieOperations.GetDetailAsync(id, details, PathBase, ct));
+        return !outcome.IsSuccess ? McpToolResults.Error(outcome.Error) : Movie(await ApiMovieOperations.GetDetailAsync(id, details, PathBase, ct));
     }
 
     [McpServerTool(Name = "set_broken_bframes", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,

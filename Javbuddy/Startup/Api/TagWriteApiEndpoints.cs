@@ -73,17 +73,15 @@ public static class TagWriteApiEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 
-    private static IResult TagNotFound(int id) => ApiError.TagNotFound(id).ToProblem();
-
     public static Task<IResult> CreateAsync(HttpContext http, TagCreateRequest? request, ITagService tags, CancellationToken ct) =>
         ApiTagOperations.CreateAsync(request?.Name, request?.ParentTagId, tags, ct)
-            .ToResultAsync(item => TypedResults.Created($"{MovieApiEndpoints.PathBase(http)}{ApiEndpoints.Root}/tags/{item.Id}", item));
+            .ToResultAsync(item => TypedResults.Created($"{http.ApiPathBase()}{ApiEndpoints.Root}/tags/{item.Id}", item));
 
     public static async Task<IResult> PatchAsync(HttpContext http, int id, ITagService tags, CancellationToken ct)
     {
         if (await tags.GetTagItemAsync(id, ct) is not { } current)
         {
-            return TagNotFound(id);
+            return ApiError.TagNotFound(id).ToProblem();
         }
         if (await MovieWriteApiEndpoints.ReadJsonBodyAsync(http, ct) is not { } body)
         {
@@ -92,17 +90,8 @@ public static class TagWriteApiEndpoints
         return await ApiTagOperations.PatchAsync(current, body, tags, ct).ToResultAsync(TypedResults.Ok);
     }
 
-    public static async Task<IResult> ApproveAsync(int id, ITagService tags, CancellationToken ct)
-    {
-        if (await tags.GetTagItemAsync(id, ct) is null)
-        {
-            return TagNotFound(id);
-        }
-        var result = await tags.ApproveAsync(id, ct);
-        return result.Success
-            ? await ApiTagOperations.GetItemAsync(id, tags, ct).ToResultAsync(TypedResults.Ok)
-            : ApiTagOperations.Refused(result).ToProblem();
-    }
+    public static Task<IResult> ApproveAsync(int id, ITagService tags, CancellationToken ct) =>
+        ApiTagOperations.ApproveAsync(id, tags, ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> IgnoreAsync(int id, ITagService tags, CancellationToken ct) =>
         ApiTagOperations.IgnoreAsync(id, tags, ct).ToResultAsync(_ => TypedResults.NoContent());

@@ -147,6 +147,9 @@ public interface IActorService
 {
     Task<Actor?> GetByRouteNameAsync(string routeName, CancellationToken ct = default);
     Task<Actor?> GetByIdAsync(int id, CancellationToken ct = default);
+
+    /// <summary>Whether there's an actor with this id, without loading it.</summary>
+    Task<bool> ExistsAsync(int id, CancellationToken ct = default);
     Task<ActorOperationResult> UpdateAsync(ActorUpdateModel model, CancellationToken ct = default);
     Task DeleteAsync(int id, CancellationToken ct = default);
     Task<bool> HasImageAsync(int actorId, CancellationToken ct = default);
@@ -222,6 +225,12 @@ public class ActorService(
                     || (a.PlaceholderMovieId == null && a.LastName != null && DbText.NoCase(a.LastName + " " + a.FirstName) == route)
                     || (a.PlaceholderMovieId != null && DbText.NoCase(a.FirstName + " (" + a.LastName + ")") == route)
                     || a.Aliases.Any(al => al.Name == route)), ct);
+    }
+
+    public async Task<bool> ExistsAsync(int id, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await db.Actors.AnyAsync(a => a.Id == id, ct);
     }
 
     public async Task<Actor?> GetByIdAsync(int id, CancellationToken ct = default)
