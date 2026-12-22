@@ -74,7 +74,8 @@
     [Parameter] public int? ZIndex { get; set; }
 
     /// <summary>Stops the dialog's clicks and key presses bubbling to the page or modal it is rendered inside, so Esc
-    /// or a backdrop click closes only this dialog and shortcuts behind it stay quiet.</summary>
+    /// or a backdrop click closes only this dialog and shortcuts behind it stay quiet. Read once, when the dialog
+    /// opens (the Escape binding takes it then), so set it from the start rather than changing it while open.</summary>
     [Parameter] public bool StopPropagation { get; set; }
 
     private readonly string titleId = "modal-shell-title-" + Guid.NewGuid().ToString("N");
