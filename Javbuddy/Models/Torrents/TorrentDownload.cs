@@ -26,10 +26,6 @@ public class TorrentDownload
 
     public long? Size { get; set; }
 
-    /// <summary>The magnet/download URL that was sent to qBittorrent.</summary>
-    [StringLength(2000)]
-    public string? SourceUrl { get; set; }
-
     /// <summary>qBittorrent's torrent hash, set once QBittorrentSyncTask correlates this row to a
     /// live torrent by its grab tag. Null until then.</summary>
     [StringLength(100)]

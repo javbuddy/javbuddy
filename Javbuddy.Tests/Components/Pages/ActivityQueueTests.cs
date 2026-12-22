@@ -99,7 +99,6 @@ public class ActivityQueueTests : InteractiveBunitContext
         using (var db = factory.CreateDbContext())
         {
             var stored = db.TorrentDownloads.Single(d => d.Id == seeded.Id);
-            stored.SourceUrl = "magnet:?xt=urn:btih:abc";
             stored.ErrorMessage = "stalled";
             db.SaveChanges();
         }
@@ -111,7 +110,6 @@ public class ActivityQueueTests : InteractiveBunitContext
         Assert.Equal("http://qbit.local:8080", handedOver.QBittorrentUrl);
         var row = Assert.Single(handedOver.Rows);
         Assert.Equal(("abc", TorrentDownloadStatus.Downloading, "Downloading Release"), (row.Hash, row.Status, row.ReleaseTitle));
-        Assert.Null(row.SourceUrl);
         Assert.Null(row.ErrorMessage);
     }
 

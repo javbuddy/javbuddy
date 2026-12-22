@@ -63,7 +63,10 @@ public static class ServiceRegistration
         // deep inside SocketsHttpHandler when it can't parse one as a host (e.g. a magnet: URI) rather
         // than just returning the 3xx response — used by TorrentGrabService to resolve a release's
         // download URL itself, manually following hops so it can stop at a magnet: redirect.
+        // Its requests aren't logged: .NET masks a URL's query (Prowlarr's API key) in the log but not its path,
+        // where a private tracker Prowlarr redirects to often has the user's passkey.
         services.AddHttpClient("NoRedirect")
+            .RemoveAllLoggers()
             .ConfigureHttpClient(client => client.DefaultRequestHeaders.UserAgent.ParseAdd(defaultUserAgent))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         // QBittorrentClient authenticates every request with its API key (Authorization: Bearer) and needs no

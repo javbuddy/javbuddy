@@ -49,7 +49,6 @@ public class ApiDownloadMappersTests
         ReleaseTitle = "ABP-123 1080p",
         Indexer = "Nyaa",
         Size = 5000,
-        SourceUrl = "http://prowlarr.test/download?apikey=secret",
         Hash = "abc",
         SavePath = "/downloads/secret-save",
         ContentPath = "/downloads/secret-content",
@@ -62,12 +61,11 @@ public class ApiDownloadMappersTests
     };
 
     [Fact]
-    public void ToQueueItem_CarriesNoUrlOrServerPath_AndRedactsTheError()
+    public void ToQueueItem_CarriesNoServerPath_AndRedactsTheError()
     {
         var item = ApiMappers.ToQueueItem(Row(), "/jb");
 
         var json = JsonSerializer.Serialize(item);
-        Assert.DoesNotContain("apikey", json);
         Assert.DoesNotContain("secret", json);
         Assert.Equal(DownloadStatus.Downloading, item.Status);
         Assert.Null(item.EtaSeconds);
@@ -76,7 +74,7 @@ public class ApiDownloadMappersTests
     }
 
     [Fact]
-    public void ToHistoryItem_CarriesTheSortAndRemoveTimes_AndNoUrlOrPath()
+    public void ToHistoryItem_CarriesTheSortAndRemoveTimes_AndNoPath()
     {
         var row = Row();
         row.SortedAt = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Unspecified);
@@ -87,7 +85,6 @@ public class ApiDownloadMappersTests
         Assert.Equal(DateTimeKind.Utc, item.SortedAt!.Value.Kind);
         Assert.Equal(row.RemovedFromClientAt, item.RemovedAt);
         var json = JsonSerializer.Serialize(item);
-        Assert.DoesNotContain("apikey", json);
         Assert.DoesNotContain("secret", json);
     }
 
