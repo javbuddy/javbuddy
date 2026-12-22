@@ -179,6 +179,32 @@ public class MovieScenesTests : BunitContext
     }
 
     [Fact]
+    public async Task ABurstOfGeneratedMedia_ForAShownMovie_ReloadsTheWindowAtMostOnceASecond()
+    {
+        wall.GetPageAsync(Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(new SceneWallPage([Card(1, "ABC-123")], 1));
+        var cut = Render<MovieScenes>();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".scene-wall-card")));
+        wall.ClearReceivedCalls();
+
+        // Raised as the queue does after each generated clip asset; the raiser is private, so through the event's field.
+        var queue = Services.GetRequiredService<SceneMediaQueue>();
+        var generated = (Action<int>)typeof(SceneMediaQueue).GetField("Generated", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(queue)!;
+        for (var i = 0; i < 10; i++)
+        {
+            generated(10); // Card 1's movie.
+            generated(20); // Not on screen: ignored.
+        }
+
+        // The first reload runs at once; the other nine notifications are folded into one more a second later.
+        cut.WaitForAssertion(() => wall.Received(1).GetPageAsync(
+            Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>()));
+        await Task.Delay(TimeSpan.FromSeconds(1.5));
+        await wall.Received(2).GetPageAsync(
+            Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public void ChangingAFilter_ReloadsWithIt()
     {
         wall.GetPageAsync(Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
