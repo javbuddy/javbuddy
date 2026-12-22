@@ -21,7 +21,9 @@
    starting in it and the apexes in it, each highlight to its apexes, and what no scene holds goes under
    "Outside scenes" (ClipTree). Tags roll up and show grayed on the scenes and highlights above them; actors
    flow down and show grayed on the highlights and apexes inheriting them. Its highlight and apex rows and
-   forms are ClipHighlightRow, ClipHighlightForm, ClipApexRow and ClipApexForm. Shared by Review mode's card and the player modal's side
+   forms are ClipHighlightRow, ClipHighlightForm, ClipApexRow and ClipApexForm. This file is the markup and wiring:
+   loading is ClipEditorState, what the user does to clips ClipEditorActions, the browser side ClipEditorPlayer,
+   chapter import ClipEditorChapters and downloads ClipEditorExport. Shared by Review mode's card and the player modal's side
    panel; talks to the host's <video> through ClipEditor.razor.js (current time, seek, play-clip, and — when
    EnableShortcuts — the m / Shift+M, h / Shift+H and a / Shift+A keys) and reports every (re)load through the three
    On…Changed callbacks so the host can draw its timeline. *@
@@ -31,42 +33,42 @@
     <div class="clip-editor-top" @ref="topBlock">
         <div class="scene-editor-header">
             <div class="scene-editor-title">
-                <h3 class="scene-editor-heading">Scenes@(scenes.Count > 0 ? $" ({scenes.Count})" : null)</h3>
+                <h3 class="scene-editor-heading">Scenes@(state.Scenes.Count > 0 ? $" ({state.Scenes.Count})" : null)</h3>
                 <SectionInfo Label="What are scenes, highlights and apexes?">Scenes split the movie up (acts, encounters) and can be written into the file as chapters. Highlights are favorite clips with their own start and end, free to overlap scenes. Apexes are single climax moments. Each sits under what contains it: tags roll up from apexes and highlights to the scenes around them (shown grayed), and actors flow down from scenes to the highlights and apexes in them unless you pick their own.</SectionInfo>
             </div>
-            @if (highlights.Count > 0 || apexes.Count > 0)
+            @if (state.Highlights.Count > 0 || state.Apexes.Count > 0)
             {
                 @* Symbols as on the timeline (teal highlight bar, orange apex diamond) to keep the header short. *@
-                var countsLabel = $"{Count(highlights.Count, "highlight")} · {Count(apexes.Count, "apex", "apexes")}";
+                var countsLabel = $"{Count(state.Highlights.Count, "highlight")} · {Count(state.Apexes.Count, "apex", "apexes")}";
                 <span class="clip-editor-counts" role="img" aria-label="@countsLabel" title="@countsLabel">
-                    @if (highlights.Count > 0)
+                    @if (state.Highlights.Count > 0)
                     {
-                        <span class="clip-editor-count"><span class="clip-editor-highlight-glyph" aria-hidden="true"></span>@highlights.Count</span>
+                        <span class="clip-editor-count"><span class="clip-editor-highlight-glyph" aria-hidden="true"></span>@state.Highlights.Count</span>
                     }
-                    @if (apexes.Count > 0)
+                    @if (state.Apexes.Count > 0)
                     {
-                        <span class="clip-editor-count"><span class="clip-editor-apex-glyph" aria-hidden="true"></span>@apexes.Count</span>
+                        <span class="clip-editor-count"><span class="clip-editor-apex-glyph" aria-hidden="true"></span>@state.Apexes.Count</span>
                     }
                 </span>
             }
         </div>
         <div class="clip-editor-add-row">
-            @if (sceneForm is null)
+            @if (actions.SceneForm is null)
             {
-                <button type="button" class="scene-editor-btn clip-btn scene-editor-add-btn" @onclick="StartAddSceneAsync" disabled="@busy" title="Add a scene starting at the player's current time (the first scene starts at 0:00)">+ Scene</button>
+                <button type="button" class="scene-editor-btn clip-btn scene-editor-add-btn" @onclick="actions.StartAddSceneAsync" disabled="@state.Busy" title="Add a scene starting at the player's current time (the first scene starts at 0:00)">+ Scene</button>
             }
-            @if (highlightForm is null)
+            @if (actions.HighlightForm is null)
             {
-                <button type="button" class="scene-editor-btn clip-btn highlight-editor-add-btn" @onclick="StartAddHighlightAsync" disabled="@busy" title="Add a highlight starting at the player's current time">+ Highlight</button>
+                <button type="button" class="scene-editor-btn clip-btn highlight-editor-add-btn" @onclick="actions.StartAddHighlightAsync" disabled="@state.Busy" title="Add a highlight starting at the player's current time">+ Highlight</button>
             }
-            @if (apexForm is null)
+            @if (actions.ApexForm is null)
             {
-                <button type="button" class="scene-editor-btn clip-btn apex-editor-add-btn" @onclick="StartAddApexAsync" disabled="@busy" title="Mark an apex at the player's current time">+ Apex</button>
+                <button type="button" class="scene-editor-btn clip-btn apex-editor-add-btn" @onclick="actions.StartAddApexAsync" disabled="@state.Busy" title="Mark an apex at the player's current time">+ Apex</button>
             }
-            @if (tree.Scenes.Any(HasChildren))
+            @if (state.Tree.Scenes.Any(HasChildren))
             {
                 @* An icon, not "Collapse all" text, so it fits beside the add buttons in the player's 300px panel. *@
-                var allCollapsed = tree.Scenes.Where(HasChildren).All(n => collapsedSceneIds.Contains(n.Scene.Id));
+                var allCollapsed = state.Tree.Scenes.Where(HasChildren).All(n => collapsedSceneIds.Contains(n.Scene.Id));
                 var collapseAllLabel = allCollapsed ? "Expand all" : "Collapse all";
                 <button type="button" class="scene-editor-btn clip-btn clip-editor-collapse-all-btn" @onclick="() => SetAllCollapsed(!allCollapsed)"
                         aria-label="@collapseAllLabel" title="@(allCollapsed ? "Expand all scenes" : "Collapse all scenes")">
@@ -82,44 +84,44 @@
             }
         </div>
 
-        @if (error is not null)
+        @if (state.Error is not null)
         {
-            <p class="scene-editor-error" role="alert">@error</p>
+            <p class="scene-editor-error" role="alert">@state.Error</p>
         }
 
-        @if (sceneForm is { SceneId: null })
+        @if (actions.SceneForm is { SceneId: null })
         {
             @SceneFormFragment()
         }
-        @if (highlightForm is { HighlightId: null } addingHighlight)
+        @if (actions.HighlightForm is { HighlightId: null } addingHighlight)
         {
             <div class="clip-editor-add-form">@HighlightFormFragment(addingHighlight)</div>
         }
-        @if (apexForm is { ApexId: null } addingApex)
+        @if (actions.ApexForm is { ApexId: null } addingApex)
         {
             <div class="clip-editor-add-form">@ApexFormFragment(addingApex)</div>
         }
     </div>
 
-    @if (scenes.Count == 0 && loaded && sceneForm is null)
+    @if (state.Scenes.Count == 0 && state.Loaded && actions.SceneForm is null)
     {
         <p class="scene-editor-empty">No scenes yet.</p>
-        @if (fileChapters is { Chapters.Count: > 0 } found)
+        @if (chapters.Found is { Chapters.Count: > 0 } found)
         {
-            <button type="button" class="scene-editor-btn clip-btn scene-editor-import-btn" @onclick="ImportChaptersAsync" disabled="@busy" title="@ImportTooltip(found)">
+            <button type="button" class="scene-editor-btn clip-btn scene-editor-import-btn" @onclick="chapters.ImportAsync" disabled="@state.Busy" title="@ImportTooltip(found)">
                 Import @found.Chapters.Count @(found.Chapters.Count == 1 ? "chapter" : "chapters") from file
             </button>
         }
     }
 
-    @if (tree.Scenes.Count > 0)
+    @if (state.Tree.Scenes.Count > 0)
     {
         <ol class="scene-editor-list">
-            @foreach (var node in tree.Scenes)
+            @foreach (var node in state.Tree.Scenes)
             {
                 var scene = node.Scene;
                 <li class="scene-editor-item @(scene.IsHiddenFromOverview ? "scene-editor-item-hidden" : null)" @key="scene.Id">
-                    @if (sceneForm?.SceneId == scene.Id)
+                    @if (actions.SceneForm?.SceneId == scene.Id)
                     {
                         @SceneFormFragment()
                     }
@@ -136,11 +138,11 @@
         </ol>
     }
 
-    @if (tree.OutsideHighlights.Count > 0 || tree.OutsideApexes.Count > 0)
+    @if (state.Tree.OutsideHighlights.Count > 0 || state.Tree.OutsideApexes.Count > 0)
     {
         <div class="clip-editor-outside">
             <h4 class="clip-editor-outside-heading">Outside scenes</h4>
-            @Children(tree.OutsideHighlights, tree.OutsideApexes)
+            @Children(state.Tree.OutsideHighlights, state.Tree.OutsideApexes)
         </div>
     }
 
@@ -152,28 +154,28 @@
     @* Last row of the panel: the two actions side by side; what they expand into
        (progress, suggestions, confirmation, message) wraps onto full-width lines below. *@
     <div class="scene-editor-tools">
-        <SceneDetector MovieId="MovieId" FirstSceneStart="@(scenes.Count > 0 ? scenes.Min(s => s.StartSeconds) : null)"
-                       OnScenesAdded="ReloadAsync" OnSuggestionsChanged="OnSuggestionsChanged" OnSeek="SeekToAsync" />
+        <SceneDetector MovieId="MovieId" FirstSceneStart="@(state.Scenes.Count > 0 ? state.Scenes.Min(s => s.StartSeconds) : null)"
+                       OnScenesAdded="state.ReloadAsync" OnSuggestionsChanged="OnSuggestionsChanged" OnSeek="player.SeekToAsync" />
 
-        @if (scenes.Count > 0)
+        @if (state.Scenes.Count > 0)
         {
-            <SceneChapterWriter MovieId="MovieId" SceneCount="scenes.Count" />
+            <SceneChapterWriter MovieId="MovieId" SceneCount="state.Scenes.Count" />
         }
     </div>
 
-    @switch (pendingDelete)
+    @switch (actions.PendingDelete)
     {
         case SceneItem toDelete:
             <DeleteConfirmDialog @key="toDelete" ItemName="@toDelete.DisplayTitle" Message="Its screenshot and preview are deleted too. Highlights and apexes inside it stay."
-                                 Busy="busy" OnConfirm="ConfirmDeleteAsync" OnCancel="CancelDelete" />
+                                 Busy="state.Busy" OnConfirm="actions.ConfirmDeleteAsync" OnCancel="actions.CancelDelete" />
             break;
         case HighlightItem toDelete:
             <DeleteConfirmDialog @key="toDelete" ItemName="@toDelete.DisplayTitle" Message="Its screenshot and preview are deleted too."
-                                 Busy="busy" OnConfirm="ConfirmDeleteAsync" OnCancel="CancelDelete" />
+                                 Busy="state.Busy" OnConfirm="actions.ConfirmDeleteAsync" OnCancel="actions.CancelDelete" />
             break;
         case ApexItem toDelete:
             <DeleteConfirmDialog @key="toDelete" ItemName="@($"Apex at {SceneTimeFormat.Format(toDelete.Seconds)}")" Message="Its hover preview is deleted too."
-                                 Busy="busy" OnConfirm="ConfirmDeleteAsync" OnCancel="CancelDelete" />
+                                 Busy="state.Busy" OnConfirm="actions.ConfirmDeleteAsync" OnCancel="actions.CancelDelete" />
             break;
     }
 </div>
@@ -218,39 +220,16 @@
 
     private const int ThumbWidth = 64;
 
-    private IReadOnlyList<SceneItem> scenes = [];
-    private IReadOnlyList<HighlightItem> highlights = [];
-    private IReadOnlyList<ApexItem> apexes = [];
-    private IReadOnlyList<SceneActorItem> cast = [];
-    private IReadOnlyList<ActorTagListItem> actorTagLibrary = [];
-    private ClipActorTagsResult actorTags = new(new Dictionary<int, IReadOnlyList<EffectiveActorTag>>(), new Dictionary<int, IReadOnlyList<EffectiveActorTag>>(), new Dictionary<int, IReadOnlyList<EffectiveActorTag>>());
-    private ClipTreeModel tree = new([], [], []);
-    // The movie's own tags that pass down to every clip (ClipTagInheritance).
-    private IReadOnlyList<SceneTagItem> movieTags = [];
-    // The movie's tags changed while an operation was running (MovieTagsChangedAsync); reload once it's done.
-    private bool reloadWhenIdle;
-    private FileChapters? fileChapters;
-    private bool chaptersProbed;
-    private bool loaded;
+    private ClipEditorPlayer player = default!;
+    private ClipEditorState state = default!;
+    private ClipEditorActions actions = default!;
+    private ClipEditorChapters chapters = default!;
+    private ClipEditorExport export = default!;
     private int? loadedMovieId;
     private ElementReference editorRef;
-    private IJSObjectReference? hoverModule;
-    private IJSObjectReference? hoverPreviews;
+    private ElementReference topBlock;
     private readonly HashSet<int> collapsedSceneIds = [];
     private bool subscribed;
-    private SceneFormModel? sceneForm;
-    private HighlightFormModel? highlightForm;
-    private ApexFormModel? apexForm;
-    private ApexWindow defaultApexWindow = ApexWindow.Default;
-    private string? error;
-    private (ClipKind Kind, int Id)? exporting;
-    private readonly CancellationTokenSource exportCts = new();
-    private bool busy;
-    private object? pendingDelete;
-    private IJSObjectReference? jsModule;
-    private ElementReference topBlock;
-    private readonly string topFitKey = Guid.NewGuid().ToString("N");
-    private PlayheadShortcuts<ClipEditor>? shortcuts;
     private static readonly Dictionary<string, string> ShortcutBindings = new()
     {
         ["m"] = nameof(AddSceneAtAsync),
@@ -260,13 +239,35 @@
         ["a"] = nameof(StartApexAtAsync),
         ["shift+a"] = nameof(EndApexAtAsync)
     };
-    private bool disposed;
-    private bool mediaReloading;
-    private bool mediaReloadAgain;
-    private int loadSequence;
+
+    protected override void OnInitialized()
+    {
+        player = new(JS, this, ShortcutBindings);
+        state = new(ClipService, SceneService, ApexService, ActorTagService, TagInheritance, SceneMedia, HighlightMedia, ApexMedia)
+        {
+            OnReloaded = async () =>
+            {
+                await ReportClipsAsync();
+                chapters.ProbeIfNoScenes();
+            },
+            OnMediaReloaded = async () =>
+            {
+                await ReportClipsAsync();
+                StateHasChanged();
+            },
+            OnMovieTagsMayHaveChanged = () => OnMovieTagsMayHaveChanged.InvokeAsync(),
+            Render = StateHasChanged
+        };
+        actions = new(state, player, SceneService, HighlightService, ApexService, TagInheritance);
+        chapters = new(ChapterImportService, state, () => InvokeAsync(StateHasChanged));
+        export = new(ClipExport, player, state, StateHasChanged);
+    }
 
     protected override async Task OnParametersSetAsync()
     {
+        state.MovieId = MovieId;
+        player.VideoSelector = VideoSelector;
+        player.DurationSeconds = DurationSeconds;
         if (!subscribed)
         {
             SceneMediaQueue.Generated += OnMediaGenerated;
@@ -275,142 +276,41 @@
         if (loadedMovieId == MovieId) return;
 
         loadedMovieId = MovieId;
-        sceneForm = null;
-        highlightForm = null;
-        apexForm = null;
-        pendingDelete = null;
-        error = null;
-        fileChapters = null;
-        chaptersProbed = false;
+        actions.Reset();
+        state.Error = null;
+        chapters.Reset();
         collapsedSceneIds.Clear();
-        await ReloadAsync();
+        await state.ReloadAsync();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        shortcuts ??= new(this, ShortcutBindings);
-        await shortcuts.SyncAsync(GetModuleAsync, EnableShortcuts, VideoSelector);
-        if (firstRender && await GetModuleAsync() is { } module)
-        {
-            try
-            {
-                await module.InvokeVoidAsync("watchTopFit", topBlock, topFitKey);
-                // A hovered scene row plays its preview in the browser, so hovering costs no round trip.
-                hoverModule = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/ClipCard.razor.js");
-                hoverPreviews = await hoverModule.InvokeAsync<IJSObjectReference>("bindHoverPreviews", editorRef, ".scene-editor-item");
-            }
-            catch (JSDisconnectedException)
-            {
-            }
-        }
+        await player.SyncShortcutsAsync(EnableShortcuts);
+        if (firstRender) await player.WatchAsync(topBlock, editorRef);
     }
 
     /// <summary>Re-reads everything after the host changed it elsewhere (e.g. the cast).</summary>
-    public async Task RefreshAsync()
+    public Task RefreshAsync() => state.RefreshAsync();
+
+    /// <summary>Re-reads what the clips inherit after the movie's own tags changed (MovieTagsEditor, a host's tag
+    /// chips).</summary>
+    public Task MovieTagsChangedAsync() => state.MovieTagsChangedAsync();
+
+    private async Task ReportClipsAsync()
     {
-        await ReloadAsync();
-        StateHasChanged();
-    }
-
-    // All three lists every time: a change to one alters what the others roll up or inherit.
-    private async Task ReloadAsync()
-    {
-        loadSequence++;
-        (scenes, highlights, apexes) = await ClipService.GetClipsAsync(MovieId);
-        defaultApexWindow = await ApexService.GetDefaultWindowAsync();
-        cast = await SceneService.GetCastOptionsAsync(MovieId);
-        actorTags = await ActorTagService.GetEffectiveAsync(MovieId);
-        actorTagLibrary = await ActorTagService.GetActorTagsAsync();
-        movieTags = await TagInheritance.GetPropagatingMovieTagsAsync(MovieId);
-        tree = ClipTree.Build(cast, scenes, highlights, apexes, movieTags);
-        loaded = true;
-        await OnScenesChanged.InvokeAsync(scenes);
-        await OnHighlightsChanged.InvokeAsync(highlights);
-        await OnApexesChanged.InvokeAsync(apexes);
-
-        if (scenes.Count == 0 && !chaptersProbed)
-        {
-            chaptersProbed = true;
-            _ = ProbeChaptersAsync(MovieId);
-        }
-
-        // Queued here too, not only on the host's page load, so a clip added or moved in the editor gets
-        // its screenshot/preview while the host stays open.
-        try
-        {
-            if (scenes.Any(s => SceneMedia.IsMissingMedia(s.ThumbVersion, s.PreviewVersion)))
-            {
-                await SceneMedia.EnsureQueuedAsync(MovieId);
-            }
-            // Highlights always ask: queueing also covers their trickplay, which no image-cache mode switches off.
-            if (highlights.Any(h => h.ThumbVersion is null || h.PreviewVersion is null))
-            {
-                await HighlightMedia.EnsureQueuedAsync(MovieId);
-            }
-            if (apexes.Any(a => ApexMedia.IsMissingMedia(a.ThumbVersion, a.PreviewVersion)))
-            {
-                await ApexMedia.EnsureQueuedAsync(MovieId);
-            }
-        }
-        catch (Exception)
-        {
-            // Screenshots are a convenience; the list works without them.
-        }
+        await OnScenesChanged.InvokeAsync(state.Scenes);
+        await OnHighlightsChanged.InvokeAsync(state.Highlights);
+        await OnApexesChanged.InvokeAsync(state.Apexes);
     }
 
     // Raised on the queue's worker thread when a scene's, highlight's or apex's screenshot/preview was written.
     private void OnMediaGenerated(int movieId)
     {
-        if (disposed) return;
+        if (state.Disposed) return;
         UiGuard.Dispatch(InvokeAsync, async () =>
         {
-            if (movieId == MovieId) await ReloadMediaAsync();
+            if (movieId == MovieId) await state.ReloadMediaAsync();
         }, Logger, "Refreshing clip media");
-    }
-
-    // A finished media job only changes the media versions the three lists carry, so just those are re-read
-    // (in one clip load): the cast, actor tags, default window and chapter probe are
-    // untouched and the queue already holds whatever media is still missing. A burst of notifications (many
-    // jobs finishing together) piles up behind the reload in flight and is answered by one more.
-    private async Task ReloadMediaAsync()
-    {
-        if (disposed) return;
-        if (mediaReloading)
-        {
-            mediaReloadAgain = true;
-            return;
-        }
-
-        mediaReloading = true;
-        try
-        {
-            do
-            {
-                mediaReloadAgain = false;
-                var movie = MovieId;
-                var reloads = loadSequence;
-                var clips = await ClipService.GetClipsAsync(movie);
-
-                // A full reload (a save, another movie) ran meanwhile and is newer than this one.
-                if (disposed || movie != MovieId || reloads != loadSequence) continue;
-
-                (scenes, highlights, apexes) = clips;
-                tree = ClipTree.Build(cast, scenes, highlights, apexes, movieTags);
-                await OnScenesChanged.InvokeAsync(scenes);
-                await OnHighlightsChanged.InvokeAsync(highlights);
-                await OnApexesChanged.InvokeAsync(apexes);
-                StateHasChanged();
-            }
-            while (mediaReloadAgain && !disposed);
-        }
-        catch (Exception)
-        {
-            // Thumbnails are a convenience; the next change or notification reads them again.
-        }
-        finally
-        {
-            mediaReloading = false;
-        }
     }
 
     private static string Count(int count, string singular, string? plural = null) =>
@@ -428,7 +328,7 @@
     private void SetAllCollapsed(bool collapsed)
     {
         collapsedSceneIds.Clear();
-        if (collapsed) collapsedSceneIds.UnionWith(tree.Scenes.Where(HasChildren).Select(n => n.Scene.Id));
+        if (collapsed) collapsedSceneIds.UnionWith(state.Tree.Scenes.Where(HasChildren).Select(n => n.Scene.Id));
     }
 
     // Collapsing a scene hides the highlights and apexes under it; a scene holding none gets a
@@ -462,7 +362,7 @@
     private RenderFragment SceneRow(SceneNode node) => __builder =>
     {
         var scene = node.Scene;
-        <button type="button" class="scene-editor-row" @onclick="() => SeekToAsync(scene.StartSeconds)" title="Jump to this scene">
+        <button type="button" class="scene-editor-row" @onclick="() => player.SeekToAsync(scene.StartSeconds)" title="Jump to this scene">
             @Thumb(scene)
             <span class="scene-editor-pos">@scene.Position</span>
             <span class="scene-editor-name @(scene.Title is null ? "scene-editor-name-default" : null)" title="@scene.DisplayTitle">@scene.DisplayTitle</span>
@@ -478,8 +378,8 @@
                     <span class="clip-editor-collapsed-badge">@CollapsedSummary(node)</span>
                 }
                 <span class="scene-editor-range">@SceneTimeFormat.Format(scene.StartSeconds)–@(scene.EffectiveEndSeconds is { } end ? SceneTimeFormat.Format(end) : "end")</span>
-                <ClipActorNames Class="scene-editor-meta-actors" Actors="scene.Actors" Tags="@(actorTags.Scenes.GetValueOrDefault(scene.Id) ?? [])" Library="actorTagLibrary" />
-                <ImplicitChips Items="@ImplicitChip.ForActors(node.Actors)" ActorTags="@(actorTags.Scenes.GetValueOrDefault(scene.Id) ?? [])" Library="actorTagLibrary" />
+                <ClipActorNames Class="scene-editor-meta-actors" Actors="scene.Actors" Tags="@(state.ActorTags.Scenes.GetValueOrDefault(scene.Id) ?? [])" Library="state.ActorTagLibrary" />
+                <ImplicitChips Items="@ImplicitChip.ForActors(node.Actors)" ActorTags="@(state.ActorTags.Scenes.GetValueOrDefault(scene.Id) ?? [])" Library="state.ActorTagLibrary" />
                 @foreach (var tag in scene.Tags)
                 {
                     <span class="scene-editor-meta-tag">@ImplicitChip.TagLabel(tag)@PassesDownMark(tag)</span>
@@ -488,8 +388,8 @@
                 <ImplicitChips Items="@ImplicitChip.ForTags(node.ImplicitTags)" />
             </span>
         </button>
-        <ClipRowActions ClassPrefix="scene-editor" Label="@scene.DisplayTitle" FavoriteNoun="scenes" IsFavorite="scene.IsFavorite" Busy="busy"
-                        OnToggleFavorite="() => ToggleSceneFavoriteAsync(scene)" OnEdit="() => StartEditSceneAsync(scene)" OnDelete="() => pendingDelete = scene" />
+        <ClipRowActions ClassPrefix="scene-editor" Label="@scene.DisplayTitle" FavoriteNoun="scenes" IsFavorite="scene.IsFavorite" Busy="state.Busy"
+                        OnToggleFavorite="() => actions.ToggleSceneFavoriteAsync(scene)" OnEdit="() => actions.StartEditSceneAsync(scene)" OnDelete="() => actions.PendingDelete = scene" />
     };
 
     private RenderFragment Children(IReadOnlyList<HighlightNode> highlightNodes, IReadOnlyList<ApexNode> apexNodes) => __builder =>
@@ -505,20 +405,20 @@
                 }
                 var node = child.Highlight!;
                 <li class="highlight-editor-item" @key="node.Highlight.Id">
-                    @if (highlightForm?.HighlightId == node.Highlight.Id)
+                    @if (actions.HighlightForm?.HighlightId == node.Highlight.Id)
                     {
-                        @HighlightFormFragment(highlightForm)
+                        @HighlightFormFragment(actions.HighlightForm)
                     }
                     else
                     {
                         <div class="clip-editor-line">
-                        <ClipHighlightRow Node="node" Busy="busy"
-                                          ActorTags="@(actorTags.Highlights.GetValueOrDefault(node.Highlight.Id) ?? [])" ActorTagLibrary="actorTagLibrary"
-                                          OnSeek="() => SeekToAsync(node.Highlight.StartSeconds)"
-                                          OnPlay="() => PlayHighlightAsync(node.Highlight)"
-                                          OnToggleFavorite="() => ToggleHighlightFavoriteAsync(node.Highlight)"
-                                          OnEdit="() => StartEditHighlightAsync(node.Highlight)"
-                                          OnDelete="() => pendingDelete = node.Highlight" />
+                        <ClipHighlightRow Node="node" Busy="state.Busy"
+                                          ActorTags="@(state.ActorTags.Highlights.GetValueOrDefault(node.Highlight.Id) ?? [])" ActorTagLibrary="state.ActorTagLibrary"
+                                          OnSeek="() => player.SeekToAsync(node.Highlight.StartSeconds)"
+                                          OnPlay="() => player.PlayClipAsync(node.Highlight.StartSeconds, node.Highlight.EndSeconds)"
+                                          OnToggleFavorite="() => actions.ToggleHighlightFavoriteAsync(node.Highlight)"
+                                          OnEdit="() => actions.StartEditHighlightAsync(node.Highlight)"
+                                          OnDelete="() => actions.PendingDelete = node.Highlight" />
                         </div>
                     }
                     @if (node.Apexes.Count > 0)
@@ -537,39 +437,39 @@
 
     private RenderFragment ApexListItem(ApexNode node) =>
         @<li class="apex-editor-item" @key="node.Apex.Id">
-            @if (apexForm?.ApexId == node.Apex.Id)
+            @if (actions.ApexForm?.ApexId == node.Apex.Id)
             {
-                @ApexFormFragment(apexForm)
+                @ApexFormFragment(actions.ApexForm)
             }
             else
             {
                 <div class="clip-editor-line">
-                <ClipApexRow Node="node" Busy="busy"
-                             ActorTags="@(actorTags.Apexes.GetValueOrDefault(node.Apex.Id) ?? [])" ActorTagLibrary="actorTagLibrary"
+                <ClipApexRow Node="node" Busy="state.Busy"
+                             ActorTags="@(state.ActorTags.Apexes.GetValueOrDefault(node.Apex.Id) ?? [])" ActorTagLibrary="state.ActorTagLibrary"
                              GroupIndex="@ApexGroupingOf(node.Apex.Id).GroupIndex"
                              CanGroupWithPrevious="@ApexGroupingOf(node.Apex.Id).CanGroupWithPrevious"
-                             OnToggleGroup="() => ToggleApexGroupAsync(node.Apex)"
-                             OnSeek="() => SeekToAsync(ApexRanges.StartFor(node.Apex))"
-                             OnToggleFavorite="() => ToggleApexFavoriteAsync(node.Apex)"
-                             OnEdit="() => StartEditApexAsync(node.Apex)"
-                             OnDelete="() => pendingDelete = node.Apex" />
+                             OnToggleGroup="() => actions.ToggleApexGroupAsync(node.Apex)"
+                             OnSeek="() => player.SeekToAsync(ApexRanges.StartFor(node.Apex))"
+                             OnToggleFavorite="() => actions.ToggleApexFavoriteAsync(node.Apex)"
+                             OnEdit="() => actions.StartEditApexAsync(node.Apex)"
+                             OnDelete="() => actions.PendingDelete = node.Apex" />
                 </div>
             }
         </li>;
 
     private RenderFragment HighlightFormFragment(HighlightFormModel model) => __builder =>
     {
-        <ClipHighlightForm Model="model" Cast="cast" Scenes="scenes" Busy="busy" RolledUpTags="RolledUpTags(model.HighlightId)"
+        <ClipHighlightForm Model="model" Cast="state.Cast" Scenes="state.Scenes" Busy="state.Busy" RolledUpTags="RolledUpTags(model.HighlightId)"
                            InheritedTags="@(HighlightNodeOf(model.HighlightId)?.InheritedTags ?? [])"
-                           OnToggleExcluded="@(model.HighlightId is { } editedId ? EventCallback.Factory.Create<InheritedTag>(this, tag => ToggleExcludedAsync(ClipKind.Highlight, editedId, tag)) : default)"
-                           Position="@(model.HighlightId is { } id ? highlights.FirstOrDefault(h => h.Id == id)?.Position ?? 1 : highlights.Count + 1)"
-                           OnSave="SaveHighlightAsync" OnCancel="() => { highlightForm = null; error = null; }"
+                           OnToggleExcluded="@(model.HighlightId is { } editedId ? EventCallback.Factory.Create<InheritedTag>(this, tag => actions.ToggleExcludedAsync(ClipKind.Highlight, editedId, tag)) : default)"
+                           Position="@(model.HighlightId is { } id ? state.Highlights.FirstOrDefault(h => h.Id == id)?.Position ?? 1 : state.Highlights.Count + 1)"
+                           OnSave="actions.SaveHighlightAsync" OnCancel="actions.CancelHighlightForm"
                            OnDownload="@(model.HighlightId is { } downloadId ? ExportCallback(ClipKind.Highlight, downloadId) : default)"
-                           Downloading="@(model.HighlightId is { } d && exporting == (ClipKind.Highlight, d))" DownloadDisabled="@(exporting is not null)"
-                           OnNow="end => SetHighlightTimeFromPlayerAsync(end)" />
-        @if (model.HighlightId is { } highlightId && highlights.FirstOrDefault(h => h.Id == highlightId) is { } highlight)
+                           Downloading="@(model.HighlightId is { } d && export.Exporting == (ClipKind.Highlight, d))" DownloadDisabled="@(export.Exporting is not null)"
+                           OnNow="end => actions.SetHighlightTimeFromPlayerAsync(end)" />
+        @if (model.HighlightId is { } highlightId && state.Highlights.FirstOrDefault(h => h.Id == highlightId) is { } highlight)
         {
-            @ActorTagsFragment(ActorTagLevel.Highlight, highlightId, highlight.EffectiveActors, actorTags.Highlights.GetValueOrDefault(highlightId) ?? [])
+            @ActorTagsFragment(ActorTagLevel.Highlight, highlightId, highlight.EffectiveActors, state.ActorTags.Highlights.GetValueOrDefault(highlightId) ?? [])
         }
     };
 
@@ -578,18 +478,18 @@
     {
         var actors = effective.Actors
             .Concat(tags.Where(t => effective.Actors.All(a => a.ActorId != t.ActorId)).Select(t => t.ActorId).Distinct()
-                .Select(id => cast.FirstOrDefault(c => c.ActorId == id) ?? new SceneActorItem(id, $"Actor {id}")))
+                .Select(id => state.Cast.FirstOrDefault(c => c.ActorId == id) ?? new SceneActorItem(id, $"Actor {id}")))
             .ToList();
         <div class="scene-editor-field clip-form-field">
             <span class="scene-editor-label clip-form-label">Actor tags</span>
-            <ActorTagsEditor Level="level" OwnerId="ownerId" Actors="actors" Tags="tags" Disabled="busy" OnChanged="ActorTagsChangedAsync" />
+            <ActorTagsEditor Level="level" OwnerId="ownerId" Actors="actors" Tags="tags" Disabled="state.Busy" OnChanged="ActorTagsChangedAsync" />
         </div>
     };
 
     private async Task ActorTagsChangedAsync(ActorTagResult result)
     {
-        error = result.Success ? null : result.ErrorMessage;
-        await ReloadAsync();
+        state.Error = result.Success ? null : result.ErrorMessage;
+        await state.ReloadAsync();
         if (result.MovieTagsChanged) await OnMovieTagsMayHaveChanged.InvokeAsync();
     }
 
@@ -603,27 +503,27 @@
             : [];
 
     private HighlightNode? HighlightNodeOf(int? highlightId) =>
-        highlightId is { } id ? tree.Scenes.SelectMany(s => s.Highlights).Concat(tree.OutsideHighlights).FirstOrDefault(h => h.Highlight.Id == id) : null;
+        highlightId is { } id ? state.Tree.Scenes.SelectMany(s => s.Highlights).Concat(state.Tree.OutsideHighlights).FirstOrDefault(h => h.Highlight.Id == id) : null;
 
     private ApexNode? ApexNodeOf(int? apexId) =>
         apexId is { } id
-            ? tree.Scenes.SelectMany(s => s.Apexes.Concat(s.Highlights.SelectMany(h => h.Apexes)))
-                .Concat(tree.OutsideApexes).Concat(tree.OutsideHighlights.SelectMany(h => h.Apexes))
+            ? state.Tree.Scenes.SelectMany(s => s.Apexes.Concat(s.Highlights.SelectMany(h => h.Apexes)))
+                .Concat(state.Tree.OutsideApexes).Concat(state.Tree.OutsideHighlights.SelectMany(h => h.Apexes))
                 .FirstOrDefault(a => a.Apex.Id == id)
             : null;
 
     private RenderFragment ApexFormFragment(ApexFormModel model) => __builder =>
     {
-        <ClipApexForm Model="model" Cast="cast" Scenes="scenes" Highlights="highlights" Apexes="apexes" DefaultWindow="defaultApexWindow" DurationSeconds="DurationSeconds" Busy="busy"
+        <ClipApexForm Model="model" Cast="state.Cast" Scenes="state.Scenes" Highlights="state.Highlights" Apexes="state.Apexes" DefaultWindow="state.DefaultApexWindow" DurationSeconds="DurationSeconds" Busy="state.Busy"
                       InheritedTags="@(ApexNodeOf(model.ApexId)?.InheritedTags ?? [])"
-                      OnToggleExcluded="@(model.ApexId is { } editedApexId ? EventCallback.Factory.Create<InheritedTag>(this, tag => ToggleExcludedAsync(ClipKind.Apex, editedApexId, tag)) : default)"
-                      OnSave="SaveApexAsync" OnCancel="() => { apexForm = null; error = null; }"
+                      OnToggleExcluded="@(model.ApexId is { } editedApexId ? EventCallback.Factory.Create<InheritedTag>(this, tag => actions.ToggleExcludedAsync(ClipKind.Apex, editedApexId, tag)) : default)"
+                      OnSave="actions.SaveApexAsync" OnCancel="actions.CancelApexForm"
                       OnDownload="@(model.ApexId is { } downloadId ? ExportCallback(ClipKind.Apex, downloadId) : default)"
-                      Downloading="@(model.ApexId is { } d && exporting == (ClipKind.Apex, d))" DownloadDisabled="@(exporting is not null)"
-                      OnNow="SetApexTimeFromPlayerAsync" OnWindowNow="tail => SetApexWindowFromPlayerAsync(tail)" />
-        @if (model.ApexId is { } apexId && apexes.FirstOrDefault(a => a.Id == apexId) is { } apex)
+                      Downloading="@(model.ApexId is { } d && export.Exporting == (ClipKind.Apex, d))" DownloadDisabled="@(export.Exporting is not null)"
+                      OnNow="actions.SetApexTimeFromPlayerAsync" OnWindowNow="tail => actions.SetApexWindowFromPlayerAsync(tail)" />
+        @if (model.ApexId is { } apexId && state.Apexes.FirstOrDefault(a => a.Id == apexId) is { } apex)
         {
-            @ActorTagsFragment(ActorTagLevel.Apex, apexId, apex.EffectiveActors, actorTags.Apexes.GetValueOrDefault(apexId) ?? [])
+            @ActorTagsFragment(ActorTagLevel.Apex, apexId, apex.EffectiveActors, state.ActorTags.Apexes.GetValueOrDefault(apexId) ?? [])
         }
     };
 
@@ -635,15 +535,15 @@
 
     private ApexRowGrouping ApexGroupingOf(int apexId)
     {
-        if (apexGrouping is not { } cached || !ReferenceEquals(cached.Apexes, apexes) || cached.Duration != DurationSeconds)
+        if (apexGrouping is not { } cached || !ReferenceEquals(cached.Apexes, state.Apexes) || cached.Duration != DurationSeconds)
         {
-            var groupIndex = ApexRanges.Group(apexes, DurationSeconds)
+            var groupIndex = ApexRanges.Group(state.Apexes, DurationSeconds)
                 .Where(g => g.IsGroup)
                 .SelectMany((g, i) => g.Members.Select(m => (m.Id, Index: i + 1)))
                 .ToDictionary(x => x.Id, x => x.Index);
-            var rows = ApexRanges.ComputeGroupAssignments(apexes, DurationSeconds)
+            var rows = ApexRanges.ComputeGroupAssignments(state.Apexes, DurationSeconds)
                 .ToDictionary(a => a.Id, a => new ApexRowGrouping(groupIndex.GetValueOrDefault(a.Id), a.OverlapsPrevious));
-            cached = (apexes, DurationSeconds, rows);
+            cached = (state.Apexes, DurationSeconds, rows);
             apexGrouping = cached;
         }
         return cached.Rows.GetValueOrDefault(apexId);
@@ -671,520 +571,47 @@
     private bool ThumbGenerating(SceneItem scene) =>
         scene.ThumbVersion is null && Trickplay is null && HasLocalVideo && SceneMedia.ServesVariant(SceneMediaService.VariantThumb);
 
-    // --- Chapters ---
-
-    // In the background: ffprobe over a network share can take a moment, and the scene list
-    // shouldn't wait for it.
-    private async Task ProbeChaptersAsync(int movieId)
-    {
-        FileChapters? found;
-        try
-        {
-            found = await ChapterImportService.GetFileChaptersAsync(movieId);
-        }
-        catch (Exception)
-        {
-            // Optional convenience; an unreadable file just means no import offer.
-            return;
-        }
-
-        if (disposed || movieId != MovieId) return;
-        fileChapters = found;
-        await InvokeAsync(StateHasChanged);
-    }
-
-    private Task ImportChaptersAsync() =>
-        RunAsync(async () =>
-        {
-            var result = await ChapterImportService.ImportFileChaptersAsync(MovieId);
-            return (result.Success, result.ErrorMessage, false);
-        });
-
     private static string ImportTooltip(FileChapters found) =>
         $"{found.FileName}: {string.Join(", ", found.Chapters.Select((c, i) => c.Title ?? $"Chapter {i + 1}"))}";
 
-    // --- Export ---
-
     // No download without a local video or ffmpeg; one at a time from this editor. It downloads the clip's saved range.
     private EventCallback ExportCallback(ClipKind kind, int id) =>
-        HasLocalVideo && ClipExport.IsAvailable ? EventCallback.Factory.Create(this, () => ExportAsync(kind, id)) : default;
-
-    // The button spins while the clip is cut; then the browser's own download takes over, so success shows no message.
-    // Closing the editor (the next movie, the player modal) cancels the cut: ffmpeg is stopped and its temp file deleted.
-    private async Task ExportAsync(ClipKind kind, int id)
-    {
-        if (exporting is not null || disposed) return;
-        exporting = (kind, id);
-        error = null;
-        StateHasChanged();
-        try
-        {
-            var result = await ClipExport.PrepareAsync(kind, id, exportCts.Token);
-            if (disposed) return;
-            if (result is not { Success: true, DownloadUrl: { } url })
-            {
-                error = $"Download failed: {result.Error}";
-            }
-            else if (await GetModuleAsync() is { } js)
-            {
-                await js.InvokeVoidAsync("download", url);
-            }
-            else
-            {
-                error = "Download failed: the page couldn't start the download. Reload it and try again.";
-            }
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or JSDisconnectedException or ObjectDisposedException)
-        {
-            // The editor or page is gone; a clip already prepared expires unclaimed.
-        }
-        finally
-        {
-            exporting = null;
-        }
-    }
-
-    // --- Scenes ---
-
-    // Applied at once, like the scene's tags; none goes back to inheriting the cast.
-    private Task SetSceneActorsAsync(int sceneId, SceneActorFormModel form) =>
-        RunSceneAsync(() => SceneService.SetSceneActorsAsync(sceneId, form.ActorIds ?? []));
-
-    private Task ToggleSceneFavoriteAsync(SceneItem scene) =>
-        RunSceneAsync(async () =>
-        {
-            await SceneService.ToggleFavoriteAsync(scene.Id);
-            return SceneOperationResult.Ok(scene.Id);
-        });
-
-    private Task SetHiddenFromOverviewAsync(int sceneId, bool hidden) =>
-        RunSceneAsync(() => SceneService.SetHiddenFromOverviewAsync(sceneId, hidden));
-
-    // A scene tag rolls up to the movie.
-    private Task AddSceneTagAsync(int sceneId, int tagId) =>
-        RunSceneAsync(() => SceneService.AddSceneTagAsync(sceneId, tagId), movieTagsMayChange: true);
-
-    private Task RemoveSceneTagAsync(int sceneId, int tagId) =>
-        RunSceneAsync(() => SceneService.RemoveSceneTagAsync(sceneId, tagId), movieTagsMayChange: true);
-
-    // Applied at once, like the scene's tags; the stored inherited rows follow in the background.
-    private Task ToggleSceneTagPropagatesAsync(int sceneId, SceneTagItem tag) =>
-        RunSceneAsync(() => TagInheritance.SetSceneTagPropagatesDownAsync(sceneId, tag.TagId, !tag.PropagatesDown));
-
-    /// <summary>Opts a saved clip out of an inherited tag, or back in. Applied at once, like actor tags, even
-    /// with the clip's form open.</summary>
-    private Task ToggleExcludedAsync(ClipKind kind, int clipId, InheritedTag tag) =>
-        RunAsync(async () =>
-        {
-            var result = await TagInheritance.SetExcludedAsync(kind, clipId, tag.Tag.TagId, !tag.IsExcluded);
-            return (result.Success, result.ErrorMessage, false);
-        });
-
-    /// <summary>Re-reads what the clips inherit after the movie's own tags changed (MovieTagsEditor, a host's tag
-    /// chips). With a save in flight it waits: RunAsync reloads once more when it's done.</summary>
-    public Task MovieTagsChangedAsync()
-    {
-        if (busy)
-        {
-            reloadWhenIdle = true;
-            return Task.CompletedTask;
-        }
-        return RefreshAsync();
-    }
+        HasLocalVideo && export.IsAvailable ? EventCallback.Factory.Create(this, () => export.ExportAsync(kind, id)) : default;
 
     // After an own tag in a row: a ↓ when it passes down to the clips inside.
     private static RenderFragment? PassesDownMark(SceneTagItem tag) => tag.PropagatesDown
         ? @<span class="clip-editor-passes-down" title="Passed down to the clips inside"><span aria-hidden="true">↓</span><span class="visually-hidden">, passed down</span></span>
         : null;
 
-    private async Task StartAddSceneAsync()
-    {
-        error = null;
-        // The first scene starts at the beginning of the movie, not wherever the playhead happens to be.
-        var time = scenes.Count == 0 ? 0 : await CurrentTimeAsync();
-        sceneForm = new SceneFormModel { Start = time is { } t ? SceneTimeFormat.FormatPrecise(t) : string.Empty };
-    }
+    // --- Playhead shortcuts (ShortcutBindings), called from the browser with the player's current time ---
 
-    private async Task StartEditSceneAsync(SceneItem scene)
-    {
-        error = null;
-        await ReloadCastAsync();
-        sceneForm = new SceneFormModel
-        {
-            SceneId = scene.Id,
-            Title = scene.Title ?? string.Empty,
-            Start = SceneTimeFormat.FormatPrecise(scene.StartSeconds),
-            End = scene.EndSeconds is { } end ? SceneTimeFormat.FormatPrecise(end) : string.Empty
-        };
-    }
-
-    private async Task SetSceneTimeFromPlayerAsync(bool end)
-    {
-        if (sceneForm is null || await TimeFromPlayerAsync() is not { } text) return;
-        if (end)
-        {
-            sceneForm.End = text;
-        }
-        else
-        {
-            sceneForm.Start = text;
-        }
-    }
-
-    private async Task SaveSceneAsync()
-    {
-        if (sceneForm is not { } form || busy) return;
-
-        if (!SceneTimeFormat.TryParse(form.Start, out var start))
-        {
-            error = "Enter the start as m:ss or h:mm:ss.";
-            return;
-        }
-        double? end = null;
-        if (!string.IsNullOrWhiteSpace(form.End))
-        {
-            if (!SceneTimeFormat.TryParse(form.End, out var parsedEnd))
-            {
-                error = "Enter the end as m:ss or h:mm:ss, or leave it empty.";
-                return;
-            }
-            end = parsedEnd;
-        }
-
-        await RunSceneAsync(() => form.SceneId is { } sceneId
-            ? SceneService.UpdateSceneAsync(sceneId, start, end, form.Title)
-            : SceneService.AddSceneAsync(MovieId, start, end, form.Title),
-            closeForm: () => sceneForm = null);
-    }
-
-    /// <summary>m: a new, untitled scene starting at the player's current time (0:00 for the movie's first scene).</summary>
     [JSInvokable]
-    public Task AddSceneAtAsync(double seconds) =>
-        RunShortcutAsync(() => RunSceneAsync(() => SceneService.AddSceneAsync(MovieId, scenes.Count == 0 ? 0 : Clamp(seconds), null, null)));
+    public Task AddSceneAtAsync(double seconds) => RunShortcutAsync(() => actions.AddSceneAtAsync(seconds));
 
-    /// <summary>Shift+M: ends the scene the playhead is in (the last one starting before it) here.</summary>
     [JSInvokable]
-    public Task EndSceneAtAsync(double seconds)
-    {
-        var time = Clamp(seconds);
-        var current = scenes.LastOrDefault(s => s.StartSeconds < time);
-        if (current is null)
-        {
-            error = $"No scene starts before {SceneTimeFormat.Format(time)}.";
-            StateHasChanged();
-            return Task.CompletedTask;
-        }
-        return RunShortcutAsync(() => RunSceneAsync(() => SceneService.UpdateSceneAsync(current.Id, current.StartSeconds, time, current.Title)));
-    }
+    public Task EndSceneAtAsync(double seconds) => RunShortcutAsync(() => actions.EndSceneAtAsync(seconds));
 
-    // --- Highlights ---
-
-    private async Task StartAddHighlightAsync()
-    {
-        error = null;
-        await ReloadCastAsync();
-        var time = await CurrentTimeAsync();
-        highlightForm = new HighlightFormModel { Start = time is { } t ? SceneTimeFormat.FormatPrecise(t) : string.Empty };
-    }
-
-    private async Task StartEditHighlightAsync(HighlightItem highlight)
-    {
-        error = null;
-        await ReloadCastAsync();
-        highlightForm = new HighlightFormModel
-        {
-            HighlightId = highlight.Id,
-            Title = highlight.Title ?? string.Empty,
-            Start = SceneTimeFormat.FormatPrecise(highlight.StartSeconds),
-            End = SceneTimeFormat.FormatPrecise(highlight.EndSeconds),
-            Tags = [.. highlight.Tags],
-            // Inheriting until it has actors of its own.
-            ActorIds = highlight.Actors.Count > 0 ? [.. highlight.Actors.Select(a => a.ActorId)] : null
-        };
-    }
-
-    private async Task SetHighlightTimeFromPlayerAsync(bool end)
-    {
-        if (highlightForm is null || await TimeFromPlayerAsync() is not { } text) return;
-        if (end)
-        {
-            highlightForm.End = text;
-        }
-        else
-        {
-            highlightForm.Start = text;
-        }
-    }
-
-    private async Task SaveHighlightAsync()
-    {
-        if (highlightForm is not { } form || busy) return;
-
-        if (!SceneTimeFormat.TryParse(form.Start, out var start))
-        {
-            error = "Enter the start as m:ss or h:mm:ss.";
-            return;
-        }
-        if (!SceneTimeFormat.TryParse(form.End, out var end))
-        {
-            error = "Enter the end as m:ss or h:mm:ss.";
-            return;
-        }
-
-        var tagIds = form.Tags.Select(t => t.TagId).ToList();
-        var propagatingTagIds = form.Tags.Where(t => t.PropagatesDown).Select(t => t.TagId).ToList();
-        // None of its own: it inherits; an update clears to that with an empty list.
-        var actorIds = form.ActorIds?.ToList() ?? [];
-        await RunAsync(async () =>
-        {
-            var result = form.HighlightId is { } highlightId
-                ? await HighlightService.UpdateHighlightAsync(highlightId, start, end, form.Title, tagIds, actorIds, propagatingTagIds)
-                : await HighlightService.AddHighlightAsync(MovieId, start, end, form.Title, tagIds, actorIds, propagatingTagIds);
-            return (result.Success, result.ErrorMessage, result.MovieTagsChanged);
-        }, closeForm: () => highlightForm = null);
-    }
-
-    private Task ToggleHighlightFavoriteAsync(HighlightItem highlight) =>
-        RunAsync(async () =>
-        {
-            await HighlightService.ToggleFavoriteAsync(highlight.Id);
-            return (true, null, false);
-        });
-
-    /// <summary>h: starts a highlight at the player's current time — the add form opens with it as
-    /// the start (or the open add form's start moves there), in progress until Shift+H ends it.</summary>
     [JSInvokable]
     public Task StartHighlightAtAsync(double seconds)
     {
-        if (highlightForm is { HighlightId: not null })
-        {
-            error = "Save or cancel the highlight being edited first.";
-        }
-        else
-        {
-            error = null;
-            var start = SceneTimeFormat.FormatPrecise(Clamp(seconds));
-            if (highlightForm is null)
-            {
-                highlightForm = new HighlightFormModel { Start = start };
-            }
-            else
-            {
-                highlightForm.Start = start;
-            }
-        }
+        actions.StartHighlightAt(seconds);
         StateHasChanged();
         return Task.CompletedTask;
     }
 
-    /// <summary>Shift+H: ends the in-progress highlight (the open add form) at the player's current
-    /// time and saves it.</summary>
     [JSInvokable]
-    public async Task EndHighlightAtAsync(double seconds)
-    {
-        if (highlightForm is not { HighlightId: null } adding)
-        {
-            error = "Press H to start a highlight first.";
-            StateHasChanged();
-            return;
-        }
+    public Task EndHighlightAtAsync(double seconds) => RunShortcutAsync(() => actions.EndHighlightAtAsync(seconds));
 
-        adding.End = SceneTimeFormat.FormatPrecise(Clamp(seconds));
-        await SaveHighlightAsync();
-        StateHasChanged();
-    }
-
-    // --- Apexes ---
-
-    private async Task StartAddApexAsync()
-    {
-        error = null;
-        await ReloadCastAsync();
-        var time = await CurrentTimeAsync();
-        apexForm = new ApexFormModel { Time = time is { } t ? SceneTimeFormat.FormatPrecise(t) : string.Empty };
-    }
-
-    private async Task StartEditApexAsync(ApexItem apex)
-    {
-        error = null;
-        await ReloadCastAsync();
-        apexForm = new ApexFormModel
-        {
-            ApexId = apex.Id,
-            Time = SceneTimeFormat.FormatPrecise(apex.Seconds),
-            LeadIn = ApexWindowText.Format(apex.OwnLeadInSeconds),
-            Tail = ApexWindowText.Format(apex.OwnTailSeconds),
-            GroupWithPrevious = apex.GroupWithPrevious,
-            Tags = [.. apex.Tags],
-            ActorIds = apex.Actors.Count > 0 ? [.. apex.Actors.Select(a => a.ActorId)] : null
-        };
-    }
-
-    private async Task SetApexTimeFromPlayerAsync()
-    {
-        if (apexForm is not null && await TimeFromPlayerAsync() is { } text) apexForm.Time = text;
-    }
-
-    /// <summary>A lead-in/tail Now button: the playhead's distance before (lead-in) or after
-    /// (tail) the form's apex time.</summary>
-    private async Task SetApexWindowFromPlayerAsync(bool tail)
-    {
-        if (apexForm is not { } form) return;
-        if (!SceneTimeFormat.TryParse(form.Time, out var apexSeconds))
-        {
-            error = "Enter the apex's time first.";
-            return;
-        }
-        if (await CurrentTimeAsync() is not { } playhead)
-        {
-            error = "Start playback to use the player's time.";
-            return;
-        }
-        if (ApexRanges.OffsetFromPlayhead(apexSeconds, playhead, tail) is not { } offset)
-        {
-            error = tail ? "Move the player after the apex to set its tail." : "Move the player before the apex to set its lead-in.";
-            return;
-        }
-
-        error = null;
-        if (tail) form.Tail = ApexWindowText.Format(offset);
-        else form.LeadIn = ApexWindowText.Format(offset);
-    }
-
-    private async Task SaveApexAsync()
-    {
-        if (apexForm is not { } form || busy) return;
-
-        if (!SceneTimeFormat.TryParse(form.Time, out var seconds))
-        {
-            error = "Enter the time as m:ss or h:mm:ss.";
-            return;
-        }
-        if (!ApexWindowText.TryParse(form.LeadIn, out var leadIn) || !ApexWindowText.TryParse(form.Tail, out var tail))
-        {
-            error = "Enter the lead-in and tail as seconds, or leave them blank.";
-            return;
-        }
-
-        var tagIds = form.Tags.Select(t => t.TagId).ToList();
-        var actorIds = form.ActorIds?.ToList() ?? [];
-        var window = new ApexWindowOverride(leadIn, tail);
-        await RunAsync(async () =>
-        {
-            var result = form.ApexId is { } apexId
-                ? await ApexService.UpdateApexAsync(apexId, seconds, tagIds, actorIds, window, form.GroupWithPrevious)
-                : await ApexService.AddApexAsync(MovieId, seconds, tagIds, actorIds, window, form.GroupWithPrevious);
-            return (result.Success, result.ErrorMessage, result.MovieTagsChanged);
-        }, closeForm: () => apexForm = null);
-    }
-
-    private Task ToggleApexGroupAsync(ApexItem apex) =>
-        RunAsync(async () =>
-        {
-            var result = await ApexService.SetGroupWithPreviousAsync(apex.Id, !apex.GroupWithPrevious);
-            return (result.Success, result.ErrorMessage, false);
-        });
-
-    private Task ToggleApexFavoriteAsync(ApexItem apex) =>
-        RunAsync(async () =>
-        {
-            await ApexService.ToggleFavoriteAsync(apex.Id);
-            return (true, null, false);
-        });
-
-    /// <summary>a: opens the Mark apex form at the player's current time with the previous
-    /// apex's tags and its own actors — without any, the new apex inherits.
-    /// Pressing it again while adding moves the time; ignored while an existing apex is being edited.</summary>
     [JSInvokable]
     public Task StartApexAtAsync(double seconds)
     {
-        if (apexForm is { ApexId: not null })
-        {
-            error = "Save or cancel the apex being edited first.";
-        }
-        else
-        {
-            error = null;
-            var time = Clamp(seconds);
-            if (apexForm is null)
-            {
-                var previous = ApexRanges.PreviousFor(apexes, time);
-                apexForm = new ApexFormModel
-                {
-                    Time = SceneTimeFormat.FormatPrecise(time),
-                    Tags = previous is null ? [] : [.. previous.Tags],
-                    ActorIds = previous is { Actors.Count: > 0 } ? [.. previous.Actors.Select(a => a.ActorId)] : null
-                };
-            }
-            else
-            {
-                apexForm.Time = SceneTimeFormat.FormatPrecise(time);
-            }
-        }
+        actions.StartApexAt(seconds);
         StateHasChanged();
         return Task.CompletedTask;
     }
 
-    /// <summary>Shift+A: closes the apex being added — sets its tail so the window ends at the player's
-    /// current time, and saves it. Needs the Mark apex form opened with A first, and the playhead after the apex.</summary>
     [JSInvokable]
-    public async Task EndApexAtAsync(double seconds)
-    {
-        if (apexForm is not { ApexId: null } adding)
-        {
-            error = "Press A to start an apex first.";
-            StateHasChanged();
-            return;
-        }
-        if (!SceneTimeFormat.TryParse(adding.Time, out var apexSeconds)
-            || ApexRanges.OffsetFromPlayhead(apexSeconds, Clamp(seconds), true) is not { } offset)
-        {
-            error = "Move the player after the apex to set its tail.";
-            StateHasChanged();
-            return;
-        }
-
-        error = null;
-        adding.Tail = ApexWindowText.Format(offset);
-        await SaveApexAsync();
-        StateHasChanged();
-    }
-
-    // --- Deleting ---
-
-    private async Task ConfirmDeleteAsync()
-    {
-        switch (pendingDelete)
-        {
-            // A scene's tag links go with it.
-            case SceneItem scene:
-                await RunSceneAsync(() => SceneService.DeleteSceneAsync(scene.Id), movieTagsMayChange: true,
-                    closeForm: sceneForm?.SceneId == scene.Id ? () => sceneForm = null : null);
-                break;
-            case HighlightItem highlight:
-                await RunAsync(async () =>
-                {
-                    var result = await HighlightService.DeleteHighlightAsync(highlight.Id);
-                    return (result.Success, result.ErrorMessage, result.MovieTagsChanged);
-                }, closeForm: highlightForm?.HighlightId == highlight.Id ? () => highlightForm = null : null);
-                break;
-            case ApexItem apex:
-                await RunAsync(async () =>
-                {
-                    var result = await ApexService.DeleteApexAsync(apex.Id);
-                    return (result.Success, result.ErrorMessage, result.MovieTagsChanged);
-                }, closeForm: apexForm?.ApexId == apex.Id ? () => apexForm = null : null);
-                break;
-        }
-        pendingDelete = null;
-    }
-
-    private void CancelDelete()
-    {
-        if (!busy) pendingDelete = null;
-    }
-
-    // --- Running changes ---
+    public Task EndApexAtAsync(double seconds) => RunShortcutAsync(() => actions.EndApexAtAsync(seconds));
 
     private async Task RunShortcutAsync(Func<Task> operation)
     {
@@ -1192,154 +619,47 @@
         StateHasChanged();
     }
 
-    private Task RunSceneAsync(Func<Task<SceneOperationResult>> operation, bool movieTagsMayChange = false, Action? closeForm = null) =>
-        RunAsync(async () =>
-        {
-            var result = await operation();
-            return (result.Success, result.ErrorMessage, movieTagsMayChange);
-        }, closeForm);
-
-    /// <summary>Runs one change, then reloads the whole tree; closeForm runs on success.</summary>
-    private async Task RunAsync(Func<Task<(bool Success, string? Error, bool MovieTagsChanged)>> operation, Action? closeForm = null)
-    {
-        if (busy) return;
-        busy = true;
-        try
-        {
-            var (success, failure, movieTagsChanged) = await operation();
-            if (success)
-            {
-                error = null;
-                closeForm?.Invoke();
-                await ReloadAsync();
-                if (movieTagsChanged) await OnMovieTagsMayHaveChanged.InvokeAsync();
-            }
-            else
-            {
-                error = failure;
-            }
-        }
-        finally
-        {
-            busy = false;
-        }
-        // The movie's tags changed mid-save: reload even when the save failed, so the inherited chips aren't stale.
-        if (reloadWhenIdle && !disposed)
-        {
-            reloadWhenIdle = false;
-            await RefreshAsync();
-        }
-    }
-
-    // --- Player ---
-
-    private Task SeekToAsync(double seconds) => InvokePlayerAsync("seek", seconds);
-
-    private Task PlayHighlightAsync(HighlightItem highlight) => InvokePlayerAsync("playClip", highlight.StartSeconds, highlight.EndSeconds);
-
-    // Re-read whenever a form opens: the cast may have changed since (e.g. Edit Cast on the Review card).
-    private async Task ReloadCastAsync() => cast = await SceneService.GetCastOptionsAsync(MovieId);
-
-    private async Task InvokePlayerAsync(string function, params object[] args)
-    {
-        try
-        {
-            if (await GetModuleAsync() is { } module)
-            {
-                await module.InvokeAsync<bool>(function, [VideoSelector, .. args]);
-            }
-        }
-        catch (JSDisconnectedException)
-        {
-        }
-    }
-
-    /// <summary>The player's time formatted for a form, or null (with an error shown) when it isn't playing.</summary>
-    private async Task<string?> TimeFromPlayerAsync()
-    {
-        var time = await CurrentTimeAsync();
-        if (time is null)
-        {
-            error = "Start playback to use the player's time.";
-            return null;
-        }
-
-        error = null;
-        return SceneTimeFormat.FormatPrecise(time.Value);
-    }
-
-    private async Task<double?> CurrentTimeAsync()
-    {
-        try
-        {
-            if (await GetModuleAsync() is not { } module) return null;
-            var time = await module.InvokeAsync<double?>("currentTime", VideoSelector);
-            return time is { } t ? Clamp(t) : null;
-        }
-        catch (JSDisconnectedException)
-        {
-            return null;
-        }
-    }
-
-    private double Clamp(double seconds) =>
-        DurationSeconds is { } duration ? Math.Min(seconds, duration) : seconds;
-
-    /// <summary>The JS module, or null when it can't be loaded (circuit gone, script error) — player
-    /// features then quietly do nothing rather than failing the circuit.</summary>
-    private async Task<IJSObjectReference?> GetModuleAsync()
-    {
-        try
-        {
-            return jsModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/ClipEditor.razor.js");
-        }
-        catch (Exception ex) when (ex is JSDisconnectedException or JSException)
-        {
-            return null;
-        }
-    }
-
     private RenderFragment SceneFormFragment() => @<div class="scene-editor-form-wrap">
-    <ClipSceneForm Model="sceneForm!" Scenes="scenes" Busy="busy"
-                   OnSave="SaveSceneAsync" OnCancel="() => { sceneForm = null; error = null; }"
-                   OnDownload="@(sceneForm!.SceneId is { } downloadId ? ExportCallback(ClipKind.Scene, downloadId) : default)"
-                   Downloading="@(sceneForm!.SceneId is { } d && exporting == (ClipKind.Scene, d))" DownloadDisabled="@(exporting is not null)"
-                   OnNow="end => SetSceneTimeFromPlayerAsync(end)" />
+    <ClipSceneForm Model="actions.SceneForm!" Scenes="state.Scenes" Busy="state.Busy"
+                   OnSave="actions.SaveSceneAsync" OnCancel="actions.CancelSceneForm"
+                   OnDownload="@(actions.SceneForm!.SceneId is { } downloadId ? ExportCallback(ClipKind.Scene, downloadId) : default)"
+                   Downloading="@(actions.SceneForm!.SceneId is { } d && export.Exporting == (ClipKind.Scene, d))" DownloadDisabled="@(export.Exporting is not null)"
+                   OnNow="end => actions.SetSceneTimeFromPlayerAsync(end)" />
     @* Outside the form: Enter in the tag search must not submit the scene's times/title.
        Actor and tag changes apply immediately, independent of Save. *@
-    @if (sceneForm?.SceneId is { } editingId && scenes.FirstOrDefault(s => s.Id == editingId) is { } editing)
+    @if (actions.SceneForm?.SceneId is { } editingId && state.Scenes.FirstOrDefault(s => s.Id == editingId) is { } editing)
     {
         <div class="scene-editor-links">
             <label class="scene-editor-hidden-toggle" title="Keep the scene (and its chapter) but leave it out of the Scenes overview, e.g. an intro or outro">
-                <input type="checkbox" class="scene-editor-hidden-input" checked="@editing.IsHiddenFromOverview" disabled="@busy"
-                       @onchange="e => SetHiddenFromOverviewAsync(editing.Id, e.Value is true)" />
+                <input type="checkbox" class="scene-editor-hidden-input" checked="@editing.IsHiddenFromOverview" disabled="@state.Busy"
+                       @onchange="e => actions.SetHiddenFromOverviewAsync(editing.Id, e.Value is true)" />
                 <span>Hide from Scenes overview</span>
             </label>
             <div class="scene-editor-field clip-form-field">
                 <span class="scene-editor-label clip-form-label">Actors</span>
                 @{ var actorForm = new SceneActorFormModel(editing.Actors); }
-                <ClipActorChips Form="actorForm" Cast="cast" Inherited="ClipActors.ForNewScene(cast)" ClassPrefix="scene-editor" Busy="busy"
-                                OnChanged="() => SetSceneActorsAsync(editing.Id, actorForm)" />
+                <ClipActorChips Form="actorForm" Cast="state.Cast" Inherited="ClipActors.ForNewScene(state.Cast)" ClassPrefix="scene-editor" Busy="state.Busy"
+                                OnChanged="() => actions.SetSceneActorsAsync(editing.Id, actorForm)" />
             </div>
             <div class="scene-editor-field clip-form-field">
                 <span class="scene-editor-label clip-form-label">Scene tags</span>
                 @{
                     // What the scene's highlights and apexes roll up to it, grayed beside its own.
                     // Its own tags they carry anyway are marked redundant.
-                    var editingNode = tree.Scenes.FirstOrDefault(n => n.Scene.Id == editing.Id);
+                    var editingNode = state.Tree.Scenes.FirstOrDefault(n => n.Scene.Id == editing.Id);
                     var rolledUp = ImplicitChip.ForTags(editingNode?.ImplicitTags ?? []);
                     var redundant = editingNode?.RedundantTags ?? [];
                 }
-                <ClipTagChips Tags="editing.Tags" ClassPrefix="scene-editor" ChipClass="scene-editor-chip-on scene-editor-tag-chip" Busy="busy"
+                <ClipTagChips Tags="editing.Tags" ClassPrefix="scene-editor" ChipClass="scene-editor-chip-on scene-editor-tag-chip" Busy="state.Busy"
                               RedundantTags="redundant" RolledUp="rolledUp"
-                              PropagateTitle="to the highlights and apexes in this scene" OnTogglePropagate="tag => ToggleSceneTagPropagatesAsync(editing.Id, tag)"
-                              Inherited="@(editingNode?.InheritedTags ?? [])" OnToggleExcluded="tag => ToggleExcludedAsync(ClipKind.Scene, editing.Id, tag)"
-                              OnRemove="tag => RemoveSceneTagAsync(editing.Id, tag.TagId)" OnAdd="tagId => AddSceneTagAsync(editing.Id, tagId)" />
+                              PropagateTitle="to the highlights and apexes in this scene" OnTogglePropagate="tag => actions.ToggleSceneTagPropagatesAsync(editing.Id, tag)"
+                              Inherited="@(editingNode?.InheritedTags ?? [])" OnToggleExcluded="tag => actions.ToggleExcludedAsync(ClipKind.Scene, editing.Id, tag)"
+                              OnRemove="tag => actions.RemoveSceneTagAsync(editing.Id, tag.TagId)" OnAdd="tagId => actions.AddSceneTagAsync(editing.Id, tagId)" />
             </div>
-            @ActorTagsFragment(ActorTagLevel.Scene, editing.Id, editing.EffectiveActors, actorTags.Scenes.GetValueOrDefault(editing.Id) ?? [])
+            @ActorTagsFragment(ActorTagLevel.Scene, editing.Id, editing.EffectiveActors, state.ActorTags.Scenes.GetValueOrDefault(editing.Id) ?? [])
         </div>
     }
-    else if (sceneForm is { SceneId: null })
+    else if (actions.SceneForm is { SceneId: null })
     {
         <p class="scene-editor-hint clip-form-hint scene-editor-links-hint">Add the scene first, then edit it to set actors and tags.</p>
     }
@@ -1347,33 +667,13 @@
 
     public async ValueTask DisposeAsync()
     {
-        if (disposed) return;
-        disposed = true;
-        await exportCts.CancelAsync();
+        if (state.Disposed) return;
+        state.Dispose();
+        await export.CancelAsync();
         if (subscribed)
         {
             SceneMediaQueue.Generated -= OnMediaGenerated;
         }
-        if (shortcuts is not null)
-        {
-            await shortcuts.DisposeAsync(jsModule);
-        }
-        try
-        {
-            if (hoverPreviews is not null)
-            {
-                await hoverPreviews.InvokeVoidAsync("unbind");
-                await hoverPreviews.DisposeAsync();
-            }
-            if (hoverModule is not null) await hoverModule.DisposeAsync();
-            if (jsModule is not null)
-            {
-                await jsModule.InvokeVoidAsync("unwatchTopFit", topFitKey);
-                await jsModule.DisposeAsync();
-            }
-        }
-        catch (JSDisconnectedException)
-        {
-        }
+        await player.DisposeAsync();
     }
 }
