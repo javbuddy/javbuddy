@@ -47,7 +47,7 @@ public sealed record MoviePosterOptions(
     public static MoviePosterOptions Load(IHttpContextAccessor? httpContextAccessor) =>
         Normalize(JsonCookieState.TryLoad<MoviePosterOptions>(httpContextAccessor, CookieName));
 
-    /// <summary>The cookie's value as read from the browser (App.razor's lsPosterOptions.get).</summary>
+    /// <summary>The cookie's value as read from the browser (lsPosterOptions.get in wwwroot/js/app-shell.js).</summary>
     public static MoviePosterOptions Parse(string? json) =>
         Normalize(JsonCookieState.TryParse<MoviePosterOptions>(json));
 

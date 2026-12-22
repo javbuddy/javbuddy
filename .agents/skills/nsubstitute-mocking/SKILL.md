@@ -70,7 +70,7 @@ await client.Received(1).RefreshMediaInfoOnlyAsync(gotId, Arg.Any<CancellationTo
 await client.DidNotReceive().RefreshMediaInfoOnlyAsync(missingId, Arg.Any<CancellationToken>());
 ```
 
-Real example — a safety-guard test verifying a task does nothing when it detects an unreachable library root, rather than wrongly treating it as an empty library (`Javbuddy.Tests/Services/LibraryRescanTaskTests.cs`):
+Real example — a safety-guard test verifying a task does nothing when it detects an unreachable library root, rather than wrongly treating it as an empty library (`Javbuddy.Tests/Services/Tasks/LibraryRescanTaskTests.cs`):
 
 ```csharp
 // If this were treated as "an empty library", the Got movie above would be wrongly reverted.

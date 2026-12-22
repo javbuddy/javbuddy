@@ -24,10 +24,10 @@ yourself. It never opens `Javbuddy/Javbuddy.db`, which may hold real data.
   duplicating them.
 - **Verifying service/data logic against real files or real production data**
   → the `wrapperspike` skill instead (points at the real `Javbuddy.db` and
-  `D:\media\...` library to catch real-world quirks, not to add rows for a
+  media libraries to catch real-world quirks, not to add rows for a
   UI check).
 - **Just want to look at what's currently in the dev DB** → the `debug-ui`
-  skill's read-only `python`/`sqlite3` one-liner is faster than scaffolding
+  skill's read-only `sqlite3`/`python3` one-liner is faster than scaffolding
   a project. Reach for *this* skill specifically when you need to insert rows.
 
 ## 1. Scaffold the project
