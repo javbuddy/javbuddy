@@ -380,12 +380,14 @@
     private async Task CreateAlbumAsync()
     {
         if (photoService is null) return;
-        var created = await photoService.CreateAlbumAsync(ActorId, newAlbumName);
+        var actorId = ActorId;
+        var created = await photoService.CreateAlbumAsync(actorId, newAlbumName);
         errorMessage = created.Result.Success ? null : created.Result.ErrorMessage;
         if (!created.Result.Success) return;
         newAlbumName = string.Empty;
         await ReloadAsync();
-        if (created.Album is not null) SelectAlbum(created.Album);
+        // Not when another actor was opened meanwhile: the album isn't theirs.
+        if (created.Album is not null && actorId == ActorId) SelectAlbum(created.Album);
     }
 
     private async Task RenameAlbumAsync()

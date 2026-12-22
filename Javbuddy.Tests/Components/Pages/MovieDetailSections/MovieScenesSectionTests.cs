@@ -707,6 +707,31 @@ public class MovieScenesSectionTests : BunitContext
     }
 
     [Fact]
+    public async Task GeneratedMedia_ReadAfterThePageMovedOn_IsNotReported()
+    {
+        var reported = false;
+        RenderSection(onScenesChanged: _ => reported = true, onHighlightsChanged: _ => reported = true);
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Continues inline, so whatever would be reported has been once SetResult returns.
+        var late = new TaskCompletionSource<MovieClips>();
+        clipService.GetClipsAsync(PlayableMovie.Id, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            reading.TrySetResult();
+            return late.Task;
+        });
+        workerMedia.GenerateAsync(1, Arg.Any<CancellationToken>()).Returns(PlayableMovie.Id);
+        await mediaQueue.StartAsync(CancellationToken.None);
+        mediaQueue.Enqueue(1, PlayableMovie.Id, new SceneMediaWindow(0, 750_000));
+        await reading.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await DisposeComponentsAsync();
+        await Renderer.Dispatcher.InvokeAsync(() => late.SetResult(new MovieClips(TwoScenes, ThreeHighlights, [])));
+
+        Assert.False(reported);
+        await mediaQueue.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
     public void CardsWithoutAScreenshot_ShimmerWhileItIsGenerated()
     {
         var cut = RenderSection(movie: LocalMovie);

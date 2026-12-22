@@ -17,7 +17,8 @@ public sealed class ActorDiscoveryLauncher(
 
     public bool IsImporting => IsRunning && importing;
 
-    /// <summary>The last completed scan; <see cref="Candidates"/> has what is left of its candidates.</summary>
+    /// <summary>The last completed scan's counts. Its own candidate list is emptied, so imported candidates (and their
+    /// thumbnails) aren't kept in memory: <see cref="Candidates"/> has what is left of them.</summary>
     public ActorScanResult? ScanResult { get; private set; }
 
     /// <summary>The scanned candidates not imported yet. Replaced, never changed in place.</summary>
@@ -41,7 +42,7 @@ public sealed class ActorDiscoveryLauncher(
         },
         result =>
         {
-            ScanResult = result;
+            ScanResult = result with { Candidates = [] };
             Candidates = [.. result.Candidates];
             ImportedNames = [];
             return $"Found {result.Candidates.Count} actor{(result.Candidates.Count == 1 ? "" : "s")} to review.";

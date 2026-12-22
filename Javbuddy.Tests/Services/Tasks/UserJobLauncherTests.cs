@@ -98,6 +98,9 @@ public class UserJobLauncherTests
         var scanned = Ended(import);
         import.TryScan(ActorDiscoverySource.LocalLibrary);
         await scanned;
+        // Only Candidates holds them, so an imported one's thumbnail isn't kept.
+        Assert.Equal(1, import.ScanResult!.TotalFound);
+        Assert.Empty(import.ScanResult.Candidates);
         var ended = Ended(import);
         Assert.True(import.TryImport(import.Candidates));
         Assert.True(import.IsImporting);

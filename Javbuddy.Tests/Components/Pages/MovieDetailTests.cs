@@ -2407,6 +2407,35 @@ public class MovieDetailTests : InteractiveBunitContext
     }
 
     [Fact]
+    public async Task OpeningAnotherMovie_WhileTheClosedPlayersTagsLoad_KeepsTheOtherMoviesPage()
+    {
+        var imageServing = Substitute.For<IImageServingService>();
+        using var factory = SetUpServices(imageServing: imageServing);
+        using (var db = factory.CreateDbContext())
+        {
+            db.Movies.Add(new Movie { Id = 1, Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 1_000_000, MetaActresses = "First Person" });
+            db.Movies.Add(new Movie { Id = 2, Code = "DEF-456", Status = MovieStatus.Got, MetaActresses = "Second Person" });
+            db.SaveChanges();
+        }
+        var spies = SpyOnReads(factory, imageServing);
+        var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
+        var tags = new TaskCompletionSource<List<MovieTag>>();
+        var second = new TaskCompletionSource<Movie?>();
+        spies.Query.GetMovieTagsAsync(1, Arg.Any<CancellationToken>()).Returns(_ => tags.Task);
+        spies.Query.GetByCodeAsync("DEF-456", Arg.Any<CancellationToken>()).Returns(_ => second.Task);
+
+        var closing = cut.InvokeAsync(() => cut.FindComponent<VideoPlayerModal>().Instance.OnClose.InvokeAsync());
+        cut.Render(p => p.Add(x => x.RouteCode, "DEF-456"));
+        // The second movie is still loading, so the page has none.
+        await cut.InvokeAsync(() => tags.SetResult([]));
+        await closing;
+        var movie = await new MovieDetailQueryService(factory).GetByCodeAsync("DEF-456");
+        await cut.InvokeAsync(() => second.SetResult(movie));
+
+        cut.WaitForAssertion(() => Assert.Equal("Second Person", Assert.Single(cut.FindAll(".movie-detail-cast-name")).TextContent.Trim()));
+    }
+
+    [Fact]
     public async Task AReloadThatOvertakesAnother_AlsoReadsWhatThatOneWasFor()
     {
         var imageServing = Substitute.For<IImageServingService>();

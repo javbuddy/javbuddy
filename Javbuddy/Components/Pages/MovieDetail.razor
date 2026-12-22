@@ -598,8 +598,9 @@ else
         // The player's Movie tags and Movie actors editors change the
         // movie without telling the page.
         if (movie is null) return;
-        await ReloadMovieTagsAsync(movie);
+        // Taken first: another movie can be opened (which clears the field) while these load.
         var movieId = movie.Id;
+        await ReloadMovieTagsAsync(movie);
         var cast = await MovieDetailQuery.GetCastAsync(movieId);
         if (movie?.Id == movieId) castEntries = cast;
     }
