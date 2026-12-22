@@ -60,14 +60,18 @@ public static class McpEndpoints
                 options.ServerInfo = new() { Name = "Javbuddy", Version = Services.Api.ApiSystemOperations.Version };
                 options.ServerInstructions =
                     "Javbuddy tracks a JAV movie library (wanted and owned movies, actors, tags, clips). Find movies with "
-                    + "search_library, check_codes or list_movies, then act on them by id. Releases are found with search_releases "
+                    + "search_library, check_codes or list_movies, then act on them by id. An id argument is named after what it names: "
+                    + "a movie result's id is another tool's movieId, an actor's its actorId, a tag's its tagId. Releases are found with search_releases "
                     + "and downloads followed with get_download_queue. No tool deletes files in the media library or writes .nfo files.";
             })
             // Stateless: every request stands alone, so nothing is kept between calls and any instance can answer.
             .WithHttpTransport(options => options.Stateless = true)
             .AddAuthorizationFilters()
+            // An argument the tool doesn't have, or a missing required one, is refused by name (McpArgumentNameFilter).
             // Closed-set arguments are checked against their schema's enum before a tool runs (McpEnumArgumentFilter).
-            .WithRequestFilters(filters => filters.AddCallToolFilter(McpEnumArgumentFilter.Apply))
+            .WithRequestFilters(filters => filters
+                .AddCallToolFilter(McpArgumentNameFilter.Apply)
+                .AddCallToolFilter(McpEnumArgumentFilter.Apply))
             // Named, so it binds to the overload taking tool types, not WithTools<T>(T target) with the list as T.
             .WithTools(toolTypes: ToolTypes);
 

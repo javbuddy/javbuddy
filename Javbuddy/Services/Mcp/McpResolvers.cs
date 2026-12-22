@@ -23,7 +23,7 @@ public static class McpResolvers
         var hasCode = !string.IsNullOrWhiteSpace(code);
         if (id is null == !hasCode)
         {
-            return ApiError.Invalid("", "Send either id or code, not both.");
+            return ApiError.Invalid("", "Send either movieId or code, not both.");
         }
         if (id is { } movieId)
         {

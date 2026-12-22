@@ -83,32 +83,32 @@ public sealed class McpMovieWriteTools(
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]
     [Description("Set a movie's status: got (owned) or wanted.")]
     public async Task<CallToolResult> SetMovieStatus(
-        [Description("The movie's id.")] int id,
+        [Description("The movie's id (id in movie results).")] int movieId,
         [Description("wanted or got.")] ApiMovieStatus status,
         CancellationToken ct = default) =>
-        Movie(await ApiMovieWriteOperations.SetStatusAsync(id, status, movies, details, PathBase, ct));
+        Movie(await ApiMovieWriteOperations.SetStatusAsync(movieId, status, movies, details, PathBase, ct));
 
     [McpServerTool(Name = "set_movie_favorite", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]
     [Description("Set whether a movie is a favorite. Returns the movie's compact state afterwards.")]
     public async Task<CallToolResult> SetMovieFavorite(
-        [Description("The movie's id.")] int id,
+        [Description("The movie's id (id in movie results).")] int movieId,
         [Description("true to favorite, false to unfavorite.")] bool isFavorite,
         CancellationToken ct = default) =>
-        Movie(await ApiMovieWriteOperations.SetFavoriteAsync(id, isFavorite, movies, details, PathBase, ct));
+        Movie(await ApiMovieWriteOperations.SetFavoriteAsync(movieId, isFavorite, movies, details, PathBase, ct));
 
     [McpServerTool(Name = "tag_movie", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]
-    [Description("Give a movie a tag, by tag id or by the exact name of an existing approved tag. Never creates a tag, and refuses one still awaiting review; a movie that already has the tag itself is left as it is (a tag it only has through a scene becomes the movie's own).")]
+    [Description("Give a movie a tag, by tagId or by the exact name of an existing approved tag. Never creates a tag, and refuses one still awaiting review; a movie that already has the tag itself is left as it is (a tag it only has through a scene becomes the movie's own).")]
     public async Task<CallToolResult> TagMovie(
-        [Description("The movie's id.")] int id,
-        [Description("The tag's id.")] int? tagId = null,
+        [Description("The movie's id (id in movie results).")] int movieId,
+        [Description("The tag's id (id in list_tags).")] int? tagId = null,
         [Description("The tag's exact name (or \"Parent › Name\" for a subtag), instead of tagId. Must be an approved tag.")] string? tagName = null,
         CancellationToken ct = default)
     {
-        if (await details.GetByIdAsync(id, ct) is not { } movie)
+        if (await details.GetByIdAsync(movieId, ct) is not { } movie)
         {
-            return McpToolResults.Error(ApiError.MovieNotFound(id));
+            return McpToolResults.Error(ApiError.MovieNotFound(movieId));
         }
         var tag = await McpResolvers.ResolveTagAsync(tagId, tagName, approvedOnly: true, tags, ct);
         if (!tag.IsSuccess)
@@ -118,37 +118,37 @@ public sealed class McpMovieWriteTools(
         var resolvedId = tag.Value.Id;
         // Only the movie's own tag counts: one held through a scene or highlight alone is made the movie's too.
         return movie.MovieTags.Any(t => t.TagId == resolvedId && t.IsExplicit)
-            ? Movie(await ApiMovieOperations.GetDetailAsync(id, details, PathBase, ct))
-            : Movie(await ApiMovieWriteOperations.AddTagAsync(id, resolvedId, tags, details, PathBase, ct));
+            ? Movie(await ApiMovieOperations.GetDetailAsync(movieId, details, PathBase, ct))
+            : Movie(await ApiMovieWriteOperations.AddTagAsync(movieId, resolvedId, tags, details, PathBase, ct));
     }
 
     [McpServerTool(Name = "untag_movie", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]
     [Description("Take a tag off a movie (its own tag; one it only has through its clips stays). A movie without the tag is left as it is.")]
     public async Task<CallToolResult> UntagMovie(
-        [Description("The movie's id.")] int id,
-        [Description("The tag's id.")] int tagId,
+        [Description("The movie's id (id in movie results).")] int movieId,
+        [Description("The tag's id (id in list_tags).")] int tagId,
         CancellationToken ct = default)
     {
-        if (await details.GetByIdAsync(id, ct) is not { } movie)
+        if (await details.GetByIdAsync(movieId, ct) is not { } movie)
         {
-            return McpToolResults.Error(ApiError.MovieNotFound(id));
+            return McpToolResults.Error(ApiError.MovieNotFound(movieId));
         }
         if (await tags.GetByIdAsync(tagId, ct) is null)
         {
             return McpToolResults.Error(ApiError.TagNotFound(tagId));
         }
         return movie.MovieTags.Any(t => t.TagId == tagId)
-            ? Movie(await ApiMovieWriteOperations.RemoveTagAsync(id, tagId, includeClips: false, tags, details, PathBase, ct))
-            : Movie(await ApiMovieOperations.GetDetailAsync(id, details, PathBase, ct));
+            ? Movie(await ApiMovieWriteOperations.RemoveTagAsync(movieId, tagId, includeClips: false, tags, details, PathBase, ct))
+            : Movie(await ApiMovieOperations.GetDetailAsync(movieId, details, PathBase, ct));
     }
 
     [McpServerTool(Name = "link_actor", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]
     [Description("Add a tracked actor to a movie's cast.")]
     public async Task<CallToolResult> LinkActor(
-        [Description("The movie's id.")] int movieId,
-        [Description("The tracked actor's id.")] int actorId,
+        [Description("The movie's id (id in movie results).")] int movieId,
+        [Description("The tracked actor's id (id in actor results).")] int actorId,
         CancellationToken ct = default) =>
         Movie(await ApiMovieWriteOperations.AddActorAsync(movieId, actorId, movies, actors, details, PathBase, ct));
 
@@ -156,8 +156,8 @@ public sealed class McpMovieWriteTools(
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]
     [Description("Take a tracked actor out of a movie's cast.")]
     public async Task<CallToolResult> UnlinkActor(
-        [Description("The movie's id.")] int movieId,
-        [Description("The tracked actor's id.")] int actorId,
+        [Description("The movie's id (id in movie results).")] int movieId,
+        [Description("The tracked actor's id (id in actor results).")] int actorId,
         CancellationToken ct = default) =>
         Movie(await ApiMovieWriteOperations.RemoveActorAsync(movieId, actorId, movies, actors, details, PathBase, ct));
 
@@ -165,7 +165,7 @@ public sealed class McpMovieWriteTools(
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieMetadataResult))]
     [Description("Change some of a movie's metadata in Javbuddy. Only the fields given change; an empty string clears a text field or the release date. The .nfo file is never written (its drift is re-checked). Returns the movie's state and each edited field's value now.")]
     public async Task<CallToolResult> UpdateMovieMetadata(
-        [Description("The movie's id.")] int id,
+        [Description("The movie's id (id in movie results).")] int movieId,
         [Description("The display title (shown throughout the app).")] string? title = null,
         [Description("Javbuddy's own title override, used only while title is empty.")] string? manualTitle = null,
         [Description("The original (Japanese) title.")] string? originalTitle = null,
@@ -178,9 +178,9 @@ public sealed class McpMovieWriteTools(
         [Description("The content type: censored, uncensored or decensored (can't be cleared).")] ApiContentType? contentType = null,
         CancellationToken ct = default)
     {
-        if (await details.GetByIdAsync(id, ct) is not { } current)
+        if (await details.GetByIdAsync(movieId, ct) is not { } current)
         {
-            return McpToolResults.Error(ApiError.MovieNotFound(id));
+            return McpToolResults.Error(ApiError.MovieNotFound(movieId));
         }
         var edits = new Dictionary<string, string?>
         {
@@ -213,10 +213,10 @@ public sealed class McpMovieWriteTools(
         UseStructuredContent = true, OutputSchemaType = typeof(JavinizerFetch))]
     [Description("Scrape a movie with javinizer-go and compare it field by field with what Javbuddy has. Changes nothing: review the diff, then call apply_movie_metadata with the fetchId and the fields to take (kept for 30 minutes).")]
     public async Task<CallToolResult> FetchMovieMetadata(
-        [Description("The movie's id.")] int id,
+        [Description("The movie's id (id in movie results).")] int movieId,
         CancellationToken ct = default) =>
         McpToolResults.From(
-            await ApiMovieWriteOperations.FetchJavinizerAsync(id, movies, details, handoffs, ct),
+            await ApiMovieWriteOperations.FetchJavinizerAsync(movieId, movies, details, handoffs, ct),
             f => $"Fetched: {f.Diff.Count(d => d.Changed)} of {f.Diff.Count} fields differ. fetchId {f.FetchId}.");
 
     [McpServerTool(Name = "apply_movie_metadata", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -251,10 +251,10 @@ public sealed class McpMovieWriteTools(
         UseStructuredContent = true, OutputSchemaType = typeof(MovieRescan))]
     [Description("Rescan one movie now, as the web UI's Rescan does: its files and .nfo (read), javinizer-go metadata, actor links and Jellyfin link. Writes no .nfo and deletes nothing, but it may crop a landscape poster.jpg in the movie's library folder into portrait, in place.")]
     public async Task<CallToolResult> RescanMovie(
-        [Description("The movie's id.")] int id,
+        [Description("The movie's id (id in movie results).")] int movieId,
         CancellationToken ct = default) =>
         McpToolResults.From(
-            await ApiMovieWriteOperations.RescanAsync(id, rescan, details, ct),
+            await ApiMovieWriteOperations.RescanAsync(movieId, rescan, details, ct),
             r => $"Rescanned movie {r.MovieId}: files {(r.LocalFound ? "found" : "not found")}, metadata {(r.ExternalMetadataApplied || r.NfoApplied ? "updated" : "unchanged")}.");
 
     [McpServerTool(Name = "bulk_update_movies", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -285,7 +285,7 @@ public sealed class McpMovieWriteTools(
         UseStructuredContent = true, OutputSchemaType = typeof(McpList<MovieVersion>))]
     [Description("Edit one of a movie's versions (video files) in Javbuddy: make it the primary version, set its VR format, or its content type. No file is renamed. Returns the movie's versions.")]
     public async Task<CallToolResult> SetMovieVersion(
-        [Description("The movie's id.")] int movieId,
+        [Description("The movie's id (id in movie results).")] int movieId,
         [Description("The version's id (fileId in get_movie's versions).")] int fileId,
         [Description("true makes this the primary version.")] bool? isPrimary = null,
         [Description("A VR / 3D format (e.g. \"VR180 SBS\", \"3D SBS\"), or \"flat\" for flat video. Pinned so a rescan keeps it.")] string? vrType = null,
@@ -316,20 +316,20 @@ public sealed class McpMovieWriteTools(
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]
     [Description("A Cleanup review action on one movie, all reversible: snooze (leave it out of the Cleanup queue for 90 days), blacklist (leave it out for good), unblacklist, or reviewed (stamp it reviewed now). Returns the movie's state, whose review shows the result.")]
     public async Task<CallToolResult> ReviewMovie(
-        [Description("The movie's id.")] int id,
+        [Description("The movie's id (id in movie results).")] int movieId,
         [Description("snooze, blacklist, unblacklist or reviewed.")] McpReviewAction action,
         CancellationToken ct = default)
     {
-        var outcome = await ApiMovieWriteOperations.ReviewAsync(id, ApiEnum.Name(action), cleanup, details, ct);
-        return !outcome.IsSuccess ? McpToolResults.Error(outcome.Error) : Movie(await ApiMovieOperations.GetDetailAsync(id, details, PathBase, ct));
+        var outcome = await ApiMovieWriteOperations.ReviewAsync(movieId, ApiEnum.Name(action), cleanup, details, ct);
+        return !outcome.IsSuccess ? McpToolResults.Error(outcome.Error) : Movie(await ApiMovieOperations.GetDetailAsync(movieId, details, PathBase, ct));
     }
 
     [McpServerTool(Name = "set_broken_bframes", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieState))]
     [Description("Flag or unflag a movie's video as having broken B-frames.")]
     public async Task<CallToolResult> SetBrokenBFrames(
-        [Description("The movie's id.")] int id,
+        [Description("The movie's id (id in movie results).")] int movieId,
         [Description("true to flag, false to unflag.")] bool value,
         CancellationToken ct = default) =>
-        Movie(await ApiMovieWriteOperations.SetBrokenBFramesAsync(id, value, cleanup, details, PathBase, ct));
+        Movie(await ApiMovieWriteOperations.SetBrokenBFramesAsync(movieId, value, cleanup, details, PathBase, ct));
 }
