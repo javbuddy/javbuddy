@@ -23,6 +23,12 @@ public static class ClipTagSync
         {
             return await RefreshOnceAsync(db, movieId, ct);
         }
+        catch (MovieConflictException)
+        {
+            // The context already tracked the movie, and it was changed since: start over from what's stored.
+            db.StopTracking([movieId]);
+            return await RefreshOnceAsync(db, movieId, ct);
+        }
         catch (DbUpdateException ex) when (DbConstraintErrors.IsDuplicateKey(ex))
         {
             // Still possible from outside this process (a duplicate link; other constraint errors still throw); start over from what it saved. Only the MovieTag rows are
@@ -98,7 +104,6 @@ public class ClipTagSyncService(IDbContextFactory<AppDbContext> dbFactory, INfoS
         if (!await ClipTagSync.RefreshAsync(db, movieId, ct)) return false;
 
         await TagNormalization.SyncMetaGenresAsync(db, [movieId], ct);
-        await db.SaveChangesAsync(ct);
         await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
         return true;
     }

@@ -7,7 +7,6 @@ using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -78,7 +77,7 @@ public class LibraryRescanTaskTests
         prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(new MediaProbeResult { Success = true, DurationSeconds = 5400, Width = 1920, Height = 1080 });
         return new LocalLibraryClient(
-            factory, config, new MemoryCache(new MemoryCacheOptions()), prober, NullLogger<LocalLibraryClient>.Instance);
+            factory, config, new LibraryFolderIndexCache(), prober, NullLogger<LocalLibraryClient>.Instance);
     }
 
     private static async Task<int> AddMovieAsync(TestDbContextFactory factory, Movie movie)
@@ -119,6 +118,34 @@ public class LibraryRescanTaskTests
         Assert.Contains("1 Missing movie(s) found and marked Got", summary);
         Assert.Contains("0 new movie(s) imported", summary);
         Assert.Contains("0 movie(s) reverted to Missing", summary);
+    }
+
+    [Fact]
+    public async Task RunAsync_MovieEditedWhileItsBatchIsSaved_IsRedone_AndTheOthersAreKept()
+    {
+        var before = new BeforeNextSave();
+        using var factory = TestDbContextFactory.WithConnectionPerContext(before);
+        using var library = new TempLibrary();
+        library.AddFolder("ABC-123", "ABC-123.mp4", "ABC-123.nfo");
+        library.AddFolder("DEF-456", "DEF-456.mp4", "DEF-456.nfo");
+        var edited = await AddMovieAsync(factory, new Movie { Code = "ABC-123", Status = MovieStatus.Missing, MetaTitle = "Guess" });
+        await AddMovieAsync(factory, new Movie { Code = "DEF-456", Status = MovieStatus.Missing, MetaTitle = "Guess" });
+        before.Do(async () =>
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            var movie = await db.Movies.SingleAsync(m => m.Id == edited);
+            movie.MetaTitle = "Typed by the user";
+            movie.MetaLabel = "Label";
+            await db.SaveChangesAsync();
+        }, db => db.ChangeTracker.Entries<Movie>().Any(e => e.Property(m => m.Status).IsModified));
+
+        var summary = await new LibraryRescanTask(factory, CreateRealClient(factory, library), NullLogger<LibraryRescanTask>.Instance)
+            .RunAsync(CancellationToken.None, NoopProgress);
+
+        Assert.True(before.Ran);
+        Assert.Contains("2 Missing movie(s) found and marked Got", summary);
+        await using var check = await factory.CreateDbContextAsync();
+        Assert.All(await check.Movies.ToListAsync(), m => Assert.Equal((MovieStatus.Got, "From the folder"), (m.Status, m.MetaTitle)));
     }
 
     [Theory]

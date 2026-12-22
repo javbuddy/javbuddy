@@ -44,9 +44,10 @@ public static class ClipActorSync
         {
             return 0;
         }
-        var ids = await db.Movies.Where(m => requested.Contains(m.Id)).OrderBy(m => m.Id).Select(m => m.Id).ToListAsync(ct);
+        var versions = await db.Movies.Where(m => requested.Contains(m.Id)).Select(m => new { m.Id, m.Version }).ToDictionaryAsync(m => m.Id, m => m.Version, ct);
+        var ids = versions.Keys.Order().ToList();
         if (ids.Count == 0) return 0;
-        if (db.Database.IsNpgsql()) await ClearFlagsInIdOrderAsync(db, ids, ct);
+        if (db.Database.IsNpgsql()) await ClearFlagsInIdOrderAsync(db, versions, ct);
 
         var computed = await ClipAssignments.LoadEffectiveActorsAndTagsAsync(db, ids, ct);
         var inherited = await ClipAssignments.LoadInheritedTagsAsync(db, ids, ct);
@@ -99,7 +100,6 @@ public static class ClipActorSync
         {
             if (!await ClipTagSync.RefreshAsync(db, movieId, ct)) continue;
             await TagNormalization.SyncMetaGenresAsync(db, [movieId], ct);
-            await db.SaveChangesAsync(ct);
             if (onMovieTagsChanged is not null) await onMovieTagsChanged(movieId, ct);
         }
         return ids.Count;
@@ -109,16 +109,16 @@ public static class ClipActorSync
     /// one ExecuteUpdate: that locks the rows in whatever order it finds them, while a save updates them one by one in id
     /// order (EF Core sorts by key, and sends them together), as every other multi-movie save does, so the two can't each
     /// hold a movie the other waits for. A movie deleted since its id was read fails the save.</summary>
-    private static async Task ClearFlagsInIdOrderAsync(AppDbContext db, List<int> movieIds, CancellationToken ct)
+    private static async Task ClearFlagsInIdOrderAsync(AppDbContext db, Dictionary<int, int> versions, CancellationToken ct)
     {
         var placeholders = new List<EntityEntry<Movie>>();
         // Read once: both this and DbSet.Local detect changes on every read.
         var tracked = db.ChangeTracker.Entries<Movie>().ToDictionary(e => e.Entity.Id);
-        foreach (var movieId in movieIds)
+        foreach (var (movieId, version) in versions)
         {
             if (!tracked.TryGetValue(movieId, out var entry))
             {
-                entry = db.Attach(new Movie { Id = movieId });
+                entry = db.Attach(new Movie { Id = movieId, Version = version });
                 placeholders.Add(entry);
             }
             var stale = entry.Property(m => m.ClipActorsStale);

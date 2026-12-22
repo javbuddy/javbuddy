@@ -211,13 +211,16 @@ public class VideoRepairService(
 
         if (clearsBrokenFlag)
         {
-            await using var db = await dbFactory.CreateDbContextAsync(ct);
-            var movie = await db.Movies.FindAsync([movieId], ct);
-            if (movie is not null && movie.HasBrokenBFrames)
+            await MovieConcurrency.RetryAsync(async () =>
             {
-                movie.HasBrokenBFrames = false;
-                await db.SaveChangesAsync(ct);
-            }
+                await using var db = await dbFactory.CreateDbContextAsync(ct);
+                var movie = await db.Movies.FindAsync([movieId], ct);
+                if (movie is not null && movie.HasBrokenBFrames)
+                {
+                    movie.HasBrokenBFrames = false;
+                    await db.SaveChangesAsync(ct);
+                }
+            });
         }
 
         movieChangeNotifier?.NotifyChanged();

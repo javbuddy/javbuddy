@@ -239,12 +239,14 @@ public class MovieDiscoveryService(
         // had keeps its own metadata.
         if (outcome.Added is { MetadataFound: false } result)
         {
-            var tracked = await db.Movies.FindAsync([result.Movie.Id], ct);
-            if (tracked is not null)
+            await MovieConcurrency.RetryAsync(async () =>
             {
+                await using var movieDb = await dbFactory.CreateDbContextAsync(ct);
+                if (await movieDb.Movies.FindAsync([result.Movie.Id], ct) is not { } tracked) return;
                 DiscoveredCandidateMetadataMapper.Apply(tracked, candidate);
-                await MovieActorAssociation.SynchronizeAsync(db, tracked, ct);
-            }
+                await MovieActorAssociation.SynchronizeAsync(movieDb, tracked, ct);
+                await movieDb.SaveChangesAsync(ct);
+            });
         }
 
         candidate.Status = DiscoveredMovieStatus.Added;

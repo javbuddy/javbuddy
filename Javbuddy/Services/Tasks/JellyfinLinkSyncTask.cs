@@ -115,8 +115,8 @@ public class JellyfinLinkSyncTask(
             if (tracked is null) continue;
 
             JellyfinMetadataMapper.ApplyMatch(tracked, match);
-            await db.SaveChangesAsync(ct);
-            matched++;
+            // Skipped only when the movie was deleted meanwhile: a link never conflicts with another change.
+            if ((await db.SaveSkippingConflictsAsync(ct)).Count == 0) matched++;
         }
 
         if (matched > 0)

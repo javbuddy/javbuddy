@@ -71,17 +71,38 @@ public static class TagNormalization
         }
     }
 
+    /// <summary>Takes the lock every writer of the tag catalog holds from its first look at the catalog to its save:
+    /// creating, renaming, merging, deleting or ignoring a tag, and applying genres to movies. Dispose releases it. Take
+    /// it before any transaction (on SQLite a transaction holds the one write lock the holder may still need) and before
+    /// ClipTagSync's own lock, which the library pass takes while holding this one.</summary>
+    public static async Task<IDisposable> LockCatalogAsync(CancellationToken ct)
+    {
+        await NewTagCreationLock.WaitAsync(ct);
+        return new CatalogLock();
+    }
+
+    private sealed class CatalogLock : IDisposable
+    {
+        private int released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref released, 1) == 0) NewTagCreationLock.Release();
+        }
+    }
+
     private const int LibraryChunkSize = 500;
 
     /// <summary>Many movies' tags applied in one pass: the tag catalog, rules and ignore list are loaded once,
     /// and the process-wide new-tag lock is held until <see cref="Dispose"/>, so a tag created by one movie is
-    /// found by the next and no other writer can create the same name in between. The caller saves
-    /// <c>db</c> (one save for the whole batch, or per chunk) <b>before</b> disposing, so the new tags are
+    /// found by the next and no other writer can create the same name in between. The caller calls
+    /// <see cref="SaveAsync"/> (once for the whole batch, or per chunk) <b>before</b> disposing, so the new tags are
     /// committed when the lock is released. Use one session per <c>db</c>: the catalog is tracked by it.</summary>
     public sealed class TagNormalizationSession : IDisposable
     {
         private readonly AppDbContext db;
         private readonly NormalizationContext context;
+        private readonly HashSet<int> skipped = [];
         private SemaphoreSlim? held = NewTagCreationLock;
 
         private TagNormalizationSession(AppDbContext db, NormalizationContext context)
@@ -122,12 +143,20 @@ public static class TagNormalization
             // rare once the catalog has them, so this costs a save only for the movies that bring one.
             if (before.Count > 0 || context.KnownTags.Any(t => t.Id == 0))
             {
-                await db.SaveChangesAsync(ct);
+                await SaveAsync(ct);
             }
             if (before.Count > 0)
             {
                 await CopyExclusionsToRuleTargetsAsync(db, context, before, ct);
             }
+        }
+
+        /// <summary>Saves the batch so far, without the movies that were changed elsewhere since they were read, and
+        /// returns the ids of all of those left out since the session started.</summary>
+        public async Task<IReadOnlyCollection<int>> SaveAsync(CancellationToken ct = default)
+        {
+            skipped.UnionWith(await db.SaveSkippingConflictsAsync(ct));
+            return skipped;
         }
 
         public void Dispose()
@@ -144,58 +173,31 @@ public static class TagNormalization
     /// MetaGenres always reflects the current canonical name), and "Strip Ignored Tags from
     /// Library". Applies the same rules to scene tags. Also deletes any
     /// now-orphaned Tag matching the ignore list or superseded by a replacement rule's source
-    /// value. Returns the number of movies reprocessed.</summary>
+    /// value. Saves everything, holding the catalog lock throughout. Returns the number of movies reprocessed.</summary>
     public static async Task<int> ApplyToLibraryAsync(AppDbContext db, CancellationToken ct = default)
     {
+        using var catalog = await LockCatalogAsync(ct);
         var context = await LoadContextAsync(db, ct);
-        // Only the id and the genre text are needed: the movies are not tracked, and the changed MetaGenres
-        // values are written back through placeholders below. In id order, so that the chunks' transactions lock movies
-        // in the order every other save does (see the save below).
-        var movies = await db.Movies
-            .AsNoTracking()
+        // In id order, so that the chunks' transactions lock movies in the order every other save does (see the save below).
+        var movieIds = await db.Movies
             .Where(m => m.MetaGenres != null && m.MetaGenres != "")
             .OrderBy(m => m.Id)
-            .Select(m => new { m.Id, m.MetaGenres })
+            .Select(m => m.Id)
             .ToListAsync(ct);
 
         var exclusionsBefore = await SnapshotRepointedExclusionsAsync(db, context, movieId: null, ct);
 
         // Chunked, each chunk in its own short transaction, so other writers get in between chunks instead of
-        // waiting out one library-sized batch.
-        foreach (var chunk in movies.Chunk(LibraryChunkSize))
+        // waiting out one library-sized batch. A movie changed elsewhere while its chunk was worked on is redone after.
+        var pending = movieIds;
+        for (var tries = 0; pending.Count > 0 && tries < MovieConcurrency.MaxAttempts; tries++)
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
-
-            // Only this chunk's links are tracked, and they're detached once saved, so memory stays bounded by
-            // the chunk instead of growing with every link in the library. The tag catalog stays tracked.
-            var chunkIds = chunk.Select(row => row.Id).ToList();
-            var linksByMovie = (await db.MovieTags.Where(link => chunkIds.Contains(link.MovieId)).ToListAsync(ct))
-                .GroupBy(link => link.MovieId)
-                .ToDictionary(group => group.Key, group => group.ToList());
-
-            // A movie deleted since the list was read has nothing to update, and saving its genres would fail the pass.
-            var existingIds = (await db.Movies.Where(m => chunkIds.Contains(m.Id)).Select(m => m.Id).ToListAsync(ct)).ToHashSet();
-
-            var changedMovies = new List<EntityEntry<Movie>>();
-            foreach (var row in chunk.Where(row => existingIds.Contains(row.Id)))
+            var skipped = new List<int>();
+            foreach (var chunk in pending.Chunk(LibraryChunkSize))
             {
-                var stub = new Movie { Id = row.Id, MetaGenres = row.MetaGenres };
-                await ApplyToMovieAsync(db, stub, SplitGenres(row.MetaGenres), context, linksByMovie.GetValueOrDefault(row.Id, []), ct);
-                if (stub.MetaGenres != row.MetaGenres)
-                {
-                    var entry = db.Attach(stub);
-                    entry.Property(m => m.MetaGenres).IsModified = true;
-                    changedMovies.Add(entry);
-                }
+                skipped.AddRange(await ApplyToChunkAsync(db, context, [.. chunk], ct));
             }
-
-            // One save for the genres and the stale flags ClipActorStaleInterceptor sets, so the movies are updated (on
-            // Postgres, locked) once, in id order. Writing the genres after the flags would go back to lower ids and
-            // could deadlock with ClipActorSync's batch, and a transaction that lost a deadlock isn't retried.
-            await db.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
-            DetachEntries<MovieTag>(db);
-            foreach (var entry in changedMovies) entry.State = EntityState.Detached;
+            pending = [.. skipped.Order()];
         }
 
         await ApplyToSceneTagsAsync(db, context, ct);
@@ -243,7 +245,48 @@ public static class TagNormalization
             }
         }
 
-        return movies.Count;
+        await db.SaveChangesAsync(ct);
+        return movieIds.Count;
+    }
+
+    /// <summary>Applies the rules to one chunk of the library in one transaction, and returns the movies left out because
+    /// they were changed elsewhere meanwhile.</summary>
+    private static async Task<IReadOnlyList<int>> ApplyToChunkAsync(AppDbContext db, NormalizationContext context, List<int> chunkIds, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+
+        // Only the genre text and the version it was read at are needed; the rest of each placeholder is made up. Read
+        // before the links, so a tag added in between shows as a newer version. A movie deleted since the pass started
+        // isn't here any more.
+        var rows = await db.Movies
+            .Where(m => chunkIds.Contains(m.Id))
+            .OrderBy(m => m.Id)
+            .Select(m => new { m.Id, m.MetaGenres, m.Version })
+            .ToListAsync(ct);
+
+        // Only this chunk's links are tracked, and they're detached once saved, so memory stays bounded by
+        // the chunk instead of growing with every link in the library. The tag catalog stays tracked.
+        var linksByMovie = (await db.MovieTags.Where(link => chunkIds.Contains(link.MovieId)).ToListAsync(ct))
+            .GroupBy(link => link.MovieId)
+            .ToDictionary(group => group.Key, group => group.ToList());
+
+        var placeholders = new List<EntityEntry<Movie>>();
+        foreach (var row in rows)
+        {
+            // Tracked even when its genre text stays the same: changing its links alone goes by its version too.
+            var placeholder = db.Attach(new Movie { Id = row.Id, MetaGenres = row.MetaGenres, Version = row.Version });
+            placeholders.Add(placeholder);
+            await ApplyToMovieAsync(db, placeholder.Entity, SplitGenres(row.MetaGenres), context, linksByMovie.GetValueOrDefault(row.Id, []), ct);
+        }
+
+        // One save for the genres and the stale flags ClipActorStaleInterceptor sets, so the movies are updated (on
+        // Postgres, locked) once, in id order. Writing the genres after the flags would go back to lower ids and
+        // could deadlock with ClipActorSync's batch, and a transaction that lost a deadlock isn't retried.
+        var skipped = await db.SaveSkippingConflictsAsync(ct);
+        await transaction.CommitAsync(ct);
+        DetachEntries<MovieTag>(db);
+        foreach (var entry in placeholders) entry.State = EntityState.Detached;
+        return skipped;
     }
 
     /// <summary>Re-syncs every movie's FromClips flags with its clips' tags after the scene
@@ -267,7 +310,6 @@ public static class TagNormalization
         if (changed.Count > 0)
         {
             await SyncMetaGenresAsync(db, changed, ct);
-            await db.SaveChangesAsync(ct);
         }
     }
 
@@ -323,23 +365,22 @@ public static class TagNormalization
         return new GenreResolution(raw, resolved, known is not null);
     }
 
-    /// <summary>Rebuilds Movie.MetaGenres from each movie's current MovieTag links — call after
+    /// <summary>Rebuilds and saves Movie.MetaGenres from each movie's current MovieTag links — call after
     /// any Tag rename/merge/delete/ignore so the display cache matches the canonical relational
-    /// data. Re-syncs every movie when movieIds is null.</summary>
-    public static async Task SyncMetaGenresAsync(AppDbContext db, IReadOnlyCollection<int>? movieIds = null, CancellationToken ct = default)
-    {
-        var query = db.Movies.Include(m => m.MovieTags).ThenInclude(mt => mt.Tag).ThenInclude(t => t.ParentTag).AsQueryable();
-        if (movieIds is not null)
+    /// data. A movie whose tags change meanwhile is rebuilt from the new ones.</summary>
+    public static Task SyncMetaGenresAsync(AppDbContext db, IReadOnlyCollection<int> movieIds, CancellationToken ct = default) =>
+        db.SaveDerivedAsync(async again =>
         {
-            query = query.Where(m => movieIds.Contains(m.Id));
-        }
-
-        var movies = await query.ToListAsync(ct);
-        foreach (var movie in movies)
-        {
-            movie.MetaGenres = FormatGenres(movie.MovieTags.Select(mt => mt.Tag));
-        }
-    }
+            var ids = again ?? movieIds;
+            var movies = await db.Movies
+                .Include(m => m.MovieTags).ThenInclude(mt => mt.Tag).ThenInclude(t => t.ParentTag)
+                .Where(m => ids.Contains(m.Id))
+                .ToListAsync(ct);
+            foreach (var movie in movies)
+            {
+                movie.MetaGenres = FormatGenres(movie.MovieTags.Select(mt => mt.Tag));
+            }
+        }, ct);
 
     private static async Task ApplyToMovieAsync(AppDbContext db, Movie movie, List<string> rawValues, NormalizationContext context, List<MovieTag>? existingLinks, CancellationToken ct)
     {

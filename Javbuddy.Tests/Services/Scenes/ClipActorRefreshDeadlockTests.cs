@@ -110,6 +110,30 @@ public sealed class ClipActorRefreshDeadlockTests : IDisposable
     }
 
     [PostgresFact]
+    public async Task DeletingAnApex_TheRefreshIsStoringActorsFor_DoesNotDeadlock()
+    {
+        var (first, _, _) = await SeedAsync();
+        var service = new MovieApexService(factory);
+        var apexId = (await service.AddApexAsync(first, 60, [])).ApexId!.Value;
+
+        // The refresh has the movie locked and is about to store rows pointing at the apex.
+        gate.Close();
+        var refresh = Task.Run(RefreshStaleAsync);
+        await gate.Reached.WaitAsync(TimeSpan.FromSeconds(30));
+        var delete = Task.Run(() => service.DeleteApexAsync(apexId));
+        await WaitForBlockedAsync(1);
+        gate.Open();
+
+        await Task.WhenAll(delete, refresh).WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(0, deadlocks.Count);
+        Assert.True((await delete).Success);
+        await using var check = await factory.CreateDbContextAsync();
+        Assert.False(await check.MovieApexes.AnyAsync());
+        // Deleting it marked the movie stale again after the refresh.
+        Assert.Equal([first], await check.Movies.Where(m => m.ClipActorsStale).Select(m => m.Id).ToListAsync());
+    }
+
+    [PostgresFact]
     public async Task ApplyingRules_ToMovieTags_DuringABatchRefresh_DoesNotDeadlock()
     {
         var (first, last, _) = await SeedAsync();

@@ -94,6 +94,7 @@ public static class ServiceRegistration
         services.AddScoped<IChallengeSolverClient, FlareSolverrClient>();
         services.AddScoped<IJellyfinClient, JellyfinClient>();
         services.AddScoped<IMediaServerClient>(sp => sp.GetRequiredService<IJellyfinClient>());
+        services.AddSingleton<LibraryFolderIndexCache>();
         services.AddScoped<ILocalLibraryClient, LocalLibraryClient>();
         services.AddSingleton<MediaProbeGate>();
         services.AddScoped<IMediaInfoProber, MediaInfoProber>();
@@ -215,6 +216,7 @@ public static class ServiceRegistration
         services.AddScoped<IR18DevSettingsService, R18DevSettingsService>();
         services.AddScoped<IR18DevDumpService, R18DevDumpService>();
         services.AddScoped<IMediaInfoSettingsService, MediaInfoSettingsService>();
+        services.AddSingleton<ScrapeThrottle>();
         services.AddScoped<IMinnanoAvClient, MinnanoAvClient>();
         services.AddScoped<IMinnanoAvSettingsService, MinnanoAvSettingsService>();
         services.AddScoped<IActorMetadataSource, LocalActorMetadataSource>();

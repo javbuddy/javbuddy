@@ -98,42 +98,48 @@ public class MovieRescanService(
                 mediaInfoProbed = mediaResult.Success;
                 await localLibraryClient.SyncImagesSignatureAsync(movieId, ct);
 
-                await using var db = await dbFactory.CreateDbContextAsync(ct);
-                var movie = await db.Movies.FindAsync([movieId], ct);
-                if (movie is not null)
+                // Each step below that saves the movie starts over when it was changed meanwhile.
+                await MovieConcurrency.RetryAsync(async () =>
                 {
-                    var wasMissing = movie.Status == MovieStatus.Missing;
-
-                    if (movie.LocalFileSizeBytes > 0 || movie.MediaVideoFileName is not null)
+                    await using var db = await dbFactory.CreateDbContextAsync(ct);
+                    var movie = await db.Movies.FindAsync([movieId], ct);
+                    nfoApplied = false;
+                    rawGenres = null;
+                    if (movie is not null)
                     {
-                        movie.Status = MovieStatus.Got;
+                        var wasMissing = movie.Status == MovieStatus.Missing;
+
+                        if (movie.LocalFileSizeBytes > 0 || movie.MediaVideoFileName is not null)
+                        {
+                            movie.Status = MovieStatus.Got;
+                        }
+
+                        // Canonical metadata rules: Javbuddy has absolute authority, with
+                        // one exception: a Missing movie's descriptive metadata may only ever have
+                        // come from a guess (e.g. a javinizer-go scrape run while it had no local file
+                        // yet, whose title can carry a prepended code) — never from a person reviewing the
+                        // real file. The moment it transitions to Got, the .nfo that shipped with the
+                        // actual file becomes the best-known truth and is imported over that guess.
+                        var hasExistingMetadata = LocalLibraryMetadataMapper.HasExistingMetadata(movie);
+
+                        if ((wasMissing || !hasExistingMetadata) && local.Metadata is not null)
+                        {
+                            LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, local.Metadata);
+                            LocalLibraryMetadataMapper.FillMissingRuntimeFromMedia(movie, local.Metadata);
+                            nfoApplied = true;
+                            // A folder without an .nfo has no genres to offer: leave the movie's tags alone.
+                            rawGenres = local.Metadata.IsGenerated ? null : local.Metadata.Genres;
+                        }
+
+                        var nfoPath = await localLibraryClient.ResolveNfoFilePathAsync(code, ct);
+                        if (nfoPath is not null && File.Exists(nfoPath))
+                        {
+                            movie.MediaNfoLastWriteUtc = File.GetLastWriteTimeUtc(nfoPath);
+                        }
+
+                        await db.SaveChangesAsync(ct);
                     }
-
-                    // Canonical metadata rules: Javbuddy has absolute authority, with
-                    // one exception: a Missing movie's descriptive metadata may only ever have
-                    // come from a guess (e.g. a javinizer-go scrape run while it had no local file
-                    // yet, whose title can carry a prepended code) — never from a person reviewing the
-                    // real file. The moment it transitions to Got, the .nfo that shipped with the
-                    // actual file becomes the best-known truth and is imported over that guess.
-                    var hasExistingMetadata = LocalLibraryMetadataMapper.HasExistingMetadata(movie);
-
-                    if ((wasMissing || !hasExistingMetadata) && local.Metadata is not null)
-                    {
-                        LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, local.Metadata);
-                        LocalLibraryMetadataMapper.FillMissingRuntimeFromMedia(movie, local.Metadata);
-                        nfoApplied = true;
-                        // A folder without an .nfo has no genres to offer: leave the movie's tags alone.
-                        rawGenres = local.Metadata.IsGenerated ? null : local.Metadata.Genres;
-                    }
-
-                    var nfoPath = await localLibraryClient.ResolveNfoFilePathAsync(code, ct);
-                    if (nfoPath is not null && File.Exists(nfoPath))
-                    {
-                        movie.MediaNfoLastWriteUtc = File.GetLastWriteTimeUtc(nfoPath);
-                    }
-
-                    await db.SaveChangesAsync(ct);
-                }
+                });
 
                 // The refresh above doesn't reach the new-file trigger for an unchanged file, and that
                 // trigger honors the "Generate trickplay for new movie files" setting; a manual rescan
@@ -144,26 +150,31 @@ public class MovieRescanService(
             {
                 if (await localLibraryClient.AnyRootReachableAsync(ct))
                 {
-                    await using var db = await dbFactory.CreateDbContextAsync(ct);
-                    var movie = await db.Movies.Include(m => m.MovieFiles).FirstOrDefaultAsync(m => m.Id == movieId, ct);
-                    // A movie that may sit on an offline root isn't known to be gone — leave it alone.
-                    var unreachableRoots = new UnreachableRoots(await localLibraryClient.GetUnreachableRootPathsAsync(ct));
-                    if (movie is not null && !unreachableRoots.MayHide(movie.LocalRootPath))
+                    await MovieConcurrency.RetryAsync(async () =>
                     {
-                        if (movie.Status == MovieStatus.Got)
+                        await using var db = await dbFactory.CreateDbContextAsync(ct);
+                        var movie = await db.Movies.Include(m => m.MovieFiles).FirstOrDefaultAsync(m => m.Id == movieId, ct);
+                        // A movie that may sit on an offline root isn't known to be gone — leave it alone.
+                        var unreachableRoots = new UnreachableRoots(await localLibraryClient.GetUnreachableRootPathsAsync(ct));
+                        if (movie is not null && !unreachableRoots.MayHide(movie.LocalRootPath))
                         {
-                            movie.Status = MovieStatus.Missing;
+                            if (movie.Status == MovieStatus.Got)
+                            {
+                                movie.Status = MovieStatus.Missing;
+                            }
+                            LocalLibraryMetadataMapper.ClearLocalFileData(movie);
+                            db.MovieFiles.RemoveRange(movie.MovieFiles);
+                            await db.SaveChangesAsync(ct);
                         }
-                        LocalLibraryMetadataMapper.ClearLocalFileData(movie);
-                        db.MovieFiles.RemoveRange(movie.MovieFiles);
-                        await db.SaveChangesAsync(ct);
-                    }
+                    });
                 }
             }
 
             // 2. Query external metadata providers (javinizer-go) if configured and applicable under unified precedence rules
-            await using (var db = await dbFactory.CreateDbContextAsync(ct))
+            JavinizerScrapeResult? scraped = null;
+            await MovieConcurrency.RetryAsync(async () =>
             {
+                await using var db = await dbFactory.CreateDbContextAsync(ct);
                 var movie = await db.Movies.FindAsync([movieId], ct);
                 if (movie is not null)
                 {
@@ -174,13 +185,13 @@ public class MovieRescanService(
                         var javinizerBaseUrl = await javinizerClient.GetBaseUrlAsync(ct);
                         if (!string.IsNullOrWhiteSpace(javinizerBaseUrl))
                         {
-                            var scrapeResult = await javinizerClient.ScrapeAsync(code, ct);
+                            var scrapeResult = scraped ??= await javinizerClient.ScrapeAsync(code, ct);
                             if (scrapeResult.Success && scrapeResult.Movie is not null)
                             {
                                 MovieMetadataMapper.Apply(movie, scrapeResult.Movie);
+                                await db.SaveChangesAsync(ct);
                                 externalMetadataApplied = true;
                                 rawGenres = scrapeResult.Movie.Genres?.Select(g => g.Name).OfType<string>().ToList();
-                                await db.SaveChangesAsync(ct);
                             }
                             else
                             {
@@ -189,11 +200,12 @@ public class MovieRescanService(
                         }
                     }
                 }
-            }
+            });
 
             // 3. Re-synchronize actor relationships and alias mappings
-            await using (var db = await dbFactory.CreateDbContextAsync(ct))
+            await MovieConcurrency.RetryAsync(async () =>
             {
+                await using var db = await dbFactory.CreateDbContextAsync(ct);
                 var movie = await db.Movies.FindAsync([movieId], ct);
                 if (movie is not null)
                 {
@@ -208,7 +220,7 @@ public class MovieRescanService(
                     }
                     await db.SaveChangesAsync(ct);
                 }
-            }
+            });
 
             if (localFound)
             {
