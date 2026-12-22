@@ -28,11 +28,6 @@ public class JellyfinLinkSyncTask(
     /// whole run because the scheduler was a moment early.</summary>
     private static readonly TimeSpan RetrySlack = TimeSpan.FromMinutes(5);
 
-    private readonly IJellyfinClient jellyfinClient = jellyfinClient;
-    private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
-    private readonly IConfiguration configuration = configuration;
-    private readonly MovieChangeNotifier movieChangeNotifier = movieChangeNotifier;
-
     public string Name => "Jellyfin Link Sync";
 
     public string Description =>

@@ -21,8 +21,6 @@ public enum TagLibraryPass
 /// second request while one is running is refused, since both would rewrite the same movies' tags.</summary>
 public sealed class TagLibraryPassLauncher(BackgroundJobRunner jobs, TaskActivityTracker activities)
 {
-    private readonly BackgroundJobRunner jobs = jobs;
-    private readonly TaskActivityTracker activities = activities;
     private int running;
 
     public bool IsRunning => Volatile.Read(ref running) == 1;

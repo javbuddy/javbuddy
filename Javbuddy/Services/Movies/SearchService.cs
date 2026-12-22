@@ -24,8 +24,6 @@ public interface ISearchService
 
 public class SearchService(IDbContextFactory<AppDbContext> dbFactory) : ISearchService
 {
-    private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
-
     public async Task<SearchResults> SearchAsync(string term, int limit = 6, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);

@@ -67,12 +67,6 @@ public class MovieCoverCropService(
         "folder.jpg", "folder.jpeg", "folder.png", "folder.webp",
     };
 
-    private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
-    private readonly ILocalImageCache imageCache = imageCache;
-    private readonly IImageCacheMaintenanceService cacheMaintenance = cacheMaintenance;
-    private readonly IHttpClientFactory httpClientFactory = httpClientFactory;
-    private readonly MovieChangeNotifier movieChangeNotifier = movieChangeNotifier;
-
     public async Task<MovieCropSources> GetCropSourcesAsync(string code, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(code))

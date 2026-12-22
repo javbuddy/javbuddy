@@ -9,9 +9,6 @@ namespace Javbuddy.Services.Tasks;
 /// queued it is gone.</summary>
 public sealed class ScheduledTaskLauncher(BackgroundJobRunner jobs, ScheduledTaskRunTracker tracker)
 {
-    private readonly BackgroundJobRunner jobs = jobs;
-    private readonly ScheduledTaskRunTracker tracker = tracker;
-
     /// <summary>Queues a run; does nothing when the task is already running.</summary>
     public Task Queue(string taskName) => TryQueue(taskName, onRecorded: null) ?? Task.CompletedTask;
 

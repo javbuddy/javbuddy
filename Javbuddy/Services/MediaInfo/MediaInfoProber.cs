@@ -108,7 +108,6 @@ public class MediaInfoProber(
     /// (MovieFile.MediaProbeRevision). 1: the comment tag, for Jasna's settings.</summary>
     public const int ProbeRevision = 1;
 
-    private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
     private readonly Func<string, MediaProbeResult> nativeProbe = nativeProbe ?? ProbeCore;
     private readonly TimeSpan probeTimeout = probeTimeout ?? DefaultProbeTimeout;
 

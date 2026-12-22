@@ -152,8 +152,6 @@ public partial class R18DevDumpStore(IConfiguration configuration) : IR18DevDump
         ) as is_vr
         """;
 
-    private readonly IConfiguration configuration = configuration;
-
     public bool IsAvailable() => File.Exists(R18DevDumpPaths.GetDbPath(configuration));
 
     public void DeleteDump()

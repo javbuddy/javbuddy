@@ -240,18 +240,15 @@ public interface ISceneWallQueryService
 /// SQL; only the page's movies are then loaded to resolve each card's position ("Scene N") and
 /// effective end the same way MovieSceneService does. highlightMedia decides which
 /// highlight media variants the cards advertise. Apex cards resolve their position, tags,
-/// actors and preview through apexService the way Movie Detail does. Scene and highlight
+/// actors and preview through the apex service the way Movie Detail does. Scene and highlight
 /// cards carry their rolled-up tags, computed per movie by ClipRollup as the clip editor does.</summary>
 public sealed partial class SceneWallQueryService(
     IDbContextFactory<AppDbContext> dbFactory,
     IMovieSceneService sceneService,
     IHighlightMediaService highlightMedia,
-    IMovieApexService apexService,
-    IMovieHighlightService highlightService) : ISceneWallQueryService
+    IMovieApexService apexes,
+    IMovieHighlightService highlights) : ISceneWallQueryService
 {
-    private readonly IMovieApexService apexes = apexService;
-    private readonly IMovieHighlightService highlights = highlightService;
-
     // Same seeded shuffle as the Movies grid's "random" sort (MovieGridQueryService).
     private const long RandomSortModulus = int.MaxValue;
 

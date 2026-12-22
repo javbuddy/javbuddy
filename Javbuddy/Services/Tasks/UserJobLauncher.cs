@@ -14,10 +14,6 @@ public abstract class UserJobLauncher(
     // A scan reports once per movie; pages and the sidebar don't need to follow each one.
     private static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(250);
 
-    private readonly BackgroundJobRunner jobs = jobs;
-    private readonly TaskActivityTracker activities = activities;
-    private readonly TimeProvider timeProvider = timeProvider;
-    private readonly ILogger logger = logger;
     private readonly Lock gate = new();
     private Run? current;
 

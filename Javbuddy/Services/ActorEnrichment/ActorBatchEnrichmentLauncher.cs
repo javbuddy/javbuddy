@@ -13,9 +13,6 @@ namespace Javbuddy.Services.ActorEnrichment;
 /// provider's LastEnrichedAt/LastEnrichSummary are written, never the rest of its settings.</summary>
 public sealed class ActorBatchEnrichmentLauncher(BackgroundJobRunner jobs, TaskActivityTracker activities)
 {
-    private readonly BackgroundJobRunner jobs = jobs;
-    private readonly TaskActivityTracker activities = activities;
-
     public Task QueueMinnanoAv(bool overwriteExisting) =>
         Queue("minnano-av.com enrichment", MinnanoAvActorMetadataSource.SourceNameConstant, overwriteExisting,
             (services, enrichedAt, summary, ct) =>

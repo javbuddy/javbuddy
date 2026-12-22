@@ -39,7 +39,6 @@ public interface IVrMergeJobTracker
 
 public class VrMergeJobTracker(JavbuddyMetrics metrics, TaskActivityTracker activities, BackgroundJobRunner jobRunner, ILogger<VrMergeJobTracker> logger) : IVrMergeJobTracker
 {
-    private readonly JavbuddyMetrics metrics = metrics;
     private readonly Dictionary<int, VrMergeJob> jobs = [];
     private readonly Lock gate = new();
 

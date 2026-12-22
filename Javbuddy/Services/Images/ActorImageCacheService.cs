@@ -77,13 +77,6 @@ public class ActorImageCacheService(
     public const string SourceMovieCodeCustom = "custom";
     public const string SourceMovieCodeRemote = "remote";
 
-    private readonly ILocalLibraryClient localLibraryClient = localLibraryClient;
-    private readonly ILocalImageCache imageCache = imageCache;
-    private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
-    private readonly IImageCacheMaintenanceService cacheMaintenance = cacheMaintenance;
-    private readonly IHttpClientFactory httpClientFactory = httpClientFactory;
-    private readonly IActorImageDataStore dataStore = dataStore;
-
     public async Task<ImageServingResult> GetOrCreateAsync(int actorId, string variant, CancellationToken ct = default)
     {
         var isSourceVariant = string.Equals(variant, VariantSource, StringComparison.OrdinalIgnoreCase)

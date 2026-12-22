@@ -26,12 +26,6 @@ public class RemotePosterCropService(IHttpClientFactory httpClientFactory, ILoca
     /// <summary>How long a cover that couldn't be downloaded or decoded is left alone before it is tried again.</summary>
     private static readonly TimeSpan FailureLifetime = TimeSpan.FromMinutes(10);
 
-    private readonly IHttpClientFactory httpClientFactory = httpClientFactory;
-    private readonly ILocalImageCache imageCache = imageCache;
-    private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
-    private readonly IImageCacheMaintenanceService cacheMaintenance = cacheMaintenance;
-    private readonly InFlightImageConversions inFlightConversions = inFlightConversions;
-
     public async Task<string?> GetOrCreateAsync(string code, string coverUrl, string variant, CancellationToken ct = default)
     {
         await using (var db = await dbFactory.CreateDbContextAsync(ct))

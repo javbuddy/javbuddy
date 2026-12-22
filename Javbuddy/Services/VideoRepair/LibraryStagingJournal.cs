@@ -38,7 +38,6 @@ public sealed class LibraryStagingJournal(string directory, ILogger<LibraryStagi
     public static readonly TimeSpan NothingVisibleRetention = TimeSpan.FromDays(30);
 
     private readonly ConcurrentDictionary<string, byte> live = new();
-    private readonly ILogger<LibraryStagingJournal> logger = logger;
 
     /// <summary>The journal folder used by the app: "file-operations" in the data folder.</summary>
     public static string ResolveDirectory(IConfiguration configuration, string contentRootPath) =>

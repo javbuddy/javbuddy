@@ -14,12 +14,6 @@ public sealed class EffectiveSettingsResolver<TSettings>(
     Func<AppDbContext, CancellationToken, Task<TSettings?>> queryDb,
     Func<TSettings, bool> hasRequiredFields) where TSettings : class, new()
 {
-    private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
-    private readonly IConfiguration configuration = configuration;
-    private readonly EnvFieldSet<TSettings> envFields = envFields;
-    private readonly Func<AppDbContext, CancellationToken, Task<TSettings?>> queryDb = queryDb;
-    private readonly Func<TSettings, bool> hasRequiredFields = hasRequiredFields;
-
     /// <summary>The merged settings, or null when they lack a required field.</summary>
     public async Task<TSettings?> ResolveAsync(CancellationToken ct)
     {

@@ -25,8 +25,6 @@ public class ActorEnrichmentService(
     ILogger<ActorEnrichmentService> logger) : IActorEnrichmentService
 {
     private readonly List<IActorMetadataSource> sources = sources.OrderBy(s => s.Priority).ToList();
-    private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
-    private readonly IActorImageCacheService imageCacheService = imageCacheService;
 
     public IReadOnlyList<string> GetAvailableSources() =>
         sources.Select(s => s.SourceName).ToList();

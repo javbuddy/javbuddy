@@ -11,17 +11,11 @@ namespace Javbuddy.Services.Tasks;
 /// however many tasks get registered later. A due task is queued on <see cref="BackgroundJobRunner"/>
 /// rather than awaited, so a long one (Library Rescan, Image Cache) never holds up the short periodic
 /// ones (qBittorrent Sync, backups); <see cref="ScheduledTaskRunner"/> keeps each task to one run at a time.</summary>
-public class ScheduledTaskHostedService(IServiceScopeFactory scopeFactory, ScheduledTaskLauncher launcher, ScheduledTaskRunTracker tracker, ILogger<ScheduledTaskHostedService> logger, TimeProvider timeProvider) : BackgroundService
+public class ScheduledTaskHostedService(IServiceScopeFactory scopeFactory, ScheduledTaskLauncher launcher, ScheduledTaskRunTracker tracker, ILogger<ScheduledTaskHostedService> logger, TimeProvider time) : BackgroundService
 {
     private static readonly TimeSpan TickInterval = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan StartupDelay = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan PruneInterval = TimeSpan.FromDays(1);
-
-    private readonly IServiceScopeFactory scopeFactory = scopeFactory;
-    private readonly ScheduledTaskLauncher launcher = launcher;
-    private readonly ScheduledTaskRunTracker tracker = tracker;
-    private readonly ILogger<ScheduledTaskHostedService> logger = logger;
-    private readonly TimeProvider time = timeProvider;
 
     // A task that has never run (a new task, or a fresh/reset database) doesn't fire on the first tick, which would be
     // surprising for a long task like ImageCacheTask on a large library: it waits a full interval from when the

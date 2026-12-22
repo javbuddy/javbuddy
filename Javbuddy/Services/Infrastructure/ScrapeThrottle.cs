@@ -4,9 +4,8 @@ namespace Javbuddy.Services.Infrastructure;
 
 /// <summary>Spaces out the requests the whole app sends to each scraped site. A singleton: the clients are scoped (one
 /// per circuit, request and background job), so state of their own would let each of them keep its own pace.</summary>
-public sealed class ScrapeThrottle(TimeProvider timeProvider)
+public sealed class ScrapeThrottle(TimeProvider time)
 {
-    private readonly TimeProvider time = timeProvider;
     private readonly ConcurrentDictionary<string, Source> sources = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Waits until <paramref name="delay"/> has passed since the previous request to <paramref name="source"/>,

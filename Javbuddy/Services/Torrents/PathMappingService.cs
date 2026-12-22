@@ -54,9 +54,6 @@ public interface IPathMappingService
 /// run on different hosts/containers with different mounts.</summary>
 public class PathMappingService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration, IQBittorrentClient qBittorrentClient) : IPathMappingService
 {
-    private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
-    private readonly IConfiguration configuration = configuration;
-
     public async Task<List<PathMapping>> GetAllAsync(CancellationToken ct = default)
     {
         var envMapping = PathMappingEnvConfig.GetMapping(configuration);

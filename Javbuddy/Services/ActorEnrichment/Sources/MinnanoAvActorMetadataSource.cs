@@ -16,9 +16,6 @@ public class MinnanoAvActorMetadataSource(
 
     public bool CanAutoEnrich => false;
 
-    private readonly IMinnanoAvClient minnanoAvClient = minnanoAvClient;
-    private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
-
     public async Task<bool> IsAvailableAsync(CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);

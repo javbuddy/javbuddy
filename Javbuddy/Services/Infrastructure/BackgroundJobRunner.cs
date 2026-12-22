@@ -9,8 +9,6 @@ namespace Javbuddy.Services.Infrastructure;
 /// <see cref="DatabaseMaintenanceGate"/> while it runs, so one queued during a database vacuum starts after it.</summary>
 public sealed class BackgroundJobRunner(IServiceScopeFactory scopeFactory, ILogger<BackgroundJobRunner> logger, DatabaseMaintenanceGate maintenanceGate) : IHostedService
 {
-    private readonly IServiceScopeFactory scopeFactory = scopeFactory;
-    private readonly ILogger<BackgroundJobRunner> logger = logger;
     private readonly CancellationTokenSource stopping = new();
     private readonly Lock gate = new();
     private readonly HashSet<Task> running = [];

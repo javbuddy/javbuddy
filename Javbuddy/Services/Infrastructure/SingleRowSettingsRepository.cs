@@ -14,11 +14,6 @@ public sealed class SingleRowSettingsRepository<TSettings>(
     Expression<Func<TSettings, int>> idSelector,
     Action<TSettings, TSettings> copyFields) where TSettings : class
 {
-    private readonly IDbContextFactory<AppDbContext> dbFactory = dbFactory;
-    private readonly Func<AppDbContext, DbSet<TSettings>> selectDbSet = selectDbSet;
-    private readonly Expression<Func<TSettings, int>> idSelector = idSelector;
-    private readonly Action<TSettings, TSettings> copyFields = copyFields;
-
     /// <summary>The single settings row (untracked), or <paramref name="createDefault"/>'s unsaved
     /// defaults if the table is still empty.</summary>
     public async Task<TSettings> GetAsync(Func<TSettings> createDefault, CancellationToken ct = default)

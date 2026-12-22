@@ -34,10 +34,6 @@ public sealed class NfoDriftPushLauncher(BackgroundJobRunner jobs, TaskActivityT
 
     private const string NotRunMessage = "Javbuddy is shutting down.";
 
-    private readonly BackgroundJobRunner jobs = jobs;
-    private readonly TaskActivityTracker activities = activities;
-    private readonly MovieChangeNotifier movieChanges = movieChanges;
-    private readonly TimeProvider timeProvider = timeProvider;
     private readonly Lock gate = new();
     private readonly List<NfoDriftPushJob> history = [];
     private int running;

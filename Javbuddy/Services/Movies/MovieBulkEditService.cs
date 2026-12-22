@@ -35,10 +35,8 @@ public sealed class MovieBulkEditService(
     IDbContextFactory<AppDbContext> dbFactory,
     ITagService tags,
     MovieChangeNotifier movieChangeNotifier,
-    TimeProvider timeProvider) : IMovieBulkEditService
+    TimeProvider time) : IMovieBulkEditService
 {
-    private readonly TimeProvider time = timeProvider;
-
     public async Task<MovieBulkEditOutcome> ApplyAsync(IReadOnlyList<int> movieIds, MovieBulkEdit edit, CancellationToken ct = default)
     {
         var ids = movieIds.Distinct().ToList();

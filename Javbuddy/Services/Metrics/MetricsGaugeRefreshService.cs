@@ -38,10 +38,6 @@ public class MetricsGaugeRefreshService(
     private long lastBackupRefreshedAt = -1;
     private long compositionRefreshedAt = -1;
 
-    private readonly IServiceScopeFactory scopeFactory = scopeFactory;
-    private readonly JavbuddyMetrics metrics = metrics;
-    private readonly ILogger<MetricsGaugeRefreshService> logger = logger;
-
     // The version read gives up after this many failed attempts rather than starting ffmpeg every pass forever.
     private const int MaxFfmpegVersionAttempts = 5;
     private bool taskSeedDone;
