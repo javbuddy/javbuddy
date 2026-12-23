@@ -105,16 +105,25 @@ else
     }
     else
     {
-        <div class="actor-photos-timeline density-@(density.ToString().ToLowerInvariant())" @ref="gridContainerRef" data-generation="@gridGeneration">
-            @foreach (var group in TimelineGroups)
+        @* Only the rows around the viewport are rendered; the spacers and the grids' padding reserve the height of the
+           others. ActorPhotos.razor.js reads the data attributes, and asks for other rows as the user scrolls. *@
+        <div class="actor-photos-timeline density-@(density.ToString().ToLowerInvariant())"
+             @ref="gridContainerRef"
+             data-generation="@gridGeneration"
+             data-window-top="@(window is null ? null : Px(window.Top))"
+             data-window-bottom="@(window is null ? null : Px(window.Bottom))"
+             data-total-height="@(layout is null ? null : Px(layout.TotalHeight))">
+            <div class="actor-photos-spacer" style="height: @Px(window?.SpaceAbove ?? 0)px;" aria-hidden="true"></div>
+            @foreach (var section in RenderedSections)
             {
-                <section class="actor-photos-timeline-section">
+                <section class="actor-photos-timeline-section" @key="section.Group.PeriodHeading">
                     <h2 class="actor-photos-timeline-heading">
-                        @group.PeriodHeading
-                        <span class="actor-photos-timeline-count">(@group.TotalCount)</span>
+                        <span class="actor-photos-timeline-title" title="@section.Group.PeriodHeading">@section.Group.PeriodHeading</span>
+                        <span class="actor-photos-timeline-count">(@section.Group.Photos.Count)</span>
                     </h2>
-                    <div class="actor-photos-justified-grid">
-                        @foreach (var photo in group.Photos)
+                    <div class="actor-photos-justified-grid @(section.IsCut ? "is-cut" : "")"
+                         style="padding-top: @Px(section.SpaceAbove)px; padding-bottom: @Px(section.SpaceBelow)px;">
+                        @foreach (var photo in section.Photos)
                         {
                             var current = photo;
                             <div class="actor-photo-tile"
@@ -145,16 +154,7 @@ else
                     </div>
                 </section>
             }
-            @if (visiblePhotoCount < FilteredPhotos.Count)
-            {
-                <button type="button" class="btn btn-outline-secondary actor-photos-load-more" @onclick="() => LoadMorePhotos(gridGeneration)">
-                    Load more photos
-                </button>
-            }
-            @if (PlaceholderHeightPx > 0)
-            {
-                <div class="actor-photos-placeholder" style="height: @(PlaceholderHeightPx.ToString("0", CultureInfo.InvariantCulture))px;" aria-hidden="true"></div>
-            }
+            <div class="actor-photos-spacer" style="height: @Px(window?.SpaceBelow ?? 0)px;" aria-hidden="true"></div>
         </div>
     }
 }
@@ -205,31 +205,48 @@ else
     private bool animatedHoverBound;
     private bool deleting;
     private int randomSeed = System.Environment.TickCount;
-    private const int PhotoBatchSize = 120;
-    private int visiblePhotoCount = PhotoBatchSize;
-    private double containerWidth;
-    private double sectionOverheadPx;
+    // What's rendered until the browser has reported its layout.
+    private const int InitialPhotoCount = 120;
+    // More than the module asks for (its MIN_MARGIN_PX), so a new window isn't due on every row scrolled.
+    private const double MinOverscanPx = 1600;
+    // A backstop against a bogus viewport, not a normal one.
+    private const double MaxViewportHeight = 8000;
+    private JustifiedGridMetrics? metrics;
+    private JustifiedGridLayout? layout;
+    private JustifiedGridWindow? window;
+    // The part of the timeline on screen, from its top, as the browser last reported it.
+    private double viewportTop;
+    private double viewportHeight;
+    // The photo a re-layout kept in place and where it put it. While the user hasn't scrolled since, the next one
+    // keeps the same photo: opening and closing the lightbox changes the width twice, and picking a new photo each
+    // time would creep up the page.
+    private (JustifiedGridAnchor Anchor, double Top)? keptAnchor;
     private int gridGeneration;
     private bool gridChanged;
-    private bool loadMoreObserverDirty;
     private bool disposed;
     private DotNetObjectReference<ActorPhotos>? dotNetRef;
     private List<GlobalActorPhotoItem> FilteredPhotos { get; set; } = [];
-    private IReadOnlyList<TimelineGroup> allTimelineGroups = [];
-    private IReadOnlyList<TimelineGroup> TimelineGroups { get; set; } = [];
+    private IReadOnlyList<TimelineGroup> timelineGroups = [];
+    private IReadOnlyList<RenderedSection> RenderedSections { get; set; } = [];
 
     private enum PhotoDensity { Small, Medium, Large }
 
+    // For the loading skeleton only: phones use smaller tiles, so the real height comes from the browser.
     private static double TileHeightFor(PhotoDensity d) => d switch
     {
         PhotoDensity.Small => 150,
         PhotoDensity.Large => 320,
-        _ => JustifiedGridLayout.TileHeight
+        _ => JustifiedGridLayout.DefaultTileHeight
     };
 
     private enum AlbumFilterOption { All, InAlbum, Uncategorized }
 
-    private sealed record TimelineGroup(string PeriodHeading, IReadOnlyList<GlobalActorPhotoItem> Photos, int TotalCount);
+    private sealed record TimelineGroup(string PeriodHeading, List<GlobalActorPhotoItem> Photos);
+
+    private sealed record RenderedSection(
+        TimelineGroup Group, IReadOnlyList<GlobalActorPhotoItem> Photos, double SpaceAbove, double SpaceBelow, bool IsCut);
+
+    private static string Px(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
 
     protected override async Task OnInitializedAsync()
     {
@@ -255,7 +272,7 @@ else
     {
         density = value;
         menus.Close();
-        // Row height changes the placeholder's reserved height; the DOM grid itself is CSS-driven.
+        // The class sets the new tile height; the browser then reports it (OnLayoutMetricsChanged).
         StateHasChanged();
     }
 
@@ -340,96 +357,93 @@ else
         StateHasChanged();
     }
 
-    private void ApplyPhotos(List<GlobalActorPhotoItem> photos, bool resetVisibleCount = true)
+    private void ApplyPhotos(List<GlobalActorPhotoItem> photos, bool resetPosition = true)
     {
         FilteredPhotos = photos;
-        // A new query result can reorder or drop the open photo, so the lightbox closes with it.
-        if (resetVisibleCount) activeLightboxIndex = -1;
-        allTimelineGroups = GetTimelineGroups();
-        if (resetVisibleCount) visiblePhotoCount = PhotoBatchSize;
+        if (resetPosition)
+        {
+            // A new query result can reorder or drop the open photo, so the lightbox closes with it.
+            activeLightboxIndex = -1;
+            viewportTop = 0;
+        }
+        keptAnchor = null;
+        timelineGroups = GetTimelineGroups();
+        layout = CreateLayout();
         gridGeneration++;
-        RebuildVisibleGroups();
+        gridChanged = true;
+        RebuildWindow();
     }
 
-    private void RebuildVisibleGroups()
+    private JustifiedGridLayout? CreateLayout() => metrics is { } measured
+        ? new JustifiedGridLayout(timelineGroups.Select(g => g.Photos.Select(p => p.AspectRatio)), measured)
+        : null;
+
+    private void RebuildWindow()
     {
-        var remaining = visiblePhotoCount;
-        var groups = new List<TimelineGroup>();
-        foreach (var group in allTimelineGroups)
+        if (layout is null)
+        {
+            window = null;
+            RenderedSections = FirstPhotos();
+            return;
+        }
+
+        var overscan = Math.Max(MinOverscanPx, viewportHeight * 1.5);
+        window = layout.Slice(viewportTop - overscan, viewportTop + viewportHeight + overscan);
+        RenderedSections = [.. window.Sections.Select(s => new RenderedSection(
+            timelineGroups[s.Group], timelineGroups[s.Group].Photos.GetRange(s.Start, s.Count), s.SpaceAbove, s.SpaceBelow, s.IsCut))];
+    }
+
+    private List<RenderedSection> FirstPhotos()
+    {
+        var remaining = InitialPhotoCount;
+        var sections = new List<RenderedSection>();
+        foreach (var group in timelineGroups)
         {
             if (remaining <= 0) break;
             var count = Math.Min(remaining, group.Photos.Count);
-            groups.Add(count == group.Photos.Count
-                ? group
-                : group with { Photos = group.Photos.Take(count).ToList() });
+            sections.Add(new RenderedSection(group, group.Photos.GetRange(0, count), 0, 0, count < group.Photos.Count));
             remaining -= count;
         }
-        TimelineGroups = groups;
-        gridChanged = true;
+        return sections;
     }
 
+    // The part of the timeline on screen is no longer well inside the rendered window.
     [JSInvokable]
-    public void LoadMorePhotos(int generation)
+    public void SetViewport(int generation, double top, double height)
     {
-        if (disposed || generation != gridGeneration || visiblePhotoCount >= FilteredPhotos.Count) return;
-        visiblePhotoCount = Math.Min(visiblePhotoCount + PhotoBatchSize, FilteredPhotos.Count);
-        RebuildVisibleGroups();
+        if (disposed || generation != gridGeneration || layout is null || !TrySetViewport(top, height)) return;
+        RebuildWindow();
         StateHasChanged();
     }
 
-    // Reports the real grid width and per-section heading overhead (measured from the DOM) so the
-    // placeholder below can reserve the exact height the not-yet-rendered photos will occupy,
-    // instead of letting the scrollbar grow as each batch mounts.
-    [JSInvokable]
-    public void OnLayoutMetricsChanged(double width, double sectionOverhead)
+    private bool TrySetViewport(double top, double height)
     {
-        if (disposed || width <= 0 || double.IsNaN(width) || double.IsNaN(sectionOverhead)) return;
-        var changed = Math.Abs(containerWidth - width) > 0.5 || Math.Abs(sectionOverheadPx - sectionOverhead) > 0.5;
-        containerWidth = width;
-        sectionOverheadPx = Math.Max(sectionOverhead, 0);
-        if (changed)
-        {
-            // The placeholder div this renders may be newly appearing (or resizing) as a result -
-            // the "load more" trigger needs to be (re-)attached to it once the DOM reflects that.
-            loadMoreObserverDirty = true;
-            StateHasChanged();
-        }
+        if (!double.IsFinite(top) || !double.IsFinite(height)) return false;
+        viewportTop = top;
+        viewportHeight = Math.Clamp(height, 0, MaxViewportHeight);
+        return true;
     }
 
-    // The exact pixel height the photos beyond the currently rendered batch will occupy once
-    // rendered, computed from their real aspect ratios and the real container width (not an
-    // estimate) so it can be reserved without creating a DOM tile per unrendered photo.
-    private double PlaceholderHeightPx
+    /// <summary>The browser measured a new layout (the first one, a resize or another size). Returns where the
+    /// viewport has to move to so it keeps showing the photos it showed at <paramref name="top"/>.</summary>
+    [JSInvokable]
+    public double OnLayoutMetricsChanged(double width, double headingHeight, double sectionGap, double tileHeight, double top, double height)
     {
-        get
+        if (disposed || !(width > 0 && headingHeight >= 0 && sectionGap >= 0 && tileHeight > 0)
+            || !double.IsFinite(width + headingHeight + sectionGap + tileHeight) || !TrySetViewport(top, height)) return top;
+
+        var previous = layout;
+        metrics = new JustifiedGridMetrics(width, headingHeight, sectionGap, tileHeight);
+        layout = CreateLayout()!;
+        if (previous is not null && top > 0)
         {
-            if (containerWidth <= 0) return 0;
-
-            var tileHeight = TileHeightFor(density);
-            var remaining = visiblePhotoCount;
-            var height = 0.0;
-            foreach (var group in allTimelineGroups)
-            {
-                if (remaining <= 0)
-                {
-                    // Entire group unrendered - its heading isn't in the DOM either.
-                    height += sectionOverheadPx;
-                    height += JustifiedGridLayout.CalculateHeight(group.Photos.Select(p => p.AspectRatio), containerWidth, tileHeight);
-                    continue;
-                }
-
-                var count = Math.Min(remaining, group.Photos.Count);
-                remaining -= count;
-                if (count < group.Photos.Count)
-                {
-                    // Group is rendered but truncated - its heading is already in the DOM.
-                    height += JustifiedGridLayout.CalculateHeight(
-                        group.Photos.Skip(count).Select(p => p.AspectRatio), containerWidth, tileHeight);
-                }
-            }
-
-            return height;
+            var anchor = keptAnchor is { } kept && Math.Abs(kept.Top - top) <= 1 ? kept.Anchor : previous.AnchorAt(top);
+            viewportTop = Math.Max(0, layout.PositionOf(anchor));
+            keptAnchor = (anchor, viewportTop);
         }
+        RebuildWindow();
+        StateHasChanged();
+        return viewportTop;
     }
 
     private IReadOnlyList<TimelineGroup> GetTimelineGroups()
@@ -441,20 +455,20 @@ else
         {
             return items
                 .GroupBy(p => p.ActorDisplayName)
-                .Select(g => new TimelineGroup(g.Key, g.ToList(), g.Count()))
+                .Select(g => new TimelineGroup(g.Key, g.ToList()))
                 .ToList();
         }
 
         if (sort == "random")
         {
-            return [new TimelineGroup("All Photos", items, items.Count)];
+            return [new TimelineGroup("All Photos", items)];
         }
 
         return items
             .GroupBy(p => new { p.UploadedAt.Year, p.UploadedAt.Month })
             .Select(g => new TimelineGroup(
                 new DateTime(g.Key.Year, g.Key.Month, 1).ToString("MMMM yyyy", CultureInfo.InvariantCulture),
-                g.ToList(), g.Count()))
+                g.ToList()))
             .ToList();
     }
 
@@ -520,22 +534,6 @@ else
                 }
             }
         }
-
-        if (loadMoreObserverDirty && jsModule is not null)
-        {
-            loadMoreObserverDirty = false;
-            try
-            {
-                await jsModule.InvokeVoidAsync("refreshLoadMoreObserver");
-            }
-            catch (JSDisconnectedException)
-            {
-            }
-            catch (JSException ex)
-            {
-                Logger.LogDebug(ex, "Could not refresh the photo grid's load-more observer");
-            }
-        }
     }
 
     public async ValueTask DisposeAsync()
@@ -567,7 +565,7 @@ else
             {
                 queryVersion++; // an in-flight query would bring the deleted photo back
                 totalPhotoCount = totalPhotoCount is { } total ? total - 1 : null;
-                ApplyPhotos([.. FilteredPhotos.Where(p => p.Id != photoToDelete.Id)], resetVisibleCount: false);
+                ApplyPhotos([.. FilteredPhotos.Where(p => p.Id != photoToDelete.Id)], resetPosition: false);
                 var photos = FilteredPhotos;
                 if (photos.Count == 0)
                 {

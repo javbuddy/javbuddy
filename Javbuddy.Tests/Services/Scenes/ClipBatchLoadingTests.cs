@@ -163,6 +163,75 @@ public sealed class ClipBatchLoadingTests : IDisposable
         Assert.Empty(await apexes.GetApexesForMoviesAsync([]));
     }
 
+    [Fact]
+    public async Task AMoviesClips_AreWhatEachServiceLoadsForItself_AndReadTheClipsAndCastOnce()
+    {
+        var ids = await SeedAsync();
+        var service = new MovieClipService(factory, scenes, highlights, apexes);
+
+        foreach (var id in ids)
+        {
+            selects.Reset();
+            var clips = await service.GetClipsAsync(id);
+            var together = selects.Count;
+
+            selects.Reset();
+            Assert.Equal(Json(await scenes.GetScenesAsync(id)), Json(clips.Scenes));
+            Assert.Equal(Json(await highlights.GetHighlightsAsync(id)), Json(clips.Highlights));
+            Assert.Equal(Json(await apexes.GetApexesAsync(id)), Json(clips.Apexes));
+            var separately = selects.Count;
+
+            // Each service loads the cast and all clips with their actors for itself; together that happens once, and what
+            // each adds is one query for its tags, one for its exclusions and at most one for its media.
+            selects.Reset();
+            await using (var db = await factory.CreateDbContextAsync()) await ClipAssignments.LoadClipsAsync(db, [id], default);
+            Assert.Equal(separately - 2 * selects.Count, together);
+            Assert.InRange(together - selects.Count, 6, 9);
+        }
+    }
+
+    [Fact]
+    public async Task Clips_ListActorsByNameWithTiesById_AndTagsWithTheirParent()
+    {
+        int movieId;
+        int[] twins;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            // Both display as "Aoi Rin".
+            Actor[] cast = [new() { FirstName = "Rin", LastName = "Aoi" }, new() { FirstName = "Aoi Rin" }, new() { FirstName = "Yua" }];
+            var parent = new Tag { Name = "Zone" };
+            Tag[] tags = [new() { Name = "Beach", ParentTag = parent }, new() { Name = "Alpha" }];
+            var movie = new Movie { Code = "TIE-001", MediaDurationSeconds = 600, MovieActors = { new MovieActor { Actor = cast[0] }, new MovieActor { Actor = cast[1] }, new MovieActor { Actor = cast[2] } } };
+            db.AddRange(tags);
+            db.Add(movie);
+            await db.SaveChangesAsync();
+            movieId = movie.Id;
+            twins = [.. cast.Take(2).Select(a => a.Id).Order()];
+            db.Scenes.Add(new Scene
+            {
+                MovieId = movieId,
+                StartSeconds = 0,
+                SceneActors = { new SceneActor { MovieId = movieId, ActorId = twins[1] }, new SceneActor { MovieId = movieId, ActorId = twins[0] } },
+                SceneTags = { new SceneTag { TagId = tags[0].Id, PropagatesDown = true }, new SceneTag { TagId = tags[1].Id } },
+            });
+            db.MovieHighlights.Add(new MovieHighlight { MovieId = movieId, StartSeconds = 0, EndSeconds = 10, HighlightTags = { new HighlightTag { TagId = tags[0].Id, PropagatesDown = true }, new HighlightTag { TagId = tags[1].Id } } });
+            db.MovieApexes.Add(new MovieApex { MovieId = movieId, Seconds = 5, ApexTags = { new ApexTag { TagId = tags[0].Id }, new ApexTag { TagId = tags[1].Id } } });
+            await db.SaveChangesAsync();
+        }
+
+        var clips = await new MovieClipService(factory, scenes, highlights, apexes).GetClipsAsync(movieId);
+
+        var scene = Assert.Single(clips.Scenes);
+        Assert.Equal(twins, scene.Actors.Select(a => a.ActorId));
+        Assert.Equal(twins, scene.EffectiveActors.Actors.Select(a => a.ActorId));
+        (string, string?, bool)[] passedDown = [("Alpha", null, false), ("Beach", "Zone", true)];
+        Assert.Equal(passedDown, scene.Tags.Select(t => (t.Name, t.ParentName, t.PropagatesDown)));
+        Assert.Equal(passedDown, Assert.Single(clips.Highlights).Tags.Select(t => (t.Name, t.ParentName, t.PropagatesDown)));
+        var apex = Assert.Single(clips.Apexes);
+        Assert.Equal([("Alpha", null, false), ("Beach", "Zone", false)], apex.Tags.Select(t => (t.Name, t.ParentName, t.PropagatesDown)));
+        Assert.Equal(3, apex.CastCount);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("Aika")]

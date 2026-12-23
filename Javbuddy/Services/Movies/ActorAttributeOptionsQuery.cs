@@ -40,19 +40,28 @@ public static class ActorAttributeOptionsQuery
             .OrderBy(c => c.Length).ThenBy(c => c, StringComparer.Ordinal)
             .ToList();
 
-        // One aggregate over the appearances (this runs on every filter click). Ages are exact ages on release,
-        // the same arithmetic as MovieFilterPredicates, so the slider never offers an age nobody had.
+        // One aggregate (this runs on every filter click). An actor's youngest and oldest ages are those on her first and
+        // last release, so the date arithmetic, most of the time on SQLite, runs once per actor instead of once per
+        // appearance. Ages are exact ages on release, the same arithmetic as MovieFilterPredicates, so the slider never
+        // offers an age nobody had.
         var todayDate = today.ToDateTime(TimeOnly.MinValue);
+        // Grouped by the joined actor's id: by the cast link's, SQLite looks up every movie before it checks which links count
+        // for the Apexes filter.
+        var careers = appearances
+            .GroupBy(a => a.Actor.Id)
+            .Select(g => new { ActorId = g.Key, First = g.Min(a => a.Release ?? todayDate), Last = g.Max(a => a.Release ?? todayDate) });
         // GroupBy(_ => 1) yields at most one row; reading it client-side avoids EF's "First without OrderBy" warning.
-        var totals = (await appearances
-            .Select(a => new
+        var totals = (await careers
+            .Join(db.Actors, c => c.ActorId, a => a.Id, (c, a) => new
             {
-                a.Actor.HeightCm,
-                a.Actor.Bust,
-                a.Actor.Waist,
-                a.Actor.Hips,
-                Age = a.Actor.BirthDate == null ? (int?)null :
-                    (a.Release ?? todayDate).Year - a.Actor.BirthDate.Value.Year - (((a.Release ?? todayDate).Month < a.Actor.BirthDate.Value.Month || ((a.Release ?? todayDate).Month == a.Actor.BirthDate.Value.Month && (a.Release ?? todayDate).Day < a.Actor.BirthDate.Value.Day)) ? 1 : 0),
+                a.HeightCm,
+                a.Bust,
+                a.Waist,
+                a.Hips,
+                Youngest = a.BirthDate == null ? (int?)null :
+                    c.First.Year - a.BirthDate.Value.Year - ((c.First.Month < a.BirthDate.Value.Month || (c.First.Month == a.BirthDate.Value.Month && c.First.Day < a.BirthDate.Value.Day)) ? 1 : 0),
+                Oldest = a.BirthDate == null ? (int?)null :
+                    c.Last.Year - a.BirthDate.Value.Year - ((c.Last.Month < a.BirthDate.Value.Month || (c.Last.Month == a.BirthDate.Value.Month && c.Last.Day < a.BirthDate.Value.Day)) ? 1 : 0),
             })
             .GroupBy(_ => 1)
             .Select(g => new
@@ -65,8 +74,8 @@ public static class ActorAttributeOptionsQuery
                 WaistMax = g.Max(a => a.Waist),
                 HipsMin = g.Min(a => a.Hips),
                 HipsMax = g.Max(a => a.Hips),
-                AgeMin = g.Min(a => a.Age),
-                AgeMax = g.Max(a => a.Age),
+                AgeMin = g.Min(a => a.Youngest),
+                AgeMax = g.Max(a => a.Oldest),
             })
             .ToListAsync(ct)).SingleOrDefault();
 

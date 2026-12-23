@@ -66,9 +66,9 @@ public interface IMovieSceneService
     /// number of queries however many movies there are. Every id is in the result.</summary>
     Task<IReadOnlyDictionary<int, IReadOnlyList<SceneItem>>> GetScenesForMoviesAsync(IReadOnlyCollection<int> movieIds, CancellationToken ct = default);
 
-    /// <summary>As above, from effective actors the caller already loaded (<see cref="ClipAssignments"/>) for the
+    /// <summary>As above, from clips the caller already loaded (<see cref="ClipAssignments"/>) for the
     /// same movies, so a caller reading scenes, highlights and apexes together loads them once.</summary>
-    Task<IReadOnlyDictionary<int, IReadOnlyList<SceneItem>>> GetScenesForMoviesAsync(IReadOnlyCollection<int> movieIds, IReadOnlyDictionary<int, ClipActorsResult> effective, CancellationToken ct = default);
+    Task<IReadOnlyDictionary<int, IReadOnlyList<SceneItem>>> GetScenesForMoviesAsync(IReadOnlyCollection<int> movieIds, LoadedMovieClips clips, CancellationToken ct = default);
 
     Task<SceneOperationResult> AddSceneAsync(int movieId, double startSeconds, double? endSeconds, string? title, CancellationToken ct = default);
 
@@ -114,26 +114,24 @@ public class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory, IScene
     {
         var ids = movieIds.Distinct().ToList();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await GetScenesForMoviesAsync(db, ids, await ClipAssignments.LoadEffectiveActorsAsync(db, ids, ct), ct);
+        return await GetScenesForMoviesAsync(db, ids, await ClipAssignments.LoadClipsAsync(db, ids, ct), ct);
     }
 
-    public async Task<IReadOnlyDictionary<int, IReadOnlyList<SceneItem>>> GetScenesForMoviesAsync(IReadOnlyCollection<int> movieIds, IReadOnlyDictionary<int, ClipActorsResult> effective, CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<int, IReadOnlyList<SceneItem>>> GetScenesForMoviesAsync(IReadOnlyCollection<int> movieIds, LoadedMovieClips clips, CancellationToken ct = default)
     {
         var ids = movieIds.Distinct().ToList();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await GetScenesForMoviesAsync(db, ids, effective, ct);
+        return await GetScenesForMoviesAsync(db, ids, clips, ct);
     }
 
-    private async Task<IReadOnlyDictionary<int, IReadOnlyList<SceneItem>>> GetScenesForMoviesAsync(AppDbContext db, List<int> ids, IReadOnlyDictionary<int, ClipActorsResult> effective, CancellationToken ct)
+    private async Task<IReadOnlyDictionary<int, IReadOnlyList<SceneItem>>> GetScenesForMoviesAsync(AppDbContext db, List<int> ids, LoadedMovieClips clips, CancellationToken ct)
     {
-        var durations = (await db.Movies.Where(m => ids.Contains(m.Id)).Select(m => new { m.Id, m.MediaDurationSeconds }).ToListAsync(ct))
-            .ToDictionary(m => m.Id, m => m.MediaDurationSeconds);
-        var scenes = await db.ReadSnapshotAsync(() => db.Scenes.AsNoTracking()
-            .Where(s => ids.Contains(s.MovieId))
-            .Include(s => s.SceneActors).ThenInclude(sa => sa.MovieActor).ThenInclude(ma => ma.Actor)
-            .Include(s => s.SceneTags).ThenInclude(st => st.Tag).ThenInclude(t => t.ParentTag)
-            .ToListAsync(ct), ct);
-        var sceneIds = scenes.Select(s => s.Id).ToList();
+        var sceneIds = ids.SelectMany(id => clips.Rows.Scenes[id]).Select(s => s.Id).ToList();
+        var tags = (await db.SceneTags.AsNoTracking()
+                .Where(st => sceneIds.Contains(st.SceneId))
+                .Select(st => new { st.SceneId, Tag = new SceneTagItem(st.TagId, st.Tag.Name, st.Tag.ParentTag != null ? st.Tag.ParentTag.Name : null) { PropagatesDown = st.PropagatesDown } })
+                .ToListAsync(ct))
+            .ToLookup(st => st.SceneId, st => st.Tag);
         var exclusions = (await db.SceneTagExclusions.AsNoTracking().Where(e => ids.Contains(e.MovieId)).Select(e => new { e.SceneId, e.TagId }).ToListAsync(ct))
             .ToLookup(e => e.SceneId, e => e.TagId);
         // Only media /scene-image would serve counts: sampled for the scene's current range, a variant
@@ -145,17 +143,15 @@ public class MovieSceneService(IDbContextFactory<AppDbContext> dbFactory, IScene
         long? MediaVersion(ResolvedScene resolved, string variant) =>
             media.Of(resolved.Scene.Id, variant, SceneMediaService.Window(resolved.Scene.StartSeconds, resolved.EffectiveEndSeconds, sources.GetValueOrDefault(resolved.Scene.MovieId)));
 
-        var scenesByMovie = scenes.ToLookup(s => s.MovieId);
-        return ids.ToDictionary(id => id, id => (IReadOnlyList<SceneItem>)SceneRanges.ResolveEffectiveRanges(scenesByMovie[id].ToList(), durations.GetValueOrDefault(id))
+        return ids.ToDictionary(id => id, id => (IReadOnlyList<SceneItem>)SceneRanges.ResolveEffectiveRanges(clips.Rows.Scenes[id].ToList(), clips.Rows.Durations.GetValueOrDefault(id))
             .Select(r => new SceneItem(r.Scene.Id, r.Position, r.DisplayTitle, r.Scene.Title, r.Scene.StartSeconds, r.Scene.EndSeconds, r.EffectiveEndSeconds)
             {
                 Actors = r.Scene.SceneActors
                     .Select(sa => new SceneActorItem(sa.ActorId, sa.MovieActor.Actor.DisplayName))
                     .OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
                     .ToList(),
-                EffectiveActors = effective[id].Scenes.GetValueOrDefault(r.Scene.Id, EffectiveActors.None),
-                Tags = r.Scene.SceneTags
-                    .Select(st => new SceneTagItem(st.TagId, st.Tag.Name, st.Tag.ParentTag?.Name) { PropagatesDown = st.PropagatesDown })
+                EffectiveActors = clips.EffectiveActors[id].Scenes.GetValueOrDefault(r.Scene.Id, EffectiveActors.None),
+                Tags = tags[r.Scene.Id]
                     .OrderBy(t => t.ParentName ?? t.Name, StringComparer.OrdinalIgnoreCase)
                     .ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
                     .ToList(),
