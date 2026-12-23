@@ -26,21 +26,25 @@ internal static class UiEventExtensions
         .GetMethod("GetBunitContext", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, [typeof(INode)])!
         .CreateDelegate<Func<INode, BunitContext?>>();
 
-    public static void Click(this IElement element) => Finish(element, element.ClickAsync(new MouseEventArgs()));
+    public static void Click(this IElement element) => Finish(element, () => element.ClickAsync(new MouseEventArgs()));
 
-    public static void Change(this IElement element, string value) => Finish(element, element.ChangeAsync(value));
+    public static void Change(this IElement element, string value) => Finish(element, () => element.ChangeAsync(value));
 
-    public static void Change(this IElement element, bool value) => Finish(element, element.ChangeAsync(value));
+    public static void Change(this IElement element, bool value) => Finish(element, () => element.ChangeAsync(value));
 
-    public static void Submit(this IElement element) => Finish(element, element.SubmitAsync());
+    public static void Submit(this IElement element) => Finish(element, () => element.SubmitAsync());
 
-    public static void KeyDown(this IElement element, KeyboardEventArgs args) => Finish(element, element.KeyDownAsync(args));
+    public static void KeyDown(this IElement element, KeyboardEventArgs args) => Finish(element, () => element.KeyDownAsync(args));
 
-    private static void Finish(IElement element, Task handler)
+    private static void Finish(IElement element, Func<Task> raise)
     {
+        // Looked up first: the event may remove the element from the page.
+        var context = ContextOf(element);
+        var handler = raise();
+
         // Queued behind the handler, so once this has run the handler has too, at least up to its first real wait. Without
         // it, a slow machine could use up the wait below while the event was still in the queue.
-        if (!handler.IsCompleted && ContextOf(element) is { } context)
+        if (!handler.IsCompleted && context is not null)
         {
             var reached = context.Renderer.Dispatcher.InvokeAsync(() => { });
             Task.WhenAny(handler, reached, Task.Delay(BusyRendererWait)).GetAwaiter().GetResult();
