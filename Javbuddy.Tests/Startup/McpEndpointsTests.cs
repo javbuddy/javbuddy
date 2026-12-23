@@ -508,6 +508,42 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.Equal([approved.Id], await ReadAsync(db => db.MovieTags.Where(mt => mt.MovieId == movie.Id).Select(mt => mt.TagId).ToListAsync()));
     }
 
+    // MCP-16 (#308): tag names are unique, so a name fits two tags only when one is named like the other's label.
+    [Fact]
+    public async Task ATagNameSeveralTagsMatch_IsAnErrorListingThem_AndTagsNothing()
+    {
+        var movie = await SeedAsync(new Movie { Code = "MCPTAGAMB-1" });
+        var parent = await SeedAsync(new Tag { Name = "Mcpamb Parent" });
+        var subtag = await SeedAsync(new Tag { Name = "Mcpamb Sub", ParentTagId = parent.Id });
+        var topLevel = await SeedAsync(new Tag { Name = "Mcpamb Parent › Mcpamb Sub" });
+        await using var client = await ConnectAsync(factory);
+        const string label = "mcpamb parent › mcpamb sub";
+        var expected = $"Invalid arguments: \"{label}\" matches several tags: ";
+
+        foreach (var (tool, args) in new (string, Dictionary<string, object?>)[]
+        {
+            ("tag_movie", new() { ["movieId"] = movie.Id, ["tagName"] = label }),
+            ("list_movies", new() { ["tagName"] = label }),
+            ("find_clips", new() { ["kind"] = "scene", ["tagName"] = label }),
+        })
+        {
+            var refused = await CallAsync(client, tool, args);
+
+            Assert.True(refused.IsError, tool);
+            Assert.StartsWith(expected, Text(refused));
+            Assert.Contains($"Mcpamb Parent › Mcpamb Sub (id {subtag.Id})", Text(refused));
+            Assert.Contains($"Mcpamb Parent › Mcpamb Sub (id {topLevel.Id}, a top-level tag)", Text(refused));
+            Assert.EndsWith("Pass tagId instead. (arguments: tagName)", Text(refused));
+        }
+        Assert.False(await ReadAsync(db => db.MovieTags.AnyAsync(mt => mt.MovieId == movie.Id)));
+
+        // Its id, or a name only one of them has, still names the tag.
+        Structured(await CallAsync(client, "tag_movie", new() { ["movieId"] = movie.Id, ["tagName"] = "Mcpamb Parent##Mcpamb Sub" }));
+        Assert.Equal([subtag.Id], await ReadAsync(db => db.MovieTags.Where(mt => mt.MovieId == movie.Id).Select(mt => mt.TagId).ToListAsync()));
+        Structured(await CallAsync(client, "tag_movie", new() { ["movieId"] = movie.Id, ["tagId"] = topLevel.Id }));
+        Assert.Equal(2, await ReadAsync(db => db.MovieTags.CountAsync(mt => mt.MovieId == movie.Id)));
+    }
+
     [Fact]
     public async Task TagMovie_ATagHeldOnlyThroughAClip_BecomesTheMoviesOwn()
     {

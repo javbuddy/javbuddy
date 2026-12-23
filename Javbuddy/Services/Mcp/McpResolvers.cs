@@ -68,15 +68,14 @@ public static class McpResolvers
             case 1:
                 return await actors.GetByIdAsync(hits[0].Id, ct) is { } single ? ApiOutcome.Ok(single) : ApiError.ActorNotFound(hits[0].Id);
             default:
-                var listed = string.Join(", ", hits.Take(MaxListedCandidates).Select(h => $"{h.DisplayName} (id {h.Id})"));
-                var more = hits.Count > MaxListedCandidates ? $", and {hits.Count - MaxListedCandidates} more" : "";
-                return ApiError.Invalid("name", $"\"{trimmed}\" matches several actors: {listed}{more}. Pass the actor's id instead.");
+                return ApiError.Invalid("name", $"\"{trimmed}\" matches several actors: {Listed(hits, h => $"{h.DisplayName} (id {h.Id})")}. Pass the actor's id instead.");
         }
     }
 
     /// <summary>Exactly one of <paramref name="id"/> and <paramref name="name"/>, as a tag (not an actor tag). A name
-    /// matches a tag's name, or a subtag's "Parent › Name" or "Parent##Name", ignoring case. With
-    /// <paramref name="approvedOnly"/>, a tag still awaiting review is refused. No tag is ever created.</summary>
+    /// matches a tag's name, or a subtag's "Parent › Name" or "Parent##Name", ignoring case; several matches are an error
+    /// listing them, so the caller can pick an id. With <paramref name="approvedOnly"/>, a tag still awaiting review is
+    /// refused. No tag is ever created.</summary>
     public static async Task<ApiOutcome<TagListItem>> ResolveTagAsync(int? id, string? name, bool approvedOnly, ITagService tags, CancellationToken ct)
     {
         var hasName = !string.IsNullOrWhiteSpace(name);
@@ -97,11 +96,16 @@ public static class McpResolvers
         else
         {
             var trimmed = name!.Trim();
-            tag = FindByName(await tags.GetTagsAsync(LastSegment(trimmed), TagSortOrder.NameAsc, ct), trimmed);
-            if (tag is null)
+            var matches = FindByName(await tags.GetTagsAsync(LastSegment(trimmed), TagSortOrder.NameAsc, ct), trimmed);
+            if (matches.Count == 0)
             {
                 return ApiError.NotFound($"No tag is named \"{trimmed}\". list_tags shows the tags; a tag is never created from here.");
             }
+            if (matches.Count > 1)
+            {
+                return ApiError.Invalid("tagName", $"\"{trimmed}\" matches several tags: {Listed(matches, t => $"{TagLabel.Format(t.ParentTagName, t.Name)} (id {t.Id}{(t.ParentTagName is null ? ", a top-level tag" : "")})")}. Pass tagId instead.");
+            }
+            tag = matches[0];
         }
 
         if (approvedOnly && tag.NeedsReview)
@@ -126,16 +130,20 @@ public static class McpResolvers
     private static ApiError AwaitingReview(string? parentName, string name) =>
         ApiError.Unprocessable($"The tag \"{TagLabel.Format(parentName, name)}\" is awaiting review. Approve it first (approve_tags), or use an approved tag.");
 
-    /// <summary>The tag <paramref name="name"/> names among <paramref name="candidates"/>: by its name, else as a
-    /// subtag's label ("Parent › Name" or "Parent##Name"), ignoring case.</summary>
-    public static TagListItem? FindByName(IEnumerable<TagListItem> candidates, string name)
+    private static string Listed<T>(IReadOnlyList<T> candidates, Func<T, string> label)
     {
-        var list = candidates.ToList();
-        return list.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase))
-            ?? list.FirstOrDefault(t => t.ParentTagName is { } parent
-                && (string.Equals(TagLabel.Format(parent, t.Name), name, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals($"{parent}{Tag.HierarchyDelimiter}{t.Name}", name, StringComparison.OrdinalIgnoreCase)));
+        var listed = string.Join(", ", candidates.Take(MaxListedCandidates).Select(label));
+        return candidates.Count > MaxListedCandidates ? $"{listed}, and {candidates.Count - MaxListedCandidates} more" : listed;
     }
+
+    /// <summary>The tags <paramref name="name"/> names among <paramref name="candidates"/>: by their name, or as a
+    /// subtag's label ("Parent › Name" or "Parent##Name"), ignoring case. Tag names are unique, so there are several
+    /// only when one tag is itself named like another's label.</summary>
+    private static List<TagListItem> FindByName(IEnumerable<TagListItem> candidates, string name) =>
+        [.. candidates.Where(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase)
+            || (t.ParentTagName is { } parent
+                && (string.Equals(TagLabel.Format(parent, t.Name), name, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals($"{parent}{Tag.HierarchyDelimiter}{t.Name}", name, StringComparison.OrdinalIgnoreCase))))];
 
     // The tag search matches a tag's own name or its parent's, so a "Parent › Name" label is searched by its name.
     private static string LastSegment(string name)

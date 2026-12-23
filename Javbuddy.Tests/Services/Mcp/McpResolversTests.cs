@@ -157,6 +157,32 @@ public sealed class McpResolversTests
         await tags.Received(1).GetTagsAsync(Arg.Is<string>(s => s.Equals("Drama", StringComparison.OrdinalIgnoreCase)), TagSortOrder.NameAsc, Arg.Any<CancellationToken>());
     }
 
+    // MCP-16 (#308): the first match used to be taken without a word.
+    [Theory]
+    [InlineData("drama")]
+    [InlineData("Genre › Drama")]
+    public async Task ResolveTag_ANameSeveralTagsMatch_IsInvalid_ListingEachWithItsId(string name)
+    {
+        tags.GetTagsAsync(Arg.Any<string>(), TagSortOrder.NameAsc, Arg.Any<CancellationToken>())
+            .Returns([TagItem(5, "Drama", parent: "Genre"), TagItem(6, name), TagItem(7, "Melodrama")]);
+
+        var outcome = await McpResolvers.ResolveTagAsync(null, name, approvedOnly: true, tags, default);
+
+        Assert.Equal(ApiErrorKind.Invalid, outcome.Error!.Kind);
+        Assert.Equal($"\"{name}\" matches several tags: Genre › Drama (id 5), {name} (id 6, a top-level tag). Pass tagId instead.", outcome.Error.Message);
+        Assert.Equal(["tagName"], outcome.Error.FieldErrors!.Keys);
+    }
+
+    [Fact]
+    public async Task ResolveTag_AFullLabel_PicksItsSubtag_AmongOthersOfThatName()
+    {
+        tags.GetTagsAsync(Arg.Any<string>(), TagSortOrder.NameAsc, Arg.Any<CancellationToken>())
+            .Returns([TagItem(5, "Drama", parent: "Genre"), TagItem(6, "Drama", parent: "Mood")]);
+
+        Assert.Equal(6, (await McpResolvers.ResolveTagAsync(null, "Mood › Drama", approvedOnly: true, tags, default)).Value!.Id);
+        Assert.Equal(ApiErrorKind.Invalid, (await McpResolvers.ResolveTagAsync(null, "Drama", approvedOnly: true, tags, default)).Error!.Kind);
+    }
+
     [Fact]
     public async Task ResolveTag_AwaitingReview_IsRefusedOnlyWhenApprovedOnly()
     {
