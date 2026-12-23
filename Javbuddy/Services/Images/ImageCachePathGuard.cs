@@ -67,7 +67,8 @@ public static class ImageCachePathGuard
         return $"The image cache path (ImageCache__Path) {Describe(cache, realCache)} is not a dedicated directory: {string.Join("; ", problems)}. "
             + "The image cache is disposable and cache maintenance deletes files under it, so ImageCache__Path must be a "
             + "dedicated directory that holds nothing else. Point it at its own folder (for example /cache in Docker, or "
-            + "<ContentRoot>/cache, the default when it's unset).";
+            + "<ContentRoot>/cache, the default when it's unset); the images are cached again. To keep it where it is instead, "
+            + "move each folder named above out of it, with its files, while Javbuddy is stopped, and change that folder's setting (or link) to match.";
     }
 
     private static string Describe(string path, string realPath) =>

@@ -47,6 +47,7 @@ public sealed class ImageCachePathGuardTests : IDisposable
         var message = RefusalOf(Config(cache: cache, keys: Path.Combine(cache, subfolder)));
 
         Assert.Contains("DataProtection__KeysPath", message);
+        Assert.Contains("move each folder named above out of it, with its files", message);
     }
 
     [Theory]
