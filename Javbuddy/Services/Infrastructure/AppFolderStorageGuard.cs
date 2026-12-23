@@ -49,7 +49,7 @@ public static class AppFolderStorageGuard
         return $"Javbuddy can't store its files in its own program folder '{appFolder}', which is read-only for it: {string.Join("; ", problems)}. "
             + "Remove the setting to use the Docker image's default (under /data, /cache or /objects), or set it to an absolute "
             + "path on a mounted volume that the container's user can write to. A relative or empty path ends up in the program folder. "
-            + "Files an earlier version kept there are in the old container: copy them out (docker cp) before you delete it.";
+            + "Files an earlier version kept there are only in its old container: if you still have that, copy them out (docker cp) before you delete it.";
     }
 
     /// <summary>Tries to create a file in the folder, or in the nearest parent that exists. Returns the error, or null when
