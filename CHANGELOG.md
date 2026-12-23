@@ -11,6 +11,25 @@ Conventions:
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-23
+
+**Before you update from 0.16.1 or earlier**
+
+Most setups that use the image's own paths (`/data`, `/cache`, `/objects`) on volumes need no changes. Check these first:
+
+1. **Make a backup** on System → Backups and download it. The database upgrade is one-way, so that backup is your way back to the old version. 0.17.0 also writes one itself before it changes anything, listed as *Pre-upgrade* ([Upgrading](docs/getting-started.md#upgrading)).
+2. **Docker: is one of your storage paths relative or under `/app`, without a volume there?** This means the SQLite file in `ConnectionStrings__Default`, `Data__Path`, `Backup__Path`, `DataProtection__KeysPath`, `ImageCache__Path` and `ObjectStore__Path`. Those files exist only inside the old container, and `docker compose up` deletes it. Copy them out *before* you update: `docker stop javbuddy`, then `docker cp javbuddy:/app/. ./old-app`. 0.17.0 refuses to start until the path is absolute and on a volume.
+3. **Is your image cache folder the same as, or a parent of, your data, object store or backup folder?** For example `ImageCache__Path=/data` with `ObjectStore__Path=/data/objects`. 0.17.0 refuses to start and names both paths. Give `ImageCache__Path` a folder of its own; the cache rebuilds itself.
+4. **`:latest` now means the newest release.** It used to be rebuilt on every change. For unreleased builds use `:edge`.
+5. **Scripts, MCP clients and prompts:** many REST routes, field names and values changed, and so did MCP tool names and arguments. A key in the URL (`?apikey=`) no longer works; send it in the `X-Api-Key` header or as `Authorization: Bearer <key>`.
+6. **Dashboards and alerts:** five Prometheus gauges have new names, and the `status` label of `javbuddy_movies` is now `wanted` or `got`.
+7. **Reverse proxy on a public address:** list it in `ForwardedHeaders__KnownProxies`. A proxy on the same host, Docker network or LAN needs nothing.
+8. **Jellyfin configured by environment variables:** the Enable checkbox saved in Settings now applies. Set `Jellyfin__Enabled=true` to keep it on.
+
+After the update: backups made before it, and on SQLite the *Pre-upgrade* backup too, can contain your Prowlarr API key in old download links (see Security below). Delete them once you no longer need them, or regenerate the key if you ever shared one.
+
+Search this section for "Breaking" for the exact changes.
+
 ### Added
 
 - **[Compatibility and versioning](docs/compatibility.md): what SemVer protects from 1.0 on (#255).** It lists what only changes backward-compatibly within a major version: `/api/v1` (additive changes only; a response enum may gain values, so a client should tolerate one it doesn't know; a breaking change goes to `/api/v2`), the MCP tool names, arguments, argument values and result shapes, setting names (a renamed one keeps working with a startup warning until the next major version), the media, download, DeoVR and image addresses, `/healthz/live` and `/healthz/ready`, the `/metrics` series in the Metrics table, the `.nfo` elements Javbuddy writes (now documented in [Local library format](docs/local-library-format.md#what-javbuddy-writes)), the object-store layout, backups (any older one restores, a newer one is refused), the Docker image tags and upgrading from any earlier version straight to the latest. It also says what isn't covered: the database schema, the web UI and its addresses (the actor pages, addressed by display name, included), log and error message text, and the app's internal code. `Data__Path` is now documented precisely: it sets the data folder only with PostgreSQL and has no effect with SQLite.
@@ -1058,7 +1077,8 @@ First release.
 - System pages: status and health checks, scheduled background tasks, and library statistics.
 - Docker image with FFmpeg and MediaInfo bundled, configured through the UI or environment variables.
 
-[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.16.1...HEAD
+[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/javbuddy/javbuddy/compare/v0.16.1...v0.17.0
 [0.16.1]: https://github.com/javbuddy/javbuddy/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/javbuddy/javbuddy/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/javbuddy/javbuddy/compare/v0.14.4...v0.15.0
