@@ -49,7 +49,7 @@ public interface IR18DevReleaseBrowseService
     Task<R18DevCatalogState> GetStateAsync(CancellationToken ct = default);
 
     /// <summary>One page of r18.dev releases matching <paramref name="filter"/>, newest first, each
-    /// marked Got / Wanted / Missing against the local library. The filter's library status is applied
+    /// marked Got / Wanted / Untracked against the local library. The filter's library status is applied
     /// over the whole catalog, not just this page. Retailer/distributor variants of one release are
     /// collapsed and distributor-only releases hidden, as on the actor Missing page's defaults;
     /// releases whose canonical code is in <paramref name="alreadyShown"/> (shown on an earlier page)

@@ -32,7 +32,7 @@ Filters from different groups combine, so any mix of these narrows the grid furt
 
 ## r18.dev catalog
 
-With the r18.dev source enabled, the Movies page's **All releases (r18.dev)** view browses the whole r18.dev catalog, newest first. Typing a code or title in the filter narrows it as you type. Here `LUMW-1` returns that studio's releases, each marked Missing (wanted), Got or untracked, with the status buttons above counting each state. Untracked releases can be added or searched for straight from the card.
+With the r18.dev source enabled, the Movies page's **All releases (r18.dev)** view browses the whole r18.dev catalog, newest first. Typing a code or title in the filter narrows it as you type. Here `LUMW-1` returns that studio's releases, each marked Wanted, Got or, when untracked, with its release date, with the status buttons above counting each state. Untracked releases can be added or searched for straight from the card.
 
 ![r18.dev catalog search](assets/r18dev-search.png)
 
