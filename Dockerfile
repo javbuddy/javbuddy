@@ -56,8 +56,11 @@ RUN pkgs="$(dotnet nuget locals global-packages -l | sed 's/^global-packages: //
     && cp "$pkgs"/sqlite/*/LICENSE.txt /licenses/sqlite/
 
 COPY . .
+# The chmod makes the files readable for any `user:` and writable only for their owner, root in the final
+# image, whatever modes the checkout and the NuGet packages have.
 RUN case "$TARGETARCH" in amd64) rid=linux-x64 ;; arm64) rid=linux-arm64 ;; *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; esac \
-    && dotnet publish Javbuddy/Javbuddy.csproj -c Release -r "$rid" --self-contained false --no-restore -o /app/publish
+    && dotnet publish Javbuddy/Javbuddy.csproj -c Release -r "$rid" --self-contained false --no-restore -o /app/publish \
+    && chmod -R u=rwX,go=rX /app/publish
 
 
 # Collects everything the chiseled runtime image can't install itself (it has no shell or apt):
@@ -131,15 +134,17 @@ FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled-extra AS final
 COPY --from=native-libs /rootfs/ /
 
 # Storage tiers, owned by the unprivileged app user (a chiseled image has no apt, and busybox's sh is not worth a RUN layer just to mkdir/chown them,
-# so copy empty directories in with --chown instead). WORKDIR creates /app root-owned, so /app
-# itself is copied the same way.
+# so copy empty directories in with --chown instead).
 COPY --from=native-libs --chown=$APP_UID:$APP_UID /dirs/data /data
 COPY --from=native-libs --chown=$APP_UID:$APP_UID /dirs/cache /cache
 COPY --from=native-libs --chown=$APP_UID:$APP_UID /dirs/objects /objects
-COPY --from=native-libs --chown=$APP_UID:$APP_UID /dirs/objects /app
 COPY --from=build --chmod=755 /src/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+# The program files belong to root, so the app can't rewrite itself: COPY without --chown creates /app and
+# everything in it as root. Keep it before WORKDIR, which would create a missing /app owned by the base
+# image's USER, the app user. Everything the app writes goes to the volumes or /tmp; AppFolderStorageGuard
+# refuses to start with a storage path in here.
+COPY --from=build /app/publish /app
 WORKDIR /app
-COPY --from=build --chown=$APP_UID:$APP_UID /app/publish .
 
 # Javbuddy's own license, the third-party notices and the license files NuGet packages carry for the
 # native libraries bundled in the image (see THIRD-PARTY-NOTICES.md for the full list and sources).

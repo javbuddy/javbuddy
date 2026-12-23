@@ -486,6 +486,8 @@ Settings of the Docker image itself, read by its entrypoint or by SQLite rather 
 | `ASPNETCORE_HTTP_PORTS` | `8080` | The port Javbuddy listens on inside the container. Map it with `ports:` (`"5000:8080"`); if you change it, override the `healthcheck:` to match. |
 | `SQLITE_TMPDIR` | `/data/tmp` | Where SQLite puts its temporary files, such as the copy `VACUUM` builds. Javbuddy creates the folder at start and removes SQLite's leftovers from it (at start, and daily once they're a week old). Keep it on the `/data` volume (not under `/cache`, whose cleanup would touch it). |
 
+**Storage paths in the image.** It sets `ConnectionStrings__Default`, `Data__Path` and `DataProtection__KeysPath` to paths under `/data`, `ImageCache__Path` to `/cache` and `ObjectStore__Path` to `/objects`, so you only set these to use other folders. Use absolute paths on a mounted volume: a relative path, or `ConnectionStrings__Default`, `ImageCache__Path`, `ObjectStore__Path` or `Data__Path` set to an empty value, ends up in the program folder `/app`, which belongs to root and is read-only for the container's user. Javbuddy then refuses to start and names the setting (this includes `Backup__Path`). A writable volume mounted under `/app`, such as `/app/data`, works.
+
 The image also has a `HEALTHCHECK` against `/healthz/live`; see [Health check and read-only root filesystem](getting-started.md#health-check-and-read-only-root-filesystem).
 
 ---

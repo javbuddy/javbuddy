@@ -109,6 +109,8 @@ services:
       - /tmp:size=1g
 ```
 
+Even without `read_only`, Javbuddy can't change its own program files: `/app` in the image belongs to root and is read-only for the container's user. Javbuddy refuses to start when one of its storage paths ends up in there, for example a relative one; see [Container](configuration.md#container).
+
 SQLite's temporary files (the copy `VACUUM` builds, as large as the database) go to `/data/tmp` (`SQLITE_TMPDIR`), on the `/data` volume rather than in RAM. Javbuddy creates that folder at start and removes stale temp leftovers from earlier runs; the daily Library Maintenance task removes those that were too recent at the start once they're a week old.
 
 ## Folder permissions
@@ -199,6 +201,7 @@ Pick one. Don't use `chmod 777`, which lets every user and process on the host c
 | Library Import or the rescan finds no folders, or a library folder shows as missing | The container user can't read the folder (no read or execute bit on a parent folder), or the mount path is wrong. |
 | `SQLite Error 14: 'unable to open database file'` or `attempt to write a readonly database` at startup | `/data` isn't writable by the container user (often a root-owned bind mount). |
 | The app can't write `dataprotection-keys`, or forms on pages left open are refused after every restart | The same: `/data` is not writable. |
+| `Javbuddy can't store its files in its own program folder '/app'` at startup | A storage path is relative, empty or under `/app`. The message names the setting: remove it, or set an absolute path on a mounted volume. |
 | It worked as root or in a test, but not in the container | The path is accessible to you but not to the container's user (`PUID:PGID`, or UID `1654` without `user:`). Compare `ls -ldn` on the host with `docker exec ... id`. |
 
 ## 3. First run in Javbuddy

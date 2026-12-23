@@ -25,6 +25,9 @@ var builder = WebApplication.CreateBuilder(args);
 // that root holds (or is) the object store, data directory, backup folder or content root.
 ImageCachePathGuard.Validate(builder.Configuration, builder.Environment.ContentRootPath);
 
+// The Docker image's program folder is read-only for the app: refuse a storage path that ends up in it.
+AppFolderStorageGuard.Validate(builder.Configuration, builder.Environment.ContentRootPath);
+
 builder.AddJavbuddyServices();
 
 var app = builder.Build();
