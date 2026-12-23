@@ -68,11 +68,6 @@ public class LibraryFolderResolver(
     LibraryFolderIndexCache folderIndexes,
     LocalLibraryRootPathsCache rootPathsCache) : ILibraryFolderResolver
 {
-    private static readonly HashSet<string> IgnoredDirectoryNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "extrafanart", "extrathumbs", "sample", "samples", "proof", "subs", "subtitles", "featurettes", ".actors", "actors", ".actor", "actor"
-    };
-
     public async Task<List<string>> GetRootPathsAsync(CancellationToken ct = default)
     {
         var envPaths = LocalLibraryEnvConfig.GetRootPaths(configuration);
@@ -252,27 +247,21 @@ public class LibraryFolderResolver(
             {
                 var name = Path.GetFileName(dir);
                 if (string.IsNullOrWhiteSpace(name)) continue;
-                if (name.StartsWith('.') || IgnoredDirectoryNames.Contains(name)) continue;
-
-                var isMovieFolder = LooksLikeMovieFolder(dir, name);
-                if (isMovieFolder)
+                switch (LibraryFolderRules.Classify(name, depth, () => HoldsMovieFiles(dir)))
                 {
-                    index.TryAdd(name, dir);
-                    var extracted = CodeNormalization.ExtractMovieCode(name);
-                    if (extracted is not null)
-                    {
-                        index.TryAdd(extracted, dir);
-                    }
-                    continue;
-                }
-
-                if (depth < 2)
-                {
-                    queue.Enqueue((dir, depth + 1));
-                }
-                else
-                {
-                    index.TryAdd(name, dir);
+                    case LibraryFolderKind.Movie:
+                        index.TryAdd(name, dir);
+                        if (CodeNormalization.ExtractMovieCode(name) is { } extracted)
+                        {
+                            index.TryAdd(extracted, dir);
+                        }
+                        break;
+                    case LibraryFolderKind.Group:
+                        queue.Enqueue((dir, depth + 1));
+                        break;
+                    case LibraryFolderKind.DepthLimit:
+                        index.TryAdd(name, dir);
+                        break;
                 }
             }
         }
@@ -280,26 +269,11 @@ public class LibraryFolderResolver(
         return index;
     }
 
-    private static bool LooksLikeMovieFolder(string folder, string name)
+    private static bool HoldsMovieFiles(string folder)
     {
-        if (CodeNormalization.ExtractMovieCode(name) is { Length: > 0 } extracted
-            && string.Equals(extracted, name, StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
         try
         {
-            var files = Directory.EnumerateFiles(folder);
-            foreach (var f in files)
-            {
-                var ext = Path.GetExtension(f);
-                if (string.Equals(ext, ".nfo", StringComparison.OrdinalIgnoreCase)
-                    || MovieVersionParser.VideoExtensions.Contains(ext, StringComparer.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
+            return Directory.EnumerateFiles(folder).Any(LibraryFolderRules.IsMovieFile);
         }
         catch (IOException)
         {
@@ -309,7 +283,5 @@ public class LibraryFolderResolver(
         {
             return false;
         }
-
-        return false;
     }
 }
