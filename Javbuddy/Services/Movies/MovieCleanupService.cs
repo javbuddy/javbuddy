@@ -142,7 +142,8 @@ public class MovieCleanupService(
     MovieChangeNotifier movieChangeNotifier,
     IMovieCleanupSessionTracker sessionTracker,
     IActorImageCacheService actorImageCache,
-    IActorPhotoService actorPhotos) : IMovieCleanupService
+    IActorPhotoService actorPhotos,
+    IMovieCoverCropCache coverCrops) : IMovieCleanupService
 {
     public MovieCleanupSession? ActiveSession => sessionTracker.ActiveSession;
 
@@ -384,7 +385,7 @@ public class MovieCleanupService(
             return OperationResult.Fail("Movie not found.");
         }
 
-        return await MovieDeletion.DeleteAsync(db, movie, deleteFiles: true, folderResolver, actorImageCache, actorPhotos, movieChangeNotifier, ct);
+        return await MovieDeletion.DeleteAsync(db, movie, deleteFiles: true, folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, ct);
     }
 
     public Task<OperationResult> SnoozeAsync(int movieId, CancellationToken ct = default) =>

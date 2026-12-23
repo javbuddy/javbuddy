@@ -31,7 +31,8 @@ public class ActorImage
     public Guid? SourceStorageId { get; set; }
 
     /// <summary>The extension SourceStorageId's bytes are stored under, e.g. ".jpg", so the store
-    /// reads them by exact key. Null for sources stored before it was recorded.</summary>
+    /// reads them by exact key. Null for sources stored before it was recorded. ".copy.webp" when no original was
+    /// kept and the bytes are a copy of the cached WebP instead.</summary>
     [StringLength(10)]
     public string? SourceExtension { get; set; }
 

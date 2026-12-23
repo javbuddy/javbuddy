@@ -1,4 +1,5 @@
 using Javbuddy.Data;
+using Javbuddy.Services.Movies;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -32,7 +33,7 @@ public class RemotePosterCropService(IHttpClientFactory httpClientFactory, ILoca
         {
             var requested = await db.CachedImages.AsNoTracking().FirstOrDefaultAsync(c =>
                 c.Code == code && c.Role == LocalImageCacheService.RolePoster && c.Index == 0 && c.Variant == variant, ct);
-            if (requested is not null && (requested.SourceUrl == coverUrl || requested.SourceUrl == "custom"))
+            if (requested is not null && (requested.SourceUrl == coverUrl || requested.SourceUrl == MovieCoverCropCache.CustomSourceUrl))
             {
                 var cachedPath = imageCache.GetStoragePath(requested.StorageId);
                 if (File.Exists(cachedPath)) return cachedPath;

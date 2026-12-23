@@ -82,7 +82,7 @@ services:
     volumes:
       - ./data:/data        # SQLite database, r18.dev dump, backups + key ring — needs reliable file locking (not NFS)
       - ./cache:/cache      # Regenerable image cache — fast disk, safe to lose
-      - ./objects:/objects  # Actor photos and trickplay — bulk storage, NFS is fine
+      - ./objects:/objects  # Actor photos, cropped covers and trickplay — bulk storage, NFS is fine
       - /path/to/your/library:/media
     restart: unless-stopped
     stop_grace_period: 35s   # Javbuddy takes up to 30 s to shut down; Docker would kill it after 10

@@ -74,7 +74,7 @@ public class ImageCacheMaintenanceServiceTests
         await File.WriteAllTextAsync(cache.GetStoragePath(movieImageId), "abcdefghij"); // 10 bytes
         await File.WriteAllTextAsync(cache.GetStoragePath(actorImageId), "abcde"); // 5 bytes
 
-        var service = new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker());
+        var service = TestServices.ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker());
         var stats = await service.GetStatsAsync();
 
         Assert.Equal(1, stats.MovieImageRows);
@@ -94,7 +94,7 @@ public class ImageCacheMaintenanceServiceTests
         await File.WriteAllTextAsync(imageCache.GetStoragePath(Guid.NewGuid()), "abcdefghij"); // 10 bytes
         await File.WriteAllTextAsync(imageCache.GetStoragePath(Guid.NewGuid(), "preview"), "abcde"); // 5 bytes
 
-        var stats = await new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker()).GetStatsAsync();
+        var stats = await TestServices.ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker()).GetStatsAsync();
 
         Assert.Equal(2, stats.FileCount);
         Assert.Equal(15, stats.TotalBytes);
@@ -114,7 +114,7 @@ public class ImageCacheMaintenanceServiceTests
         await File.WriteAllTextAsync(imageCache.GetStoragePath(Guid.NewGuid(), "preview"), "abcde"); // 5 bytes
         await File.WriteAllTextAsync(imageCache.GetStoragePath(Guid.NewGuid(), DeoVrTimeline.CacheVariant), "abcdefg"); // 7 bytes
 
-        var stats = await new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker()).GetStatsAsync();
+        var stats = await TestServices.ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker()).GetStatsAsync();
 
         Assert.Equal(2, stats.StillImageFileCount);
         Assert.Equal(13, stats.StillImageBytes);
@@ -135,7 +135,7 @@ public class ImageCacheMaintenanceServiceTests
         var path = imageCache.GetStoragePath(Guid.NewGuid(), DeoVrTimeline.CacheVariant);
         await File.WriteAllTextAsync(path, "mosaic");
 
-        await new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker()).PurgeAsync();
+        await TestServices.ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker()).PurgeAsync();
 
         Assert.False(File.Exists(path));
     }
@@ -162,7 +162,7 @@ public class ImageCacheMaintenanceServiceTests
             await File.WriteAllTextAsync(path, "durable");
         }
 
-        await new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker()).PurgeAsync();
+        await TestServices.ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker()).PurgeAsync();
 
         Assert.False(File.Exists(cached));
         Assert.All(durable, path => Assert.True(File.Exists(path), $"{path} is not a cache file and must survive a purge"));
@@ -191,7 +191,7 @@ public class ImageCacheMaintenanceServiceTests
         await File.WriteAllTextAsync(cache.GetStoragePath(actorPhotoThumbId), "photo thumb");
         await File.WriteAllTextAsync(cache.GetStoragePath(actorPhotoFullId), "photo full");
 
-        var service = new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker());
+        var service = TestServices.ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker());
         await service.PurgeAsync();
 
         using var verifyDb = factory.CreateDbContext();
@@ -225,7 +225,7 @@ public class ImageCacheMaintenanceServiceTests
         await File.WriteAllTextAsync(cache.GetStoragePath(newStorageId), "abcdefgh");
         SetLastUsed(cache.GetStoragePath(oldStorageId), DateTime.UtcNow.AddMinutes(-1));
 
-        var service = new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker());
+        var service = TestServices.ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker());
         await ReportAndEvictAsync(service, 0);
 
         Assert.False(File.Exists(cache.GetStoragePath(oldStorageId)));
@@ -248,7 +248,7 @@ public class ImageCacheMaintenanceServiceTests
             SetLastUsed(path, DateTime.UtcNow.AddMinutes(i - storageIds.Count));
         }
 
-        var service = new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker());
+        var service = TestServices.ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker());
         await ReportAndEvictAsync(service, 0);
 
         // 120 bytes against a 100-byte limit: evicting to the limit would drop only the oldest file,
@@ -277,7 +277,7 @@ public class ImageCacheMaintenanceServiceTests
             db.SaveChanges();
         }
 
-        await ReportAndEvictAsync(new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker()), 0);
+        await ReportAndEvictAsync(TestServices.ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker()), 0);
 
         // 1100 bytes against a 100-byte limit evicts down to 90 bytes, so 1010 files and rows go.
         using var verifyDb = factory.CreateDbContext();
@@ -290,7 +290,7 @@ public class ImageCacheMaintenanceServiceTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { MaxSizeBytes = 100 } };
-        var service = new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker());
+        var service = TestServices.ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker());
         await ReportAndEvictAsync(service, 0); // first call scans the (empty) directory for a baseline
 
         // A file over the limit that was never reported: a rescan would evict it, so it surviving
@@ -310,7 +310,7 @@ public class ImageCacheMaintenanceServiceTests
     {
         using var factory = new TestDbContextFactory();
         using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { MaxSizeBytes = 100 } };
-        var service = new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker());
+        var service = TestServices.ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker());
         await ReportAndEvictAsync(service, 0);
 
         var unreportedPath = cache.GetStoragePath(Guid.NewGuid());
@@ -338,7 +338,7 @@ public class ImageCacheMaintenanceServiceTests
         SetLastUsed(unused, DateTime.UtcNow.AddDays(-2));
 
         imageCache.MarkServed(new FileInfo(served));
-        await ReportAndEvictAsync(new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker()), 0);
+        await ReportAndEvictAsync(TestServices.ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker()), 0);
 
         Assert.True(File.Exists(served));
         Assert.False(File.Exists(unused));
@@ -375,14 +375,14 @@ public class ImageCacheMaintenanceServiceTests
         var tracker = new ImageCacheSizeTracker();
         var gate = new DatabaseMaintenanceGate();
         await using var services = new ServiceCollection()
-            .AddScoped<IImageCacheMaintenanceService>(_ => new ImageCacheMaintenanceService(cache, factory, tracker))
+            .AddScoped<IImageCacheMaintenanceService>(_ => TestServices.ImageCacheMaintenanceService(cache, factory, tracker))
             .BuildServiceProvider();
         using var worker = new ImageCacheEvictionWorker(tracker, services.GetRequiredService<IServiceScopeFactory>(), NullLogger<ImageCacheEvictionWorker>.Instance, gate);
 
         using (await gate.EnterExclusiveAsync())
         {
             await worker.StartAsync(CancellationToken.None);
-            new ImageCacheMaintenanceService(cache, factory, tracker).ReportWritten(20);
+            TestServices.ImageCacheMaintenanceService(cache, factory, tracker).ReportWritten(20);
             await Task.Delay(100);
             Assert.True(File.Exists(path), "eviction writes the database, so it waits for the vacuum");
         }
@@ -415,7 +415,7 @@ public class ImageCacheMaintenanceServiceTests
             db.CachedImages.ExecuteUpdate(set => set.SetProperty(c => c.UpdatedAt, DateTime.UtcNow));
         };
 
-        await ReportAndEvictAsync(new ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker()), 0);
+        await ReportAndEvictAsync(TestServices.ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker()), 0);
 
         Assert.Null(rewrite.Action);
         using var verifyDb = factory.CreateDbContext();

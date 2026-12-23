@@ -18,6 +18,7 @@ namespace Javbuddy.Services.Tasks;
 /// filesystem sweep, instead of two tasks cross-referencing each other's tables to stay out of
 /// each other's way.
 ///
+/// 0. Copies images an older version kept only in the cache to the object store (see ICacheOnlyImageCopier).
 /// 1. Caches every tracked Movie's poster/fanart/extrafanart images (unchanged from
 ///    LocalImageCacheTask — see ILocalImageCacheService). Images already cached and up to date are
 ///    skipped, so repeat runs after the first full scan are fast.
@@ -42,7 +43,8 @@ public class ImageCacheTask(
     IActorPhotoService actorPhotoService,
     IDeoVrSettingsService deoVrSettingsService,
     IDeoVrThumbnailService deoVrThumbnailService,
-    IDeoVrTimelineService deoVrTimelineService) : IScheduledTask
+    IDeoVrTimelineService deoVrTimelineService,
+    ICacheOnlyImageCopier cacheOnlyImages) : IScheduledTask
 {
     private static readonly TimeSpan DefaultInterval = TimeSpan.FromHours(24);
 
@@ -67,7 +69,9 @@ public class ImageCacheTask(
     public async Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress)
     {
         var startedAt = DateTime.UtcNow;
-        // First, and cheap: it only reads thumbnails already on disk, so an upgraded library gets its poster
+        progress.Report(new TaskProgress(0, null, "Copying images that exist only in the cache"));
+        var cacheOnly = await cacheOnlyImages.CopyAsync(ct);
+        // Before the conversions, and cheap: it only reads thumbnails already on disk, so an upgraded library gets its poster
         // placeholders straight away instead of after the (slow) conversion passes below.
         var hashesBackfilled = await BackfillPosterBlurHashesAsync(progress, ct);
         var (movieCodes, moviesProcessed, moviesFailed, sourcelessRoles, allRootsOffline, extraFanartCounts) = await CacheMoviesAsync(progress, ct);
@@ -80,6 +84,7 @@ public class ImageCacheTask(
 
         var summary = $"scanned {movieCodes.Count} movies / {actorIds.Count} actors / {photoIds.Count} photos, {imagesProcessed} images cached/up to date";
         if (imagesFailed > 0) summary += $", {imagesFailed} failed";
+        if (cacheOnly.Copied > 0) summary += $", {cacheOnly.Copied} cache-only images copied to the object store";
         if (hashesBackfilled > 0) summary += $", {hashesBackfilled} poster placeholders computed";
         if (rowsPruned > 0 || filesPruned > 0) summary += $", pruned {rowsPruned} orphaned rows / {filesPruned} orphaned files";
         return summary;

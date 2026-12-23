@@ -1,22 +1,24 @@
 using Javbuddy.Data;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Movies;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Tasks;
 
-/// <summary>Deletes actor image originals in the durable object store that no ActorImage or
+/// <summary>Deletes cover crops of movies that are gone, and actor image originals in the durable object store that no ActorImage or
 /// ActorPhoto row references: left behind by a save interrupted between writing the
 /// file and its row, or by a database reset. An original is only deleted once older than a day,
 /// since a save writes it before its row (or, for a photo upload, just after).</summary>
 public sealed class LibraryMaintenanceTask(
     IDbContextFactory<AppDbContext> dbFactory,
-    IActorImageDataStore dataStore) : IScheduledTask
+    IActorImageDataStore dataStore,
+    IMovieCoverStore movieCovers) : IScheduledTask
 {
     private static readonly TimeSpan UnreferencedSourceMaxAge = TimeSpan.FromDays(1);
 
     public string Name => "Library Maintenance";
 
-    public string Description => "Deletes stored actor image originals that no actor portrait or photo uses any more.";
+    public string Description => "Deletes stored actor image originals that no actor portrait or photo uses any more, and cover crops of deleted movies.";
 
     public TimeSpan GetInterval() => TimeSpan.FromHours(24);
 
@@ -54,6 +56,14 @@ public sealed class LibraryMaintenanceTask(
             progress.Report(new TaskProgress(++checkedCount, stored.Count, stage));
         }
 
-        return $"checked {stored.Count} actor image {(stored.Count == 1 ? "original" : "originals")}, deleted {deleted} unreferenced";
+        var (crops, cropsDeleted) = await movieCovers.DeleteOrphansAsync(ReadMovieCodesAsync, UnreferencedSourceMaxAge, ct);
+
+        return $"checked {stored.Count} actor image {(stored.Count == 1 ? "original" : "originals")} and {crops} cover {(crops == 1 ? "crop" : "crops")}, deleted {deleted + cropsDeleted} unreferenced";
+
+        async Task<List<string>> ReadMovieCodesAsync()
+        {
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
+            return await db.Movies.Where(m => m.Code != null).Select(m => m.Code!).ToListAsync(ct);
+        }
     }
 }

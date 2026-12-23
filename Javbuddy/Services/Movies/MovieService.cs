@@ -185,7 +185,8 @@ public class MovieService(
     ILibraryFolderResolver folderResolver,
     ILocalNfoStore nfoStore,
     IActorImageCacheService actorImageCache,
-    IActorPhotoService actorPhotos) : IMovieService
+    IActorPhotoService actorPhotos,
+    IMovieCoverCropCache coverCrops) : IMovieService
 {
     public Task<OperationResult> SetVrTypeAsync(int movieId, int fileId, string? vrType, bool detect = false, CancellationToken ct = default) =>
         MovieConcurrency.RunAsync(() => SetVrTypeCoreAsync(movieId, fileId, vrType, detect, ct));
@@ -329,7 +330,7 @@ public class MovieService(
         var tracked = await db.Movies.FindAsync([movieId], ct);
         if (tracked is null) return OperationResult.Ok();
 
-        return await MovieDeletion.DeleteAsync(db, tracked, deleteFiles, folderResolver, actorImageCache, actorPhotos, movieChangeNotifier, ct);
+        return await MovieDeletion.DeleteAsync(db, tracked, deleteFiles, folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, ct);
     }
 
     public async Task<MovieFolderDeletePreview> GetFolderDeletePreviewAsync(int movieId, CancellationToken ct = default)

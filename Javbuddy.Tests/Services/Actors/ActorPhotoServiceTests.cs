@@ -983,6 +983,27 @@ public class ActorPhotoServiceTests : IDisposable
         dataStore.Received().DeleteStaged(Arg.Any<Guid>());
     }
 
+    // A gallery photo from before originals were kept has only a copy of its cached WebP: it isn't offered as the original.
+    [Fact]
+    public async Task GetGalleryAsync_ACacheCopyIsNotAnOriginal()
+    {
+        using var factory = new TestDbContextFactory();
+        var actorId = await AddActorAsync(factory);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            foreach (var extension in new[] { ".jpg", null, StoredCacheCopy.Extension })
+            {
+                db.ActorPhotos.Add(new ActorPhoto { ActorId = actorId, SourceStorageId = Guid.NewGuid(), SourceExtension = extension });
+            }
+            db.ActorPhotos.Add(new ActorPhoto { ActorId = actorId });
+            await db.SaveChangesAsync();
+        }
+        var service = CreateService(factory);
+
+        Assert.Equal([true, true, false, false], (await service.GetGalleryAsync(actorId)).Photos.OrderBy(p => p.Id).Select(p => p.HasOriginal));
+        Assert.Equal([true, true, false, false], (await service.GetGlobalPhotosAsync()).OrderBy(p => p.Id).Select(p => p.HasOriginal));
+    }
+
     private static async Task<int> AddActorAsync(TestDbContextFactory factory)
     {
         await using var db = await factory.CreateDbContextAsync();
@@ -1037,6 +1058,8 @@ public class ActorPhotoServiceTests : IDisposable
 
     private sealed class InMemoryDataStore : IActorImageDataStore
     {
+        public Task<string> WriteCacheCopyAsync(Guid storageId, byte[] webpBytes, CancellationToken ct = default) => throw new NotSupportedException();
+
         private readonly Dictionary<Guid, byte[]> files = [];
         private readonly Dictionary<Guid, byte[]> staged = [];
         private readonly Dictionary<Guid, string> extensions = [];

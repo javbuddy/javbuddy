@@ -12,7 +12,7 @@ namespace Javbuddy.Services.Movies;
 public record MovieCropSource(string Key, string Label, string Url, string? ThumbnailUrl = null);
 
 /// <param name="HasLocalFolder">Whether a save writes poster.jpg into the movie's library folder,
-/// or (false) only replaces Javbuddy's cached poster.</param>
+/// or (false) keeps the crop in Javbuddy's own storage (<see cref="IMovieCoverCropCache"/>).</param>
 public record MovieCropSources(
     string Code,
     string? DefaultSourceKey,
@@ -53,6 +53,7 @@ public class MovieCoverCropService(
     ILocalLibraryClient localLibraryClient,
     IMovieLocalRefreshService localRefresh,
     ILocalImageCache imageCache,
+    IMovieCoverCropCache coverCropCache,
     IImageCacheMaintenanceService cacheMaintenance,
     IHttpClientFactory httpClientFactory,
     ImageUploadSettings uploadSettings,
@@ -285,6 +286,30 @@ public class MovieCoverCropService(
             return MovieCoverCropSaveResult.Fail($"Failed to crop image: {ex.Message}");
         }
 
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var movie = await db.Movies.AsNoTracking().FirstOrDefaultAsync(m => m.Code == code, ct);
+        var folder = await folderResolver.ResolveMovieFolderPathAsync(code, ct);
+        var isLocal = folder != null && Directory.Exists(folder);
+
+        if (!isLocal)
+        {
+            // Also when the movie was deleted while the cropper was open: nothing would ever show or delete the crop.
+            if (movie is null) return MovieCoverCropSaveResult.Fail("This movie is no longer in your library.");
+
+            try
+            {
+                await coverCropCache.SaveAsync(code, jpegBytes, ct);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(ex, "Failed to store the cropped cover of {Code}", code);
+                return MovieCoverCropSaveResult.Fail($"Could not store the cropped cover: {ex.Message}");
+            }
+
+            movieChangeNotifier.NotifyChanged();
+            return new MovieCoverCropSaveResult(true, Message: "Saved the cropped cover in Javbuddy — this movie has no local folder, so nothing was written to the library.");
+        }
+
         byte[] thumbBytes;
         byte[] fullBytes;
         try
@@ -301,43 +326,28 @@ public class MovieCoverCropService(
             return MovieCoverCropSaveResult.Fail($"Failed to convert cropped image: {ex.Message}");
         }
 
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var movie = await db.Movies.AsNoTracking().FirstOrDefaultAsync(m => m.Code == code, ct);
-        var folder = await folderResolver.ResolveMovieFolderPathAsync(code, ct);
-        var isLocal = folder != null && Directory.Exists(folder);
-
         // The library file is written before the cache: if the disk write fails, the cache must
         // keep showing what's actually on disk rather than a crop that never landed there.
-        FileInfo? posterInfo = null;
-        string message;
-        var isWarning = false;
-        if (isLocal)
+        var targetPath = Path.Combine(folder!, PosterFileName);
+        var tmpPath = targetPath + ".tmp";
+        try
         {
-            var targetPath = Path.Combine(folder!, PosterFileName);
-            var tmpPath = targetPath + ".tmp";
-            try
-            {
-                await File.WriteAllBytesAsync(tmpPath, jpegBytes, ct);
-                File.Move(tmpPath, targetPath, overwrite: true);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                logger.LogWarning(ex, "Failed to write cropped poster for {Code} to {Path}", code, targetPath);
-                return MovieCoverCropSaveResult.Fail($"Could not write {PosterFileName} to the movie folder: {ex.Message}");
-            }
-            finally
-            {
-                // Also when the save was cancelled mid-write; after the move there is nothing left to delete.
-                BestEffortFile.TryDeleteFile(tmpPath);
-            }
+            await File.WriteAllBytesAsync(tmpPath, jpegBytes, ct);
+            File.Move(tmpPath, targetPath, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Failed to write cropped poster for {Code} to {Path}", code, targetPath);
+            return MovieCoverCropSaveResult.Fail($"Could not write {PosterFileName} to the movie folder: {ex.Message}");
+        }
+        finally
+        {
+            // Also when the save was cancelled mid-write; after the move there is nothing left to delete.
+            BestEffortFile.TryDeleteFile(tmpPath);
+        }
 
-            posterInfo = new FileInfo(targetPath);
-            (message, isWarning) = RemoveOtherPosterFiles(code, folder!);
-        }
-        else
-        {
-            message = "Saved the cropped cover to Javbuddy's image cache only — this movie has no local folder, so nothing was written to disk.";
-        }
+        var posterInfo = new FileInfo(targetPath);
+        var (message, isWarning) = RemoveOtherPosterFiles(code, folder!);
 
         var existing = await db.CachedImages
             .Where(c => c.Code == code && c.Role == LocalImageCacheService.RolePoster && c.Index == 0)
@@ -358,40 +368,25 @@ public class MovieCoverCropService(
         await File.WriteAllBytesAsync(destThumbPath, thumbBytes, ct);
         await File.WriteAllBytesAsync(destFullPath, fullBytes, ct);
 
-        if (posterInfo != null)
-        {
-            await db.UpsertCachedImagePairAsync(
-                code: code,
-                role: LocalImageCacheService.RolePoster,
-                index: 0,
-                thumbStorageId: thumbStorageId,
-                fullStorageId: fullStorageId,
-                sourceLength: posterInfo.Length,
-                sourceLastWriteUtc: posterInfo.LastWriteTimeUtc,
-                updatedAt: DateTime.UtcNow,
-                blurHash: BlurHashes.FromEncoded(thumbBytes),
-                ct: ct);
+        await db.UpsertCachedImagePairAsync(
+            code: code,
+            role: LocalImageCacheService.RolePoster,
+            index: 0,
+            thumbStorageId: thumbStorageId,
+            fullStorageId: fullStorageId,
+            sourceLength: posterInfo.Length,
+            sourceLastWriteUtc: posterInfo.LastWriteTimeUtc,
+            updatedAt: DateTime.UtcNow,
+            blurHash: BlurHashes.FromEncoded(thumbBytes),
+            ct: ct);
 
-            if (movie != null)
-            {
-                await localRefresh.SyncImagesSignatureAsync(movie.Id, ct);
-            }
-        }
-        else
+        if (movie != null)
         {
-            await db.UpsertCachedImagePairAsync(
-                code: code,
-                role: LocalImageCacheService.RolePoster,
-                index: 0,
-                thumbStorageId: thumbStorageId,
-                fullStorageId: fullStorageId,
-                sourceLength: 0L,
-                sourceLastWriteUtc: DateTime.MinValue,
-                sourceUrl: "custom",
-                updatedAt: DateTime.UtcNow,
-                blurHash: BlurHashes.FromEncoded(thumbBytes),
-                ct: ct);
+            await localRefresh.SyncImagesSignatureAsync(movie.Id, ct);
         }
+
+        // poster.jpg replaces a crop saved while the movie had no folder.
+        await coverCropCache.DeleteAsync(code);
 
         cacheMaintenance.ReportWritten((long)thumbBytes.Length + fullBytes.Length);
         movieChangeNotifier.NotifyChanged();
