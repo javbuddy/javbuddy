@@ -61,7 +61,7 @@
             <ScrubBar @key="videoStream" Trickplay="Trickplay" Generating="Trickplay is null ? Generating : null" DurationSeconds="TimelineDurationSeconds" VideoSelector="@VideoSelector" Scenes="Scenes" Suggestions="Suggestions" Highlights="Highlights" Apexes="Apexes" PlayerControls="OwnControls"
                       OnNext="OnNext" OnPrevious="OnPrevious" HasPrevious="HasPrevious">
                 <ExtraControls>
-                    @if (Subtitles.Count > 0)
+                    @if (Subtitles.Count > 0 && !VrMode)
                     {
                         @SubtitleControl(true)
                     }
@@ -194,8 +194,8 @@
 
     // The scrub bar replaces the browser's seek bar, with trickplay thumbnails once they load.
     // The scrub bar carries the play, time and volume controls, like the clip player's, in
-    // place of the browser's. Not in VR mode, whose viewer overlays the native controls.
-    private bool OwnControls => NativeControls && !VrMode && ScrubBarShown;
+    // place of the browser's, in VR mode too: two sets of controls would overlap in the full-window player.
+    private bool OwnControls => NativeControls && ScrubBarShown;
 
     private bool ScrubBarShown => Src is not null && Controls is null && (Trickplay is not null || ShowTimeline && TimelineDurationSeconds is > 0);
 
