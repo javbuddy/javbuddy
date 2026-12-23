@@ -107,12 +107,22 @@ public class PageLayoutFlowTests(E2EFixture fixture)
     [Fact]
     public async Task Missing_SearchButtonHasNoBrowserDefaultFrame()
     {
-        await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-LAYOUTMISS-001", MovieStatus.Missing);
-        var page = await OpenAsync("/missing", 1440, "0px");
-        var button = page.Locator(".missing-icon-btn").First;
+        var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-LAYOUTMISS-001", MovieStatus.Missing);
+        try
+        {
+            var page = await OpenAsync("/missing", 1440, "0px");
+            var button = page.Locator(".missing-icon-btn").First;
 
-        await Expect(button).ToHaveCSSAsync("border-top-width", "0px");
-        await Expect(button).ToHaveCSSAsync("background-color", "rgba(0, 0, 0, 0)");
+            await Expect(button).ToHaveCSSAsync("border-top-width", "0px");
+            await Expect(button).ToHaveCSSAsync("background-color", "rgba(0, 0, 0, 0)");
+        }
+        finally
+        {
+            // MoviesFilterPersistenceFlowTests counts the missing movies.
+            await using var db = await fixture.DbFactory.CreateDbContextAsync();
+            db.Movies.Remove(await db.Movies.SingleAsync(m => m.Id == movie.Id));
+            await db.SaveChangesAsync();
+        }
     }
 
     private async Task<IPage> OpenAsync(string path, int width, string spacing)
