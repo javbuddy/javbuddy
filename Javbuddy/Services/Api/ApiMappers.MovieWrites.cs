@@ -7,10 +7,6 @@ using Javbuddy.Services.Nfo;
 
 namespace Javbuddy.Services.Api;
 
-/// <summary>What PATCH /movies/{id}/files/{fileId} asked for: each part is applied only when set. <see cref="VrType"/>
-/// applies when <see cref="SetVrType"/> (null there means flat video).</summary>
-public sealed record MovieFileEdit(bool SetPrimary, bool SetVrType, string? VrType, bool DetectVr, MovieContentType? ContentType);
-
 // Movie write mapping (ApiMovieWriteContracts.cs), and the PATCH bodies, read field by field so a field left out (keep
 // it) and a field sent as null (clear it) differ.
 public static partial class ApiMappers
@@ -174,7 +170,7 @@ public static partial class ApiMappers
     public static bool TryReadFilePatch(JsonElement body, out MovieFileEdit edit, out Dictionary<string, string[]> errors)
     {
         errors = [];
-        edit = new MovieFileEdit(false, false, null, false, null);
+        edit = new MovieFileEdit();
         if (!IsNonEmptyObject(body, errors)) return false;
 
         foreach (var property in body.EnumerateObject())

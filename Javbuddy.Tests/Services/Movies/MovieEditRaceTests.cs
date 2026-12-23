@@ -1,3 +1,4 @@
+using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Movies;
@@ -126,6 +127,99 @@ public sealed class MovieEditRaceTests : IDisposable
         Assert.True(before.Ran);
         Assert.True(result.IsConflict);
         Assert.Equal("Rescanned", (await ReadAsync(movie.Id)).MetaTitle);
+    }
+
+    private async Task<(int MovieId, int FirstId, int SecondId)> SeedVersionsAsync()
+    {
+        var movie = await SeedAsync(new Movie
+        {
+            Code = "RACE-001",
+            MetaTitle = "Old",
+            MovieFiles = { new MovieFile { FileName = "RACE-001.mp4", IsPrimary = true }, new MovieFile { FileName = "RACE-001-2D.mp4", VersionTag = "2D" } },
+        });
+        return (movie.Id, movie.MovieFiles.Single(f => f.IsPrimary).Id, movie.MovieFiles.Single(f => !f.IsPrimary).Id);
+    }
+
+    private async Task<Dictionary<int, MovieFile>> ReadFilesAsync(int movieId)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        return await db.MovieFiles.AsNoTracking().Where(f => f.MovieId == movieId).ToDictionaryAsync(f => f.Id);
+    }
+
+    private async Task EditFileAsync(int fileId, Action<MovieFile, AppDbContext> edit)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var file = await db.MovieFiles.SingleAsync(f => f.Id == fileId);
+        await db.Movies.SingleAsync(m => m.Id == file.MovieId);
+        edit(file, db);
+        await db.SaveChangesAsync();
+    }
+
+    private static MovieVersionPick Auto(int fileId, MovieContentType type = MovieContentType.Censored) => new(fileId, $"Version {fileId}", type, false, null);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SavingTheMetadataForm_OverAVersionPickerChangedElsewhere_SavesNothingAndNamesIt(bool duringTheSave)
+    {
+        var (movieId, first, second) = await SeedVersionsAsync();
+        Task Elsewhere() => EditFileAsync(second, (f, _) => (f.ContentType, f.VrTypePinned, f.VrType) = (MovieContentType.Uncensored, true, VrFormat.Vr180Sbs));
+        if (duringTheSave) before.Do(Elsewhere);
+        else await Elsewhere();
+
+        var result = await TestServices.MovieService(factory).UpdateMetadataAsync(
+            movieId,
+            Form("Mine") with { Versions = [Auto(first, MovieContentType.Decensored), new(second, "2D", MovieContentType.Decensored, true, null)] },
+            loaded: Form("Old") with { Versions = [Auto(first), Auto(second)] });
+
+        Assert.Equal((false, true), (result.Success, result.IsConflict));
+        Assert.Contains("content type of version \"2D\", VR format of version \"2D\"", result.ErrorMessage);
+        Assert.Equal("Old", (await ReadAsync(movieId)).MetaTitle);
+        var files = await ReadFilesAsync(movieId);
+        Assert.Equal(MovieContentType.Censored, files[first].ContentType);
+        Assert.Equal((MovieContentType.Uncensored, VrFormat.Vr180Sbs), (files[second].ContentType, files[second].VrType));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SavingTheMetadataForm_IgnoresAnotherVersionChangedElsewhere(bool duringTheSave)
+    {
+        var (movieId, first, second) = await SeedVersionsAsync();
+        Task Elsewhere() => EditFileAsync(second, (f, _) => f.ContentType = MovieContentType.Uncensored);
+        if (duringTheSave) before.Do(Elsewhere);
+        else await Elsewhere();
+
+        var result = await TestServices.MovieService(factory).UpdateMetadataAsync(
+            movieId,
+            Form("Mine") with { Versions = [new(first, "Original", MovieContentType.Decensored, true, VrFormat.Vr180Sbs), Auto(second)] },
+            loaded: Form("Old") with { Versions = [Auto(first), Auto(second)] });
+
+        Assert.True(result.Success);
+        var stored = await ReadAsync(movieId);
+        Assert.Equal(("Mine", MovieContentType.Decensored, VrFormat.Vr180Sbs), (stored.MetaTitle, stored.ContentType, stored.VrType));
+        var files = await ReadFilesAsync(movieId);
+        Assert.Equal((MovieContentType.Decensored, true), (files[first].ContentType, files[first].VrTypePinned));
+        Assert.Equal((MovieContentType.Uncensored, false), (files[second].ContentType, files[second].VrTypePinned));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SavingTheMetadataForm_WithAVersionDeletedMeanwhile_IsRefusedOnlyWhenItsPickerWasChanged(bool pickerChanged)
+    {
+        var (movieId, first, second) = await SeedVersionsAsync();
+        before.Do(() => EditFileAsync(second, (f, db) => db.Remove(f)));
+
+        var result = await TestServices.MovieService(factory).UpdateMetadataAsync(
+            movieId,
+            Form("Mine") with { Versions = [Auto(first), Auto(second, pickerChanged ? MovieContentType.Decensored : MovieContentType.Censored)] },
+            loaded: Form("Old") with { Versions = [Auto(first), Auto(second)] });
+
+        Assert.True(before.Ran);
+        Assert.Equal((!pickerChanged, pickerChanged), (result.Success, result.IsConflict));
+        if (pickerChanged) Assert.Contains($"\"Version {second}\"", result.ErrorMessage);
+        Assert.Equal(pickerChanged ? "Old" : "Mine", (await ReadAsync(movieId)).MetaTitle);
     }
 
     [Fact]

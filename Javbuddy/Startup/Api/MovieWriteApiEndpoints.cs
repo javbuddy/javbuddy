@@ -81,7 +81,7 @@ public static class MovieWriteApiEndpoints
 
         movies.MapPatch("/{id:int}/files/{fileId:int}", PatchFileAsync)
             .WithSummary("Make a version primary, or set its VR format or content type; returns the movie's versions")
-            .WithDescription("Applies the content type, then the VR format, then primary. A 409 or 422 stops there, and what was applied before it stays saved: read the movie again before retrying.")
+            .WithDescription("Everything sent is saved together: a 409 or 422 means nothing was saved. After a 409 (the movie kept being changed elsewhere), read the movie again, then retry.")
             .Accepts<MovieFilePatch>("application/json")
             .Produces<IReadOnlyList<MovieVersion>>()
             .ProducesValidationProblem()

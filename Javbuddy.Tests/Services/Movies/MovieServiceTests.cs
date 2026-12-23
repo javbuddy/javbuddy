@@ -1868,14 +1868,14 @@ public class MovieServiceTests
     }
 
     [Fact]
-    public async Task SetVrTypeAsync_PinsTheChosenFormat_AndThePrimarysBecomesTheMovies()
+    public async Task UpdateFileAsync_VrFormat_PinsTheChosenFormat_AndThePrimarysBecomesTheMovies()
     {
         using var factory = new TestDbContextFactory();
         var (movieId, primaryId, otherId) = await SeedVrMovieAsync(factory);
         var service = TestServices.MovieService(factory);
 
-        Assert.True((await service.SetVrTypeAsync(movieId, primaryId, "VR180 TB")).Success);
-        Assert.True((await service.SetVrTypeAsync(movieId, otherId, null)).Success);
+        Assert.True((await service.UpdateFileAsync(movieId, primaryId, new MovieFileEdit(SetVrType: true, VrType: "VR180 TB"))).Success);
+        Assert.True((await service.UpdateFileAsync(movieId, otherId, new MovieFileEdit(SetVrType: true, VrType: null))).Success);
 
         await using var readDb = await factory.CreateDbContextAsync();
         var movie = await readDb.Movies.Include(m => m.MovieFiles).SingleAsync(m => m.Id == movieId);
@@ -1886,14 +1886,14 @@ public class MovieServiceTests
     }
 
     [Fact]
-    public async Task SetVrTypeAsync_Detect_UnpinsAndDetectsAgain()
+    public async Task UpdateFileAsync_VrFormat_Detect_UnpinsAndDetectsAgain()
     {
         using var factory = new TestDbContextFactory();
         var (movieId, primaryId, _) = await SeedVrMovieAsync(factory);
         var service = TestServices.MovieService(factory);
-        await service.SetVrTypeAsync(movieId, primaryId, null);
+        await service.UpdateFileAsync(movieId, primaryId, new MovieFileEdit(SetVrType: true, VrType: null));
 
-        Assert.True((await service.SetVrTypeAsync(movieId, primaryId, "ignored", detect: true)).Success);
+        Assert.True((await service.UpdateFileAsync(movieId, primaryId, new MovieFileEdit(DetectVr: true))).Success);
 
         await using var readDb = await factory.CreateDbContextAsync();
         var movie = await readDb.Movies.Include(m => m.MovieFiles).SingleAsync(m => m.Id == movieId);
@@ -1903,24 +1903,24 @@ public class MovieServiceTests
     }
 
     [Fact]
-    public async Task SetVrTypeAsync_RejectsAnUnknownFormat_AndAnotherMoviesFile()
+    public async Task UpdateFileAsync_VrFormat_RejectsAnUnknownFormat_AndAnotherMoviesFile()
     {
         using var factory = new TestDbContextFactory();
         var (movieId, primaryId, _) = await SeedVrMovieAsync(factory);
         var service = TestServices.MovieService(factory);
 
-        Assert.False((await service.SetVrTypeAsync(movieId, primaryId, "VR720")).Success);
-        Assert.False((await service.SetVrTypeAsync(movieId + 1, primaryId, "VR")).Success);
+        Assert.False((await service.UpdateFileAsync(movieId, primaryId, new MovieFileEdit(SetVrType: true, VrType: "VR720"))).Success);
+        Assert.False((await service.UpdateFileAsync(movieId + 1, primaryId, new MovieFileEdit(SetVrType: true, VrType: "VR"))).Success);
     }
 
     [Fact]
-    public async Task SetFileContentTypeAsync_SetsTheVersion_AndOnlyThePrimarysBecomesTheMovies()
+    public async Task UpdateFileAsync_ContentType_SetsTheVersion_AndOnlyThePrimarysBecomesTheMovies()
     {
         using var factory = new TestDbContextFactory();
         var (movieId, primaryId, otherId) = await SeedVrMovieAsync(factory);
         var service = TestServices.MovieService(factory);
 
-        Assert.True((await service.SetFileContentTypeAsync(movieId, otherId, MovieContentType.Decensored)).Success);
+        Assert.True((await service.UpdateFileAsync(movieId, otherId, new MovieFileEdit(ContentType: MovieContentType.Decensored))).Success);
 
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -1929,21 +1929,21 @@ public class MovieServiceTests
             Assert.Equal(MovieContentType.Censored, movie.ContentType);
         }
 
-        Assert.True((await service.SetFileContentTypeAsync(movieId, primaryId, MovieContentType.Uncensored)).Success);
+        Assert.True((await service.UpdateFileAsync(movieId, primaryId, new MovieFileEdit(ContentType: MovieContentType.Uncensored))).Success);
 
         await using var readDb = await factory.CreateDbContextAsync();
         Assert.Equal(MovieContentType.Uncensored, (await readDb.Movies.SingleAsync(m => m.Id == movieId)).ContentType);
     }
 
     [Fact]
-    public async Task SetFileContentTypeAsync_RejectsAnUndefinedType_AndAnotherMoviesFile()
+    public async Task UpdateFileAsync_ContentType_RejectsAnUndefinedType_AndAnotherMoviesFile()
     {
         using var factory = new TestDbContextFactory();
         var (movieId, primaryId, _) = await SeedVrMovieAsync(factory);
         var service = TestServices.MovieService(factory);
 
-        Assert.False((await service.SetFileContentTypeAsync(movieId, primaryId, (MovieContentType)99)).Success);
-        Assert.False((await service.SetFileContentTypeAsync(movieId + 1, primaryId, MovieContentType.Decensored)).Success);
+        Assert.False((await service.UpdateFileAsync(movieId, primaryId, new MovieFileEdit(ContentType: (MovieContentType)99))).Success);
+        Assert.False((await service.UpdateFileAsync(movieId + 1, primaryId, new MovieFileEdit(ContentType: MovieContentType.Decensored))).Success);
     }
 
     [Fact]
@@ -1952,7 +1952,7 @@ public class MovieServiceTests
         using var factory = new TestDbContextFactory();
         var (movieId, _, otherId) = await SeedVrMovieAsync(factory);
         var service = TestServices.MovieService(factory);
-        await service.SetFileContentTypeAsync(movieId, otherId, MovieContentType.Decensored);
+        await service.UpdateFileAsync(movieId, otherId, new MovieFileEdit(ContentType: MovieContentType.Decensored));
 
         Assert.True((await service.SetPrimaryFileAsync(movieId, otherId)).Success);
 
