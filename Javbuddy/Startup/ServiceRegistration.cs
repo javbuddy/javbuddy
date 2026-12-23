@@ -149,10 +149,9 @@ public static class ServiceRegistration
 
     public static IServiceCollection AddJavbuddyHttpClients(this IServiceCollection services, IConfiguration configuration)
     {
-        // Sent by every outgoing HttpClient registered below unless a specific call overrides it (see
-        // R18DevDumpImporter, which needs a browser-like User-Agent to get past r18.dev's Cloudflare —
-        // a request that already sets its own User-Agent header wins; ConfigureHttpClient below only
-        // fills in the default for requests that didn't set one). Identifying the app is both good
+        // Sent by every outgoing HttpClient registered below unless a specific call overrides it (a request
+        // that already sets its own User-Agent header wins; ConfigureHttpClient below only fills in the
+        // default for requests that didn't set one). Identifying the app is both good
         // practice (most of the APIs we talk to log/rate-limit by User-Agent) and needed outright by
         // APIs that reject the bare, blank default HttpClient sends when nothing is set.
         var defaultUserAgent = AppUserAgent.Value;
