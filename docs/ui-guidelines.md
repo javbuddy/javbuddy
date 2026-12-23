@@ -16,12 +16,12 @@ The app is meant to be inspired by Sonarr/Radarr, but there's no design doc or e
 
 | Displayed as | CSS class | Color |
 |---|---|---|
-| Missing, or Wanted on an r18.dev release card (a tracked movie's own status — `MovieStatus.Missing`) | `status-wanted` | `#2f8fd6` (blue) |
+| Wanted (a tracked movie's own status — `MovieStatus.Missing`) | `status-wanted` | `#2f8fd6` (blue) |
 | Downloading (active torrent, derived at render time — not a `MovieStatus` value) | `status-downloading` | `#e6b800` (yellow) |
 | Got (`MovieStatus.Got`) | `status-got` | `#2fa84f` (green) |
 | Untracked (r18.dev release cards only — a catalog entry not tracked in your library at all; unrelated to `MovieStatus`). The card shows its release date, or "Untracked" without one | `status-missing` | `#d9822b` (orange) |
 
-Two unrelated concepts are called "missing" in code — `MovieStatus.Missing` (a movie you're tracking but don't have) and the `missing` status class of an r18.dev release that isn't in your library. Where r18.dev releases are listed (actor Missing page, Movies "All releases"), the counts, status buttons and cards say **Untracked / Wanted / Got**, never "Missing", because it could mean either. They are kept apart in code too: CSS class selection goes through `MovieStatusExtensions.ToPosterCssClass()`/`ToPosterStatusSuffix()` rather than `MovieStatus.ToString()`, specifically so a tracked-Missing movie keeps the pre-existing `status-wanted` class instead of colliding with `status-missing`. Reuse that extension (or `R18DevReleaseRow.StatusClass`) for any new "what color is this poster" decision — don't derive a status CSS class from an enum's `ToString()`.
+Two unrelated concepts are called "missing" in code — `MovieStatus.Missing` (a movie you're tracking but don't have) and the `missing` status class of an r18.dev release that isn't in your library. The UI calls the first **Wanted** everywhere (`MovieStatusExtensions.ToDisplayName()`, never `MovieStatus.ToString()`) and the second **Untracked**; "Missing" is only the name of the Missing pages. They are kept apart in code too: CSS class selection goes through `MovieStatusExtensions.ToPosterCssClass()`/`ToPosterStatusSuffix()` rather than `MovieStatus.ToString()`, specifically so a Wanted movie keeps the pre-existing `status-wanted` class instead of colliding with `status-missing`. Reuse that extension (or `R18DevReleaseRow.StatusClass`) for any new "what color is this poster" decision — don't derive a status CSS class from an enum's `ToString()`.
 
 A legend spelling these out in words (`.movies-stats-legend` in `Movies.razor`/`Movies.razor.css`) sits near the stats bar wherever the color coding is used — don't rely on color alone without it, matching the existing pattern.
 
@@ -36,7 +36,7 @@ A legend spelling these out in words (`.movies-stats-legend` in `Movies.razor`/`
 | Token | Value | Role |
 |---|---|---|
 | `--jb-accent` | `#2f8fd6` | Accent blue: selected/active borders and fills, focus, checkboxes |
-| `--jb-status-wanted` | `#2f8fd6` | Tracked-but-missing movie (`status-wanted`), same blue as the accent |
+| `--jb-status-wanted` | `#2f8fd6` | Wanted movie (`status-wanted`), same blue as the accent |
 | `--jb-status-downloading` | `#e6b800` | Downloading / warning yellow |
 | `--jb-status-got` | `#2fa84f` | Got / success green |
 | `--jb-status-missing` | `#d9822b` | Orange of an untracked r18.dev release (`status-missing`); also the warning icon |

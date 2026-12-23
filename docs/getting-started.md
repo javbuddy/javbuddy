@@ -254,7 +254,7 @@ Open <http://localhost:8080>.
 
 ## 4. Get your first movie
 
-1. Add a movie by code with **Add New**. Javbuddy fetches its metadata through javinizer-go and tracks it as **Missing**.
+1. Add a movie by code with **Add New**. Javbuddy fetches its metadata through javinizer-go and tracks it as **Wanted**.
 2. Open it and search Prowlarr from the movie page. Sending a result to qBittorrent marks the movie **Downloading**.
 3. When the download finishes, open it in **Activity** and use **Sort**. This runs the [Torrent sort wizard](library-guide.md#sorting-a-finished-download), which moves the files into your library. The movie becomes **Got**.
 

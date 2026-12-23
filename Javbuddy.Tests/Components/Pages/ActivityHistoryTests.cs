@@ -278,6 +278,28 @@ public class ActivityHistoryTests : InteractiveBunitContext
     }
 
     [Fact]
+    public void DeletedView_CallsAnUnownedMoviesPreviousStatusWanted()
+    {
+        using var factory = SetUpServices();
+        using (var db = factory.CreateDbContext())
+        {
+            db.DeletedMovies.Add(new DeletedMovie
+            {
+                Code = "ABC-009",
+                NormalizedCode = "ABC009",
+                CanonicalKey = "ABC-009",
+                PreviousStatus = MovieStatus.Missing,
+                DeletedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            });
+            db.SaveChanges();
+        }
+
+        var cut = RenderAt("/activity/history?view=deleted");
+
+        cut.WaitForAssertion(() => Assert.Equal("Wanted", cut.Find("[data-label='Previous status']").TextContent));
+    }
+
+    [Fact]
     public void DeletedView_ListsHistoryNewestFirst_AndTabsSwitchViaTheUrl()
     {
         using var factory = SetUpServices();
