@@ -296,8 +296,8 @@
         top: 3.25rem;
         left: 0;
         right: 0;
-        max-height: calc(100vh - 3.25rem);
-        max-height: calc(100dvh - 3.25rem);
+        max-height: calc(100vh - 3.25rem - var(--jb-bottom-notice-height, 0px));
+        max-height: calc(100dvh - 3.25rem - var(--jb-bottom-notice-height, 0px));
         overflow-y: auto;
         overscroll-behavior-y: contain;
         z-index: 1010;

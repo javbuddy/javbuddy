@@ -14,15 +14,22 @@ Conventions:
 ### Added
 
 - **A warning at startup when the image cache folder also holds files you want to keep (#317).** Javbuddy logs one when `DataProtection__KeysPath` is inside `ImageCache__Path`, or when a symbolic link puts the data, object store, backup or app folder in it. Cache cleanup leaves those files alone, but emptying the cache folder by hand would delete them. Nothing stops working; to get rid of the warning, give `ImageCache__Path` a folder of its own.
+- **A notice on every page while database maintenance keeps saves waiting (#428).** While the SQLite database is rebuilt (the weekly Database Maintenance task, or **Compact database** on System → Tasks), every open tab says so in the header, or at the bottom of the window on a phone, until it's over. Before, you only found out when a save gave up after 30 seconds. On PostgreSQL maintenance doesn't block saves, so there is no notice.
+- **Discover can scan 18 more studio sites.** Attackers, BeFree, Chijo Heaven, Das!, E-BODY, Fitch, Hajime Kikaku, HHH Group, Honnaka, Madonna, M Girls' Lab, Muku, M's Video Group, OPPAI, PREMIUM, ROOKIE, Tameike Goro and WANZ FACTORY join S1, MOODYZ, kawaii and Idea Pocket. Like those, each is off until you enable it in Settings > Metadata > Studio sources, where a few have a shorter name: ChijoHeaven, Das, HHH, MkoLabo (M Girls' Lab), MVG (M's Video Group) and Wanz.
+- **Discover has search, filters and sorting.** Search by code, title or actress; show only released or upcoming titles, only the studios you pick, or with **My actors** only releases crediting an actress in your library. Sort by release date, when it was found, code or how many of your actors it has, and turn off **Group by studio** for one combined list. The view is remembered in your browser.
 
 ### Changed
 
 - **Torrent sort's Preview step warns when Javbuddy won't be able to read the planned layout (#226).** It names the javinizer-go settings to change, for a movie nested one folder too deep, a folder not named after the code, and poster, fanart, screenshot or trailer names Javbuddy doesn't pick up. Before, only the folder name was checked. You can still organize.
+- **Discover's Scan Now is beside the page title**, and the studio logos start as one row (two on a phone) with a button that shows the rest.
 
 ### Fixed
 
 - **The docs now list all the javinizer-go settings Javbuddy needs (#226).** The setup guide only mentioned `folder_format` and `file_format`. With just those, javinizer-go couldn't open `/downloads`, sorted movies showed up without a video, metadata or artwork, and multi-part movies couldn't be sorted at all. If you followed it, copy the [new settings](docs/getting-started.md#javinizer-go-settings) and remove `file_format: <ID>`.
 - **Actor Photos: jumping to the bottom of a large collection shows the photos there right away.** The page used to load every photo in between first, which took 20 seconds and more with 10,000 photos, and it got slower the further you scrolled. It now keeps only the photos around the visible part of the page loaded. (#471)
+- **Discover's scan messages no longer stay until the next scan.** The scan result and a scan error can be closed, and a cancelled scan leaves no message behind.
+- **Discover shows actresses a studio's site lists without a link.** A name the site printed as plain text was left out of the release's cast.
+- **A Discover scan no longer fails when a new code is listed twice.** Two sites, or one site's released and pre-order lists, naming the same new release made saving fail and lost the whole scan's results. The first listing is now kept.
 
 ## [0.17.0] - 2026-12-23
 

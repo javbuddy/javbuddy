@@ -4,7 +4,7 @@ namespace Javbuddy.Services.MovieDiscovery;
 /// knowledge, mirroring ActorEnrichment's <c>IActorMetadataSource</c> shape. Register additional
 /// studios by adding another implementation — or, for a studio site built on an already-supported
 /// template/vendor (see <c>UpTimelyDiscoverySource</c>), just another registration of that same
-/// class with its own domain/name/logo (Program.cs); <see cref="IMovieDiscoveryService"/>
+/// class with its own domain/name/logo (ServiceRegistration); <see cref="IMovieDiscoveryService"/>
 /// aggregates whatever's registered.</summary>
 public interface IStudioDiscoverySource
 {

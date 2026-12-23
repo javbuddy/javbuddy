@@ -45,6 +45,25 @@ public abstract class UserJobLauncher(
         Volatile.Read(ref current)?.Cts.Cancel();
     }
 
+    /// <summary>Forgets how the last job ended, once the user has read it: the launcher outlives every page, so its message
+    /// would otherwise stay until another job starts. Does nothing while one runs.</summary>
+    public void DismissOutcome()
+    {
+        lock (gate)
+        {
+            if (current is not null) return;
+            ErrorMessage = null;
+            InfoMessage = null;
+            OnOutcomeDismissed();
+        }
+        RaiseChanged();
+    }
+
+    /// <summary>Clears what the launcher itself keeps of the last job's outcome for its message.</summary>
+    protected virtual void OnOutcomeDismissed()
+    {
+    }
+
     /// <summary>Starts the job; false when one is already running.</summary>
     /// <param name="name">What it's called in the sidebar and the log.</param>
     /// <param name="noun">"Scan" or "Import", for the cancelled message.</param>

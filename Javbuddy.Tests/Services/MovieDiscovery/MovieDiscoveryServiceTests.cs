@@ -66,6 +66,29 @@ public class MovieDiscoveryServiceTests
     }
 
     [Fact]
+    public async Task RunScanAsync_NewCodeListedMoreThanOnce_KeepsTheFirstListing()
+    {
+        using var factory = new TestDbContextFactory();
+        await EnableSourcesAsync(factory, "S1", "Moodyz");
+        var releaseDate = new DateTime(2026, 9, 14);
+        var s1 = Substitute.For<IStudioDiscoverySource>();
+        s1.SourceName.Returns("S1");
+        s1.ScanAsync(Arg.Any<CancellationToken>()).Returns([Item("SIVR-501", "Released", releaseDate: releaseDate), Item("SIVR-501", "Pre-order", isUpcoming: true)]);
+        var moodyz = Substitute.For<IStudioDiscoverySource>();
+        moodyz.SourceName.Returns("Moodyz");
+        moodyz.ScanAsync(Arg.Any<CancellationToken>()).Returns([Item("sivr-501", "Other site"), Item("MIDV-001")]);
+        var service = TestServices.MovieDiscoveryService([s1, moodyz], factory, Substitute.For<IMovieAddService>(), TimeProvider.System);
+
+        var result = await service.RunScanAsync();
+
+        Assert.Equal(new MovieDiscoveryScanResult(TotalFound: 2, NewCount: 2, AlreadyTrackedCount: 0), result);
+        await using var db = await factory.CreateDbContextAsync();
+        var candidates = await db.DiscoveredMovieCandidates.OrderBy(c => c.Id).ToListAsync();
+        Assert.Equal(["SIVR-501", "MIDV-001"], candidates.Select(c => c.Code));
+        Assert.Equal(("Released", "S1", releaseDate, false), (candidates[0].Title, candidates[0].SourceName, candidates[0].ReleaseDate, candidates[0].IsUpcoming));
+    }
+
+    [Fact]
     public async Task RunScanAsync_CodeAlreadyInLibrary_MarksExistingCandidateAddedAndDoesNotCreateNew()
     {
         using var factory = new TestDbContextFactory();
