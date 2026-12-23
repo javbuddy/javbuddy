@@ -1122,7 +1122,7 @@ public class ActorDetailTests : InteractiveBunitContext
 
         Assert.Equal(2, cut.FindAll(".poster-card").Count);
 
-        var missingBtn = cut.FindAll("button").First(b => b.TextContent.Contains("Missing (1)"));
+        var missingBtn = cut.FindAll("button").First(b => b.TextContent.Contains("Wanted (1)"));
         missingBtn.Click();
 
         var cards = cut.FindAll(".poster-card");
@@ -1486,7 +1486,7 @@ public class ActorDetailTests : InteractiveBunitContext
 
         Assert.Equal(new[] { "AAA-001", "BBB-002" }, cut.FindAll(".poster-title").Select(e => e.TextContent));
         // The counts ignore the status filter, so the Missing chip still shows its movie.
-        Assert.Contains(cut.FindAll("button"), b => b.TextContent.Contains("Missing (1)"));
+        Assert.Contains(cut.FindAll("button"), b => b.TextContent.Contains("Wanted (1)"));
     }
 
     [Fact]
@@ -1741,7 +1741,7 @@ public class ActorDetailTests : InteractiveBunitContext
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
-        cut.FindAll("button").First(b => b.TextContent.Contains("Missing (1)")).Click();
+        cut.FindAll("button").First(b => b.TextContent.Contains("Wanted (1)")).Click();
         Assert.Single(cut.FindAll(".poster-card"));
 
         cut.Find(".dropdown-clear-btn").Click();
@@ -1997,7 +1997,7 @@ public class ActorDetailTests : InteractiveBunitContext
         Assert.Equal("Movies (2)", section.QuerySelector("h2.card-title")!.TextContent);
         Assert.Equal(2, section.QuerySelectorAll(".card-body .poster-card").Length);
 
-        cut.FindAll("button").First(b => b.TextContent.Contains("Missing (1)")).Click();
+        cut.FindAll("button").First(b => b.TextContent.Contains("Wanted (1)")).Click();
 
         section = cut.Find("section.actor-detail-movies.card");
         Assert.Equal("Movies (2)", section.QuerySelector("h2.card-title")!.TextContent);

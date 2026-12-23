@@ -235,6 +235,34 @@ public class ActorImportTests : BunitContext
     }
 
     [Fact]
+    public async Task EachNotice_ClosesOnItsOwn_AndStaysClosedOnARevisit()
+    {
+        var discoveryService = Substitute.For<IActorDiscoveryService>();
+        discoveryService.ScanAsync(ActorDiscoverySource.LocalLibrary, Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
+            .Returns(new ActorScanResult(1, 0, [DiscoveredActorCandidate.FromName("Duplicate Actor", "ABC-123")]));
+        discoveryService.ImportCandidatesAsync(Arg.Any<IReadOnlyList<DiscoveredActorCandidate>>(), Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
+            .Returns(new ActorImportResult(0, 0, [], [new ActorImportFailure("Duplicate Actor", "Already exists.")]));
+        Services.AddSingleton(discoveryService);
+        var cut = Render<ActorImport>();
+        await ScanAsync(cut);
+
+        await cut.InvokeAsync(() => cut.Find(".alert-info .btn-close").Click());
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".alert")));
+        Assert.NotEmpty(cut.FindAll(".candidate-card"));
+
+        await cut.InvokeAsync(() => cut.FindAll("button").First(button => button.TextContent.Contains("Import All")).Click());
+        cut.WaitForElement(".alert-success");
+        await cut.InvokeAsync(() => cut.Find(".alert-success .btn-close").Click());
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".alert-success")));
+        Assert.Contains("Could not import 1 actor", cut.Find(".alert").TextContent);
+
+        await cut.InvokeAsync(() => cut.Find(".alert-warning .btn-close").Click());
+        await DisposeComponentsAsync();
+        cut = Render<ActorImport>();
+        Assert.Empty(cut.FindAll(".alert"));
+    }
+
+    [Fact]
     public async Task ActorImport_CandidateWithThumbnailDataUrl_RendersDataUrlImage()
     {
         var candidate = DiscoveredActorCandidate.FromName("Araki Noa", "SIVR-505");
@@ -308,8 +336,8 @@ public class ActorImportTests : BunitContext
 
         await cut.InvokeAsync(() => cancelBtn.Click());
 
-        cut.WaitForAssertion(() => Assert.Contains("Scan was cancelled.", cut.Markup));
-        Assert.False(cut.Find("button.import-btn").HasAttribute("disabled"));
+        cut.WaitForAssertion(() => Assert.False(cut.Find("button.import-btn").HasAttribute("disabled")));
+        Assert.Empty(cut.FindAll(".alert"));
     }
 
     [Fact]
@@ -343,7 +371,9 @@ public class ActorImportTests : BunitContext
         Assert.NotNull(cancelBtn);
         await cut.InvokeAsync(() => cancelBtn.Click());
 
-        cut.WaitForAssertion(() => Assert.Contains("Import was cancelled.", cut.Markup));
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll("button.btn-outline-danger")));
+        Assert.DoesNotContain("cancelled", cut.Markup);
+        Assert.Contains("ready for review", cut.Find(".alert").TextContent);
     }
 
     [Fact]

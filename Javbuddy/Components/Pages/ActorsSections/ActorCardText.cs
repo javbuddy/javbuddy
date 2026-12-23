@@ -25,7 +25,7 @@ public static class ActorCardText
         new("height", "Height", "85px", "height", a => ActorPhysicalAttributesHelper.FormatHeight(a.HeightCm) ?? "—"),
         new("cup", "Cup", "60px", "cup_size", a => a.CupSize ?? "—"),
         new("owned", "Owned", "75px", "owned", a => a.OwnedCount.ToString()),
-        new("missing", "Missing", "80px", "missing", a => a.MissingCount.ToString()),
+        new("missing", "Wanted", "80px", "missing", a => a.MissingCount.ToString()),
         new("censored", "Censored", "90px", "censored", a => a.CensoredCount.ToString()),
         new("uncensored", "Uncensored", "100px", "uncensored", a => a.UncensoredCount.ToString()),
         new("decensored", "Decensored", "100px", "decensored", a => a.DecensoredCount.ToString()),
@@ -44,7 +44,7 @@ public static class ActorCardText
     {
         "movie_count" => "Movie Count",
         "owned" => "Owned",
-        "missing" => "Missing",
+        "missing" => "Wanted",
         "age" => "Age",
         "image_count" => "Image Count",
         "censored" => "Censored Count",
@@ -79,7 +79,7 @@ public static class ActorCardText
     public static string CountsText(ActorCardModel actor) =>
         actor.MovieCount == 0 ? "No movies"
         : actor.MissingCount == 0 ? $"{actor.OwnedCount} owned"
-        : $"{actor.OwnedCount} owned · {actor.MissingCount} missing";
+        : $"{actor.OwnedCount} owned · {actor.MissingCount} wanted";
 
     public static bool NeedsAttention(ActorCardModel actor) =>
         !actor.HasImage || !actor.HasMetadata || actor.MovieCount == 0;

@@ -116,9 +116,9 @@ public class LibraryRescanTaskTests
         Assert.Equal("From the folder", movie.MetaTitle);
         // Its .nfo has no runtime, so the one stored while Missing is replaced by the probed duration.
         Assert.Equal(90, movie.MetaRuntimeMinutes);
-        Assert.Contains("1 Missing movie(s) found and marked Got", summary);
+        Assert.Contains("1 Wanted movie(s) found and marked Got", summary);
         Assert.Contains("0 new movie(s) imported", summary);
-        Assert.Contains("0 movie(s) reverted to Missing", summary);
+        Assert.Contains("0 movie(s) reverted to Wanted", summary);
     }
 
     [Fact]
@@ -145,7 +145,7 @@ public class LibraryRescanTaskTests
             .RunAsync(CancellationToken.None, NoopProgress);
 
         Assert.True(before.Ran);
-        Assert.Contains("2 Missing movie(s) found and marked Got", summary);
+        Assert.Contains("2 Wanted movie(s) found and marked Got", summary);
         await using var check = await factory.CreateDbContextAsync();
         Assert.All(await check.Movies.ToListAsync(), m => Assert.Equal((MovieStatus.Got, "From the folder"), (m.Status, m.MetaTitle)));
     }
@@ -169,7 +169,7 @@ public class LibraryRescanTaskTests
         var movie = await db.Movies.SingleAsync();
         Assert.Equal(MovieStatus.Missing, movie.Status);
         Assert.Equal("Kept", movie.MetaTitle);
-        Assert.Contains("0 Missing movie(s) found and marked Got", summary);
+        Assert.Contains("0 Wanted movie(s) found and marked Got", summary);
     }
 
     [Fact]
@@ -557,7 +557,7 @@ public class LibraryRescanTaskTests
         Assert.Null(movie.MediaScannedAt);
         // Descriptive metadata isn't tied to the file's presence — left alone.
         Assert.Equal("Still here, descriptively", movie.MetaTitle);
-        Assert.Contains("1 movie(s) reverted to Missing", summary);
+        Assert.Contains("1 movie(s) reverted to Wanted", summary);
     }
 
     [Fact]
@@ -604,7 +604,7 @@ public class LibraryRescanTaskTests
         Assert.Equal(MovieStatus.Got, movies["NEW-001"].Status);
         Assert.Equal(1_000, movies["NEW-001"].LocalFileSizeBytes);
         Assert.Equal(MovieStatus.Missing, movies["GONE-001"].Status);
-        Assert.Contains("1 movie(s) reverted to Missing", summary);
+        Assert.Contains("1 movie(s) reverted to Wanted", summary);
     }
 
     [Fact]
@@ -664,7 +664,7 @@ public class LibraryRescanTaskTests
             .RunAsync(CancellationToken.None, NoopProgress);
 
         await using var verifyDb = await factory.CreateDbContextAsync();
-        Assert.Contains($"{missingMovies} Missing movie(s) found and marked Got, {newFolders} new movie(s) imported", summary);
+        Assert.Contains($"{missingMovies} Wanted movie(s) found and marked Got, {newFolders} new movie(s) imported", summary);
         var movies = await verifyDb.Movies.ToListAsync();
         Assert.Equal(newFolders + missingMovies, movies.Count);
         Assert.All(movies, m => Assert.Equal(MovieStatus.Got, m.Status));

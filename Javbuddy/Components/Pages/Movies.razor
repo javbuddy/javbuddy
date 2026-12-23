@@ -149,14 +149,14 @@ else
     {
         <div class="movies-stats-footer">
             <div class="movies-stats-legend">
-                <div class="movies-stats-legend-item"><span class="movies-stats-swatch movies-stats-swatch-missing"></span> Missing</div>
+                <div class="movies-stats-legend-item"><span class="movies-stats-swatch movies-stats-swatch-missing"></span> Wanted</div>
                 <div class="movies-stats-legend-item"><span class="movies-stats-swatch movies-stats-swatch-downloading"></span> Downloading (torrent active or done)</div>
                 <div class="movies-stats-legend-item"><span class="movies-stats-swatch movies-stats-swatch-got"></span> Got</div>
             </div>
             <div class="movies-stats-numbers">
                 <div class="movies-stats-group">
                     <div class="movies-stats-row"><strong>Movies</strong><span>@totalCount</span></div>
-                    <div class="movies-stats-row"><strong>Missing</strong><span>@missingCount</span></div>
+                    <div class="movies-stats-row"><strong>Wanted</strong><span>@missingCount</span></div>
                     <div class="movies-stats-row"><strong>Got</strong><span>@gotCount</span></div>
                 </div>
                 <div class="movies-stats-group">
@@ -796,7 +796,7 @@ else
             window.FilteredCount = await GridQueries.CountAsync(filters.ToFilter());
             if (!window.IsCurrent(generation)) return;
 
-            // Keeps "All/Missing/Got (N)" matching whatever the other active filters (resolution,
+            // Keeps "All/Wanted/Got (N)" matching whatever the other active filters (resolution,
             // library, text) currently narrow the grid down to, not just the library's global totals.
             await LoadStatusCountsAsync();
             if (!window.IsCurrent(generation)) return;

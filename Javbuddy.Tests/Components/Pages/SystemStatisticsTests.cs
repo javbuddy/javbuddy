@@ -35,6 +35,7 @@ public class SystemStatisticsTests : BunitContext
         cut.WaitForAssertion(() => Assert.Equal("7", cut.Find(".stats-tile-value").TextContent));
         Assert.Empty(cut.FindAll(".skeleton"));
         Assert.Empty(cut.FindAll("[aria-busy]"));
+        Assert.Equal("Got 5, wanted 2", cut.Find(".stats-stack[role=img]").GetAttribute("aria-label"));
     }
 
     [Fact]

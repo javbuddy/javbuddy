@@ -19,7 +19,7 @@
                         PlaceholderText="@(movie.Code ?? "?")"
                         TitleText="@(movie.Code ?? movie.DisplayName)"
                         TitleTooltip="@movie.DisplayName"
-                        MetaLine="@movie.Status.ToString()"
+                        MetaLine="@movie.Status.ToDisplayName()"
                         MetaSubLines="@Options.MetaSubLines(movie)"
                         CornerBadge="@(Options.ShowVrBadge ? VrFormat.BadgeText(movie.VrType) : null)"
                         CornerBadgeTooltip="@(Options.ShowVrBadge ? movie.VrType : null)"

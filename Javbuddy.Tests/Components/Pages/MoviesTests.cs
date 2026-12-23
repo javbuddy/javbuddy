@@ -155,7 +155,7 @@ public class MoviesTests : BunitContext
 
         Assert.Equal(2, cut.FindAll(".poster-card").Count);
         Assert.Contains("All (2)", cut.Markup);
-        Assert.Contains("Missing (1)", cut.Markup);
+        Assert.Contains("Wanted (1)", cut.Markup);
         Assert.Contains("Got (1)", cut.Markup);
     }
 
@@ -180,7 +180,7 @@ public class MoviesTests : BunitContext
         Assert.False(IsDisabled(cut, "Play all"));
         Assert.False(IsDisabled(cut, "Shuffle"));
 
-        cut.FindAll("button").Single(b => b.TextContent.Contains("Missing (")).Click();
+        cut.FindAll("button").Single(b => b.TextContent.Contains("Wanted (")).Click();
         cut.WaitForAssertion(() => Assert.True(IsDisabled(cut, "Play all")));
         Assert.True(IsDisabled(cut, "Shuffle"));
     }
@@ -432,7 +432,7 @@ public class MoviesTests : BunitContext
         }
 
         var cut = RenderLoaded();
-        var missingButton = cut.FindAll("button").Single(b => b.TextContent.Contains("Missing ("));
+        var missingButton = cut.FindAll("button").Single(b => b.TextContent.Contains("Wanted ("));
         missingButton.Click();
 
         var titles = cut.FindAll(".poster-title").Select(e => e.TextContent).ToList();
@@ -454,7 +454,7 @@ public class MoviesTests : BunitContext
         var cut = RenderLoaded();
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Sort:")).Click();
         cut.FindAll("button").Single(b => b.TextContent.Contains("Title")).Click();
-        cut.FindAll("button").Single(b => b.TextContent.Contains("Missing (")).Click();
+        cut.FindAll("button").Single(b => b.TextContent.Contains("Wanted (")).Click();
 
         Assert.Equal("×", cut.Find(".dropdown-clear-btn").TextContent.Trim());
         cut.Find(".dropdown-clear-btn").Click();
@@ -475,7 +475,7 @@ public class MoviesTests : BunitContext
         }
 
         var cut = RenderLoaded();
-        cut.FindAll("button").Single(b => b.TextContent.Contains("Missing (")).Click();
+        cut.FindAll("button").Single(b => b.TextContent.Contains("Wanted (")).Click();
 
         Assert.Contains("No movies match the active filters.", cut.Markup);
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Reset filters").Click();
@@ -686,7 +686,7 @@ public class MoviesTests : BunitContext
 
         var cut = RenderLoaded();
         Assert.Contains("All (3)", cut.Markup);
-        Assert.Contains("Missing (2)", cut.Markup);
+        Assert.Contains("Wanted (2)", cut.Markup);
         Assert.Contains("Got (1)", cut.Markup);
 
         cut.FindAll("button").Single(b => b.TextContent.StartsWith("Filter")).Click();
@@ -696,7 +696,7 @@ public class MoviesTests : BunitContext
         // With the resolution filter narrowing to the two SD movies, the status counts should
         // reflect that — not stay frozen at the library's unfiltered totals.
         Assert.Contains("All (2)", cut.Markup);
-        Assert.Contains("Missing (1)", cut.Markup);
+        Assert.Contains("Wanted (1)", cut.Markup);
         Assert.Contains("Got (1)", cut.Markup);
     }
 
@@ -1378,7 +1378,7 @@ public class MoviesTests : BunitContext
         var cut = RenderLoaded();
 
         var metaLines = cut.FindAll(".poster-meta").Select(e => e.TextContent.Trim()).ToList();
-        Assert.Contains("Missing", metaLines);
+        Assert.Contains("Wanted", metaLines);
         Assert.Contains("Got", metaLines);
     }
 
@@ -1939,7 +1939,7 @@ public class MoviesTests : BunitContext
         }
 
         var cut = RenderLoaded();
-        cut.FindAll("button").Single(b => b.TextContent.Contains("Missing (")).Click();
+        cut.FindAll("button").Single(b => b.TextContent.Contains("Wanted (")).Click();
 
         Assert.Contains(JSInterop.Invocations, inv => inv.Identifier == "lsJsonCookie.set" && inv.Arguments.Any(a => a?.ToString() == "javbuddy-movies-view"));
     }
@@ -2024,7 +2024,7 @@ public class MoviesTests : BunitContext
 
         Assert.Equal(new[] { "AAA-001" }, RenderedCodes(cut));
         Assert.Contains("All (1)", cut.Markup);
-        Assert.Contains("Missing (1)", cut.Markup);
+        Assert.Contains("Wanted (1)", cut.Markup);
         Assert.Contains("Got (0)", cut.Markup);
 
         var spacer = cut.Find(".virtualized-grid-spacer");
@@ -2047,7 +2047,7 @@ public class MoviesTests : BunitContext
             Assert.Equal(2, cut.FindAll(".poster-card").Count);
             Assert.Equal(new[] { "AAA-001", "BBB-002" }, RenderedCodes(cut).OrderBy(c => c));
             Assert.Contains("All (2)", cut.Markup);
-            Assert.Contains("Missing (1)", cut.Markup);
+            Assert.Contains("Wanted (1)", cut.Markup);
             Assert.Contains("Got (1)", cut.Markup);
 
             var updatedSpacer = cut.Find(".virtualized-grid-spacer");
@@ -2076,7 +2076,7 @@ public class MoviesTests : BunitContext
         Assert.Equal(1, grid.Calls("GetLibraryOptionsAsync"));
         var statusBefore = grid.Calls("GetStatusCountsAsync");
 
-        cut.FindAll("button").Single(b => b.TextContent.Contains("Missing (")).Click();
+        cut.FindAll("button").Single(b => b.TextContent.Contains("Wanted (")).Click();
 
         cut.WaitForAssertion(() => Assert.Equal(new[] { "AAA-001" }, RenderedCodes(cut)));
         Assert.Equal(1, grid.Calls("GetLibraryOptionsAsync"));
@@ -2358,7 +2358,7 @@ public class MoviesTests : BunitContext
 
         FindButton(cut, "All releases (r18.dev)")!.Click();
 
-        cut.WaitForAssertion(() => Assert.DoesNotContain("Missing (", cut.Find(".d-flex.flex-wrap").TextContent));
+        cut.WaitForAssertion(() => Assert.DoesNotContain("Wanted (", cut.Find(".d-flex.flex-wrap").TextContent));
         Assert.DoesNotContain("Sort:", cut.Markup);
     }
 

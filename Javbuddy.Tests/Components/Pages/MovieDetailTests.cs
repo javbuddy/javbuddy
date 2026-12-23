@@ -510,7 +510,7 @@ public class MovieDetailTests : InteractiveBunitContext
         var toggleButton = cut.FindAll("button").Single(b => b.TextContent.Contains("Mark as Got"));
         toggleButton.Click();
 
-        Assert.Contains("Mark as Missing", cut.Markup);
+        Assert.Contains("Mark as Wanted", cut.Markup);
 
         using var readDb = factory.CreateDbContext();
         var movie = readDb.Movies.Single(m => m.Code == "ABC-123");
@@ -2336,9 +2336,9 @@ public class MovieDetailTests : InteractiveBunitContext
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
         Assert.Equal("Got", cut.Find(".movie-detail-badge-status-got").TextContent.Trim());
 
-        cut.FindAll("button").Single(b => b.TextContent.Contains("Mark as Missing")).Click();
+        cut.FindAll("button").Single(b => b.TextContent.Contains("Mark as Wanted")).Click();
 
-        cut.WaitForAssertion(() => Assert.Equal("Missing", cut.Find(".movie-detail-badge-status-missing").TextContent.Trim()));
+        cut.WaitForAssertion(() => Assert.Equal("Wanted", cut.Find(".movie-detail-badge-status-missing").TextContent.Trim()));
         Assert.Contains("Mark as Got", cut.Markup);
         await spies.Query.Received(2).GetByCodeAsync("ABC-123", Arg.Any<CancellationToken>());
         await spies.ImageServing.Received(1).GetPosterVersionAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());

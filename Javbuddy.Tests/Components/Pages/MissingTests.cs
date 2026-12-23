@@ -85,7 +85,7 @@ public class MissingTests : BunitContext
         Assert.DoesNotContain("missing-table-hidden", cut.Find(".missing-table").ClassName);
         Assert.NotNull(cut.Find(".missing-header"));
         Assert.NotEmpty(cut.FindAll(".missing-table [aria-busy] .missing-row .skeleton"));
-        Assert.DoesNotContain("Nothing missing", cut.Markup);
+        Assert.DoesNotContain("No wanted movies", cut.Markup);
         Assert.DoesNotContain("Loading…", cut.Markup);
 
         pending.SetResult(new MissingMoviesPage([new Movie { Id = 1, Code = "AAA-001", Status = MovieStatus.Missing }], 1));
@@ -166,7 +166,7 @@ public class MissingTests : BunitContext
 
         var cut = Render<Missing>();
 
-        Assert.Contains("Nothing missing", cut.Markup);
+        Assert.Contains("No wanted movies", cut.Markup);
         Assert.Empty(Codes(cut));
     }
 

@@ -20,6 +20,7 @@ Conventions:
 
 ### Changed
 
+- **A movie you track but don't own is now called Wanted everywhere.** The status buttons, legend and counts on Movies and actor pages, posters, the movie page's badge and its Mark as Wanted button, deleted-movie history, System → Statistics, the Actors page's Wanted column and "Wanted movies" chip and the Library Rescan texts said Missing, while the API, MCP and r18.dev views already said Wanted. The Missing pages keep their name.
 - **Torrent sort's Preview step warns when Javbuddy won't be able to read the planned layout (#226).** It names the javinizer-go settings to change, for a movie nested one folder too deep, a folder whose name isn't read as the movie's code, and poster, fanart, screenshot or trailer names Javbuddy doesn't pick up. Before, only the folder name was checked. You can still organize.
 - **Discover's Scan Now is beside the page title**, and the studio logos start as one row (two on a phone) with a button that shows the rest.
 
@@ -30,7 +31,7 @@ Conventions:
 - **Deleting such a second movie with its files can no longer delete the real movie's folder (#477).** That was already refused, except when the two codes differed in zero-padding, e.g. `SAVR-1195` in the folder `SAVR-01195 [Studio]`.
 - **A movie is read from the folder named after its code when a longer-named one exists too (#477).** With `ABCD-123` and `ABCD-123-F` inside a studio folder or in different library folders, `ABCD-123` could show the other folder's video.
 - **The docs now list all the javinizer-go settings Javbuddy needs (#226).** The setup guide only mentioned `folder_format` and `file_format`. With just those, javinizer-go couldn't open `/downloads`, sorted movies showed up without a video, metadata or artwork, and multi-part movies couldn't be sorted at all. If you followed it, copy the [new settings](docs/getting-started.md#javinizer-go-settings) and remove `file_format: <ID>`.
-- **Discover's scan messages no longer stay until the next scan.** The scan result and a scan error can be closed, and a cancelled scan leaves no message behind.
+- **Discover's scan messages no longer stay until the next scan.** The scan result and a scan error can be closed, and a cancelled scan leaves no message behind. **Import actors** does the same, with a close button on each notice.
 - **Discover shows actresses a studio's site lists without a link.** A name the site printed as plain text was left out of the release's cast.
 - **A Discover scan no longer fails when a new code is listed twice.** Two sites, or one site's released and pre-order lists, naming the same new release made saving fail and lost the whole scan's results. The first listing is now kept.
 

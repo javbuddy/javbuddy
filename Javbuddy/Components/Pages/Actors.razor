@@ -138,7 +138,7 @@ else
         <button type="button" class="actor-attention-chip @(filter.Photo == ActorPhotoFilter.MissingPhoto ? "active" : "")" @onclick="ToggleNoPhotoChip">No photo <b>@if (facets is null) { <Skeleton Width="1.2em" /> } else { @facets.NoPhoto }</b></button>
         <button type="button" class="actor-attention-chip @(filter.NoMetadataOnly ? "active" : "")" @onclick="() => ApplyFilterAsync(() => filter.NoMetadataOnly = !filter.NoMetadataOnly)">No metadata <b>@if (facets is null) { <Skeleton Width="1.2em" /> } else { @facets.NoMetadata }</b></button>
         <button type="button" class="actor-attention-chip @(filter.Movies == ActorMovieFilter.NoMovies ? "active" : "")" @onclick="ToggleNoMoviesChip">No movies <b>@if (facets is null) { <Skeleton Width="1.2em" /> } else { @facets.NoMovies }</b></button>
-        <button type="button" class="actor-attention-chip @(filter.MissingMoviesOnly ? "active" : "")" @onclick="() => ApplyFilterAsync(() => filter.MissingMoviesOnly = !filter.MissingMoviesOnly)">Missing movies <b>@if (facets is null) { <Skeleton Width="1.2em" /> } else { @facets.MissingMovies }</b></button>
+        <button type="button" class="actor-attention-chip @(filter.MissingMoviesOnly ? "active" : "")" @onclick="() => ApplyFilterAsync(() => filter.MissingMoviesOnly = !filter.MissingMoviesOnly)">Wanted movies <b>@if (facets is null) { <Skeleton Width="1.2em" /> } else { @facets.MissingMovies }</b></button>
     </div>
 
     @if (facets is null)
