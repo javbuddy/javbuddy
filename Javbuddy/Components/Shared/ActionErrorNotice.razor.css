@@ -1,7 +1,7 @@
 .action-error-notice {
     position: fixed;
     left: 50%;
-    bottom: 1rem;
+    bottom: calc(1rem + var(--jb-bottom-notice-height, 0px));
     z-index: 1040;
     display: flex;
     align-items: flex-start;
