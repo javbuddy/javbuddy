@@ -42,7 +42,7 @@ The **Database Maintenance** task (System → Tasks) runs weekly. On SQLite it r
 
 **Compact database**, in the same row, does the rebuild however little space is free. Use it when something deleted must no longer be in the file, such as the download links in the changelog's security notes: SQLite leaves deleted data in the file until that space is reused, and every new backup copies it along. Existing backups keep it, so delete those too. The run fails, and says so, when the disk has too little room.
 
-While the database is being rebuilt, which can take minutes on a file of several GB, pages keep loading but nothing can be saved. A save waits up to 30 seconds and then says that database maintenance is running; the API answers 503 with `Retry-After`. Nothing was saved in that case, so try again later. The health endpoints aren't affected.
+While the database is being rebuilt, which can take minutes on a file of several GB, pages keep loading but nothing can be saved. A save waits up to 30 seconds and then says that database maintenance is running; the API answers 503 with `Retry-After`. The change was not saved in that case, so try again later. Actions that also change files in your library or torrents in qBittorrent are refused at once, before anything is changed. The health endpoints aren't affected.
 
 On PostgreSQL the task runs `VACUUM (ANALYZE)`, which blocks no saves and doesn't rewrite the files, so there is no **Compact database** there.
 

@@ -609,6 +609,8 @@ public class MovieService(
 
     public async Task<OperationResult> CreateNfoAsync(int movieId, CancellationToken ct = default)
     {
+        // Refused before the file is created: a second try would find it and never mark the metadata as coming from it.
+        using var access = maintenanceGate.EnterSharedOrThrow();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await db.Movies
             .AsNoTrackingWithIdentityResolution()

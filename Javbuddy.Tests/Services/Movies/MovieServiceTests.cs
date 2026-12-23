@@ -52,7 +52,7 @@ public class MovieServiceTests
             config,
             TestServices.LibraryFolderIndexCache(),
             Substitute.For<IMediaInfoProber>());
-        var nfoSync = new NfoSyncService(factory, localLibraryClient, NullLogger<NfoSyncService>.Instance);
+        var nfoSync = new NfoSyncService(factory, localLibraryClient, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
         return (TestServices.MovieService(factory, movieChangeNotifier, nfoSync, javinizerClient), nfoSync);
     }
 

@@ -21,7 +21,7 @@ The routes, parameters, request bodies, response shapes and status codes of `/ap
 
 **Enum values in responses may grow.** A response field with a fixed set of values (a movie's `status`, a drift kind, a torrent state) can gain a new value in a minor release when Javbuddy gains the thing it describes. A client must tolerate a value it doesn't know (treat it as "other", or skip the item) rather than fail. An existing value is never renamed or removed within `/api/v1`. Enum values are always the camelCase names the reference lists (a movie's `status` is `wanted` or `got`), never numbers: a request body that gives a number or another casing is refused with a 400.
 
-**Errors** keep their status codes and the RFC 7807 ProblemDetails shape, including the field a 400 names. The human-readable `title` and `detail` text isn't covered: match on the status and the field, not on the message. Any route that saves can answer `503` with a `Retry-After` header while the SQLite database is being compacted: nothing was saved, so send the request again after that many seconds.
+**Errors** keep their status codes and the RFC 7807 ProblemDetails shape, including the field a 400 names. The human-readable `title` and `detail` text isn't covered: match on the status and the field, not on the message. Any route that saves can answer `503` with a `Retry-After` header while the SQLite database is being compacted: the change was not saved, or not all of it, so send the request again after that many seconds.
 
 **Authentication**: the key in the `X-Api-Key` header or as `Authorization: Bearer <key>` (see [Public API](configuration.md#public-api)). A key in the query string (`?apikey=`) isn't accepted.
 

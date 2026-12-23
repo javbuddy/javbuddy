@@ -2,6 +2,7 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Movies;
@@ -94,7 +95,8 @@ public class TorrentSortService(
     IQBittorrentClient qBittorrentClient,
     IDbContextFactory<AppDbContext> dbFactory,
     TorrentChangeNotifier changeNotifier,
-    MovieChangeNotifier movieChangeNotifier) : ITorrentSortService
+    MovieChangeNotifier movieChangeNotifier,
+    DatabaseMaintenanceGate maintenanceGate) : ITorrentSortService
 {
     private static readonly TimeSpan OrganizePollInterval = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan OrganizePollTimeout = TimeSpan.FromMinutes(45);
@@ -184,6 +186,8 @@ public class TorrentSortService(
 
     public async Task<OperationResult> OrganizeAsync(int torrentDownloadId, string destination, CancellationToken ct = default)
     {
+        // Refused before javinizer-go moves the files, and held until the torrent is marked as sorted.
+        using var access = maintenanceGate.EnterSharedOrThrow();
         var jobId = await GetJobIdAsync(torrentDownloadId, ct);
         if (jobId is null)
         {
@@ -472,6 +476,8 @@ public class TorrentSortService(
 
     public async Task<OperationResult> CleanupSourceAsync(int torrentDownloadId, CancellationToken ct = default)
     {
+        // Refused before qBittorrent deletes the files when that couldn't be recorded.
+        using var access = maintenanceGate.EnterSharedOrThrow();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var row = await db.TorrentDownloads.FindAsync(new object[] { torrentDownloadId }, ct);
         if (row is null)

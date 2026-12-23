@@ -29,7 +29,8 @@ public class ActorMergeService(
     IDbContextFactory<AppDbContext> dbFactory,
     IActorImageCacheService imageCacheService,
     INfoSyncService nfoSyncService,
-    MovieChangeNotifier movieChangeNotifier) : IActorMergeService
+    MovieChangeNotifier movieChangeNotifier,
+    DatabaseMaintenanceGate maintenanceGate) : IActorMergeService
 {
     public async Task<IReadOnlyList<ActorMergeCandidate>> GetMergeCandidatesAsync(int sourceActorId, string? search = null, CancellationToken ct = default)
     {
@@ -99,6 +100,9 @@ public class ActorMergeService(
         {
             return ActorOperationResult.Fail("Cannot merge an actor into themselves.");
         }
+
+        // Refused before the portraits move and, if asked for, .nfo files are rewritten: each is saved on its own.
+        using var access = maintenanceGate.EnterSharedOrThrow();
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 

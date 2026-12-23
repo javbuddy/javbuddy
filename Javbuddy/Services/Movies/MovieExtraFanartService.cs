@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Javbuddy.Data;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
 using Microsoft.EntityFrameworkCore;
 using SkiaSharp;
@@ -40,7 +41,8 @@ public partial class MovieExtraFanartService(
     ILocalImageCache imageCache,
     IHttpClientFactory httpClientFactory,
     ImageUploadSettings uploadSettings,
-    ILogger<MovieExtraFanartService> logger) : IMovieExtraFanartService
+    ILogger<MovieExtraFanartService> logger,
+    DatabaseMaintenanceGate maintenanceGate) : IMovieExtraFanartService
 {
     private const string ExtraFanartFolderName = "extrafanart";
     private const string NoLocalFolderMessage = "This movie has no local folder.";
@@ -61,6 +63,8 @@ public partial class MovieExtraFanartService(
         if (items.Count == 0) return ExtraFanartResult.Fail("Choose at least one image.");
         if (items.Count > uploadSettings.MaxBatchFiles) return ExtraFanartResult.Fail($"You can add at most {uploadSettings.MaxBatchFiles} images at a time.");
 
+        // Refused before the folder changes: a failure after that would have the user add the same images twice.
+        using var access = maintenanceGate.EnterSharedOrThrow();
         var target = await ResolveTargetAsync(movieId, ct);
         if (target is null) return ExtraFanartResult.Fail(NoLocalFolderMessage);
         var (code, folder) = target.Value;
@@ -148,6 +152,7 @@ public partial class MovieExtraFanartService(
 
     public async Task<ExtraFanartResult> DeleteAsync(int movieId, string fileName, CancellationToken ct = default)
     {
+        using var access = maintenanceGate.EnterSharedOrThrow();
         var target = await ResolveTargetAsync(movieId, ct);
         if (target is null) return ExtraFanartResult.Fail(NoLocalFolderMessage);
         var code = target.Value.Code;

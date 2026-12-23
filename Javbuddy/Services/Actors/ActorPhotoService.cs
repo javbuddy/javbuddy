@@ -370,7 +370,7 @@ public sealed class ActorPhotoService(
                 logger.LogInformation("Rejected an upload of {Count} photo(s) for actor {ActorId} at photo {Position}: {Reason}", items.Count, actorId, photos.Count + 1, rejected.Message);
                 return ActorPhotoUploadResult.Fail(rejected.Message);
             }
-            if (ct.IsCancellationRequested || ex is OperationCanceledException)
+            if (ct.IsCancellationRequested || ex is OperationCanceledException or DatabaseMaintenanceException)
             {
                 throw;
             }

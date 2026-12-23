@@ -1,3 +1,6 @@
+using Javbuddy.Services.Common;
+using Javbuddy.Services.Infrastructure;
+
 namespace Javbuddy.Services.Torrents.SortWizard;
 
 /// <summary>Step 7 (Done) of the TorrentSort wizard: previewing and confirming deletion of the
@@ -108,7 +111,15 @@ public sealed class CleanupStep(WizardSession session, ITorrentSortService torre
         CleanupError = null;
         session.NotifyStateChanged();
 
-        var result = await torrentSortService.CleanupSourceAsync(session.TorrentDownloadId, ct);
+        OperationResult result;
+        try
+        {
+            result = await torrentSortService.CleanupSourceAsync(session.TorrentDownloadId, ct);
+        }
+        catch (DatabaseMaintenanceException ex)
+        {
+            result = OperationResult.Fail(ex.Message);
+        }
 
         CleaningUp = false;
         if (!result.Success)

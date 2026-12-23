@@ -1,5 +1,6 @@
 @using Javbuddy.Models
 @using Javbuddy.Services.LocalLibrary
+@using Javbuddy.Services.Infrastructure
 @inject ILocalNfoStore NfoStore
 @inject INfoSyncService NfoSyncService
 @inject INfoHistoryService HistoryService
@@ -572,6 +573,11 @@
         {
             restored = await HistoryService.RestoreAsync(MovieId, generation.Id);
         }
+        catch (DatabaseMaintenanceException ex)
+        {
+            nfoSaveError = ex.Message;
+            return;
+        }
         finally
         {
             restoring = false;
@@ -646,6 +652,10 @@
                     ? NfoChangedSinceOpenedError
                     : "Failed to save — the local .nfo file could not be found or written.";
             }
+        }
+        catch (DatabaseMaintenanceException ex)
+        {
+            nfoSaveError = ex.Message;
         }
         finally
         {
@@ -728,6 +738,10 @@
                     : "Failed to save — the local .nfo file could not be found or written.";
             }
         }
+        catch (DatabaseMaintenanceException ex)
+        {
+            nfoSaveError = ex.Message;
+        }
         finally
         {
             savingNfo = false;
@@ -759,6 +773,10 @@
             nfoSaveError = result.FileChanged
                 ? "The on-disk .nfo changed while you were reviewing it. Reopen the conflict to review the latest version."
                 : "Failed to import — the local .nfo file could not be read or isn't valid XML.";
+        }
+        catch (DatabaseMaintenanceException ex)
+        {
+            nfoSaveError = ex.Message;
         }
         finally
         {

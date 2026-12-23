@@ -1,4 +1,5 @@
 using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Tests.TestSupport;
@@ -51,7 +52,7 @@ public class NfoHistoryServiceTests
         using var factory = new TestDbContextFactory();
         var movieId = SeedMovie(factory);
         var nfo = new FakeNfo();
-        var service = new NfoHistoryService(factory, nfo.Client);
+        var service = new NfoHistoryService(factory, nfo.Client, new DatabaseMaintenanceGate());
 
         Assert.True(await service.SaveAsync(movieId, "<movie>v1</movie>"));
 
@@ -66,7 +67,7 @@ public class NfoHistoryServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = SeedMovie(factory);
-        var service = new NfoHistoryService(factory, new FakeNfo().Client);
+        var service = new NfoHistoryService(factory, new FakeNfo().Client, new DatabaseMaintenanceGate());
 
         Assert.True(await service.SaveAsync(movieId, "<movie>v0</movie>"));
 
@@ -79,7 +80,7 @@ public class NfoHistoryServiceTests
         using var factory = new TestDbContextFactory();
         var movieId = SeedMovie(factory);
         var nfo = new FakeNfo { Content = null };
-        var service = new NfoHistoryService(factory, nfo.Client);
+        var service = new NfoHistoryService(factory, nfo.Client, new DatabaseMaintenanceGate());
 
         Assert.False(await service.SaveAsync(movieId, "<movie>v1</movie>"));
 
@@ -91,7 +92,7 @@ public class NfoHistoryServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = SeedMovie(factory);
-        var service = new NfoHistoryService(factory, new FakeNfo().Client);
+        var service = new NfoHistoryService(factory, new FakeNfo().Client, new DatabaseMaintenanceGate());
 
         for (var i = 1; i <= NfoHistoryService.GenerationsKept + 2; i++)
         {
@@ -110,7 +111,7 @@ public class NfoHistoryServiceTests
         using var factory = new TestDbContextFactory();
         var movieId = SeedMovie(factory);
         var nfo = new FakeNfo();
-        var service = new NfoHistoryService(factory, nfo.Client);
+        var service = new NfoHistoryService(factory, nfo.Client, new DatabaseMaintenanceGate());
 
         Assert.Equal(ConditionalNfoSaveResult.Saved, await service.SaveIfUnchangedAsync(movieId, "<movie>v0</movie>", "<movie>v1</movie>"));
 
@@ -126,7 +127,7 @@ public class NfoHistoryServiceTests
         using var factory = new TestDbContextFactory();
         var movieId = SeedMovie(factory);
         var nfo = new FakeNfo { Content = "<movie>rewritten by an actor sync</movie>" };
-        var service = new NfoHistoryService(factory, nfo.Client);
+        var service = new NfoHistoryService(factory, nfo.Client, new DatabaseMaintenanceGate());
 
         Assert.Equal(ConditionalNfoSaveResult.FileChanged, await service.SaveIfUnchangedAsync(movieId, "<movie>v0</movie>", "<movie>v1</movie>"));
 
@@ -140,7 +141,7 @@ public class NfoHistoryServiceTests
         using var factory = new TestDbContextFactory();
         var movieId = SeedMovie(factory);
         var nfo = new FakeNfo();
-        var service = new NfoHistoryService(factory, nfo.Client);
+        var service = new NfoHistoryService(factory, nfo.Client, new DatabaseMaintenanceGate());
 
         Assert.Equal(ConditionalNfoSaveResult.NotFoundOrUnwritable, await service.SaveIfUnchangedAsync(movieId + 1, "<movie>v0</movie>", "<movie>v1</movie>"));
 
@@ -153,7 +154,7 @@ public class NfoHistoryServiceTests
         using var factory = new TestDbContextFactory();
         var movieId = SeedMovie(factory);
         var nfo = new FakeNfo();
-        var service = new NfoHistoryService(factory, nfo.Client);
+        var service = new NfoHistoryService(factory, nfo.Client, new DatabaseMaintenanceGate());
         await service.SaveAsync(movieId, "<movie>v1</movie>");
         var v0 = Assert.Single(await service.GetGenerationsAsync(movieId));
 
@@ -171,7 +172,7 @@ public class NfoHistoryServiceTests
         using var factory = new TestDbContextFactory();
         var movieId = SeedMovie(factory);
         var nfo = new FakeNfo();
-        var service = new NfoHistoryService(factory, nfo.Client);
+        var service = new NfoHistoryService(factory, nfo.Client, new DatabaseMaintenanceGate());
         await service.SaveAsync(movieId, "<movie>v1</movie>");
         var generation = Assert.Single(await service.GetGenerationsAsync(movieId));
 
@@ -184,7 +185,7 @@ public class NfoHistoryServiceTests
     {
         using var factory = new TestDbContextFactory();
         var movieId = SeedMovie(factory);
-        var service = new NfoHistoryService(factory, new FakeNfo().Client);
+        var service = new NfoHistoryService(factory, new FakeNfo().Client, new DatabaseMaintenanceGate());
         await service.SaveAsync(movieId, "<movie>v1</movie>");
 
         using (var db = factory.CreateDbContext())
@@ -194,5 +195,21 @@ public class NfoHistoryServiceTests
         }
 
         Assert.Empty(await service.GetGenerationsAsync(movieId));
+    }
+
+    [Fact]
+    public async Task Saving_DuringDatabaseMaintenance_IsRefusedBeforeTheFileIsOverwritten()
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = SeedMovie(factory);
+        var nfo = new FakeNfo();
+        var gate = new DatabaseMaintenanceGate();
+        var service = new NfoHistoryService(factory, nfo.Client, gate);
+        using var vacuum = await gate.EnterExclusiveAsync();
+
+        await Assert.ThrowsAsync<DatabaseMaintenanceException>(() => service.SaveAsync(movieId, "<movie>v1</movie>"));
+        await Assert.ThrowsAsync<DatabaseMaintenanceException>(() => service.SaveIfUnchangedAsync(movieId, "<movie>v0</movie>", "<movie>v1</movie>"));
+
+        Assert.Equal("<movie>v0</movie>", nfo.Content);
     }
 }

@@ -1,6 +1,7 @@
 using Javbuddy.Data;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
 using Microsoft.EntityFrameworkCore;
 using SkiaSharp;
@@ -61,7 +62,8 @@ public class MovieExtraFanartStillsService(
     IFfmpegClient ffmpegClient,
     IMovieExtraFanartService extraFanartService,
     ILogger<MovieExtraFanartStillsService> logger,
-    ImageUploadSettings uploadSettings) : IMovieExtraFanartStillsService
+    ImageUploadSettings uploadSettings,
+    DatabaseMaintenanceGate maintenanceGate) : IMovieExtraFanartStillsService
 {
     public const int MinCount = 1;
     public const int MaxCount = 20;
@@ -181,6 +183,8 @@ public class MovieExtraFanartStillsService(
         }
         if (encoded.Count > uploadSettings.MaxBatchFiles) return ExtraFanartResult.Fail($"You can add at most {uploadSettings.MaxBatchFiles} images at a time.");
 
+        // Held throughout, so Replace all can't delete the existing images and then be refused the new ones.
+        using var access = maintenanceGate.EnterSharedOrThrow();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var code = await db.Movies.Where(m => m.Id == movieId).Select(m => m.Code).FirstOrDefaultAsync(ct);
         if (string.IsNullOrWhiteSpace(code)) return ExtraFanartResult.Fail("Movie not found.");

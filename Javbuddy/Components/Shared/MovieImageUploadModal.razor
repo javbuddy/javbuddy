@@ -1,3 +1,4 @@
+@using Javbuddy.Services.Infrastructure
 @* Adds images to a movie's local extrafanart folder: several files via the picker
    or by dropping them on the drop zone (the full-size InputFile accepts drops natively), or one
    image by URL. Shown by Movie Detail's Images section. *@
@@ -113,6 +114,10 @@
             var result = await ExtraFanartService.AddAsync(MovieId, items, progress);
             if (await HandleResultAsync(result)) files.Clear();
         }
+        catch (DatabaseMaintenanceException ex)
+        {
+            errorMessage = ex.Message;
+        }
         finally
         {
             uploading = false;
@@ -129,6 +134,10 @@
         {
             var result = await ExtraFanartService.AddFromUrlAsync(MovieId, imageUrl);
             if (await HandleResultAsync(result)) imageUrl = string.Empty;
+        }
+        catch (DatabaseMaintenanceException ex)
+        {
+            errorMessage = ex.Message;
         }
         finally
         {

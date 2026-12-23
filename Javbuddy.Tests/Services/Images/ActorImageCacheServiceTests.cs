@@ -1434,4 +1434,43 @@ public class ActorImageCacheServiceTests
 
         http.Received(1).CreateClient(RemoteImageDownloader.ImportClientName);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeletingAPortrait_WhenItsRowsCantBeDeleted_KeepsTheStoredOriginal(bool customOnly)
+    {
+        var refuse = new RefusingSaves();
+        using var factory = new TestDbContextFactory(refuse);
+        var actor = new Actor { FirstName = "Yui" };
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Actors.Add(actor);
+            await db.SaveChangesAsync();
+            db.ActorImages.Add(new ActorImage { ActorId = actor.Id, Variant = "thumb", SourceMovieCode = ActorImageCacheService.SourceMovieCodeCustom, StorageId = Guid.NewGuid(), SourceStorageId = Guid.NewGuid(), SourceExtension = ".jpg" });
+            await db.SaveChangesAsync();
+        }
+        var store = Substitute.For<IActorImageDataStore>();
+        var cache = Substitute.For<ILocalImageCache>();
+        cache.GetStoragePath(Arg.Any<Guid>()).Returns(call => Path.Combine(Path.GetTempPath(), $"no-such-image-{call.Arg<Guid>():N}"));
+        var service = TestServices.ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory, Substitute.For<IImageCacheMaintenanceService>(), dataStore: store);
+        Task Delete() => customOnly ? service.DeleteCustomImageAsync(actor.Id) : service.DeleteAllForActorAsync(actor.Id);
+
+        refuse.On = true;
+        await Assert.ThrowsAsync<DatabaseMaintenanceException>(Delete);
+        Assert.Empty(store.ReceivedCalls());
+
+        refuse.On = false;
+        await Delete();
+        Assert.Single(store.ReceivedCalls());
+    }
+
+    private sealed class RefusingSaves : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+    {
+        public bool On { get; set; }
+
+        public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
+            Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+            On ? throw new DatabaseMaintenanceException() : ValueTask.FromResult(result);
+    }
 }

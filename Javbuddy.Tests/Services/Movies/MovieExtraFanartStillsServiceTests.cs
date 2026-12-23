@@ -1,5 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Ffmpeg;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -204,7 +205,7 @@ public sealed class MovieExtraFanartStillsServiceTests : IDisposable
         var id = await AddMovieAsync();
         library.ListExtraFanartFileNamesAsync("abc-001", Arg.Any<CancellationToken>()).Returns(new List<string> { "fanart1.jpg" });
         var service = new MovieExtraFanartStillsService(db, library, library, ffmpeg, extraFanart, NullLogger<MovieExtraFanartStillsService>.Instance,
-            new Javbuddy.Services.Images.ImageUploadSettings(MaxSizeMb: 1, MaxBatchFiles: 500) with { });
+            new Javbuddy.Services.Images.ImageUploadSettings(MaxSizeMb: 1, MaxBatchFiles: 500) with { }, new DatabaseMaintenanceGate());
         using var preview = (await service.PreviewAsync(id, 1, ExtraFanartStillsMode.ReplaceAll)).Preview!;
         // Replace the frame with noise so it can't compress under 1 MB.
         var noise = new byte[4000 * 3000 * 4];
@@ -220,5 +221,21 @@ public sealed class MovieExtraFanartStillsServiceTests : IDisposable
 
         Assert.False(result.Success);
         await extraFanart.DidNotReceiveWithAnyArgs().DeleteAsync(default, default!, default);
+    }
+
+    [Fact]
+    public async Task Save_in_replace_mode_deletes_nothing_when_the_extracted_frames_are_gone()
+    {
+        var id = await AddMovieAsync();
+        library.ListExtraFanartFileNamesAsync("abc-001", Arg.Any<CancellationToken>()).Returns(new List<string> { "fanart1.jpg" });
+        var service = CreateService();
+        using var preview = (await service.PreviewAsync(id, 1, ExtraFanartStillsMode.ReplaceAll)).Preview!;
+        // As the sweep of old temporary files does to a dialog left open for a week.
+        Directory.Delete(Path.GetDirectoryName(preview.FramePath(1))!, recursive: true);
+
+        var result = await service.SaveAsync(id, preview, [preview.Stills[0].Id], 85, ExtraFanartStillsMode.ReplaceAll);
+
+        Assert.False(result.Success);
+        Assert.Empty(extraFanart.ReceivedCalls());
     }
 }
