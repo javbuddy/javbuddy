@@ -146,6 +146,8 @@ Commands (plus commits, on Postgres only) sent for one page load against the 30k
 
 About 160 of the 213 queries on the page with 40 highlights are four small lookups per highlight for its trickplay.
 
+Since then, #414 made those lookups one batch and stopped both detail pages from loading the same clips twice. On a 3,000-movie library, Movie Detail now takes 46+3 commands on Postgres and 49 on SQLite for the prerender and 7 for the interactive render, with 3 highlights or with 40; Actor Detail takes 52+4 and 58+4 on Postgres, 55 and 61 on SQLite.
+
 ### Connection and server settings
 
 Postgres 30k, three runs of 20 iterations, 16 workers in the mixed load. The slowest scenarios (cleanup queue, library options, actor cards, statistics and the tasks) were left out, so these ops/s don't compare with the table above.

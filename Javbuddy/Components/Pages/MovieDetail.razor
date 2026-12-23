@@ -10,6 +10,7 @@
 @inject IR18DevReleaseBrowseService ReleaseBrowseService
 @inject IMovieSceneService SceneService
 @inject IMovieClipService ClipService
+@inject IActorTagService ActorTagService
 @inject Javbuddy.Services.SceneMedia.IMovieClipMediaQueueService ClipMediaQueue
 @rendermode InteractiveServer
 
@@ -116,7 +117,7 @@ else
 
                 <MovieGenresSection Movie="movie" OnChanged="OnTagsChangedAsync" OnClipsChanged="OnClipTagsChangedAsync" />
 
-                <MovieCastSection Movie="movie" Cast="castEntries" OnChanged="OnCastChangedAsync" />
+                <MovieCastSection Movie="movie" Cast="castEntries" ActorTags="actorTags" OnChanged="OnCastChangedAsync" />
             </div>
 
             @* Full width below the poster and details, so the scenes timeline and cards have room. *@
@@ -131,6 +132,7 @@ else
                                         ApexCounts="apexCounts"
                                         CanPlay="CanPlay"
                                         Cast="sceneCast"
+                                        ActorTags="actorTags"
                                         ActorImageUrl="SceneActorImageUrl"
                                         OnEdit="range => OpenVideoPlayerAt(range.Start, range.End, editor: true)"
                                         OnPlayAt="seconds => OpenVideoPlayerAt(seconds)"
@@ -229,6 +231,12 @@ else
     private IReadOnlyList<SceneActorItem> sceneCast = [];
     private IReadOnlyList<HighlightItem> highlights = [];
     private IReadOnlyList<ApexItem> apexes = [];
+    // Read once here for the two sections that show them, and again whenever the clips or the cast may have changed.
+    private MovieActorTags actorTags = MovieActorTags.None;
+    // Numbers the reads of the actor tags. One that lands after a newer one was shown, or after a change of movie, is
+    // dropped; one whose newer read is still running or failed is shown, so a failed read can't hide it.
+    private int actorTagsVersion;
+    private int actorTagsShownVersion;
     private IReadOnlyDictionary<int, int> highlightCounts = new Dictionary<int, int>();
     private IReadOnlyDictionary<int, int> apexCounts = new Dictionary<int, int>();
 
@@ -260,9 +268,14 @@ else
 
     /// <summary>What the first screen shows, handed from the prerender to the interactive render: without it the
     /// interactive render would start empty and load it all again, so an in-app navigation showed the page, then an
-    /// empty frame, then the page. The extrafanart listing and the cast's actor tags are loaded by their sections.</summary>
+    /// empty frame, then the page. The extrafanart listing is loaded by its section.</summary>
     [PersistentState(AllowUpdates = true)]
     public MovieDetailFirstScreen? PrerenderedFirstScreen { get; set; }
+
+    /// <summary>The actor tags that go with <see cref="PrerenderedFirstScreen"/>. Apart from it, so that a movie with too
+    /// many of them only loads those again, not the whole page.</summary>
+    [PersistentState(AllowUpdates = true)]
+    public MovieActorTags? PrerenderedActorTags { get; set; }
 
     public sealed record MovieDetailFirstScreen(
         string RouteCode, Movie? Movie, R18DevMovieDetail? Preview, R18DevRelatedReleases Related, string? PosterVersion,
@@ -282,6 +295,8 @@ else
         {
             handoverTaken = true;
             ApplyFirstScreen(prerendered);
+            if (PrerenderedActorTags is { } prerenderedTags) actorTags = prerenderedTags;
+            else await ReloadActorTagsAsync();
             return;
         }
         var code = RouteCode;
@@ -294,11 +309,13 @@ else
         {
             var screen = new MovieDetailFirstScreen(
                 RouteCode, movie, preview, related, posterVersion, jellyfinWebUrl, castEntries, scenes, sceneCast, highlights, apexes);
-            PrerenderedFirstScreen = JsonSerializer.SerializeToUtf8Bytes(screen, JsonSerializerOptions.Web).Length <= FirstScreenBudgetBytes
-                ? screen
-                : null;
+            var screenBytes = JsonBytes(screen);
+            PrerenderedFirstScreen = screenBytes <= FirstScreenBudgetBytes ? screen : null;
+            PrerenderedActorTags = screenBytes + JsonBytes(actorTags) <= FirstScreenBudgetBytes ? actorTags : null;
         }
     }
+
+    private static int JsonBytes<T>(T state) => JsonSerializer.SerializeToUtf8Bytes(state, JsonSerializerOptions.Web).Length;
 
     // Program.cs caps the circuit's start message at 128 KB, and the handed-over state reaches it encoded to about 1.8
     // times its JSON: a movie with more clips, tags or versions than fit loads again behind the loading frame instead.
@@ -331,6 +348,7 @@ else
     private void ResetForNewMovie()
     {
         loadVersion++;
+        actorTagsShownVersion = ++actorTagsVersion;
         pendingParts = MovieParts.Core;
         loaded = false;
         movie = null;
@@ -341,6 +359,7 @@ else
         sceneCast = [];
         highlights = [];
         apexes = [];
+        actorTags = MovieActorTags.None;
         highlightCounts = new Dictionary<int, int>();
         apexCounts = new Dictionary<int, int>();
         jellyfinWebUrl = null;
@@ -461,6 +480,11 @@ else
             if (version != loadVersion) return;
             sceneCast = options;
         }
+        if (parts.HasFlag(MovieParts.ActorTags))
+        {
+            await ReloadActorTagsAsync();
+            if (version != loadVersion) return;
+        }
         if (loadedClips is not null)
         {
             RecountScenes();
@@ -493,14 +517,15 @@ else
     private Task OnTagsChangedAsync() => LoadAsync(MovieParts.Core);
 
     // An implied tag was removed from the movie's scenes, highlights and apexes as well.
-    private Task OnClipTagsChangedAsync() => LoadAsync(MovieParts.Clips);
+    private Task OnClipTagsChangedAsync() => LoadAsync(MovieParts.Clips | MovieParts.ActorTags);
 
     // A cast member or an actor's tag changed: the cast text, the tag chips the clips roll up and the NFO drift
     // badge (Core), the cast chips, and what the clips inherit and can be assigned to.
-    private Task OnCastChangedAsync() => LoadAsync(MovieParts.Cast | MovieParts.SceneCast | MovieParts.Clips);
+    private Task OnCastChangedAsync() => LoadAsync(MovieParts.Cast | MovieParts.SceneCast | MovieParts.Clips | MovieParts.ActorTags);
 
-    // The release date changes the cast's ages; creating the .nfo can make the poster appear.
-    private Task OnMetadataEditedAsync() => LoadAsync(MovieParts.Cast | MovieParts.Poster);
+    // The release date changes the cast's ages; creating the .nfo can make the poster appear; an actor taken off the
+    // cast takes their tags along.
+    private Task OnMetadataEditedAsync() => LoadAsync(MovieParts.Cast | MovieParts.Poster | MovieParts.ActorTags);
 
     private bool IsOpen(MovieDetailDialog dialog) => openDialog == dialog;
 
@@ -556,16 +581,29 @@ else
         apexCounts = HighlightRanges.CountStartsByScene(scenes, apexes.Select(a => a.Seconds));
     }
 
-    private void OnHighlightsChanged(IReadOnlyList<HighlightItem> changed)
+    // The clip editor reports all three lists after each save, which may have been of a clip's actor tags.
+    private async Task OnHighlightsChanged(IReadOnlyList<HighlightItem> changed)
     {
         highlights = changed;
         RecountScenes();
+        await ReloadActorTagsAsync();
     }
 
-    private void OnApexesChanged(IReadOnlyList<ApexItem> changed)
+    private async Task OnApexesChanged(IReadOnlyList<ApexItem> changed)
     {
         apexes = changed;
         RecountScenes();
+        await ReloadActorTagsAsync();
+    }
+
+    private async Task ReloadActorTagsAsync()
+    {
+        if (movie is null) return;
+        var version = ++actorTagsVersion;
+        var tags = await ActorTagService.GetForMovieAsync(movie.Id);
+        if (version <= actorTagsShownVersion) return;
+        actorTagsShownVersion = version;
+        actorTags = tags;
     }
 
     private async Task OnScenesChanged(IReadOnlyList<SceneItem> changed)
@@ -577,6 +615,7 @@ else
         // scene change can add or remove movie tags; re-read the tag chips.
         if (movie is null) return;
         await ReloadMovieTagsAsync(movie);
+        await ReloadActorTagsAsync();
     }
 
     private async Task ReloadMovieTagsAsync(Movie movie)
@@ -603,7 +642,9 @@ else
         var movieId = movie.Id;
         await ReloadMovieTagsAsync(movie);
         var cast = await MovieDetailQuery.GetCastAsync(movieId);
-        if (movie?.Id == movieId) castEntries = cast;
+        if (movie?.Id != movieId) return;
+        castEntries = cast;
+        await ReloadActorTagsAsync();
     }
 
     private Task OnStillsSavedAsync() => imagesSection?.ReloadAsync() ?? Task.CompletedTask;

@@ -22,18 +22,12 @@ public class MovieScenesSectionTests : BunitContext
     private readonly IHighlightMediaService highlightMedia = Substitute.For<IHighlightMediaService>();
     private readonly IMovieApexService apexService = Substitute.For<IMovieApexService>();
     private readonly IMovieClipService clipService = Substitute.For<IMovieClipService>();
-    private readonly IActorTagService actorTagService = Substitute.For<IActorTagService>();
     private readonly IApexMediaService apexMedia = Substitute.For<IApexMediaService>();
     private readonly ISceneMediaService workerMedia = Substitute.For<ISceneMediaService>();
     private readonly ITrickplayService trickplayService = Substitute.For<ITrickplayService>();
     private readonly IHighlightTrickplayService highlightTrickplay = Substitute.For<IHighlightTrickplayService>();
     private readonly SceneMediaQueue mediaQueue;
     private readonly TrickplayGenerationTracker generation = new();
-
-    private static readonly ClipActorTagsResult NoActorTags = new(
-        new Dictionary<int, IReadOnlyList<EffectiveActorTag>>(), new Dictionary<int, IReadOnlyList<EffectiveActorTag>>(), new Dictionary<int, IReadOnlyList<EffectiveActorTag>>());
-
-    private static readonly IReadOnlyList<ActorTagListItem> Library = [new(40, "Blonde", 0)];
 
     private static readonly Movie PlayableMovie = new()
     {
@@ -72,9 +66,6 @@ public class MovieScenesSectionTests : BunitContext
         Services.AddSingleton(highlightService);
         Services.AddSingleton(apexService);
         Services.AddSingleton(clipService);
-        actorTagService.GetEffectiveAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(NoActorTags);
-        actorTagService.GetActorTagsAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(Library);
-        Services.AddSingleton(actorTagService);
         Services.AddSingleton(apexMedia);
         apexMedia.ServesPreview.Returns(true);
         Services.AddSingleton(sceneMedia);
@@ -107,13 +98,15 @@ public class MovieScenesSectionTests : BunitContext
         bool canPlay = true,
         Action<IReadOnlyList<SceneItem>>? onScenesChanged = null,
         Action<IReadOnlyList<HighlightItem>>? onHighlightsChanged = null,
-        Action<(double? Start, double? End)>? onEdit = null) =>
+        Action<(double? Start, double? End)>? onEdit = null,
+        MovieActorTags? actorTags = null) =>
         Render<MovieScenesSection>(p => p
             .Add(x => x.Movie, movie ?? PlayableMovie)
             .Add(x => x.Scenes, scenes ?? TwoScenes)
             .Add(x => x.Highlights, highlights ?? ThreeHighlights)
             .Add(x => x.HighlightCounts, new Dictionary<int, int> { [1] = 2 })
             .Add(x => x.CanPlay, canPlay)
+            .Add(x => x.ActorTags, actorTags ?? MovieActorTags.None)
             .Add(x => x.ActorImageUrl, id => id == 11 ? "/actor-image/11/thumb" : null)
             .Add(x => x.OnScenesChanged, onScenesChanged ?? (_ => { }))
             .Add(x => x.OnHighlightsChanged, onHighlightsChanged ?? (_ => { }))
@@ -362,7 +355,7 @@ public class MovieScenesSectionTests : BunitContext
     public void Timeline_HandsHighlightsDenseTrickplayToTheirPins()
     {
         var dense = new TrickplayLayout(320, 180, 10, 10, 46, 1000, 45, "/trickplay/7/dense/{index}.webp", 700);
-        highlightTrickplay.GetAsync(22, Arg.Any<CancellationToken>()).Returns(dense);
+        highlightTrickplay.GetForMovieAsync(PlayableMovie.Id, Arg.Any<CancellationToken>()).Returns(new Dictionary<int, TrickplayLayout> { [22] = dense });
         var module = JSInterop.SetupModule("./Components/Pages/MovieDetailSections/MovieScenesSection.razor.js");
 
         var cut = RenderSection();
@@ -834,21 +827,10 @@ public class MovieScenesSectionTests : BunitContext
     }
 
     [Fact]
-    public void AMovieWithoutActorTags_DoesNotReadTheTagLibrary()
-    {
-        RenderSection(LocalMovie);
-
-        _ = actorTagService.DidNotReceiveWithAnyArgs().GetActorTagsAsync(default, default);
-    }
-
-    [Fact]
     public void HoveringASceneActor_OffersTheirTagsInAPopover_NotATitle()
     {
-        actorTagService.GetEffectiveAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new ClipActorTagsResult(
-            new Dictionary<int, IReadOnlyList<EffectiveActorTag>> { [1] = [new EffectiveActorTag(11, 40, false, "the movie")] },
-            new Dictionary<int, IReadOnlyList<EffectiveActorTag>>(),
-            new Dictionary<int, IReadOnlyList<EffectiveActorTag>>()));
-        var cut = RenderSection(LocalMovie);
+        var cut = RenderSection(LocalMovie, actorTags: new MovieActorTags(
+            [new ActorTagRow(ActorTagLevel.Movie, LocalMovie.Id, 11, 40)], [new ActorTagListItem(40, "Blonde", 0)]));
 
         var alice = cut.FindAll(".movie-scenes-grid .actor-hover").First(a => a.TextContent.Contains("Alice"));
         Assert.Contains("Blonde", alice.QuerySelector(".actor-hover-popover")!.TextContent);

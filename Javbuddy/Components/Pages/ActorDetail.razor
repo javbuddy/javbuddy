@@ -10,6 +10,7 @@
 @inject IActorDetailQueryService ActorDetailQuery
 @inject IR18DevSettingsService R18DevSettingsService
 @inject IActorService ActorService
+@inject ISceneWallQueryService SceneWall
 @inject IJellyfinClient JellyfinClient
 @inject NavigationManager Nav
 @inject IJSRuntime JS
@@ -148,13 +149,13 @@ else
                                     RefreshToken="moviesRefresh" />
                 break;
             case ActorDetailSection.Scenes:
-                <ActorClipsSection ActorId="@actor.Id" Kind="PlayerClipKind.Scene" />
+                <ActorClipsSection ActorId="@actor.Id" Kind="PlayerClipKind.Scene" FirstPages="firstClipPages" />
                 break;
             case ActorDetailSection.Highlights:
-                <ActorClipsSection ActorId="@actor.Id" Kind="PlayerClipKind.Highlight" />
+                <ActorClipsSection ActorId="@actor.Id" Kind="PlayerClipKind.Highlight" FirstPages="firstClipPages" />
                 break;
             case ActorDetailSection.Apexes:
-                <ActorClipsSection ActorId="@actor.Id" Kind="PlayerClipKind.Apex" />
+                <ActorClipsSection ActorId="@actor.Id" Kind="PlayerClipKind.Apex" FirstPages="firstClipPages" />
                 break;
         }
     }
@@ -217,6 +218,9 @@ else
     private int initialWindowStart;
     private int imageCount;
     private bool r18DevEnabled;
+    // The first cards of this actor's three clip sections, read together when the first section asks. Each section takes
+    // its own once, when it is first shown for the actor, and reads everything after that itself.
+    private Lazy<Task<ClipWallFirstPages>>? firstClipPages;
     private string? loadedRouteName;
     // Bumped by every load, so one that was overtaken (another actor was opened, or the page reloaded) drops what it
     // still gets back instead of showing one actor's movies on another's page.
@@ -323,6 +327,10 @@ else
     // from one actor straight to another), and empties the movies until LoadMoviesAsync has them.
     private void ApplyHeader(ActorDetailHeader header)
     {
+        if (header.Actor?.Id != actor?.Id)
+        {
+            firstClipPages = header.Actor is { Id: var actorId } ? new(() => ActorClipsSection.LoadFirstPagesAsync(SceneWall, actorId)) : null;
+        }
         actor = header.Actor;
         loaded = true;
         portraitInfo = header.PortraitInfo;

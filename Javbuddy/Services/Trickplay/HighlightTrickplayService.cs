@@ -19,6 +19,10 @@ public interface IHighlightTrickplayService
     /// enough for the movie's own set. Queues nothing.</summary>
     Task<TrickplayLayout?> GetAsync(int highlightId, CancellationToken ct = default);
 
+    /// <summary><see cref="GetAsync"/> for every highlight of the movie, by highlight id, in three queries however many
+    /// there are. A highlight without a set of its own is left out.</summary>
+    Task<IReadOnlyDictionary<int, TrickplayLayout>> GetForMovieAsync(int movieId, CancellationToken ct = default);
+
     /// <summary>Queues a set for each of the movie's highlights that needs one and has no current
     /// one; returns how many were newly queued.</summary>
     Task<int> EnsureQueuedAsync(int movieId, CancellationToken ct = default);
@@ -52,65 +56,62 @@ public sealed class HighlightTrickplayService(
             return null;
         }
 
-        return await store.GetSetAsync(main.Code, identity, ct) is { } set
-            ? new TrickplayLayout(
-                set.Width, set.Height, set.TileWidth, set.TileHeight, set.ThumbnailCount,
-                set.IntervalMs, set.DurationSeconds, TrickplayService.TileUrlTemplate(main.MovieId, identity), set.StartSeconds)
-            : null;
+        return await store.GetSetAsync(main.Code, identity, ct) is { } set ? Layout(main.MovieId, set) : null;
     }
+
+    public async Task<IReadOnlyDictionary<int, TrickplayLayout>> GetForMovieAsync(int movieId, CancellationToken ct = default)
+    {
+        var (highlights, mains) = await LoadForMoviesAsync([movieId], ct);
+        if (!mains.TryGetValue(movieId, out var main) || main.Identity is not { } fileIdentity) return new Dictionary<int, TrickplayLayout>();
+
+        var identities = highlights
+            .Select(h => (h.Id, Identity: HighlightTrickplay.Identity(fileIdentity, h.StartSeconds, h.EndSeconds)))
+            .Where(h => h.Identity is not null)
+            .ToDictionary(h => h.Id, h => (main.Code, h.Identity!));
+        var sets = await store.GetSetsAsync(identities.Values, ct);
+        return identities
+            .Where(h => sets.ContainsKey(h.Value))
+            .ToDictionary(h => h.Key, h => Layout(movieId, sets[h.Value]));
+    }
+
+    private static TrickplayLayout Layout(int movieId, Models.TrickplaySet set) =>
+        new(set.Width, set.Height, set.TileWidth, set.TileHeight, set.ThumbnailCount,
+            set.IntervalMs, set.DurationSeconds, TrickplayService.TileUrlTemplate(movieId, set.Identity), set.StartSeconds);
 
     public Task<int> EnsureQueuedAsync(int movieId, CancellationToken ct = default) => EnsureQueuedForMoviesAsync([movieId], ct);
 
     public async Task<int> EnsureQueuedForMoviesAsync(IReadOnlyCollection<int> movieIds, CancellationToken ct = default)
     {
         if (movieIds.Count == 0) return 0;
-        List<Models.MovieHighlight> highlights;
-        Dictionary<int, TrickplayMainFile> mains;
-        await using (var db = await dbFactory.CreateDbContextAsync(ct))
-        {
-            highlights = await db.MovieHighlights.AsNoTracking().Where(h => movieIds.Contains(h.MovieId)).ToListAsync(ct);
-            if (highlights.Count == 0) return 0;
-            var withHighlights = highlights.Select(h => h.MovieId).Distinct().ToList();
-            mains = (await TrickplayMainFiles.LoadAsync(db, withHighlights, ct)).ToDictionary(m => m.MovieId);
-        }
-
-        var queued = 0;
-        foreach (var highlight in MovieOrder.As(highlights, movieIds, h => h.MovieId))
-        {
-            if (mains.TryGetValue(highlight.MovieId, out var main)
-                && await TryEnqueueAsync(highlight.Id, highlight.MovieId, main.Code, ClipMediaSource.From(main), highlight.StartSeconds, highlight.EndSeconds, ct))
-            {
-                queued++;
-            }
-        }
-        return queued;
+        var (highlights, mains) = await LoadForMoviesAsync(movieIds, ct);
+        return await EnqueueMissingAsync(
+            [.. MovieOrder.As(highlights, movieIds, h => h.MovieId)
+                .Where(h => mains.ContainsKey(h.MovieId))
+                .Select(h => new Candidate(h.Id, h.MovieId, mains[h.MovieId].Code, ClipMediaSource.From(mains[h.MovieId]), h.StartSeconds, h.EndSeconds))],
+            ct);
     }
 
-    public async Task<int> EnsureQueuedForHighlightsAsync(int movieId, string code, ClipMediaSource source, IReadOnlyList<HighlightItem> highlights, CancellationToken ct = default)
+    public Task<int> EnsureQueuedForHighlightsAsync(int movieId, string code, ClipMediaSource source, IReadOnlyList<HighlightItem> highlights, CancellationToken ct = default)
     {
         // Only what tells one file from another, as GenerateAsync marks a failure with.
         var file = new ClipMediaSource(null, source.FileName, source.Identity, false);
-        var queued = 0;
-        foreach (var highlight in highlights)
-        {
-            if (await TryEnqueueAsync(highlight.Id, movieId, code, file, highlight.StartSeconds, highlight.EndSeconds, ct))
-            {
-                queued++;
-            }
-        }
-        return queued;
+        return EnqueueMissingAsync([.. highlights.Select(h => new Candidate(h.Id, movieId, code, file, h.StartSeconds, h.EndSeconds))], ct);
     }
 
-    private async Task<bool> TryEnqueueAsync(int highlightId, int movieId, string code, ClipMediaSource source, double startSeconds, double endSeconds, CancellationToken ct)
+    private sealed record Candidate(int HighlightId, int MovieId, string Code, ClipMediaSource Source, double StartSeconds, double EndSeconds)
     {
-        if (source.Identity is not { } fileIdentity
-            || HighlightTrickplay.Identity(fileIdentity, startSeconds, endSeconds) is not { } identity
-            || await store.GetSetAsync(code, identity, ct) is not null)
-        {
-            return false;
-        }
+        /// <summary>The set it needs; null when it needs none of its own, or its file isn't probed yet.</summary>
+        public string? Identity { get; } = Source.Identity is { } file ? HighlightTrickplay.Identity(file, StartSeconds, EndSeconds) : null;
+    }
 
-        return queue.EnqueueHighlightTrickplay(highlightId, movieId, HighlightMediaService.Window(startSeconds, endSeconds, source));
+    // Looks the stored sets up together, so the queries don't grow with the highlights.
+    private async Task<int> EnqueueMissingAsync(IReadOnlyList<Candidate> candidates, CancellationToken ct)
+    {
+        var needed = candidates.Where(c => c.Identity is not null).ToList();
+        var stored = await store.GetSetsAsync([.. needed.Select(c => (c.Code, c.Identity!))], ct);
+        return needed
+            .Where(c => !stored.ContainsKey((c.Code, c.Identity!)))
+            .Count(c => queue.EnqueueHighlightTrickplay(c.HighlightId, c.MovieId, HighlightMediaService.Window(c.StartSeconds, c.EndSeconds, c.Source)));
     }
 
     public async Task<int?> GenerateAsync(int highlightId, CancellationToken ct = default)
@@ -135,5 +136,15 @@ public sealed class HighlightTrickplayService(
         if (highlight is null) return null;
         var main = await TrickplayMainFiles.LoadAsync(db, highlight.MovieId, ct);
         return main is null ? null : (highlight, main);
+    }
+
+    // Every highlight of the movies, and the main file of each movie that has any.
+    private async Task<(List<Models.MovieHighlight> Highlights, Dictionary<int, TrickplayMainFile> Mains)> LoadForMoviesAsync(IReadOnlyCollection<int> movieIds, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var highlights = await db.MovieHighlights.AsNoTracking().Where(h => movieIds.Contains(h.MovieId)).ToListAsync(ct);
+        if (highlights.Count == 0) return (highlights, []);
+        var withHighlights = highlights.Select(h => h.MovieId).Distinct().ToList();
+        return (highlights, (await TrickplayMainFiles.LoadAsync(db, withHighlights, ct)).ToDictionary(m => m.MovieId));
     }
 }

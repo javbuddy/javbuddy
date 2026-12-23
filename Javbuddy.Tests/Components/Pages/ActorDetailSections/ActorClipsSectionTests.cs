@@ -261,4 +261,35 @@ public class ActorClipsSectionTests : InteractiveBunitContext
 
         Assert.Single(binding.Invocations, i => i.Identifier == "unbind");
     }
+
+    [Fact]
+    public async Task TheHostsFirstPages_AreShownOnce_AndTheSectionReadsItsOwnCardsAfterThat()
+    {
+        var loads = 0;
+        var firstPages = new Lazy<Task<ClipWallFirstPages>>(() =>
+        {
+            loads++;
+            return Task.FromResult(new ClipWallFirstPages(new SceneWallPage([Scene(1)], 1), new HighlightWallPage([], 0), new ApexWallPage([], 0)));
+        });
+        // The movie's screenshots were generated: the worker reports it, and the clip was edited meanwhile.
+        wall.GetPageAsync(default!, default, default, default, default, default).ReturnsForAnyArgs(new SceneWallPage([Scene(1) with { DisplayTitle = "Edited" }, Scene(2)], 2));
+        var workerMedia = Substitute.For<ISceneMediaService>();
+        workerMedia.GenerateAsync(1, Arg.Any<CancellationToken>()).Returns(10);
+        using var queue = TestServices.SceneMediaQueue(
+            new ServiceCollection().AddSingleton(workerMedia).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), NullLogger<SceneMediaQueue>.Instance);
+        Services.AddSingleton(queue);
+
+        var cut = Render<ActorClipsSection>(p => p.Add(c => c.ActorId, 7).Add(c => c.Kind, PlayerClipKind.Scene).Add(c => c.FirstPages, firstPages));
+
+        Assert.Single(cut.FindAll(".scene-wall-card"));
+        await wall.DidNotReceiveWithAnyArgs().GetPageAsync(default!, default, default, default, default, default);
+
+        await queue.StartAsync(CancellationToken.None);
+        queue.Enqueue(1, 10, new SceneMediaWindow(0, 60_000));
+
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".scene-wall-card").Count));
+        Assert.Contains("Edited", cut.Markup);
+        Assert.Equal(1, loads);
+        await queue.StopAsync(CancellationToken.None);
+    }
 }

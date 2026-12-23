@@ -11,13 +11,15 @@ namespace Javbuddy.Tests.Services.Scenes;
 /// result must be exactly what the single-movie method returns, since Movie Detail still uses it.</summary>
 public sealed class ClipBatchLoadingTests : IDisposable
 {
-    private readonly TestDbContextFactory factory = new();
+    private readonly SelectCommandCounter selects = new();
+    private readonly TestDbContextFactory factory;
     private readonly MovieSceneService scenes;
     private readonly MovieHighlightService highlights;
     private readonly MovieApexService apexes;
 
     public ClipBatchLoadingTests()
     {
+        factory = new TestDbContextFactory(selects);
         var clipTags = new ClipTagSyncService(factory, Substitute.For<INfoSyncService>());
         scenes = TestServices.MovieSceneService(factory, clipTags: clipTags);
         highlights = TestServices.MovieHighlightService(factory, clipTags: clipTags);
@@ -159,5 +161,35 @@ public sealed class ClipBatchLoadingTests : IDisposable
         Assert.Empty(await scenes.GetScenesForMoviesAsync([]));
         Assert.Empty(await highlights.GetHighlightsForMoviesAsync([]));
         Assert.Empty(await apexes.GetApexesForMoviesAsync([]));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Aika")]
+    [InlineData("Mei")]
+    public async Task TheWallsFirstPages_AreWhatEachViewLoadsForItself_InFewerQueries(string? actor)
+    {
+        await SeedAsync();
+        var filter = new SceneWallFilter();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await ClipActorSync.RefreshStaleAsync(db);
+            if (actor is not null) filter = new SceneWallFilter(ActorIds: [db.Actors.Single(a => a.FirstName == actor).Id]);
+        }
+        var wall = TestServices.SceneWallQueryService(factory, scenes, apexService: apexes, highlightService: highlights);
+
+        selects.Reset();
+        var scenePage = await wall.GetPageAsync(filter, SceneWallSort.ReleaseDate, 0, 0, 2);
+        var highlightPage = await wall.GetHighlightPageAsync(filter, SceneWallSort.ReleaseDate, 0, 0, 2);
+        var apexPage = await wall.GetApexPageAsync(filter, SceneWallSort.ReleaseDate, 0, 0, 2);
+        var separately = selects.Count;
+        selects.Reset();
+        var together = await wall.GetFirstPagesAsync(filter, SceneWallSort.ReleaseDate, 0, 2);
+
+        Assert.NotEmpty(together.Apexes.Cards);
+        Assert.Equal(Json(new ClipWallFirstPages(scenePage, highlightPage, apexPage)), Json(together));
+        // Mei has only an apex, so there is nothing to share.
+        if (actor == "Mei") Assert.Equal(separately, selects.Count);
+        else Assert.True(selects.Count < separately, $"{selects.Count} together, {separately} separately");
     }
 }

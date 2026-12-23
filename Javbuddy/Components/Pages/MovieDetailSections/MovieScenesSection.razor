@@ -7,7 +7,6 @@
 @inject ISceneMediaService SceneMedia
 @inject IHighlightMediaService HighlightMedia
 @inject IMovieClipService ClipService
-@inject IActorTagService ActorTagService
 @inject IApexMediaService ApexMedia
 @inject ITrickplayService TrickplayService
 @inject IHighlightTrickplayService HighlightTrickplay
@@ -271,6 +270,9 @@
     /// <summary>The movie's cast, which a highlight inherits when neither it nor its scene has actors.</summary>
     [Parameter] public IReadOnlyList<SceneActorItem> Cast { get; set; } = [];
 
+    /// <summary>The movie's actor tags as the page last read them, for the popovers on the cards' actors.</summary>
+    [Parameter] public MovieActorTags ActorTags { get; set; } = MovieActorTags.None;
+
     /// <summary>The actor's avatar URL, or null to show their initial.</summary>
     [Parameter] public Func<int, string?> ActorImageUrl { get; set; } = _ => null;
 
@@ -318,10 +320,6 @@
     private IReadOnlyDictionary<int, EffectiveActors> sceneActors = new Dictionary<int, EffectiveActors>();
     // The actors' tags per clip, shown in a popover on hovering an actor.
     private ClipActorTagsResult actorTags = new(new Dictionary<int, IReadOnlyList<EffectiveActorTag>>(), new Dictionary<int, IReadOnlyList<EffectiveActorTag>>(), new Dictionary<int, IReadOnlyList<EffectiveActorTag>>());
-    private IReadOnlyList<ActorTagListItem> actorTagLibrary = [];
-    // What the actor tags were last loaded for. Any change to the clips, the cast or an actor tag reaches here as new
-    // lists from the page (the editor reloads them after each save); a render with the same ones needn't query again.
-    private (int MovieId, object Cast, object Scenes, object Highlights, object Apexes)? actorTagsLoadedFor;
     private DetailSection section = null!;
     private IJSObjectReference? clipCardModule;
     private IJSObjectReference? hoverPreviews;
@@ -379,7 +377,7 @@
         var clipActors = ClipActors.Compute(Cast, Scenes, Highlights, Apexes);
         highlightActors = clipActors.Highlights;
         sceneActors = clipActors.Scenes;
-        await LoadActorTagsAsync();
+        actorTags = ClipActorTags.Compute(clipActors, Scenes, Highlights, Apexes, ActorTags.ToSets());
         var source = ClipMediaSource.From(Movie.MovieFiles);
         if (source != trickplaySource)
         {
@@ -425,12 +423,12 @@
         var ids = Highlights.Select(h => h.Id).ToArray();
         if (ids.SequenceEqual(highlightTrickplayLoadedFor)) return;
         highlightTrickplayLoadedFor = ids;
-        var loaded = new Dictionary<int, TrickplayLayout>();
-        foreach (var id in ids)
+        IReadOnlyDictionary<int, TrickplayLayout> loaded = new Dictionary<int, TrickplayLayout>();
+        if (ids.Length > 0)
         {
             try
             {
-                if (await HighlightTrickplay.GetAsync(id) is { } layout) loaded[id] = layout;
+                loaded = await HighlightTrickplay.GetForMovieAsync(Movie.Id);
             }
             catch (Exception)
             {
@@ -704,20 +702,6 @@
         <FavoriteHeartIcon Filled="isFavorite" Size="14" />
     </button>;
 
-    private async Task LoadActorTagsAsync()
-    {
-        if (actorTagsLoadedFor is { } loaded && loaded.MovieId == Movie.Id && ReferenceEquals(loaded.Cast, Cast)
-            && ReferenceEquals(loaded.Scenes, Scenes) && ReferenceEquals(loaded.Highlights, Highlights) && ReferenceEquals(loaded.Apexes, Apexes))
-        {
-            return;
-        }
-        actorTagsLoadedFor = (Movie.Id, Cast, Scenes, Highlights, Apexes);
-        actorTags = await ActorTagService.GetEffectiveAsync(Movie.Id);
-        // The library only labels the tags in the actors' popovers: without any there is nothing to label.
-        var tagged = actorTags.Scenes.Values.Concat(actorTags.Highlights.Values).Concat(actorTags.Apexes.Values).Any(t => t.Count > 0);
-        if (tagged) actorTagLibrary = await ActorTagService.GetActorTagsAsync();
-    }
-
     // A card's actors with their avatars; inheritedFrom (a highlight's "scene 2" / "the cast")
     // grays them out, as the editor does.
     private RenderFragment ActorList(IReadOnlyList<SceneActorItem> actors, string? inheritedFrom, IReadOnlyList<EffectiveActorTag> tags) => __builder =>
@@ -727,7 +711,7 @@
         <div class="movie-scenes-actors @(inheritedFrom is null ? null : "movie-scenes-actors-inherited")">
             @foreach (var actor in actors)
             {
-                <ActorTagHover Tags="@tags.Where(t => t.ActorId == actor.ActorId).ToList()" Library="actorTagLibrary" InheritedFrom="@inheritedFrom">
+                <ActorTagHover Tags="@tags.Where(t => t.ActorId == actor.ActorId).ToList()" Library="ActorTags.Labels" InheritedFrom="@inheritedFrom">
                 <span class="movie-scenes-actor">
                     @if (ActorImageUrl(actor.ActorId) is { } imageUrl)
                     {

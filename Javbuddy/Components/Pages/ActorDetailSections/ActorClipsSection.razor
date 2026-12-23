@@ -72,6 +72,11 @@
 
     [Parameter, EditorRequired] public PlayerClipKind Kind { get; set; }
 
+    /// <summary>The first page of this section and its two siblings for <see cref="ActorId"/>, shared so that they don't
+    /// each load the same movies' clips. Used when the section is first shown for the actor; without it, and for every
+    /// later load, the section reads its own cards.</summary>
+    [Parameter] public Lazy<Task<ClipWallFirstPages>>? FirstPages { get; set; }
+
     private List<SceneWallCard> sceneCards = [];
     private List<HighlightWallCard> highlightCards = [];
     private List<ApexWallCard> apexCards = [];
@@ -102,7 +107,13 @@
         _ => sceneCards.Count,
     };
 
-    private SceneWallFilter Filter => new(ActorIds: [ActorId]);
+    private SceneWallFilter Filter => FilterFor(ActorId);
+
+    private static SceneWallFilter FilterFor(int actorId) => new(ActorIds: [actorId]);
+
+    /// <summary>Loads what the host passes the three sections as <see cref="FirstPages"/>.</summary>
+    public static Task<ClipWallFirstPages> LoadFirstPagesAsync(ISceneWallQueryService wall, int actorId) =>
+        wall.GetFirstPagesAsync(FilterFor(actorId), SceneWallSort.ReleaseDate, 0, PageSize);
 
     protected override void OnInitialized() => SceneMediaQueue.Generated += OnMediaGenerated;
 
@@ -120,7 +131,7 @@
         playlist = null;
         // The prerender shows the same cards but leaves queueing missing media to the circuit's pass, which
         // loads them again anyway: the per-movie checks would only hold up the first byte.
-        await LoadAsync(0, PageSize, append: false, queueMissingMedia: RendererInfo.IsInteractive);
+        await LoadAsync(0, PageSize, append: false, queueMissingMedia: RendererInfo.IsInteractive, FirstPages);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -156,15 +167,18 @@
 
     /// <summary>Loads the cards at [skip, skip + take), appended to the loaded ones or replacing them.
     /// Returns false when a reload for another actor started meanwhile. A refresh after generated
-    /// media skips queueing generation for the cards still missing some, as the Scenes wall does.</summary>
-    private async Task<bool> LoadAsync(int skip, int take, bool append, bool queueMissingMedia = true)
+    /// media skips queueing generation for the cards still missing some, as the Scenes wall does. With
+    /// <paramref name="firstPages"/> the cards are taken from there.</summary>
+    private async Task<bool> LoadAsync(int skip, int take, bool append, bool queueMissingMedia = true, Lazy<Task<ClipWallFirstPages>>? firstPages = null)
     {
         var current = generation;
         switch (Kind)
         {
             case PlayerClipKind.Apex:
             {
-                var page = await SceneWall.GetApexPageAsync(Filter, SceneWallSort.ReleaseDate, 0, skip, take);
+                var page = firstPages is null
+                    ? await SceneWall.GetApexPageAsync(Filter, SceneWallSort.ReleaseDate, 0, skip, take)
+                    : (await firstPages.Value).Apexes;
                 if (current != generation) return false;
                 total = page.TotalCount;
                 apexCards = append ? [.. apexCards, .. page.Cards] : [.. page.Cards];
@@ -174,7 +188,9 @@
             }
             case PlayerClipKind.Highlight:
             {
-                var page = await SceneWall.GetHighlightPageAsync(Filter, SceneWallSort.ReleaseDate, 0, skip, take);
+                var page = firstPages is null
+                    ? await SceneWall.GetHighlightPageAsync(Filter, SceneWallSort.ReleaseDate, 0, skip, take)
+                    : (await firstPages.Value).Highlights;
                 if (current != generation) return false;
                 total = page.TotalCount;
                 highlightCards = append ? [.. highlightCards, .. page.Cards] : [.. page.Cards];
@@ -184,7 +200,9 @@
             }
             default:
             {
-                var page = await SceneWall.GetPageAsync(Filter, SceneWallSort.ReleaseDate, 0, skip, take);
+                var page = firstPages is null
+                    ? await SceneWall.GetPageAsync(Filter, SceneWallSort.ReleaseDate, 0, skip, take)
+                    : (await firstPages.Value).Scenes;
                 if (current != generation) return false;
                 total = page.TotalCount;
                 sceneCards = append ? [.. sceneCards, .. page.Cards] : [.. page.Cards];

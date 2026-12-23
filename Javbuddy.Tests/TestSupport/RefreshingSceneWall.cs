@@ -50,6 +50,12 @@ public sealed class RefreshingSceneWall(IDbContextFactory<AppDbContext> factory,
         return await inner.GetApexOptionsAsync(ct);
     }
 
+    public async Task<ClipWallFirstPages> GetFirstPagesAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, int take, CancellationToken ct = default)
+    {
+        await RefreshAsync(ct);
+        return await inner.GetFirstPagesAsync(filter, sort, randomSeed, take, ct);
+    }
+
     public async Task<IReadOnlyList<WallPlaylistClip>> GetScenePlaylistAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, CancellationToken ct = default)
     {
         await RefreshAsync(ct);

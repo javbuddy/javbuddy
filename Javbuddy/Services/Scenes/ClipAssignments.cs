@@ -1,6 +1,7 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.SceneMedia;
+using Javbuddy.Services.Tags;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Scenes;
@@ -52,28 +53,31 @@ public static class ClipAssignments
         AppDbContext db, IReadOnlyCollection<int> movieIds, CancellationToken ct)
     {
         var items = await LoadClipItemsAsync(db, movieIds, ct);
-        var ids = items.Keys.ToList();
-        var movieTags = (await db.MovieActorTags.AsNoTracking().Where(t => ids.Contains(t.MovieId)).Select(t => new { t.MovieId, t.ActorId, t.TagId }).ToListAsync(ct))
-            .ToLookup(t => t.MovieId, t => (Owner: 0, t.ActorId, t.TagId));
-        var sceneTags = (await db.SceneActorTags.AsNoTracking().Where(t => ids.Contains(t.MovieId)).Select(t => new { t.MovieId, Owner = t.SceneId, t.ActorId, t.TagId }).ToListAsync(ct))
-            .ToLookup(t => t.MovieId, t => (t.Owner, t.ActorId, t.TagId));
-        var highlightTags = (await db.HighlightActorTags.AsNoTracking().Where(t => ids.Contains(t.MovieId)).Select(t => new { t.MovieId, Owner = t.HighlightId, t.ActorId, t.TagId }).ToListAsync(ct))
-            .ToLookup(t => t.MovieId, t => (t.Owner, t.ActorId, t.TagId));
-        var apexTags = (await db.ApexActorTags.AsNoTracking().Where(t => ids.Contains(t.MovieId)).Select(t => new { t.MovieId, Owner = t.ApexId, t.ActorId, t.TagId }).ToListAsync(ct))
-            .ToLookup(t => t.MovieId, t => (t.Owner, t.ActorId, t.TagId));
+        var rows = (await LoadActorTagRowsAsync(db, items.Keys, ct)).ToLookup(r => r.MovieId, r => r.Row);
 
         var result = new Dictionary<int, (ClipActorsResult, ClipActorTagsResult)>();
         foreach (var (movieId, (cast, scenes, highlights, apexes)) in items)
         {
-            var sets = new ActorTagSets(
-                Group(movieTags[movieId]).GetValueOrDefault(0) ?? new Dictionary<int, IReadOnlySet<int>>(),
-                Group(sceneTags[movieId]),
-                Group(highlightTags[movieId]),
-                Group(apexTags[movieId]));
             var actors = ClipActors.Compute(cast, scenes, highlights, apexes);
-            result[movieId] = (actors, ClipActorTags.Compute(actors, scenes, highlights, apexes, sets));
+            result[movieId] = (actors, ClipActorTags.Compute(actors, scenes, highlights, apexes, ActorTagSets.From(rows[movieId])));
         }
         return result;
+    }
+
+    /// <summary>Every actor tag stored for the movies and their clips, in one query per level.</summary>
+    public static async Task<List<(int MovieId, ActorTagRow Row)>> LoadActorTagRowsAsync(AppDbContext db, IReadOnlyCollection<int> movieIds, CancellationToken ct)
+    {
+        var ids = movieIds.ToList();
+        var rows = new List<(int, ActorTagRow)>();
+        rows.AddRange((await db.MovieActorTags.AsNoTracking().Where(t => ids.Contains(t.MovieId)).Select(t => new { t.MovieId, t.ActorId, t.TagId }).ToListAsync(ct))
+            .Select(t => (t.MovieId, new ActorTagRow(ActorTagLevel.Movie, t.MovieId, t.ActorId, t.TagId))));
+        rows.AddRange((await db.SceneActorTags.AsNoTracking().Where(t => ids.Contains(t.MovieId)).Select(t => new { t.MovieId, Owner = t.SceneId, t.ActorId, t.TagId }).ToListAsync(ct))
+            .Select(t => (t.MovieId, new ActorTagRow(ActorTagLevel.Scene, t.Owner, t.ActorId, t.TagId))));
+        rows.AddRange((await db.HighlightActorTags.AsNoTracking().Where(t => ids.Contains(t.MovieId)).Select(t => new { t.MovieId, Owner = t.HighlightId, t.ActorId, t.TagId }).ToListAsync(ct))
+            .Select(t => (t.MovieId, new ActorTagRow(ActorTagLevel.Highlight, t.Owner, t.ActorId, t.TagId))));
+        rows.AddRange((await db.ApexActorTags.AsNoTracking().Where(t => ids.Contains(t.MovieId)).Select(t => new { t.MovieId, Owner = t.ApexId, t.ActorId, t.TagId }).ToListAsync(ct))
+            .Select(t => (t.MovieId, new ActorTagRow(ActorTagLevel.Apex, t.Owner, t.ActorId, t.TagId))));
+        return rows;
     }
 
     /// <summary>The movie's explicit tags it passes down to its clips (MovieTag.PropagatesDown), ordered by name.</summary>
@@ -195,12 +199,6 @@ public static class ClipAssignments
         }
         return result;
     }
-
-    private static Dictionary<int, IReadOnlyDictionary<int, IReadOnlySet<int>>> Group(IEnumerable<(int Owner, int ActorId, int TagId)> rows) =>
-        rows.GroupBy(r => r.Owner).ToDictionary(
-            owner => owner.Key,
-            owner => (IReadOnlyDictionary<int, IReadOnlySet<int>>)owner.GroupBy(r => r.ActorId)
-                .ToDictionary(actor => actor.Key, actor => (IReadOnlySet<int>)actor.Select(r => r.TagId).ToHashSet()));
 
     /// <summary>Returns an error message when an actor isn't in the movie's cast, else null.</summary>
     public static async Task<string?> ValidateActorsAsync(AppDbContext db, int movieId, List<int> actorIds, CancellationToken ct) =>

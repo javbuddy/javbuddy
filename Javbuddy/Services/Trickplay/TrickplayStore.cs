@@ -55,6 +55,10 @@ public interface ITrickplayStore
     /// <summary>The set's row, or null when the identity is malformed or no set was saved for it.</summary>
     Task<TrickplaySet?> GetSetAsync(string code, string identity, CancellationToken ct = default);
 
+    /// <summary>The saved sets among the given ones, in one query; a malformed identity or one with no saved set is
+    /// left out.</summary>
+    Task<IReadOnlyDictionary<(string Code, string Identity), TrickplaySet>> GetSetsAsync(IReadOnlyCollection<(string Code, string Identity)> sets, CancellationToken ct = default);
+
     /// <summary>One tile sheet of a set, or null when the identity is malformed or the sheet
     /// doesn't exist. The caller disposes the result.</summary>
     Task<StoredObject?> OpenSheetAsync(string code, string identity, int index, CancellationToken ct = default);
@@ -114,6 +118,28 @@ public sealed class TrickplayStore(IDbContextFactory<AppDbContext> dbFactory, IO
         var codeFolder = CodeFolder(code);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         return await db.TrickplaySets.AsNoTracking().FirstOrDefaultAsync(set => set.CodeFolder == codeFolder && set.Identity == identity, ct);
+    }
+
+    public async Task<IReadOnlyDictionary<(string Code, string Identity), TrickplaySet>> GetSetsAsync(
+        IReadOnlyCollection<(string Code, string Identity)> sets, CancellationToken ct = default)
+    {
+        var wanted = sets.Distinct().Where(s => TrickplayIdentity.IsValid(s.Identity) && !string.IsNullOrWhiteSpace(s.Code)).ToList();
+        var found = new Dictionary<(string, string), TrickplaySet>();
+        if (wanted.Count == 0) return found;
+
+        var folders = wanted.Select(s => CodeFolder(s.Code)).Distinct().ToList();
+        var identities = wanted.Select(s => s.Identity).Distinct().ToList();
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        // Can match a wanted identity in another wanted folder, so the pairs are looked up from what came back.
+        var rows = (await db.TrickplaySets.AsNoTracking()
+                .Where(set => folders.Contains(set.CodeFolder) && identities.Contains(set.Identity))
+                .ToListAsync(ct))
+            .ToDictionary(set => (set.CodeFolder, set.Identity));
+        foreach (var set in wanted)
+        {
+            if (rows.TryGetValue((CodeFolder(set.Code), set.Identity), out var row)) found[set] = row;
+        }
+        return found;
     }
 
     public async Task<StoredObject?> OpenSheetAsync(string code, string identity, int index, CancellationToken ct = default)
