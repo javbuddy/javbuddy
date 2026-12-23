@@ -73,7 +73,7 @@ public sealed class McpMovieTools(
 
     [McpServerTool(Name = "list_movies", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<MovieSummary>))]
-    [Description("The library's movies matching the filters, one page at a time (as the Movies page lists them).")]
+    [Description("The library's movies matching the filters, one page at a time (as the Movies page lists them). Missing movies (tracked, not owned yet) are status=wanted; for the oldest release first add sort=release and desc=false (undated ones come last).")]
     public async Task<CallToolResult> ListMovies(
         [Description("wanted or got.")] ApiMovieStatus? status = null,
         [Description("Text in the code or title.")] string? text = null,
@@ -188,16 +188,6 @@ public sealed class McpMovieTools(
             t => ApiClipOperations.ListAsync(new ClipListQuery(ApiEnum.Name(kind), actorId, tagId, movieId, favorite, McpResolvers.Name(sort), skip, t), wall, tags, PathBase, ct),
             "clips");
     }
-
-    [McpServerTool(Name = "list_missing_movies", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(Page<MissingMovie>))]
-    [Description("The wanted (missing) movies by release date, one page at a time.")]
-    public async Task<CallToolResult> ListMissingMovies(
-        [Description("Newest release first (default false: oldest first).")] bool? desc = null,
-        [Description("How many to skip (default 0).")] int? skip = null,
-        [Description("How many to return (1-100, default 25).")] int? take = null,
-        CancellationToken ct = default) =>
-        await McpPaging.PageAsync(take, t => ApiMovieOperations.GetMissingAsync(desc, skip, t, grid, PathBase, ct), "wanted movies");
 
     internal static string MovieSummaryLine(MovieDetail movie) => MovieSummaryLine(movie.Code, movie.Id, movie.Title, movie.Status, movie.IsFavorite);
 

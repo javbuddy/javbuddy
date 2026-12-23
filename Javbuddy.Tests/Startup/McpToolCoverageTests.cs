@@ -66,7 +66,6 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
         ["get_movie"] = new() { ["movieId"] = l.MovieId },
         ["get_movie_clips"] = new() { ["movieId"] = l.MovieId },
         ["find_clips"] = new() { ["kind"] = "scene", ["movieId"] = l.MovieId },
-        ["list_missing_movies"] = [],
         ["list_actors"] = new() { ["query"] = l.ActorName },
         ["get_actor"] = new() { ["actorId"] = l.ActorId },
         ["get_actor_missing_releases"] = new() { ["actorId"] = l.ActorId },
