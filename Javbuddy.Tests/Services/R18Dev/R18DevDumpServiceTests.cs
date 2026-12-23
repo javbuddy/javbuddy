@@ -95,6 +95,24 @@ public class R18DevDumpServiceTests : IDisposable
         Assert.Null(loaded.LastImportError);
     }
 
+    [Fact]
+    public async Task SaveAsync_DisablingWithASavedRow_ClearsItsBookkeeping()
+    {
+        CreateDump();
+        await settingsService.SaveAsync(ImportedSettings(enabled: true));
+        var form = await settingsService.GetStoredAsync();
+        form.Enabled = false;
+
+        await service.SaveAsync(form, wasEnabled: true);
+
+        var loaded = await settingsService.GetStoredAsync();
+        Assert.False(loaded.Enabled);
+        Assert.Null(loaded.LastImportedAt);
+        Assert.Null(loaded.LastImportSourceDate);
+        Assert.Null(loaded.LastImportSummary);
+        Assert.Null(loaded.LastImportError);
+    }
+
     [Theory]
     [InlineData(true, true)]
     [InlineData(false, false)]

@@ -25,8 +25,8 @@ public class ApexPlaybackSettingsServiceTests : IDisposable
     public async Task SaveAsync_UpsertsTheSingleRow()
     {
         var service = Service();
-        Assert.Null(await service.SaveAsync(new ApexPlaybackSettings { LeadInSeconds = 3, TailSeconds = 5 }));
-        Assert.Null(await service.SaveAsync(new ApexPlaybackSettings { LeadInSeconds = 3, TailSeconds = 10 }));
+        Assert.Null(await service.SaveAsync(leadInSeconds: 3));
+        Assert.Null(await service.SaveAsync(tailSeconds: 10));
 
         await using var db = await dbFactory.CreateDbContextAsync();
         var row = Assert.Single(db.ApexPlaybackSettings);
@@ -76,17 +76,34 @@ public class ApexPlaybackSettingsServiceTests : IDisposable
     {
         var service = Service();
 
-        Assert.NotNull(await service.SaveAsync(new ApexPlaybackSettings { LeadInSeconds = -1, TailSeconds = 5 }));
-        Assert.NotNull(await service.SaveAsync(new ApexPlaybackSettings { LeadInSeconds = 5, TailSeconds = 0 }));
+        Assert.NotNull(await service.SaveAsync(leadInSeconds: -1));
+        Assert.NotNull(await service.SaveAsync(tailSeconds: 0));
 
         await using var db = await dbFactory.CreateDbContextAsync();
         Assert.Empty(db.ApexPlaybackSettings);
     }
 
     [Fact]
+    public async Task SaveAsync_WhenBothStoredSidesAreInvalid_EachCanStillBeCorrected()
+    {
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            db.ApexPlaybackSettings.Add(new ApexPlaybackSettings { LeadInSeconds = -1, TailSeconds = 0 });
+            await db.SaveChangesAsync();
+        }
+        var service = Service();
+
+        Assert.Null(await service.SaveAsync(leadInSeconds: 3));
+        Assert.Contains("tail", await service.SaveAsync(tailSeconds: 0));
+        Assert.Null(await service.SaveAsync(tailSeconds: 10));
+
+        Assert.Equal(new ApexWindow(3, 10), await service.GetEffectiveAsync());
+    }
+
+    [Fact]
     public async Task EachEnvironmentVariable_OverridesJustItsOwnField_AndAnInvalidOneIsIgnored()
     {
-        await Service().SaveAsync(new ApexPlaybackSettings { LeadInSeconds = 3, TailSeconds = 10 });
+        await Service().SaveAsync(leadInSeconds: 3, tailSeconds: 10);
 
         var tail = Service(new() { ["ApexPlayback:TailSeconds"] = "7.5" });
         Assert.Equal(new ApexWindow(3, 7.5), await tail.GetEffectiveAsync());

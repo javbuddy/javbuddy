@@ -101,6 +101,7 @@ Conventions:
 
 ### Fixed
 
+- **Settings saves no longer put older values back (#421).** Changing the apex lead-in and then the tail quickly keeps both, and an error now shows under the field it belongs to. Saving the r18.dev settings on a page opened before or during an import keeps that import's date, summary and error.
 - **With PostgreSQL, a page or task no longer fails when something is saved while it loads a list.** An actor's page, a movie's cast, the scene, highlight and apex lists, actor discovery and import, matching casts to actors, the .nfo sync and conflict check, the Jellyfin link sync, the trickplay backfill and the movie cleanup could stop with "The results of a split query could not be correlated" if, say, a movie or actor was added at that moment. SQLite was not affected.
 - **A cropped cover is no longer lost with the image cache (#419).** For a movie without a local folder, the crop existed only in the cache, so Purge Cache, the size limit or `ImageCache__TtlHours` silently brought the provider's cover back. It is now kept in the object store, under the new `movie-covers/` prefix, and deleted with the movie. In `Thumbnails` and `Disabled` mode its full size (and in `Disabled` its thumbnail) is served from there.
 - **Old actor portraits, gallery photos and cropped covers that exist only in the image cache are copied to the object store (#419).** The Image Cache task does it once, on its next run, and Purge Cache and the size limit do it before they delete anything. What was cached is a converted WebP, so the copy's name ends in `.copy.webp`, and a gallery photo's isn't offered as the original.
@@ -193,6 +194,7 @@ Conventions:
 - **The "queued" message on System › Tasks goes away** after a few seconds (#308).
 - **A video repair finishing late no longer shows its result** in another movie's repair dialog (#308).
 - **A double click on Snooze or Blacklist in Movie Cleanup** no longer acts on the next movie too (#308).
+- **System → Statistics loads faster, above all on PostgreSQL, and its top tags show a subtag with its parent (#416).** A subtag reads "Hair › Long", as on other pages, and a long name wraps instead of being cut off. Tags, actors, video codecs or library roots with the same number of movies now keep the same order each time.
 
 ### Security
 

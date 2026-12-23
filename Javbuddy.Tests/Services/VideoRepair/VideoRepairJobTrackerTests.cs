@@ -157,13 +157,17 @@ public class VideoRepairJobTrackerTests
     public async Task GetActiveJobs_IncludesQueuedJobsUntilTheyFinish()
     {
         var tracker = TestServices.VideoRepairJobTracker();
+        var started = new TaskCompletionSource();
         var gate = new TaskCompletionSource();
 
         var runningJob = tracker.GetOrStart(1, null, "RUN-01", "RUN-01.mp4", async (_, _) =>
         {
+            started.TrySetResult();
             await gate.Task;
             return VideoRepairResult.Ok("/run.mp4");
         });
+        // Jobs start on the thread pool: without this the second could get the slot first and be done already.
+        await started.Task;
         var queuedJob = tracker.GetOrStart(2, null, "QUEUE-02", "QUEUE-02.mp4", (_, _) =>
             Task.FromResult(VideoRepairResult.Ok("/queued.mp4")));
 
