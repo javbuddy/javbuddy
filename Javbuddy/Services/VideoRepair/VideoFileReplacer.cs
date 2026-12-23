@@ -32,7 +32,7 @@ public static class VideoFileReplacer
     /// <summary>A fresh backup name for <paramref name="targetPath"/>: "&lt;file&gt;.javbuddy-&lt;guid&gt;.bak".</summary>
     public static string BackupPath(string targetPath) => $"{targetPath}{BackupInfix}{Guid.NewGuid():N}{BackupSuffix}";
 
-    /// <param name="produce">Writes the new file to the given staging path. It must keep every
+    /// <param name="produce">Writes the new file to the given staging path, given the original's probe. It must keep every
     /// video, audio and subtitle stream of the original (ffmpeg -map 0): ReplaceAsync rejects a
     /// file whose stream counts differ.</param>
     /// <param name="verify">Caller-specific check of the probed staging file, run after the
@@ -42,7 +42,7 @@ public static class VideoFileReplacer
     public static async Task<VideoRepairResult> ReplaceAsync(
         string targetPath,
         IFfmpegClient ffmpegClient,
-        Func<string, Task<FfmpegRunResult>> produce,
+        Func<string, FfprobeMediaInfo, Task<FfmpegRunResult>> produce,
         Func<FfprobeMediaInfo, string?> verify,
         ILogger logger,
         LibraryStagingJournal journal,
@@ -77,6 +77,13 @@ public static class VideoFileReplacer
             return VideoRepairResult.Failed($"\"{Path.GetFileName(targetPath)}\" doesn't record its duration, so a rewritten copy couldn't be checked for truncation against it; the file was left unchanged.");
         }
 
+        // Only ffmpeg's MP4 muxer writes a copied cover back as a cover: Matroska's turns the attachment into a
+        // one-frame video track (which the stream counts below can't tell apart), and MOV's drops it.
+        if (originalProbe.CoverStreamPositions.Count > 0 && Path.GetExtension(targetPath).ToLowerInvariant() is not (".mp4" or ".m4v"))
+        {
+            return VideoRepairResult.Failed($"\"{Path.GetFileName(targetPath)}\" has embedded cover art, which can only be kept in an MP4 file; the file was left unchanged.");
+        }
+
         var nameWithoutExt = Path.GetFileNameWithoutExtension(targetPath);
         var ext = Path.GetExtension(targetPath);
         var stagingPath = Path.Combine(dir, $"{nameWithoutExt}{MovieVersionParser.RepairStagingMarker}{Guid.NewGuid():N}{ext}");
@@ -98,7 +105,7 @@ public static class VideoFileReplacer
         try
         {
             logger.LogInformation("Writing ffmpeg output for {TargetPath} to {StagingPath}", targetPath, stagingPath);
-            var produced = await produce(stagingPath);
+            var produced = await produce(stagingPath, originalProbe);
             if (!produced.Success)
             {
                 BestEffortFile.TryDeleteFile(stagingPath);

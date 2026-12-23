@@ -265,6 +265,9 @@ jobs:
           for encoder in libwebp libsvtav1; do
             grep -qw "$encoder" <<< "$encoders" || { echo "::error::ffmpeg lacks $encoder"; exit 1; }
           done
+          # Without zlib there is no PNG decoder, and remuxing a video with a PNG cover fails (#316).
+          decoders=$(docker exec smoke ffmpeg -hide_banner -decoders)
+          grep -qw png <<< "$decoders" || { echo "::error::ffmpeg lacks the png decoder"; exit 1; }
           docker exec smoke ffprobe -hide_banner -version
           # The app must not be able to change its own program files, and any `user:` must be able to read them.
           # (busybox find has no -writable, and a symlink's own mode is always 777.)

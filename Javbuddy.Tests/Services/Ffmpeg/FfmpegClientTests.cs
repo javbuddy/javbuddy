@@ -97,6 +97,7 @@ public class FfmpegClientTests
         Assert.Equal(1920, info.Width);
         Assert.Equal("aac", info.AudioCodec);
         Assert.Equal(2, info.VideoStreamCount);
+        Assert.Equal([0], info.CoverStreamPositions);
         Assert.Equal(1, info.AudioStreamCount);
         Assert.Equal(0, info.SubtitleStreamCount);
     }
@@ -199,13 +200,40 @@ public class FfmpegClientTests
     [Fact]
     public void Dts2PtsRemuxArguments_KeepAllStreamsButData_FaststartOnlyForMp4Family()
     {
+        var oneVideo = new FfprobeMediaInfo { VideoStreamCount = 1 };
+
         // -map -0:d?: MP4 files can carry RTP hint tracks (codec "unknown" data streams), which the
         // MP4 muxer can't write, failing the whole repair with exit 234.
         Assert.Equal(
             ["-hide_banner", "-nostdin", "-y", "-fflags", "+genpts", "-i", "in.mp4", "-map", "0", "-map", "-0:d?",
-             "-c", "copy", "-bsf:v", "dts2pts", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart", "out.mp4"],
-            FfmpegClient.BuildDts2PtsRemuxArguments("in.mp4", "out.mp4"));
-        Assert.DoesNotContain("-movflags", FfmpegClient.BuildDts2PtsRemuxArguments("in.mkv", "out.mkv"));
+             "-c", "copy", "-bsf:v:0", "dts2pts", "-avoid_negative_ts", "make_zero", "-movflags", "+faststart", "out.mp4"],
+            FfmpegClient.BuildDts2PtsRemuxArguments("in.mp4", oneVideo, "out.mp4"));
+        Assert.DoesNotContain("-movflags", FfmpegClient.BuildDts2PtsRemuxArguments("in.mkv", oneVideo, "out.mkv"));
+    }
+
+    [Theory]
+    [InlineData(2, new[] { 1 }, new[] { "-bsf:v:0" })]
+    [InlineData(3, new[] { 0, 1 }, new[] { "-bsf:v:2" })]
+    [InlineData(4, new[] { 1, 3 }, new[] { "-bsf:v:0", "-bsf:v:2" })]
+    public void Dts2PtsRemuxArguments_FilterOnlyTheRealVideoStreams(int videoStreams, int[] covers, string[] expected)
+    {
+        var info = new FfprobeMediaInfo { VideoStreamCount = videoStreams, CoverStreamPositions = covers };
+
+        Assert.Equal(expected, FfmpegClient.BuildDts2PtsRemuxArguments("in.mp4", info, "out.mp4").Where(a => a.StartsWith("-bsf", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task RemuxDts2PtsAsync_WithOnlyACover_FailsWithoutRunning()
+    {
+        var resolver = Substitute.For<IFfmpegBinaryResolver>();
+        resolver.FfmpegPath.Returns("/nonexistent/ffmpeg"); // starting it would throw
+        var client = TestServices.FfmpegClient(resolver);
+        var info = new FfprobeMediaInfo { VideoStreamCount = 1, CoverStreamPositions = [0] };
+
+        var result = await client.RemuxDts2PtsAsync("in.mp4", info, "out.mp4", TimeSpan.FromMinutes(1), null);
+
+        Assert.False(result.Success);
+        Assert.Contains("no video stream", result.ErrorMessage);
     }
 
     [Fact]
@@ -237,7 +265,7 @@ public class FfmpegClientTests
         binaryResolver.FfmpegPath.Returns((string?)null);
         var client = TestServices.FfmpegClient(binaryResolver);
 
-        var result = await client.RemuxDts2PtsAsync("input.mp4", "output.mp4", TimeSpan.FromMinutes(1), null);
+        var result = await client.RemuxDts2PtsAsync("input.mp4", new FfprobeMediaInfo { VideoStreamCount = 1 }, "output.mp4", TimeSpan.FromMinutes(1), null);
 
         Assert.False(result.Success);
         Assert.Contains("ffmpeg is not available", result.ErrorMessage);

@@ -300,7 +300,7 @@ public sealed class LibraryStagingJournalTests : IDisposable
         var result = await VideoFileReplacer.ReplaceAsync(
             target,
             ffmpeg,
-            async staging =>
+            async (staging, _) =>
             {
                 duringRun = JournalEntries();
                 await File.WriteAllTextAsync(staging, "rewritten");
@@ -332,7 +332,7 @@ public sealed class LibraryStagingJournalTests : IDisposable
         var result = await VideoFileReplacer.ReplaceAsync(
             target,
             ffmpeg,
-            async staging =>
+            async (staging, _) =>
             {
                 await File.WriteAllTextAsync(staging, "rewritten!");
                 return FfmpegRunResult.Ok();

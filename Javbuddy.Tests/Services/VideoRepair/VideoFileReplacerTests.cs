@@ -50,7 +50,7 @@ public sealed class VideoFileReplacerTests : IDisposable
         VideoFileReplacer.ReplaceAsync(
             videoPath,
             ffmpeg,
-            async stagingPath =>
+            async (stagingPath, _) =>
             {
                 produced = true;
                 await File.WriteAllTextAsync(stagingPath, "rewritten");
@@ -170,6 +170,36 @@ public sealed class VideoFileReplacerTests : IDisposable
         Assert.Equal(new[] { videoPath, usersBak }.Order(), Directory.GetFiles(folder).Order());
     }
 
+    [Theory]
+    [InlineData("movie.mkv", false)]
+    [InlineData("movie.mov", false)]
+    [InlineData("movie.mp4", true)]
+    [InlineData("movie.M4V", true)]
+    public async Task ReplaceAsync_WithACover_OnlyRewritesFileTypesThatKeepIt(string fileName, bool rewritten)
+    {
+        var path = Path.Combine(folder, fileName);
+        await File.WriteAllTextAsync(path, "original");
+        ffmpeg.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new FfprobeMediaInfo { DurationSeconds = 100, VideoStreamCount = 2, CoverStreamPositions = [1] });
+
+        var result = await VideoFileReplacer.ReplaceAsync(
+            path,
+            ffmpeg,
+            async (staging, _) =>
+            {
+                await File.WriteAllTextAsync(staging, "rewritten");
+                return FfmpegRunResult.Ok();
+            },
+            _ => null,
+            NullLogger.Instance,
+            TestServices.LibraryStagingJournal(),
+            CancellationToken.None);
+
+        Assert.Equal(rewritten, result.Success);
+        if (!rewritten) Assert.Contains("cover art", result.ErrorMessage);
+        Assert.Equal(rewritten ? "rewritten" : "original", await File.ReadAllTextAsync(path));
+    }
+
     // --- Rollback paths: whatever goes wrong, the user's original bytes stay at the original path,
     // and neither the staging file nor the backup is left behind.
 
@@ -177,7 +207,7 @@ public sealed class VideoFileReplacerTests : IDisposable
         Func<string, Task<FfmpegRunResult>> produce,
         Func<FfprobeMediaInfo, string?>? verify = null,
         CancellationToken ct = default) =>
-        VideoFileReplacer.ReplaceAsync(videoPath, ffmpeg, produce, verify ?? (_ => null), NullLogger.Instance, TestServices.LibraryStagingJournal(), ct);
+        VideoFileReplacer.ReplaceAsync(videoPath, ffmpeg, (staging, _) => produce(staging), verify ?? (_ => null), NullLogger.Instance, TestServices.LibraryStagingJournal(), ct);
 
     [Fact]
     public async Task ReplaceAsync_FfmpegFails_KeepsTheOriginalAndRemovesThePartialOutput()
