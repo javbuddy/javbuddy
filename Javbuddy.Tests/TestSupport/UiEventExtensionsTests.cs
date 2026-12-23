@@ -26,15 +26,17 @@ public sealed class UiEventExtensionsTests : BunitContext
         }
     }
 
-    [Fact]
-    public async Task Click_WhileTheRendererIsBusy_ReturnsAfterTheHandlerRan()
+    [Theory]
+    [InlineData(100)]
+    [InlineData(1500)] // longer than the wait for a handler that is held up
+    public async Task Click_WhileTheRendererIsBusy_ReturnsAfterTheHandlerRan(int busyMilliseconds)
     {
         var cut = Render<Counter>();
         using var busy = new ManualResetEventSlim();
         var other = Task.Run(() => cut.InvokeAsync(() =>
         {
             busy.Set();
-            Thread.Sleep(100);
+            Thread.Sleep(busyMilliseconds);
         }));
         busy.Wait();
 

@@ -1,3 +1,4 @@
+using System.Reflection;
 using AngleSharp.Dom;
 using Bunit;
 using Microsoft.AspNetCore.Components.Web;
@@ -15,18 +16,36 @@ internal static class UiEventExtensions
     /// <summary>How long to wait for a handler that a test holds up on purpose, to look at the page meanwhile.</summary>
     private static readonly TimeSpan HeldHandlerWait = TimeSpan.FromMilliseconds(500);
 
-    public static void Click(this IElement element) => Finish(element.ClickAsync(new MouseEventArgs()));
+    /// <summary>How long to wait for the renderer to get to the event at all; only reached if something blocks it.</summary>
+    private static readonly TimeSpan BusyRendererWait = TimeSpan.FromSeconds(10);
 
-    public static void Change(this IElement element, string value) => Finish(element.ChangeAsync(value));
+    /// <summary>bUnit's own way from an element to its test context. It is internal there, so a bUnit update that drops it
+    /// fails every test using these helpers right here.</summary>
+    private static readonly Func<INode, BunitContext?> ContextOf = typeof(BunitContext).Assembly
+        .GetType("Bunit.AngleSharpExtensions", throwOnError: true)!
+        .GetMethod("GetBunitContext", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, [typeof(INode)])!
+        .CreateDelegate<Func<INode, BunitContext?>>();
 
-    public static void Change(this IElement element, bool value) => Finish(element.ChangeAsync(value));
+    public static void Click(this IElement element) => Finish(element, element.ClickAsync(new MouseEventArgs()));
 
-    public static void Submit(this IElement element) => Finish(element.SubmitAsync());
+    public static void Change(this IElement element, string value) => Finish(element, element.ChangeAsync(value));
 
-    public static void KeyDown(this IElement element, KeyboardEventArgs args) => Finish(element.KeyDownAsync(args));
+    public static void Change(this IElement element, bool value) => Finish(element, element.ChangeAsync(value));
 
-    private static void Finish(Task handler)
+    public static void Submit(this IElement element) => Finish(element, element.SubmitAsync());
+
+    public static void KeyDown(this IElement element, KeyboardEventArgs args) => Finish(element, element.KeyDownAsync(args));
+
+    private static void Finish(IElement element, Task handler)
     {
+        // Queued behind the handler, so once this has run the handler has too, at least up to its first real wait. Without
+        // it, a slow machine could use up the wait below while the event was still in the queue.
+        if (!handler.IsCompleted && ContextOf(element) is { } context)
+        {
+            var reached = context.Renderer.Dispatcher.InvokeAsync(() => { });
+            Task.WhenAny(handler, reached, Task.Delay(BusyRendererWait)).GetAwaiter().GetResult();
+        }
+
         // WhenAny never throws, so a failed handler is rethrown below as it was thrown.
         if (Task.WhenAny(handler, Task.Delay(HeldHandlerWait)).GetAwaiter().GetResult() == handler)
         {
