@@ -32,7 +32,7 @@ public sealed class McpActorPhotoDestructiveTools(IHttpContextAccessor http, IAc
 
     [McpServerTool(Name = "delete_actor_album", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(McpDeleted))]
-    [Description("Delete one of an actor's photo albums as the gallery's Delete Album does: the photos in it are deleted with it, not moved out. To keep some, move them out with move_actor_photo first. Nothing in the media library is touched.")]
+    [Description("Delete one of an actor's photo albums as the gallery's Delete Album does: the photos in it are deleted with it, not moved out. To keep some, first move them to another album (albumId) or out of the album (removeFromAlbum: true) with move_actor_photo. Nothing in the media library is touched.")]
     public async Task<CallToolResult> DeleteActorAlbum(
         [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The album's id, from get_actor_photos.")] int albumId,
