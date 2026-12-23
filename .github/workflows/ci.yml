@@ -70,6 +70,7 @@ jobs:
           name: test-results-unit
           path: TestResults/unit/*.trx
           if-no-files-found: ignore
+          overwrite: true
 
   # The DB-backed unit tests again, on PostgreSQL (see docs/database-workflow.md, "Testing on PostgreSQL").
   # The bUnit component tests are left out: they always run on SQLite.
@@ -108,6 +109,7 @@ jobs:
           name: test-results-unit-postgres
           path: TestResults/unit-postgres/*.trx
           if-no-files-found: ignore
+          overwrite: true
 
   e2e:
     runs-on: ubuntu-latest
@@ -158,7 +160,10 @@ jobs:
           name: test-results-e2e
           path: TestResults/e2e/*.trx
           if-no-files-found: ignore
+          overwrite: true
 
+  # The uploads above use overwrite: a rerun keeps the artifacts of the attempt before, and of two with the same name the
+  # download can pick the older one, which showed the failed attempt's results after a green rerun.
   # Fork PRs get a read-only token and can't write checks/comments, so they only get the raw logs.
   publish-test-results:
     needs: [test, test-postgres, e2e]

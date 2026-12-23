@@ -64,6 +64,13 @@ void Log(string line)
 Log($"## {label} — {DateTime.UtcNow:yyyy-MM-dd HH:mm} UTC");
 Log("");
 
+// Before the first write: a wrong --connection must not touch a real library.
+if (await DatabaseGuard.FindProblemAsync(CreateContext, options.Seed) is { } problem)
+{
+    Console.Error.WriteLine(problem);
+    return 1;
+}
+
 if (options.Seed)
 {
     var migrate = Stopwatch.StartNew();
