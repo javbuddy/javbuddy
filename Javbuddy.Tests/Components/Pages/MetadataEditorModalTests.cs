@@ -4,6 +4,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
@@ -203,6 +204,41 @@ public class MetadataEditorModalTests : BunitContext
         return movie;
     }
 
+    /// <summary>What <see cref="VrMovie"/>'s pickers show.</summary>
+    private static readonly MovieVersionPick[] OpenedWith =
+        [new(70, MovieContentType.Censored, false, null), new(71, MovieContentType.Censored, true, null)];
+
+    [Fact]
+    public async Task APickerWhoseVersionWasChangedElsewhere_IsRefused_AndNothingElseIsSaved()
+    {
+        using var factory = TestDbContextFactory.ForComponents();
+        Services.AddSingleton<IMovieService>(TestServices.MovieService(factory));
+        var movie = VrMovie();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+        }
+        var cut = Render<MetadataEditorModal>(p => p.Add(x => x.Movie, movie));
+        cut.Render(p => p.Add(x => x.Show, true));
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var elsewhere = await db.Movies.Include(m => m.MovieFiles).SingleAsync();
+            elsewhere.MovieFiles.Single(f => f.Id == 71).ContentType = MovieContentType.Uncensored;
+            await db.SaveChangesAsync();
+        }
+
+        cut.Find("#metadata-meta-title").Change("Mine");
+        cut.Find("#metadata-content-type-71").Change(nameof(MovieContentType.Decensored));
+        await cut.InvokeAsync(() => cut.Find("form").Submit());
+
+        cut.WaitForAssertion(() => Assert.Contains("changed elsewhere", cut.Find(".alert-danger").TextContent));
+        await using var read = await factory.CreateDbContextAsync();
+        var stored = await read.Movies.Include(m => m.MovieFiles).SingleAsync();
+        Assert.Null(stored.MetaTitle);
+        Assert.Equal(MovieContentType.Uncensored, stored.MovieFiles.Single(f => f.Id == 71).ContentType);
+    }
+
     [Fact]
     public async Task VrFormat_OffersOnePickerPerVersion_ShowingAutoOrThePinnedChoice()
     {
@@ -223,7 +259,6 @@ public class MetadataEditorModalTests : BunitContext
     {
         var service = SetUpMovieService();
         service.UpdateMetadataAsync(Arg.Any<int>(), Arg.Any<MovieMetadataUpdate>(), Arg.Any<bool>(), Arg.Any<MovieMetadataUpdate?>(), Arg.Any<CancellationToken>()).Returns(new OperationResult(true));
-        service.SetFileContentTypeAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<MovieContentType>(), Arg.Any<CancellationToken>()).Returns(new OperationResult(true));
         var cut = Render<MetadataEditorModal>(p => p.Add(x => x.Movie, VrMovie()));
         cut.Render(p => p.Add(x => x.Show, true));
 
@@ -231,17 +266,17 @@ public class MetadataEditorModalTests : BunitContext
         cut.Find("#metadata-content-type-71").Change(nameof(MovieContentType.Decensored));
         await cut.InvokeAsync(() => cut.Find("form").Submit());
 
-        await service.Received(1).UpdateMetadataAsync(Arg.Any<int>(), Arg.Is<MovieMetadataUpdate>(u => u.ContentType == null), Arg.Any<bool>(), Arg.Any<MovieMetadataUpdate?>(), Arg.Any<CancellationToken>());
-        await service.Received(1).SetFileContentTypeAsync(Arg.Any<int>(), 71, MovieContentType.Decensored, Arg.Any<CancellationToken>());
-        await service.DidNotReceive().SetFileContentTypeAsync(Arg.Any<int>(), 70, Arg.Any<MovieContentType>(), Arg.Any<CancellationToken>());
+        await service.Received(1).UpdateMetadataAsync(
+            Arg.Any<int>(),
+            Arg.Is<MovieMetadataUpdate>(u => u.ContentType == null && u.Versions!.Except(OpenedWith).SequenceEqual(new[] { new MovieVersionPick(71, MovieContentType.Decensored, true, null) })),
+            Arg.Any<bool>(), Arg.Is<MovieMetadataUpdate?>(l => l!.Versions!.SequenceEqual(OpenedWith)), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task VrFormat_OnlyAChangedVersionIsSaved_AlongWithTheMetadata()
+    public async Task VrFormat_ChangedVersionsAreSaved_InOneCallWithTheMetadata()
     {
         var movieService = SetUpMovieService();
         movieService.UpdateMetadataAsync(default, default!, default, default).ReturnsForAnyArgs(new OperationResult(true));
-        movieService.SetVrTypeAsync(default, default, default, default, default).ReturnsForAnyArgs(new OperationResult(true));
         var saved = 0;
         var cut = Render<MetadataEditorModal>(p => p
             .Add(x => x.Movie, VrMovie())
@@ -252,14 +287,19 @@ public class MetadataEditorModalTests : BunitContext
         cut.Find("#metadata-vr-71").Change("auto");
         await cut.InvokeAsync(() => cut.Find("form").Submit());
 
-        await movieService.Received(1).UpdateMetadataAsync(7, Arg.Any<MovieMetadataUpdate>(), Arg.Any<bool>(), Arg.Any<MovieMetadataUpdate?>(), Arg.Any<CancellationToken>());
-        await movieService.Received(1).SetVrTypeAsync(7, 70, "VR180 TB", false, Arg.Any<CancellationToken>());
-        await movieService.Received(1).SetVrTypeAsync(7, 71, null, true, Arg.Any<CancellationToken>());
+        await movieService.Received(1).UpdateMetadataAsync(
+            7,
+            Arg.Is<MovieMetadataUpdate>(u => u.Versions!.SequenceEqual(new[]
+            {
+                new MovieVersionPick(70, MovieContentType.Censored, true, "VR180 TB"),
+                new MovieVersionPick(71, MovieContentType.Censored, false, null),
+            })),
+            Arg.Any<bool>(), Arg.Is<MovieMetadataUpdate?>(l => l!.Versions!.SequenceEqual(OpenedWith)), Arg.Any<CancellationToken>());
         Assert.Equal(1, saved);
     }
 
     [Fact]
-    public async Task VrFormat_UnchangedChoices_AreNotSaved()
+    public async Task VrFormat_UnchangedChoices_AreSentAsTheyWereLoaded()
     {
         var movieService = SetUpMovieService();
         movieService.UpdateMetadataAsync(default, default!, default, default).ReturnsForAnyArgs(new OperationResult(true));
@@ -268,15 +308,16 @@ public class MetadataEditorModalTests : BunitContext
 
         await cut.InvokeAsync(() => cut.Find("form").Submit());
 
-        await movieService.DidNotReceiveWithAnyArgs().SetVrTypeAsync(default, default, default, default, default);
+        await movieService.Received(1).UpdateMetadataAsync(
+            7, Arg.Is<MovieMetadataUpdate>(u => u.Versions!.SequenceEqual(OpenedWith)),
+            Arg.Any<bool>(), Arg.Is<MovieMetadataUpdate?>(l => l!.Versions!.SequenceEqual(OpenedWith)), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task VrFormat_AFailedChange_KeepsTheEditorOpenWithTheError()
     {
         var movieService = SetUpMovieService();
-        movieService.UpdateMetadataAsync(default, default!, default, default).ReturnsForAnyArgs(new OperationResult(true));
-        movieService.SetVrTypeAsync(default, default, default, default, default).ReturnsForAnyArgs(new OperationResult(false, "That version no longer exists."));
+        movieService.UpdateMetadataAsync(default, default!, default, default).ReturnsForAnyArgs(new OperationResult(false, "That version no longer exists."));
         var cut = Render<MetadataEditorModal>(p => p.Add(x => x.Movie, VrMovie()));
         cut.Render(p => p.Add(x => x.Show, true));
 

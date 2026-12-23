@@ -162,14 +162,12 @@
     {
         public int FileId { get; init; }
         public string VersionLabel { get; init; } = "";
-        public MovieContentType Original { get; init; }
         public MovieContentType ContentType { get; set; }
 
         public static ContentTypeChoice From(MovieFile file) => new()
         {
             FileId = file.Id,
             VersionLabel = file.VersionTag,
-            Original = file.ContentType,
             ContentType = file.ContentType,
         };
     }
@@ -183,21 +181,15 @@
         public int FileId { get; init; }
         public string VersionLabel { get; init; } = "";
         public string AutoLabel { get; init; } = "";
-        public string Original { get; init; } = Auto;
         public string Choice { get; set; } = Auto;
 
-        public static VrChoice From(MovieFile file)
+        public static VrChoice From(MovieFile file) => new()
         {
-            var current = !file.VrTypePinned ? Auto : file.VrType ?? None;
-            return new VrChoice
-            {
-                FileId = file.Id,
-                VersionLabel = file.VersionTag,
-                AutoLabel = file.VrTypePinned ? "Auto (detect again)" : $"Auto ({file.VrType ?? "none detected"})",
-                Original = current,
-                Choice = current,
-            };
-        }
+            FileId = file.Id,
+            VersionLabel = file.VersionTag,
+            AutoLabel = file.VrTypePinned ? "Auto (detect again)" : $"Auto ({file.VrType ?? "none detected"})",
+            Choice = !file.VrTypePinned ? Auto : file.VrType ?? None,
+        };
     }
 
     private const string FormId = "metadata-editor-form";
@@ -255,7 +247,9 @@
         model.MetaSeries,
         model.MetaDirector,
         model.MetaDescription,
-        model.Versions.Count == 0 ? model.ContentType : null);
+        model.Versions.Count == 0 ? model.ContentType : null,
+        model.Versions.Zip(model.VrFormats, (type, vr) => new MovieVersionPick(
+            type.FileId, type.ContentType, vr.Choice != VrChoice.Auto, vr.Choice is VrChoice.Auto or VrChoice.None ? null : vr.Choice)).ToList());
 
     private Task Close() => saving ? Task.CompletedTask : OnClose.InvokeAsync();
 
@@ -275,17 +269,6 @@
             nfoWarning = result.Success ? result.ErrorMessage : null;
             // Saved: a second save from this dialog (after an .nfo warning) starts from these values.
             if (result.Success) loaded = update;
-            foreach (var version in model.Versions.Where(v => v.ContentType != v.Original))
-            {
-                if (!result.Success) break;
-                result = await MovieService.SetFileContentTypeAsync(Movie.Id, version.FileId, version.ContentType);
-            }
-            foreach (var vr in model.VrFormats.Where(v => v.Choice != v.Original))
-            {
-                if (!result.Success) break;
-                result = await MovieService.SetVrTypeAsync(Movie.Id, vr.FileId,
-                    vr.Choice is VrChoice.Auto or VrChoice.None ? null : vr.Choice, detect: vr.Choice == VrChoice.Auto);
-            }
         }, Logger, e => saveError = e, "Could not save the metadata");
         saving = false;
         if (!completed) return;
