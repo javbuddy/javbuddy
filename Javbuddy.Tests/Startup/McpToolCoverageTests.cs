@@ -191,7 +191,7 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
             case "move_actor_photo":
                 return new(
                     new() { ["actorId"] = l.ActorId, ["photoId"] = l.PhotoId, ["albumId"] = l.AlbumId },
-                    new() { ["actorId"] = l.ActorId, ["photoId"] = Unknown });
+                    new() { ["actorId"] = l.ActorId, ["photoId"] = Unknown, ["albumId"] = l.AlbumId });
             case "run_task":
                 return new(new() { ["slug"] = "database-backup" }, new() { ["slug"] = "no-such-task" });
             case "add_discovery_candidate":

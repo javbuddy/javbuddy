@@ -830,8 +830,8 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var renamed = Structured(await CallAsync(client, "rename_actor_album", new() { ["actorId"] = actor.Id, ["albumId"] = albumId, ["name"] = "Mcp renamed" }));
         var moved = Structured(await CallAsync(client, "move_actor_photo", new() { ["actorId"] = actor.Id, ["photoId"] = photoId, ["albumId"] = albumId }));
         var gallery = Structured(await CallAsync(client, "get_actor_photos", new() { ["actorId"] = actor.Id }));
-        var movedOut = Structured(await CallAsync(client, "move_actor_photo", new() { ["actorId"] = actor.Id, ["photoId"] = photoId }));
-        var othersMove = await CallAsync(client, "move_actor_photo", new() { ["actorId"] = actor.Id, ["photoId"] = othersPhoto });
+        var movedOut = Structured(await CallAsync(client, "move_actor_photo", new() { ["actorId"] = actor.Id, ["photoId"] = photoId, ["removeFromAlbum"] = true }));
+        var othersMove = await CallAsync(client, "move_actor_photo", new() { ["actorId"] = actor.Id, ["photoId"] = othersPhoto, ["albumId"] = albumId });
         var unknownActor = await CallAsync(client, "get_actor_photos", new() { ["actorId"] = 987654 });
 
         Assert.Equal($"Conflict: The actor already has an album with this name. (albumId {albumId})", Text(duplicate));
@@ -843,6 +843,58 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.Equal(JsonValueKind.Null, movedOut.GetProperty("albumId").ValueKind);
         Assert.Equal($"Not found: Actor {actor.Id} has no photo with the id {othersPhoto}.", Text(othersMove));
         Assert.Equal("Not found: No actor has the id 987654.", Text(unknownActor));
+    }
+
+    [Fact]
+    public async Task MoveActorPhoto_NeedsAnAlbumOrRemoveFromAlbum_AndOtherwiseChangesNothing()
+    {
+        var actor = await SeedAsync(new Actor { FirstName = "Pic", LastName = "Mcpmove" });
+        var photoId = await SeedActorPhotoAsync(actor.Id);
+        await using var client = await ConnectAsync(factory);
+        async Task<int> CreateAlbumAsync(string name) =>
+            Structured(await CallAsync(client, "create_actor_album", new() { ["actorId"] = actor.Id, ["name"] = name })).GetProperty("id").GetInt32();
+        var albumId = await CreateAlbumAsync("Mcp move from");
+        var otherAlbumId = await CreateAlbumAsync("Mcp move to");
+        Task<CallToolResult> MoveAsync(Dictionary<string, object?> arguments) =>
+            CallAsync(client, "move_actor_photo", new(arguments) { ["actorId"] = actor.Id, ["photoId"] = photoId });
+        async Task<int?> AlbumNowAsync()
+        {
+            var gallery = Structured(await CallAsync(client, "get_actor_photos", new() { ["actorId"] = actor.Id }));
+            var album = Assert.Single(gallery.GetProperty("photos").GetProperty("items").EnumerateArray()).GetProperty("albumId");
+            return album.ValueKind == JsonValueKind.Null ? null : album.GetInt32();
+        }
+        Structured(await MoveAsync(new() { ["albumId"] = albumId }));
+
+        const string Rest = "albumId moves the photo into that album; removeFromAlbum: true takes it out of its album. Nothing was changed. (arguments: albumId, removeFromAlbum)";
+        Dictionary<string, object?>[] neither =
+        [
+            [],
+            new() { ["album_id"] = otherAlbumId },
+            new() { ["targetAlbumId"] = otherAlbumId, ["toolCallId"] = "call_1" },
+            new() { ["albumId"] = null },
+            new() { ["removeFromAlbum"] = false },
+            new() { ["albumId"] = null, ["removeFromAlbum"] = null },
+        ];
+        foreach (var arguments in neither)
+        {
+            var result = await MoveAsync(arguments);
+            Assert.True(result.IsError);
+            Assert.Equal($"Invalid arguments: move_actor_photo needs albumId or removeFromAlbum: true. {Rest}", Text(result));
+            Assert.Equal(albumId, await AlbumNowAsync());
+        }
+
+        var both = await MoveAsync(new() { ["albumId"] = otherAlbumId, ["removeFromAlbum"] = true });
+        Assert.True(both.IsError);
+        Assert.Equal($"Invalid arguments: Send albumId or removeFromAlbum: true, not both. {Rest}", Text(both));
+        Assert.Equal(albumId, await AlbumNowAsync());
+
+        // A client's own arguments are still ignored, and removeFromAlbum: false says nothing beside an album.
+        Structured(await MoveAsync(new() { ["albumId"] = otherAlbumId, ["removeFromAlbum"] = false, ["toolCallId"] = "call_2", ["sessionId"] = "s" }));
+        Assert.Equal(otherAlbumId, await AlbumNowAsync());
+
+        // A null albumId counts as not given.
+        Structured(await MoveAsync(new() { ["albumId"] = null, ["removeFromAlbum"] = true, ["toolCallId"] = "call_3" }));
+        Assert.Null(await AlbumNowAsync());
     }
 
     [Fact]
