@@ -18,7 +18,7 @@
 }
 
 .tasks-row-scheduled {
-    grid-template-columns: 1.6fr 0.9fr 1fr 0.8fr 1fr 2.5rem;
+    grid-template-columns: 1.8fr 0.8fr 1fr 0.8fr 1fr 2.5rem;
 }
 
 .tasks-row-queue {
@@ -123,6 +123,8 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.4rem;
+    /* The columns have no gap: keeps the Compact database button off the Interval. */
+    padding-right: 0.75rem;
 }
 
 .tasks-info-icon {

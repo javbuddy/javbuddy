@@ -82,6 +82,12 @@
     display: none;
 }
 
+/* Play all and Shuffle wrap onto a new line together. */
+.movies-play {
+    display: flex;
+    gap: 0.5rem;
+}
+
 .movies-play-btn {
     display: inline-flex;
     align-items: center;

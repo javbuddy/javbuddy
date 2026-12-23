@@ -14,6 +14,31 @@
     border-color: rgba(79, 195, 224, 0.3);
 }
 
+/* Desktop: the usage and all eight action buttons (31px each) stay on one line. Narrower windows have no room
+   for that beside the name and its rename box, so both wrap there. */
+.movie-tags-usage {
+    width: 4rem;
+}
+
+th.movie-tags-actions {
+    width: 220px;
+}
+
+@media (min-width: 1400px) {
+    .movie-tags-usage {
+        width: 9rem;
+    }
+
+    .movie-tags-usage-cell,
+    .movie-tags-added {
+        white-space: nowrap;
+    }
+
+    th.movie-tags-actions {
+        width: 18.5rem;
+    }
+}
+
 /* Phones: a tag's row wraps instead of squeezing its action buttons into a tall column: name and usage
    on the first line, the buttons on a line of their own below. The Added date and the header's
    Usage/Added/Actions labels go. ActorTagsPanel.razor.css has the same block: keep them alike. */

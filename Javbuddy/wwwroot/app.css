@@ -338,6 +338,13 @@ h1:focus {
     color: #e23b57;
 }
 
+/* Buttons that wrap onto a new line together, so the last one never ends up there alone. */
+.page-toolbar-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
 .page-toolbar-sep {
     width: 1px;
     align-self: stretch;
