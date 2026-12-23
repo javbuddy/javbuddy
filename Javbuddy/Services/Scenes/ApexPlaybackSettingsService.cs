@@ -30,9 +30,9 @@ public interface IApexPlaybackSettingsService
     /// <summary>The saved row (or the defaults), for the Settings form.</summary>
     Task<ApexPlaybackSettings> GetStoredAsync(CancellationToken ct = default);
 
-    /// <summary>Saves the row and regroups overlapping apexes by the new window; returns an error message when
-    /// the window is invalid, else null.</summary>
-    Task<string?> SaveAsync(ApexPlaybackSettings settings, CancellationToken ct = default);
+    /// <summary>Saves the sides given, leaving a null one as stored, and regroups overlapping apexes by the new
+    /// window; returns an error message when the resulting window is invalid, else null.</summary>
+    Task<string?> SaveAsync(double? leadInSeconds = null, double? tailSeconds = null, CancellationToken ct = default);
 
     /// <summary>Brings every movie's apex overlap groups in step with the default window in effect. Run on save
     /// and at startup, since an environment override can change the window between runs.</summary>
@@ -45,6 +45,9 @@ public interface IApexPlaybackSettingsService
 
 public sealed class ApexPlaybackSettingsService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : IApexPlaybackSettingsService
 {
+    // So that two saves can't both find the table empty and each insert a row.
+    private static readonly SemaphoreSlim SaveLock = new(1, 1);
+
     private readonly SingleRowSettingsRepository<ApexPlaybackSettings> repository = new(dbFactory, db => db.ApexPlaybackSettings, x => x.Id,
         (existing, form) =>
         {
@@ -63,10 +66,23 @@ public sealed class ApexPlaybackSettingsService(IDbContextFactory<AppDbContext> 
     public Task<ApexPlaybackSettings> GetStoredAsync(CancellationToken ct = default) =>
         repository.GetAsync(() => new ApexPlaybackSettings(), ct);
 
-    public async Task<string?> SaveAsync(ApexPlaybackSettings settings, CancellationToken ct = default)
+    public async Task<string?> SaveAsync(double? leadInSeconds = null, double? tailSeconds = null, CancellationToken ct = default)
     {
-        if (ApexRanges.ValidateWindow(settings.LeadInSeconds, settings.TailSeconds) is { } error) return error;
-        await repository.SaveAsync(settings, ct);
+        await SaveLock.WaitAsync(ct);
+        try
+        {
+            var stored = await GetStoredAsync(ct);
+            if (ApexRanges.ValidateWindow(leadInSeconds ?? stored.LeadInSeconds, tailSeconds ?? stored.TailSeconds) is { } error) return error;
+            await repository.UpdateAsync(() => new ApexPlaybackSettings(), row =>
+            {
+                row.LeadInSeconds = leadInSeconds ?? row.LeadInSeconds;
+                row.TailSeconds = tailSeconds ?? row.TailSeconds;
+            }, ct);
+        }
+        finally
+        {
+            SaveLock.Release();
+        }
         await RecomputeApexGroupsAsync(ct);
         return null;
     }

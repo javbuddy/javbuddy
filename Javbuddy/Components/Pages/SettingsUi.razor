@@ -94,12 +94,8 @@
         <h5 class="card-title">Apex playback</h5>
         @if (apexPlayback is not null)
         {
-            @WindowField("apex-lead-in-seconds", nameof(ApexPlaybackSettings.LeadInSeconds), "Lead-in (seconds)", 0, apexWindow.LeadInSeconds, apexPlayback.LeadInSeconds, OnApexLeadInChanged)
-            @WindowField("apex-tail-seconds", nameof(ApexPlaybackSettings.TailSeconds), "Tail (seconds)", 1, apexWindow.TailSeconds, apexPlayback.TailSeconds, OnApexTailChanged)
-            @if (apexPlaybackError is not null)
-            {
-                <div class="text-danger mb-2">@apexPlaybackError</div>
-            }
+            @WindowField("apex-lead-in-seconds", nameof(ApexPlaybackSettings.LeadInSeconds), "Lead-in (seconds)", 0, apexWindow.LeadInSeconds, apexPlayback.LeadInSeconds, leadInError, OnApexLeadInChanged)
+            @WindowField("apex-tail-seconds", nameof(ApexPlaybackSettings.TailSeconds), "Tail (seconds)", 1, apexWindow.TailSeconds, apexPlayback.TailSeconds, tailError, OnApexTailChanged)
         }
         <p class="text-muted mb-0">
             Clicking an apex starts playback this long before it, and an apex's clip on the Scenes wall runs
@@ -116,16 +112,28 @@
     private IReadOnlyList<ActorDetailSection> actorDetailSections = ActorDetailSectionOrder.Default;
     private ApexPlaybackSettings? apexPlayback;
     private ApexWindow apexWindow = ApexWindow.Default;
-    private string? apexPlaybackError;
+    private int apexPlaybackLoads;
+    private string? leadInError;
+    private string? tailError;
 
     protected override async Task OnInitializedAsync()
     {
-        apexPlayback = await ApexPlayback.GetStoredAsync();
-        apexWindow = await ApexPlayback.GetEffectiveAsync();
+        await LoadApexPlaybackAsync();
+    }
+
+    private async Task LoadApexPlaybackAsync()
+    {
+        var load = ++apexPlaybackLoads;
+        var stored = await ApexPlayback.GetStoredAsync();
+        var effective = await ApexPlayback.GetEffectiveAsync();
+        // Two saves can finish close together; the read started last is the one that saw both.
+        if (load != apexPlaybackLoads) return;
+        apexPlayback = stored;
+        apexWindow = effective;
     }
 
     private RenderFragment WindowField(string id, string field, string label, double min, double effectiveValue, double storedValue,
-        Func<ChangeEventArgs, Task> onChange) => @<div class="mb-2">
+        string? error, Func<ChangeEventArgs, Task> onChange) => @<div class="mb-2">
         <label class="form-label" for="@id">@label</label>
         @if (ApexPlayback.IsSetByEnvironment(field))
         {
@@ -136,6 +144,10 @@
         {
             <input class="form-control" style="max-width: 120px;" type="number" id="@id" step="any"
                    min="@Format(min)" max="@Format(ApexRanges.MaxWindowSeconds)" value="@Format(storedValue)" @onchange="onChange" />
+        }
+        @if (error is not null)
+        {
+            <div class="text-danger">@error</div>
         }
     </div>;
 
@@ -214,30 +226,30 @@
     }
 
     private Task OnApexLeadInChanged(ChangeEventArgs e) =>
-        SaveApexPlaybackAsync(e, (settings, seconds) => settings.LeadInSeconds = seconds);
+        SaveApexPlaybackAsync(e, seconds => ApexPlayback.SaveAsync(leadInSeconds: seconds), error => leadInError = error);
 
     private Task OnApexTailChanged(ChangeEventArgs e) =>
-        SaveApexPlaybackAsync(e, (settings, seconds) => settings.TailSeconds = seconds);
+        SaveApexPlaybackAsync(e, seconds => ApexPlayback.SaveAsync(tailSeconds: seconds), error => tailError = error);
 
-    private async Task SaveApexPlaybackAsync(ChangeEventArgs e, Action<ApexPlaybackSettings, double> set)
+    private async Task SaveApexPlaybackAsync(ChangeEventArgs e, Func<double, Task<string?>> save, Action<string?> setError)
     {
-        if (apexPlayback is null) return;
         if (!double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds))
         {
-            apexPlaybackError = "Enter a number of seconds.";
+            setError("Enter a number of seconds.");
             return;
         }
-        var edited = new ApexPlaybackSettings { Id = apexPlayback.Id, LeadInSeconds = apexPlayback.LeadInSeconds, TailSeconds = apexPlayback.TailSeconds };
-        set(edited, seconds);
         await UiGuard.RunAsync(async () =>
         {
-            apexPlaybackError = await ApexPlayback.SaveAsync(edited);
-            if (apexPlaybackError is null)
+            try
             {
-                apexPlayback = edited;
-                apexWindow = await ApexPlayback.GetEffectiveAsync();
+                setError(await save(seconds));
             }
-        }, Logger, e => apexPlaybackError = e, "Could not save the apex playback window");
+            finally
+            {
+                // Also after a failure: the row can be saved and the regrouping still fail.
+                await LoadApexPlaybackAsync();
+            }
+        }, Logger, setError, "Could not save the apex playback window");
     }
 
     private Task MoveActorDetailSectionAsync(int index, int direction) =>

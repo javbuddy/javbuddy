@@ -37,32 +37,31 @@ public class R18DevSettingsServiceTests
     }
 
     [Fact]
-    public async Task SaveAsync_OverwritesEveryField_IncludingClearedImportBookkeeping()
+    public async Task SaveAsync_AFormOpenedBeforeAnImport_WritesItsSettingsAndKeepsTheImportsBookkeeping()
     {
         using var factory = new TestDbContextFactory();
         var service = new R18DevSettingsService(factory, new ConfigurationBuilder().Build());
-        await service.SaveAsync(new R18DevSettings
-        {
-            Enabled = true,
-            LastImportedAt = DateTime.UtcNow,
-            LastImportSourceDate = "2026-09-01",
-            LastImportSummary = "10 rows"
-        });
+        await service.SaveAsync(new R18DevSettings { Enabled = true, LastImportSummary = "old", LastImportError = "boom" });
+        var form = await service.GetStoredAsync();
 
-        var edited = await service.GetStoredAsync();
-        edited.Enabled = false;
-        edited.LastImportedAt = null;
-        edited.LastImportSourceDate = null;
-        edited.LastImportSummary = null;
-        await service.SaveAsync(edited);
+        var importedAt = new DateTime(2026, 11, 24, 0, 0, 0, DateTimeKind.Utc);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await db.R18DevSettings.ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.LastImportedAt, importedAt)
+                .SetProperty(r => r.LastImportSourceDate, "2026-11-24")
+                .SetProperty(r => r.LastImportSummary, "new")
+                .SetProperty(r => r.LastImportError, (string?)null));
+        }
+        form.DumpSourceOverride = "/dumps/x.sql";
+        await service.SaveAsync(form);
 
         var loaded = await service.GetStoredAsync();
-        Assert.False(loaded.Enabled);
-        Assert.Null(loaded.LastImportedAt);
-        Assert.Null(loaded.LastImportSourceDate);
-        Assert.Null(loaded.LastImportSummary);
-        await using var db = await factory.CreateDbContextAsync();
-        Assert.Equal(1, await db.R18DevSettings.CountAsync());
+        Assert.Equal("/dumps/x.sql", loaded.DumpSourceOverride);
+        Assert.Equal((importedAt, "2026-11-24", "new", null),
+            (loaded.LastImportedAt, loaded.LastImportSourceDate, loaded.LastImportSummary, loaded.LastImportError));
+        await using var check = await factory.CreateDbContextAsync();
+        Assert.Equal(1, await check.R18DevSettings.CountAsync());
     }
 
     private static R18DevSettingsService Service(TestDbContextFactory factory, string? enabledEnv = null) =>

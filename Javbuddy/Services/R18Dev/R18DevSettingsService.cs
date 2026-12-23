@@ -22,7 +22,13 @@ public interface IR18DevSettingsService
     /// <summary>The saved row (or the defaults), for the Settings form.</summary>
     Task<R18DevSettings> GetStoredAsync(CancellationToken ct = default);
 
+    /// <summary>Saves the form's settings (<c>Enabled</c>, <c>DumpSourceOverride</c>), leaving what the saved row
+    /// records about the last import as it is: the form may be older than the last import.</summary>
     Task SaveAsync(R18DevSettings settings, CancellationToken ct = default);
+
+    /// <summary>Records an import's outcome, leaving the settings as they are. A failed one records only its
+    /// error, so the other fields keep describing the dump that is still in place.</summary>
+    Task RecordImportAsync(R18DevImportResult result, CancellationToken ct = default);
 
     /// <summary>Clears only what the saved row records about the last import, for a dump that was deleted.</summary>
     Task ClearImportBookkeepingAsync(CancellationToken ct = default);
@@ -33,8 +39,7 @@ public interface IR18DevSettingsService
 }
 
 /// <summary>Settings &gt; Metadata's r18.dev tile: a single-row upsert onto <see cref="R18DevSettings"/>.
-/// A save overwrites every field, including the import bookkeeping the page clears when the
-/// source is disabled.</summary>
+/// The form and the import each write only their own fields.</summary>
 public class R18DevSettingsService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : IR18DevSettingsService
 {
     private readonly SingleRowSettingsRepository<R18DevSettings> repository = new(dbFactory, db => db.R18DevSettings, x => x.Id,
@@ -42,10 +47,6 @@ public class R18DevSettingsService(IDbContextFactory<AppDbContext> dbFactory, IC
         {
             existing.Enabled = form.Enabled;
             existing.DumpSourceOverride = form.DumpSourceOverride;
-            existing.LastImportedAt = form.LastImportedAt;
-            existing.LastImportSourceDate = form.LastImportSourceDate;
-            existing.LastImportSummary = form.LastImportSummary;
-            existing.LastImportError = form.LastImportError;
         });
 
     public async Task<R18DevSettings> GetEffectiveAsync(CancellationToken ct = default)
@@ -58,6 +59,22 @@ public class R18DevSettingsService(IDbContextFactory<AppDbContext> dbFactory, IC
     public Task<R18DevSettings> GetStoredAsync(CancellationToken ct = default) => repository.GetAsync(() => new R18DevSettings(), ct);
 
     public Task SaveAsync(R18DevSettings settings, CancellationToken ct = default) => repository.SaveAsync(settings, ct);
+
+    public Task RecordImportAsync(R18DevImportResult result, CancellationToken ct = default) =>
+        repository.UpdateAsync(() => new R18DevSettings(), s =>
+        {
+            if (result.Success)
+            {
+                s.LastImportedAt = DateTime.UtcNow;
+                s.LastImportSourceDate = result.SourceDate;
+                s.LastImportSummary = result.Summary;
+                s.LastImportError = null;
+            }
+            else
+            {
+                s.LastImportError = result.Summary;
+            }
+        }, ct);
 
     public Task ClearImportBookkeepingAsync(CancellationToken ct = default) =>
         repository.UpdateAsync(() => new R18DevSettings(), s => s.ClearImportBookkeeping(), ct);

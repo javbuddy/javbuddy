@@ -23,13 +23,18 @@ public class R18DevDumpService(IR18DevDumpStore dumpStore, IR18DevSettingsServic
 
     public async Task SaveAsync(R18DevSettings settings, bool wasEnabled, CancellationToken ct = default)
     {
-        if (wasEnabled && !settings.Enabled)
+        var disabling = wasEnabled && !settings.Enabled;
+        if (disabling)
         {
             dumpStore.DeleteDump();
             settings.ClearImportBookkeeping();
         }
 
         await settingsService.SaveAsync(settings, ct);
+        if (disabling)
+        {
+            await settingsService.ClearImportBookkeepingAsync(ct);
+        }
     }
 
     public async Task DeleteDumpAsync(CancellationToken ct = default)

@@ -100,6 +100,7 @@ Conventions:
 
 ### Fixed
 
+- **Settings saves no longer put older values back (#421).** Changing the apex lead-in and then the tail quickly keeps both, and an error now shows under the field it belongs to. Saving the r18.dev settings on a page opened before or during an import keeps that import's date, summary and error.
 - **With PostgreSQL, a page or task no longer fails when something is saved while it loads a list.** An actor's page, a movie's cast, the scene, highlight and apex lists, actor discovery and import, matching casts to actors, the .nfo sync and conflict check, the Jellyfin link sync, the trickplay backfill and the movie cleanup could stop with "The results of a split query could not be correlated" if, say, a movie or actor was added at that moment. SQLite was not affected.
 - **`ImageCache__Mode=Thumbnails` no longer converts every poster, fanart and extrafanart again on each Image Cache run (#308).** A cached thumbnail that is still current is kept, and the full-size copy that mode doesn't store is no longer made first and then deleted.
 - **A `poster.jfif`, `folder.jfif` or `fanart.jfif` in a movie's folder is shown (#308).** The library scan already counted it as the movie's artwork, but the image cache didn't look for it.

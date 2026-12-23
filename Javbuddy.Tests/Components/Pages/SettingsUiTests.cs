@@ -1,7 +1,9 @@
+using System.Globalization;
 using Bunit;
 using Javbuddy.Components.Pages;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -9,11 +11,13 @@ namespace Javbuddy.Tests.Components.Pages;
 
 public class SettingsUiTests : BunitContext
 {
-    private readonly TestDbContextFactory dbFactory = TestDbContextFactory.ForComponents();
+    private readonly AfterNextSave afterSave = new();
+    private readonly TestDbContextFactory dbFactory;
     private readonly Dictionary<string, string?> env = [];
 
     public SettingsUiTests()
     {
+        dbFactory = TestDbContextFactory.ForComponents(afterSave);
         JSInterop.Mode = JSRuntimeMode.Loose;
         JSInterop.Setup<string?>("lsTheme.get").SetResult("auto");
         JSInterop.Setup<bool>("lsMovieBackdrop.get").SetResult(false);
@@ -36,9 +40,62 @@ public class SettingsUiTests : BunitContext
         cut.Find("#apex-lead-in-seconds").Change("3");
         cut.Find("#apex-tail-seconds").Change("12.5");
 
-        await using var db = await dbFactory.CreateDbContextAsync();
+        cut.WaitForAssertion(() => AssertStoredAndShown(cut, 3, 12.5));
+    }
+
+    [Fact]
+    public void ApexPlayback_ASideChangedWhileTheOtherIsStillSaving_KeepsBoth()
+    {
+        var cut = Render<SettingsUi>();
+        var release = new TaskCompletionSource();
+        afterSave.Gate = release.Task;
+
+        cut.Find("#apex-lead-in-seconds").Change("3");
+        cut.Find("#apex-tail-seconds").Change("12.5");
+        release.SetResult();
+
+        cut.WaitForAssertion(() => AssertStoredAndShown(cut, 3, 12.5));
+    }
+
+    [Fact]
+    public void ApexPlayback_AnErrorStaysWithItsSide_WhenTheOtherIsSaved()
+    {
+        var cut = Render<SettingsUi>();
+
+        cut.Find("#apex-lead-in-seconds").Change("-1");
+        cut.Find("#apex-tail-seconds").Change("12");
+
+        cut.WaitForAssertion(() =>
+        {
+            var error = Assert.Single(cut.FindAll(".text-danger"));
+            Assert.Contains("lead-in must be between 0 and 300", error.TextContent);
+            Assert.NotNull(error.ParentElement!.QuerySelector("#apex-lead-in-seconds"));
+        });
+    }
+
+    private void AssertStoredAndShown(IRenderedComponent<SettingsUi> cut, double leadIn, double tail)
+    {
+        using var db = dbFactory.CreateDbContext();
         var row = Assert.Single(db.ApexPlaybackSettings);
-        Assert.Equal((3d, 12.5), (row.LeadInSeconds, row.TailSeconds));
+        Assert.Equal((leadIn, tail), (row.LeadInSeconds, row.TailSeconds));
+        Assert.Equal(leadIn.ToString(CultureInfo.InvariantCulture), cut.Find("#apex-lead-in-seconds").GetAttribute("value"));
+        Assert.Equal(tail.ToString(CultureInfo.InvariantCulture), cut.Find("#apex-tail-seconds").GetAttribute("value"));
+    }
+
+    /// <summary>Holds the next save back once it is written, until <see cref="Gate"/> completes.</summary>
+    private sealed class AfterNextSave : SaveChangesInterceptor
+    {
+        public Task? Gate { get; set; }
+
+        public override async ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            if (Gate is { } gate)
+            {
+                Gate = null;
+                await gate;
+            }
+            return result;
+        }
     }
 
     [Fact]
