@@ -18,8 +18,9 @@ public static class MovieFolderDeletion
     /// Missing "ABC-1" and a Got "ABC-001" share one zero-padding-tolerant key). A folder named
     /// exactly this movie's code (once normalized) is this movie's even if another movie's lookup
     /// only lands on it through zero-padding: deleting Got "ABC-001" removes "ABC-001/", while
-    /// deleting Missing "ABC-1" is refused. A folder that is itself a symbolic link is refused too:
-    /// the delete would remove only the link while the preview listed the target's files.</summary>
+    /// deleting Missing "ABC-1" is refused. That exception isn't for a code that is a longer folder name
+    /// ("ABC-001 [Studio]"), the second row earlier library rescans added for ABC-1's own folder.
+    /// A folder that is itself a symbolic link is refused too: the delete would remove only the link while the preview listed the target's files.</summary>
     public static async Task<(string? Folder, string? Error)> ResolveAsync(
         ILibraryFolderResolver folderResolver, AppDbContext db, int movieId, string? code, CancellationToken ct = default)
     {
@@ -51,7 +52,9 @@ public static class MovieFolderDeletion
             return (null, $"Refusing to delete \"{folder}\": its name doesn't match {code}, so it may not be this movie's folder.");
         }
 
-        var exact = FolderNameIsExactly(folderName, code);
+        var embedded = CodeNormalization.ExtractMovieCode(code);
+        var exact = FolderNameIsExactly(folderName, code)
+            && (embedded is null || CodeNormalization.Normalize(embedded) == CodeNormalization.Normalize(code));
         if (await FindOtherClaimantAsync(folderResolver, db, movieId, folderName, fullFolder, exact, ct) is { } claimant)
         {
             return (null, $"Refusing to delete \"{folder}\": it also belongs to {claimant}, which is tracked as a separate movie.");

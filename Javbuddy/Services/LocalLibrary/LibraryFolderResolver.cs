@@ -7,6 +7,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.LocalLibrary;
 
+/// <summary>A movie's folder as the library scan found it. A movie's code finds the folder when it's either of these.</summary>
+/// <param name="Name">The folder's whole name.</param>
+/// <param name="Code">The code within a longer name ("ABCD-123" for "ABCD-123-F" or "ABCD-123 [Studio] - Title"). Null when
+/// the name holds nothing more or no code, and when that code finds another folder.</param>
+public sealed record LibraryMovieFolder(string Name, string? Code)
+{
+    /// <summary>The names this folder is found by.</summary>
+    public IEnumerable<string> LookupCodes => Code is null ? [Name] : [Name, Code];
+}
+
 /// <summary>The configured library roots and which folder under them is a movie's.</summary>
 public interface ILibraryFolderResolver
 {
@@ -16,7 +26,7 @@ public interface ILibraryFolderResolver
     /// is reachable. Used to guard automatic actions that treat an already-tracked movie's folder
     /// as gone (see LibraryRescanTask) against a false read caused by a temporarily unmounted
     /// network share rather than an actual on-disk deletion — if every configured root is
-    /// unreachable, ListMovieCodesAsync would otherwise return an empty list indistinguishable from
+    /// unreachable, ListMovieFoldersAsync would otherwise return an empty list indistinguishable from
     /// "the whole library was deleted".</summary>
     Task<bool> AnyRootReachableAsync(CancellationToken ct = default);
 
@@ -25,10 +35,9 @@ public interface ILibraryFolderResolver
     /// missing from a scan that never looked inside them.</summary>
     Task<List<string>> GetUnreachableRootPathsAsync(CancellationToken ct = default);
 
-    /// <summary>Lists every top-level folder name (i.e. candidate release code) across all
-    /// configured root directories, deduplicated case-insensitively. Used by the Library Import
-    /// page's local library scan — the only place this app enumerates directories in bulk.</summary>
-    Task<List<string>> ListMovieCodesAsync(CancellationToken ct = default);
+    /// <summary>Lists every movie folder across all configured root directories, once each. Of folders with the same
+    /// name (ignoring case) only the first is listed, the one a lookup finds. Used by the Library Rescan task.</summary>
+    Task<List<LibraryMovieFolder>> ListMovieFoldersAsync(CancellationToken ct = default);
 
     /// <summary>Resolves which configured root path (see GetRootPathsAsync) a code's local folder
     /// lives under — the root half of <see cref="ResolveMovieFolderWithRootAsync"/>, so callers can
@@ -44,7 +53,8 @@ public interface ILibraryFolderResolver
     Task<string?> ResolveMovieFolderPathAsync(string code, CancellationToken ct = default);
 
     /// <summary>The movie's local folder and the configured root it was found under: by exact name, then case-insensitively,
-    /// then zero-padding tolerant. Both null when no root has one, or when the code isn't a single safe path segment.</summary>
+    /// then by the code within a longer name ("ABCD-123" for "ABCD-123-F"), then zero-padding tolerant.
+    /// Both null when no root has one, or when the code isn't a single safe path segment.</summary>
     Task<(string? Root, string? Folder)> ResolveMovieFolderWithRootAsync(string code, CancellationToken ct = default);
 }
 
@@ -122,28 +132,39 @@ public class LibraryFolderResolver(
         return roots.Where(root => !string.IsNullOrWhiteSpace(root) && !Directory.Exists(root)).ToList();
     }
 
-    public async Task<List<string>> ListMovieCodesAsync(CancellationToken ct = default)
+    public async Task<List<LibraryMovieFolder>> ListMovieFoldersAsync(CancellationToken ct = default)
     {
         using var span = JavbuddyTracing.Source.StartActivity("library list movies");
-        var roots = await GetRootPathsAsync(ct);
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var codes = new List<string>();
-
-        foreach (var root in roots)
+        var indexes = new List<IReadOnlyDictionary<string, string>>();
+        foreach (var root in await GetRootPathsAsync(ct))
         {
             if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) continue;
+            indexes.Add(await GetRootFolderIndexAsync(root, ct));
+        }
 
-            foreach (var (code, _) in await GetRootFolderIndexAsync(root, ct))
+        var names = indexes.SelectMany(index => index.Where(IsFolderName)).Select(e => e.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var folders = new List<LibraryMovieFolder>();
+        foreach (var index in indexes)
+        {
+            var codes = index.Where(e => !IsFolderName(e)).ToDictionary(e => e.Value, e => e.Key, StringComparer.Ordinal);
+            foreach (var (name, path) in index.Where(IsFolderName))
             {
-                if (seen.Add(code))
-                {
-                    codes.Add(code);
-                }
+                if (!listed.Add(name)) continue;
+
+                // As in ResolveMovieFolderWithRootAsync: a folder named after the code comes first, then the first root's.
+                var code = codes.GetValueOrDefault(path);
+                if (code is not null && (names.Contains(code) || !listed.Add(code))) code = null;
+                folders.Add(new LibraryMovieFolder(name, code));
             }
         }
 
-        return codes;
+        return folders;
     }
+
+    /// <summary>Whether an index entry is a folder's whole name, rather than the code within it.</summary>
+    private static bool IsFolderName(KeyValuePair<string, string> entry) =>
+        string.Equals(Path.GetFileName(entry.Value), entry.Key, StringComparison.OrdinalIgnoreCase);
 
     public async Task<string?> ResolveRootForCodeAsync(string code, CancellationToken ct = default)
     {
@@ -179,12 +200,17 @@ public class LibraryFolderResolver(
             if (Directory.Exists(exact)) return (root, exact);
         }
 
-        // Fallback: case-insensitive lookup in each root's (cached) top-level folder listing.
+        // Fallback: case-insensitive lookup in each root's (cached) folder index. A folder named after the code in a later
+        // root comes before one that only has the code in a longer name.
+        (string Root, string Folder)? withinName = null;
         foreach (var root in roots)
         {
             if (string.IsNullOrWhiteSpace(root)) continue;
-            if ((await GetRootFolderIndexAsync(root, ct)).TryGetValue(code, out var match)) return (root, match);
+            if (!(await GetRootFolderIndexAsync(root, ct)).TryGetValue(code, out var match)) continue;
+            if (IsFolderName(new(code, match))) return (root, match);
+            withinName ??= (root, match);
         }
+        if (withinName is { } found) return found;
 
         // Last resort: the folder's name and the movie's code can be the same release with
         // different zero-padding (e.g. movie.Code "SAVR-1195" vs a folder named "SAVR-01195") —
@@ -197,13 +223,16 @@ public class LibraryFolderResolver(
         foreach (var root in roots)
         {
             if (string.IsNullOrWhiteSpace(root)) continue;
-            foreach (var (folderName, folderPath) in await GetRootFolderIndexAsync(root, ct))
+            foreach (var entry in await GetRootFolderIndexAsync(root, ct))
             {
-                if (CodeNormalization.GetZeroPaddingToleranceKey(folderName) == paddingKey) return (root, folderPath);
+                if (CodeNormalization.GetZeroPaddingToleranceKey(entry.Key) != paddingKey) continue;
+                // As above, and as LibraryRescanTask.FindClaimedFolders decides whose folder it is.
+                if (IsFolderName(entry)) return (root, entry.Value);
+                withinName ??= (root, entry.Value);
             }
         }
 
-        return (null, null);
+        return withinName is { } padded ? padded : (null, null);
     }
 
     // The fallback above used to enumerate a whole root per lookup, and a miss enumerated *every*
@@ -222,6 +251,7 @@ public class LibraryFolderResolver(
         var index = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (!Directory.Exists(root)) return index;
 
+        var movieFolders = new List<string>();
         var queue = new Queue<(string DirPath, int Depth)>();
         queue.Enqueue((root, 0));
 
@@ -243,6 +273,8 @@ public class LibraryFolderResolver(
                 continue;
             }
 
+            // The file system's own order can change between scans, and with it which of two folders a code finds.
+            Array.Sort(dirs, StringComparer.Ordinal);
             foreach (var dir in dirs)
             {
                 var name = Path.GetFileName(dir);
@@ -251,10 +283,7 @@ public class LibraryFolderResolver(
                 {
                     case LibraryFolderKind.Movie:
                         index.TryAdd(name, dir);
-                        if (CodeNormalization.ExtractMovieCode(name) is { } extracted)
-                        {
-                            index.TryAdd(extracted, dir);
-                        }
+                        movieFolders.Add(dir);
                         break;
                     case LibraryFolderKind.Group:
                         queue.Enqueue((dir, depth + 1));
@@ -264,6 +293,12 @@ public class LibraryFolderResolver(
                         break;
                 }
             }
+        }
+
+        // After every name, so "ABCD-123" finds the folder named that rather than "ABCD-123-F", whichever was seen first.
+        foreach (var dir in movieFolders)
+        {
+            if (CodeNormalization.ExtractMovieCode(Path.GetFileName(dir)) is { } extracted) index.TryAdd(extracted, dir);
         }
 
         return index;

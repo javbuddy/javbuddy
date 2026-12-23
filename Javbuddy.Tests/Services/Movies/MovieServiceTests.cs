@@ -514,6 +514,35 @@ public class MovieServiceTests
         Assert.Equal(2, await readDb.Movies.CountAsync());
     }
 
+    [Theory]
+    [InlineData("ABCD-123", "ABCD-123 [Studio] - Title (2024)")]
+    [InlineData("ABCD-123", "ABCD-123-F")]
+    [InlineData("ABCD123", "ABCD-123 [Studio]")]
+    [InlineData("SAVR-1195", "SAVR-01195 [Studio]")]
+    [InlineData("SAVR-1195", "SAVR-01195-F")]
+    public async Task DeleteAsync_WithDeleteFiles_RefusesTheFolderAMovieSharesWithItsSecondRow(string code, string folderName)
+    {
+        // The second row is what a library rescan up to 0.17.0 added: its code is the whole folder name.
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        var folder = root.AddMovieFolder(folderName);
+        File.WriteAllText(Path.Combine(folder, "video.mp4"), "video");
+        var movieId = await AddMovieAsync(factory, code);
+        var extraId = await AddMovieAsync(factory, folderName);
+        var service = CreateServiceWithLocalLibrary(factory, root.Path);
+
+        var extra = await service.DeleteAsync(extraId, deleteFiles: true);
+        var movie = await service.DeleteAsync(movieId, deleteFiles: true);
+
+        Assert.Contains($"also belongs to {code}", extra.ErrorMessage);
+        Assert.Contains($"also belongs to {folderName}", movie.ErrorMessage);
+        Assert.NotNull((await service.GetFolderDeletePreviewAsync(extraId)).ErrorMessage);
+        Assert.True(File.Exists(Path.Combine(folder, "video.mp4")));
+
+        Assert.True((await service.DeleteAsync(extraId)).Success);
+        Assert.True(File.Exists(Path.Combine(folder, "video.mp4")));
+    }
+
     [Fact]
     public async Task DeleteAsync_WithDeleteFiles_DeletesItsExactlyNamedFolderThatAnotherMovieOnlyReachesByZeroPadding()
     {

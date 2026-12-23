@@ -71,11 +71,14 @@ public static class LibraryFolderRules
         return false;
     }
 
-    /// <summary>Whether a movie's folder with this name is <paramref name="code"/>'s own: the same name ignoring case and
-    /// zero-padding ("SAVR-01195" for "SAVR-1195").</summary>
-    public static bool IsNamedAfter(string folderName, string code) =>
-        string.Equals(folderName, code, StringComparison.OrdinalIgnoreCase)
-        || CodeNormalization.GetZeroPaddingToleranceKey(code) is { } key && CodeNormalization.GetZeroPaddingToleranceKey(folderName) == key;
+    /// <summary>Whether <paramref name="code"/> finds a movie's folder with this name: the code is the whole name or the code
+    /// within it ("ABCD-123 [Studio] - Title"), ignoring case and zero-padding ("SAVR-01195" for "SAVR-1195").</summary>
+    public static bool IsFoundBy(string folderName, string code) =>
+        IsSameCode(folderName, code) || CodeNormalization.ExtractMovieCode(folderName) is { } extracted && IsSameCode(extracted, code);
+
+    private static bool IsSameCode(string name, string code) =>
+        string.Equals(name, code, StringComparison.OrdinalIgnoreCase)
+        || CodeNormalization.GetZeroPaddingToleranceKey(code) is { } key && CodeNormalization.GetZeroPaddingToleranceKey(name) == key;
 
     private static bool IsMovieCode(string name) =>
         CodeNormalization.ExtractMovieCode(name) is { Length: > 0 } extracted
