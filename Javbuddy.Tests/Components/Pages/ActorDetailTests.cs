@@ -41,6 +41,12 @@ public class ActorDetailTests : InteractiveBunitContext
             .Returns(new HighlightWallPage([], 0));
         sceneWall.GetApexPageAsync(Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new ApexWallPage([], 0));
+        // The page reads the three sections' first cards together: whatever a test gives each view.
+        sceneWall.GetFirstPagesAsync(Arg.Any<SceneWallFilter>(), Arg.Any<SceneWallSort>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
+            .Returns(async ci => new ClipWallFirstPages(
+                await sceneWall.GetPageAsync(ci.Arg<SceneWallFilter>(), ci.Arg<SceneWallSort>(), 0, 0, ci.ArgAt<int>(3)),
+                await sceneWall.GetHighlightPageAsync(ci.Arg<SceneWallFilter>(), ci.Arg<SceneWallSort>(), 0, 0, ci.ArgAt<int>(3)),
+                await sceneWall.GetApexPageAsync(ci.Arg<SceneWallFilter>(), ci.Arg<SceneWallSort>(), 0, 0, ci.ArgAt<int>(3))));
         Services.AddSingleton(sceneWall);
         Services.AddSingleton(Substitute.For<ISceneMediaService>());
         Services.AddSingleton(Substitute.For<IHighlightMediaService>());
@@ -2041,6 +2047,8 @@ public class ActorDetailTests : InteractiveBunitContext
         Assert.Equal("scene", section.GetAttribute("data-kind"));
         Assert.Contains("Scenes (1)", section.TextContent);
         Assert.Single(cut.FindAll(".actor-clips"));
+        // One load for the three sections.
+        await sceneWall.ReceivedWithAnyArgs(1).GetFirstPagesAsync(default!, default, default, default, default);
         Assert.True(cut.Markup.IndexOf("actor-detail-movies", StringComparison.Ordinal) < cut.Markup.IndexOf("actor-clips card", StringComparison.Ordinal));
     }
 

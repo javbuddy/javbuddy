@@ -186,6 +186,9 @@ public sealed record ApexWallCard(
 
 public sealed record ApexWallPage(IReadOnlyList<ApexWallCard> Cards, int TotalCount);
 
+/// <summary>The first page of each of the three views, loaded together.</summary>
+public sealed record ClipWallFirstPages(SceneWallPage Scenes, HighlightWallPage Highlights, ApexWallPage Apexes);
+
 public sealed record SceneWallOption(int Id, string Name);
 
 /// <summary>What the wall's filters can offer: only tags, actors and studios that scenes actually use.</summary>
@@ -225,6 +228,11 @@ public interface ISceneWallQueryService
     /// <summary>Actors of apexes and studios of movies with apexes; the apex tags are in ApexTags, Tags is empty.</summary>
     Task<SceneWallOptions> GetApexOptionsAsync(CancellationToken ct = default);
 
+    /// <summary>What <see cref="GetPageAsync"/>, <see cref="GetHighlightPageAsync"/> and <see cref="GetApexPageAsync"/>
+    /// return for their first page, reading the clips and actors of the movies on all three once (Actor Detail shows
+    /// the three together).</summary>
+    Task<ClipWallFirstPages> GetFirstPagesAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, int take, CancellationToken ct = default);
+
     /// <summary>Every scene the filter matches, in the wall's order, that has a local video — just what the player
     /// needs for "Play all", without the cards' tags, media and roll-ups.</summary>
     Task<IReadOnlyList<WallPlaylistClip>> GetScenePlaylistAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, CancellationToken ct = default);
@@ -252,29 +260,93 @@ public sealed partial class SceneWallQueryService(
     // Same seeded shuffle as the Movies grid's "random" sort (MovieGridQueryService).
     private const long RandomSortModulus = int.MaxValue;
 
+    /// <summary>What a scene or apex card shows of its movie.</summary>
+    private sealed record ClipRow(int Id, int MovieId, string? Code, string? Title, string? JellyfinItemId, string? JellyfinServerId, double? MediaDurationSeconds, long? LocalFileSizeBytes);
+
+    private sealed record HighlightRow(int Id, int MovieId, string? Code, string? MovieTitle, string? Title, double StartSeconds, double EndSeconds, bool IsFavorite,
+        string? JellyfinItemId, string? JellyfinServerId, double? MediaDurationSeconds, long? LocalFileSizeBytes);
+
+    /// <summary>The clips of a page's movies, by movie. A card's position, effective end, actors and roll-up depend on its
+    /// movie's other clips, so they are resolved per movie. Scenes are there for the scene cards' movies only, highlights
+    /// for the scene and highlight cards', effective actors and apexes for all.</summary>
+    private sealed record MovieClipLists(
+        IReadOnlyDictionary<int, ClipActorsResult> Effective,
+        IReadOnlyDictionary<int, IReadOnlyList<SceneItem>> Scenes,
+        IReadOnlyDictionary<int, IReadOnlyList<HighlightItem>> Highlights,
+        IReadOnlyDictionary<int, IReadOnlyList<ApexItem>> Apexes);
+
     public async Task<SceneWallPage> GetPageAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, int skip, int take, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var (page, total) = await SceneRowsAsync(db, filter, sort, randomSeed, skip, take, ct);
+        var clips = await LoadClipsAsync(db, page, [], [], ct);
+        return new SceneWallPage(await SceneCardsAsync(db, page, clips, ct), total);
+    }
+
+    public async Task<HighlightWallPage> GetHighlightPageAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, int skip, int take, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var (page, total) = await HighlightRowsAsync(db, filter, sort, randomSeed, skip, take, ct);
+        var clips = await LoadClipsAsync(db, [], page, [], ct);
+        return new HighlightWallPage(await HighlightCardsAsync(db, page, clips, ct), total);
+    }
+
+    public async Task<ApexWallPage> GetApexPageAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, int skip, int take, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var (page, total) = await ApexRowsAsync(db, filter, sort, randomSeed, skip, take, ct);
+        var clips = await LoadClipsAsync(db, [], [], page, ct);
+        return new ApexWallPage(await ApexCardsAsync(db, page, clips, ct), total);
+    }
+
+    public async Task<ClipWallFirstPages> GetFirstPagesAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, int take, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var (sceneRows, sceneTotal) = await SceneRowsAsync(db, filter, sort, randomSeed, 0, take, ct);
+        var (highlightRows, highlightTotal) = await HighlightRowsAsync(db, filter, sort, randomSeed, 0, take, ct);
+        var (apexRows, apexTotal) = await ApexRowsAsync(db, filter, sort, randomSeed, 0, take, ct);
+        var clips = await LoadClipsAsync(db, sceneRows, highlightRows, apexRows, ct);
+        return new ClipWallFirstPages(
+            new SceneWallPage(await SceneCardsAsync(db, sceneRows, clips, ct), sceneTotal),
+            new HighlightWallPage(await HighlightCardsAsync(db, highlightRows, clips, ct), highlightTotal),
+            new ApexWallPage(await ApexCardsAsync(db, apexRows, clips, ct), apexTotal));
+    }
+
+    /// <summary>Loads each kind once for the movies whose cards need it.</summary>
+    private async Task<MovieClipLists> LoadClipsAsync(AppDbContext db, IReadOnlyList<ClipRow> scenePage, IReadOnlyList<HighlightRow> highlightPage, IReadOnlyList<ClipRow> apexPage, CancellationToken ct)
+    {
+        var withScenes = scenePage.Select(p => p.MovieId).Distinct().ToList();
+        var withHighlights = withScenes.Union(highlightPage.Select(p => p.MovieId)).ToList();
+        var all = withHighlights.Union(apexPage.Select(p => p.MovieId)).ToList();
+        var effective = all.Count == 0 ? new Dictionary<int, ClipActorsResult>() : await ClipAssignments.LoadEffectiveActorsAsync(db, all, ct);
+        return new MovieClipLists(
+            effective,
+            withScenes.Count == 0 ? new Dictionary<int, IReadOnlyList<SceneItem>>() : await sceneService.GetScenesForMoviesAsync(withScenes, effective, ct),
+            withHighlights.Count == 0 ? new Dictionary<int, IReadOnlyList<HighlightItem>>() : await highlights.GetHighlightsForMoviesAsync(withHighlights, effective, ct),
+            all.Count == 0 ? new Dictionary<int, IReadOnlyList<ApexItem>>() : await apexes.GetApexesForMoviesAsync(all, effective, ct));
+    }
+
+    private static async Task<(List<ClipRow> Rows, int Total)> SceneRowsAsync(AppDbContext db, SceneWallFilter filter, SceneWallSort sort, int randomSeed, int skip, int take, CancellationToken ct)
+    {
         var query = Filter(db, filter);
         var total = await query.CountAsync(ct);
-
-        var page = await Order(query, sort, randomSeed)
+        var rows = await Order(query, sort, randomSeed)
             .Skip(skip)
             .Take(take)
-            .Select(s => new { s.Id, s.MovieId, s.Movie.Code, Title = s.Movie.MetaTitle ?? s.Movie.Title, s.Movie.JellyfinItemId, s.Movie.JellyfinServerId, s.Movie.MediaDurationSeconds, s.Movie.LocalFileSizeBytes })
+            .Select(s => new ClipRow(s.Id, s.MovieId, s.Movie.Code, s.Movie.MetaTitle ?? s.Movie.Title, s.Movie.JellyfinItemId, s.Movie.JellyfinServerId, s.Movie.MediaDurationSeconds, s.Movie.LocalFileSizeBytes))
             .ToListAsync(ct);
+        return (rows, total);
+    }
 
-        // Resolved per movie (positions and effective ends depend on the movie's other scenes).
-        // One load of the movies' effective actors serves the scenes and the highlights and apexes the roll-up reads.
-        var movieIds = page.Select(p => p.MovieId).Distinct().ToList();
-        var effective = await ClipAssignments.LoadEffectiveActorsAsync(db, movieIds, ct);
-        var itemsByMovie = await sceneService.GetScenesForMoviesAsync(movieIds, effective, ct);
-        var apexSeconds = await ApexSecondsByMovieAsync(db, itemsByMovie.Keys, ct);
-        var rollups = await RollupsAsync(itemsByMovie, effective, ct);
+    private static async Task<List<SceneWallCard>> SceneCardsAsync(AppDbContext db, List<ClipRow> page, MovieClipLists clips, CancellationToken ct)
+    {
+        if (page.Count == 0) return [];
+        var rollups = page.Select(p => p.MovieId).Distinct()
+            .ToDictionary(id => id, id => ClipRollup.Compute(clips.Scenes[id], clips.Highlights[id], clips.Apexes[id]));
         var inherited = await InheritedTagsAsync(db, ClipRollupQueries.SceneInheritedTags(db), page.Select(p => p.Id).ToList(), ct);
 
-        var cards = page
-            .Select(p => (Row: p, Item: itemsByMovie[p.MovieId].FirstOrDefault(i => i.Id == p.Id)))
+        return page
+            .Select(p => (Row: p, Item: clips.Scenes[p.MovieId].FirstOrDefault(i => i.Id == p.Id)))
             .Where(x => x.Item is not null)
             .Select(x => new SceneWallCard(
                 x.Item!.Id,
@@ -294,14 +366,13 @@ public sealed partial class SceneWallQueryService(
                 JellyfinItemId = x.Row.JellyfinItemId,
                 JellyfinServerId = x.Row.JellyfinServerId,
                 DurationSeconds = x.Row.MediaDurationSeconds,
-                ApexCount = apexSeconds[x.Row.MovieId].Count(a => ApexRanges.IsWithin(x.Item.StartSeconds, x.Item.EffectiveEndSeconds, a)),
+                ApexCount = clips.Apexes[x.Row.MovieId].Count(a => ApexRanges.IsWithin(x.Item.StartSeconds, x.Item.EffectiveEndSeconds, a.Seconds)),
                 ImplicitTags = NotInherited(rollups[x.Row.MovieId].Scenes.GetValueOrDefault(x.Item.Id, []), inherited[x.Item.Id]),
                 InheritedTags = NotOwn(inherited[x.Item.Id], x.Item.Tags),
                 ActorItems = x.Item.EffectiveActors.Actors,
                 ActorsFrom = x.Item.EffectiveActors.Source,
             })
             .ToList();
-        return new SceneWallPage(cards, total);
     }
 
     public async Task<SceneWallOptions> GetOptionsAsync(bool includeHidden = false, CancellationToken ct = default)
@@ -336,42 +407,25 @@ public sealed partial class SceneWallQueryService(
         };
     }
 
-    public async Task<HighlightWallPage> GetHighlightPageAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, int skip, int take, CancellationToken ct = default)
+    private static async Task<(List<HighlightRow> Rows, int Total)> HighlightRowsAsync(AppDbContext db, SceneWallFilter filter, SceneWallSort sort, int randomSeed, int skip, int take, CancellationToken ct)
     {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
         var query = FilterHighlights(db, filter);
         var total = await query.CountAsync(ct);
-
-        var page = await OrderHighlights(query, sort, randomSeed)
+        var rows = await OrderHighlights(query, sort, randomSeed)
             .Skip(skip)
             .Take(take)
-            .Select(h => new
-            {
-                h.Id,
-                h.MovieId,
-                h.Movie.Code,
-                MovieTitle = h.Movie.MetaTitle ?? h.Movie.Title,
-                h.Title,
-                h.StartSeconds,
-                h.EndSeconds,
-                h.IsFavorite,
-                h.Movie.JellyfinItemId,
-                h.Movie.JellyfinServerId,
-                h.Movie.MediaDurationSeconds,
-                h.Movie.LocalFileSizeBytes,
-            })
+            .Select(h => new HighlightRow(h.Id, h.MovieId, h.Movie.Code, h.Movie.MetaTitle ?? h.Movie.Title, h.Title, h.StartSeconds, h.EndSeconds, h.IsFavorite,
+                h.Movie.JellyfinItemId, h.Movie.JellyfinServerId, h.Movie.MediaDurationSeconds, h.Movie.LocalFileSizeBytes))
             .ToListAsync(ct);
+        return (rows, total);
+    }
 
-        // Positions ("Highlight N"), per movie on the page.
+    private async Task<List<HighlightWallCard>> HighlightCardsAsync(AppDbContext db, List<HighlightRow> page, MovieClipLists clips, CancellationToken ct)
+    {
+        if (page.Count == 0) return [];
         var movieIds = page.Select(p => p.MovieId).Distinct().ToList();
-        var siblings = await db.MovieHighlights.AsNoTracking()
-            .Where(h => movieIds.Contains(h.MovieId))
-            .Select(h => new { h.Id, h.MovieId, h.StartSeconds })
-            .ToListAsync(ct);
-        var positions = siblings
-            .GroupBy(h => h.MovieId)
-            .SelectMany(g => g.OrderBy(h => h.StartSeconds).ThenBy(h => h.Id).Select((h, i) => (h.Id, Position: i + 1)))
-            .ToDictionary(x => x.Id, x => x.Position);
+        // Positions ("Highlight N"), per movie on the page.
+        var positions = movieIds.SelectMany(id => clips.Highlights[id]).ToDictionary(h => h.Id, h => h.Position);
         var ids = page.Select(p => p.Id).ToList();
         // Effective actors: its own, else inherited.
         var actorsById = (await (from r in ClipRollupQueries.HighlightActors(db)
@@ -387,10 +441,8 @@ public sealed partial class SceneWallQueryService(
                 .ToListAsync(ct))
             .ToLookup(x => x.HighlightId, x => new SceneTagItem(x.TagId, x.Name, x.Parent));
 
-        var apexSeconds = await ApexSecondsByMovieAsync(db, movieIds, ct);
-        // Only the apexes matter to a highlight's roll-up, so no scenes are loaded.
-        var effective = await ClipAssignments.LoadEffectiveActorsAsync(db, movieIds, ct);
-        var rollups = await RollupsAsync(movieIds.ToDictionary(id => id, _ => (IReadOnlyList<SceneItem>)[]), effective, ct);
+        // Only the apexes matter to a highlight's roll-up, so no scenes are given.
+        var rollups = movieIds.ToDictionary(id => id, id => ClipRollup.Compute([], clips.Highlights[id], clips.Apexes[id]));
         // Only media /highlight-image would serve counts (as for scene cards).
         var media = await ClipAssignments.LoadClipMediaVersionsAsync(db, HighlightMediaService.Role, ids,
             highlightMedia.ServesVariant, highlightMedia.IsCurrent, ct);
@@ -399,12 +451,12 @@ public sealed partial class SceneWallQueryService(
             media.Of(id, variant, HighlightMediaService.Window(start, end, sources.GetValueOrDefault(movieId)));
         var inherited = await InheritedTagsAsync(db, ClipRollupQueries.HighlightInheritedTags(db), ids, ct);
 
-        var cards = page.Select(p =>
+        return page.Select(p =>
         {
             // Ordered by name, as Movie Detail lists them.
             var actors = actorsById[p.Id].OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
             var tags = tagsById[p.Id].OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ToList();
-            var highlightActors = effective[p.MovieId].Highlights.GetValueOrDefault(p.Id) ?? EffectiveActors.None;
+            var highlightActors = clips.Effective[p.MovieId].Highlights.GetValueOrDefault(p.Id) ?? EffectiveActors.None;
             return new HighlightWallCard(
                 p.Id,
                 p.MovieId,
@@ -423,34 +475,34 @@ public sealed partial class SceneWallQueryService(
                 JellyfinItemId = p.JellyfinItemId,
                 JellyfinServerId = p.JellyfinServerId,
                 DurationSeconds = p.MediaDurationSeconds,
-                ApexCount = apexSeconds[p.MovieId].Count(a => a >= p.StartSeconds && a < p.EndSeconds),
+                ApexCount = clips.Apexes[p.MovieId].Count(a => a.Seconds >= p.StartSeconds && a.Seconds < p.EndSeconds),
                 ImplicitTags = NotInherited(rollups[p.MovieId].Highlights.GetValueOrDefault(p.Id, []), inherited[p.Id]),
                 InheritedTags = NotOwn(inherited[p.Id], tags),
                 ActorItems = highlightActors.Actors,
                 ActorsFrom = highlightActors.Source,
             };
         }).ToList();
-        return new HighlightWallPage(cards, total);
     }
 
-    public async Task<ApexWallPage> GetApexPageAsync(SceneWallFilter filter, SceneWallSort sort, int randomSeed, int skip, int take, CancellationToken ct = default)
+    private static async Task<(List<ClipRow> Rows, int Total)> ApexRowsAsync(AppDbContext db, SceneWallFilter filter, SceneWallSort sort, int randomSeed, int skip, int take, CancellationToken ct)
     {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
         var query = FilterApexes(db, filter);
         var total = await query.CountAsync(ct);
-
-        var page = await OrderApexes(query, sort, randomSeed)
+        var rows = await OrderApexes(query, sort, randomSeed)
             .Skip(skip)
             .Take(take)
-            .Select(a => new { a.Id, a.MovieId, a.Movie.Code, Title = a.Movie.MetaTitle ?? a.Movie.Title, a.Movie.JellyfinItemId, a.Movie.JellyfinServerId, a.Movie.MediaDurationSeconds, a.Movie.LocalFileSizeBytes })
+            .Select(a => new ClipRow(a.Id, a.MovieId, a.Movie.Code, a.Movie.MetaTitle ?? a.Movie.Title, a.Movie.JellyfinItemId, a.Movie.JellyfinServerId, a.Movie.MediaDurationSeconds, a.Movie.LocalFileSizeBytes))
             .ToListAsync(ct);
+        return (rows, total);
+    }
 
+    private static async Task<List<ApexWallCard>> ApexCardsAsync(AppDbContext db, List<ClipRow> page, MovieClipLists clips, CancellationToken ct)
+    {
+        if (page.Count == 0) return [];
         // Resolved per movie, the way Movie Detail lists them; group by leader so each unit becomes one card.
-        var movieIds = page.Select(p => p.MovieId).Distinct().ToList();
         var durations = page.GroupBy(p => p.MovieId).ToDictionary(g => g.Key, g => g.First().MediaDurationSeconds);
-        var itemsByMovie = await apexes.GetApexesForMoviesAsync(movieIds, ct);
-        var groupsByLeader = itemsByMovie
-            .SelectMany(kv => ApexRanges.Group(kv.Value, durations.GetValueOrDefault(kv.Key)))
+        var groupsByLeader = durations
+            .SelectMany(kv => ApexRanges.Group(clips.Apexes[kv.Key], kv.Value))
             .ToDictionary(g => g.LeaderId);
         var memberIds = page
             .Where(p => groupsByLeader.ContainsKey(p.Id))
@@ -458,7 +510,7 @@ public sealed partial class SceneWallQueryService(
             .ToList();
         var inherited = await InheritedTagsAsync(db, ClipRollupQueries.ApexInheritedTags(db), memberIds, ct);
 
-        var cards = page
+        return page
             .Where(p => groupsByLeader.ContainsKey(p.Id))
             .Select(p =>
             {
@@ -498,7 +550,6 @@ public sealed partial class SceneWallQueryService(
                 };
             })
             .ToList();
-        return new ApexWallPage(cards, total);
     }
 
     public async Task<SceneWallOptions> GetApexOptionsAsync(CancellationToken ct = default)
@@ -557,27 +608,6 @@ public sealed partial class SceneWallQueryService(
             .ToListAsync(ct);
         return tags.Select(t => new SceneWallOption(t.Id, TagLabel.Format(t.Parent, t.Name)))
             .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ToList();
-    }
-
-    /// <summary>Each movie's tag roll-up over the given scenes and all its highlights and apexes,
-    /// so the sources ("highlight 2", "apex 3") number them as Movie Detail does.</summary>
-    private async Task<Dictionary<int, ClipRollupResult>> RollupsAsync(IReadOnlyDictionary<int, IReadOnlyList<SceneItem>> scenesByMovie, IReadOnlyDictionary<int, ClipActorsResult> effective, CancellationToken ct)
-    {
-        var movieIds = scenesByMovie.Keys.ToList();
-        var highlightsByMovie = await highlights.GetHighlightsForMoviesAsync(movieIds, effective, ct);
-        var apexesByMovie = await apexes.GetApexesForMoviesAsync(movieIds, effective, ct);
-        return scenesByMovie.ToDictionary(kv => kv.Key, kv => ClipRollup.Compute(kv.Value, highlightsByMovie[kv.Key], apexesByMovie[kv.Key]));
-    }
-
-    /// <summary>The times of every apex of the given movies, for the cards' apex counts.</summary>
-    private static async Task<ILookup<int, double>> ApexSecondsByMovieAsync(AppDbContext db, IEnumerable<int> movieIds, CancellationToken ct)
-    {
-        var ids = movieIds.ToList();
-        var rows = await db.MovieApexes.AsNoTracking()
-            .Where(a => ids.Contains(a.MovieId))
-            .Select(a => new { a.MovieId, a.Seconds })
-            .ToListAsync(ct);
-        return rows.ToLookup(r => r.MovieId, r => r.Seconds);
     }
 
     public async Task<SceneWallOptions> GetHighlightOptionsAsync(CancellationToken ct = default)

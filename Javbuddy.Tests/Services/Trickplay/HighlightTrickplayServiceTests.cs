@@ -11,7 +11,8 @@ namespace Javbuddy.Tests.Services.Trickplay;
 
 public class HighlightTrickplayServiceTests : IDisposable
 {
-    private readonly TestDbContextFactory dbFactory = new();
+    private readonly SelectCommandCounter selects = new();
+    private readonly TestDbContextFactory dbFactory;
     private readonly InMemoryObjectStoreProvider stores = new();
     private readonly ITrickplayGenerator generator = Substitute.For<ITrickplayGenerator>();
     // The queue's worker resolves workerTrickplay, so a test can see what was queued.
@@ -24,6 +25,7 @@ public class HighlightTrickplayServiceTests : IDisposable
 
     public HighlightTrickplayServiceTests()
     {
+        dbFactory = new TestDbContextFactory(selects);
         workerApex.GenerateAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(_ =>
         {
             drained.TrySetResult();
@@ -155,5 +157,52 @@ public class HighlightTrickplayServiceTests : IDisposable
         // A failed range isn't queued again until the app restarts.
         await Service().EnsureQueuedAsync(movieId);
         Assert.Equal(markedFailed ? [] : [highlightId], await QueuedAsync());
+    }
+
+    private async Task AddHighlightsAsync(int movieId, int count)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        db.MovieHighlights.AddRange(Enumerable.Range(0, count).Select(i => new MovieHighlight { MovieId = movieId, StartSeconds = 200 + i * 40, EndSeconds = 230 + i * 40 }));
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task GetForMovie_HasTheSameLayoutPerHighlightAsGet_AndLeavesOutThoseWithoutASet()
+    {
+        var (movieId, first) = await AddHighlightAsync(100, 130);
+        await AddHighlightsAsync(movieId, 2);
+        await WriteClipSetAsync(100, 130);
+        await WriteClipSetAsync(240, 270);
+        int[] ids;
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            db.MovieHighlights.Add(new MovieHighlight { MovieId = movieId, StartSeconds = 0, EndSeconds = 1800 });
+            await db.SaveChangesAsync();
+            ids = await db.MovieHighlights.OrderBy(h => h.Id).Select(h => h.Id).ToArrayAsync();
+        }
+
+        var sets = await Service().GetForMovieAsync(movieId);
+
+        Assert.Equal([first, ids[2]], sets.Keys.Order());
+        foreach (var id in ids) Assert.Equal(await Service().GetAsync(id), sets.GetValueOrDefault(id));
+        Assert.Empty(await Service().GetForMovieAsync(movieId + 1));
+    }
+
+    [Theory]
+    [InlineData(3)]
+    [InlineData(40)]
+    public async Task TheQueries_DontGrowWithTheHighlights(int count)
+    {
+        var (movieId, _) = await AddHighlightAsync(100, 130);
+        await AddHighlightsAsync(movieId, count - 1);
+        await WriteClipSetAsync(100, 130);
+
+        selects.Reset();
+        Assert.Single(await Service().GetForMovieAsync(movieId));
+        Assert.Equal(3, selects.Count);
+
+        selects.Reset();
+        Assert.Equal(count - 1, await Service().EnsureQueuedAsync(movieId));
+        Assert.Equal(3, selects.Count);
     }
 }

@@ -20,5 +20,7 @@ public enum MovieParts
     Jellyfin = 32,
     // The extrafanart folder listing.
     Images = 64,
-    All = Poster | Clips | SceneCast | Cast | Jellyfin | Images,
+    // The actor tags of the movie and its clips: the pills under the cast and the popovers on the clip cards.
+    ActorTags = 128,
+    All = Poster | Clips | SceneCast | Cast | Jellyfin | Images | ActorTags,
 }

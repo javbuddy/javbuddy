@@ -245,4 +245,30 @@ public sealed class ActorTagServiceTests : IDisposable
 
         Assert.Equal(["Hair", "Hair › Long"], (await service.GetActorTagsAsync("hair")).Select(t => t.Label));
     }
+
+    [Fact]
+    public async Task GetForMovie_GivesWhatTheTwoReadsFromTheDatabaseGive_WithOnlyTheLabelsInUse()
+    {
+        await SeedAsync();
+        Assert.Same(MovieActorTags.None, await service.GetForMovieAsync(movieId));
+        var tall = (await service.CreateActorTagAsync("Tall")).Tag!;
+        await service.CreateActorTagAsync("Unused");
+        await service.SetAsync(ActorTagLevel.Movie, movieId, meiId, [tall.Id]);
+        await service.SetAsync(ActorTagLevel.Scene, sceneId, meiId, [tall.Id]);
+        await service.SetAsync(ActorTagLevel.Highlight, highlightId, meiId, [blondeId, tall.Id]);
+        await service.SetAsync(ActorTagLevel.Apex, apexId, meiId, [blondeId]);
+
+        var tags = HandoverJson.RoundTrip(await service.GetForMovieAsync(movieId));
+
+        Assert.Equal(["Blonde", "Tall"], tags.Labels.Select(l => l.Name));
+        Assert.Equal([new EffectiveActorTag(meiId, tall.Id, false, null), new EffectiveActorTag(meiId, blondeId, true, "its scenes, highlights and apexes")],
+            ClipActorTags.ForMovie(tags.Rows));
+        Assert.Equal(await service.GetMovieTagsAsync(movieId), ClipActorTags.ForMovie(tags.Rows));
+
+        // As Movie Detail's scenes section works them out from the clips the page has loaded.
+        var (scenes, highlights, apexes) = await new MovieClipService(factory, TestServices.MovieSceneService(factory), TestServices.MovieHighlightService(factory), TestServices.MovieApexService(factory)).GetClipsAsync(movieId);
+        var cast = await TestServices.MovieSceneService(factory).GetCastOptionsAsync(movieId);
+        var computed = ClipActorTags.Compute(ClipActors.Compute(cast, scenes, highlights, apexes), scenes, highlights, apexes, tags.ToSets());
+        Assert.Equivalent(await service.GetEffectiveAsync(movieId), computed, strict: true);
+    }
 }

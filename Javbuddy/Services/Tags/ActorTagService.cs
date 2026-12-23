@@ -52,6 +52,10 @@ public interface IActorTagService
     /// <summary>The actors' own tags at movie level, as <see cref="EffectiveActorTag"/>s with no source (nothing is inherited above the movie), plus the ones only its clips carry as rolled up.</summary>
     Task<IReadOnlyList<EffectiveActorTag>> GetMovieTagsAsync(int movieId, CancellationToken ct = default);
 
+    /// <summary>Every actor tag stored for the movie and its clips, with their labels, in at most five queries. From it,
+    /// <see cref="ClipActorTags"/> gives what the two methods above return, without loading the clips again.</summary>
+    Task<MovieActorTags> GetForMovieAsync(int movieId, CancellationToken ct = default);
+
     /// <summary>Replaces the actor's own tags at one level (the owner is the movie id for <see cref="ActorTagLevel.Movie"/>,
     /// else the scene's, highlight's or apex's). An empty set means none of their own: they inherit. The actor must be
     /// in the movie's cast and every tag an actor tag.</summary>
@@ -174,17 +178,24 @@ public class ActorTagService(IDbContextFactory<AppDbContext> dbFactory, IClipTag
     public async Task<IReadOnlyList<EffectiveActorTag>> GetMovieTagsAsync(int movieId, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var own = (await db.MovieActorTags.AsNoTracking().Where(t => t.MovieId == movieId).Select(t => new { t.ActorId, t.TagId }).ToListAsync(ct))
-            .Select(t => (t.ActorId, t.TagId)).ToHashSet();
-        var fromClips = (await db.SceneActorTags.AsNoTracking().Where(t => t.MovieId == movieId).Select(t => new { t.ActorId, t.TagId }).ToListAsync(ct))
-            .Concat(await db.HighlightActorTags.AsNoTracking().Where(t => t.MovieId == movieId).Select(t => new { t.ActorId, t.TagId }).ToListAsync(ct))
-            .Concat(await db.ApexActorTags.AsNoTracking().Where(t => t.MovieId == movieId).Select(t => new { t.ActorId, t.TagId }).ToListAsync(ct))
-            .Select(t => (t.ActorId, t.TagId))
-            .ToHashSet();
-        return own.OrderBy(t => t.ActorId).ThenBy(t => t.TagId).Select(t => new EffectiveActorTag(t.ActorId, t.TagId, false, null))
-            .Concat(fromClips.Where(t => !own.Contains(t)).OrderBy(t => t.ActorId).ThenBy(t => t.TagId).Select(t => new EffectiveActorTag(t.ActorId, t.TagId, true, "its scenes, highlights and apexes")))
-            .ToList();
+        return ClipActorTags.ForMovie(await RowsAsync(db, movieId, ct));
     }
+
+    public async Task<MovieActorTags> GetForMovieAsync(int movieId, CancellationToken ct = default)
+    {
+        IReadOnlyList<ActorTagRow> rows;
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        {
+            rows = await RowsAsync(db, movieId, ct);
+        }
+        // Without any tags there is nothing to label.
+        if (rows.Count == 0) return MovieActorTags.None;
+        var used = rows.Select(r => r.TagId).ToHashSet();
+        return new MovieActorTags(rows, [.. (await GetActorTagsAsync(ct: ct)).Where(t => used.Contains(t.Id))]);
+    }
+
+    private static async Task<IReadOnlyList<ActorTagRow>> RowsAsync(AppDbContext db, int movieId, CancellationToken ct) =>
+        [.. (await ClipAssignments.LoadActorTagRowsAsync(db, [movieId], ct)).Select(r => r.Row)];
 
     public async Task<ActorTagResult> SetAsync(ActorTagLevel level, int ownerId, int actorId, IReadOnlyCollection<int> tagIds, CancellationToken ct = default)
     {

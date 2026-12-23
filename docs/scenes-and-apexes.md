@@ -139,7 +139,7 @@ Scene and highlight rows, and the scene and highlight edit forms, show their imp
 
 ## On the wall and Actor Detail
 
-The Scenes wall and Actor Detail's clip sections use the same rules, in SQL (`ClipRollupQueries`):
+The Scenes wall and Actor Detail's clip sections (whose first cards the page loads together, `GetFirstPagesAsync`) use the same rules, in SQL (`ClipRollupQueries`):
 
 | View | Tag filter and options | Actor and actress-attribute filters, options, card actors |
 |---|---|---|

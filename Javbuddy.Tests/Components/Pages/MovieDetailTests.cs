@@ -40,9 +40,10 @@ public class MovieDetailTests : InteractiveBunitContext
     private TestDbContextFactory SetUpServices(
         IMovieCleanupService? cleanupService = null,
         IR18DevDumpStore? r18DevDumpStore = null,
-        IImageServingService? imageServing = null)
+        IImageServingService? imageServing = null,
+        params Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor[] interceptors)
     {
-        var factory = TestDbContextFactory.ForComponents();
+        var factory = TestDbContextFactory.ForComponents(interceptors);
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton(imageServing ?? Substitute.For<IImageServingService>());
         Services.AddSingleton<IMovieDetailQueryService>(TestServices.MovieDetailQueryService(factory));
@@ -2602,5 +2603,100 @@ public class MovieDetailTests : InteractiveBunitContext
         Assert.Contains(2, Assert.Single(back.Scenes).ExcludedTagIds);
         Assert.Equal("Highlight", Assert.Single(back.Highlights).DisplayTitle);
         Assert.Equal("Maid", Assert.Single(Assert.Single(back.Apexes).Tags).Name);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheQueriesOfAPageLoad_DontGrowWithTheHighlights(bool interactive)
+    {
+        Interactive = interactive;
+        var selects = new SelectCommandCounter();
+        using var factory = SetUpServices(interceptors: selects);
+        using var queue = TestServices.SceneMediaQueue(Substitute.For<IServiceScopeFactory>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Javbuddy.Services.SceneMedia.SceneMediaQueue>.Instance);
+        var trickplay = new HighlightTrickplayService(factory, new TrickplayStore(factory, new InMemoryObjectStoreProvider()), Substitute.For<ITrickplayGenerator>(), queue);
+        Services.AddSingleton<IHighlightTrickplayService>(trickplay);
+        Services.AddSingleton<Javbuddy.Services.SceneMedia.IMovieClipMediaQueueService>(sp => new Javbuddy.Services.SceneMedia.MovieClipMediaQueueService(
+            sp.GetRequiredService<Javbuddy.Services.SceneMedia.ISceneMediaService>(), sp.GetRequiredService<Javbuddy.Services.SceneMedia.IHighlightMediaService>(),
+            sp.GetRequiredService<Javbuddy.Services.SceneMedia.IApexMediaService>(), trickplay, queue));
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            foreach (var (code, count) in new[] { ("WRM-000", 3), ("FEW-001", 3), ("LOT-040", 40) })
+            {
+                var movie = new Movie { Code = code, Status = MovieStatus.Got, LocalFileSizeBytes = 1, MediaDurationSeconds = 3600 };
+                movie.MovieFiles.Add(new MovieFile { FileName = $"{code}.mp4", IsPrimary = true, DurationSeconds = 3600, Width = 1920, Height = 1080 });
+                db.Movies.Add(movie);
+                await db.SaveChangesAsync();
+                db.MovieHighlights.AddRange(Enumerable.Range(0, count).Select(i => new MovieHighlight { MovieId = movie.Id, StartSeconds = i * 60, EndSeconds = i * 60 + 30 }));
+                await db.SaveChangesAsync();
+            }
+        }
+
+        async Task<int> LoadAsync(string code, int highlights)
+        {
+            selects.Reset();
+            var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, code));
+            cut.WaitForAssertion(() => Assert.Contains($"Highlights ({highlights})", cut.Markup));
+            var count = selects.Count;
+            await DisposeComponentsAsync();
+            return count;
+        }
+
+        // The first load of a process also fills what the app keeps in memory.
+        await LoadAsync("WRM-000", 3);
+        Assert.Equal(await LoadAsync("FEW-001", 3), await LoadAsync("LOT-040", 40));
+    }
+
+    [Fact]
+    public async Task AnActorTagSetInTheClipEditor_ReachesTheCastAndTheSceneCards()
+    {
+        using var factory = SetUpServices();
+        int sceneId, actorId, tagId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 1, MediaDurationSeconds = 3600, MetaActresses = "Mei" };
+            var actor = new Actor { FirstName = "Mei" };
+            var tag = new Tag { Name = "Blonde", IsActorTag = true };
+            db.AddRange(movie, actor, tag);
+            await db.SaveChangesAsync();
+            db.MovieActors.Add(new MovieActor { MovieId = movie.Id, ActorId = actor.Id });
+            var scene = new Scene { MovieId = movie.Id, StartSeconds = 0 };
+            db.Scenes.Add(scene);
+            await db.SaveChangesAsync();
+            (sceneId, actorId, tagId) = (scene.Id, actor.Id, tag.Id);
+        }
+        var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".movie-scenes-grid .movie-scenes-card")));
+        Assert.DoesNotContain("Blonde", cut.Markup);
+
+        // What the editor does on a save: stores the tag, then reports the clips it read again.
+        await TestServices.ActorTagService(factory).SetAsync(ActorTagLevel.Scene, sceneId, actorId, [tagId]);
+        var section = cut.FindComponent<MovieScenesSection>();
+        await cut.InvokeAsync(() => section.Instance.OnScenesChanged.InvokeAsync([.. section.Instance.Scenes]));
+
+        cut.WaitForAssertion(() => Assert.Contains("Blonde", cut.Find(".movie-scenes-grid .actor-hover-popover").TextContent));
+        Assert.Contains("Blonde", cut.Find(".movie-detail-cast-grid .actor-pill-clip").TextContent);
+    }
+
+    [Fact]
+    public async Task TheActorTagsHandedOverByThePrerender_AreNotReadAgain()
+    {
+        using var factory = SetUpServices();
+        var tags = Substitute.For<IActorTagService>();
+        Services.AddSingleton(tags);
+        var movie = new Movie { Id = 5, Code = "ABP-001", MetaTitle = "A Title", Status = MovieStatus.Got };
+
+        // bUnit doesn't supply [PersistentState] values, so the component starts with them.
+        ComponentFactories.Add(() => new MovieDetail
+        {
+            PrerenderedFirstScreen = new MovieDetail.MovieDetailFirstScreen(
+                "ABP-001", movie, null, R18DevRelatedReleases.None, "v1", null, [new MovieCastEntry("Mei", 3, false)], [], [], [], []),
+            PrerenderedActorTags = new MovieActorTags([new ActorTagRow(ActorTagLevel.Movie, 5, 3, 7)], [new ActorTagListItem(7, "Tall", 1)]),
+        });
+
+        var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABP-001"));
+
+        Assert.Equal("Tall", cut.Find(".actor-pill").TextContent);
+        await tags.DidNotReceiveWithAnyArgs().GetForMovieAsync(default, default);
     }
 }

@@ -160,4 +160,21 @@ public sealed class TrickplayStoreTests : IDisposable
         Assert.Equal(2, deleted);
         Assert.Equal([$"ABC-123/{Identity}/0.webp", "XYZ-9/fedcba9876543210/0.webp"], Objects.Keys.Order());
     }
+
+    [Fact]
+    public async Task GetSets_ReturnsTheSavedOnesOfTheAskedPairs()
+    {
+        const string other = "fedcba9876543210";
+        var store = Store();
+        await store.SaveAsync("ABC-123", NewSet(), Sheets([1]));
+        await store.SaveAsync("DEF-456", NewSet(other), Sheets([1]));
+        await store.SaveAsync("DEF-456", NewSet(), Sheets([1]));
+
+        // DEF-456's own set of the first identity wasn't asked for, and ABC-123 has none of the second.
+        var sets = await store.GetSetsAsync([("abc-123", Identity), ("DEF-456", other), ("ABC-123", other), ("ABC-123", "malformed"), ("", Identity)]);
+
+        Assert.Equal([("DEF-456", other), ("abc-123", Identity)], sets.Keys.OrderBy(k => k.Code, StringComparer.Ordinal));
+        Assert.Equal(("ABC-123", Identity), (sets[("abc-123", Identity)].CodeFolder, sets[("abc-123", Identity)].Identity));
+        Assert.Empty(await store.GetSetsAsync([]));
+    }
 }

@@ -1,3 +1,5 @@
+using Javbuddy.Services.Tags;
+
 namespace Javbuddy.Services.Scenes;
 
 /// <summary>Explicit actor tags per level, as stored: actor id → tag ids. Scenes, Highlights and Apexes are keyed by owner id.</summary>
@@ -12,6 +14,23 @@ public sealed record ActorTagSets(
         new Dictionary<int, IReadOnlyDictionary<int, IReadOnlySet<int>>>(),
         new Dictionary<int, IReadOnlyDictionary<int, IReadOnlySet<int>>>(),
         new Dictionary<int, IReadOnlyDictionary<int, IReadOnlySet<int>>>());
+
+    /// <summary>One movie's stored rows by level.</summary>
+    public static ActorTagSets From(IEnumerable<ActorTagRow> rows)
+    {
+        var byLevel = rows.ToLookup(r => r.Level);
+        return new ActorTagSets(
+            ByActor(byLevel[ActorTagLevel.Movie]),
+            ByOwner(byLevel[ActorTagLevel.Scene]),
+            ByOwner(byLevel[ActorTagLevel.Highlight]),
+            ByOwner(byLevel[ActorTagLevel.Apex]));
+    }
+
+    private static Dictionary<int, IReadOnlyDictionary<int, IReadOnlySet<int>>> ByOwner(IEnumerable<ActorTagRow> rows) =>
+        rows.GroupBy(r => r.OwnerId).ToDictionary(owner => owner.Key, ByActor);
+
+    private static IReadOnlyDictionary<int, IReadOnlySet<int>> ByActor(IEnumerable<ActorTagRow> rows) =>
+        rows.GroupBy(r => r.ActorId).ToDictionary(actor => actor.Key, actor => (IReadOnlySet<int>)actor.Select(r => r.TagId).ToHashSet());
 }
 
 /// <summary>One actor tag a clip has for an actor. <see cref="From"/> is null for the clip's own, "scene 2", "highlight 1" or
@@ -34,6 +53,21 @@ public sealed record ClipActorTagsResult(
 public static class ClipActorTags
 {
     private const string MovieLabel = "the movie";
+
+    /// <summary>The actors' own tags at movie level, with no source (nothing is inherited above the movie), then the ones
+    /// only its clips carry as rolled up.</summary>
+    public static IReadOnlyList<EffectiveActorTag> ForMovie(IReadOnlyList<ActorTagRow> rows)
+    {
+        var own = Pairs(rows.Where(r => r.Level == ActorTagLevel.Movie));
+        var fromClips = Pairs(rows.Where(r => r.Level != ActorTagLevel.Movie)).Except(own);
+        return
+        [
+            .. own.Select(t => new EffectiveActorTag(t.ActorId, t.TagId, false, null)),
+            .. fromClips.Select(t => new EffectiveActorTag(t.ActorId, t.TagId, true, "its scenes, highlights and apexes")),
+        ];
+
+        static List<(int ActorId, int TagId)> Pairs(IEnumerable<ActorTagRow> rows) => [.. rows.Select(r => (r.ActorId, r.TagId)).Distinct().Order()];
+    }
 
     public static ClipActorTagsResult Compute(
         ClipActorsResult effectiveActors,

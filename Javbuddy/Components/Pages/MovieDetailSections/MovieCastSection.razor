@@ -4,7 +4,6 @@
 @inject IMovieService MovieService
 @inject IActorService ActorService
 @inject IActorDiscoveryService ActorDiscoveryService
-@inject IActorTagService ActorTagService
 @inject IJSRuntime JS
 @implements IAsyncDisposable
 
@@ -56,8 +55,8 @@
                         {
                             <span class="movie-detail-cast-age">Age @cast.Age</span>
                         }
-                        <ActorTagPills MovieId="Movie.Id" ActorId="cast.ActorId!.Value" ActorName="@cast.Name" Library="actorTagLibrary"
-                                       Tags="@actorTags.Where(t => t.ActorId == cast.ActorId).ToList()" Editing="editingCast" Adding="addingActorId == cast.ActorId"
+                        <ActorTagPills MovieId="Movie.Id" ActorId="cast.ActorId!.Value" ActorName="@cast.Name" Library="ActorTags.Labels"
+                                       Tags="@movieTags.Where(t => t.ActorId == cast.ActorId).ToList()" Editing="editingCast" Adding="addingActorId == cast.ActorId"
                                        OnToggleAdding="() => ToggleAdding(cast.ActorId!.Value)" OnChanged="ActorTagsChangedAsync" />
                     }
                     else
@@ -141,6 +140,10 @@
 @code {
     [Parameter, EditorRequired] public Movie Movie { get; set; } = null!;
     [Parameter, EditorRequired] public IReadOnlyList<MovieCastEntry> Cast { get; set; } = [];
+
+    /// <summary>The movie's actor tags as the page last read them; it reads them again whenever OnChanged is raised.</summary>
+    [Parameter] public MovieActorTags ActorTags { get; set; } = MovieActorTags.None;
+
     [Parameter] public EventCallback OnChanged { get; set; }
 
     private bool editingCast;
@@ -178,47 +181,12 @@
     private DotNetObjectReference<MovieCastSection>? selfRef;
     private bool disposed;
     private string? castEditError;
-    private IReadOnlyList<EffectiveActorTag> actorTags = [];
-    private IReadOnlyList<ActorTagListItem> actorTagLibrary = [];
-    // What the tags were last loaded for: the page passes a new Cast after any reload (a cast change drops tags), and
-    // the same one on every other render, which needn't query again.
-    private (int MovieId, IReadOnlyList<MovieCastEntry> Cast)? actorTagsLoadedFor;
+    private IReadOnlyList<EffectiveActorTag> movieTags = [];
 
-    // A [PersistentState] value is supplied again with every parameter update, so clearing it doesn't stick: without
-    // this flag a later reload would take the prerender's (by then stale) data again. Taken once per instance.
-    private bool handoverTaken;
-
-    /// <summary>The cast's actor tags, handed from the prerender to the interactive render so the pills under the cast
-    /// don't disappear while it loads them again: the tags and the library entries they're labelled from, not the whole
-    /// library, which the interactive render loads behind them for the add-tag search.</summary>
-    [PersistentState(AllowUpdates = true)]
-    public CastActorTags? PrerenderedActorTags { get; set; }
-
-    public sealed record CastActorTags(int MovieId, IReadOnlyList<EffectiveActorTag> Tags, IReadOnlyList<ActorTagListItem> Labels);
-
-    protected override async Task OnParametersSetAsync()
-    {
-        if (actorTagsLoadedFor is { } loaded && loaded.MovieId == Movie.Id && ReferenceEquals(loaded.Cast, Cast)) return;
-        actorTagsLoadedFor = (Movie.Id, Cast);
-        if (!handoverTaken && PrerenderedActorTags is { } handed && handed.MovieId == Movie.Id)
-        {
-            handoverTaken = true;
-            actorTags = handed.Tags;
-            actorTagLibrary = handed.Labels;
-            actorTagLibrary = await ActorTagService.GetActorTagsAsync();
-            return;
-        }
-        actorTags = await ActorTagService.GetMovieTagsAsync(Movie.Id);
-        actorTagLibrary = await ActorTagService.GetActorTagsAsync();
-        if (!RendererInfo.IsInteractive)
-        {
-            var used = actorTags.Select(t => t.TagId).ToHashSet();
-            PrerenderedActorTags = new CastActorTags(Movie.Id, actorTags, [.. actorTagLibrary.Where(t => used.Contains(t.Id))]);
-        }
-    }
+    protected override void OnParametersSet() => movieTags = ClipActorTags.ForMovie(ActorTags.Rows);
 
     // The page reloads: the scenes section shows what its clips inherit, and the movie's plain tags may have changed.
-    // The reload passes a new Cast, so the tags here are read again too.
+    // The reload passes the new ActorTags.
     private Task ActorTagsChangedAsync(ActorTagResult result) => OnChanged.InvokeAsync();
 
     private void ToggleCastEdit()

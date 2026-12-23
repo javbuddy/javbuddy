@@ -3,7 +3,6 @@ using Javbuddy.Components.Pages.MovieDetailSections;
 using Javbuddy.Models;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Movies;
-using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tags;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,7 +21,6 @@ public class MovieCastSectionTests : InteractiveBunitContext
     {
         Services.AddSingleton(ImageUploadSettings.Default);
         JSInterop.Mode = JSRuntimeMode.Loose;
-        actorTags.GetMovieTagsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns([]);
         actorTags.GetActorTagsAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns([]);
         Services.AddSingleton(actorTags);
         Services.AddSingleton(Substitute.For<IMovieService>());
@@ -279,15 +277,18 @@ public class MovieCastSectionTests : InteractiveBunitContext
     }
 
     [Fact]
-    public void TheHandedOverTags_RoundTripThroughJson()
+    public void ActorTags_ShowUnderTheirActor_TheClipsOwnOnesBehindThem()
     {
-        var tags = new MovieCastSection.CastActorTags(
-            5, [new EffectiveActorTag(3, 7, true, "Idol")], [new ActorTagListItem(7, "Gravure", 12, 2, "Idol", 0)]);
+        var cut = Render<MovieCastSection>(p => p
+            .Add(x => x.Movie, new Movie { Id = 5 })
+            .Add(x => x.Cast, [new MovieCastEntry("Mei", 1, false), new MovieCastEntry("Rio", 2, false)])
+            .Add(x => x.ActorTags, new MovieActorTags(
+                [new ActorTagRow(ActorTagLevel.Movie, 5, 1, 7), new ActorTagRow(ActorTagLevel.Scene, 30, 1, 8)],
+                [new ActorTagListItem(7, "Tall", 1), new ActorTagListItem(8, "Blonde", 0)])));
 
-        var back = HandoverJson.RoundTrip(tags);
-
-        Assert.Equal(5, back.MovieId);
-        Assert.Equal(tags.Tags, back.Tags);
-        Assert.Equal(tags.Labels, back.Labels);
+        var pills = Assert.Single(cut.FindAll(".actor-pills"));
+        Assert.Equal("Actor tags of Mei", pills.GetAttribute("aria-label"));
+        Assert.Equal(["Tall", "+1"], pills.QuerySelectorAll(".actor-pills-row .actor-pill").Select(p => p.TextContent));
+        Assert.Equal("Blonde", pills.QuerySelector(".actor-pill-clip")!.TextContent);
     }
 }
