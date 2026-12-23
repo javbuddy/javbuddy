@@ -101,6 +101,7 @@ Conventions:
 
 ### Fixed
 
+- **Settings saves no longer put older values back (#421).** Changing the apex lead-in and then the tail quickly keeps both, and an error now shows under the field it belongs to. Saving the r18.dev settings on a page opened before or during an import keeps that import's date, summary and error.
 - **With PostgreSQL, a page or task no longer fails when something is saved while it loads a list.** An actor's page, a movie's cast, the scene, highlight and apex lists, actor discovery and import, matching casts to actors, the .nfo sync and conflict check, the Jellyfin link sync, the trickplay backfill and the movie cleanup could stop with "The results of a split query could not be correlated" if, say, a movie or actor was added at that moment. SQLite was not affected.
 - **`ImageCache__Mode=Thumbnails` no longer converts an actor's portrait from the library on every view (#419).** The cached thumbnail is kept while it is current, and the full-size copy that mode doesn't store is no longer made first and then deleted.
 - **A failed actor photo upload is logged (#419)**, with the actor's id, the number of photos and the error, but not the file names. The page only said that an image could not be processed.
@@ -190,6 +191,7 @@ Conventions:
 - **The "queued" message on System › Tasks goes away** after a few seconds (#308).
 - **A video repair finishing late no longer shows its result** in another movie's repair dialog (#308).
 - **A double click on Snooze or Blacklist in Movie Cleanup** no longer acts on the next movie too (#308).
+- **System → Statistics loads faster, above all on PostgreSQL, and its top tags show a subtag with its parent (#416).** A subtag reads "Hair › Long", as on other pages, and a long name wraps instead of being cut off. Tags, actors, video codecs or library roots with the same number of movies now keep the same order each time.
 
 ### Security
 
