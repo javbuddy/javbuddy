@@ -2,19 +2,36 @@
 .actor-photos-timeline.density-medium { --tile-h: 220px; }
 .actor-photos-timeline.density-large { --tile-h: 320px; }
 
+/* The server computes every section's position (JustifiedGridLayout), so no margin may collapse, a heading's height
+   can't depend on its text, and the browser mustn't correct the scroll position on its own. */
+.actor-photos-timeline {
+    display: flow-root;
+    padding-top: 0.5rem;
+    overflow-anchor: none;
+}
+
 .actor-photos-timeline-section {
+    display: flow-root;
     margin-bottom: 2rem;
 }
 
 .actor-photos-timeline-heading {
+    height: 1.65rem;
     font-size: 1.35rem;
     font-weight: 700;
     color: inherit;
-    margin-top: 1.5rem;
+    margin-top: 0;
     margin-bottom: 0.65rem;
     display: flex;
     align-items: baseline;
     gap: 0.5rem;
+    white-space: nowrap;
+}
+
+.actor-photos-timeline-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .actor-photos-timeline-count {
@@ -35,6 +52,11 @@
     flex-grow: 999999999;
     min-width: 150px;
     height: 0;
+}
+
+/* Its last row isn't rendered, so the last one that is fills the width like any other. */
+.actor-photos-justified-grid.is-cut::after {
+    content: none;
 }
 
 .actor-photo-tile {

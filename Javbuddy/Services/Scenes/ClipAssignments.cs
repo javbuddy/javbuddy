@@ -33,10 +33,16 @@ public static class ClipAssignments
 
     /// <summary>The same for many movies at once, in a fixed handful of queries however many movies there
     /// are (the wall's page covers dozens). Every requested id is in the result, empty for one with no clips.</summary>
-    public static async Task<IReadOnlyDictionary<int, ClipActorsResult>> LoadEffectiveActorsAsync(AppDbContext db, IReadOnlyCollection<int> movieIds, CancellationToken ct)
+    public static async Task<IReadOnlyDictionary<int, ClipActorsResult>> LoadEffectiveActorsAsync(AppDbContext db, IReadOnlyCollection<int> movieIds, CancellationToken ct) =>
+        (await LoadClipsAsync(db, movieIds, ct)).EffectiveActors;
+
+    /// <summary>The movies' clips with their own and effective actors, for the scene, highlight and apex services to build
+    /// their items from without reading the same rows again. A fixed handful of queries however many movies there are.</summary>
+    public static async Task<LoadedMovieClips> LoadClipsAsync(AppDbContext db, IReadOnlyCollection<int> movieIds, CancellationToken ct)
     {
-        var items = await LoadClipItemsAsync(db, movieIds, ct);
-        return items.ToDictionary(kv => kv.Key, kv => ClipActors.Compute(kv.Value.Cast, kv.Value.Scenes, kv.Value.Highlights, kv.Value.Apexes));
+        var rows = await LoadClipRowsAsync(db, movieIds, ct);
+        return new LoadedMovieClips(rows, ToClipItems(rows)
+            .ToDictionary(kv => kv.Key, kv => ClipActors.Compute(kv.Value.Cast, kv.Value.Scenes, kv.Value.Highlights, kv.Value.Apexes)));
     }
 
     /// <summary>Every scene's, highlight's and apex's effective actor tags (<see cref="ClipActorTags"/>) for the movie.</summary>
@@ -52,7 +58,7 @@ public static class ClipAssignments
     public static async Task<IReadOnlyDictionary<int, (ClipActorsResult Actors, ClipActorTagsResult Tags)>> LoadEffectiveActorsAndTagsAsync(
         AppDbContext db, IReadOnlyCollection<int> movieIds, CancellationToken ct)
     {
-        var items = await LoadClipItemsAsync(db, movieIds, ct);
+        var items = ToClipItems(await LoadClipRowsAsync(db, movieIds, ct));
         var rows = (await LoadActorTagRowsAsync(db, items.Keys, ct)).ToLookup(r => r.MovieId, r => r.Row);
 
         var result = new Dictionary<int, (ClipActorsResult, ClipActorTagsResult)>();
@@ -147,8 +153,7 @@ public static class ClipAssignments
         static SceneTagItem Passed(int tagId) => new(tagId, "", null) { PropagatesDown = true };
     }
 
-    private static async Task<Dictionary<int, (IReadOnlyList<SceneActorItem> Cast, List<SceneItem> Scenes, List<HighlightItem> Highlights, List<ApexItem> Apexes)>> LoadClipItemsAsync(
-        AppDbContext db, IReadOnlyCollection<int> movieIds, CancellationToken ct)
+    private static async Task<MovieClipRows> LoadClipRowsAsync(AppDbContext db, IReadOnlyCollection<int> movieIds, CancellationToken ct)
     {
         var ids = movieIds.Distinct().ToList();
         var casts = await LoadCastsAsync(db, ids, ct);
@@ -173,29 +178,34 @@ public static class ClipAssignments
                 .AsSingleQueryOnPostgres(db)
                 .ToListAsync(ct))
             .ToLookup(a => a.MovieId);
+        return new MovieClipRows(casts, durations, scenes, highlights, apexes);
+    }
 
+    /// <summary>The rows as the items <see cref="ClipActors"/> and <see cref="ClipActorTags"/> compute from, by movie.</summary>
+    private static Dictionary<int, (IReadOnlyList<SceneActorItem> Cast, List<SceneItem> Scenes, List<HighlightItem> Highlights, List<ApexItem> Apexes)> ToClipItems(MovieClipRows rows)
+    {
         var result = new Dictionary<int, (IReadOnlyList<SceneActorItem>, List<SceneItem>, List<HighlightItem>, List<ApexItem>)>();
-        foreach (var movieId in ids)
+        foreach (var (movieId, cast) in rows.Casts)
         {
-            var sceneItems = SceneRanges.ResolveEffectiveRanges(scenes[movieId].ToList(), durations.GetValueOrDefault(movieId))
+            var sceneItems = SceneRanges.ResolveEffectiveRanges(rows.Scenes[movieId].ToList(), rows.Durations.GetValueOrDefault(movieId))
                 .Select(r => new SceneItem(r.Scene.Id, r.Position, "", r.Scene.Title, r.Scene.StartSeconds, r.Scene.EndSeconds, r.EffectiveEndSeconds)
                 {
                     Actors = r.Scene.SceneActors.Select(sa => new SceneActorItem(sa.ActorId, sa.MovieActor.Actor.DisplayName)).ToList(),
                 })
                 .ToList();
-            var highlightItems = HighlightRanges.Order(highlights[movieId].ToList())
+            var highlightItems = HighlightRanges.Order(rows.Highlights[movieId].ToList())
                 .Select((h, i) => new HighlightItem(h.Id, i + 1, "", h.Title, h.StartSeconds, h.EndSeconds, h.IsFavorite, 0)
                 {
                     Actors = h.HighlightActors.Select(ha => new SceneActorItem(ha.ActorId, ha.MovieActor.Actor.DisplayName)).ToList(),
                 })
                 .ToList();
-            var apexItems = apexes[movieId]
+            var apexItems = rows.Apexes[movieId]
                 .Select((a, i) => new ApexItem(a.Id, i + 1, a.Seconds, [])
                 {
                     Actors = a.ApexActors.Select(aa => new SceneActorItem(aa.ActorId, aa.MovieActor.Actor.DisplayName)).ToList(),
                 })
                 .ToList();
-            result[movieId] = (casts[movieId], sceneItems, highlightItems, apexItems);
+            result[movieId] = (cast, sceneItems, highlightItems, apexItems);
         }
         return result;
     }
@@ -222,6 +232,19 @@ public static class ClipAssignments
             id => (IReadOnlyList<SceneActorItem>)byMovie[id].OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ToList());
     }
 }
+
+/// <summary>Movies' clips as stored, each with its own actors, and what they are resolved with. <see cref="Casts"/> has an
+/// entry, ordered by name, for every movie asked for.</summary>
+public sealed record MovieClipRows(
+    IReadOnlyDictionary<int, IReadOnlyList<SceneActorItem>> Casts,
+    IReadOnlyDictionary<int, double?> Durations,
+    ILookup<int, Scene> Scenes,
+    ILookup<int, MovieHighlight> Highlights,
+    ILookup<int, MovieApex> Apexes);
+
+/// <summary>What <see cref="ClipAssignments.LoadClipsAsync"/> loaded; <see cref="EffectiveActors"/> has an entry for every
+/// movie asked for.</summary>
+public sealed record LoadedMovieClips(MovieClipRows Rows, IReadOnlyDictionary<int, ClipActorsResult> EffectiveActors);
 
 /// <summary>What <see cref="ClipAssignments.LoadClipMediaVersionsAsync"/> loaded.</summary>
 public sealed class ClipMediaVersions(

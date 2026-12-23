@@ -1,7 +1,9 @@
 using Javbuddy.Tests.TestSupport;
+using Microsoft.AspNetCore.Components.Server;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Javbuddy.E2ETests.Fixtures;
 
@@ -35,6 +37,11 @@ public sealed class JavbuddyAppFactory : WebApplicationFactory<Program>
     // appsettings.Development.json; IsolatedAppSettings neutralizes it without changing environment.
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        // The app keeps only a few disconnected circuits, for 30 seconds. The pages earlier tests closed can take all of
+        // those places, and a test that loses its connection then gets a new circuit instead of its own back.
+        builder.ConfigureServices(services =>
+            services.PostConfigure<CircuitOptions>(options => options.DisconnectedCircuitMaxRetained = 100));
+
         IsolatedAppSettings.Apply(builder, _root);
         foreach (var (key, value) in IntegrationSettings)
         {

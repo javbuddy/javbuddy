@@ -60,8 +60,8 @@ public interface IMovieHighlightService
     /// fixed number of queries however many movies there are. Every id is in the result.</summary>
     Task<IReadOnlyDictionary<int, IReadOnlyList<HighlightItem>>> GetHighlightsForMoviesAsync(IReadOnlyCollection<int> movieIds, CancellationToken ct = default);
 
-    /// <summary>As above, from effective actors the caller already loaded for the same movies.</summary>
-    Task<IReadOnlyDictionary<int, IReadOnlyList<HighlightItem>>> GetHighlightsForMoviesAsync(IReadOnlyCollection<int> movieIds, IReadOnlyDictionary<int, ClipActorsResult> effective, CancellationToken ct = default);
+    /// <summary>As above, from clips the caller already loaded for the same movies.</summary>
+    Task<IReadOnlyDictionary<int, IReadOnlyList<HighlightItem>>> GetHighlightsForMoviesAsync(IReadOnlyCollection<int> movieIds, LoadedMovieClips clips, CancellationToken ct = default);
 
     /// <summary>The cast the highlight form picks actors from.</summary>
     Task<ApexActorOptions> GetActorOptionsAsync(int movieId, CancellationToken ct = default);
@@ -97,25 +97,24 @@ public class MovieHighlightService(IDbContextFactory<AppDbContext> dbFactory, IH
     {
         var movies = movieIds.Distinct().ToList();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await GetHighlightsForMoviesAsync(db, movies, await ClipAssignments.LoadEffectiveActorsAsync(db, movies, ct), ct);
+        return await GetHighlightsForMoviesAsync(db, movies, await ClipAssignments.LoadClipsAsync(db, movies, ct), ct);
     }
 
-    public async Task<IReadOnlyDictionary<int, IReadOnlyList<HighlightItem>>> GetHighlightsForMoviesAsync(IReadOnlyCollection<int> movieIds, IReadOnlyDictionary<int, ClipActorsResult> effective, CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<int, IReadOnlyList<HighlightItem>>> GetHighlightsForMoviesAsync(IReadOnlyCollection<int> movieIds, LoadedMovieClips clips, CancellationToken ct = default)
     {
         var movies = movieIds.Distinct().ToList();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await GetHighlightsForMoviesAsync(db, movies, effective, ct);
+        return await GetHighlightsForMoviesAsync(db, movies, clips, ct);
     }
 
-    private async Task<IReadOnlyDictionary<int, IReadOnlyList<HighlightItem>>> GetHighlightsForMoviesAsync(AppDbContext db, List<int> movies, IReadOnlyDictionary<int, ClipActorsResult> effective, CancellationToken ct)
+    private async Task<IReadOnlyDictionary<int, IReadOnlyList<HighlightItem>>> GetHighlightsForMoviesAsync(AppDbContext db, List<int> movies, LoadedMovieClips clips, CancellationToken ct)
     {
-        var highlightsByMovie = (await db.ReadSnapshotAsync(() => db.MovieHighlights.AsNoTracking()
-                .Include(h => h.HighlightTags).ThenInclude(ht => ht.Tag).ThenInclude(t => t.ParentTag)
-                .Include(h => h.HighlightActors).ThenInclude(ha => ha.MovieActor).ThenInclude(ma => ma.Actor)
-                .Where(h => movies.Contains(h.MovieId))
-                .ToListAsync(ct), ct))
-            .ToLookup(h => h.MovieId);
-        var ids = highlightsByMovie.SelectMany(g => g).Select(h => h.Id).ToList();
+        var ids = movies.SelectMany(id => clips.Rows.Highlights[id]).Select(h => h.Id).ToList();
+        var tagsByHighlight = (await db.HighlightTags.AsNoTracking()
+                .Where(ht => ids.Contains(ht.HighlightId))
+                .Select(ht => new { ht.HighlightId, Tag = new SceneTagItem(ht.TagId, ht.Tag.Name, ht.Tag.ParentTag != null ? ht.Tag.ParentTag.Name : null) { PropagatesDown = ht.PropagatesDown } })
+                .ToListAsync(ct))
+            .ToLookup(ht => ht.HighlightId, ht => ht.Tag);
         var exclusions = (await db.HighlightTagExclusions.AsNoTracking().Where(e => movies.Contains(e.MovieId)).Select(e => new { e.HighlightId, e.TagId }).ToListAsync(ct))
             .ToLookup(e => e.HighlightId, e => e.TagId);
         // Only media /highlight-image would serve counts (as for scenes).
@@ -125,23 +124,20 @@ public class MovieHighlightService(IDbContextFactory<AppDbContext> dbFactory, IH
         long? MediaVersion(MovieHighlight highlight, string variant) =>
             media.Of(highlight.Id, variant, HighlightMediaService.Window(highlight.StartSeconds, highlight.EndSeconds, sources.GetValueOrDefault(highlight.MovieId)));
 
-        var castCounts = (await db.MovieActors.Where(ma => movies.Contains(ma.MovieId)).GroupBy(ma => ma.MovieId).Select(g => new { MovieId = g.Key, Count = g.Count() }).ToListAsync(ct))
-            .ToDictionary(g => g.MovieId, g => g.Count);
         return movies.ToDictionary(movieId => movieId, movieId =>
         {
-            var ordered = HighlightRanges.Order(highlightsByMovie[movieId].ToList());
+            var ordered = HighlightRanges.Order(clips.Rows.Highlights[movieId].ToList());
             var lanes = HighlightRanges.AssignLanes(ordered.Select(h => (h.StartSeconds, h.EndSeconds)).ToList());
-            var castCount = castCounts.GetValueOrDefault(movieId);
+            var castCount = clips.Rows.Casts[movieId].Count;
             return (IReadOnlyList<HighlightItem>)ordered
                 .Select((h, i) =>
                 {
-                    var effectiveActors = effective[movieId].Highlights.GetValueOrDefault(h.Id, EffectiveActors.None);
+                    var effectiveActors = clips.EffectiveActors[movieId].Highlights.GetValueOrDefault(h.Id, EffectiveActors.None);
                     var actors = h.HighlightActors
                         .Select(ha => new SceneActorItem(ha.ActorId, ha.MovieActor.Actor.DisplayName))
                         .OrderBy(actor => actor.Name, StringComparer.OrdinalIgnoreCase)
                         .ToList();
-                    var tags = h.HighlightTags
-                        .Select(ht => new SceneTagItem(ht.TagId, ht.Tag.Name, ht.Tag.ParentTag?.Name) { PropagatesDown = ht.PropagatesDown })
+                    var tags = tagsByHighlight[h.Id]
                         .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
                         .ToList();
                     return new HighlightItem(h.Id, i + 1,

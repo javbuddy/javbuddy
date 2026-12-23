@@ -84,8 +84,8 @@ public interface IMovieApexService
     /// number of queries however many movies there are. Every id is in the result.</summary>
     Task<IReadOnlyDictionary<int, IReadOnlyList<ApexItem>>> GetApexesForMoviesAsync(IReadOnlyCollection<int> movieIds, CancellationToken ct = default);
 
-    /// <summary>As above, from effective actors the caller already loaded for the same movies.</summary>
-    Task<IReadOnlyDictionary<int, IReadOnlyList<ApexItem>>> GetApexesForMoviesAsync(IReadOnlyCollection<int> movieIds, IReadOnlyDictionary<int, ClipActorsResult> effective, CancellationToken ct = default);
+    /// <summary>As above, from clips the caller already loaded for the same movies.</summary>
+    Task<IReadOnlyDictionary<int, IReadOnlyList<ApexItem>>> GetApexesForMoviesAsync(IReadOnlyCollection<int> movieIds, LoadedMovieClips clips, CancellationToken ct = default);
 
     /// <summary>The cast the apex form picks actors from.</summary>
     Task<ApexActorOptions> GetActorOptionsAsync(int movieId, CancellationToken ct = default);
@@ -133,25 +133,24 @@ public class MovieApexService(
     {
         var movies = movieIds.Distinct().ToList();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await GetApexesForMoviesAsync(db, movies, await ClipAssignments.LoadEffectiveActorsAsync(db, movies, ct), ct);
+        return await GetApexesForMoviesAsync(db, movies, await ClipAssignments.LoadClipsAsync(db, movies, ct), ct);
     }
 
-    public async Task<IReadOnlyDictionary<int, IReadOnlyList<ApexItem>>> GetApexesForMoviesAsync(IReadOnlyCollection<int> movieIds, IReadOnlyDictionary<int, ClipActorsResult> effective, CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<int, IReadOnlyList<ApexItem>>> GetApexesForMoviesAsync(IReadOnlyCollection<int> movieIds, LoadedMovieClips clips, CancellationToken ct = default)
     {
         var movies = movieIds.Distinct().ToList();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return await GetApexesForMoviesAsync(db, movies, effective, ct);
+        return await GetApexesForMoviesAsync(db, movies, clips, ct);
     }
 
-    private async Task<IReadOnlyDictionary<int, IReadOnlyList<ApexItem>>> GetApexesForMoviesAsync(AppDbContext db, List<int> movies, IReadOnlyDictionary<int, ClipActorsResult> effective, CancellationToken ct)
+    private async Task<IReadOnlyDictionary<int, IReadOnlyList<ApexItem>>> GetApexesForMoviesAsync(AppDbContext db, List<int> movies, LoadedMovieClips clips, CancellationToken ct)
     {
-        var apexes = await db.ReadSnapshotAsync(() => db.MovieApexes.AsNoTracking()
-            .Include(a => a.ApexTags).ThenInclude(at => at.Tag).ThenInclude(t => t.ParentTag)
-            .Include(a => a.ApexActors).ThenInclude(aa => aa.MovieActor).ThenInclude(ma => ma.Actor)
-            .Where(a => movies.Contains(a.MovieId))
-            .OrderBy(a => a.Seconds).ThenBy(a => a.Id)
-            .ToListAsync(ct), ct);
-        var ids = apexes.Select(a => a.Id).ToList();
+        var ids = movies.SelectMany(id => clips.Rows.Apexes[id]).Select(a => a.Id).ToList();
+        var tags = (await db.ApexTags.AsNoTracking()
+                .Where(at => ids.Contains(at.ApexId))
+                .Select(at => new { at.ApexId, Tag = new SceneTagItem(at.TagId, at.Tag.Name, at.Tag.ParentTag != null ? at.Tag.ParentTag.Name : null) })
+                .ToListAsync(ct))
+            .ToLookup(at => at.ApexId, at => at.Tag);
         var exclusions = (await db.ApexTagExclusions.AsNoTracking().Where(e => movies.Contains(e.MovieId)).Select(e => new { e.ApexId, e.TagId }).ToListAsync(ct))
             .ToLookup(e => e.ApexId, e => e.TagId);
         // Only media /apex-image would serve counts (as for highlights): a variant the current cache mode
@@ -163,16 +162,12 @@ public class MovieApexService(
         var sources = await ClipMediaSource.LoadAsync(db, media.IsEmpty ? [] : movies, ct);
         long? MediaVersion(MovieApex apex, string variant) => media.Of(apex.Id, variant, ApexMediaService.Window(apex.Seconds, sources.GetValueOrDefault(apex.MovieId)));
 
-        var castCounts = (await db.MovieActors.Where(ma => movies.Contains(ma.MovieId)).GroupBy(ma => ma.MovieId).Select(g => new { MovieId = g.Key, Count = g.Count() }).ToListAsync(ct))
-            .ToDictionary(g => g.MovieId, g => g.Count);
         var defaultWindow = await GetDefaultWindowAsync(ct);
-        var apexesByMovie = apexes.ToLookup(a => a.MovieId);
         return movies.ToDictionary(movieId => movieId, movieId =>
         {
-            var castCount = castCounts.GetValueOrDefault(movieId);
-            return (IReadOnlyList<ApexItem>)apexesByMovie[movieId]
-                .Select((a, i) => new ApexItem(a.Id, i + 1, a.Seconds, a.ApexTags
-                    .Select(at => new SceneTagItem(at.TagId, at.Tag.Name, at.Tag.ParentTag?.Name))
+            var castCount = clips.Rows.Casts[movieId].Count;
+            return (IReadOnlyList<ApexItem>)clips.Rows.Apexes[movieId]
+                .Select((a, i) => new ApexItem(a.Id, i + 1, a.Seconds, tags[a.Id]
                     .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
                     .ToList())
                 {
@@ -182,7 +177,7 @@ public class MovieApexService(
                         .Select(aa => new SceneActorItem(aa.ActorId, aa.MovieActor.Actor.DisplayName))
                         .OrderBy(actor => actor.Name, StringComparer.OrdinalIgnoreCase)
                         .ToList(),
-                    EffectiveActors = effective[movieId].Apexes.GetValueOrDefault(a.Id, EffectiveActors.None),
+                    EffectiveActors = clips.EffectiveActors[movieId].Apexes.GetValueOrDefault(a.Id, EffectiveActors.None),
                     CastCount = castCount,
                     ThumbVersion = MediaVersion(a, SceneMediaService.VariantThumb),
                     PreviewVersion = MediaVersion(a, SceneMediaService.VariantPreview),

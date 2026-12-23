@@ -47,9 +47,11 @@ public class ActorDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, 
     public async Task<List<Movie>> GetMoviesAsync(int actorId, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
+        // IN rather than EXISTS, as in the Movies grid's actor filter: SQLite checks an EXISTS for every movie in the library.
+        var linkedMovieIds = db.MovieActors.Where(link => link.ActorId == actorId).Select(link => link.MovieId);
         var rows = await db.ReadSnapshotAsync(() => db.Movies
             .AsNoTracking()
-            .Where(m => m.MovieActors.Any(link => link.ActorId == actorId))
+            .Where(m => linkedMovieIds.Contains(m.Id))
             .OrderByDescending(m => m.CreatedAt)
             .Select(m => new
             {
