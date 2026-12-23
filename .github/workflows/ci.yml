@@ -21,6 +21,10 @@ permissions:
 env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
+  # MSBuild reads this as a property, so every restore below, also those inside build, test and format, fails
+  # when a packages.lock.json is out of date instead of updating it. The fix: CONTRIBUTING.md, "Package lock
+  # files". (The Dockerfile sets its own.)
+  RestoreLockedMode: true
 
 jobs:
   format:

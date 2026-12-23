@@ -34,6 +34,22 @@ dotnet test Javbuddy.E2ETests/Javbuddy.E2ETests.csproj
 
 Tests never read files from your machine: they build their own fixtures in a temp directory or use `Javbuddy.Tests/TestSupport/TestDbContextFactory.cs`. A new non-trivial service method gets an xUnit test, and a new shared component gets a bUnit test.
 
+### Package lock files
+
+Each project's `packages.lock.json` lists the exact version and hash of every NuGet package it uses. A local build updates the files when you change a package; commit them with the change. CI and the Docker build only accept what is in them: a version that doesn't match fails the restore with `NU1004`, and a package whose content changed with `NU1403`.
+
+To fix `NU1004`, update all four files and commit them:
+
+```bash
+dotnet restore Javbuddy.slnx --force-evaluate
+```
+
+Don't do that for an `NU1403` on a version nobody changed: the package isn't the one that was reviewed, so find out why first.
+
+- **Dependabot PRs.** Dependabot updates only the lock file of the project that references the package itself. The test, E2E and benchmark projects get the app's packages through it, so a PR that bumps one of those fails until you check it out, run the command above and push the result. Put `[dependabot skip]` in that commit's message, or Dependabot stops rebasing the PR.
+- **.NET SDK updates** don't touch the lock files. `Microsoft.AspNetCore.App.Internal.Assets` (`blazor.web.js`) normally follows the SDK's patch version; `Directory.Packages.props` pins it instead, so update it together with the other ASP.NET Core packages.
+- **Runtime identifiers.** The app's lock file has a section for each platform the image is built for (`RuntimeIdentifiers` in `Javbuddy.csproj`). `dotnet restore -r` doesn't work in locked mode; restore without it and pass `-r` to `dotnet publish --no-restore`, as the `Dockerfile` does.
+
 ## Conventions
 
 - Layering, UI patterns, database migrations and the codebase layout are written down in [Architecture](docs/architecture.md), [UI guidelines](docs/ui-guidelines.md), [Database workflow](docs/database-workflow.md) and the [Codebase map](docs/codebase-map.md). Read the ones your change touches.

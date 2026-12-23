@@ -17,7 +17,9 @@
     <!-- A moderate, high or critical advisory on any package, transitive ones included, fails restore. -->
     <NuGetAuditMode>all</NuGetAuditMode>
     <WarningsAsErrors>$(WarningsAsErrors);NU1902;NU1903;NU1904</WarningsAsErrors>
-    <!-- packages.lock.json records what each project resolved; CI keys its NuGet cache on them. -->
+    <!-- packages.lock.json records what each project resolved. A local restore updates it; CI and the
+         Dockerfile restore in locked mode, which fails instead (see CONTRIBUTING.md, "Package lock files").
+         CI also keys its NuGet cache on them. -->
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
 
