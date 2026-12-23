@@ -370,7 +370,7 @@
         activeLightboxIndex = -1;
     }
 
-    private async Task CreateAlbumAsync()
+    private Task CreateAlbumAsync() => UiGuard.RunAsync(async () =>
     {
         var actorId = ActorId;
         var created = await PhotoService.CreateAlbumAsync(actorId, newAlbumName);
@@ -380,17 +380,17 @@
         await ReloadAsync();
         // Not when another actor was opened meanwhile: the album isn't theirs.
         if (created.Album is not null && actorId == ActorId) SelectAlbum(created.Album);
-    }
+    }, Logger, e => errorMessage = e, "Could not create the album");
 
-    private async Task RenameAlbumAsync()
+    private Task RenameAlbumAsync() => UiGuard.RunAsync(async () =>
     {
         if (activeAlbumId is not { } albumId) return;
         var result = await PhotoService.RenameAlbumAsync(ActorId, albumId, renameAlbumName);
         errorMessage = result.Success ? null : result.ErrorMessage;
         if (result.Success) await ReloadAsync();
-    }
+    }, Logger, e => errorMessage = e, "Could not rename the album");
 
-    private async Task DeleteAlbumAsync()
+    private Task DeleteAlbumAsync() => UiGuard.RunAsync(async () =>
     {
         if (activeAlbumId is not { } albumId) return;
         var result = await PhotoService.DeleteAlbumAsync(ActorId, albumId);
@@ -398,9 +398,9 @@
         if (!result.Success) return;
         ShowAll();
         await ReloadAsync();
-    }
+    }, Logger, e => errorMessage = e, "Could not delete the album");
 
-    private async Task MovePhotoAsync(int photoId, string? rawAlbumId)
+    private Task MovePhotoAsync(int photoId, string? rawAlbumId) => UiGuard.RunAsync(async () =>
     {
         int? albumId = int.TryParse(rawAlbumId, out var parsedAlbumId) ? parsedAlbumId : null;
         var result = await PhotoService.MovePhotoAsync(ActorId, photoId, albumId);
@@ -425,9 +425,9 @@
                 }
             }
         }
-    }
+    }, Logger, e => errorMessage = e, "Could not move the photo");
 
-    private async Task DeletePhotoAsync(int photoId)
+    private Task DeletePhotoAsync(int photoId) => UiGuard.RunAsync(async () =>
     {
         var result = await PhotoService.DeletePhotoAsync(ActorId, photoId);
         errorMessage = result.Success ? null : result.ErrorMessage;
@@ -446,7 +446,7 @@
                 }
             }
         }
-    }
+    }, Logger, e => errorMessage = e, "Could not delete the photo");
 
     private async Task OpenPortraitEditorAsync(int photoId)
     {

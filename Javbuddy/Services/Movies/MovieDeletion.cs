@@ -3,6 +3,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
 
 namespace Javbuddy.Services.Movies;
@@ -23,8 +24,11 @@ public static class MovieDeletion
         IActorPhotoService actorPhotos,
         IMovieCoverCropCache coverCrops,
         MovieChangeNotifier movieChangeNotifier,
+        DatabaseMaintenanceGate maintenanceGate,
         CancellationToken ct = default)
     {
+        // Refused before the folder goes when its record couldn't be deleted after it.
+        using var access = deleteFiles ? maintenanceGate.EnterSharedOrThrow() : null;
         if (deleteFiles && await MovieFolderDeletion.DeleteAsync(folderResolver, db, movie.Id, movie.Code, ct) is { } error)
         {
             return OperationResult.Fail(error);

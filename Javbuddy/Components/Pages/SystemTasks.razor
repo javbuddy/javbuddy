@@ -66,6 +66,10 @@ else
                 <span class="tasks-name-cell">
                     @row.Name
                     <span class="tasks-info-icon" title="@row.Description" aria-label="@row.Description"></span>
+                    @if (canCompactDatabase && row.Name == DatabaseMaintenanceTask.TaskName)
+                    {
+                        <button type="button" class="tasks-compact-btn" disabled="@runningTasks.Contains(row.Name)" @onclick="() => confirmCompact = true">Compact database</button>
+                    }
                 </span>
                 <span data-label="Interval">@FormatInterval(row.Interval)</span>
                 <span data-label="Last Execution">
@@ -90,6 +94,10 @@ else
     </div>
 }
 
+@if (compactResult is { } compacted)
+{
+    <div class="alert @(compacted.Success ? "alert-success" : "alert-danger")" role="@(compacted.Success ? "status" : "alert")" style="max-width: 640px;">@compacted.Message</div>
+}
 @if (justQueued is not null)
 {
     <div class="alert alert-info" style="max-width: 640px;">@justQueued queued.</div>
@@ -186,6 +194,15 @@ else
     </div>
 }
 
+@if (confirmCompact)
+{
+    <DeleteConfirmDialog Title="Compact the database?" ConfirmText="Compact"
+                         Message="Rebuilds the database file without the space deleted data left behind, so that data is no longer in the file or in new backups. Existing backups keep it."
+                         OnConfirm="CompactAsync" OnCancel="() => confirmCompact = false">
+        <p class="tasks-compact-note">It starts once other background work has finished. While it runs, which can take minutes on a large database, changes can't be saved.</p>
+    </DeleteConfirmDialog>
+}
+
 @code {
     private List<ScheduledTaskRow>? scheduledRows;
     private List<ScheduledTaskRun>? history;
@@ -194,6 +211,11 @@ else
     private string? justQueued;
     private string? alreadyRunningNotice;
     private string? actionError;
+    private bool canCompactDatabase;
+    private bool confirmCompact;
+    // The compaction started here: its run while it's going, then how it ended (this page shows no other run's result text).
+    private int? compactRunId;
+    private (bool Success, string Message)? compactResult;
     // Run starts/ends/cancels can land together (a task ends and the next queued one starts): one reload in flight at
     // a time, with at most one more after it.
     private readonly RefreshCoalescer reload = new();
@@ -322,9 +344,37 @@ else
     {
         scheduledRows = overview.Rows.ToList();
         history = overview.History.ToList();
+        canCompactDatabase = overview.CanCompactDatabase;
+        ShowCompactResult();
     }
 
-    private async Task RunNow(string taskName)
+    private void ShowCompactResult()
+    {
+        if (compactRunId is { } runId && history?.FirstOrDefault(r => r.Id == runId) is { EndedAt: not null } run)
+        {
+            compactRunId = null;
+            compactResult = ScheduledTaskOutcomes.Of(run) == ScheduledTaskOutcome.Succeeded
+                ? (true, $"Compacting the database: {run.ResultSummary}.")
+                : (false, run.ErrorMessage ?? "Compacting the database failed.");
+        }
+    }
+
+    private Task RunNow(string taskName) => QueueAsync(taskName, () => TaskLauncher.QueueAndWaitUntilRecordedAsync(taskName));
+
+    private Task CompactAsync()
+    {
+        confirmCompact = false;
+        compactRunId = null;
+        compactResult = null;
+        var clickedAt = DateTime.UtcNow;
+        return QueueAsync(DatabaseMaintenanceTask.TaskName, TaskLauncher.QueueDatabaseCompactionAsync, () =>
+        {
+            // The newest run is this one (a task has one run at a time), unless its row couldn't be saved.
+            compactRunId = history?.FirstOrDefault(r => r.TaskName == DatabaseMaintenanceTask.TaskName && r.QueuedAt >= clickedAt)?.Id;
+        });
+    }
+
+    private async Task QueueAsync(string taskName, Func<Task<bool>> queue, Action? onQueued = null)
     {
         alreadyRunningNotice = null;
         noticeExpiry.Cancel();
@@ -336,12 +386,18 @@ else
         {
             // Queued on application-owned background execution so the run keeps going (and gets
             // recorded) even after this click handler returns — a full sync can take minutes.
-            var queued = await TaskLauncher.QueueAndWaitUntilRecordedAsync(taskName);
+            var queued = await queue();
             if (!queued) justQueued = null;
 
             // The "queued" row exists now, so the refresh finds it.
             runningTasks.Remove(taskName);
             await LoadAsync();
+            if (queued && onQueued is not null)
+            {
+                onQueued();
+                // Already over by the time its row was read.
+                ShowCompactResult();
+            }
             // The page was left meanwhile: a timer started now would outlive it.
             if (disposed) return;
             // After the load, which clears the notice: it stays until the running task's next update, or 5 s at most.

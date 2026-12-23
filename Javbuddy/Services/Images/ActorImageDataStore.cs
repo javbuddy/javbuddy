@@ -36,6 +36,9 @@ public interface IActorImageDataStore
 
     void PurgeStaging();
 
+    /// <summary>The local folder staged originals wait in, which exists only while there are any or after there were.</summary>
+    string StagingPath { get; }
+
     Task<byte[]?> ReadAsync(Guid storageId, string? extension, CancellationToken ct = default);
 
     /// <summary>Null when there are no stored bytes for storageId. The caller disposes the result.</summary>
@@ -55,17 +58,17 @@ public sealed record StoredActorImageSource(Guid StorageId, string Extension, Da
 public sealed class ActorImageDataStore : IActorImageDataStore, IDisposable
 {
     private readonly IObjectStore store;
-    private string TempPath { get; }
+    public string StagingPath { get; }
 
     /// <summary>stagingPath defaults to a new folder under the OS temp directory, unique to this instance: a fixed
     /// one was shared by every Javbuddy process on the host (and every app a test run hosts), so one starting up
     /// purged another's in-flight uploads between staging and commit, and the photo was saved without its original.
-    /// Leftovers of a killed run are swept at the next start (StartupTempFiles, the javbuddy-* entries). Tests pass
+    /// Leftovers of a killed run are swept at the next start (StartupTempFiles, and Library Maintenance after a week). Tests pass
     /// their own path, which the constructor purges.</summary>
     public ActorImageDataStore(IObjectStoreProvider stores, string? stagingPath = null)
     {
         store = stores.Get(ObjectStoreArea.ActorImages);
-        TempPath = stagingPath ?? Path.Combine(Path.GetTempPath(), $"javbuddy-actor-image-staging-{Guid.NewGuid():N}");
+        StagingPath = stagingPath ?? Path.Combine(Path.GetTempPath(), $"javbuddy-actor-image-staging-{Guid.NewGuid():N}");
         PurgeStaging();
     }
 
@@ -76,16 +79,16 @@ public sealed class ActorImageDataStore : IActorImageDataStore, IDisposable
     {
         var ext = GetExtension(bytes.Span);
         var name = storageId.ToString("N");
-        var tempFile = Path.Combine(TempPath, name + ext);
-        Directory.CreateDirectory(TempPath);
+        var tempFile = Path.Combine(StagingPath, name + ext);
+        Directory.CreateDirectory(StagingPath);
         await File.WriteAllBytesAsync(tempFile, bytes, ct);
         return ext;
     }
 
     public async Task StageAsync(Guid storageId, Stream content, string extension, CancellationToken ct = default)
     {
-        Directory.CreateDirectory(TempPath);
-        await using var file = File.Create(Path.Combine(TempPath, storageId.ToString("N") + extension));
+        Directory.CreateDirectory(StagingPath);
+        await using var file = File.Create(Path.Combine(StagingPath, storageId.ToString("N") + extension));
         await content.CopyToAsync(file, ct);
     }
 
@@ -123,9 +126,9 @@ public sealed class ActorImageDataStore : IActorImageDataStore, IDisposable
     {
         try
         {
-            if (Directory.Exists(TempPath))
+            if (Directory.Exists(StagingPath))
             {
-                Directory.Delete(TempPath, recursive: true);
+                Directory.Delete(StagingPath, recursive: true);
             }
         }
         catch (IOException)
@@ -217,8 +220,8 @@ public sealed class ActorImageDataStore : IActorImageDataStore, IDisposable
     }
 
     private string? FindStaged(Guid storageId) =>
-        Directory.Exists(TempPath)
-            ? Directory.EnumerateFiles(TempPath, storageId.ToString("N") + ".*", SearchOption.TopDirectoryOnly).FirstOrDefault()
+        Directory.Exists(StagingPath)
+            ? Directory.EnumerateFiles(StagingPath, storageId.ToString("N") + ".*", SearchOption.TopDirectoryOnly).FirstOrDefault()
             : null;
 
     private static string GetExtension(ReadOnlySpan<byte> bytes)

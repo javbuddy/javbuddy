@@ -35,7 +35,8 @@ public class TorrentGrabService(
     IHttpClientFactory httpClientFactory,
     IDbContextFactory<AppDbContext> dbFactory,
     TorrentChangeNotifier changeNotifier,
-    JavbuddyMetrics metrics) : ITorrentGrabService
+    JavbuddyMetrics metrics,
+    DatabaseMaintenanceGate maintenanceGate) : ITorrentGrabService
 {
     private const string NoRedirectClientName = "NoRedirect";
     private const int MaxRedirects = 5;
@@ -56,6 +57,8 @@ public class TorrentGrabService(
             return RecordOutcome(new OperationResult(false, "This release has no magnet or download URL."));
         }
 
+        // Refused before qBittorrent gets the torrent when the row that tracks it couldn't be saved.
+        using var access = maintenanceGate.EnterSharedOrThrow();
         QBittorrentAddResult addResult;
 
         if (url.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase))

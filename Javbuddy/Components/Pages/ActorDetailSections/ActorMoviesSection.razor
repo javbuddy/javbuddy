@@ -3,6 +3,7 @@
 @using Javbuddy.Services.Actors
 @using Javbuddy.Services.Movies
 @inject IMovieService MovieService
+@inject ILogger<ActorMoviesSection> Logger
 
 @* Actor Detail's Movies section: the actor's filmography as a windowed poster grid, with the Movies page's filter
    toolbar and sort (applied in memory over the movies the page loaded), a heart on each poster and the remembered
@@ -60,7 +61,12 @@
     </div>
 </section>
 
+<ActionErrorNotice @bind-Message="actionError" />
+
 @code {
+    // A heart that couldn't be saved.
+    private string? actionError;
+
     /// <summary>The actor's route name: the movie links carry it back to this actor, and a new one starts the
     /// filters and the grid over.</summary>
     [Parameter, EditorRequired] public string RouteName { get; set; } = "";
@@ -336,7 +342,7 @@
     };
 
     // Flips the heart from the returned value, like the Movies grid.
-    private async Task ToggleMovieFavorite(Movie movie)
+    private Task ToggleMovieFavorite(Movie movie) => UiGuard.RunAsync(async () =>
     {
         var isFavorite = await MovieService.ToggleFavoriteAsync(movie.Id);
         // A card of the first window may have given way to the loaded movie's meanwhile.
@@ -347,7 +353,7 @@
         if (Loading) heartsWhileLoading[movie.Id] = (movie.IsFavorite, movie.FavoritedAt);
         // Changed in place, so the view key can't see it; the Favorites filter and sort have to re-run.
         viewStale = true;
-    }
+    }, Logger, e => actionError = e, "Could not change the favorite");
 
     internal static string ScrollStorageKey(string? routeName) => $"javbuddy-actor-detail-scroll-{routeName}";
 

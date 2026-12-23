@@ -3,6 +3,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Nfo;
@@ -192,7 +193,8 @@ public class MovieService(
     ILocalNfoStore nfoStore,
     IActorImageCacheService actorImageCache,
     IActorPhotoService actorPhotos,
-    IMovieCoverCropCache coverCrops) : IMovieService
+    IMovieCoverCropCache coverCrops,
+    DatabaseMaintenanceGate maintenanceGate) : IMovieService
 {
     public Task<OperationResult> SetPrimaryFileAsync(int movieId, int fileId, CancellationToken ct = default) =>
         UpdateFileAsync(movieId, fileId, new MovieFileEdit(SetPrimary: true), ct);
@@ -324,7 +326,7 @@ public class MovieService(
         var tracked = await db.Movies.FindAsync([movieId], ct);
         if (tracked is null) return OperationResult.Ok();
 
-        return await MovieDeletion.DeleteAsync(db, tracked, deleteFiles, folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, ct);
+        return await MovieDeletion.DeleteAsync(db, tracked, deleteFiles, folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, maintenanceGate, ct);
     }
 
     public async Task<MovieFolderDeletePreview> GetFolderDeletePreviewAsync(int movieId, CancellationToken ct = default)

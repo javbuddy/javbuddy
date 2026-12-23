@@ -132,6 +132,9 @@ public static class ServiceRegistration
             options.AddInterceptors(sp.GetRequiredService<ClipActorStaleInterceptor>());
             // Drops the Movies grid's cached library facets after a save that changes what they list.
             options.AddInterceptors(sp.GetRequiredService<LibraryFacetsInvalidationInterceptor>());
+            // Says that maintenance is running when that's why a save got no lock; last, since it replaces the exception.
+            if (provider == DatabaseProvider.Sqlite)
+                options.AddInterceptors(new DatabaseMaintenanceInterceptor(sp.GetRequiredService<DatabaseMaintenanceGate>()));
         });
 
         builder.Services
@@ -385,6 +388,7 @@ public static class ServiceRegistration
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<TaskActivityTracker>();
         services.AddSingleton<DatabaseMaintenanceGate>();
+        services.AddSingleton(TempFolders.FromEnvironment());
         // Application-owned execution for user-triggered jobs that must outlive their page;
         // hosted so shutdown cancels in-flight jobs and waits for them.
         services.AddSingleton<BackgroundJobRunner>();

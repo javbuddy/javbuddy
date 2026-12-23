@@ -1,3 +1,4 @@
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tags;
@@ -182,6 +183,11 @@ public sealed class ClipEditorState(
             {
                 Error = failure;
             }
+        }
+        catch (DatabaseMaintenanceException ex)
+        {
+            // Left to the error boundary around the editor, it would take the open form with it.
+            Error = ex.Message;
         }
         finally
         {

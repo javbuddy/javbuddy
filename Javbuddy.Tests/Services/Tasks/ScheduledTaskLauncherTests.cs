@@ -276,4 +276,37 @@ public class ScheduledTaskLauncherTests
 
         Assert.True(await launcher.QueueAndWaitUntilRecordedAsync("Nope"));
     }
+
+    [SqliteFact]
+    public async Task QueueDatabaseCompactionAsync_RunsDatabaseMaintenance_VacuumingAnyway()
+    {
+        using var factory = new TestDbContextFactory();
+        var gate = new DatabaseMaintenanceGate();
+        var maintenance = TestServices.DatabaseMaintenanceTask(factory, gate);
+        var (launcher, runner) = CreateLauncher(factory, gate, maintenance);
+
+        Assert.True(await launcher.QueueDatabaseCompactionAsync());
+        await launcher.QueueAndWaitAsync(DatabaseMaintenanceTask.TaskName).WaitAsync(TimeSpan.FromSeconds(30));
+        await runner.StopAsync(CancellationToken.None);
+
+        Assert.True(maintenance.Compact);
+        await using var db = await factory.CreateDbContextAsync();
+        var run = await db.ScheduledTaskRuns.OrderBy(r => r.Id).FirstAsync();
+        Assert.Equal(DatabaseMaintenanceTask.TaskName, run.TaskName);
+        Assert.StartsWith("optimized statistics, vacuumed ", run.ResultSummary);
+    }
+
+    [Fact]
+    public async Task QueueDatabaseCompactionAsync_WhileMaintenanceRuns_IsRefused()
+    {
+        using var factory = new TestDbContextFactory();
+        var release = new TaskCompletionSource<string?>();
+        var (launcher, _) = CreateLauncher(factory, new FakeTask(DatabaseMaintenanceTask.TaskName, _ => release.Task));
+        Assert.True(await launcher.QueueAndWaitUntilRecordedAsync(DatabaseMaintenanceTask.TaskName));
+
+        Assert.False(await launcher.QueueDatabaseCompactionAsync());
+
+        release.SetResult(null);
+        await launcher.QueueAndWaitAsync(DatabaseMaintenanceTask.TaskName).WaitAsync(TimeSpan.FromSeconds(30));
+    }
 }

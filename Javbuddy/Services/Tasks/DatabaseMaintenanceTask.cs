@@ -9,19 +9,29 @@ namespace Javbuddy.Services.Tasks;
 /// <summary>Keeps the SQLite database healthy: refreshes the query planner's statistics, without which it guesses how
 /// selective each index is, and vacuums the file to return the free pages that deleted rows leave behind (nothing
 /// else ever shrinks it). The vacuum rewrites the whole file and holds the write lock meanwhile, so it only runs once
-/// free pages make up a worthwhile share of the file, and waits until no other background work is running, which waits
-/// for it in turn (<see cref="DatabaseMaintenanceGate"/>). On Postgres it runs <c>VACUUM (ANALYZE)</c> instead, which does
-/// the same without locking anyone out (autovacuum also runs it on its own schedule).</summary>
+/// free pages make up a worthwhile share of the file (or when asked for, <see cref="Compact"/>), and waits
+/// until no other background work is running, which waits for it in turn (<see cref="DatabaseMaintenanceGate"/>). On Postgres
+/// it runs <c>VACUUM (ANALYZE)</c> instead, which makes the space reusable without locking anyone out or rewriting the files
+/// (autovacuum also runs it on its own schedule).</summary>
 public sealed class DatabaseMaintenanceTask(IDbContextFactory<AppDbContext> dbFactory, DatabaseMaintenanceGate maintenanceGate) : IScheduledTask
 {
     private const double MinFreeShareToVacuum = 0.10;
     private static readonly TimeSpan WaitNoticeDelay = TimeSpan.FromSeconds(2);
 
-    public string Name => "Database Maintenance";
+    public const string TaskName = "Database Maintenance";
+
+    public string Name => TaskName;
 
     public string Description => "Refreshes the database's query planner statistics and vacuums it to reclaim unused space.";
 
     public bool EntersMaintenanceGateItself => true;
+
+    /// <summary>Set for System &gt; Tasks' "Compact database": this run vacuums however few pages are free, so that deleted
+    /// data is no longer in the file, and fails when the disk has no room for it instead of skipping the vacuum. SQLite only.</summary>
+    public bool Compact { get; set; }
+
+    /// <summary>How long the vacuum keeps trying to empty the write-ahead log while other connections use it.</summary>
+    public TimeSpan LogWait { get; set; } = TimeSpan.FromSeconds(30);
 
     public TimeSpan GetInterval() => TimeSpan.FromDays(7);
 
@@ -39,6 +49,7 @@ public sealed class DatabaseMaintenanceTask(IDbContextFactory<AppDbContext> dbFa
         progress.Report(new TaskProgress(1, 2, "Vacuuming"));
         if (await FindReasonToSkipVacuumAsync(db, ct) is { } reason)
         {
+            ThrowIfCompacting(reason);
             progress.Report(new TaskProgress(2, 2, "Vacuuming"));
             return $"optimized statistics, skipped vacuum{reason}";
         }
@@ -47,17 +58,26 @@ public sealed class DatabaseMaintenanceTask(IDbContextFactory<AppDbContext> dbFa
         // The wait can take hours, over which free pages get reused and the disk fills up.
         if (await FindReasonToSkipVacuumAsync(db, ct) is { } laterReason)
         {
+            ThrowIfCompacting(laterReason);
             progress.Report(new TaskProgress(2, 2, "Vacuuming"));
             return $"optimized statistics, skipped vacuum{laterReason}";
         }
 
         var sizeBefore = await SqliteMaintenance.GetSizeBytesAsync(db.Database, ct);
-        var logTruncated = await SqliteMaintenance.VacuumAsync(db.Database, ct);
+        var logTruncated = await SqliteMaintenance.VacuumAsync(db.Database, LogWait, ct);
         var sizeAfter = await SqliteMaintenance.GetSizeBytesAsync(db.Database, ct);
         progress.Report(new TaskProgress(2, 2, "Vacuuming"));
 
         var summary = $"optimized statistics, vacuumed {ByteSizeFormatter.Format(sizeBefore)} → {ByteSizeFormatter.Format(sizeAfter)}";
-        return logTruncated ? summary : summary + "; the write-ahead log was in use and shrinks at its next checkpoint";
+        if (logTruncated) return summary;
+        return summary + (Compact
+            ? "; the database was in use, so deleted data can still be in its files: compact it again to remove it"
+            : "; the write-ahead log was in use and shrinks at its next checkpoint");
+    }
+
+    private void ThrowIfCompacting(string reason)
+    {
+        if (Compact) throw new InvalidOperationException($"The database was not compacted{reason}.");
     }
 
     private async Task<IDisposable> EnterExclusiveAsync(CancellationToken ct, IProgress<TaskProgress> progress)
@@ -74,11 +94,11 @@ public sealed class DatabaseMaintenanceTask(IDbContextFactory<AppDbContext> dbFa
     }
 
     /// <summary>Why a vacuum isn't worth it or possible now, to follow "skipped vacuum" in the summary; null to go ahead.</summary>
-    private static async Task<string?> FindReasonToSkipVacuumAsync(AppDbContext db, CancellationToken ct)
+    private async Task<string?> FindReasonToSkipVacuumAsync(AppDbContext db, CancellationToken ct)
     {
         var size = await SqliteMaintenance.GetSizeBytesAsync(db.Database, ct);
         var freeBytes = await SqliteMaintenance.GetFreeBytesAsync(db.Database, ct);
-        if (freeBytes < size * MinFreeShareToVacuum)
+        if (!Compact && freeBytes < size * MinFreeShareToVacuum)
         {
             return $" ({ByteSizeFormatter.Format(freeBytes)} free of {ByteSizeFormatter.Format(size)})";
         }

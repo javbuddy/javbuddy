@@ -9,6 +9,8 @@ public sealed class StartupTempFilesTests : IDisposable
 
     public void Dispose() => Directory.Delete(root, recursive: true);
 
+    private const string Id = "0123456789abcdef0123456789abcdef";
+
     private static readonly DateTime Now = new(2026, 1, 10, 12, 0, 0, DateTimeKind.Utc);
 
     private string Old(string name, bool dir = false, string? parent = null)
@@ -18,6 +20,7 @@ public sealed class StartupTempFilesTests : IDisposable
         {
             Directory.CreateDirectory(path);
             File.WriteAllText(Path.Combine(path, "f"), "x");
+            File.SetLastWriteTimeUtc(Path.Combine(path, "f"), Now.AddDays(-2));
             Directory.SetLastWriteTimeUtc(path, Now.AddDays(-2));
         }
         else
@@ -42,10 +45,10 @@ public sealed class StartupTempFilesTests : IDisposable
     [Fact]
     public void Prepare_RemovesStaleJavbuddyEntriesOnly()
     {
-        var staleDir = Old("javbuddy-trickplay", dir: true);
-        var staleFile = Old("javbuddy-vr-merge-1.concat.txt");
+        var staleDir = Old($"javbuddy-frames-{Id}", dir: true);
+        var staleFile = Old($"javbuddy-vr-merge-{Id}.concat.txt");
         var other = Old("someone-else.tmp");
-        var fresh = Path.Combine(root, "javbuddy-fresh");
+        var fresh = Path.Combine(root, $"javbuddy-stills-{Id}");
         Directory.CreateDirectory(fresh);
         Directory.SetLastWriteTimeUtc(fresh, Now.AddMinutes(-5));
 
@@ -85,7 +88,7 @@ public sealed class StartupTempFilesTests : IDisposable
         File.WriteAllText(precious, "x");
         var temp = Path.Combine(root, "sys");
         Directory.CreateDirectory(temp);
-        var link = Directory.CreateSymbolicLink(Path.Combine(temp, "javbuddy-link"), target);
+        var link = Directory.CreateSymbolicLink(Path.Combine(temp, $"javbuddy-stills-{Id}"), target);
 
         // The link's own timestamp is "now" and setting it would follow the link, so sweep from a day later instead.
         var removed = StartupTempFiles.Prepare(null, temp, DateTime.UtcNow.AddDays(1), NullLogger.Instance);
@@ -110,4 +113,69 @@ public sealed class StartupTempFilesTests : IDisposable
     public void SqliteTempPath_FallsBackWhenUnsetOrMissing(string? sqliteTmpDir) =>
         Assert.Equal("/fallback", StartupTempFiles.SqliteTempPath(
             sqliteTmpDir is { Length: > 0 } ? Path.Combine(root, sqliteTmpDir) : sqliteTmpDir, "/fallback"));
+
+    private int SweepOld(string? inUse = null) => StartupTempFiles.Sweep(new TempFolders(null, root), TimeSpan.FromDays(1), Now, NullLogger.Instance, inUse);
+
+    [Theory]
+    [InlineData($"javbuddy-frames-{Id}")]
+    [InlineData($"javbuddy-stills-{Id}")]
+    [InlineData($"javbuddy-vr-merge-{Id}.concat.txt")]
+    [InlineData($"javbuddy-vr-merge-{Id}.metadata.txt")]
+    [InlineData($"javbuddy-chapters-{Id}.metadata.txt")]
+    [InlineData($"javbuddy-actor-photo-{Id}.mp4")]
+    [InlineData($"javbuddy-actor-image-staging-{Id}")]
+    [InlineData("javbuddy-actor-image-staging")]
+    public void Sweep_RemovesWhatJavbuddyCreates(string name)
+    {
+        var path = Old(name, dir: !Path.HasExtension(name));
+
+        Assert.Equal(1, SweepOld());
+        Assert.False(Path.Exists(path));
+    }
+
+    [Theory]
+    [InlineData("javbuddy-manual-20261201-120000.zip")]
+    [InlineData("javbuddy-notes.txt")]
+    [InlineData("javbuddy-frames-mine")]
+    [InlineData($"my-javbuddy-frames-{Id}")]
+    [InlineData($"javbuddy-vr-merge-{Id}.mp4")]
+    [InlineData("etilqs_0123456789abcdef")]
+    [InlineData(Id)]
+    public void Sweep_LeavesEveryOtherName(string name)
+    {
+        var path = Old(name);
+
+        Assert.Equal(0, SweepOld());
+        Assert.True(File.Exists(path));
+    }
+
+    [Fact]
+    public void Sweep_KeepsAFolderAFileInWhichWasWrittenLately_AndOneInUse()
+    {
+        // ffmpeg writing on into a file that exists doesn't touch the folder's own time.
+        var busy = Old($"javbuddy-frames-{Id}", dir: true);
+        File.SetLastWriteTimeUtc(Path.Combine(busy, "f"), Now.AddMinutes(-1));
+        Directory.SetLastWriteTimeUtc(busy, Now.AddDays(-2));
+        var staging = Old($"javbuddy-actor-image-staging-{Id}", dir: true);
+
+        Assert.Equal(0, SweepOld(inUse: staging));
+        Assert.True(Directory.Exists(busy));
+        Assert.True(Directory.Exists(staging));
+    }
+
+    [Fact]
+    public void Sweep_RemovesOldTrickplayRuns_ButNotTheFolderTheyShare()
+    {
+        var shared = Directory.CreateDirectory(Path.Combine(root, "javbuddy-trickplay")).FullName;
+        var old = Old(Id, dir: true, parent: shared);
+        var running = Directory.CreateDirectory(Path.Combine(shared, "f" + Id[1..])).FullName;
+        Directory.SetLastWriteTimeUtc(running, Now);
+        var other = Old("mine", dir: true, parent: shared);
+        Directory.SetLastWriteTimeUtc(shared, Now.AddDays(-2));
+
+        Assert.Equal(1, SweepOld());
+        Assert.False(Directory.Exists(old));
+        Assert.True(Directory.Exists(running));
+        Assert.True(Directory.Exists(other));
+    }
 }

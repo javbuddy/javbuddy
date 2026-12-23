@@ -405,4 +405,66 @@ public class SystemTasksTests : InteractiveBunitContext
         cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".tasks-queue-name .status-icon-ok")));
         Assert.Empty(cut.FindAll(".tasks-outcome"));
     }
+
+    private IRenderedComponent<SystemTasks> RenderWithMaintenance(Func<string?> run)
+    {
+        SetUpServices(new FakeMaintenance(run));
+        JSInterop.AllowModalShell();
+        return Render<SystemTasks>();
+    }
+
+    private sealed class FakeMaintenance(Func<string?> run) : IScheduledTask
+    {
+        public string Name => DatabaseMaintenanceTask.TaskName;
+        public string Description => "";
+        public TimeSpan GetInterval() => TimeSpan.FromDays(7);
+        public Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress) => Task.FromResult(run());
+    }
+
+    [Fact]
+    public void CompactDatabase_AsksFirst_ThenShowsHowTheRunEnded()
+    {
+        var runs = 0;
+        var cut = RenderWithMaintenance(() =>
+        {
+            runs++;
+            return "optimized statistics, vacuumed 2 MB → 1 MB";
+        });
+
+        cut.Find(".tasks-compact-btn").Click();
+        cut.WaitForAssertion(() => Assert.Contains("changes can't be saved", cut.Find(".delete-confirm-backdrop").TextContent));
+        Assert.Equal(0, runs);
+        cut.Find(".delete-confirm-confirm-btn").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal(
+            "Compacting the database: optimized statistics, vacuumed 2 MB → 1 MB.", cut.Find(".alert-success").TextContent), TimeSpan.FromSeconds(10));
+        Assert.Equal(1, runs);
+        Assert.Empty(cut.FindAll(".delete-confirm-backdrop"));
+    }
+
+    [Fact]
+    public void CompactDatabase_ThatHasNoDiskSpace_SaysWhy()
+    {
+        var cut = RenderWithMaintenance(() => throw new InvalidOperationException("The database was not compacted: it needs 2 GB free on /data, which has 1 GB."));
+
+        cut.Find(".tasks-compact-btn").Click();
+        cut.WaitForElement(".delete-confirm-confirm-btn").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("it needs 2 GB free on /data", cut.Find(".alert-danger").TextContent), TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public void CompactDatabase_IsOnlyOfferedWhereTheFileCanBeRebuilt()
+    {
+        SetUpServices();
+        var overview = Substitute.For<IScheduledTaskOverviewService>();
+        overview.GetOverviewAsync(Arg.Any<CancellationToken>()).Returns(new ScheduledTaskOverview(
+            [new ScheduledTaskRow(DatabaseMaintenanceTask.TaskName, "", TimeSpan.FromDays(7), null, null, DateTime.UtcNow)], [], CanCompactDatabase: false));
+        Services.AddSingleton(overview);
+
+        var cut = Render<SystemTasks>();
+
+        Assert.Single(cut.FindAll(".tasks-run-btn"));
+        Assert.Empty(cut.FindAll(".tasks-compact-btn"));
+    }
 }

@@ -1,5 +1,6 @@
 using Javbuddy.Data;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
 using Microsoft.EntityFrameworkCore;
 
@@ -8,22 +9,28 @@ namespace Javbuddy.Services.Tasks;
 /// <summary>Deletes cover crops of movies that are gone, and actor image originals in the durable object store that no ActorImage or
 /// ActorPhoto row references: left behind by a save interrupted between writing the
 /// file and its row, or by a database reset. An original is only deleted once older than a day,
-/// since a save writes it before its row (or, for a photo upload, just after).</summary>
+/// since a save writes it before its row (or, for a photo upload, just after). Also removes temporary files a crash or
+/// kill left behind that were too new for the sweep at startup (<see cref="StartupTempFiles"/>).</summary>
 public sealed class LibraryMaintenanceTask(
     IDbContextFactory<AppDbContext> dbFactory,
     IActorImageDataStore dataStore,
-    IMovieCoverStore movieCovers) : IScheduledTask
+    IMovieCoverStore movieCovers,
+    TempFolders tempFolders,
+    ILogger<LibraryMaintenanceTask> logger) : IScheduledTask
 {
     private static readonly TimeSpan UnreferencedSourceMaxAge = TimeSpan.FromDays(1);
 
     public string Name => "Library Maintenance";
 
-    public string Description => "Deletes stored actor image originals that no actor portrait or photo uses any more, and cover crops of deleted movies.";
+    public string Description => "Deletes stored actor image originals that no actor portrait or photo uses any more, cover crops of deleted movies, and temporary files left over from an interrupted run.";
 
     public TimeSpan GetInterval() => TimeSpan.FromHours(24);
 
     public async Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress)
     {
+        // Uploads in progress wait in the staging folder, however long ago it was made.
+        var leftovers = StartupTempFiles.Sweep(tempFolders, StartupTempFiles.SweepAge, DateTime.UtcNow, logger, inUse: dataStore.StagingPath);
+
         const string stage = "Deleting unreferenced actor image originals";
         progress.Report(new TaskProgress(0, null, stage));
 
@@ -67,7 +74,8 @@ public sealed class LibraryMaintenanceTask(
 
         var (crops, cropsDeleted) = await movieCovers.DeleteOrphansAsync(ReadMovieCodesAsync, UnreferencedSourceMaxAge, ct);
 
-        return $"checked {stored.Count} actor image {(stored.Count == 1 ? "original" : "originals")} and {crops} cover {(crops == 1 ? "crop" : "crops")}, deleted {deleted + cropsDeleted} unreferenced";
+        return $"checked {stored.Count} actor image {(stored.Count == 1 ? "original" : "originals")} and {crops} cover {(crops == 1 ? "crop" : "crops")}, deleted {deleted + cropsDeleted} unreferenced"
+            + (leftovers > 0 ? $"; removed {leftovers} leftover temporary {(leftovers == 1 ? "entry" : "entries")}" : "");
 
         async Task<List<string>> ReadMovieCodesAsync()
         {

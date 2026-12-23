@@ -3,6 +3,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Tags;
 using Microsoft.EntityFrameworkCore;
@@ -143,7 +144,8 @@ public class MovieCleanupService(
     IMovieCleanupSessionTracker sessionTracker,
     IActorImageCacheService actorImageCache,
     IActorPhotoService actorPhotos,
-    IMovieCoverCropCache coverCrops) : IMovieCleanupService
+    IMovieCoverCropCache coverCrops,
+    DatabaseMaintenanceGate maintenanceGate) : IMovieCleanupService
 {
     public MovieCleanupSession? ActiveSession => sessionTracker.ActiveSession;
 
@@ -385,7 +387,7 @@ public class MovieCleanupService(
             return OperationResult.Fail("Movie not found.");
         }
 
-        return await MovieDeletion.DeleteAsync(db, movie, deleteFiles: true, folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, ct);
+        return await MovieDeletion.DeleteAsync(db, movie, deleteFiles: true, folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, maintenanceGate, ct);
     }
 
     public Task<OperationResult> SnoozeAsync(int movieId, CancellationToken ct = default) =>

@@ -1,5 +1,6 @@
 @inject ITagService TagService
 @inject IMovieDetailQueryService MovieDetailQuery
+@inject ILogger<MovieTagsEditor> Logger
 
 @* Movie-level tags, a collapsed section of the ClipEditor panel so a whole-movie
    genre/theme can be set while watching, without opening a scene's form or leaving the player.
@@ -119,15 +120,15 @@
         loaded = true;
     }
 
-    private async Task AddAsync(int tagId)
+    private Task AddAsync(int tagId) => UiGuard.RunAsync(async () =>
     {
         var result = await TagService.AddTagToMovieAsync(MovieId, tagId);
         error = result.Success ? null : result.ErrorMessage;
         await LoadAsync();
         if (result.Success) await OnChanged.InvokeAsync();
-    }
+    }, Logger, e => error = e, "Could not add the tag");
 
-    private async Task RemoveAsync(int tagId)
+    private Task RemoveAsync(int tagId) => UiGuard.RunAsync(async () =>
     {
         if (busy) return;
         busy = true;
@@ -144,9 +145,9 @@
         {
             busy = false;
         }
-    }
+    }, Logger, e => error = e, "Could not remove the tag");
 
-    private async Task TogglePropagateAsync(TagChip tag)
+    private Task TogglePropagateAsync(TagChip tag) => UiGuard.RunAsync(async () =>
     {
         if (busy) return;
         busy = true;
@@ -161,7 +162,7 @@
         {
             busy = false;
         }
-    }
+    }, Logger, e => error = e, "Could not change the tag");
 
     private static string Label(TagChip tag) => TagLabel.Format(tag.ParentName, tag.Name);
 

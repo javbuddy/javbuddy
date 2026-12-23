@@ -402,7 +402,8 @@ public static class TestServices
         IMovieCleanupSessionTracker? sessionTracker = null,
         IActorImageCacheService? actorImageCache = null,
         IActorPhotoService? actorPhotos = null,
-        IMovieCoverCropCache? coverCrops = null) =>
+        IMovieCoverCropCache? coverCrops = null,
+        DatabaseMaintenanceGate? maintenanceGate = null) =>
         new(
             dbFactory,
             folderResolver,
@@ -410,7 +411,8 @@ public static class TestServices
             sessionTracker ?? new MovieCleanupSessionTracker(TimeProvider.System),
             actorImageCache ?? Substitute.For<IActorImageCacheService>(),
             actorPhotos ?? Substitute.For<IActorPhotoService>(),
-            coverCrops ?? Substitute.For<IMovieCoverCropCache>());
+            coverCrops ?? Substitute.For<IMovieCoverCropCache>(),
+            maintenanceGate ?? new DatabaseMaintenanceGate());
 
     public static MovieCleanupSessionTracker MovieCleanupSessionTracker(TimeProvider? timeProvider = null) =>
         new(timeProvider ?? TimeProvider.System);
@@ -530,7 +532,8 @@ public static class TestServices
         ILocalNfoStore? nfoStore = null,
         IActorImageCacheService? actorImageCache = null,
         IActorPhotoService? actorPhotos = null,
-        IMovieCoverCropCache? coverCrops = null) =>
+        IMovieCoverCropCache? coverCrops = null,
+        DatabaseMaintenanceGate? maintenanceGate = null) =>
         new(
             dbFactory,
             movieChangeNotifier ?? MovieChangeNotifier(),
@@ -541,7 +544,8 @@ public static class TestServices
             nfoStore ?? StandIns.NoLocalLibrary(),
             actorImageCache ?? Substitute.For<IActorImageCacheService>(),
             actorPhotos ?? Substitute.For<IActorPhotoService>(),
-            coverCrops ?? Substitute.For<IMovieCoverCropCache>());
+            coverCrops ?? Substitute.For<IMovieCoverCropCache>(),
+            maintenanceGate ?? new DatabaseMaintenanceGate());
 
     public static NewMovieArtworkWorker NewMovieArtworkWorker(
         IServiceScopeFactory scopeFactory,

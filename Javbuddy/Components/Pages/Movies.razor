@@ -169,7 +169,12 @@ else
     }
 }
 
+<ActionErrorNotice @bind-Message="actionError" />
+
 @code {
+    // A heart that couldn't be saved.
+    private string? actionError;
+
     [SupplyParameterFromQuery(Name = "q")]
     [Parameter] public string? Q { get; set; }
 
@@ -411,10 +416,9 @@ else
     // Flips the heart immediately from the returned value. The service's MovieChangeNotifier call
     // then refreshes the window in place (OnMoviesChangedElsewhere), which is what drops an
     // unfavorited movie out of an active Favorites filter or re-sorts a "favorites" sort.
-    private async Task ToggleFavorite(Movie movie)
-    {
-        movie.IsFavorite = await MovieService.ToggleFavoriteAsync(movie.Id);
-    }
+    private Task ToggleFavorite(Movie movie) => UiGuard.RunAsync(
+        async () => movie.IsFavorite = await MovieService.ToggleFavoriteAsync(movie.Id),
+        Logger, e => actionError = e, "Could not change the favorite");
 
     private bool libraryReloadRunning;
     private bool libraryReloadPending;
