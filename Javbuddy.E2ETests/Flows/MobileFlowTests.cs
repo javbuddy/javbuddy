@@ -297,7 +297,7 @@ public class MobileFlowTests(E2EFixture fixture)
         await DbSeeding.SeedActorPhotosAsync(fixture.DbFactory, actor.Id, 120, [(Guid.NewGuid(), 0.7)]);
         var page = await fixture.NewPhonePageAsync(320, 640);
         await page.GotoInteractiveAsync("/actors/photos");
-        await page.GetByPlaceholder("Filter by actor or album").FillAsync(actor.FirstName!);
+        await page.FilterActorPhotosAsync(actor.FirstName!);
         await page.GetByRole(AriaRole.Img, new() { Name = actor.FirstName! }).First.ClickAsync();
 
         var counter = page.Locator(".gallery-index");
