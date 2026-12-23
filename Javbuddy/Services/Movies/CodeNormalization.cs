@@ -265,13 +265,15 @@ public static partial class CodeNormalization
         return false;
     }
 
-    [GeneratedRegex(@"\b(?:FC2[-_]?PPV[-_]?\d+|\d{6}[-_]\d{3}|[A-Za-z0-9]{2,10}[-_]\d{2,6}|[A-Za-z]{2,10}\d{2,6})\b", RegexOptions.IgnoreCase)]
+    /// <summary>A release date or a download site's name in front of the code ("2024-01-05 ABCD-123",
+    /// "hhd800.com@ABCD-123") isn't taken for one. The endings listed are never a video file's extension.</summary>
+    [GeneratedRegex(@"\b(?!(?:19|20)\d{2}-\d{2}-\d{2}\b)(?<!\b(?:19|20)\d{2}-(?=\d{2}-\d{2}\b))(?:FC2[-_]?PPV[-_]?\d+|\d{6}[-_]\d{3}|[A-Za-z0-9]{2,10}[-_]\d{2,6}|[A-Za-z]{2,10}\d{2,6})\b(?!\.(?:com|net|org|me|la|cc|xyz|tv|info|club|top|vip)\b)", RegexOptions.IgnoreCase)]
     private static partial Regex MovieCodeExtractionRegex();
 
-    /// <summary>Uncensored studios whose release codes are date-based ("carib-010120-001", "1pondo-010120_001") or
-    /// carry a hyphenated studio name ("tokyo-hot-n1234"). The generic pattern would cut these short ("carib-010120"),
-    /// so they are tried first.</summary>
-    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:(?:carib(?:bean(?:com)?)?|caribpr|1pondo|paco(?:pacomama)?|pacopacomama|10musume|10mu|muramura|mura)[-_]\d{6}[-_]\d{3}|tokyo[-_]?hot[-_][a-z]{0,3}\d{3,5})(?![A-Za-z0-9])", RegexOptions.IgnoreCase)]
+    /// <summary>Uncensored studios whose release codes are date-based ("carib-010120-001", "1pondo-010120_001"),
+    /// have two numbers ("heydouga-4017-123") or carry a hyphenated studio name ("tokyo-hot-n1234"). The generic
+    /// pattern would cut these short ("carib-010120"), so they are tried first.</summary>
+    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:(?:carib(?:bean(?:com)?)?|caribpr|1pondo|paco(?:pacomama)?|pacopacomama|10musume|10mu|muramura|mura)[-_]\d{6}[-_]\d{3}|(?:10musume|10mu)-\d{6}-\d{2}|heydouga[-_]\d{4}[-_](?:ppv[-_]?)?\d{2,5}|tokyo[-_]?hot[-_][a-z]{0,3}\d{3,5})(?![A-Za-z0-9])", RegexOptions.IgnoreCase)]
     private static partial Regex UncensoredStudioCodeRegex();
 
     /// <summary>True when the whole code is a date-coded uncensored studio code ("carib-010120-001", "tokyo-hot-n1234"):

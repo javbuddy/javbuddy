@@ -24,7 +24,7 @@ public static class StandIns
         var library = Substitute.For<ITestLocalLibrary>();
         library.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns([]);
         library.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns([]);
-        library.ListMovieCodesAsync(Arg.Any<CancellationToken>()).Returns([]);
+        library.ListMovieFoldersAsync(Arg.Any<CancellationToken>()).Returns([]);
         library.ResolveRootForCodeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((string?)null);
         library.ResolveMovieFolderPathAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((string?)null);
         library.ResolveMovieFolderWithRootAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((null, null));

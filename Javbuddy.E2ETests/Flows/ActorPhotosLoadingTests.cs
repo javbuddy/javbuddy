@@ -73,7 +73,10 @@ public class ActorPhotosLoadingTests(E2EFixture fixture)
 
             // It hides the page's scrollbar, so the grid's width changes and changes back. Headless Chromium has no
             // scrollbar to hide, so this takes its place.
+            var fullWidthHeight = await TotalHeightAsync(page);
             await page.AddStyleTagAsync(new() { Content = "html:not(:has(.gallery-lightbox)) .actor-photos-timeline { margin-right: 15px; }" });
+            // The rendered rows can keep their height, so wait for the server's new layout itself.
+            await Expect(page.Locator($".actor-photos-timeline[data-total-height='{fullWidthHeight}']")).ToHaveCountAsync(0);
             await AssertLayoutMatchesAsync(page);
             var height = await TotalHeightAsync(page);
             await page.Locator($".actor-photo-tile:has(img[data-src='{photo}'])").ClickAsync();

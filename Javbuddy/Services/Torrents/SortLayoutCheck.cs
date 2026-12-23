@@ -41,10 +41,10 @@ public static class SortLayoutCheck
                     "is nested too deep: Javbuddy won't find the movie's files there."));
             }
 
-            if (!LibraryFolderRules.IsNamedAfter(preview.FolderName, code))
+            if (!LibraryFolderRules.IsFoundBy(preview.FolderName, code))
             {
                 problems.Add(new("folder_format", "<ID>", preview.FolderName + "/",
-                    $"isn't named {code}: Javbuddy takes a movie's code from its folder name, so a library rescan can add it as a separate movie."));
+                    $"isn't read as {code}: Javbuddy takes a movie's code from its folder name, so a library rescan can add it as a separate movie."));
             }
         }
 

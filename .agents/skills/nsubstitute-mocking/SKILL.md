@@ -40,7 +40,7 @@ javinizerClient.ScrapeAsync("ABC-123", Arg.Any<CancellationToken>())
     .Returns(new JavinizerScrapeResult(false, null, "javinizer-go is not configured."));
 ```
 
-`.Returns()` also accepts a `Task<T>` directly for methods returning an in-flight operation to control timing (e.g. `localLibraryClient.ListMovieCodesAsync(Arg.Any<CancellationToken>()).Returns(codesTcs.Task)` with a `TaskCompletionSource` when a test needs to control exactly when an async call completes).
+`.Returns()` also accepts a `Task<T>` directly for methods returning an in-flight operation to control timing (e.g. `localLibraryClient.ListMovieFoldersAsync(Arg.Any<CancellationToken>()).Returns(foldersTcs.Task)` with a `TaskCompletionSource` when a test needs to control exactly when an async call completes).
 
 ## `Arg.Any<T>()`
 
@@ -81,7 +81,7 @@ var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
 await using var verifyDb = await factory.CreateDbContextAsync();
 Assert.Equal(MovieStatus.Got, (await verifyDb.Movies.SingleAsync()).Status);
 Assert.Contains("no configured local library root is currently reachable", summary);
-await client.DidNotReceive().ListMovieCodesAsync(Arg.Any<CancellationToken>());
+await client.DidNotReceive().ListMovieFoldersAsync(Arg.Any<CancellationToken>());
 ```
 
 Note the pattern here: the DB-state assertion (`Status` unchanged) and the message assertion prove the *outcome*; `DidNotReceive()` additionally proves *why* — the task bailed out before ever calling the client, not just that it happened to leave the DB alone. Reach for `Received`/`DidNotReceive` when a call's absence or count is itself the thing under test, not as a replacement for asserting observable state when that's available.

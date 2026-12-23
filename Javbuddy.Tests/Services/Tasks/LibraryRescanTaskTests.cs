@@ -26,7 +26,7 @@ public class LibraryRescanTaskTests
         var client = Substitute.For<ITestLocalLibrary>();
         client.AnyRootReachableAsync(Arg.Any<CancellationToken>()).Returns(anyRootReachable);
         client.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns([]);
-        client.ListMovieCodesAsync(Arg.Any<CancellationToken>()).Returns(folderCodes ?? []);
+        client.ListMovieFoldersAsync(Arg.Any<CancellationToken>()).Returns((folderCodes ?? []).Select(c => new LibraryMovieFolder(c, null)).ToList());
         client.TryGetMetadataAsync(Arg.Any<string>(), Arg.Any<CancellationToken>(), Arg.Any<bool>())
             .Returns(ci => metadataLookup?.Invoke(ci.ArgAt<string>(0)) ?? new LocalLookupResult(false, null, null, null));
         client.RefreshMediaInfoOnlyAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -68,10 +68,10 @@ public class LibraryRescanTaskTests
 
     /// <summary>The real client on a temp directory: the folder listing and the folder lookup are where a
     /// code/folder-name mismatch would show, which a substitute would hide. Only the native probe is stubbed.</summary>
-    private static TestLocalLibrary CreateRealClient(TestDbContextFactory factory, TempLibrary library)
+    private static TestLocalLibrary CreateRealClient(TestDbContextFactory factory, params TempLibrary[] libraries)
     {
         var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = library.Root })
+            .AddInMemoryCollection(libraries.Select((l, i) => new KeyValuePair<string, string?>($"LocalLibrary:RootPaths:{i}", l.Root)))
             .Build();
         var prober = Substitute.For<IMediaInfoProber>();
         prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
@@ -250,6 +250,217 @@ public class LibraryRescanTaskTests
         Assert.False(signalledBeforeProbe);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         await signal.WaitAsync(cts.Token);
+    }
+
+    private const string JavinizerDefaultFolder = "ABCD-123 [Studio] - Title (2024)";
+
+    /// <summary>Runs two rescans of the real folders, so a movie the first one adds is judged by the second, and returns
+    /// every movie as "code status", sorted.</summary>
+    private static async Task<List<string>> RescanTwiceAsync(TestDbContextFactory factory, params TempLibrary[] libraries)
+    {
+        for (var run = 0; run < 2; run++)
+        {
+            var client = CreateRealClient(factory, libraries);
+            await TestServices.LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance)
+                .RunAsync(CancellationToken.None, NoopProgress);
+        }
+
+        await using var db = await factory.CreateDbContextAsync();
+        var movies = await db.Movies.Select(m => new { m.Code, m.Status }).ToListAsync();
+        return movies.Select(m => $"{m.Code} {m.Status}").Order(StringComparer.Ordinal).ToList();
+    }
+
+    [Theory]
+    [InlineData("ABCD-123", "ABCD-123")]
+    [InlineData(JavinizerDefaultFolder, "ABCD-123")]
+    [InlineData("ABCD-123-F", "ABCD-123")]
+    [InlineData("abcd-123 [1080p]", "abcd-123")]
+    [InlineData("SAVR-01195 [VR]", "SAVR-01195")]
+    [InlineData("Studio/" + JavinizerDefaultFolder, "ABCD-123")]
+    [InlineData("Home Video", "Home Video")]
+    [InlineData("hhd800.com@ABCD-123", "ABCD-123")]
+    [InlineData("2024-01-05 ABCD-123", "ABCD-123")]
+    [InlineData("heydouga-4017-123", "heydouga-4017-123")]
+    [InlineData("012345_001-1pon", "012345_001")]
+    [InlineData("FC2-PPV-1234567 Title", "FC2-PPV-1234567")]
+    [InlineData("n1234", "n1234")]
+    public async Task RunAsync_NewFolder_AddsOneMovie_WithTheCodeInItsName(string folder, string expectedCode)
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempLibrary();
+        library.AddFolder(folder, "video-pt1.mp4", "video-pt2.mp4", "movie.nfo");
+
+        Assert.Equal([$"{expectedCode} Got"], await RescanTwiceAsync(factory, library));
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal("From the folder", (await db.Movies.SingleAsync()).MetaTitle);
+    }
+
+    [Theory]
+    [InlineData("ABCD-123", JavinizerDefaultFolder)]
+    [InlineData("abcd-123", "ABCD-123-F")]
+    [InlineData("SAVR-1195", "SAVR-01195 [Studio]")]
+    public async Task RunAsync_FolderNamingATrackedMovie_AddsNothing_AndMarksItGot(string code, string folder)
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempLibrary();
+        library.AddFolder(folder, "video.mp4");
+        await AddMovieAsync(factory, new Movie { Code = code, Status = MovieStatus.Missing });
+
+        Assert.Equal([$"{code} Got"], await RescanTwiceAsync(factory, library));
+    }
+
+    [Fact]
+    public async Task RunAsync_FolderNamingAMissingMovieButWithoutAVideo_AddsNothing()
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempLibrary();
+        library.AddFolder(JavinizerDefaultFolder, "movie.nfo");
+        await AddMovieAsync(factory, new Movie { Code = "ABCD-123", Status = MovieStatus.Missing });
+
+        Assert.Equal(["ABCD-123 Missing"], await RescanTwiceAsync(factory, library));
+    }
+
+    [Theory]
+    [InlineData("ABCD-123-F", "ABCD-123-F", MovieStatus.Got)]
+    [InlineData("abcd-123-f", "ABCD-123-F", MovieStatus.Missing)]
+    public async Task RunAsync_FolderOfATrackedMovieWithTheLongerCode_DoesNotAddTheShorterOne(string code, string folder, MovieStatus status)
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempLibrary();
+        library.AddFolder(folder, "video.mp4");
+        await AddMovieAsync(factory, new Movie { Code = code, Status = status });
+
+        Assert.Equal([$"{code} Got"], await RescanTwiceAsync(factory, library));
+    }
+
+    [Theory]
+    [InlineData(MovieStatus.Got)]
+    [InlineData(MovieStatus.Missing)]
+    public async Task RunAsync_SecondRowFromAnEarlierVersion_IsKept_AndDoesNotTakeTheFolderFromTheMovie(MovieStatus status)
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempLibrary();
+        library.AddFolder(JavinizerDefaultFolder, "video.mp4");
+        await AddMovieAsync(factory, new Movie { Code = "ABCD-123", Status = status });
+        var extraId = await AddMovieAsync(factory, new Movie { Code = JavinizerDefaultFolder, Status = MovieStatus.Got });
+
+        Assert.Equal([$"ABCD-123 Got", $"{JavinizerDefaultFolder} Got"], await RescanTwiceAsync(factory, library));
+
+        // Deleting the second row (files kept) is the cleanup: it must not come back.
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await db.Movies.Where(m => m.Id == extraId).ExecuteDeleteAsync();
+        }
+        Assert.Equal(["ABCD-123 Got"], await RescanTwiceAsync(factory, library));
+    }
+
+    [Theory]
+    [InlineData("ABCD-123", "ABCD-123-F")]
+    [InlineData("Studio/ABCD-123", "Studio/ABCD-123-F")]
+    [InlineData("Studio Z/ABCD-123", "Studio A/ABCD-123-F")]
+    [InlineData("Studio A/ABCD-123", "Studio Z/ABCD-123-F")]
+    public async Task RunAsync_TwoFoldersNamingOneCode_AreTwoMovies_EachReadingItsOwnFolder(string shorter, string longer)
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempLibrary();
+        library.AddFolder(shorter, "shorter.mp4");
+        library.AddFolder(longer, "longer.mp4");
+
+        Assert.Equal(["ABCD-123 Got", "ABCD-123-F Got"], await RescanTwiceAsync(factory, library));
+
+        await using var db = await factory.CreateDbContextAsync();
+        var files = await db.MovieFiles.Select(f => new { f.Movie.Code, f.FileName }).ToDictionaryAsync(f => f.Code!, f => f.FileName);
+        Assert.Equal("shorter.mp4", files["ABCD-123"]);
+        Assert.Equal("longer.mp4", files["ABCD-123-F"]);
+    }
+
+    [Fact]
+    public async Task RunAsync_TwoFoldersInDifferentRootsNamingOneCode_AreTwoMovies_EachReadingItsOwnFolder()
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var first = new TempLibrary();
+        using var second = new TempLibrary();
+        first.AddFolder("ABCD-123-F", "longer.mp4");
+        second.AddFolder("Studio/ABCD-123", "shorter.mp4");
+
+        Assert.Equal(["ABCD-123 Got", "ABCD-123-F Got"], await RescanTwiceAsync(factory, first, second));
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal("shorter.mp4", (await db.MovieFiles.SingleAsync(f => f.Movie.Code == "ABCD-123")).FileName);
+    }
+
+    [Fact]
+    public async Task RunAsync_FolderNamedAfterTheCodeAddedLater_KeepsBothFoldersTracked()
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempLibrary();
+        library.AddFolder("ABCD-123-F", "longer.mp4");
+        Assert.Equal(["ABCD-123 Got"], await RescanTwiceAsync(factory, library));
+
+        library.AddFolder("ABCD-123", "shorter.mp4");
+
+        Assert.Equal(["ABCD-123 Got", "ABCD-123-F Got"], await RescanTwiceAsync(factory, library));
+    }
+
+    [Fact]
+    public async Task RunAsync_TwoLongerFoldersNamingOneCode_AreTwoMovies()
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempLibrary();
+        library.AddFolder("ABCD-123-cd1", "one.mp4");
+        library.AddFolder("ABCD-123-cd2", "two.mp4");
+
+        Assert.Equal(["ABCD-123 Got", "ABCD-123-cd2 Got"], await RescanTwiceAsync(factory, library));
+    }
+
+    [Theory]
+    [InlineData("SAVR-1195", "SAVR-01195 [Studio]", "SAVR-01195 [Studio]")]
+    [InlineData("SAVR-1195 [B]", "SAVR-01195 [A]", "SAVR-01195 [A]")]
+    [InlineData("SAVR-001195 [B]", "SAVR-01195 [A]", "SAVR-01195 [A]")]
+    [InlineData("Studio Z/SAVR-01195", "Studio A/SAVR-001195-F", "SAVR-001195-F")]
+    public async Task RunAsync_AnotherFolderWithTheTrackedCodeZeroPadded_IsAddedUnderItsWholeName(string own, string other, string added)
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempLibrary();
+        library.AddFolder(own, "own.mp4");
+        library.AddFolder(other, "other.mp4");
+        await AddMovieAsync(factory, new Movie { Code = "SAVR-1195", Status = MovieStatus.Got });
+
+        Assert.Equal([$"{added} Got", "SAVR-1195 Got"], await RescanTwiceAsync(factory, library));
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal("own.mp4", (await db.MovieFiles.SingleAsync(f => f.Movie.Code == "SAVR-1195")).FileName);
+        Assert.Equal("other.mp4", (await db.MovieFiles.SingleAsync(f => f.Movie.Code == added)).FileName);
+    }
+
+    [Fact]
+    public async Task RunAsync_ZeroPaddedFoldersInTwoRoots_TheOneNamedAfterTheCodeIsTheMovies()
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var first = new TempLibrary();
+        using var second = new TempLibrary();
+        first.AddFolder("SAVR-01195 [Studio]", "other.mp4");
+        second.AddFolder("SAVR-001195", "own.mp4");
+        await AddMovieAsync(factory, new Movie { Code = "SAVR-1195", Status = MovieStatus.Got });
+
+        Assert.Equal(["SAVR-01195 [Studio] Got", "SAVR-1195 Got"], await RescanTwiceAsync(factory, first, second));
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal("own.mp4", (await db.MovieFiles.SingleAsync(f => f.Movie.Code == "SAVR-1195")).FileName);
+    }
+
+    [Fact]
+    public async Task RunAsync_LongerFolderGone_RevertsTheMovieFoundByItsShorterCode()
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempLibrary();
+        var folder = library.AddFolder(JavinizerDefaultFolder, "video.mp4");
+        Assert.Equal(["ABCD-123 Got"], await RescanTwiceAsync(factory, library));
+
+        Directory.Delete(folder, recursive: true);
+
+        Assert.Equal(["ABCD-123 Missing"], await RescanTwiceAsync(factory, library));
     }
 
     [Fact]
@@ -592,7 +803,7 @@ public class LibraryRescanTaskTests
         await using var verifyDb = await factory.CreateDbContextAsync();
         Assert.Equal(MovieStatus.Got, (await verifyDb.Movies.SingleAsync()).Status);
         Assert.Contains("no configured local library root is currently reachable", summary);
-        await client.DidNotReceive().ListMovieCodesAsync(Arg.Any<CancellationToken>());
+        await client.DidNotReceive().ListMovieFoldersAsync(Arg.Any<CancellationToken>());
         await client.DidNotReceive().RefreshMediaInfoOnlyAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
         await client.DidNotReceive().RefreshFolderStateAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
     }

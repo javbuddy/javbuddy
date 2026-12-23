@@ -75,8 +75,9 @@ public sealed class JustifiedGridLayout
         return new Group(top, [.. rowStarts], index, height);
     }
 
-    // The page writes the ratio with four decimals, and Chromium and WebKit lay out in 1/64 px, so a row that only just
-    // fits breaks here where it does there. Firefox uses 1/60 px, so there such a row can very rarely break differently.
+    // The page writes the ratio with four decimals, and Chromium and WebKit lay out in 1/64 px, so at 100% zoom a row
+    // that only just fits breaks here where it does there. Now and then one breaks differently: Chromium rounds after
+    // applying zoom and display scaling (mostly seen at 90% and 110%), and Firefox uses 1/60 px (#489).
     private double TileWidth(double aspectRatio) =>
         Math.Min(Math.Floor(Math.Round(aspectRatio, 4) * metrics.TileHeight * 64) / 64, metrics.Width);
 
