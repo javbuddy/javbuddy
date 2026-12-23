@@ -1,6 +1,7 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.LocalLibrary;
+using Javbuddy.Services.Tags;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Statistics;
@@ -107,22 +108,27 @@ public class LibraryStatisticsService(IDbContextFactory<AppDbContext> dbFactory,
                 .ToListAsync(ct))
             .GroupBy(r => string.IsNullOrWhiteSpace(r.Codec) ? "Unknown" : r.Codec)
             .Select(g => new StatRow(g.Key, g.Sum(r => r.Count)))
-            .OrderByDescending(r => r.Count)
+            .OrderByDescending(r => r.Count).ThenBy(r => r.Label, StringComparer.Ordinal)
             .ToList();
 
+        // Counted by id over the link table alone, which is much cheaper on Postgres than grouping by the joined names;
+        // only the rows that make the list look up their names. Equal counts go by id, so the list is stable.
         var topTags = await db.MovieTags.AsNoTracking()
-            .GroupBy(mt => mt.Tag.Name)
-            .Select(g => new { Name = g.Key, Count = g.Count() })
-            .OrderByDescending(r => r.Count)
-            .Take(10)
+            .GroupBy(mt => mt.TagId)
+            .Select(g => new { TagId = g.Key, Count = g.Count() })
+            .OrderByDescending(r => r.Count).ThenBy(r => r.TagId)
+            .Take(TopCount)
+            .Join(db.Tags, r => r.TagId, t => t.Id, (r, t) => new { r.TagId, r.Count, t.Name, ParentName = t.ParentTag != null ? t.ParentTag.Name : null })
+            .OrderByDescending(r => r.Count).ThenBy(r => r.TagId)
             .ToListAsync(ct);
 
+        // A placeholder isn't a known actor, so it is dropped before the cut and never takes a place in the list.
         var topActors = await db.MovieActors.AsNoTracking()
-            .Where(ma => ma.Actor.PlaceholderMovieId == null)
-            .GroupBy(ma => new { ma.Actor.FirstName, ma.Actor.LastName })
-            .Select(g => new { g.Key.FirstName, g.Key.LastName, Count = g.Count() })
-            .OrderByDescending(r => r.Count)
-            .Take(10)
+            .GroupBy(ma => ma.ActorId)
+            .Select(g => new { ActorId = g.Key, Count = g.Count() })
+            .Join(db.Actors.Where(a => a.PlaceholderMovieId == null), r => r.ActorId, a => a.Id, (r, a) => new { r.ActorId, r.Count, a.FirstName, a.LastName })
+            .OrderByDescending(r => r.Count).ThenBy(r => r.ActorId)
+            .Take(TopCount)
             .ToListAsync(ct);
 
         var now = DateTime.UtcNow;
@@ -152,17 +158,18 @@ public class LibraryStatisticsService(IDbContextFactory<AppDbContext> dbFactory,
             Scenes: await db.Scenes.CountAsync(ct),
             Highlights: await db.MovieHighlights.CountAsync(ct),
             Apexes: await db.MovieApexes.CountAsync(ct),
-            ByRoot: rootCounts.OrderByDescending(kv => kv.Value.Count)
+            ByRoot: rootCounts.OrderByDescending(kv => kv.Value.Count).ThenBy(kv => kv.Key, StringComparer.Ordinal)
                 .Select(kv => new StatRow(kv.Key, kv.Value.Count, kv.Value.Bytes)).ToList(),
             ByResolution: byResolution,
             ByCodec: byCodec,
-            TopTags: topTags.Select(t => new StatRow(t.Name, t.Count)).ToList(),
+            TopTags: topTags.Select(t => new StatRow(TagLabel.Format(t.ParentName, t.Name), t.Count)).ToList(),
             TopActors: topActors
                 .Select(a => new StatRow(Actors.ActorDisplayName.Format(a.FirstName ?? string.Empty, a.LastName), a.Count))
                 .ToList(),
             AddedPerMonth: addedPerMonth);
     }
 
+    private const int TopCount = 10;
     private const string UnknownRoot = "(unknown)";
 
     public static string ResolutionBucket(int? height) => height switch

@@ -14,9 +14,8 @@
 }
 
 .bar-list-label {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    /* Wraps instead of cutting off: the end is what tells "Parent › Long" from "Parent › Short", and touch has no tooltip. */
+    overflow-wrap: anywhere;
 }
 
 .bar-list-track {
