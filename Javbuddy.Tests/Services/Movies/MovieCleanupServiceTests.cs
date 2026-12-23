@@ -119,6 +119,7 @@ public class MovieCleanupServiceTests
 
     // A favorite found only through the movie's cast text (no MovieActor row) protects the movie too: display, reversed
     // and R18Dev names match whole, kanji, kana and aliases also ignoring spaces, all ignoring case but not accents.
+    // A name shared with other actors, favorite or not, still protects it.
     [Theory]
     [InlineData("Hatano Yui", false)]
     [InlineData("hatano YUI", false)]
@@ -138,6 +139,7 @@ public class MovieCleanupServiceTests
     [InlineData("Unknown Girl", false)]
     [InlineData("UnknownGirl", true)]
     [InlineData("Araki Noa", true)]
+    [InlineData("Shared Alias", false)]
     [InlineData("Nobody, Araki Noa; Hatano Yui", false)]
     [InlineData("Nobody、波多野 結衣", false)]
     [InlineData("Nobody Hatano Yui", true)]
@@ -158,16 +160,23 @@ public class MovieCleanupServiceTests
             db.Actors.AddRange(
                 new Actor
                 {
+                    FirstName = "Noa",
+                    LastName = "Araki",
+                    JapaneseNameKanji = "",
+                    IsFavorite = false,
+                    Aliases = { new ActorAlias { Name = "Shared Alias" } },
+                },
+                new Actor
+                {
                     FirstName = "Yui",
                     LastName = "Hatano",
                     JapaneseNameKanji = "波多野 結衣",
                     JapaneseNameKana = "はたの ゆい",
                     R18DevName = "Yui H. R18",
                     IsFavorite = true,
-                    Aliases = { new ActorAlias { Name = "Élise Dupont" } },
+                    Aliases = { new ActorAlias { Name = "Élise Dupont" }, new ActorAlias { Name = "Shared Alias" } },
                 },
-                new Actor { FirstName = "Noa", LastName = "Araki", JapaneseNameKanji = "", IsFavorite = false },
-                new Actor { FirstName = "Mina", JapaneseNameKanji = "", IsFavorite = true },
+                new Actor { FirstName = "Mina", JapaneseNameKanji = "", IsFavorite = true, Aliases = { new ActorAlias { Name = "Shared Alias" } } },
                 new Actor { FirstName = "Unknown Girl", PlaceholderMovieId = other.Id, IsFavorite = true });
             await db.SaveChangesAsync();
         }
