@@ -57,6 +57,9 @@ public class ActorPhotosLoadingTests(E2EFixture fixture)
             await page.EvaluateAsync("Blazor.navigateTo('/actors')");
             await Expect(page.Locator("h1")).ToHaveTextAsync("Actors");
             await page.EvaluateAsync("Blazor.navigateTo('/actors/photos')");
+            // Unfiltered, the list can start with photos other tests left, whose files are gone.
+            await page.GetByPlaceholder("Filter by actor or album…").WaitForInteractiveAsync();
+            await page.FilterActorPhotosAsync(actorName);
             await WaitForVisiblePhotosAsync(page);
         });
 
