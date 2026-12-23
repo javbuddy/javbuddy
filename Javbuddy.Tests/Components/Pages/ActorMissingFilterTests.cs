@@ -272,6 +272,31 @@ public class ActorMissingFilterTests : InteractiveBunitContext
     }
 
     [Fact]
+    public async Task AddingAnUntrackedRelease_MovesItToWanted_WithinTheTextFilter()
+    {
+        using var factory = SetUpServices(
+            [
+                new R18DevFilmographyEntry("ABCD-100", "Not tracked", null, new DateOnly(2026, 1, 1), null, "Studio A", ActressCount: 1),
+                new R18DevFilmographyEntry("ABCD-200", "Not tracked either", null, null, null, "Studio A", ActressCount: 1),
+                new R18DevFilmographyEntry("WXYZ-300", "Owned", null, null, null, "Studio A", ActressCount: 1),
+            ],
+            localMovies: [new Movie { Code = "WXYZ-300", Status = MovieStatus.Got }]);
+        var cut = RenderPage();
+        await SetTextFilterAsync(cut, "ABCD");
+        cut.WaitForAssertion(() => Assert.Contains("2 untracked · 0 wanted · 0 got", cut.Find(".missing-summary").TextContent));
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Untracked (2)").Click();
+
+        var modal = cut.FindComponent<ProwlarrSearchModal>();
+        await cut.InvokeAsync(() => modal.Instance.OnMovieAdded.InvokeAsync(new Movie { Code = "ABCD-100", Status = MovieStatus.Missing }));
+
+        cut.WaitForAssertion(() => Assert.Equal(["ABCD-200"], DisplayedCodes(cut)));
+        Assert.Contains("1 untracked · 1 wanted · 0 got", cut.Find(".missing-summary").TextContent);
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Wanted (1)").Click();
+        cut.WaitForAssertion(() => Assert.Equal(["ABCD-100"], DisplayedCodes(cut)));
+        Assert.Equal("Wanted", cut.Find(".poster-meta").TextContent.Trim());
+    }
+
+    [Fact]
     public void StatusFilter_All_ShowsEverythingAgainAfterNarrowing()
     {
         using var factory = SetUpServices(
