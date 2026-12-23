@@ -1,17 +1,27 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Actors;
+using Javbuddy.Services.Scenes;
+using Javbuddy.Services.Trickplay;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.Benchmarks;
 
 /// <summary>Fills an empty, migrated database with a deterministic library of the given size: movies with files, cast,
-/// tags and scenes, actors with aliases, a tag tree, and the image cache rows a browsed library has. The same seed gives
-/// the same rows on every provider, so timings compare like with like.</summary>
+/// tags and scenes, clips with their own cast and tags, trickplay sets, actors with aliases and portraits, a tag tree, and
+/// the image cache rows a browsed library has. The same seed gives the same rows on every provider, so timings compare
+/// like with like.</summary>
 public static class BenchmarkSeeder
 {
     private static readonly string[] Studios = ["S1", "Moodyz", "Prestige", "IdeaPocket", "Madonna", "Attackers", "Premium", "SOD", "Kawaii", "Faleno"];
     private static readonly string[] Prefixes = ["SSIS", "MIDV", "ABP", "IPX", "JUL", "ADN", "PRED", "STARS", "CAWD", "FSDSS", "SONE", "MIDE"];
     private static readonly string[] Words = ["summer", "story", "night", "secret", "office", "love", "rain", "hotel", "first", "last", "dream", "city"];
+
+    // One movie in this many has a lot of highlights, for the pages that do work per clip.
+    private const int HighlightHeavyEvery = 1_000;
+    private const int HeavyHighlights = 40;
+    private const int ActorTagCount = 40;
 
     public sealed record Scale(int Movies, int Actors, int Tags)
     {
@@ -42,7 +52,18 @@ public static class BenchmarkSeeder
         }
         log($"  tags: {tagIds.Count}");
 
+        var actorTagIds = new List<int>();
+        await using (var db = createContext())
+        {
+            var actorTags = Enumerable.Range(0, ActorTagCount).Select(i => new Tag { Name = $"Actor tag {i}", IsActorTag = true, CreatedAt = now }).ToList();
+            db.Tags.AddRange(actorTags);
+            await db.SaveChangesAsync(ct);
+            actorTagIds.AddRange(actorTags.Select(t => t.Id));
+            rows += actorTags.Count;
+        }
+
         var actorIds = new List<int>();
+        var actorNames = new Dictionary<int, string>();
         for (var start = 0; start < scale.Actors; start += 2_000)
         {
             await using var db = createContext();
@@ -61,9 +82,20 @@ public static class BenchmarkSeeder
             db.Actors.AddRange(batch);
             await db.SaveChangesAsync(ct);
             db.ActorAliases.AddRange(batch.Where((_, i) => i % 3 == 0).Select(a => new ActorAlias { ActorId = a.Id, Name = a.FirstName + " Alias" }));
+            var pictured = batch.Where((_, i) => i % 5 != 0).ToList();
+            db.ActorImages.AddRange(pictured.SelectMany(a => new[] { "thumb", "full" }, (a, variant) => new ActorImage
+            {
+                ActorId = a.Id,
+                Variant = variant,
+                StorageId = Guid.NewGuid(),
+                SourceLength = 100_000,
+                SourceLastWriteUtc = a.CreatedAt,
+                UpdatedAt = a.CreatedAt,
+            }));
             await db.SaveChangesAsync(ct);
             actorIds.AddRange(batch.Select(a => a.Id));
-            rows += batch.Count + (batch.Count + 2) / 3;
+            foreach (var actor in batch) actorNames[actor.Id] = ActorDisplayName.Format(actor.FirstName!, actor.LastName);
+            rows += batch.Count + (batch.Count + 2) / 3 + pictured.Count * 2;
         }
         log($"  actors: {actorIds.Count}");
 
@@ -73,11 +105,15 @@ public static class BenchmarkSeeder
             await using var db = createContext();
             db.ChangeTracker.AutoDetectChangesEnabled = false;
             var batch = new List<Movie>();
+            var casts = new List<List<int>>();
             for (var i = start; i < Math.Min(start + 1_000, scale.Movies); i++)
             {
                 var got = random.Next(10) < 7;
                 var code = $"{Prefixes[i % Prefixes.Length]}-{i / Prefixes.Length + 1:D3}";
                 var added = now.AddDays(-random.Next(2_000)).AddSeconds(random.Next(86_400));
+                var cast = Pick(random, actorIds, 1 + random.Next(4)).ToList();
+                var runtime = 90 + random.Next(150);
+                casts.Add(cast);
                 batch.Add(new Movie
                 {
                     Code = code,
@@ -86,7 +122,8 @@ public static class BenchmarkSeeder
                     Status = got ? MovieStatus.Got : MovieStatus.Missing,
                     MetaStudio = Studios[random.Next(Studios.Length)],
                     MetaReleaseDate = random.Next(20) == 0 ? null : now.AddDays(-random.Next(4_000)).Date,
-                    MetaRuntimeMinutes = 90 + random.Next(150),
+                    MetaRuntimeMinutes = runtime,
+                    MetaActresses = string.Join(", ", cast.Select(id => actorNames[id])),
                     CreatedAt = added,
                     FileAddedAt = got ? added.AddHours(1) : null,
                     LocalRootPath = got ? "/media" : null,
@@ -94,6 +131,7 @@ public static class BenchmarkSeeder
                     MediaWidth = got ? 1920 : null,
                     MediaHeight = got ? 1080 : null,
                     MediaVideoCodec = got ? (random.Next(3) == 0 ? "hevc" : "h264") : null,
+                    MediaDurationSeconds = got ? runtime * 60 : null,
                     MediaVideoFileLastWriteUtc = got ? added : null,
                     IsFavorite = random.Next(25) == 0,
                     ClipActorsStale = false,
@@ -102,9 +140,9 @@ public static class BenchmarkSeeder
             db.Movies.AddRange(batch);
             await db.SaveChangesAsync(ct);
 
-            foreach (var movie in batch)
+            foreach (var (movie, cast) in batch.Zip(casts))
             {
-                foreach (var actorId in Pick(random, actorIds, 1 + random.Next(4)))
+                foreach (var actorId in cast)
                 {
                     db.MovieActors.Add(new MovieActor { MovieId = movie.Id, ActorId = actorId });
                     rows++;
@@ -124,6 +162,10 @@ public static class BenchmarkSeeder
                         IsPrimary = true,
                         LastWriteUtc = movie.MediaVideoFileLastWriteUtc,
                         FileAddedAt = movie.FileAddedAt,
+                        DurationSeconds = movie.MediaDurationSeconds,
+                        Width = movie.MediaWidth,
+                        Height = movie.MediaHeight,
+                        VideoCodec = movie.MediaVideoCodec,
                     });
                     rows++;
                     // Poster and fanart, thumb and full, as a browsed library has cached.
@@ -144,14 +186,7 @@ public static class BenchmarkSeeder
                             rows++;
                         }
                     }
-                    if (random.Next(2) == 0)
-                    {
-                        for (var s = 0; s < 1 + random.Next(4); s++)
-                        {
-                            db.Scenes.Add(new Scene { MovieId = movie.Id, StartSeconds = s * 600, Title = $"Scene {s + 1}", CreatedAt = movie.CreatedAt });
-                            rows++;
-                        }
-                    }
+                    rows += AddClips(db, random, movie, cast, tagIds, actorTagIds, heavy: movie.Id % HighlightHeavyEvery == 0);
                 }
             }
             db.ChangeTracker.DetectChanges();
@@ -161,8 +196,77 @@ public static class BenchmarkSeeder
             if (movieCount % 10_000 == 0) log($"  movies: {movieCount}");
         }
         log($"  movies: {movieCount}");
+
+        // What the app's own worker does in the background: the cast and tags clips inherit, stored for the scene wall.
+        await using (var db = createContext())
+        {
+            db.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
+            log($"  clip casts refreshed: {await ClipActorSync.RefreshStaleAsync(db, NullLogger.Instance, ct: ct)} movies");
+        }
         return rows;
     }
+
+    /// <summary>A local movie's scenes, highlights and apexes, some with a cast and tags of their own, and its trickplay sets.</summary>
+    private static int AddClips(AppDbContext db, Random random, Movie movie, List<int> cast, List<int> tagIds, List<int> actorTagIds, bool heavy)
+    {
+        var rows = 0;
+        void Add(object row)
+        {
+            db.Add(row);
+            rows++;
+        }
+
+        foreach (var actorId in cast.Where(_ => random.Next(5) == 0))
+        {
+            Add(new MovieActorTag { MovieId = movie.Id, ActorId = actorId, TagId = actorTagIds[random.Next(actorTagIds.Count)] });
+        }
+
+        if (heavy || random.Next(2) == 0)
+        {
+            for (var s = 0; s < 1 + random.Next(4); s++)
+            {
+                var scene = new Scene { MovieId = movie.Id, StartSeconds = s * 600, Title = $"Scene {s + 1}", CreatedAt = movie.CreatedAt };
+                foreach (var tagId in Pick(random, tagIds, random.Next(3))) scene.SceneTags.Add(new SceneTag { TagId = tagId });
+                if (random.Next(2) == 0) scene.SceneActors.Add(new SceneActor { MovieId = movie.Id, ActorId = cast[random.Next(cast.Count)] });
+                rows += scene.SceneTags.Count + scene.SceneActors.Count;
+                Add(scene);
+            }
+        }
+
+        var identity = TrickplayIdentity.For(movie.Code + ".mp4", movie.MediaDurationSeconds, movie.MediaWidth, movie.MediaHeight)!;
+        Add(NewTrickplaySet(movie, identity, null, 0));
+
+        var highlights = heavy ? HeavyHighlights : random.Next(6) == 0 ? 1 + random.Next(8) : 0;
+        for (var h = 0; h < highlights; h++)
+        {
+            var start = 60 + h * 120.0;
+            var highlight = new MovieHighlight { MovieId = movie.Id, StartSeconds = start, EndSeconds = start + 30 + random.Next(60), CreatedAt = movie.CreatedAt };
+            foreach (var tagId in Pick(random, tagIds, random.Next(3))) highlight.HighlightTags.Add(new HighlightTag { TagId = tagId });
+            if (random.Next(2) == 0) highlight.HighlightActors.Add(new HighlightActor { MovieId = movie.Id, ActorId = cast[random.Next(cast.Count)] });
+            rows += highlight.HighlightTags.Count + highlight.HighlightActors.Count;
+            Add(highlight);
+            Add(NewTrickplaySet(movie, HighlightTrickplay.Identity(identity, highlight.StartSeconds, highlight.EndSeconds)!, identity, start));
+            if (h % 3 == 0) Add(new MovieApex { MovieId = movie.Id, Seconds = start + 10, CreatedAt = movie.CreatedAt });
+        }
+        return rows;
+    }
+
+    private static TrickplaySet NewTrickplaySet(Movie movie, string identity, string? sourceIdentity, double start) => new()
+    {
+        CodeFolder = TrickplayStore.CodeFolder(movie.Code!),
+        Identity = identity,
+        SourceIdentity = sourceIdentity,
+        StartSeconds = start,
+        FileName = movie.Code + ".mp4",
+        Width = 320,
+        Height = 180,
+        TileWidth = 10,
+        TileHeight = 10,
+        ThumbnailCount = 100,
+        IntervalMs = sourceIdentity is null ? 10_000 : 1_000,
+        DurationSeconds = movie.MediaDurationSeconds ?? 0,
+        GeneratedAt = movie.CreatedAt,
+    };
 
     private static IEnumerable<int> Pick(Random random, List<int> ids, int count)
     {
