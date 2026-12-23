@@ -209,7 +209,7 @@ public class LocalLibraryClientTests
     }
 
     [Fact]
-    public async Task SaveRawNfoAsync_OverwritesNfoAndReturnsPreviousContent_StrayBakIsNotPickedUpAsTheNfo()
+    public async Task SaveRawNfoIfUnchangedAsync_OverwritesNfo_StrayBakIsNotPickedUpAsTheNfo()
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
@@ -220,7 +220,7 @@ public class LocalLibraryClientTests
         await File.WriteAllTextAsync(nfoPath, "<movie>old</movie>");
         var client = CreateClientFor(factory, root);
 
-        Assert.Equal("<movie>old</movie>", await client.SaveRawNfoAsync("ABC-123", "<movie>new</movie>"));
+        Assert.Equal(ConditionalNfoSaveResult.Saved, await client.SaveRawNfoIfUnchangedAsync("ABC-123", "<movie>old</movie>", "<movie>new</movie>"));
         Assert.False(File.Exists(nfoPath + ".bak"));
         await File.WriteAllTextAsync(nfoPath + ".bak", "<movie>legacy backup</movie>");
         await File.WriteAllTextAsync(nfoPath + ".tmp", "<movie>stray</movie>");
@@ -256,7 +256,7 @@ public class LocalLibraryClientTests
     }
 
     [Fact]
-    public async Task SaveRawNfoAsync_ReadOnlyNfo_ReturnsNullWithoutWriting()
+    public async Task SaveRawNfoIfUnchangedAsync_ReadOnlyNfo_IsRefusedWithoutWriting()
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
@@ -268,7 +268,6 @@ public class LocalLibraryClientTests
 
         try
         {
-            Assert.Null(await client.SaveRawNfoAsync("ABC-123", "<movie>new</movie>"));
             Assert.Equal(
                 ConditionalNfoSaveResult.NotFoundOrUnwritable,
                 await client.SaveRawNfoIfUnchangedAsync("ABC-123", "<movie>old</movie>", "<movie>new</movie>"));
@@ -278,6 +277,31 @@ public class LocalLibraryClientTests
         {
             new FileInfo(nfoPath).IsReadOnly = false;
         }
+    }
+
+    [Fact]
+    public async Task ADeletedOrUnreadableNfo_ReadsAsNull_AndIsNotWritten()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        var nfoPath = Path.Combine(root.AddMovieFolder("ABC-123"), "ABC-123.nfo");
+        await File.WriteAllTextAsync(nfoPath, "<movie>old</movie>");
+        var client = CreateClientFor(factory, root);
+
+        // Root reads anything, so only a normal user sees the refusal.
+        if (!OperatingSystem.IsWindows() && !Environment.IsPrivilegedProcess)
+        {
+            File.SetUnixFileMode(nfoPath, UnixFileMode.UserWrite);
+            Assert.Null(await client.GetRawNfoAsync("ABC-123"));
+            Assert.Equal(ConditionalNfoSaveResult.NotFoundOrUnwritable, await client.SaveRawNfoIfUnchangedAsync("ABC-123", "<movie>old</movie>", "<movie>new</movie>"));
+            File.SetUnixFileMode(nfoPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            Assert.Equal("<movie>old</movie>", await File.ReadAllTextAsync(nfoPath));
+        }
+
+        File.Delete(nfoPath);
+        Assert.Null(await client.GetRawNfoAsync("ABC-123"));
+        Assert.Equal(ConditionalNfoSaveResult.NotFoundOrUnwritable, await client.SaveRawNfoIfUnchangedAsync("ABC-123", "<movie>old</movie>", "<movie>new</movie>"));
+        Assert.False(File.Exists(nfoPath));
     }
 
     [Fact]

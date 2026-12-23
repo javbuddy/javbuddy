@@ -298,6 +298,20 @@ public class VideoPlayerShellTests : BunitContext
         Assert.Equal(["M", "←", ",", "F", "Esc"], ListedKeys(cut));
     }
 
+    [Fact]
+    public void ShortcutsIcon_ListsSpaceInVrModeToo_WhenTheScrubBarHasThePlayerControls()
+    {
+        var cut = Render<VideoPlayerShell>(p => p
+            .Add(x => x.Show, true)
+            .Add(x => x.MovieId, 1)
+            .Add(x => x.DurationSeconds, 180d)
+            .Add(x => x.ShowTimeline, true));
+
+        cut.Find(".video-player-vr-toggle").Click();
+
+        cut.WaitForAssertion(() => Assert.Equal(["Space", "←", ",", "F", "Esc"], ListedKeys(cut)));
+    }
+
     [Theory]
     [InlineData("VR180 SBS", "equirect")]
     [InlineData("Fisheye SBS", "fisheye")]

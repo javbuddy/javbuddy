@@ -5,6 +5,7 @@
 @inject INfoSyncService NfoSyncService
 @inject INfoHistoryService HistoryService
 @inject IJSRuntime JS
+@inject ILogger<NfoEditor> Logger
 @implements IAsyncDisposable
 
 @if (showRawNfo)
@@ -563,15 +564,22 @@
 
     private async Task RestoreSelectedGeneration()
     {
-        if (SelectedGeneration is not { } generation) return;
+        if (SelectedGeneration is not { } generation || rawNfoContent is null) return;
 
         restoring = true;
         nfoSaveError = null;
 
-        string? restored;
+        NfoRestoreResult result;
         try
         {
-            restored = await HistoryService.RestoreAsync(MovieId, generation.Id);
+            // rawNfoContent is the text the diff shows as the current file.
+            result = await HistoryService.RestoreAsync(MovieId, generation.Id, rawNfoContent);
+        }
+        catch (NfoHistoryNotStoredException ex)
+        {
+            Logger.LogError(ex, "Could not store the replaced .nfo of {Code} in the history", Code);
+            nfoSaveError = ex.Message;
+            return;
         }
         catch (DatabaseMaintenanceException ex)
         {
@@ -582,13 +590,20 @@
         {
             restoring = false;
         }
-        if (restored is null)
+        if (result is not NfoRestoreResult.Restored)
         {
-            nfoSaveError = "Failed to restore — the local .nfo file could not be found or written.";
+            nfoSaveError = result switch
+            {
+                NfoRestoreResult.FileChanged =>
+                    "The on-disk .nfo changed since you opened it, so nothing was restored. Close and reopen the editor to load the latest version, then restore from its History if you still want to.",
+                NfoRestoreResult.VersionNotFound =>
+                    $"This version is no longer in the history, which keeps the last {NfoHistoryService.GenerationsKept}, so nothing was restored. Copy its text from the left side if you want to keep it, then close and reopen the editor to load the latest version.",
+                _ => "Failed to restore — the local .nfo file could not be found or written. This version is still in the history: check that the file exists and that Javbuddy can write to it, then try again.",
+            };
             return;
         }
 
-        rawNfoContent = restored;
+        rawNfoContent = generation.Content;
         diffModifiedSeed = null;
         nfoDirty = false;
         await CloseHistory();
@@ -652,6 +667,11 @@
                     ? NfoChangedSinceOpenedError
                     : "Failed to save — the local .nfo file could not be found or written.";
             }
+        }
+        catch (NfoHistoryNotStoredException ex)
+        {
+            Logger.LogError(ex, "Could not store the replaced .nfo of {Code} in the history", Code);
+            nfoSaveError = ex.Message;
         }
         catch (DatabaseMaintenanceException ex)
         {
@@ -737,6 +757,11 @@
                     ? NfoChangedSinceOpenedError
                     : "Failed to save — the local .nfo file could not be found or written.";
             }
+        }
+        catch (NfoHistoryNotStoredException ex)
+        {
+            Logger.LogError(ex, "Could not store the replaced .nfo of {Code} in the history", Code);
+            nfoSaveError = ex.Message;
         }
         catch (DatabaseMaintenanceException ex)
         {

@@ -47,6 +47,16 @@ html[data-scroll-restoring] {
     --jb-dark-control: #454a5e;
 }
 
+/* The loading placeholders' moving highlights, each animated in its component's own .razor.css: with reduced motion the
+   still block underneath is left. None of those rules sets `display`, so this wins without `!important`. */
+@media (prefers-reduced-motion: reduce) {
+    .skeleton-shimmer,
+    .scene-preview-shimmer::after,
+    .stills-shimmer::after {
+        display: none;
+    }
+}
+
 /* The video player modal and the image viewers cover the whole viewport, so the page behind them
    mustn't keep its own scrollbar (next to the player's side panel, or over the viewer's dark
    overlay), or scroll along when the wheel lands outside that panel. */
@@ -105,7 +115,9 @@ h1:focus {
     color: var(--jb-dark-text);
 }
 
-:root[data-theme="dark"] a,
+/* :where() keeps this as weak as the light theme's plain `a`, so a link with a color of its own (a button, a badge,
+   a card, a toolbar link) keeps it in the dark theme too. */
+:where(:root[data-theme="dark"]) a,
 :root[data-theme="dark"] .btn-link {
     color: #6ea8fe;
 }
@@ -182,7 +194,8 @@ h1:focus {
     border-color: #4a5062;
 }
 
-:root[data-theme="dark"] .btn-outline-secondary:hover {
+:root[data-theme="dark"] .btn-outline-secondary:hover,
+:root[data-theme="dark"] .btn-outline-secondary:focus-visible {
     background-color: var(--jb-dark-hover);
     border-color: #4a5062;
     color: #ffffff;
@@ -336,6 +349,13 @@ h1:focus {
 .page-toolbar-btn-favorite.active:hover:not(:disabled) {
     background-color: rgba(226, 59, 87, 0.15);
     color: #e23b57;
+}
+
+/* Buttons that wrap onto a new line together, so the last one never ends up there alone. */
+.page-toolbar-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
 }
 
 .page-toolbar-sep {

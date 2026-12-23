@@ -3,6 +3,8 @@ using Javbuddy.Services.R18Dev;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 
 namespace Javbuddy.Tests.Services.R18Dev;
 
@@ -12,7 +14,8 @@ namespace Javbuddy.Tests.Services.R18Dev;
 public class R18DevDumpServiceTests : IDisposable
 {
     private readonly string tempDir = Directory.CreateTempSubdirectory("r18devdumpservice").FullName;
-    private readonly TestDbContextFactory factory = new();
+    private readonly BeforeNextSave before = new();
+    private readonly TestDbContextFactory factory;
     private readonly R18DevDumpStore store;
     private readonly R18DevSettingsService settingsService;
     private readonly R18DevDumpService service;
@@ -20,6 +23,7 @@ public class R18DevDumpServiceTests : IDisposable
 
     public R18DevDumpServiceTests()
     {
+        factory = new TestDbContextFactory(before);
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
@@ -29,7 +33,7 @@ public class R18DevDumpServiceTests : IDisposable
         dumpPath = R18DevDumpPaths.GetDbPath(configuration);
         store = new R18DevDumpStore(configuration);
         settingsService = new R18DevSettingsService(factory, new ConfigurationBuilder().Build());
-        service = new R18DevDumpService(store, settingsService);
+        service = new R18DevDumpService(store, settingsService, NullLogger<R18DevDumpService>.Instance);
     }
 
     public void Dispose()
@@ -111,6 +115,41 @@ public class R18DevDumpServiceTests : IDisposable
         Assert.Null(loaded.LastImportSourceDate);
         Assert.Null(loaded.LastImportSummary);
         Assert.Null(loaded.LastImportError);
+    }
+
+    [Fact]
+    public async Task SaveAsync_DisablingFailsToSave_KeepsTheDumpAndItsBookkeeping()
+    {
+        CreateDump();
+        await settingsService.SaveAsync(ImportedSettings(enabled: true));
+        var form = await settingsService.GetStoredAsync();
+        form.Enabled = false;
+        before.Do(() => throw new InvalidOperationException("database is locked"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.SaveAsync(form, wasEnabled: true));
+
+        Assert.True(File.Exists(dumpPath));
+        var loaded = await settingsService.GetStoredAsync();
+        Assert.True(loaded.Enabled);
+        Assert.Equal("10 rows", loaded.LastImportSummary);
+    }
+
+    [Fact]
+    public async Task SaveAsync_TheDumpCannotBeDeleted_StaysSwitchedOffAndSaysSo_KeepingTheBookkeeping()
+    {
+        await settingsService.SaveAsync(ImportedSettings(enabled: true));
+        var form = await settingsService.GetStoredAsync();
+        form.Enabled = false;
+        var stuck = Substitute.For<IR18DevDumpStore>();
+        stuck.When(s => s.DeleteDump()).Do(_ => throw new IOException("The file is in use."));
+
+        var message = await new R18DevDumpService(stuck, settingsService, NullLogger<R18DevDumpService>.Instance).SaveAsync(form, wasEnabled: true);
+
+        Assert.Contains("The file is in use.", message);
+        var loaded = await settingsService.GetStoredAsync();
+        Assert.False(loaded.Enabled);
+        Assert.Equal("10 rows", loaded.LastImportSummary);
+        Assert.Equal("10 rows", form.LastImportSummary);
     }
 
     [Theory]

@@ -9,27 +9,51 @@ namespace Javbuddy.Services.Nfo;
 /// <summary>An earlier version of a movie's .nfo, as listed in the Edit .nfo modal's history.</summary>
 public sealed record NfoGenerationItem(int Id, DateTime ReplacedAtUtc, NfoWriteTrigger Trigger, string Content);
 
+/// <summary>Outcome of <see cref="INfoHistoryService.RestoreAsync"/>. Nothing was written unless it's Restored.</summary>
+public enum NfoRestoreResult
+{
+    Restored,
+    FileChanged,
+    NotFoundOrUnwritable,
+
+    /// <summary>The generation is gone: later .nfo writes pushed it out of the ones kept, or the movie was deleted.</summary>
+    VersionNotFound,
+}
+
+/// <summary>The .nfo was written, but the text it replaced couldn't be stored in the history. Message is shown to the
+/// user as is and says what the file holds now.</summary>
+public sealed class NfoHistoryNotStoredException(ConditionalNfoSaveResult putBack, Exception innerException)
+    : Exception(MessageFor(putBack), innerException)
+{
+    private static string MessageFor(ConditionalNfoSaveResult putBack) => putBack switch
+    {
+        ConditionalNfoSaveResult.Saved =>
+            "The version this replaces couldn't be stored in the history, so the .nfo was put back as it was. Check the log and the free disk space, then try again.",
+        ConditionalNfoSaveResult.FileChanged =>
+            "The version this replaces couldn't be stored in the history, and something else has changed the .nfo since, so it was left as it is now. Copy the text you still need from this window, then close and reopen the editor to load the latest version.",
+        _ =>
+            "The version this replaces couldn't be stored in the history, and the .nfo couldn't be put back, so it may hold the new text. The earlier text is only left in this window: copy it from the diff before you close it.",
+    };
+}
+
 public interface INfoHistoryService
 {
     /// <summary>The movie's stored .nfo versions, newest first.</summary>
     Task<IReadOnlyList<NfoGenerationItem>> GetGenerationsAsync(int movieId, CancellationToken ct = default);
 
-    /// <summary>Overwrites the movie's .nfo with <paramref name="content"/> (see
-    /// ILocalNfoStore.SaveRawNfoAsync) and keeps the replaced content as a generation.
-    /// Returns false if the .nfo couldn't be found or written.</summary>
-    Task<bool> SaveAsync(int movieId, string content, NfoWriteTrigger trigger = NfoWriteTrigger.ManualEdit, CancellationToken ct = default);
-
     /// <summary>The Edit .nfo modal's save: overwrites the movie's .nfo with <paramref name="content"/> only while
     /// the file still holds <paramref name="expectedContent"/>, the text the editor was opened on (see
     /// ILocalNfoStore.SaveRawNfoIfUnchangedAsync), and keeps that replaced text as a generation. Returns
     /// FileChanged, writing nothing, when something else rewrote the .nfo meanwhile, so a stale editor can't revert
-    /// it.</summary>
+    /// it. Throws <see cref="NfoHistoryNotStoredException"/>, after putting the file back, when the replaced text can't
+    /// be stored.</summary>
     Task<ConditionalNfoSaveResult> SaveIfUnchangedAsync(int movieId, string expectedContent, string content, CancellationToken ct = default);
 
-    /// <summary>Writes a stored generation back to the movie's .nfo; the content it replaces
-    /// becomes a new generation itself, so a restore can be undone. Returns the restored content,
-    /// or null if the generation or the .nfo wasn't found or couldn't be written.</summary>
-    Task<string?> RestoreAsync(int movieId, int generationId, CancellationToken ct = default);
+    /// <summary>Writes a stored generation back to the movie's .nfo, only while the file still holds
+    /// <paramref name="expectedContent"/>, the text shown next to the history (see <see cref="SaveIfUnchangedAsync"/>).
+    /// The content it replaces becomes a new generation itself, so a restore can be undone. Throws
+    /// <see cref="NfoHistoryNotStoredException"/> like a save.</summary>
+    Task<NfoRestoreResult> RestoreAsync(int movieId, int generationId, string expectedContent, CancellationToken ct = default);
 }
 
 /// <summary>Keeps each movie's earlier .nfo versions in the database, in generations,
@@ -82,24 +106,13 @@ public class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory, ILocal
             .ToListAsync(ct);
     }
 
-    public async Task<bool> SaveAsync(int movieId, string content, NfoWriteTrigger trigger = NfoWriteTrigger.ManualEdit, CancellationToken ct = default)
+    public Task<ConditionalNfoSaveResult> SaveIfUnchangedAsync(int movieId, string expectedContent, string content, CancellationToken ct = default) =>
+        SaveIfUnchangedAsync(movieId, expectedContent, content, NfoWriteTrigger.ManualEdit, ct);
+
+    private async Task<ConditionalNfoSaveResult> SaveIfUnchangedAsync(
+        int movieId, string expectedContent, string content, NfoWriteTrigger trigger, CancellationToken ct)
     {
         // Refused before the file is overwritten when the text it replaces couldn't be kept.
-        using var access = maintenanceGate.EnterSharedOrThrow();
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var code = await db.Movies.Where(m => m.Id == movieId).Select(m => m.Code).FirstOrDefaultAsync(ct);
-        if (string.IsNullOrWhiteSpace(code)) return false;
-
-        var previousContent = await nfoStore.SaveRawNfoAsync(code, content, ct);
-        if (previousContent is null) return false;
-
-        await AddGenerationAsync(db, movieId, previousContent, content, trigger, ct);
-        await db.SaveChangesAsync(ct);
-        return true;
-    }
-
-    public async Task<ConditionalNfoSaveResult> SaveIfUnchangedAsync(int movieId, string expectedContent, string content, CancellationToken ct = default)
-    {
         using var access = maintenanceGate.EnterSharedOrThrow();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var code = await db.Movies.Where(m => m.Id == movieId).Select(m => m.Code).FirstOrDefaultAsync(ct);
@@ -108,13 +121,24 @@ public class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory, ILocal
         var result = await nfoStore.SaveRawNfoIfUnchangedAsync(code, expectedContent, content, ct);
         if (result is not ConditionalNfoSaveResult.Saved) return result;
 
-        // The write only happens while the file still matched expectedContent, so that's what it replaced.
-        await AddGenerationAsync(db, movieId, expectedContent, content, NfoWriteTrigger.ManualEdit, ct);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            // The write only happens while the file still matched expectedContent, so that's what it replaced.
+            await AddGenerationAsync(db, movieId, expectedContent, content, trigger, ct);
+            await db.SaveChangesAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            // The replaced text couldn't be kept (a full disk, say) and now exists nowhere else: put it back, unless
+            // something else has rewritten the file since.
+            var putBack = await nfoStore.SaveRawNfoIfUnchangedAsync(code, content, expectedContent, CancellationToken.None);
+            if (ex is OperationCanceledException) throw;
+            throw new NfoHistoryNotStoredException(putBack, ex);
+        }
         return result;
     }
 
-    public async Task<string?> RestoreAsync(int movieId, int generationId, CancellationToken ct = default)
+    public async Task<NfoRestoreResult> RestoreAsync(int movieId, int generationId, string expectedContent, CancellationToken ct = default)
     {
         string? content;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
@@ -125,7 +149,12 @@ public class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory, ILocal
                 .FirstOrDefaultAsync(ct);
         }
 
-        if (content is null) return null;
-        return await SaveAsync(movieId, content, NfoWriteTrigger.Restore, ct) ? content : null;
+        if (content is null) return NfoRestoreResult.VersionNotFound;
+        return await SaveIfUnchangedAsync(movieId, expectedContent, content, NfoWriteTrigger.Restore, ct) switch
+        {
+            ConditionalNfoSaveResult.Saved => NfoRestoreResult.Restored,
+            ConditionalNfoSaveResult.FileChanged => NfoRestoreResult.FileChanged,
+            _ => NfoRestoreResult.NotFoundOrUnwritable,
+        };
     }
 }

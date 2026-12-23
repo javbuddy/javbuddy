@@ -202,6 +202,36 @@ public sealed class NfoFileWriterTests : IDisposable
     }
 
     [Fact]
+    public async Task WriteTextAsync_KeepsAnOutsideEditMadeWhileTheNewContentIsBeingWritten()
+    {
+        const string expected = "<movie>original</movie>";
+        const string outside = "<movie>outside edit</movie>";
+        var content = $"<movie>{new string('x', 8 * 1024 * 1024)}</movie>";
+        var path = CreateNfo(expected);
+        var outsideTemp = Path.Combine(dir, "outside");
+        var refused = false;
+
+        // The edit is made once the temp file exists, so after the first check. On a slow machine it can land after the
+        // swap instead, which proves nothing: try again.
+        for (var attempt = 0; attempt < 20 && !refused; attempt++)
+        {
+            File.WriteAllText(path, expected);
+            File.WriteAllText(outsideTemp, outside);
+            var write = Task.Run(() => NfoFileWriter.WriteTextAsync(path, content, expected, CancellationToken.None));
+            SpinWait.SpinUntil(() => write.IsCompleted || Directory.EnumerateFiles(dir, "*.tmp").Any());
+            File.Move(outsideTemp, path, overwrite: true);
+            var result = await write;
+
+            Assert.Equal(outside, File.ReadAllText(path));
+            if (result.Status == NfoWriteStatus.Saved) Assert.Equal(expected, result.PreviousContent);
+            refused = result.Status == NfoWriteStatus.FileChanged;
+        }
+
+        Assert.True(refused);
+        Assert.Equal(["ABC-123.nfo"], Directory.EnumerateFiles(dir).Select(Path.GetFileName));
+    }
+
+    [Fact]
     public async Task WriteTextAsync_ConcurrentWritersExpectingTheSameContent_OnlyOneSaves()
     {
         const int writers = 8;

@@ -23,7 +23,7 @@ public static class R18DevReleaseMatcher
 {
     /// <summary>Matches each entry to a local movie by exact normalized code first, then by
     /// canonical key (tolerating zero-padding and distributor/retailer prefixes and suffixes), the
-    /// rule <see cref="LibraryCodeIndex"/> holds. Unmatched entries are "missing".</summary>
+    /// rule <see cref="LibraryCodeIndex"/> holds. Unmatched entries get the class "missing" and count as untracked.</summary>
     public static List<R18DevReleaseRow> Classify(IEnumerable<R18DevFilmographyEntry> entries, IEnumerable<Movie> localMovies, IEnumerable<DeletedMovie>? deletedMovies = null) =>
         Classify(entries, new LibraryCodeIndex(localMovies, deletedMovies));
 
@@ -36,7 +36,7 @@ public static class R18DevReleaseMatcher
 
             if (match.Tracked is { } localMovie)
             {
-                return new R18DevReleaseRow(entry, localMovie.Status.ToPosterStatusSuffix(), localMovie.Status.ToString(), MovieLink(localMovie.Code!), match.CanonicalKey);
+                return new R18DevReleaseRow(entry, localMovie.Status.ToPosterStatusSuffix(), TrackedLabel(localMovie.Status), MovieLink(localMovie.Code!), match.CanonicalKey);
             }
 
             if (match.Deleted is not null)
@@ -44,7 +44,7 @@ public static class R18DevReleaseMatcher
                 return new R18DevReleaseRow(entry, "deleted", "Previously Deleted", MovieLink(entry.DvdId), match.CanonicalKey);
             }
 
-            var label = entry.ReleaseDate?.ToString("yyyy-MM-dd") ?? "Missing";
+            var label = entry.ReleaseDate?.ToString("yyyy-MM-dd") ?? "Untracked";
             return new R18DevReleaseRow(entry, "missing", label, MovieLink(entry.DvdId), match.CanonicalKey);
         }).ToList();
 
@@ -59,7 +59,7 @@ public static class R18DevReleaseMatcher
 
         return rows.Select(r =>
             added.Match(CodeNormalization.Normalize(r.Movie.DvdId), r.CanonicalKey).Tracked is not null
-                ? r with { StatusClass = movie.Status.ToPosterStatusSuffix(), StatusLabel = movie.Status.ToString(), LinkUrl = MovieLink(movie.Code) }
+                ? r with { StatusClass = movie.Status.ToPosterStatusSuffix(), StatusLabel = TrackedLabel(movie.Status), LinkUrl = MovieLink(movie.Code) }
                 : r).ToList();
     }
 
@@ -106,6 +106,10 @@ public static class R18DevReleaseMatcher
             .ThenByDescending(r => r.Movie.ReleaseDate)
             .ThenBy(r => r.Movie.DvdId, StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+    /// <summary>A tracked release's label, worded like the status buttons above the cards. MovieStatus.Missing is
+    /// "Wanted" here, since among r18.dev releases "Missing" could also be read as one that isn't tracked.</summary>
+    private static string TrackedLabel(MovieStatus status) => status == MovieStatus.Got ? "Got" : "Wanted";
 
     private static string MovieLink(string code) => $"/movies/{Uri.EscapeDataString(code)}";
 }

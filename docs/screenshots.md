@@ -32,7 +32,7 @@ Filters from different groups combine, so any mix of these narrows the grid furt
 
 ## r18.dev catalog
 
-With the r18.dev source enabled, the Movies page's **All releases (r18.dev)** view browses the whole r18.dev catalog, newest first. Typing a code or title in the filter narrows it as you type. Here `LUMW-1` returns that studio's releases, each marked Missing (wanted), Got or untracked, with the status buttons above counting each state. Untracked releases can be added or searched for straight from the card.
+With the r18.dev source enabled, the Movies page's **All releases (r18.dev)** view browses the whole r18.dev catalog, newest first. Typing a code or title in the filter narrows it as you type. Here `LUMW-1` returns that studio's releases, each marked Wanted, Got or, when untracked, with its release date, with the status buttons above counting each state. Untracked releases can be added or searched for straight from the card.
 
 ![r18.dev catalog search](assets/r18dev-search.png)
 
@@ -62,17 +62,41 @@ A movie's scenes, highlights and apexes as one tree next to the player, with tag
 
 ![Scene editor](assets/scene-editor.png)
 
+## VR 2D view
+
+Side-by-side VR videos open in a flat 2D view that you drag to look around, with a choice between equirectangular and fisheye projection. The VR 2D button switches it on and off; it works in the full-window player, as here, and in Review and Cleanup.
+
+![VR 2D view of a side-by-side video](assets/vr-player.png)
+
 ## Image viewer
 
 The full-screen viewer for a movie's extra images and actor photos: previous/next, zoom, and the original file.
 
 ![Image viewer](assets/image-viewer.png)
 
+## .nfo conflicts
+
+When a movie's `.nfo` file and Javbuddy's own metadata no longer agree, Movie detail shows a badge that opens this comparison. Import the file, save Javbuddy's version over it, or edit the result by hand.
+
+![Resolving an .nfo conflict](assets/nfo-conflict.png)
+
 ## Review
 
 Step through the library one movie at a time in the built-in player: check its cast, tags and scenes, then move on to the next one. The Cleanup mode next to it is where you snooze, blacklist or delete movies.
 
 ![Review](assets/review.png)
+
+## Cleanup
+
+The same walk through the library, for making room: delete a movie, snooze it for 90 days, or blacklist it so it no longer comes up here.
+
+![Cleanup](assets/cleanup.png)
+
+## Library Import
+
+Adds the movies already in your library folders, one per subfolder, and shows the result of the last scan.
+
+![Library Import](assets/library-import.png)
 
 ## Discover
 
@@ -85,6 +109,24 @@ New and upcoming releases from studio sites, grouped by studio, ready to add to 
 Every tracked movie you don't own yet, in one list.
 
 ![Missing](assets/missing.png)
+
+## Release search
+
+Searching for a movie asks your Prowlarr indexers for its code and lists the releases with size, seeds and age. Grab sends one to qBittorrent.
+
+![Prowlarr search results for a movie](assets/prowlarr-search.png)
+
+## Activity queue
+
+Grabbed releases with their live progress, speed and remaining time from qBittorrent. A finished download gets a Sort button.
+
+![Activity queue](assets/activity-queue.png)
+
+## Sorting a download
+
+The sort wizard moves a finished download into your library with the help of javinizer-go. In the Review step you check the match, fix or exclude files and edit the metadata before anything is moved.
+
+![Torrent sort wizard, Review step](assets/torrent-sort.png)
 
 ## Scenes
 
@@ -103,6 +145,12 @@ Tracked actors with their photos and "needs attention" filters.
 An actor's profile (birth date, measurements, cup size, Japanese name), photo albums, movies, and every scene, highlight and apex they appear in.
 
 ![Actor detail](assets/actor-detail.png)
+
+## An actor's missing releases
+
+An actor's releases in the r18.dev catalog, split into untracked, wanted and got, so you can add or search for the ones you don't have.
+
+![Missing releases of an actor](assets/actor-missing.png)
 
 ## Photo editor
 
@@ -131,6 +179,12 @@ Every actor photo in the library on one page, filterable by actor and album.
 The tag library, with a review queue for newly discovered tags.
 
 ![Tags](assets/tags.png)
+
+## Connections
+
+The outside services Javbuddy works with, and whether each one is set up. Click a tile to change its settings.
+
+![Settings, Connections](assets/settings-connections.png)
 
 ## Statistics
 

@@ -547,6 +547,38 @@ public class SettingsMetadataTests : InteractiveBunitContext
         Assert.False((await StoredR18DevAsync(factory)).Enabled);
     }
 
+    [Theory]
+    [InlineData("Save")]
+    [InlineData("Import now")]
+    public async Task SwitchingTheSourceOff_WhenTheDumpCannotBeDeleted_SaysSo_AndDeleteDumpTriesAgain(string button)
+    {
+        var (cut, store, factory) = await OpenR18DevDrawerAsync();
+        var stuck = true;
+        store.When(s => s.DeleteDump()).Do(_ =>
+        {
+            if (!stuck) return;
+            store.IsAvailable().Returns(true);
+            throw new IOException("The file is in use.");
+        });
+        cut.Find("#r18dev-enabled").Change(false);
+
+        if (button == "Save") cut.Find("#r18dev-enabled").Closest("form")!.Submit();
+        else cut.FindAll("button").First(b => b.TextContent.Trim() == button).Click();
+        cut.WaitForElement(".delete-confirm-confirm-btn").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("switched off, but its dump could not be deleted: The file is in use.", cut.Find(".alert-danger").TextContent));
+        Assert.DoesNotContain("Import queued", cut.Markup);
+        Assert.False((await StoredR18DevAsync(factory)).Enabled);
+
+        stuck = false;
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Delete dump").Click();
+        cut.WaitForElement(".delete-confirm-confirm-btn").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("Dump deleted.", cut.Markup));
+        Assert.Empty(cut.FindAll(".alert-danger"));
+        Assert.Null((await StoredR18DevAsync(factory)).LastImportSummary);
+    }
+
     [Fact]
     public void TheHandedOverFirstScreen_RoundTripsThroughJson()
     {

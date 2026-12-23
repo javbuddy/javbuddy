@@ -56,7 +56,7 @@ public class NfoEditorTests : BunitContext
         var older = new NfoGenerationItem(1, new DateTime(2026, 9, 1, 10, 0, 0, DateTimeKind.Utc), NfoWriteTrigger.ActorSync, "<movie>older</movie>");
         var newer = new NfoGenerationItem(2, new DateTime(2026, 9, 2, 10, 0, 0, DateTimeKind.Utc), NfoWriteTrigger.ManualEdit, "<movie>newer</movie>");
         history.GetGenerationsAsync(7, Arg.Any<CancellationToken>()).Returns(new List<NfoGenerationItem> { newer, older });
-        history.RestoreAsync(7, 1, Arg.Any<CancellationToken>()).Returns("<movie>older</movie>");
+        history.RestoreAsync(7, 1, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(NfoRestoreResult.Restored);
         var cut = Render<NfoEditor>(p => p.Add(x => x.Code, "ABC-123").Add(x => x.MovieId, 7));
         cut.Render(p => p.Add(x => x.Show, true));
 
@@ -71,10 +71,32 @@ public class NfoEditorTests : BunitContext
         cut.Find("select.nfo-history-select").Change("1");
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "Restore this version").Click();
 
-        await history.Received(1).RestoreAsync(7, 1, Arg.Any<CancellationToken>());
+        await history.Received(1).RestoreAsync(7, 1, "<movie><title>On disk</title></movie>", Arg.Any<CancellationToken>());
         cut.WaitForAssertion(() => Assert.Contains("Saved.", cut.Markup));
         Assert.Empty(cut.FindAll("select.nfo-history-select"));
         Assert.Contains("Edit .nfo", cut.Find(".modal-shell-title").TextContent);
+        Assert.Equal("<movie>older</movie>", EditorSeed(cut));
+    }
+
+    [Theory]
+    [InlineData(NfoRestoreResult.FileChanged, "The on-disk .nfo changed since you opened it, so nothing was restored. Close and reopen the editor")]
+    [InlineData(NfoRestoreResult.VersionNotFound, "no longer in the history")]
+    [InlineData(NfoRestoreResult.NotFoundOrUnwritable, "could not be found or written")]
+    public void History_ARefusedRestore_SaysWhy_AndStaysOnTheHistory(NfoRestoreResult result, string message)
+    {
+        var generation = new NfoGenerationItem(1, new DateTime(2026, 9, 1, 10, 0, 0, DateTimeKind.Utc), NfoWriteTrigger.ActorSync, "<movie>older</movie>");
+        history.GetGenerationsAsync(7, Arg.Any<CancellationToken>()).Returns(new List<NfoGenerationItem> { generation });
+        history.RestoreAsync(7, 1, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(result);
+        var cut = Render<NfoEditor>(p => p.Add(x => x.Code, "ABC-123").Add(x => x.MovieId, 7));
+        cut.Render(p => p.Add(x => x.Show, true));
+        cut.FindAll("button").Single(b => b.TextContent == "History").Click();
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll("select.nfo-history-select")));
+
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Restore this version").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains(message, cut.Find(".alert-danger").TextContent));
+        Assert.DoesNotContain("Saved.", cut.Markup);
+        Assert.Single(cut.FindComponents<StandaloneDiffEditor>());
     }
 
     [Fact]
@@ -257,7 +279,6 @@ public class NfoEditorTests : BunitContext
 
         cut.WaitForAssertion(() => Assert.Contains("The on-disk .nfo changed since you opened it, so nothing was saved", cut.Find(".alert-danger").TextContent));
         await history.Received(1).SaveIfUnchangedAsync(7, "<movie><title>On disk</title></movie>", edited, Arg.Any<CancellationToken>());
-        await history.DidNotReceiveWithAnyArgs().SaveAsync(default, default!, default, default);
         Assert.DoesNotContain("Saved.", cut.Markup);
         // The edits stay in the editor, still unsaved, so they can be copied out.
         Assert.Single(cut.FindComponents<StandaloneCodeEditor>());
@@ -306,6 +327,37 @@ public class NfoEditorTests : BunitContext
         await history.Received(1).SaveIfUnchangedAsync(7, "<movie><title>On disk</title></movie>", edited, Arg.Any<CancellationToken>());
         Assert.Equal(0, closeRequests);
         Assert.NotEmpty(cut.FindAll(".modal-shell-backdrop"));
+    }
+
+    [Theory]
+    [InlineData("Save")]
+    [InlineData("Save & close")]
+    [InlineData("Restore this version")]
+    public async Task WhenTheReplacedVersionCantBeStored_TheEditorSaysSo_AndStaysOpen(string button)
+    {
+        SetEditorValue("<movie><title>Edited</title></movie>");
+        var failure = new NfoHistoryNotStoredException(ConditionalNfoSaveResult.Saved, new IOException("disk full"));
+        history.SaveIfUnchangedAsync(7, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<ConditionalNfoSaveResult>(failure));
+        history.GetGenerationsAsync(7, Arg.Any<CancellationToken>())
+            .Returns(new List<NfoGenerationItem> { new(1, new DateTime(2026, 9, 1, 10, 0, 0, DateTimeKind.Utc), NfoWriteTrigger.ActorSync, "<movie>older</movie>") });
+        history.RestoreAsync(7, 1, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<NfoRestoreResult>(failure));
+        var cut = Render<NfoEditor>(p => p.Add(x => x.Code, "ABC-123").Add(x => x.MovieId, 7));
+        cut.Render(p => p.Add(x => x.Show, true));
+        await TypeInEditorAsync(cut);
+        if (button == "Restore this version")
+        {
+            cut.FindAll("button").Single(b => b.TextContent == "History").Click();
+            cut.WaitForAssertion(() => Assert.Single(cut.FindAll("select.nfo-history-select")));
+        }
+        if (button == "Save & close") cut.FindAll("button").Single(b => b.TextContent.Trim() == "View diff").Click();
+
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == button).Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("the .nfo was put back as it was", cut.Find(".alert-danger").TextContent));
+        Assert.DoesNotContain("Saved.", cut.Markup);
+        Assert.False(cut.FindAll("button").Single(b => b.TextContent.Trim() == button).HasAttribute("disabled"));
     }
 
     // What the code editor holds when the component reads it back, plus the model the XML-marker

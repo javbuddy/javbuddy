@@ -31,7 +31,7 @@ public class ActorMissingFilterTests : InteractiveBunitContext
     }
 
     [Fact]
-    public async Task PreviouslyDeleted_HasOwnCountAndCanBeHidden_ExcludedFromMissingAndLibraryFilters()
+    public async Task PreviouslyDeleted_HasOwnCountAndCanBeHidden_ExcludedFromEveryStatusFilter()
     {
         using var factory = SetUpServices([
             new R18DevFilmographyEntry("MIDE-001", "Deleted", null, null, null),
@@ -44,20 +44,21 @@ public class ActorMissingFilterTests : InteractiveBunitContext
         }
         var cut = RenderPage();
         cut.WaitForAssertion(() => Assert.Equal(new[] { "MIDE-002" }, DisplayedCodes(cut)));
-        Assert.Contains("1 missing · 0 already in your library · 1 previously deleted, hidden", cut.Find(".missing-summary").TextContent);
+        Assert.Contains("1 untracked · 0 wanted · 0 got · 1 previously deleted, hidden", cut.Find(".missing-summary").TextContent);
         ClickFilterToggle(cut, "Hide previously deleted");
         Assert.DoesNotContain("hidden", cut.Find(".missing-summary").TextContent);
         Assert.Equal(2, DisplayedCodes(cut).Count);
         Assert.Contains("1 previously deleted", cut.Find(".missing-summary").TextContent);
-        Assert.Contains("1 missing", cut.Find(".missing-summary").TextContent);
-        Assert.Contains("0 already in your library", cut.Find(".missing-summary").TextContent);
+        Assert.Contains("1 untracked · 0 wanted · 0 got", cut.Find(".missing-summary").TextContent);
         ClickFilterToggle(cut, "Hide previously deleted");
         Assert.Equal(["MIDE-002"], DisplayedCodes(cut));
         ClickFilterToggle(cut, "Hide previously deleted");
         Assert.Equal(2, DisplayedCodes(cut).Count);
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "Missing (1)").Click();
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Untracked (1)").Click();
         Assert.Equal(["MIDE-002"], DisplayedCodes(cut));
-        cut.FindAll("button").First(b => b.TextContent.Trim() == "In Library (0)").Click();
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Wanted (0)").Click();
+        Assert.Empty(DisplayedCodes(cut));
+        cut.FindAll("button").First(b => b.TextContent.Trim() == "Got (0)").Click();
         Assert.Empty(DisplayedCodes(cut));
     }
 
@@ -212,10 +213,10 @@ public class ActorMissingFilterTests : InteractiveBunitContext
         Assert.Contains("No movies match the selected filters", cut.Markup);
     }
 
-    // ---- Status: missing vs already-in-library ----
+    // ---- Status: untracked, wanted, got ----
 
     [Fact]
-    public void LocalMatch_ByExactCode_ShowsAsOwnedStatus_NotMissing()
+    public void LocalMatch_ByExactCode_ShowsAsOwnedStatus_NotUntracked()
     {
         using var factory = SetUpServices(
             [new R18DevFilmographyEntry("ABCD-100", "Title", null, new DateOnly(2026, 1, 1), null, "Studio A", ActressCount: 1)],
@@ -224,12 +225,11 @@ public class ActorMissingFilterTests : InteractiveBunitContext
         var cut = RenderPage();
 
         Assert.Contains("Got", cut.Find(".poster-meta").TextContent);
-        Assert.Contains("0 missing", cut.Find(".missing-summary").TextContent);
-        Assert.Contains("1 already in your library", cut.Find(".missing-summary").TextContent);
+        Assert.Contains("0 untracked · 0 wanted · 1 got", cut.Find(".missing-summary").TextContent);
     }
 
     [Fact]
-    public void NoLocalMatch_ShowsAsMissing_WithReleaseDateAsLabel()
+    public void NoLocalMatch_ShowsAsUntracked_WithReleaseDateAsLabel()
     {
         using var factory = SetUpServices([
             new R18DevFilmographyEntry("ABCD-100", "Title", null, new DateOnly(2026, 3, 15), null, "Studio A", ActressCount: 1),
@@ -240,58 +240,60 @@ public class ActorMissingFilterTests : InteractiveBunitContext
         Assert.Equal("2026-03-15", cut.Find(".poster-meta").TextContent.Trim());
     }
 
-    /// <summary>Guards against a real regression: a locally-tracked movie whose own status is
-    /// MovieStatus.Missing must still count as "In Library" here — this page's "missing" sentinel
-    /// means "not tracked in the library at all", a different concept from a tracked movie's own
-    /// Missing/Got status. Both used to derive from the same ToString().ToLowerInvariant() call,
-    /// which collided the moment MovieStatus.Wanted was renamed to Missing (see
-    /// MovieStatusExtensions.ToPosterStatusSuffix).</summary>
-    [Fact]
-    public void StatusFilter_InLibraryOnly_IncludesLocallyTrackedMissingStatusMovie()
+    /// <summary>A wanted movie (MovieStatus.Missing) isn't owned and isn't untracked: the summary, the status
+    /// buttons and the cards each keep it apart from both.</summary>
+    [Theory]
+    [InlineData("Untracked (1)", "ABCD-100", "Untracked")]
+    [InlineData("Wanted (2)", "ABCD-200,ABCD-300", "Wanted")]
+    [InlineData("Got (1)", "ABCD-400", "Got")]
+    public void StatusFilter_CountTabAndCardsAgree(string button, string expectedCodes, string cardLabel)
     {
         using var factory = SetUpServices(
             [
-                new R18DevFilmographyEntry("ABCD-100", "Tracked but missing", null, new DateOnly(2026, 1, 1), null, "Studio A", ActressCount: 1),
-                new R18DevFilmographyEntry("ABCD-200", "Not tracked", null, new DateOnly(2026, 1, 1), null, "Studio A", ActressCount: 1),
+                new R18DevFilmographyEntry("ABCD-100", "Not tracked", null, null, null, "Studio A", ActressCount: 1),
+                new R18DevFilmographyEntry("ABCD-200", "Wanted", null, null, null, "Studio A", ActressCount: 1),
+                new R18DevFilmographyEntry("ABCD-300", "Wanted too", null, null, null, "Studio A", ActressCount: 1),
+                new R18DevFilmographyEntry("ABCD-400", "Owned", null, null, null, "Studio A", ActressCount: 1),
             ],
-            localMovies: [new Movie { Code = "ABCD-100", Status = MovieStatus.Missing }]);
+            localMovies:
+            [
+                new Movie { Code = "ABCD-200", Status = MovieStatus.Missing },
+                new Movie { Code = "ABCD-300", Status = MovieStatus.Missing },
+                new Movie { Code = "ABCD-400", Status = MovieStatus.Got },
+            ]);
 
         var cut = RenderPage();
-        cut.FindAll("button").First(b => b.TextContent.Contains("In Library (")).Click();
+        Assert.Contains("1 untracked · 2 wanted · 1 got", cut.Find(".missing-summary").TextContent);
 
-        Assert.Equal(["ABCD-100"], DisplayedCodes(cut));
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == button).Click();
+
+        cut.WaitForAssertion(() => Assert.Equal(expectedCodes.Split(','), DisplayedCodes(cut)));
+        Assert.All(cut.FindAll(".poster-meta"), meta => Assert.Equal(cardLabel, meta.TextContent.Trim()));
     }
 
     [Fact]
-    public void StatusFilter_MissingOnly_HidesOwnedEntries()
+    public async Task AddingAnUntrackedRelease_MovesItToWanted_WithinTheTextFilter()
     {
         using var factory = SetUpServices(
             [
-                new R18DevFilmographyEntry("ABCD-100", "Owned", null, new DateOnly(2026, 1, 1), null, "Studio A", ActressCount: 1),
-                new R18DevFilmographyEntry("ABCD-200", "Missing", null, new DateOnly(2026, 1, 1), null, "Studio A", ActressCount: 1),
+                new R18DevFilmographyEntry("ABCD-100", "Not tracked", null, new DateOnly(2026, 1, 1), null, "Studio A", ActressCount: 1),
+                new R18DevFilmographyEntry("ABCD-200", "Not tracked either", null, null, null, "Studio A", ActressCount: 1),
+                new R18DevFilmographyEntry("WXYZ-300", "Owned", null, null, null, "Studio A", ActressCount: 1),
             ],
-            localMovies: [new Movie { Code = "ABCD-100", Status = MovieStatus.Got }]);
-
+            localMovies: [new Movie { Code = "WXYZ-300", Status = MovieStatus.Got }]);
         var cut = RenderPage();
-        cut.FindAll("button").First(b => b.TextContent.Contains("Missing (")).Click();
+        await SetTextFilterAsync(cut, "ABCD");
+        cut.WaitForAssertion(() => Assert.Contains("2 untracked · 0 wanted · 0 got", cut.Find(".missing-summary").TextContent));
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Untracked (2)").Click();
 
-        Assert.Equal(["ABCD-200"], DisplayedCodes(cut));
-    }
+        var modal = cut.FindComponent<ProwlarrSearchModal>();
+        await cut.InvokeAsync(() => modal.Instance.OnMovieAdded.InvokeAsync(new Movie { Code = "ABCD-100", Status = MovieStatus.Missing }));
 
-    [Fact]
-    public void StatusFilter_InLibraryOnly_HidesMissingEntries()
-    {
-        using var factory = SetUpServices(
-            [
-                new R18DevFilmographyEntry("ABCD-100", "Owned", null, new DateOnly(2026, 1, 1), null, "Studio A", ActressCount: 1),
-                new R18DevFilmographyEntry("ABCD-200", "Missing", null, new DateOnly(2026, 1, 1), null, "Studio A", ActressCount: 1),
-            ],
-            localMovies: [new Movie { Code = "ABCD-100", Status = MovieStatus.Got }]);
-
-        var cut = RenderPage();
-        cut.FindAll("button").First(b => b.TextContent.Contains("In Library (")).Click();
-
-        Assert.Equal(["ABCD-100"], DisplayedCodes(cut));
+        cut.WaitForAssertion(() => Assert.Equal(["ABCD-200"], DisplayedCodes(cut)));
+        Assert.Contains("1 untracked · 1 wanted · 0 got", cut.Find(".missing-summary").TextContent);
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Wanted (1)").Click();
+        cut.WaitForAssertion(() => Assert.Equal(["ABCD-100"], DisplayedCodes(cut)));
+        Assert.Equal("Wanted", cut.Find(".poster-meta").TextContent.Trim());
     }
 
     [Fact]
@@ -305,7 +307,7 @@ public class ActorMissingFilterTests : InteractiveBunitContext
             localMovies: [new Movie { Code = "ABCD-100", Status = MovieStatus.Got }]);
 
         var cut = RenderPage();
-        cut.FindAll("button").First(b => b.TextContent.Contains("Missing (")).Click();
+        cut.FindAll("button").First(b => b.TextContent.Contains("Untracked (")).Click();
         cut.FindAll("button").First(b => b.TextContent.Contains("All (")).Click();
 
         Assert.Equal(2, DisplayedCodes(cut).Count);
@@ -364,7 +366,7 @@ public class ActorMissingFilterTests : InteractiveBunitContext
 
         var onlyRow = Assert.Single(DisplayedCodes(cut));
         Assert.Equal("ARMD-710", onlyRow);
-        Assert.Equal("Missing", cut.Find(".poster-meta").TextContent.Trim());
+        Assert.Equal("Wanted", cut.Find(".poster-meta").TextContent.Trim());
     }
 
     [Fact]
@@ -761,7 +763,7 @@ public class ActorMissingFilterTests : InteractiveBunitContext
             localMovies: [new Movie { Code = "ABCD-100", Status = MovieStatus.Got }]);
 
         var cut = RenderPage();
-        cut.FindAll("button").First(b => b.TextContent.Contains("Missing (")).Click();
+        cut.FindAll("button").First(b => b.TextContent.Contains("Untracked (")).Click();
         ClickFilterToggle(cut, "Solo works only");
         ToggleMakerFilter(cut, "Studio A");
 
@@ -770,10 +772,10 @@ public class ActorMissingFilterTests : InteractiveBunitContext
 
     // ---- Summary counts vs. the actually-displayed grid ----
 
-    /// <summary>Regression test: missingCount/inLibraryCount used to be computed
+    /// <summary>Regression test: the status counts used to be computed
     /// right after dedup, before the other default-on filters (hide distributor releases, hide
-    /// compilations) ran — so the "N missing / M in library" summary could count entries the grid
-    /// itself had already filtered out, and the two numbers wouldn't add up to what was on
+    /// compilations) ran — so the summary could count entries the grid
+    /// itself had already filtered out, and the numbers wouldn't add up to what was on
     /// screen.</summary>
     [Fact]
     public void SummaryCounts_ExcludeEntriesHiddenByOtherDefaultFilters_AndSumToWhatsDisplayed()
@@ -792,8 +794,7 @@ public class ActorMissingFilterTests : InteractiveBunitContext
         Assert.Equal(["ABCD-300", "ABCD-400"], DisplayedCodes(cut).OrderBy(c => c));
         var summary = cut.Find(".missing-summary").TextContent;
         Assert.Contains("2 movies", summary);
-        Assert.Contains("1 missing", summary);
-        Assert.Contains("1 already in your library", summary);
+        Assert.Contains("1 untracked · 0 wanted · 1 got", summary);
     }
 
     // ---- Real dvd_id data, end to end through the page ----

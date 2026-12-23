@@ -14,17 +14,17 @@
         <p class="text-muted">
             Actors are linked to movies by matching their displayed name (LastName FirstName, case-insensitively)
             against the cast list javinizer-go or your local .nfo files already fetched for each movie — use the
-            same spelling javinizer-go uses (e.g. last name "Mikami", first name "Yua") so the match works.
+            same spelling javinizer-go uses (e.g. last name "Kisaragi", first name "Sora") so the match works.
         </p>
         <EditForm Model="newActor" OnValidSubmit="AddActor" FormName="add-actor">
             <DataAnnotationsValidator />
             <div class="row g-2 align-items-start">
                 <div class="col-md-4">
-                    <InputText class="form-control" @bind-Value="newActor.FirstName" placeholder="First name, e.g. Yua" disabled="@adding" />
+                    <InputText class="form-control" @bind-Value="newActor.FirstName" placeholder="First name, e.g. Sora" disabled="@adding" />
                     <ValidationMessage For="() => newActor.FirstName" />
                 </div>
                 <div class="col-md-6">
-                    <InputText class="form-control" @bind-Value="newActor.LastName" placeholder="Last name (optional), e.g. Mikami" disabled="@adding" />
+                    <InputText class="form-control" @bind-Value="newActor.LastName" placeholder="Last name (optional), e.g. Kisaragi" disabled="@adding" />
                 </div>
                 <div class="col-md-2">
                     <button class="btn btn-primary w-100" type="submit" disabled="@adding">

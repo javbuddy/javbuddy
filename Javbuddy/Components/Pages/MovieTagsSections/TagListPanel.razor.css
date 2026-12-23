@@ -14,15 +14,40 @@
     border-color: rgba(79, 195, 224, 0.3);
 }
 
-/* Phones: a tag's row wraps instead of squeezing its action buttons into a tall column: name and usage
-   on the first line, the buttons on a line of their own below. The Added date and the header's
-   Usage/Added/Actions labels go. ActorTagsPanel.razor.css has the same block: keep them alike. */
-@media (max-width: 640.98px) {
+/* Desktop: the usage and all eight action buttons (31px each) stay on one line. Narrower windows have no room
+   for that beside the name and its rename box, so both wrap there. */
+.movie-tags-usage {
+    width: 4rem;
+}
+
+th.movie-tags-actions {
+    width: 220px;
+}
+
+@media (min-width: 1400px) {
+    .movie-tags-usage {
+        width: 9rem;
+    }
+
+    .movie-tags-usage-cell,
+    .movie-tags-added {
+        white-space: nowrap;
+    }
+
+    th.movie-tags-actions {
+        width: 18.5rem;
+    }
+}
+
+/* Phones and tablets: a tag's row wraps instead of squeezing its action buttons into a tall column: name, usage
+   and Added date on the first line, the buttons on a line of their own below. The header's Usage/Added/Actions
+   labels go, and below 768px the date too. ActorTagsPanel.razor.css has the same block: keep them alike. */
+@media (max-width: 1023.98px) {
     .movie-tags-table tr {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        border-bottom: 1px solid var(--bs-border-color);
+        border-bottom: 1px solid var(--bs-table-border-color);
     }
 
     .movie-tags-table th,
@@ -30,9 +55,9 @@
         border-bottom: 0;
     }
 
-    .movie-tags-table td:not(.movie-tags-actions):not(.text-end),
+    .movie-tags-table td:not(.movie-tags-actions, .movie-tags-added, .text-end),
     .movie-tags-table th:not(.movie-tags-actions):not(.movie-tags-usage) {
-        flex: 1 1 auto;
+        flex: 1 1 0;
         min-width: 0;
     }
 
@@ -41,7 +66,21 @@
         flex: none;
     }
 
-    .movie-tags-table .movie-tags-added,
+    /* The rename box keeps a usable width: the usage and date move below it if there is no room beside it. */
+    .movie-tags-table td:has(.form-control) {
+        flex-basis: 18rem;
+    }
+
+    /* A long name without spaces breaks instead of widening the table. */
+    .movie-tags-table td > span {
+        overflow-wrap: anywhere;
+    }
+
+    .movie-tags-table td.movie-tags-added {
+        white-space: nowrap;
+    }
+
+    .movie-tags-table th.movie-tags-added,
     .movie-tags-table th.movie-tags-usage,
     .movie-tags-table th.movie-tags-actions {
         display: none;
@@ -51,6 +90,12 @@
         flex: 1 0 100%;
         width: auto !important;
         padding-top: 0;
+    }
+}
+
+@media (max-width: 767.98px) {
+    .movie-tags-table td.movie-tags-added {
+        display: none;
     }
 }
 

@@ -24,7 +24,7 @@ public class AddMovieFlowTests
         var page = await fixture.NewPageAsync();
 
         await page.GotoInteractiveAsync("/add/new");
-        await page.GetByPlaceholder("Code, e.g. IPX-535").FillAsync(code);
+        await page.GetByPlaceholder("Code, e.g. VLVO-135").FillAsync(code);
         await page.GetByRole(AriaRole.Button, new() { Name = "Add" }).ClickAsync();
 
         await Expect(page).ToHaveURLAsync(new Regex($"/movies/{Regex.Escape(code)}$"));

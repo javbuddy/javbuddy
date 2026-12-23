@@ -80,9 +80,14 @@
     min-width: 0;
 }
 
-@media (max-width: 640.98px) {
+@media (max-width: 1023.98px) {
     .tags-layout {
         flex-direction: column;
+    }
+
+    /* As wide as the page, however long a name in the panel's table: the table scrolls, not the page. */
+    .tags-panel {
+        width: 100%;
     }
 
     .tags-rail {

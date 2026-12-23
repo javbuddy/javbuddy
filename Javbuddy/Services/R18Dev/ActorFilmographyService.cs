@@ -9,7 +9,7 @@ public sealed record ActorFilmographyResult(bool DumpAvailable, int LinkedMovieC
 
 public interface IActorFilmographyService
 {
-    /// <summary>The actor's r18.dev filmography, each release marked Got / Wanted / Missing
+    /// <summary>The actor's r18.dev filmography, each release marked Got / Wanted / Untracked
     /// against the local library (exact normalized code first, then canonical key).</summary>
     Task<ActorFilmographyResult> GetFilmographyAsync(int actorId, string displayName, string? r18DevName, CancellationToken ct = default);
 

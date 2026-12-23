@@ -429,7 +429,7 @@ What's traced:
 
 A failed span has Error status, the standard `error.type` attribute (an exception's type, or a short reason such as ffmpeg's `no_such_file`) and, when an exception caused it, an `exception` event with its message and stack trace. Every span carries a `javbuddy.outcome` (`success`, `skipped`, `cancelled`, `failure`, `timeout` and so on).
 
-What traces contain: besides timings and SQL without its values, traces carry what identifies your library. Movie codes and actor names appear in request paths (`url.path`, e.g. `/movies/MIDV-461`), and codes in the `javbuddy.movie.code` tag of trickplay and library lookups. Exception messages and stack traces can name files and folders. Send traces only to a backend you'd trust with that.
+What traces contain: besides timings and SQL without its values, traces carry what identifies your library. Movie codes and actor names appear in request paths (`url.path`, e.g. `/movies/VLVO-135`), and codes in the `javbuddy.movie.code` tag of trickplay and library lookups. Exception messages and stack traces can name files and folders. Send traces only to a backend you'd trust with that.
 
 Database spans always follow the current OpenTelemetry database conventions (`db.system.name`, `db.namespace`, `db.query.text`, `db.query.summary`), never the deprecated `db.statement` set; `OTEL_SEMCONV_STABILITY_OPT_IN` is set by Javbuddy itself and a value given for it is ignored.
 

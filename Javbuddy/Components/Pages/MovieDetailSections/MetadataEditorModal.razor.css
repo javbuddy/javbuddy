@@ -13,3 +13,14 @@
 .metadata-editor-vr-select {
     max-width: 260px;
 }
+
+/* A newer value can be a long run without a space, or a whole overview. */
+.metadata-editor-conflict {
+    overflow-wrap: anywhere;
+}
+
+/* Scrolls by itself, so the whole notice, its button included, fits the dialog and focusing it shows its start. */
+.metadata-editor-conflict ul {
+    max-height: 30vh;
+    overflow-y: auto;
+}

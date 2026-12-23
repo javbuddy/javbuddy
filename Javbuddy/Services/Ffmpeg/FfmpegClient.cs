@@ -24,8 +24,9 @@ public interface IFfmpegClient
 
     /// <summary>Performs a lossless stream-copy remux with FFmpeg's dts2pts bitstream filter to
     /// reconstruct monotonic PTS timestamps from Picture Order Count (POC) and write CTTS offsets,
-    /// fixing broken B-frame playback in web browsers.</summary>
-    Task<FfmpegRunResult> RemuxDts2PtsAsync(string inputPath, string outputPath, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct = default);
+    /// fixing broken B-frame playback in web browsers. <paramref name="inputInfo"/> is the input's probe: its embedded
+    /// cover art is copied without the filter.</summary>
+    Task<FfmpegRunResult> RemuxDts2PtsAsync(string inputPath, FfprobeMediaInfo inputInfo, string outputPath, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct = default);
 
     /// <summary>Writes one frame at <paramref name="seconds"/> as a 360p WebP still (a scene
     /// screenshot). leftEyeOnly crops a side-by-side VR frame to its left half.</summary>
@@ -148,7 +149,8 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         var durationSeconds = double.TryParse(parsed.Format?.Duration, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : 0;
         // Skip embedded cover art (an mjpeg/png "video" stream flagged attached_pic), which can come before the real video;
         // the clip copy's -map 0:V skips it the same way.
-        var videoStream = parsed.Streams?.FirstOrDefault(s => s.CodecType == "video" && s.Disposition?.AttachedPic != 1);
+        var videoStreams = parsed.Streams?.Where(s => s.CodecType == "video").ToList() ?? [];
+        var videoStream = videoStreams.FirstOrDefault(s => s.Disposition?.AttachedPic != 1);
         var audioStream = parsed.Streams?.FirstOrDefault(s => s.CodecType == "audio");
 
         return new FfprobeMediaInfo
@@ -160,7 +162,8 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
             FrameRate = ParseFrameRate(videoStream?.RFrameRate),
             AudioCodec = audioStream?.CodecName,
             AudioChannels = audioStream?.Channels,
-            VideoStreamCount = parsed.Streams?.Count(s => s.CodecType == "video") ?? 0,
+            VideoStreamCount = videoStreams.Count,
+            CoverStreamPositions = [.. videoStreams.Index().Where(s => s.Item.Disposition?.AttachedPic == 1).Select(s => s.Index)],
             AudioStreamCount = parsed.Streams?.Count(s => s.CodecType == "audio") ?? 0,
             SubtitleStreamCount = parsed.Streams?.Count(s => s.CodecType == "subtitle") ?? 0,
             ChapterCount = parsed.Chapters?.Count ?? 0,
@@ -835,8 +838,11 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
     /// stream: ffmpeg's default selection keeps only one video/audio/subtitle stream, which would
     /// silently drop extra audio tracks and subtitles from a "lossless" repair. -map -0:d? then
     /// drops data streams, the same as the chapter remux: MP4 files can carry RTP hint tracks,
-    /// which the MP4 muxer can't write, failing the whole repair.</summary>
-    public static List<string> BuildDts2PtsRemuxArguments(string inputPath, string outputPath)
+    /// which the MP4 muxer can't write, failing the whole repair. dts2pts only takes H.264/HEVC and
+    /// ffmpeg exits with an error when it is set on a PNG or JPEG cover, so it is set on each real video
+    /// stream by position. -bsf:V doesn't leave covers out (checked with ffmpeg 6.1 and 9.1), and
+    /// -bsf:v:0 can be the cover.</summary>
+    public static List<string> BuildDts2PtsRemuxArguments(string inputPath, FfprobeMediaInfo inputInfo, string outputPath)
     {
         var arguments = new List<string>
         {
@@ -845,9 +851,12 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
             "-i", inputPath,
             "-map", "0", "-map", "-0:d?",
             "-c", "copy",
-            "-bsf:v", "dts2pts",
-            "-avoid_negative_ts", "make_zero",
         };
+        foreach (var position in Enumerable.Range(0, inputInfo.VideoStreamCount).Except(inputInfo.CoverStreamPositions))
+        {
+            arguments.AddRange([string.Create(CultureInfo.InvariantCulture, $"-bsf:v:{position}"), "dts2pts"]);
+        }
+        arguments.AddRange(["-avoid_negative_ts", "make_zero"]);
         if (SceneChapterPlan.IsMp4Family(outputPath))
         {
             arguments.AddRange(["-movflags", "+faststart"]);
@@ -856,18 +865,23 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         return arguments;
     }
 
-    public async Task<FfmpegRunResult> RemuxDts2PtsAsync(string inputPath, string outputPath, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct = default)
+    public async Task<FfmpegRunResult> RemuxDts2PtsAsync(string inputPath, FfprobeMediaInfo inputInfo, string outputPath, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct = default)
     {
         if (binaryResolver.FfmpegPath is not { } ffmpegPath)
         {
             return FfmpegRunResult.Failed("ffmpeg is not available.");
         }
 
+        if (inputInfo.VideoStreamCount <= inputInfo.CoverStreamPositions.Count)
+        {
+            return FfmpegRunResult.Failed("The file has no video stream to repair.");
+        }
+
         // Deliberately not gated: a repair is user-initiated and shouldn't queue behind hours of background trickplay or scene detection.
-        return await RunInstrumentedAsync("remux_dts2pts", null, totalDuration, new RunIo([inputPath], outputPath), ct, scope => RemuxDts2PtsCoreAsync(scope, ffmpegPath, inputPath, outputPath, totalDuration, progress, ct), r => r.Success);
+        return await RunInstrumentedAsync("remux_dts2pts", null, totalDuration, new RunIo([inputPath], outputPath), ct, scope => RemuxDts2PtsCoreAsync(scope, ffmpegPath, inputPath, inputInfo, outputPath, totalDuration, progress, ct), r => r.Success);
     }
 
-    private async Task<FfmpegRunResult> RemuxDts2PtsCoreAsync(FfmpegRunScope scope, string ffmpegPath, string inputPath, string outputPath, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct)
+    private async Task<FfmpegRunResult> RemuxDts2PtsCoreAsync(FfmpegRunScope scope, string ffmpegPath, string inputPath, FfprobeMediaInfo inputInfo, string outputPath, TimeSpan totalDuration, IProgress<FfmpegProgress>? progress, CancellationToken ct)
     {
         var startInfo = new ProcessStartInfo(ffmpegPath)
         {
@@ -875,7 +889,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        foreach (var argument in BuildDts2PtsRemuxArguments(inputPath, outputPath))
+        foreach (var argument in BuildDts2PtsRemuxArguments(inputPath, inputInfo, outputPath))
         {
             startInfo.ArgumentList.Add(argument);
         }
