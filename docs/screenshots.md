@@ -64,7 +64,7 @@ A movie's scenes, highlights and apexes as one tree next to the player, with tag
 
 ## VR 2D view
 
-Side-by-side VR videos open in a flat 2D view that you drag to look around, with a choice between equirectangular and fisheye projection. The VR 2D button switches it on and off; it works in the player and, as here, in Review and Cleanup.
+Side-by-side VR videos open in a flat 2D view that you drag to look around, with a choice between equirectangular and fisheye projection. The VR 2D button switches it on and off; it works in the full-window player, as here, and in Review and Cleanup.
 
 ![VR 2D view of a side-by-side video](assets/vr-player.png)
 
@@ -148,7 +148,7 @@ An actor's profile (birth date, measurements, cup size, Japanese name), photo al
 
 ## An actor's missing releases
 
-An actor's releases in the r18.dev catalog, marked by whether you already track them, so you can add or search for the rest.
+An actor's releases in the r18.dev catalog, split into untracked, wanted and got, so you can add or search for the ones you don't have.
 
 ![Missing releases of an actor](assets/actor-missing.png)
 
