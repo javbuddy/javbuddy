@@ -20,6 +20,22 @@ public enum NfoRestoreResult
     VersionNotFound,
 }
 
+/// <summary>The .nfo was written, but the text it replaced couldn't be stored in the history. Message is shown to the
+/// user as is and says what the file holds now.</summary>
+public sealed class NfoHistoryNotStoredException(ConditionalNfoSaveResult putBack, Exception innerException)
+    : Exception(MessageFor(putBack), innerException)
+{
+    private static string MessageFor(ConditionalNfoSaveResult putBack) => putBack switch
+    {
+        ConditionalNfoSaveResult.Saved =>
+            "The version this replaces couldn't be stored in the history, so the .nfo was put back as it was. Check the log and the free disk space, then try again.",
+        ConditionalNfoSaveResult.FileChanged =>
+            "The version this replaces couldn't be stored in the history, and something else has changed the .nfo since, so it was left as it is now. Copy the text you still need from this window, then close and reopen the editor to load the latest version.",
+        _ =>
+            "The version this replaces couldn't be stored in the history, and the .nfo couldn't be put back, so it may hold the new text. The earlier text is only left in this window: copy it from the diff before you close it.",
+    };
+}
+
 public interface INfoHistoryService
 {
     /// <summary>The movie's stored .nfo versions, newest first.</summary>
@@ -29,12 +45,14 @@ public interface INfoHistoryService
     /// the file still holds <paramref name="expectedContent"/>, the text the editor was opened on (see
     /// ILocalNfoStore.SaveRawNfoIfUnchangedAsync), and keeps that replaced text as a generation. Returns
     /// FileChanged, writing nothing, when something else rewrote the .nfo meanwhile, so a stale editor can't revert
-    /// it.</summary>
+    /// it. Throws <see cref="NfoHistoryNotStoredException"/>, after putting the file back, when the replaced text can't
+    /// be stored.</summary>
     Task<ConditionalNfoSaveResult> SaveIfUnchangedAsync(int movieId, string expectedContent, string content, CancellationToken ct = default);
 
     /// <summary>Writes a stored generation back to the movie's .nfo, only while the file still holds
     /// <paramref name="expectedContent"/>, the text shown next to the history (see <see cref="SaveIfUnchangedAsync"/>).
-    /// The content it replaces becomes a new generation itself, so a restore can be undone.</summary>
+    /// The content it replaces becomes a new generation itself, so a restore can be undone. Throws
+    /// <see cref="NfoHistoryNotStoredException"/> like a save.</summary>
     Task<NfoRestoreResult> RestoreAsync(int movieId, int generationId, string expectedContent, CancellationToken ct = default);
 }
 
@@ -109,12 +127,13 @@ public class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory, ILocal
             await AddGenerationAsync(db, movieId, expectedContent, content, trigger, ct);
             await db.SaveChangesAsync(ct);
         }
-        catch
+        catch (Exception ex)
         {
             // The replaced text couldn't be kept (a full disk, say) and now exists nowhere else: put it back, unless
             // something else has rewritten the file since.
-            await nfoStore.SaveRawNfoIfUnchangedAsync(code, content, expectedContent, CancellationToken.None);
-            throw;
+            var putBack = await nfoStore.SaveRawNfoIfUnchangedAsync(code, content, expectedContent, CancellationToken.None);
+            if (ex is OperationCanceledException) throw;
+            throw new NfoHistoryNotStoredException(putBack, ex);
         }
         return result;
     }

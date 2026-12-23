@@ -5,6 +5,7 @@
 @inject INfoSyncService NfoSyncService
 @inject INfoHistoryService HistoryService
 @inject IJSRuntime JS
+@inject ILogger<NfoEditor> Logger
 @implements IAsyncDisposable
 
 @if (showRawNfo)
@@ -574,6 +575,12 @@
             // rawNfoContent is the text the diff shows as the current file.
             result = await HistoryService.RestoreAsync(MovieId, generation.Id, rawNfoContent);
         }
+        catch (NfoHistoryNotStoredException ex)
+        {
+            Logger.LogError(ex, "Could not store the replaced .nfo of {Code} in the history", Code);
+            nfoSaveError = ex.Message;
+            return;
+        }
         catch (DatabaseMaintenanceException ex)
         {
             nfoSaveError = ex.Message;
@@ -661,6 +668,11 @@
                     : "Failed to save — the local .nfo file could not be found or written.";
             }
         }
+        catch (NfoHistoryNotStoredException ex)
+        {
+            Logger.LogError(ex, "Could not store the replaced .nfo of {Code} in the history", Code);
+            nfoSaveError = ex.Message;
+        }
         catch (DatabaseMaintenanceException ex)
         {
             nfoSaveError = ex.Message;
@@ -745,6 +757,11 @@
                     ? NfoChangedSinceOpenedError
                     : "Failed to save — the local .nfo file could not be found or written.";
             }
+        }
+        catch (NfoHistoryNotStoredException ex)
+        {
+            Logger.LogError(ex, "Could not store the replaced .nfo of {Code} in the history", Code);
+            nfoSaveError = ex.Message;
         }
         catch (DatabaseMaintenanceException ex)
         {

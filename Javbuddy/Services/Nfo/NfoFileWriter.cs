@@ -47,10 +47,10 @@ public static class NfoFileWriter
 
     /// <summary>Writes <paramref name="content"/> as UTF-8 (no BOM). When <paramref
     /// name="expectedContent"/> is given, the file is re-read first and nothing is written
-    /// (FileChanged) unless it still matches exactly — the guard the conflict review uses so a
-    /// save never clobbers an edit made after the review was opened. The check and the swap aren't
-    /// one atomic step, but the file is re-read right before the swap, so an edit landing in that
-    /// gap is still what PreviousContent returns.</summary>
+    /// (FileChanged) unless it still matches exactly, so a save never clobbers an edit made after
+    /// the editor or the conflict review was opened. It is compared again right before the swap, so
+    /// an edit made while the new content was being written is kept too. That check and the swap
+    /// aren't one atomic step: only an edit in the instant between them can still be replaced.</summary>
     public static async Task<NfoWriteResult> WriteTextAsync(
         string nfoPath, string content, string? expectedContent, CancellationToken ct)
     {
@@ -153,6 +153,11 @@ public static class NfoFileWriter
 
             // Read as late as possible, so the returned history is what the swap really replaced.
             previousContent = await ReadTextAsync(nfoPath, ct);
+            if (expectedContent is not null && !string.Equals(previousContent, expectedContent, StringComparison.Ordinal))
+            {
+                BestEffortFile.TryDeleteFile(tempPath);
+                return new NfoWriteResult(NfoWriteStatus.FileChanged);
+            }
             File.Replace(tempPath, nfoPath, destinationBackupFileName: null);
         }
         catch

@@ -329,6 +329,37 @@ public class NfoEditorTests : BunitContext
         Assert.NotEmpty(cut.FindAll(".modal-shell-backdrop"));
     }
 
+    [Theory]
+    [InlineData("Save")]
+    [InlineData("Save & close")]
+    [InlineData("Restore this version")]
+    public async Task WhenTheReplacedVersionCantBeStored_TheEditorSaysSo_AndStaysOpen(string button)
+    {
+        SetEditorValue("<movie><title>Edited</title></movie>");
+        var failure = new NfoHistoryNotStoredException(ConditionalNfoSaveResult.Saved, new IOException("disk full"));
+        history.SaveIfUnchangedAsync(7, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<ConditionalNfoSaveResult>(failure));
+        history.GetGenerationsAsync(7, Arg.Any<CancellationToken>())
+            .Returns(new List<NfoGenerationItem> { new(1, new DateTime(2026, 9, 1, 10, 0, 0, DateTimeKind.Utc), NfoWriteTrigger.ActorSync, "<movie>older</movie>") });
+        history.RestoreAsync(7, 1, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<NfoRestoreResult>(failure));
+        var cut = Render<NfoEditor>(p => p.Add(x => x.Code, "ABC-123").Add(x => x.MovieId, 7));
+        cut.Render(p => p.Add(x => x.Show, true));
+        await TypeInEditorAsync(cut);
+        if (button == "Restore this version")
+        {
+            cut.FindAll("button").Single(b => b.TextContent == "History").Click();
+            cut.WaitForAssertion(() => Assert.Single(cut.FindAll("select.nfo-history-select")));
+        }
+        if (button == "Save & close") cut.FindAll("button").Single(b => b.TextContent.Trim() == "View diff").Click();
+
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == button).Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("the .nfo was put back as it was", cut.Find(".alert-danger").TextContent));
+        Assert.DoesNotContain("Saved.", cut.Markup);
+        Assert.False(cut.FindAll("button").Single(b => b.TextContent.Trim() == button).HasAttribute("disabled"));
+    }
+
     // What the code editor holds when the component reads it back, plus the model the XML-marker
     // reset needs (BlazorMonaco dereferences it, so Loose mode's null default won't do).
     private void SetEditorValue(string value)

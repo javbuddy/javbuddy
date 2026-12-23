@@ -215,6 +215,35 @@ public class NfoHistoryServiceTests
         Assert.Equal(v0, Assert.Single(await service.GetGenerationsAsync(movieId)));
     }
 
+    [Theory]
+    [InlineData(false, "put back as it was")]
+    [InlineData(true, "something else has changed the .nfo since")]
+    public async Task SaveIfUnchangedAsync_SaysWhatTheFileHolds_WhenTheReplacedVersionCouldNotBeKept(bool changedMeanwhile, string message)
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = SeedMovie(factory);
+        var nfo = new FakeNfo();
+        var service = new NfoHistoryService(factory, nfo.Client, new DatabaseMaintenanceGate());
+        // The movie is deleted right after the file was written, so the database refuses its generation.
+        nfo.Client.When(c => c.SaveRawNfoIfUnchangedAsync("ABC-123", "<movie>v0</movie>", "<movie>v1</movie>", Arg.Any<CancellationToken>()))
+            .Do(_ =>
+            {
+                using var db = factory.CreateDbContext();
+                db.Movies.Remove(db.Movies.Single(m => m.Id == movieId));
+                db.SaveChanges();
+            });
+        if (changedMeanwhile)
+        {
+            nfo.Client.When(c => c.SaveRawNfoIfUnchangedAsync("ABC-123", "<movie>v1</movie>", "<movie>v0</movie>", Arg.Any<CancellationToken>()))
+                .Do(_ => nfo.Content = "<movie>outside</movie>");
+        }
+
+        var ex = await Assert.ThrowsAsync<NfoHistoryNotStoredException>(() => service.SaveIfUnchangedAsync(movieId, "<movie>v0</movie>", "<movie>v1</movie>"));
+
+        Assert.Contains(message, ex.Message);
+        Assert.Equal(changedMeanwhile ? "<movie>outside</movie>" : "<movie>v0</movie>", nfo.Content);
+    }
+
     [Fact]
     public async Task DeletingTheMovie_DeletesItsHistory()
     {
