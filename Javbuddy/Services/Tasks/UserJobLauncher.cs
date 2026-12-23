@@ -29,9 +29,6 @@ public abstract class UserJobLauncher(
     /// <summary>Why the last job failed; null when it didn't, and once another starts.</summary>
     public string? ErrorMessage { get; private set; }
 
-    /// <summary>Says the last job was cancelled; null when it wasn't, and once another starts.</summary>
-    public string? InfoMessage { get; private set; }
-
     public string ProgressLabel => Label(Progress);
 
     /// <summary>The progress bar's width; full while the total isn't known.</summary>
@@ -53,8 +50,17 @@ public abstract class UserJobLauncher(
         {
             if (current is not null) return;
             ErrorMessage = null;
-            InfoMessage = null;
             OnOutcomeDismissed();
+        }
+        RaiseChanged();
+    }
+
+    /// <summary>Changes the launcher's own state outside a job, e.g. for a dismissed notice.</summary>
+    protected void Update(Action change)
+    {
+        lock (gate)
+        {
+            change();
         }
         RaiseChanged();
     }
@@ -66,7 +72,7 @@ public abstract class UserJobLauncher(
 
     /// <summary>Starts the job; false when one is already running.</summary>
     /// <param name="name">What it's called in the sidebar and the log.</param>
-    /// <param name="noun">"Scan" or "Import", for the cancelled message.</param>
+    /// <param name="noun">"Scan" or "Import", for the sidebar's cancelled message. The page needs none: its button is back.</param>
     /// <param name="failureMessage">What failed, in front of the exception's message.</param>
     /// <param name="initial">The progress shown until the job reports its own.</param>
     /// <param name="work">The job, resolving its services from the job's own scope.</param>
@@ -86,7 +92,6 @@ public abstract class UserJobLauncher(
         {
             if (current is not null) return false;
             ErrorMessage = null;
-            InfoMessage = null;
             onStarting();
             Volatile.Write(ref current, run);
         }
@@ -118,7 +123,6 @@ public abstract class UserJobLauncher(
             summary = $"{noun} was cancelled.";
             lock (gate)
             {
-                InfoMessage = summary;
                 Volatile.Write(ref current, null);
             }
         }

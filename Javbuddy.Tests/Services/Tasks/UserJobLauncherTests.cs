@@ -117,7 +117,7 @@ public class UserJobLauncherTests
         else import.Cancel();
         await ended;
 
-        Assert.Equal("Import was cancelled.", import.InfoMessage);
+        Assert.Equal("Import was cancelled.", tracker.Current!.Message);
         Assert.Null(import.ErrorMessage);
         Assert.Single(import.Candidates);
         Assert.False(tracker.Current!.Failed);
