@@ -15,6 +15,10 @@ Conventions:
 
 - **A warning at startup when the image cache folder also holds files you want to keep (#317).** Javbuddy logs one when `DataProtection__KeysPath` is inside `ImageCache__Path`, or when a symbolic link puts the data, object store, backup or app folder in it. Cache cleanup leaves those files alone, but emptying the cache folder by hand would delete them. Nothing stops working; to get rid of the warning, give `ImageCache__Path` a folder of its own.
 
+### Fixed
+
+- **Actor Photos: jumping to the bottom of a large collection shows the photos there right away.** The page used to load every photo in between first, which took 20 seconds and more with 10,000 photos, and it got slower the further you scrolled. It now keeps only the photos around the visible part of the page loaded. (#471)
+
 ## [0.17.0] - 2026-12-23
 
 **Before you update from 0.16.1 or earlier**

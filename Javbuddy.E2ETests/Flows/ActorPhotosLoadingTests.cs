@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using Javbuddy.E2ETests.Fixtures;
 using Javbuddy.E2ETests.Support;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,20 +15,228 @@ namespace Javbuddy.E2ETests.Flows;
 [Collection(E2ECollection.Name)]
 public class ActorPhotosLoadingTests(E2EFixture fixture)
 {
+    private const int PhotoCount = 10020;
+
     [Theory]
     [InlineData(1440, false)]
     [InlineData(390, false)]
     [InlineData(1440, true)]
-    public async Task LargeGallery_LoadsBatches_AndReconnectsLoadingAfterFiltering(int viewportWidth, bool withoutObserver)
+    public Task LargeGallery_ShowsAnyPositionAtOnce_WithABoundedDom(int viewportWidth, bool withoutObserver) =>
+        WithLargeGalleryAsync($"GalleryScale{viewportWidth}{withoutObserver}", viewportWidth, withoutObserver, async (page, actorName, photoRequests) =>
+        {
+            Assert.InRange(photoRequests.Count, 1, withoutObserver ? 400 : 150);
+            await AssertLayoutMatchesAsync(page);
+
+            // The bottom, in one jump: the batches in between used to be loaded first (#471).
+            var jump = Stopwatch.StartNew();
+            await ScrollToAsync(page, 1);
+            await WaitForVisiblePhotosAsync(page);
+            Assert.InRange(jump.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(5));
+            await AssertLayoutMatchesAsync(page);
+            await page.Locator(".actor-photo-tile").Last.ClickAsync();
+            await Expect(page.Locator(".gallery-index")).ToHaveTextAsync($"{PhotoCount} / {PhotoCount}");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Close", Exact = true }).ClickAsync();
+
+            foreach (var position in new[] { 0.31, 0.77, 0.5 })
+            {
+                await ScrollToAsync(page, position);
+                await WaitForVisiblePhotosAsync(page);
+                await AssertLayoutMatchesAsync(page);
+            }
+
+            // Another list starts over, and the module follows its new container.
+            await page.EvaluateAsync("window.scrollTo(0, 0)");
+            var search = page.GetByPlaceholder("Filter by actor or album…");
+            await search.FillAsync("no-matching-actor-303");
+            await Expect(page.Locator(".actor-photo-tile")).ToHaveCountAsync(0);
+            await search.FillAsync(actorName);
+            await WaitForVisiblePhotosAsync(page);
+            await ScrollToAsync(page, 1);
+            await WaitForVisiblePhotosAsync(page);
+
+            await page.EvaluateAsync("Blazor.navigateTo('/actors')");
+            await Expect(page.Locator("h1")).ToHaveTextAsync("Actors");
+            await page.EvaluateAsync("Blazor.navigateTo('/actors/photos')");
+            await WaitForVisiblePhotosAsync(page);
+        });
+
+    [Fact]
+    public Task LightboxAndResize_KeepThePhotosOnScreen_AndEverySizeLaysOut() =>
+        WithLargeGalleryAsync("GalleryAnchor", 1440, false, async (page, _, _) =>
+        {
+            await ScrollToAsync(page, 0.5);
+            await WaitForVisiblePhotosAsync(page);
+            var photo = await TopPhotoAsync(page);
+
+            // It hides the page's scrollbar, so the grid's width changes and changes back. Headless Chromium has no
+            // scrollbar to hide, so this takes its place.
+            await page.AddStyleTagAsync(new() { Content = "html:not(:has(.gallery-lightbox)) .actor-photos-timeline { margin-right: 15px; }" });
+            await AssertLayoutMatchesAsync(page);
+            var height = await TotalHeightAsync(page);
+            await page.Locator($".actor-photo-tile:has(img[data-src='{photo}'])").ClickAsync();
+            await Expect(page.Locator(".gallery-lightbox")).ToBeVisibleAsync();
+            await Expect(page.Locator($".actor-photos-timeline[data-total-height='{height}']")).ToHaveCountAsync(0);
+            await page.GetByRole(AriaRole.Button, new() { Name = "Close", Exact = true }).ClickAsync();
+            await Expect(page.Locator($".actor-photos-timeline[data-total-height='{height}']")).ToHaveCountAsync(1);
+            await WaitForPhotoOnScreenAsync(page, photo);
+
+            await page.SetViewportSizeAsync(1000, 900);
+            await WaitForPhotoOnScreenAsync(page, photo);
+            await AssertLayoutMatchesAsync(page);
+
+            // The other sizes have rows of their own, wherever the page is scrolled to.
+            foreach (var size in new[] { "Large", "Small" })
+            {
+                await page.EvaluateAsync("window.scrollTo(0, 0)");
+                await page.GetByRole(AriaRole.Button, new() { Name = "Size:" }).ClickAsync();
+                await page.Locator(".sort-dropdown-item", new() { HasText = size }).ClickAsync();
+                await Expect(page.Locator($".actor-photos-timeline.density-{size.ToLowerInvariant()}")).ToHaveCountAsync(1);
+                await AssertLayoutMatchesAsync(page);
+                await ScrollToAsync(page, 0.6);
+                await WaitForVisiblePhotosAsync(page);
+                await AssertLayoutMatchesAsync(page);
+            }
+        });
+
+    // A call the connection drops under never gets an answer, neither one in flight nor one sent before Blazor notices.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task LostConnection_LoadsTheCurrentPosition_AfterReconnecting(bool duringACall)
+    {
+        var connection = new CircuitConnection();
+        return WithLargeGalleryAsync($"GalleryReconnect{duringACall}", 1440, false, async (page, _, _) =>
+        {
+            if (duringACall)
+            {
+                connection.DropReplies = true;
+                await ScrollToAsync(page, 0.3);
+                await connection.MessageSent.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            await connection.CloseAsync();
+            await Expect(page.Locator("#components-reconnect-modal")).ToBeVisibleAsync();
+            await ScrollToAsync(page, 0.8);
+            connection.Restore();
+            await Expect(page.Locator("#components-reconnect-modal")).Not.ToBeVisibleAsync(new() { Timeout = 20000 });
+
+            await WaitForVisiblePhotosAsync(page);
+            await AssertLayoutMatchesAsync(page);
+        }, connection);
+    }
+
+    [Fact]
+    public Task ScrollingWhileALayoutIsReported_IsKept()
+    {
+        var connection = new CircuitConnection();
+        return WithLargeGalleryAsync("GallerySlow", 1440, false, async (page, _, _) =>
+        {
+            await ScrollToAsync(page, 0.5);
+            await WaitForVisiblePhotosAsync(page);
+            connection.ReplyDelay = TimeSpan.FromMilliseconds(400);
+            var height = await TotalHeightAsync(page);
+
+            // Enough for another layout, too little to move the photos far by itself.
+            await page.AddStyleTagAsync(new() { Content = ".actor-photos-timeline { margin-right: 40px; }" });
+            await page.EvaluateAsync("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => { scrollBy(0, 1400); r(); })))");
+            // Too soon and the answer was already in: this wouldn't test anything.
+            Assert.Equal(height, await TotalHeightAsync(page));
+            var moved = await page.EvaluateAsync<double>("""
+                async height => {
+                    const timeline = document.querySelector('.actor-photos-timeline');
+                    const tile = [...document.querySelectorAll('.actor-photo-tile')].find(t => t.getBoundingClientRect().top >= 0);
+                    const top = tile.getBoundingClientRect().top;
+                    const deadline = performance.now() + 5000;
+                    while (timeline.dataset.totalHeight === height && performance.now() < deadline) await new Promise(r => setTimeout(r, 20));
+                    await new Promise(r => setTimeout(r, 1000));
+                    return timeline.dataset.totalHeight === height || !tile.isConnected ? NaN : tile.getBoundingClientRect().top - top;
+                }
+                """, height);
+
+            // The photo at the top is still within two rows of where the user scrolled it to; undone, it's 1400 px off.
+            const double twoRows = 2 * (JustifiedGridLayout.DefaultTileHeight + JustifiedGridLayout.TileGap);
+            Assert.InRange(moved, -twoRows, twoRows);
+        }, connection);
+    }
+
+    // Sits between the page and the server's SignalR socket.
+    private sealed class CircuitConnection
+    {
+        private readonly TaskCompletionSource messageSent = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly List<IWebSocketRoute> sockets = [];
+        private volatile bool down;
+
+        public volatile bool DropReplies;
+
+        public TimeSpan ReplyDelay { get; set; }
+
+        // Something was sent to the server since DropReplies was set.
+        public Task MessageSent => messageSent.Task;
+
+        public Task AttachAsync(IPage page) => page.RouteWebSocketAsync(url => url.Contains("/_blazor", StringComparison.Ordinal), socket =>
+        {
+            if (down)
+            {
+                _ = socket.CloseAsync();
+                return;
+            }
+            lock (sockets) sockets.Add(socket);
+            var server = socket.ConnectToServer();
+            socket.OnMessage(frame =>
+            {
+                Forward(server, frame);
+                if (DropReplies) messageSent.TrySetResult();
+            });
+            // One after the other, so a delay can't reorder them.
+            var last = Task.CompletedTask;
+            server.OnMessage(frame =>
+            {
+                if (DropReplies) return;
+                var delay = ReplyDelay;
+                last = last.ContinueWith(async _ =>
+                {
+                    if (delay > TimeSpan.Zero) await Task.Delay(delay);
+                    Forward(socket, frame);
+                }, TaskScheduler.Default).Unwrap();
+            });
+        });
+
+        public async Task CloseAsync()
+        {
+            down = true;
+            IWebSocketRoute[] open;
+            lock (sockets) open = [.. sockets];
+            foreach (var socket in open) await socket.CloseAsync();
+        }
+
+        public void Restore()
+        {
+            DropReplies = false;
+            down = false;
+        }
+
+        private static void Forward(IWebSocketRoute target, IWebSocketFrame frame)
+        {
+            if (frame.Text is { } text) target.Send(text);
+            else target.Send(frame.Binary!);
+        }
+    }
+
+    private static Task<string> TotalHeightAsync(IPage page) =>
+        page.EvaluateAsync<string>("document.querySelector('.actor-photos-timeline').dataset.totalHeight");
+
+    private async Task WithLargeGalleryAsync(
+        string actorName, int viewportWidth, bool withoutObserver, Func<IPage, string, ConcurrentQueue<string>, Task> test,
+        CircuitConnection? connection = null)
     {
         fixture.ResetFakes();
-        var actor = await DbSeeding.SeedActorAsync(fixture.DbFactory, $"GalleryScale{viewportWidth}");
+        var actor = await DbSeeding.SeedActorAsync(fixture.DbFactory, actorName);
         var cache = fixture.App.Services.GetRequiredService<ILocalImageCache>();
         var images = new List<(Guid StorageId, double AspectRatio)>();
         var imagePaths = new List<string>();
         try
         {
-            foreach (var width in new[] { 200, 300, 450 })
+            // 200 and 367 don't divide evenly by the height, like most real photos.
+            foreach (var width in new[] { 200, 300, 450, 367 })
             {
                 var storageId = Guid.NewGuid();
                 var path = cache.GetStoragePath(storageId);
@@ -39,10 +249,11 @@ public class ActorPhotosLoadingTests(E2EFixture fixture)
                 await File.WriteAllBytesAsync(path, encoded.ToArray());
                 images.Add((storageId, width / 300d));
             }
-            await DbSeeding.SeedActorPhotosAsync(fixture.DbFactory, actor.Id, 10020, images);
+            await DbSeeding.SeedActorPhotosAsync(fixture.DbFactory, actor.Id, PhotoCount, images);
 
             var page = await fixture.NewPageAsync();
             await page.SetViewportSizeAsync(viewportWidth, 900);
+            if (connection is not null) await connection.AttachAsync(page);
             if (withoutObserver) await page.AddInitScriptAsync("delete window.IntersectionObserver;");
             var errors = new ConcurrentQueue<string>();
             var photoRequests = new ConcurrentQueue<string>();
@@ -53,39 +264,11 @@ public class ActorPhotosLoadingTests(E2EFixture fixture)
             };
             await page.GotoInteractiveAsync("/actors/photos");
             // Filtering also makes this independent of other tests' photos in the shared fixture.
-            var search = await page.FilterActorPhotosAsync(actor.FirstName!);
-            await Expect(page.Locator(".actor-photo-tile")).ToHaveCountAsync(120);
-            await page.WaitForFunctionAsync("() => document.querySelector('.actor-photo-tile-img')?.naturalWidth > 0");
-            Assert.InRange(photoRequests.Count, 1, withoutObserver ? 250 : 100);
+            await page.FilterActorPhotosAsync(actor.FirstName!);
+            await WaitForVisiblePhotosAsync(page);
 
-            // The scrollbar should already reflect the full 10,020-photo collection
-            // via the reserved placeholder, so loading another batch shouldn't grow the page height.
-            await page.WaitForFunctionAsync("() => document.querySelector('.actor-photos-placeholder') !== null");
-            var scrollHeightBeforeBatch = await page.EvaluateAsync<double>("document.documentElement.scrollHeight");
-            await LoadNextBatchAsync(page, withoutObserver);
-            await Expect(page.Locator(".actor-photo-tile")).ToHaveCountAsync(240);
-            var scrollHeightAfterBatch = await page.EvaluateAsync<double>("document.documentElement.scrollHeight");
-            Assert.InRange(scrollHeightAfterBatch, scrollHeightBeforeBatch * 0.9, scrollHeightBeforeBatch * 1.1);
-            await page.Locator(".actor-photo-tile").Nth(120).ScrollIntoViewIfNeededAsync();
-            await page.WaitForFunctionAsync("() => document.querySelectorAll('.actor-photo-tile-img')[120]?.naturalWidth > 0");
-            await page.Locator(".actor-photo-tile").Nth(120).ClickAsync();
-            await Expect(page.Locator(".gallery-lightbox")).ToBeVisibleAsync();
-            await Expect(page.Locator(".gallery-index")).ToHaveTextAsync("121 / 10020");
-            await page.GetByRole(AriaRole.Button, new() { Name = "Close", Exact = true }).ClickAsync();
+            await test(page, actor.FirstName!, photoRequests);
 
-            await page.EvaluateAsync("window.scrollTo(0, 0)");
-            await search.FillAsync("no-matching-actor-303");
-            await Expect(page.Locator(".actor-photo-tile")).ToHaveCountAsync(0);
-            await search.FillAsync(actor.FirstName!);
-            await Expect(page.Locator(".actor-photo-tile")).ToHaveCountAsync(120);
-            await LoadNextBatchAsync(page, withoutObserver);
-            await Expect(page.Locator(".actor-photo-tile")).ToHaveCountAsync(240);
-
-            await page.EvaluateAsync("Blazor.navigateTo('/actors')");
-            await Expect(page.Locator("h1")).ToHaveTextAsync("Actors");
-            await page.EvaluateAsync("Blazor.navigateTo('/actors/photos')");
-            await Expect(page.Locator(".actor-photo-tile")).ToHaveCountAsync(120);
-            await page.WaitForFunctionAsync("() => document.querySelector('.actor-photo-tile-img')?.naturalWidth > 0");
             await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
             Assert.Empty(errors);
         }
@@ -99,12 +282,51 @@ public class ActorPhotosLoadingTests(E2EFixture fixture)
         }
     }
 
-    // Scrolls to the end of the rendered batch rather than the page bottom: the page
-    // bottom lies inside the placeholder, which keeps triggering batch after batch while it stays
-    // in view, so the exact 240-tile count would only be observed by luck.
-    private static Task LoadNextBatchAsync(IPage page, bool withoutObserver)
+    private static Task ScrollToAsync(IPage page, double position) =>
+        page.EvaluateAsync("position => window.scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * position)", position);
+
+    // Every tile on screen has its image, and they fill the screen but for headings and the page's end.
+    private static Task WaitForVisiblePhotosAsync(IPage page) => page.WaitForFunctionAsync("""
+        () => {
+            if (!document.querySelector('.actor-photos-timeline[data-window-top]')) return false;
+            const visible = [...document.querySelectorAll('.actor-photo-tile')].filter(tile => {
+                const r = tile.getBoundingClientRect();
+                return r.bottom > 0 && r.top < innerHeight;
+            });
+            const height = visible.length && Math.max(...visible.map(t => t.getBoundingClientRect().bottom)) - Math.min(...visible.map(t => t.getBoundingClientRect().top));
+            return height > innerHeight * 0.6 && visible.every(t => t.querySelector('.actor-photo-tile-img').naturalWidth > 0);
+        }
+        """);
+
+    // The browser broke the rows where the server said it would, or the page would jump as the window moves; and only
+    // the rows around the viewport are there.
+    private static async Task AssertLayoutMatchesAsync(IPage page)
     {
-        var button = page.GetByRole(AriaRole.Button, new() { Name = "Load more photos" });
-        return withoutObserver ? button.ClickAsync() : button.ScrollIntoViewIfNeededAsync();
+        await page.WaitForFunctionAsync("""
+            () => {
+                const timeline = document.querySelector('.actor-photos-timeline');
+                const top = timeline.firstElementChild.getBoundingClientRect().top;
+                const bottom = timeline.lastElementChild.getBoundingClientRect().bottom;
+                return Math.abs(bottom - top - Number(timeline.dataset.totalHeight)) < 2;
+            }
+            """, null, new() { Timeout = 5000 });
+        Assert.InRange(await page.Locator(".actor-photo-tile").CountAsync(), 10, 400);
+    }
+
+    // The first photo of the first row that starts on screen.
+    private static Task<string> TopPhotoAsync(IPage page) => page.EvaluateAsync<string>("""
+        () => [...document.querySelectorAll('.actor-photo-tile')].find(t => t.getBoundingClientRect().top >= 0)
+            .querySelector('.actor-photo-tile-img').dataset.src
+        """);
+
+    private static async Task WaitForPhotoOnScreenAsync(IPage page, string photo)
+    {
+        await WaitForVisiblePhotosAsync(page);
+        await page.WaitForFunctionAsync("""
+            photo => {
+                const r = document.querySelector(`.actor-photo-tile-img[data-src='${photo}']`)?.getBoundingClientRect();
+                return r && r.bottom > 0 && r.top < innerHeight;
+            }
+            """, photo, new() { Timeout = 5000 });
     }
 }
