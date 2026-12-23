@@ -133,4 +133,58 @@ public class DatabaseMaintenanceGateTests
         Assert.True(gate.WasExclusiveWithin(TimeSpan.FromHours(1)));
         Assert.False(gate.WasExclusiveWithin(TimeSpan.FromMilliseconds(10)));
     }
+
+    [Fact]
+    public async Task ExclusiveChanged_ReportsTheVacuumItself_NotTheWaitForItsTurn()
+    {
+        var states = new List<bool>();
+        gate.ExclusiveChanged += () => states.Add(gate.IsExclusive);
+
+        var shared = await gate.EnterSharedAsync();
+        var exclusive = gate.EnterExclusiveAsync();
+        Assert.False(gate.IsExclusive);
+        Assert.Empty(states);
+
+        shared.Dispose();
+        Assert.Equal([true], states);
+
+        (await exclusive.WaitAsync(Failsafe)).Dispose();
+        Assert.Equal([true, false], states);
+
+        (await gate.EnterSharedAsync()).Dispose();
+        Assert.Equal([true, false], states);
+    }
+
+    [Fact]
+    public async Task ExclusiveChanged_StaysQuiet_WhenOneVacuumFollowsAnother_OrAWaitIsCancelled()
+    {
+        var first = await gate.EnterExclusiveAsync();
+        var second = gate.EnterExclusiveAsync();
+        using var cts = new CancellationTokenSource();
+        var cancelled = gate.EnterExclusiveAsync(cts.Token);
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled.WaitAsync(Failsafe));
+        var states = new List<bool>();
+        gate.ExclusiveChanged += () => states.Add(gate.IsExclusive);
+
+        first.Dispose();
+        Assert.True(gate.IsExclusive);
+        Assert.Empty(states);
+
+        (await second.WaitAsync(Failsafe)).Dispose();
+        Assert.Equal([false], states);
+    }
+
+    [Fact]
+    public async Task ExclusiveChanged_AHandlerThatThrows_DoesNotFailTheVacuum()
+    {
+        var reached = 0;
+        gate.ExclusiveChanged += () => throw new InvalidOperationException("broken tab");
+        gate.ExclusiveChanged += () => reached++;
+
+        (await gate.EnterExclusiveAsync().WaitAsync(Failsafe)).Dispose();
+
+        Assert.Equal(2, reached);
+        Assert.False(gate.IsExclusive);
+    }
 }
