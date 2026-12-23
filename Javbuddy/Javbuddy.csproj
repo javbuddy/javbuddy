@@ -15,6 +15,16 @@
          256 MB GCHeapHardLimit made no measurable difference, because the managed heap stayed
          around 45 MB in that test (a large library reaches 180 MB and more). Note the MSBuild property is ServerGarbageCollection, not ...Collector. -->
     <ServerGarbageCollection>false</ServerGarbageCollection>
+    <!-- packages.lock.json records the version and hash of every package the app uses. A local restore updates
+         it; CI and the Dockerfile restore in locked mode, which fails instead (see CONTRIBUTING.md, "Package
+         lock file"). -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- The platforms the Docker image is published for. packages.lock.json needs a section for each, or the
+         image's locked restore fails; a build without -r stays portable. -->
+    <RuntimeIdentifiers>linux-x64;linux-arm64</RuntimeIdentifiers>
+    <!-- Listing them would make every restore download both platforms' .NET runtimes (385 MB), which only
+         a self-contained or ReadyToRun publish uses. -->
+    <EnableRuntimePackDownload Condition="'$(SelfContained)' != 'true' and '$(PublishReadyToRun)' != 'true'">false</EnableRuntimePackDownload>
   </PropertyGroup>
 
   <ItemGroup>
@@ -24,6 +34,10 @@
          ships the package's linux libmediainfo.so and libzen.so.0 (the Dockerfile only adds their
          apt dependencies), so they are listed in THIRD-PARTY-NOTICES.md. -->
     <PackageReference Include="MediaInfo.Wrapper.Core" />
+    <!-- blazor.web.js. The SDK adds this package by itself, in the version of its own patch release and only when
+         it sees .razor files, so packages.lock.json would be out of date after every SDK patch and in the
+         Dockerfile's restore layer. A reference here replaces the SDK's, and Dependabot keeps it current. -->
+    <PackageReference Include="Microsoft.AspNetCore.App.Internal.Assets" PrivateAssets="all" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>

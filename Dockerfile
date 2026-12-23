@@ -41,10 +41,10 @@ ARG TARGETARCH
 WORKDIR /src
 
 COPY Directory.Build.props Directory.Packages.props ./
-COPY Javbuddy/Javbuddy.csproj Javbuddy/
-RUN case "$TARGETARCH" in amd64) rid=linux-x64 ;; arm64) rid=linux-arm64 ;; *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; esac \
-    && echo "$rid" > /rid \
-    && dotnet restore Javbuddy/Javbuddy.csproj -r "$rid"
+COPY Javbuddy/Javbuddy.csproj Javbuddy/packages.lock.json Javbuddy/
+# Fails when packages.lock.json doesn't match the project (see CONTRIBUTING.md, "Package lock file"). No -r:
+# it would replace the project's RuntimeIdentifiers with one, which no longer matches the lock file.
+RUN dotnet restore Javbuddy/Javbuddy.csproj --locked-mode
 
 # License files that ship inside the NuGet packages of the native libraries (SkiaSharp's bundled
 # third-party notices, SQLite's public-domain statement) but not in the publish output. Taken right
@@ -56,7 +56,8 @@ RUN pkgs="$(dotnet nuget locals global-packages -l | sed 's/^global-packages: //
     && cp "$pkgs"/sqlite/*/LICENSE.txt /licenses/sqlite/
 
 COPY . .
-RUN dotnet publish Javbuddy/Javbuddy.csproj -c Release -r "$(cat /rid)" --self-contained false -o /app/publish
+RUN case "$TARGETARCH" in amd64) rid=linux-x64 ;; arm64) rid=linux-arm64 ;; *) echo "unsupported TARGETARCH: $TARGETARCH" >&2; exit 1 ;; esac \
+    && dotnet publish Javbuddy/Javbuddy.csproj -c Release -r "$rid" --self-contained false --no-restore -o /app/publish
 
 
 # Collects everything the chiseled runtime image can't install itself (it has no shell or apt):
