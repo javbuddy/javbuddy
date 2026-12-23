@@ -1,4 +1,6 @@
 using Javbuddy.Data;
+using Javbuddy.Models;
+using Javbuddy.Services.Movies;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -30,11 +32,14 @@ public class RemotePosterCropService(IHttpClientFactory httpClientFactory, ILoca
     {
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            var requested = await db.CachedImages.AsNoTracking().FirstOrDefaultAsync(c =>
-                c.Code == code && c.Role == LocalImageCacheService.RolePoster && c.Index == 0 && c.Variant == variant, ct);
-            if (requested is not null && (requested.SourceUrl == coverUrl || requested.SourceUrl == "custom"))
+            var cached = await db.CachedImages.AsNoTracking().Where(c =>
+                c.Code == code && c.Role == LocalImageCacheService.RolePoster && c.Index == 0).ToListAsync(ct);
+            // The user's own crop also stands in for its missing other variant: downloading the cover would overwrite it, and
+            // until the Image Cache task has copied it (see ICacheOnlyImageCopier) it can be the only copy.
+            foreach (var row in cached.Where(c => c.Variant == variant ? c.SourceUrl == coverUrl || IsUserCrop(c) : IsUserCrop(c))
+                .OrderByDescending(c => c.Variant == variant))
             {
-                var cachedPath = imageCache.GetStoragePath(requested.StorageId);
+                var cachedPath = imageCache.GetStoragePath(row.StorageId);
                 if (File.Exists(cachedPath)) return cachedPath;
             }
         }
@@ -48,6 +53,8 @@ public class RemotePosterCropService(IHttpClientFactory httpClientFactory, ILoca
         if (paths is not { } both) return null;
         return variant == LocalImageCacheService.VariantThumb ? both.ThumbPath : both.FullPath;
     }
+
+    private static bool IsUserCrop(CachedImage image) => image.SourceUrl == MovieCoverCropCache.CustomSourceUrl;
 
     private async Task<(string ThumbPath, string FullPath)?> DownloadAndCropBothAsync(string code, string coverUrl, CancellationToken ct)
     {

@@ -16,10 +16,14 @@ public sealed class InMemoryObjectStore : IObjectStore
 
     public int ListCount { get; private set; }
 
+    /// <summary>Thrown by every write while set.</summary>
+    public Exception? WriteFailure { get; set; }
+
     public void SetLastModified(string key, DateTimeOffset lastModified) => objects[key] = (objects[key].Bytes, lastModified);
 
     public async Task WriteAsync(string key, Stream content, CancellationToken ct = default)
     {
+        if (WriteFailure is { } failure) throw failure;
         using var memory = new MemoryStream();
         await content.CopyToAsync(memory, ct);
         objects[key] = (memory.ToArray(), DateTimeOffset.UtcNow);

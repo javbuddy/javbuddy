@@ -367,6 +367,7 @@ public class MovieCoverCropServiceTests
             var cache = Substitute.For<ILocalImageCache>();
             cache.QualityFull.Returns(82);
             cache.QualityThumb.Returns(85);
+            cache.Settings.Returns(ImageCacheSettings.Default);
             cache.GetStoragePath(Arg.Any<Guid>()).Returns(call => Path.Combine(cacheStorageDir, call.Arg<Guid>().ToString() + ".webp"));
 
             var maintenance = Substitute.For<IImageCacheMaintenanceService>();
@@ -380,7 +381,7 @@ public class MovieCoverCropServiceTests
             var opResult = await service.SaveCroppedCoverAsync("IPX-999", sourceBytes, cropRect);
 
             Assert.True(opResult.Success);
-            Assert.Equal("Saved the cropped cover to Javbuddy's image cache only — this movie has no local folder, so nothing was written to disk.", opResult.Message);
+            Assert.Equal("Saved the cropped cover in Javbuddy — this movie has no local folder, so nothing was written to the library.", opResult.Message);
 
             // Verify CachedImages entry has SourceUrl = "custom"
             await using (var db = await factory.CreateDbContextAsync())

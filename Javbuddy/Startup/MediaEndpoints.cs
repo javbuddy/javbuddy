@@ -19,7 +19,8 @@ public static class MediaEndpoints
         var images = app.MapGroup("").WithMetadata(new SkipStatusCodePages());
 
         // Serves a movie's poster/fanart out of the local WebP image cache (converted, opaquely stored; see
-        // ILocalImageCacheService), converting on demand on a cache miss. A poster with no local file on a
+        // ILocalImageCacheService), converting on demand on a cache miss. Without a local file, a cover the user
+        // cropped comes from the object store (see IMovieCoverCropCache). A poster with no local file on a
         // Missing movie is cropped locally from the remote cover instead of serving the raw (often
         // uncropped) remote image; see IRemotePosterCropService. The same crop applies to a code that isn't
         // tracked yet, using its r18.dev preview cover (see MovieDetail.razor's preview branch); that
@@ -34,6 +35,7 @@ public static class MediaEndpoints
             return result.Kind switch
             {
                 ImageServingResultKind.LocalFile => ImageFile(http, result.FilePath!, imageCache.IsCachedFile(result.FilePath!) ? "private, max-age=300" : null),
+                ImageServingResultKind.Stored => StoredImage(http, result.Object!, "private, max-age=300"),
                 ImageServingResultKind.Redirect => Results.Redirect(result.RedirectUrl!),
                 _ => Results.NotFound(),
             };

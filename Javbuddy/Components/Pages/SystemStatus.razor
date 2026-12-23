@@ -130,7 +130,7 @@ else
     else
     {
         <div class="d-flex flex-wrap align-items-center gap-2">
-            <span class="text-muted">Delete all cached image variants? Newly stored actor images are kept and regenerated on demand.</span>
+            <span class="text-muted">Delete all cached images and hover previews? They are made again when needed: uploaded actor images, cropped covers and the files in your library are kept.</span>
             <button class="btn btn-sm btn-danger" type="button" @onclick="PurgeCacheAsync" disabled="@purging">
                 @(purging ? "Purging…" : "Confirm")
             </button>

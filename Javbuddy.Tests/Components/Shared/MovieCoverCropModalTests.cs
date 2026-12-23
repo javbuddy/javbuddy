@@ -179,7 +179,7 @@ public class MovieCoverCropModalTests : BunitContext
 
     [Theory]
     [InlineData(true, "Saving writes poster.jpg to the movie folder")]
-    [InlineData(false, "kept in Javbuddy's image cache only")]
+    [InlineData(false, "kept in Javbuddy's own storage")]
     public void MovieCoverCropModal_ExplainsWhereTheCropIsSaved(bool hasLocalFolder, string expectedHint)
     {
         var module = JSInterop.SetupModule("./Components/Shared/MovieCoverCropModal.razor.js");

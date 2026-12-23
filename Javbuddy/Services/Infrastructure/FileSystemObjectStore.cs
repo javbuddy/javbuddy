@@ -47,6 +47,10 @@ public sealed class FileSystemObjectStore(string root) : IObjectStore
             await using (file)
             {
                 await content.CopyToAsync(file, ct);
+                await file.FlushAsync(ct);
+                // On disk before the rename: callers delete the only other copy once this returns, and a power cut could
+                // otherwise leave the new name with an empty file.
+                file.Flush(flushToDisk: true);
             }
             File.Move(temp, path, overwrite: true);
         }

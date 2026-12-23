@@ -6,6 +6,7 @@ using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 using SkiaSharp;
 
@@ -964,15 +965,43 @@ public class ActorPhotoServiceTests : IDisposable
         var dataStore = Substitute.For<IActorImageDataStore>();
         dataStore.StageAsync(Arg.Any<Guid>(), Arg.Any<Stream>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns<Task>(_ => throw new IOException("disk full"));
-        var service = CreateService(factory, dataStore, ffmpeg: PosterFfmpeg());
+        var logger = new ListLogger();
+        var service = CreateService(factory, dataStore, ffmpeg: PosterFfmpeg(), logger: logger);
 
-        var result = await service.UploadAsync(actorId, [AnimatedImageFixtures.Mp4Header], albumId: null);
+        var clip = AnimatedImageFixtures.Mp4Header;
+        var result = await service.UploadAsync(actorId, [new ActorPhotoUploadItem(() => new MemoryStream(clip), clip.Length, "private name.mp4")], albumId: null);
 
         Assert.False(result.Success);
+        var (level, message, exception) = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, level);
+        Assert.Contains($"actor {actorId}", message);
+        Assert.DoesNotContain("private name", message);
+        Assert.IsType<IOException>(exception);
         await using var verify = await factory.CreateDbContextAsync();
         Assert.Empty(verify.ActorPhotos);
         Assert.False(Directory.Exists(cacheRoot) && Directory.EnumerateFiles(cacheRoot, "*", SearchOption.AllDirectories).Any());
         dataStore.Received().DeleteStaged(Arg.Any<Guid>());
+    }
+
+    // A gallery photo from before originals were kept has only a copy of its cached WebP: it isn't offered as the original.
+    [Fact]
+    public async Task GetGalleryAsync_ACacheCopyIsNotAnOriginal()
+    {
+        using var factory = new TestDbContextFactory();
+        var actorId = await AddActorAsync(factory);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            foreach (var extension in new[] { ".jpg", null, StoredCacheCopy.Extension })
+            {
+                db.ActorPhotos.Add(new ActorPhoto { ActorId = actorId, SourceStorageId = Guid.NewGuid(), SourceExtension = extension });
+            }
+            db.ActorPhotos.Add(new ActorPhoto { ActorId = actorId });
+            await db.SaveChangesAsync();
+        }
+        var service = CreateService(factory);
+
+        Assert.Equal([true, true, false, false], (await service.GetGalleryAsync(actorId)).Photos.OrderBy(p => p.Id).Select(p => p.HasOriginal));
+        Assert.Equal([true, true, false, false], (await service.GetGlobalPhotosAsync()).OrderBy(p => p.Id).Select(p => p.HasOriginal));
     }
 
     private static async Task<int> AddActorAsync(TestDbContextFactory factory)
@@ -1004,19 +1033,33 @@ public class ActorPhotoServiceTests : IDisposable
         return ffmpeg;
     }
 
-    private ActorPhotoService CreateService(TestDbContextFactory factory, IActorImageDataStore? dataStore = null, ImageUploadSettings? uploadSettings = null, IImageCacheMaintenanceService? cacheMaintenance = null, IFfmpegClient? ffmpeg = null)
+    private ActorPhotoService CreateService(TestDbContextFactory factory, IActorImageDataStore? dataStore = null, ImageUploadSettings? uploadSettings = null, IImageCacheMaintenanceService? cacheMaintenance = null, IFfmpegClient? ffmpeg = null, ILogger<ActorPhotoService>? logger = null)
     {
         var cache = Substitute.For<ILocalImageCache>();
         cache.QualityFull.Returns(ImageConverter.WebPQualityFull);
         cache.QualityThumb.Returns(ImageConverter.WebPQualityThumb);
         cache.GetStoragePath(Arg.Any<Guid>()).Returns(call => StoragePath(call.Arg<Guid>()));
-        return TestServices.ActorPhotoService(factory, cache, dataStore, uploadSettings, cacheMaintenance, ffmpeg);
+        return TestServices.ActorPhotoService(factory, cache, dataStore, uploadSettings, cacheMaintenance, ffmpeg, logger);
+    }
+
+    private sealed class ListLogger : ILogger<ActorPhotoService>
+    {
+        public List<(LogLevel Level, string Message, Exception? Exception)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entries.Add((logLevel, formatter(state, exception), exception));
     }
 
     private string StoragePath(Guid id) => Path.Combine(cacheRoot, id.ToString("N") + ".webp");
 
     private sealed class InMemoryDataStore : IActorImageDataStore
     {
+        public Task<string> WriteCacheCopyAsync(Guid storageId, byte[] webpBytes, CancellationToken ct = default) => throw new NotSupportedException();
+
         private readonly Dictionary<Guid, byte[]> files = [];
         private readonly Dictionary<Guid, byte[]> staged = [];
         private readonly Dictionary<Guid, string> extensions = [];

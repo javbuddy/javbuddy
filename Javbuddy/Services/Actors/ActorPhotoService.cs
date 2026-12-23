@@ -114,7 +114,8 @@ public sealed class ActorPhotoService(
     IActorImageDataStore dataStore,
     ImageUploadSettings uploadSettings,
     IImageCacheMaintenanceService cacheMaintenance,
-    IFfmpegClient ffmpeg) : IActorPhotoService
+    IFfmpegClient ffmpeg,
+    ILogger<ActorPhotoService> logger) : IActorPhotoService
 {
     public const string VariantOriginal = "original";
 
@@ -160,7 +161,8 @@ public sealed class ActorPhotoService(
         .AsNoTracking()
         .OrderByDescending(photo => photo.UploadedAt)
         .ThenByDescending(photo => photo.Id)
-        .Select(photo => new ActorPhotoSummary(photo.Id, photo.AlbumId, photo.UploadedAt, photo.AspectRatio ?? 1.0, photo.SourceStorageId != null, photo.MediaKind));
+        .Select(photo => new ActorPhotoSummary(photo.Id, photo.AlbumId, photo.UploadedAt, photo.AspectRatio ?? 1.0,
+            photo.SourceStorageId != null && photo.SourceExtension != StoredCacheCopy.Extension, photo.MediaKind));
 
     public Task<IReadOnlyList<GlobalActorPhotoItem>> GetGlobalPhotosAsync(
         int? actorId = null,
@@ -236,7 +238,7 @@ public sealed class ActorPhotoService(
                 p.AspectRatio,
                 p.UploadedAt,
                 IsFavorite = p.Actor != null && p.Actor.IsFavorite,
-                HasOriginal = p.SourceStorageId != null,
+                HasOriginal = p.SourceStorageId != null && p.SourceExtension != StoredCacheCopy.Extension,
                 p.MediaKind
             })
             .ToListAsync(ct);
@@ -363,12 +365,18 @@ public sealed class ActorPhotoService(
                 await DeleteSourceAsync(photo.SourceStorageId, photo.SourceExtension);
             }
 
-            if (ex is UploadRejectedException rejected) return ActorPhotoUploadResult.Fail(rejected.Message);
+            if (ex is UploadRejectedException rejected)
+            {
+                logger.LogInformation("Rejected an upload of {Count} photo(s) for actor {ActorId} at photo {Position}: {Reason}", items.Count, actorId, photos.Count + 1, rejected.Message);
+                return ActorPhotoUploadResult.Fail(rejected.Message);
+            }
             if (ct.IsCancellationRequested || ex is OperationCanceledException)
             {
                 throw;
             }
 
+            // Never the file names: they can say what the photos show.
+            logger.LogWarning(ex, "Failed to upload {Count} photo(s) for actor {ActorId} after {Processed} of them", items.Count, actorId, photos.Count);
             return ActorPhotoUploadResult.Fail("One or more images could not be processed.");
         }
     }

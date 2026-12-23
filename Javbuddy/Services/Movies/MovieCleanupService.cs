@@ -142,7 +142,8 @@ public class MovieCleanupService(
     MovieChangeNotifier movieChangeNotifier,
     IMovieCleanupSessionTracker sessionTracker,
     IActorImageCacheService actorImageCache,
-    IActorPhotoService actorPhotos) : IMovieCleanupService
+    IActorPhotoService actorPhotos,
+    IMovieCoverCropCache coverCrops) : IMovieCleanupService
 {
     public MovieCleanupSession? ActiveSession => sessionTracker.ActiveSession;
 
@@ -384,7 +385,7 @@ public class MovieCleanupService(
             return OperationResult.Fail("Movie not found.");
         }
 
-        return await MovieDeletion.DeleteAsync(db, movie, deleteFiles: true, folderResolver, actorImageCache, actorPhotos, movieChangeNotifier, ct);
+        return await MovieDeletion.DeleteAsync(db, movie, deleteFiles: true, folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, ct);
     }
 
     public Task<OperationResult> SnoozeAsync(int movieId, CancellationToken ct = default) =>
@@ -529,11 +530,8 @@ public class MovieCleanupService(
     private static List<QueueCandidate> ExcludeFavoriteMetaActresses(List<QueueCandidate> movies, List<ActorMatching.ActorLookup> favoriteActors)
     {
         if (favoriteActors.Count == 0) return movies;
-        return movies.Where(m =>
-        {
-            if (string.IsNullOrWhiteSpace(m.MetaActresses)) return true;
-            var names = ActorMatching.SplitNames(m.MetaActresses).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            return names.Count == 0 || !favoriteActors.Any(fa => fa.Matches(names));
-        }).ToList();
+        // A lookup by name, not a scan over every favorite: the scan made the time grow with movies times favorites (#417).
+        var favorites = new ActorMatching.ActorIndex(favoriteActors);
+        return movies.Where(m => !ActorMatching.SplitNames(m.MetaActresses).Any(name => favorites.FindMatch(name) is not null)).ToList();
     }
 }

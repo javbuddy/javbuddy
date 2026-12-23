@@ -191,7 +191,8 @@ public class MovieService(
     ILibraryFolderResolver folderResolver,
     ILocalNfoStore nfoStore,
     IActorImageCacheService actorImageCache,
-    IActorPhotoService actorPhotos) : IMovieService
+    IActorPhotoService actorPhotos,
+    IMovieCoverCropCache coverCrops) : IMovieService
 {
     public Task<OperationResult> SetPrimaryFileAsync(int movieId, int fileId, CancellationToken ct = default) =>
         UpdateFileAsync(movieId, fileId, new MovieFileEdit(SetPrimary: true), ct);
@@ -323,7 +324,7 @@ public class MovieService(
         var tracked = await db.Movies.FindAsync([movieId], ct);
         if (tracked is null) return OperationResult.Ok();
 
-        return await MovieDeletion.DeleteAsync(db, tracked, deleteFiles, folderResolver, actorImageCache, actorPhotos, movieChangeNotifier, ct);
+        return await MovieDeletion.DeleteAsync(db, tracked, deleteFiles, folderResolver, actorImageCache, actorPhotos, coverCrops, movieChangeNotifier, ct);
     }
 
     public async Task<MovieFolderDeletePreview> GetFolderDeletePreviewAsync(int movieId, CancellationToken ct = default)
