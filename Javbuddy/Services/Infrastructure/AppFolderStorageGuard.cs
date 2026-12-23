@@ -19,11 +19,14 @@ public static class AppFolderStorageGuard
     }
 
     /// <summary>Every folder Javbuddy keeps files in, resolved the way the services that use them resolve them.</summary>
-    public static IReadOnlyList<DurableLocation> Locations(IConfiguration configuration, string contentRootPath) =>
-        ImageCachePathGuard.DurableLocations(configuration, contentRootPath)
-            .Where(location => location.Name != ImageCachePathGuard.ContentRootName)
-            .Append(new("image cache", "ImageCache__Path", LocalImageCache.ResolveRootPath(configuration, contentRootPath)))
+    public static IReadOnlyList<DurableLocation> Locations(IConfiguration configuration, string contentRootPath)
+    {
+        // The content root is the fourth of these; the image cache takes its place, before the key ring.
+        var imageCache = new DurableLocation("image cache", "ImageCache__Path", LocalImageCache.ResolveRootPath(configuration, contentRootPath));
+        return ImageCachePathGuard.DurableLocations(configuration, contentRootPath)
+            .Select(location => location.Name == ImageCachePathGuard.ContentRootName ? imageCache : location)
             .ToList();
+    }
 
     /// <summary>The configuration error for every location in the app folder that can't be written to, or null when there is
     /// none. <paramref name="whyNotWritable"/> gives the reason for a path, or null when it is writable.</summary>
