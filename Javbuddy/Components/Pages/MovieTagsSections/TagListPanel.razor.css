@@ -15,7 +15,7 @@
 }
 
 /* Desktop: the usage and all eight action buttons (31px each) stay on one line. Narrower windows have no room
-   for that beside the name, so both wrap there. */
+   for that beside the name and its rename box, so both wrap there. */
 .movie-tags-usage {
     width: 4rem;
 }
@@ -24,7 +24,7 @@ th.movie-tags-actions {
     width: 220px;
 }
 
-@media (min-width: 1300px) {
+@media (min-width: 1400px) {
     .movie-tags-usage {
         width: 9rem;
     }
