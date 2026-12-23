@@ -198,7 +198,7 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         // Actress attribute options come from actors linked to a movie (an actor with no movies can't match
         // anything), and like the lists above ignore every active filter.
         var actorAttributes = await ActorAttributeOptionsQuery.LoadAsync(
-            ActorAttributeOptionsQuery.ForMovies(db), DateOnly.FromDateTime(DateTime.UtcNow), ct);
+            db, ActorAttributeOptionsQuery.ForMovies(db), DateOnly.FromDateTime(DateTime.UtcNow), ct);
 
         return new MovieLibraryOptions(
             filesCount, totalFileSizeBytes,
@@ -507,8 +507,10 @@ public sealed class MovieGridQueryService(IDbContextFactory<AppDbContext> dbFact
         query = MovieFilterPredicates.WhereNfoDriftKinds(query, filter.NfoDriftKinds);
         if (filter.ActorIds is { Count: > 0 } actorIds)
         {
-            // Any selected actor, like the Scenes wall's actor filter.
-            query = query.Where(m => m.MovieActors.Any(ma => actorIds.Contains(ma.ActorId)));
+            // Any selected actor, like the Scenes wall's actor filter. IN rather than EXISTS (m.MovieActors.Any): SQLite
+            // checks an EXISTS for every movie in the library, but looks the ids of an IN up through the ActorId index.
+            var linkedMovieIds = db.MovieActors.Where(ma => actorIds.Contains(ma.ActorId)).Select(ma => ma.MovieId);
+            query = query.Where(m => linkedMovieIds.Contains(m.Id));
         }
         if (filter.ExcludedActorIds is { Count: > 0 } excludedActorIds)
         {

@@ -15,7 +15,7 @@ public sealed class ActorAttributeOptionsQueryTests : IDisposable
     private async Task<ActorAttributeOptions> LoadAsync()
     {
         await using var db = await factory.CreateDbContextAsync();
-        return await ActorAttributeOptionsQuery.LoadAsync(ActorAttributeOptionsQuery.ForMovies(db), Today, default);
+        return await ActorAttributeOptionsQuery.LoadAsync(db, ActorAttributeOptionsQuery.ForMovies(db), Today, default);
     }
 
     [Fact]
@@ -59,6 +59,46 @@ public sealed class ActorAttributeOptionsQueryTests : IDisposable
         }
 
         Assert.Equal(["B", "F"], (await LoadAsync()).CupSizes);
+    }
+
+    [Fact]
+    public async Task CupSizes_SkipMissingOnes_AndOfferEachOnce_WithAndWithoutPeriods()
+    {
+        static Actor Cup(string name, string? cup, params (int Year, string Cup)[] periods)
+        {
+            var actor = new Actor { FirstName = name, CupSize = cup };
+            foreach (var (year, size) in periods) actor.CupSizePeriods.Add(new ActorCupSizePeriod { EffectiveFrom = new DateTime(year, 1, 1), CupSize = size });
+            return actor;
+        }
+
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var placeholder = Cup("Placeholder", "H");
+            Actor[] cast =
+            [
+                Cup("Lower", " c "), Cup("Upper", "C"), Cup("None", null), Cup("Empty", ""), Cup("Blank", "  "),
+                Cup("Two", "A", (2015, "e"), (2020, " DD ")), // DD in 2021, A undated
+                Cup("BlankLater", "X", (2020, " ")), // unknown in 2021, not X; X undated
+                Cup("OnlyPeriod", null, (2020, "G")), // nothing undated
+                Cup("NotYet", "B", (2022, "Z")), // B on both
+                Cup("BlankOnly", "Y", (2010, "")), // on the dated movie only
+                placeholder,
+            ];
+            var dated = new Movie { Code = "OPT-010", MetaReleaseDate = new DateTime(2021, 1, 1) };
+            var undated = new Movie { Code = "OPT-011" };
+            foreach (var actor in cast)
+            {
+                dated.MovieActors.Add(new MovieActor { Actor = actor });
+                if (actor.FirstName != "BlankOnly") undated.MovieActors.Add(new MovieActor { Actor = actor });
+            }
+            db.Movies.AddRange(dated, undated, new Movie { Code = "OPT-012", MetaReleaseDate = new DateTime(2021, 1, 1) });
+            db.Actors.AddRange(Cup("Unlinked", "K"), Cup("UnlinkedPeriod", "L", (2010, "M")));
+            await db.SaveChangesAsync();
+            placeholder.PlaceholderMovieId = dated.Id;
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(["A", "B", "C", "G", "H", "X", "DD"], (await LoadAsync()).CupSizes);
     }
 
     [Fact]
