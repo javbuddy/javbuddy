@@ -29,6 +29,7 @@ Conventions:
 
 ### Fixed
 
+- **Actor Photos: jumping to the bottom of a large collection shows the photos there right away.** The page used to load every photo in between first, which took 20 seconds and more with 10,000 photos, and it got slower the further you scrolled. It now keeps only the photos around the visible part of the page loaded. (#471)
 - **The docs now list all the javinizer-go settings Javbuddy needs (#226).** The setup guide only mentioned `folder_format` and `file_format`. With just those, javinizer-go couldn't open `/downloads`, sorted movies showed up without a video, metadata or artwork, and multi-part movies couldn't be sorted at all. If you followed it, copy the [new settings](docs/getting-started.md#javinizer-go-settings) and remove `file_format: <ID>`.
 - **Discover's scan messages no longer stay until the next scan.** The scan result and a scan error can be closed, and a cancelled scan leaves no message behind. **Import actors** does the same, with a close button on each notice.
 - **Discover shows actresses a studio's site lists without a link.** A name the site printed as plain text was left out of the release's cast.

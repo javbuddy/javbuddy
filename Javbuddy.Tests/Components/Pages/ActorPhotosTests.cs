@@ -486,29 +486,69 @@ public class ActorPhotosTests : BunitContext
     }
 
     [Fact]
-    public async Task LargeCollection_LoadsOneGlobalBatchAcrossGroups_UntilComplete()
+    public void LargeCollection_StartsWithItsFirstPhotos_UntilTheBrowserReportsItsLayout()
     {
         SetUpLargeCollection();
         var cut = Render<ActorPhotos>();
 
         Assert.Contains("250", cut.Find("h1").TextContent);
-        Assert.Equal(120, cut.FindAll(".actor-photo-tile").Count);
         var sections = cut.FindAll(".actor-photos-timeline-section");
-        Assert.Equal(2, sections.Count);
-        Assert.Equal(80, sections[0].QuerySelectorAll(".actor-photo-tile").Length);
-        Assert.Equal(40, sections[1].QuerySelectorAll(".actor-photo-tile").Length);
+        Assert.Equal([80, 40], sections.Select(s => s.QuerySelectorAll(".actor-photo-tile").Length));
         Assert.Equal("(170)", sections[1].QuerySelector(".actor-photos-timeline-count")!.TextContent);
+        Assert.False(cut.Find(".actor-photos-timeline").HasAttribute("data-window-top"));
+    }
 
-        var generation = GetGridGeneration(cut);
-        await cut.InvokeAsync(() => cut.Instance.LoadMorePhotos(generation));
-        Assert.Equal(240, cut.FindAll(".actor-photo-tile").Count);
-        await cut.InvokeAsync(() => cut.Instance.LoadMorePhotos(generation));
-        Assert.Equal(250, cut.FindAll(".actor-photo-tile").Count);
-        await cut.InvokeAsync(() => cut.Instance.LoadMorePhotos(generation));
-        var sources = cut.FindAll(".actor-photo-tile-img").Select(image => image.GetAttribute("data-src")).ToList();
-        Assert.Equal(250, sources.Count);
-        Assert.Equal(250, sources.Distinct().Count());
-        Assert.Equal("/actor-photo/250/thumb", sources[^1]);
+    [Fact]
+    public async Task ScrollingToTheEnd_RendersOnlyTheLastRows_UnderTheirHeadingWithItsFullCount()
+    {
+        SetUpLargeCollection(5000);
+        var cut = Render<ActorPhotos>();
+        await ReportLayoutAsync(cut);
+        var total = TotalHeight(cut);
+
+        await cut.InvokeAsync(() => cut.Instance.SetViewport(GetGridGeneration(cut), total - 900, 900));
+
+        var ids = RenderedIds(cut);
+        Assert.Equal(5000, ids[^1]);
+        Assert.InRange(ids.Count, 20, 80);
+        Assert.Equal(Enumerable.Range(ids[0], ids.Count), ids);
+        Assert.Equal("(4920)", Assert.Single(cut.FindAll(".actor-photos-timeline-count")).TextContent);
+        Assert.Equal(total, TotalHeight(cut));
+    }
+
+    [Fact]
+    public async Task Resize_KeepsThePhotosOnScreen_AlsoWhenTheWidthGoesBackAndForth()
+    {
+        SetUpLargeCollection(5000);
+        var cut = Render<ActorPhotos>();
+        await ReportLayoutAsync(cut);
+        const double start = 100000;
+        await cut.InvokeAsync(() => cut.Instance.SetViewport(GetGridGeneration(cut), start, 900));
+
+        var top = start;
+        for (var i = 0; i < 3; i++)
+        {
+            top = await ReportLayoutAsync(cut, width: 1100, top: top);
+            Assert.True(top < start);
+            top = await ReportLayoutAsync(cut, width: 900, top: top);
+        }
+
+        Assert.Equal(start, top, 3);
+    }
+
+    [Theory]
+    [InlineData(0, 220)]
+    [InlineData(double.NaN, 220)]
+    [InlineData(900, 0)]
+    [InlineData(900, double.NaN)]
+    public async Task UnusableLayout_IsIgnored(double width, double tileHeight)
+    {
+        SetUpLargeCollection();
+        var cut = Render<ActorPhotos>();
+
+        await cut.InvokeAsync(() => cut.Instance.OnLayoutMetricsChanged(width, 40, 32, tileHeight, 0, 900));
+
+        Assert.Equal(120, cut.FindAll(".actor-photo-tile").Count);
     }
 
     [Fact]
@@ -531,65 +571,63 @@ public class ActorPhotosTests : BunitContext
     }
 
     [Fact]
-    public async Task Search_FindsUnrenderedPhotos_AndResetRestoresInitialBatch()
+    public async Task Search_FindsUnrenderedPhotos_AndResetStartsAtTheTop()
     {
         SetUpLargeCollection();
         var cut = Render<ActorPhotos>();
-        await cut.InvokeAsync(() => cut.Instance.LoadMorePhotos(GetGridGeneration(cut)));
-        Assert.Equal(240, cut.FindAll(".actor-photo-tile").Count);
+        await ReportLayoutAsync(cut);
+        await cut.InvokeAsync(() => cut.Instance.SetViewport(GetGridGeneration(cut), TotalHeight(cut), 900));
+        Assert.DoesNotContain(1, RenderedIds(cut));
 
         cut.Find("input[type='search']").Input("Hidden Album");
-        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".actor-photo-tile")));
-        Assert.Equal("/actor-photo/250/thumb", cut.Find(".actor-photo-tile-img").GetAttribute("data-src"));
+        cut.WaitForAssertion(() => Assert.Equal([250], RenderedIds(cut)));
 
         cut.Find("input[type='search']").Input("No matching album");
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".actor-photo-tile")));
         cut.Find("button.btn-link").Click();
-        cut.WaitForAssertion(() => Assert.Equal(120, cut.FindAll(".actor-photo-tile").Count));
-        Assert.Equal("/actor-photo/1/thumb", cut.Find(".actor-photo-tile-img").GetAttribute("data-src"));
+        cut.WaitForAssertion(() => Assert.Equal(1, RenderedIds(cut)[0]));
     }
 
     [Fact]
-    public async Task Sort_ResetsBatch_AndIgnoresCallbackFromPreviousGeneration()
+    public async Task Sort_StartsAtTheTop_AndIgnoresAViewportOfThePreviousList()
     {
         SetUpLargeCollection();
         var cut = Render<ActorPhotos>();
-        var initialGeneration = GetGridGeneration(cut);
-        await cut.InvokeAsync(() => cut.Instance.LoadMorePhotos(initialGeneration));
+        await ReportLayoutAsync(cut);
+        var previous = GetGridGeneration(cut);
 
         cut.FindAll("button").First(button => button.TextContent.Contains("Sort: Newest")).Click();
         cut.FindAll(".sort-dropdown-item").First(button => button.TextContent.Contains("Oldest")).Click();
-        Assert.Equal(120, cut.FindAll(".actor-photo-tile").Count);
-        Assert.Equal("/actor-photo/250/thumb", cut.Find(".actor-photo-tile-img").GetAttribute("data-src"));
+        Assert.Equal(250, RenderedIds(cut)[0]);
 
-        await cut.InvokeAsync(() => cut.Instance.LoadMorePhotos(initialGeneration));
-        Assert.Equal(120, cut.FindAll(".actor-photo-tile").Count);
-        await cut.InvokeAsync(() => cut.Instance.LoadMorePhotos(GetGridGeneration(cut)));
-        Assert.Equal(240, cut.FindAll(".actor-photo-tile").Count);
+        await cut.InvokeAsync(() => cut.Instance.SetViewport(previous, TotalHeight(cut), 900));
+        Assert.Equal(250, RenderedIds(cut)[0]);
+        await cut.InvokeAsync(() => cut.Instance.SetViewport(GetGridGeneration(cut), TotalHeight(cut), 900));
+        Assert.Equal(1, RenderedIds(cut)[^1]);
     }
 
     [Fact]
-    public async Task DeleteAfterLoadingMore_RefreshesGroupsAndLightbox_AndPreservesBatch()
+    public async Task DeleteWhileScrolledDown_RefreshesGroupsAndLightbox_AndKeepsThePosition()
     {
         SetUpLargeCollection();
-        photoService.DeletePhotoAsync(101, 1, Arg.Any<CancellationToken>())
+        photoService.DeletePhotoAsync(101, 250, Arg.Any<CancellationToken>())
             .Returns(OperationResult.Ok());
         var cut = Render<ActorPhotos>();
-        await cut.InvokeAsync(() => cut.Instance.LoadMorePhotos(GetGridGeneration(cut)));
-        cut.Find(".actor-photo-tile").Click();
+        await ReportLayoutAsync(cut);
+        await cut.InvokeAsync(() => cut.Instance.SetViewport(GetGridGeneration(cut), TotalHeight(cut) - 900, 900));
+        cut.FindAll(".actor-photo-tile")[^1].Click();
 
         await cut.InvokeAsync(() => cut.Find(".gallery-topbar-actions button.btn-outline-danger").Click());
 
         cut.WaitForAssertion(() =>
         {
             Assert.Contains("249", cut.Find("h1").TextContent);
-            Assert.Equal(240, cut.FindAll(".actor-photo-tile").Count);
-            Assert.Empty(cut.FindAll(".actor-photo-tile-img[data-src='/actor-photo/1/thumb']"));
-            Assert.Equal("(79)", cut.Find(".actor-photos-timeline-count").TextContent);
-            Assert.Equal("/actor-photo/2/full", cut.Find(".gallery-image").GetAttribute("src"));
-            Assert.Equal("1 / 249", cut.Find(".gallery-index").TextContent);
+            Assert.Equal(249, RenderedIds(cut)[^1]);
+            Assert.DoesNotContain(1, RenderedIds(cut));
+            Assert.Equal("(169)", cut.FindAll(".actor-photos-timeline-count")[^1].TextContent);
+            Assert.Equal("/actor-photo/249/full", cut.Find(".gallery-image").GetAttribute("src"));
+            Assert.Equal("249 / 249", cut.Find(".gallery-index").TextContent);
         });
-        await photoService.Received(1).DeletePhotoAsync(101, 1, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -605,66 +643,10 @@ public class ActorPhotosTests : BunitContext
         Assert.Contains("density-large", cut.Find(".actor-photos-timeline").ClassList);
     }
 
-    [Fact]
-    public async Task LayoutMetricsChanged_RendersPlaceholder_SizedForUnrenderedTail()
-    {
-        SetUpLargeCollection();
-        var cut = Render<ActorPhotos>();
-
-        // 900px container, 4 ar=1.0 tiles fit per row (see JustifiedGridLayoutTests) -
-        // the truncated August group has 170 - 40 = 130 unrendered photos left -> 33 rows.
-        await cut.InvokeAsync(() => cut.Instance.OnLayoutMetricsChanged(900, 60));
-
-        var placeholder = cut.Find(".actor-photos-placeholder");
-        var expectedHeight = 33 * (JustifiedGridLayout.TileHeight + JustifiedGridLayout.TileGap);
-        Assert.Contains($"height: {expectedHeight:0}px", placeholder.GetAttribute("style"));
-    }
-
-    [Fact]
-    public async Task LayoutMetricsChanged_AddsSectionOverhead_ForFullyUnrenderedGroups()
+    private void SetUpLargeCollection(int count = 250)
     {
         var september = new DateTime(2026, 9, 15, 12, 0, 0, DateTimeKind.Utc);
-        var photos = Enumerable.Range(1, 200)
-            .Select(i => new GlobalActorPhotoItem(i, 101, "Mikami Yua", null, null, 1.0,
-                (i <= 50 ? september : i <= 100 ? september.AddMonths(-1) : i <= 150 ? september.AddMonths(-2) : september.AddMonths(-3))
-                    .AddMinutes(-i)))
-            .ToList();
-        ServePhotos(photos);
-        photoService.GetActorsWithPhotosAsync(Arg.Any<CancellationToken>())
-            .Returns(new List<ActorWithPhotoCountSummary>());
-
-        var cut = Render<ActorPhotos>();
-        // Sept(50) + Aug(50) fully rendered (100), Jul gets 20 of its 50 (visiblePhotoCount=120),
-        // leaving a 30-photo tail in Jul plus the entirely-unrendered June group (50 photos).
-        await cut.InvokeAsync(() => cut.Instance.OnLayoutMetricsChanged(900, 60));
-
-        var placeholder = cut.Find(".actor-photos-placeholder");
-        var julTailRows = 8; // ceil(30 / 4)
-        var juneRows = 13; // ceil(50 / 4)
-        var expectedHeight = julTailRows * (JustifiedGridLayout.TileHeight + JustifiedGridLayout.TileGap)
-            + 60 // June's section overhead - its heading isn't rendered.
-            + juneRows * (JustifiedGridLayout.TileHeight + JustifiedGridLayout.TileGap);
-        Assert.Contains($"height: {expectedHeight:0}px", placeholder.GetAttribute("style"));
-    }
-
-    [Fact]
-    public async Task LayoutMetricsChanged_NoPlaceholder_OnceEntireCollectionIsLoaded()
-    {
-        SetUpLargeCollection();
-        var cut = Render<ActorPhotos>();
-        var generation = GetGridGeneration(cut);
-        await cut.InvokeAsync(() => cut.Instance.LoadMorePhotos(generation));
-        await cut.InvokeAsync(() => cut.Instance.LoadMorePhotos(generation));
-        await cut.InvokeAsync(() => cut.Instance.OnLayoutMetricsChanged(900, 60));
-
-        Assert.Equal(250, cut.FindAll(".actor-photo-tile").Count);
-        Assert.Empty(cut.FindAll(".actor-photos-placeholder"));
-    }
-
-    private void SetUpLargeCollection()
-    {
-        var september = new DateTime(2026, 9, 15, 12, 0, 0, DateTimeKind.Utc);
-        var photos = Enumerable.Range(1, 250)
+        var photos = Enumerable.Range(1, count)
             .Select(i => new GlobalActorPhotoItem(i, 101, "Mikami Yua", i == 250 ? 10 : null,
                 i == 250 ? "Hidden Album" : null, 1.0,
                 (i <= 80 ? september : september.AddMonths(-1)).AddMinutes(-i)))
@@ -673,6 +655,15 @@ public class ActorPhotosTests : BunitContext
         photoService.GetActorsWithPhotosAsync(Arg.Any<CancellationToken>())
             .Returns(new List<ActorWithPhotoCountSummary>());
     }
+
+    private static Task<double> ReportLayoutAsync(IRenderedComponent<ActorPhotos> cut, double width = 900, double top = 0) =>
+        cut.InvokeAsync(() => cut.Instance.OnLayoutMetricsChanged(width, 40, 32, JustifiedGridLayout.DefaultTileHeight, top, 900));
+
+    private static double TotalHeight(IRenderedComponent<ActorPhotos> cut) =>
+        double.Parse(cut.Find(".actor-photos-timeline").GetAttribute("data-total-height")!, System.Globalization.CultureInfo.InvariantCulture);
+
+    private static List<int> RenderedIds(IRenderedComponent<ActorPhotos> cut) =>
+        [.. cut.FindAll(".actor-photo-tile-img").Select(i => int.Parse(i.GetAttribute("data-src")!.Split('/')[2], System.Globalization.CultureInfo.InvariantCulture))];
 
     private static int GetGridGeneration(IRenderedComponent<ActorPhotos> cut) =>
         int.Parse(cut.Find(".actor-photos-timeline").GetAttribute("data-generation")!, System.Globalization.CultureInfo.InvariantCulture);
