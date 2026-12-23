@@ -22,6 +22,8 @@
 // listeners. An id rather than the element, because a disposed grid's ElementReference resolves to
 // null.
 
+import { watchConnection } from '../../js/circuit-connection.js';
+
 const grids = new Map();
 
 // Returns whether the grid was actually attached. If enhanced navigation swapped the page out before
@@ -54,6 +56,10 @@ export function init(id, dotNetRef, gridWrapper, leadingSpacer, trailingSpacer, 
         columns: 1,
         inFlight: false,
         pending: false,
+        // Which request's answer still counts; see onReconnected.
+        requestId: 0,
+        offline: false,
+        stopWatchingConnection: null,
         frame: 0,
         lastRequestKey: null,
         // Scroll speed in px/ms (positive = down), smoothed, and how long a window round trip takes in ms (smoothed).
@@ -80,6 +86,9 @@ export function init(id, dotNetRef, gridWrapper, leadingSpacer, trailingSpacer, 
     window.addEventListener('resize', state.onViewportChanged, { passive: true });
     state.onPageHide = () => flushPersist(state);
     window.addEventListener('pagehide', state.onPageHide);
+    state.stopWatchingConnection = watchConnection(
+        () => { state.offline = true; },
+        () => onReconnected(state));
 
     // The card height (and so the row height) is driven by the grid's own width — a sidebar
     // collapsing or a window resize changes both the column count and the row height, and the
@@ -190,6 +199,7 @@ export function dispose(id) {
     window.removeEventListener('scroll', state.onViewportChanged);
     window.removeEventListener('resize', state.onViewportChanged);
     window.removeEventListener('pagehide', state.onPageHide);
+    state.stopWatchingConnection();
     if (state.resizeObserver) state.resizeObserver.disconnect();
     if (state.windowObserver) state.windowObserver.disconnect();
     if (state.frame) cancelAnimationFrame(state.frame);
@@ -448,13 +458,15 @@ function trackScrollSpeed(state) {
     state.lastTime = now;
 }
 
-// Only one range request is ever in flight. A scrollbar drag produces a continuous stream of
+// Only one range request is ever waited for. A scrollbar drag produces a continuous stream of
 // positions and the server can't keep up with all of them — but dropping the ones that arrive
 // while a load is running is exactly how the grid used to end up blank after a drag: the last
 // position, the one the user actually let go at, was the one dropped, and nothing re-asked for it
 // once the scrolling stopped. So the newest request is remembered instead of dropped, and is
 // re-evaluated (against the window that has meanwhile been loaded) as soon as the current one lands.
 function requestWindow(state, start, count, columns, requestKey) {
+    // onReconnected looks at the position again.
+    if (state.offline) return;
     if (state.inFlight) {
         // Deliberately *don't* record the key here: it's only ever set for a request that was
         // really sent, so the re-evaluation after the in-flight one lands is free to send this
@@ -466,21 +478,34 @@ function requestWindow(state, start, count, columns, requestKey) {
     state.lastRequestKey = requestKey;
 
     state.inFlight = true;
+    const requestId = ++state.requestId;
     const sentAt = performance.now();
     state.dotNetRef.invokeMethodAsync('SetVisibleRange', start, count, columns)
         .then(() => {
+            if (state.requestId !== requestId) return;
             // Smoothed, and bounded so one stalled request can't make every window enormous.
             state.roundTrip = 0.6 * state.roundTrip + 0.4 * Math.min(1500, performance.now() - sentAt);
         })
         .catch(() => { })
         .finally(() => {
-            if (!isLive(state)) return;
+            if (!isLive(state) || state.requestId !== requestId) return;
             state.inFlight = false;
             if (state.pending) {
                 state.pending = false;
                 schedule(state);
             }
         });
+}
+
+// Gives up the request the connection may have dropped under (see circuit-connection.js), which would block every
+// later one, and asks again for whatever the current position needs.
+function onReconnected(state) {
+    state.offline = false;
+    state.requestId++;
+    state.inFlight = false;
+    state.pending = false;
+    state.lastRequestKey = null;
+    schedule(state);
 }
 
 // Scrolling past the loaded window lands on a spacer until the server returns the next one, which

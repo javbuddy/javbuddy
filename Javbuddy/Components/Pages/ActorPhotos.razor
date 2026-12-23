@@ -501,7 +501,7 @@ else
                 if (FilteredPhotos.Count == 0) return;
                 try
                 {
-                    var module = await JS.InvokeAsync<IJSObjectReference>("import", "./Components/Pages/ActorPhotos.razor.js");
+                    var module = await JS.InvokeAsync<IJSObjectReference>("import", VirtualizedGrid.StartTimeout, "./Components/Pages/ActorPhotos.razor.js");
                     if (disposed)
                     {
                         await module.DisposeAsync();
@@ -509,7 +509,7 @@ else
                     }
                     jsModule = module;
                     dotNetRef = DotNetObjectReference.Create(this);
-                    await jsModule.InvokeVoidAsync("init", gridContainerRef, dotNetRef);
+                    await jsModule.InvokeVoidAsync("init", VirtualizedGrid.StartTimeout, gridContainerRef, dotNetRef);
                 }
                 catch (JSDisconnectedException)
                 {
@@ -517,6 +517,13 @@ else
                 catch (JSException ex)
                 {
                     Logger.LogWarning(ex, "Could not start the photo grid's lazy loading");
+                }
+                catch (OperationCanceledException) when (!disposed)
+                {
+                    // The connection dropped before the answer came: start over, as VirtualizedGrid does.
+                    jsModule = null;
+                    gridChanged = true;
+                    StateHasChanged();
                 }
             }
             else

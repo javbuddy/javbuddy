@@ -75,6 +75,47 @@ public class VirtualizedGridTests : BunitContext
         Assert.Equal([(0, 10, 2), (40, 10, 2)], requested);
     }
 
+    // The JS gave up the first request after a reconnect, and got its answer to the second one at once (#475).
+    [Fact]
+    public async Task ARangeAskedForMidLoad_StillLoads_WhenTheRunningLoadFails()
+    {
+        var cut = RenderGrid();
+        blockLoads = new TaskCompletionSource();
+        var first = cut.InvokeAsync(() => cut.Instance.SetVisibleRange(0, 10, 4));
+        await cut.InvokeAsync(() => cut.Instance.SetVisibleRange(100, 10, 4));
+
+        var failing = blockLoads;
+        blockLoads = null;
+        failing.SetException(new InvalidOperationException("database is locked"));
+        await first;
+
+        Assert.Equal([(0, 10, 4), (100, 10, 4)], requested);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void StartsTheJsAgain_WhenAnAnswerWasLostWithTheConnection(bool importLost)
+    {
+        var reference = Substitute.For<IJSObjectReference>();
+        var js = Substitute.For<IJSRuntime>();
+        var imports = 0;
+        var inits = 0;
+#pragma warning disable BL0016 // Stubbing the calls, not making them.
+        js.InvokeAsync<IJSObjectReference>("import", Arg.Any<CancellationToken>(), Arg.Any<object?[]>()).Returns(_ =>
+            ++imports == 1 && importLost ? ValueTask.FromCanceled<IJSObjectReference>(new(true)) : ValueTask.FromResult(reference));
+        reference.InvokeAsync<bool>("init", Arg.Any<CancellationToken>(), Arg.Any<object?[]>()).Returns(_ =>
+            ++inits == 1 && !importLost ? ValueTask.FromCanceled<bool>(new(true)) : ValueTask.FromResult(true));
+#pragma warning restore BL0016
+        Services.AddSingleton(js);
+
+        var cut = RenderGrid();
+
+        cut.WaitForAssertion(() => Assert.Equal((2, importLost ? 1 : 2), (imports, inits)));
+        cut.Render();
+        Assert.Equal((2, importLost ? 1 : 2), (imports, inits));
+    }
+
     [Fact]
     public async Task ScrollToTop_BeforeTheJsStarted_RunsOnceItHas()
     {
@@ -106,7 +147,7 @@ public class VirtualizedGridTests : BunitContext
         var reference = Substitute.For<IJSObjectReference>();
         var import = new TaskCompletionSource<IJSObjectReference>();
 #pragma warning disable BL0016 // Stubbing the call, not making it.
-        js.InvokeAsync<IJSObjectReference>("import", Arg.Any<object?[]>()).Returns(new ValueTask<IJSObjectReference>(import.Task));
+        js.InvokeAsync<IJSObjectReference>("import", Arg.Any<CancellationToken>(), Arg.Any<object?[]>()).Returns(new ValueTask<IJSObjectReference>(import.Task));
 #pragma warning restore BL0016
         Services.AddSingleton(js);
         var cut = RenderGrid();
@@ -133,7 +174,7 @@ public class VirtualizedGridTests : BunitContext
         var js = Substitute.For<IJSRuntime>();
         var import = new TaskCompletionSource<IJSObjectReference>();
 #pragma warning disable BL0016 // Stubbing the call, not making it.
-        js.InvokeAsync<IJSObjectReference>("import", Arg.Any<object?[]>()).Returns(new ValueTask<IJSObjectReference>(import.Task));
+        js.InvokeAsync<IJSObjectReference>("import", Arg.Any<CancellationToken>(), Arg.Any<object?[]>()).Returns(new ValueTask<IJSObjectReference>(import.Task));
 #pragma warning restore BL0016
         Services.AddSingleton(js);
         // Not ready, so only the disposal waits for the import.

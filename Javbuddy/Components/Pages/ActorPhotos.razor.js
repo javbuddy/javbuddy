@@ -10,6 +10,8 @@
 // tile that leaves the margin (or the DOM) before its images finish has the unfinished requests aborted, so a fast
 // scroll doesn't queue every tile it passed.
 
+import { watchConnection } from '../../js/circuit-connection.js';
+
 const MIN_MARGIN_PX = 800;
 
 let observer = null;
@@ -37,7 +39,7 @@ export function init(container, dotNetRef) {
         // How far the user has scrolled since then.
         scrolled: 0,
         lastScrollY: window.scrollY,
-        onReconnectStateChanged: null,
+        stopWatchingConnection: null,
     };
     state = current;
     current.onViewportChanged = () => {
@@ -47,8 +49,9 @@ export function init(container, dotNetRef) {
     window.addEventListener('scroll', current.onViewportChanged, { passive: true });
     window.addEventListener('resize', current.onViewportChanged, { passive: true });
     if ('ResizeObserver' in window) current.layoutObserver = new ResizeObserver(current.onViewportChanged);
-    current.onReconnectStateChanged = event => onReconnectStateChanged(current, event.detail?.state);
-    document.addEventListener('components-reconnect-state-changed', current.onReconnectStateChanged, true);
+    current.stopWatchingConnection = watchConnection(
+        () => { current.offline = true; },
+        () => onReconnected(current));
     // Runs right after Blazor patched in another window, before the next paint.
     current.windowObserver = new MutationObserver(() => {
         observeTiles(current);
@@ -145,18 +148,14 @@ async function sync(current) {
     }
 }
 
-// Blazor never settles a call the connection dropped under, so waiting for it would leave the grid stuck after the
-// reconnect. Nothing is sent while the connection is down, and that call is given up once it's back.
-function onReconnectStateChanged(current, reconnectState) {
-    if (reconnectState === 'show') {
-        current.offline = true;
-    } else if (reconnectState === 'hide') {
-        current.offline = false;
-        current.run++;
-        current.busy = false;
-        current.lastRequest = null;
-        schedule(current);
-    }
+// Gives up the call the connection may have dropped under (see circuit-connection.js), which would leave the grid
+// stuck, and starts again from the current position.
+function onReconnected(current) {
+    current.offline = false;
+    current.run++;
+    current.busy = false;
+    current.lastRequest = null;
+    schedule(current);
 }
 
 // A page that got shorter also moves up, to its new end; that isn't the user scrolling.
@@ -286,7 +285,7 @@ export function dispose() {
     if (state) {
         window.removeEventListener('scroll', state.onViewportChanged);
         window.removeEventListener('resize', state.onViewportChanged);
-        document.removeEventListener('components-reconnect-state-changed', state.onReconnectStateChanged, true);
+        state.stopWatchingConnection();
         state.layoutObserver?.disconnect();
         state.windowObserver.disconnect();
         cancelAnimationFrame(state.frame);
