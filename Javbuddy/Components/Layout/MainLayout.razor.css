@@ -101,3 +101,10 @@ main {
         padding-right: 0.75rem !important;
     }
 }
+
+/* Room to scroll the end of the page clear of DatabaseMaintenanceNotice, which sits over the bottom of the window here. */
+@media (max-width: 767.98px) {
+    .app-shell:has(.database-maintenance-notice) .page {
+        padding-bottom: 2.5rem;
+    }
+}

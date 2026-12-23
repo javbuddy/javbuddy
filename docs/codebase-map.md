@@ -22,7 +22,7 @@ One row per product area.
 
 ## Cross-cutting UI (`Javbuddy/Components/Layout/` and `Components/Shared/`)
 
-`Layout/` holds the app shell, not tied to any one Area: `MainLayout.razor` (page chrome), `NavMenu.razor` (left nav — tested by `Javbuddy.Tests/Components/Layout/NavMenuTests.cs`), `SearchBox.razor` (header search, backed by `SearchService`, plus r18.dev catalog matches from `R18DevReleaseBrowseService`), `ReconnectModal.razor` (+ its own `.js`, SignalR circuit-drop overlay). The app shell's own scripts (theme, sidebar, backdrop, blurred posters) are in `Javbuddy/wwwroot/js/app-shell.js`.
+`Layout/` holds the app shell, not tied to any one Area: `MainLayout.razor` (page chrome), `NavMenu.razor` (left nav — tested by `Javbuddy.Tests/Components/Layout/NavMenuTests.cs`), `SearchBox.razor` (header search, backed by `SearchService`, plus r18.dev catalog matches from `R18DevReleaseBrowseService`), `DatabaseMaintenanceNotice.razor` ("saves have to wait" while `DatabaseMaintenanceGate` is held for a SQLite vacuum), `ReconnectModal.razor` (+ its own `.js`, SignalR circuit-drop overlay). The app shell's own scripts (theme, sidebar, backdrop, blurred posters) are in `Javbuddy/wwwroot/js/app-shell.js`.
 
 `Shared/` holds reusable UI patterns — check here before building a new one:
 

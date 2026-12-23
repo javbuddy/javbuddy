@@ -14,6 +14,7 @@ Conventions:
 ### Added
 
 - **A warning at startup when the image cache folder also holds files you want to keep (#317).** Javbuddy logs one when `DataProtection__KeysPath` is inside `ImageCache__Path`, or when a symbolic link puts the data, object store, backup or app folder in it. Cache cleanup leaves those files alone, but emptying the cache folder by hand would delete them. Nothing stops working; to get rid of the warning, give `ImageCache__Path` a folder of its own.
+- **A notice on every page while database maintenance keeps saves waiting (#428).** While the SQLite database is rebuilt (the weekly Database Maintenance task, or **Compact database** on System → Tasks), every open tab says so in the header, or at the bottom of the window on a phone, until it's over. Before, you only found out when a save gave up after 30 seconds. On PostgreSQL maintenance doesn't block saves, so there is no notice.
 
 ## [0.17.0] - 2026-12-23
 

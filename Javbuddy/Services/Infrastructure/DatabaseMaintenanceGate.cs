@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.Services.Infrastructure;
 
@@ -10,7 +11,7 @@ namespace Javbuddy.Services.Infrastructure;
 /// while waiting for other work that takes it. Requests and saves from the UI don't go through the gate, except those that
 /// change something outside the database first (<see cref="EnterSharedOrThrow"/>); one the vacuum keeps waiting too long
 /// fails with a <see cref="DatabaseMaintenanceException"/> (<see cref="DatabaseMaintenanceInterceptor"/>).</summary>
-public sealed class DatabaseMaintenanceGate
+public sealed class DatabaseMaintenanceGate(ILogger<DatabaseMaintenanceGate> logger)
 {
     private readonly Lock sync = new();
     private readonly Queue<TaskCompletionSource> waitingExclusive = new();
@@ -18,6 +19,29 @@ public sealed class DatabaseMaintenanceGate
     private int shared;
     private bool exclusive;
     private long? exclusiveEndedAt;
+
+    /// <summary>A gate that logs nothing, for tests; the container always uses the other constructor.</summary>
+    public DatabaseMaintenanceGate() : this(NullLogger<DatabaseMaintenanceGate>.Instance)
+    {
+    }
+
+    /// <summary>Raised after exclusive access was taken or released; read <see cref="IsExclusive"/> for which. Handlers run on
+    /// the thread that changed it, so a Blazor component must marshal back onto its circuit via InvokeAsync. One that throws
+    /// is logged and fails neither the vacuum nor the other handlers.</summary>
+    public event Action? ExclusiveChanged;
+
+    /// <summary>Whether exclusive access is held now: the vacuum runs and saves have to wait. False while it still waits for
+    /// its turn, and always on PostgreSQL, whose vacuum never asks for it.</summary>
+    public bool IsExclusive
+    {
+        get
+        {
+            lock (sync)
+            {
+                return exclusive;
+            }
+        }
+    }
 
     /// <summary>Whether exclusive access is held now or was at any time in the last <paramref name="period"/>: whether the
     /// vacuum can be what a save that took that long was waiting for.</summary>
@@ -66,11 +90,13 @@ public sealed class DatabaseMaintenanceGate
     public async Task<IDisposable> EnterExclusiveAsync(CancellationToken ct = default)
     {
         var turn = NewSignal();
+        bool taken;
         lock (sync)
         {
             waitingExclusive.Enqueue(turn);
-            HandOver();
+            taken = HandOver();
         }
+        if (taken) RaiseExclusiveChanged();
 
         // Either the turn or the cancellation settles the signal, so a cancelled wait is never handed the access.
         await using (ct.Register(() => turn.TrySetCanceled(ct)))
@@ -82,11 +108,13 @@ public sealed class DatabaseMaintenanceGate
 
     private void ReleaseShared()
     {
+        bool taken;
         lock (sync)
         {
             shared--;
-            HandOver();
+            taken = HandOver();
         }
+        if (taken) RaiseExclusiveChanged();
     }
 
     private void ReleaseExclusive()
@@ -95,20 +123,25 @@ public sealed class DatabaseMaintenanceGate
         {
             exclusive = false;
             exclusiveEndedAt = Stopwatch.GetTimestamp();
-            HandOver();
-            if (exclusive) return;
+            if (HandOver()) return; // straight to the next vacuum: nothing changed for anyone else
             exclusiveEnded.SetResult();
             exclusiveEnded = NewSignal();
         }
+        RaiseExclusiveChanged();
     }
 
-    // Callers hold the lock.
-    private void HandOver()
+    // Never under the lock: a handler may use the gate.
+    private void RaiseExclusiveChanged() => SafeEvent.Raise(ExclusiveChanged, logger, "DatabaseMaintenanceGate.ExclusiveChanged");
+
+    // Callers hold the lock. True when a waiting vacuum got the access.
+    private bool HandOver()
     {
+        if (exclusive) return false;
         while (!exclusive && shared == 0 && waitingExclusive.TryDequeue(out var next))
         {
             exclusive = next.TrySetResult();
         }
+        return exclusive;
     }
 
     private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);

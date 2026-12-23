@@ -82,6 +82,7 @@ public class IslandErrorBoundaryTests : BunitContext
     {
         ComponentFactories.AddStub<NavMenu>();
         ComponentFactories.AddStub<SearchBox>();
+        ComponentFactories.AddStub<DatabaseMaintenanceNotice>();
         Flaky.Fail = true;
 
         var cut = Render<MainLayout>(p => p.Add(l => l.Body, (RenderFragment)(b =>
