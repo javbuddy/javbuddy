@@ -28,6 +28,7 @@ public sealed class MovieRescanJellyfinLinkTests : IDisposable
 
     private readonly TestDbContextFactory factory = new();
     private readonly FakeJellyfin server = new();
+    private List<string> offlineRoots = [];
 
     public void Dispose() => factory.Dispose();
 
@@ -39,6 +40,8 @@ public sealed class MovieRescanJellyfinLinkTests : IDisposable
         public (HttpStatusCode Status, string Body) Tasks = (HttpStatusCode.OK, Idle);
         public (HttpStatusCode Status, string Body) Linked = (HttpStatusCode.OK, Item(LinkedId, "/media/ABP-1234/ABP-1234.mkv", "ABP-1234 Title"));
         public (HttpStatusCode Status, string Body) Ancestors = (HttpStatusCode.OK, "[]");
+        public (HttpStatusCode Status, string Body) User = (HttpStatusCode.BadRequest, ""); // an API key has no user
+        public string ContentType = "application/json";
         public Func<string, Task>? OnRequest;
         public List<string> Requests { get; } = [];
 
@@ -53,12 +56,13 @@ public sealed class MovieRescanJellyfinLinkTests : IDisposable
             {
                 "/System/Info" => Info,
                 "/ScheduledTasks" => Tasks,
+                "/Users/Me" => User,
                 $"/Items/{LinkedId}/Ancestors" => Ancestors,
                 _ when url.StartsWith($"/Items?ids={LinkedId}&", StringComparison.Ordinal) => Linked,
                 _ when url.Contains("searchTerm=", StringComparison.Ordinal) => Search,
                 _ => throw new InvalidOperationException($"Unexpected request: {url}"),
             };
-            return new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            return new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, ContentType) };
         }
     }
 
@@ -87,6 +91,7 @@ public sealed class MovieRescanJellyfinLinkTests : IDisposable
         var library = Substitute.For<ITestLocalLibrary>();
         library.TryGetMetadataAsync(Arg.Any<string>(), Arg.Any<CancellationToken>(), false).Returns(new LocalLookupResult(false, null, null, null));
         library.AnyRootReachableAsync(Arg.Any<CancellationToken>()).Returns(false);
+        library.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns(_ => offlineRoots);
         var jellyfin = new JellyfinClient(new FakeHttpClientFactory(new FakeHttpMessageHandler(server.RespondAsync)), factory, new ConfigurationBuilder().Build());
         var service = new MovieRescanService(factory, library, library, library, library, Substitute.For<IJavinizerClient>(), jellyfin,
             Substitute.For<INfoSyncService>(), Substitute.For<ITrickplayTrigger>(), TestServices.MovieChangeNotifier(),
@@ -132,6 +137,68 @@ public sealed class MovieRescanJellyfinLinkTests : IDisposable
         server.Ancestors = (HttpStatusCode.NotFound, "");
 
         AssertCleared(await RescanAsync(await SeedAsync()));
+    }
+
+    /// <summary>The page of a proxy that lets only some paths through.</summary>
+    [Theory]
+    [InlineData("text/html")]
+    [InlineData("text/plain")]
+    public async Task TheNotFoundIsNotJellyfins_Keeps(string contentType)
+    {
+        server.Linked = (HttpStatusCode.OK, None);
+        server.Ancestors = (HttpStatusCode.NotFound, "404 page not found");
+        server.OnRequest = url =>
+        {
+            server.ContentType = url.EndsWith("/Ancestors", StringComparison.Ordinal) ? contentType : "application/json";
+            return Task.CompletedTask;
+        };
+
+        AssertKept(await RescanAsync(await SeedAsync()));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task TheKeyIsAUsersToken_WhoMayNotSeeTheItem_Keeps(HttpStatusCode status)
+    {
+        server.Linked = (HttpStatusCode.OK, None);
+        server.Ancestors = (HttpStatusCode.NotFound, "");
+        server.User = (status, "{}");
+
+        AssertKept(await RescanAsync(await SeedAsync()));
+    }
+
+    [Fact]
+    public async Task TheLinkedItemIsGone_WhileALibraryRootIsOffline_Keeps()
+    {
+        server.Linked = (HttpStatusCode.OK, None);
+        server.Ancestors = (HttpStatusCode.NotFound, "");
+        offlineRoots = ["/media"];
+
+        AssertKept(await RescanAsync(await SeedAsync()));
+    }
+
+    [Theory]
+    [InlineData("XABP-123", MovieStatus.Got, true)]
+    [InlineData("xabp-123", MovieStatus.Got, true)]
+    [InlineData("XABP-123", MovieStatus.Missing, false)]
+    [InlineData("YABP-123", MovieStatus.Got, false)]
+    [InlineData(null, MovieStatus.Got, false)]
+    public async Task LettersInFrontOfTheCode_ClearOnlyWhenThatIsAnotherMovieInTheLibrary(string? otherCode, MovieStatus status, bool cleared)
+    {
+        server.Linked = (HttpStatusCode.OK, Item(LinkedId, "/media/XABP-123.mkv", "XABP-123"));
+        var movieId = await SeedAsync();
+        if (otherCode is not null)
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            db.Movies.Add(new Movie { Code = otherCode, Status = status });
+            await db.SaveChangesAsync();
+        }
+
+        var outcome = await RescanAsync(movieId);
+        if (cleared) AssertCleared(outcome);
+        else AssertKept(outcome);
     }
 
     [Theory]

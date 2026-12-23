@@ -53,8 +53,10 @@ public static partial class JellyfinMetadataMapper
     /// <summary>Whether a linked item is certainly another movie than <paramref name="code"/>: it carries the code only as
     /// part of a longer one ("ABP-1234" or "XABP-123" for "ABP-123"), which is what Jellyfin's substring search can find by
     /// mistake. An item with the code in another spelling ("118abp00123", "ABP-123A"), with no recognizable code or
-    /// without a path isn't: it may well be the right one.</summary>
-    public static bool IsAnotherMovie(MediaServerItemDto item, string? code)
+    /// without a path isn't: it may well be the right one. Letters in front alone don't settle it either, because a site's
+    /// name can be glued on ("siteABP-123"), unless <paramref name="ownedCodes"/>, the codes of the other movies that have
+    /// a file, has that longer code.</summary>
+    public static bool IsAnotherMovie(MediaServerItemDto item, string? code, IReadOnlyCollection<string> ownedCodes)
     {
         if (string.IsNullOrWhiteSpace(item.Path) || FindMatch([item], code) is not null) return false;
 
@@ -71,11 +73,15 @@ public static partial class JellyfinMetadataMapper
         // What may be the right movie is matched generously, what counts as another one strictly.
         if (AnyMatch($"(?<!{before}){string.Join("[^A-Za-z0-9]{0,3}", parts)}(?!{after})")) return false;
 
-        var longer = $"{before}*{string.Join(@"[-_\s]*", parts)}{after}*(?![A-Za-z0-9])";
+        var longer = $"(?<front>{before}*){string.Join(@"[-_\s]*", parts)}(?<back>{after}*)(?![A-Za-z0-9])";
         var key = CodeNormalization.GetCanonicalKey(code);
-        var others = texts.SelectMany(t => Regex.Matches(t, longer, CodeOptions)).Select(m => m.Value).ToList();
-        // A distributor's prefix ("TKABP-123") makes a code longer too, but it's the same movie.
-        return others.Count > 0 && others.All(o => CodeNormalization.GetCanonicalKey(o) != key);
+        var others = texts.SelectMany(t => Regex.Matches(t, longer, CodeOptions)).ToList();
+        return others.Count > 0 && others.All(o =>
+            // A distributor's prefix ("TKABP-123") makes a code longer too, but it's the same movie.
+            CodeNormalization.GetCanonicalKey(o.Value) != key
+            // More digits are another number, whatever is in front.
+            && (o.Groups["back"].Value is { Length: > 0 } back && char.IsAsciiDigit(back[0])
+                || ownedCodes.Contains(o.Groups["front"].Value + code, StringComparer.OrdinalIgnoreCase)));
     }
 
     private const RegexOptions CodeOptions = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;

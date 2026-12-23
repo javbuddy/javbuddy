@@ -1,6 +1,7 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Jellyfin;
 using Javbuddy.Services.LocalLibrary;
@@ -320,8 +321,12 @@ public class MovieRescanService(
     private async Task<bool> ClearWrongJellyfinLinkAsync(int movieId, string code, JellyfinLink link, CancellationToken ct)
     {
         var linked = await jellyfinClient.GetLinkedItemAsync(link.ItemId, link.ServerId, ct);
-        var wrong = linked.State == JellyfinLinkState.Gone
-            || (linked is { State: JellyfinLinkState.Found, Item: { } item } && JellyfinMetadataMapper.IsAnotherMovie(item, code));
+        var wrong = linked switch
+        {
+            { State: JellyfinLinkState.Gone } => !await MayBeOfflineAsync(movieId, ct),
+            { State: JellyfinLinkState.Found, Item: { } item } => JellyfinMetadataMapper.IsAnotherMovie(item, code, await GetOwnedLongerCodesAsync(movieId, code, ct)),
+            _ => false,
+        };
         if (!wrong) return false;
 
         // The link fields are bookkeeping, for which the last save wins (see MovieVersioning), so the condition is what
@@ -338,5 +343,25 @@ public class MovieRescanService(
                 linked.State == JellyfinLinkState.Gone ? "gone" : "another movie");
         }
         return cleared;
+    }
+
+    /// <summary>Whether the movie's files may be on a library root that is offline now. Jellyfin may have dropped the item for
+    /// the same reason, and gives it the same id when the files are back.</summary>
+    private async Task<bool> MayBeOfflineAsync(int movieId, CancellationToken ct)
+    {
+        var unreachableRoots = new UnreachableRoots(await folderResolver.GetUnreachableRootPathsAsync(ct));
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return unreachableRoots.MayHide(await db.Movies.Where(m => m.Id == movieId).Select(m => m.LocalRootPath).FirstOrDefaultAsync(ct));
+    }
+
+    /// <summary>The codes of other movies with a file that end in <paramref name="code"/> ("XABP-123" for "ABP-123").</summary>
+    private async Task<List<string>> GetOwnedLongerCodesAsync(int movieId, string code, CancellationToken ct)
+    {
+        var pattern = SqlLike.EndsWith(code);
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await db.Movies
+            .Where(m => m.Id != movieId && m.Status == MovieStatus.Got && m.Code != null && DbText.Like(m.Code, pattern, SqlLike.EscapeChar))
+            .Select(m => m.Code!)
+            .ToListAsync(ct);
     }
 }

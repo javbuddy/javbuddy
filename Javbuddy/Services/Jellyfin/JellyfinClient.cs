@@ -83,6 +83,9 @@ public class JellyfinClient(IHttpClientFactory httpClientFactory, IDbContextFact
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
 
+    /// <summary>For all requests of <see cref="GetLinkedItemAsync"/> together: a rescan waits for them after its search.</summary>
+    private static readonly TimeSpan LinkCheckTimeout = TimeSpan.FromSeconds(15);
+
     private readonly EffectiveSettingsResolver<JellyfinSettings> settingsResolver = new(
         dbFactory,
         configuration,
@@ -145,7 +148,7 @@ public class JellyfinClient(IHttpClientFactory httpClientFactory, IDbContextFact
             return unknown;
         }
 
-        return await ExecuteAsync(RequestTimeout, ct,
+        return await ExecuteAsync(LinkCheckTimeout, ct,
             async (client, token) =>
             {
                 async Task<T?> ReadAsync<T>(string path) where T : class
@@ -174,7 +177,17 @@ public class JellyfinClient(IHttpClientFactory httpClientFactory, IDbContextFact
                 // The list also leaves out an item hidden behind another version of the same movie (Jellyfin 12). Only this
                 // request, which looks the id itself up, answers 404 when there's really no such item.
                 using var ancestors = await GetAsync(client, CombineUrl(settings.BaseUrl!, $"/Items/{id:N}/Ancestors"), settings.ApiKey!, token);
-                return ancestors.StatusCode == System.Net.HttpStatusCode.NotFound ? new JellyfinLinkedItemResult(JellyfinLinkState.Gone) : unknown;
+                // Jellyfin's own 404 is JSON, unlike the error page of most proxies in front of it.
+                if (ancestors.StatusCode != System.Net.HttpStatusCode.NotFound
+                    || ancestors.Content.Headers.ContentType?.MediaType?.EndsWith("json", StringComparison.OrdinalIgnoreCase) != true)
+                {
+                    return unknown;
+                }
+
+                // With a user's access token in place of an API key, 404 can also mean that the user may not see the item.
+                // An API key belongs to no user, for which this request answers 400.
+                using var user = await GetAsync(client, CombineUrl(settings.BaseUrl!, "/Users/Me"), settings.ApiKey!, token);
+                return user.StatusCode == System.Net.HttpStatusCode.BadRequest ? new JellyfinLinkedItemResult(JellyfinLinkState.Gone) : unknown;
             },
             _ => unknown);
     }
