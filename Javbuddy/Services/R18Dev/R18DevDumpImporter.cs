@@ -29,10 +29,6 @@ public interface IR18DevDumpImporter
 /// cut off, holds no movies or holds less than half as many as the imported one counts as failed.</summary>
 public class R18DevDumpImporter(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : IR18DevDumpImporter
 {
-    // r18.dev sits behind Cloudflare, which 403s the app's normal "Javbuddy/<version>" User-Agent
-    // (AppUserAgent, set in ServiceRegistration) — this browser-like one overrides it per-request below,
-    // since Cloudflare's bot check keys off looking like a real browser, not just being non-blank.
-    private static readonly string UserAgent = $"Mozilla/5.0 (compatible; Javbuddy/{AppUserAgent.ProductVersion}; +{AppUserAgent.ProjectUrl})";
     private const string DefaultDumpUrl = "https://r18.dev/dumps/latest";
 
     private static readonly HashSet<string> WantedTables = new(StringComparer.Ordinal)
@@ -136,11 +132,15 @@ public class R18DevDumpImporter(IHttpClientFactory httpClientFactory, IDbContext
         if (Uri.TryCreate(source, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
         {
             var client = httpClientFactory.CreateClient();
-            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-            request.Headers.UserAgent.ParseAdd(UserAgent);
-            var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            var response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct);
             try
             {
+                if (ScrapeChallenge.IsChallenge(response, body: null))
+                {
+                    var host = (response.RequestMessage?.RequestUri ?? uri).Host;
+                    throw new ScrapeBlockedException($"{host} blocked the download with a bot challenge (Cloudflare).");
+                }
+
                 response.EnsureSuccessStatusCode();
 
                 var finalUrl = response.RequestMessage?.RequestUri?.AbsolutePath ?? uri.AbsolutePath;

@@ -90,6 +90,11 @@ public class Movie : IMediaTechnicalInfo
     // library does) and carries no metadata (that comes from the local file-based source below).
     public string? JellyfinItemId { get; set; }
     public string? JellyfinServerId { get; set; }
+
+    /// <summary>The link was made by matching the whole code. Versions up to 0.16.1 could link a movie with a similar code
+    /// (ABP-1234 for ABP-123); their links have false here, also in a restored backup, and the link sync clears them.</summary>
+    public bool JellyfinLinkVerified { get; set; }
+
     public DateTime? JellyfinCheckedAt { get; set; }
 
     /// <summary>When the link sync looks this movie up again after not finding it; the wait since

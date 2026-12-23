@@ -10,7 +10,8 @@ namespace Javbuddy.Services.Tasks;
 
 /// <summary>Looks up every Got movie that isn't yet linked to a Jellyfin library item, and every unlinked actor, and
 /// links those a match turns up for. One Jellyfin doesn't have is looked up again after a wait that doubles with each miss
-/// (from the task's interval up to <see cref="MaximumRetryDelay"/>). Only the link is stored; a match never changes the
+/// (from the task's interval up to <see cref="MaximumRetryDelay"/>). Movie links made by versions up to 0.16.1 are cleared
+/// first, so they are looked up again. Only the link is stored; a match never changes the
 /// movie's status.</summary>
 public class JellyfinLinkSyncTask(
     IJellyfinClient jellyfinClient,
@@ -53,6 +54,11 @@ public class JellyfinLinkSyncTask(
         {
             return $"skipped — Jellyfin is not reachable ({connection.Message})";
         }
+
+        // Without a server id the answer wasn't Jellyfin's (a proxy or another app that answers with JSON), and its empty
+        // searches would replace nothing.
+        var cleared = string.IsNullOrWhiteSpace(connection.ServerId) ? 0 : await ClearUnverifiedLinksAsync(ct);
+        var clearedNote = cleared > 0 ? $"cleared {cleared} movie links made by an older version; " : "";
 
         var runStartedAt = DateTime.UtcNow;
         var dueBy = runStartedAt + RetrySlack;
@@ -121,7 +127,7 @@ public class JellyfinLinkSyncTask(
 
         if (aborted)
         {
-            return StoppedMessage(checkedCount, matched);
+            return clearedNote + StoppedMessage(checkedCount, matched);
         }
 
         // The server id is only read when an actor needs it, and at most once per scan.
@@ -234,7 +240,7 @@ public class JellyfinLinkSyncTask(
 
         if (aborted)
         {
-            return StoppedMessage(checkedCount + actorCheckedCount, matched + actorMatched);
+            return clearedNote + StoppedMessage(checkedCount + actorCheckedCount, matched + actorMatched);
         }
 
         // Domain-specific stats shown on the Connections page's Jellyfin card, in addition to
@@ -255,10 +261,29 @@ public class JellyfinLinkSyncTask(
 
         if (actorCheckedCount > 0)
         {
-            return $"checked {checkedCount + actorCheckedCount}, linked {matched + actorMatched} (movies: {matched}/{checkedCount}, actors: {actorMatched}/{actorCheckedCount})";
+            return clearedNote + $"checked {checkedCount + actorCheckedCount}, linked {matched + actorMatched} (movies: {matched}/{checkedCount}, actors: {actorMatched}/{actorCheckedCount})";
         }
 
-        return $"checked {checkedCount}, linked {matched}";
+        return clearedNote + $"checked {checkedCount}, linked {matched}";
+    }
+
+    /// <summary>Clears the movie links of versions up to 0.16.1, which could open a movie with a similar code, so that this
+    /// run looks them up again. Only once Jellyfin has answered: until then nothing could replace them. It is one statement
+    /// and a cleared link is an ordinary empty one, so a run that stops halfway leaves the rest to the next.</summary>
+    private async Task<int> ClearUnverifiedLinksAsync(CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var cleared = await db.Movies
+            .Where(m => m.JellyfinItemId != null && !m.JellyfinLinkVerified)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(m => m.JellyfinItemId, (string?)null)
+                .SetProperty(m => m.JellyfinServerId, (string?)null)
+                .SetProperty(m => m.JellyfinRetryAt, (DateTime?)null), ct);
+        if (cleared > 0)
+        {
+            movieChangeNotifier.NotifyChanged();
+        }
+        return cleared;
     }
 
     private const int MaxConsecutiveFailures = 3;
