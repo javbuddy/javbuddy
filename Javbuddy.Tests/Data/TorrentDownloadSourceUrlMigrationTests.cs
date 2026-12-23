@@ -136,16 +136,25 @@ public sealed class TorrentDownloadSourceUrlMigrationTests : IDisposable
         }
         await AssertDownloadsAsync(factory);
 
-        await using var after = factory.CreateDbContext();
+        await using var after = await OpenAtItsSchemaAsync(factory);
         after.TorrentDownloads.Add(new TorrentDownload { MovieId = (await after.Movies.SingleAsync()).Id, MovieCode = "URL-001" });
         await after.SaveChangesAsync();
         Assert.Equal(3, await after.TorrentDownloads.CountAsync());
     }
 
+    /// <summary>A context without the columns that migrations after the database's last one add.</summary>
+    private static async Task<AppDbContext> OpenAtItsSchemaAsync(IDbContextFactory<AppDbContext> factory)
+    {
+        await using var probe = factory.CreateDbContext();
+        var schema = await OlderSchema.OfAsync(probe);
+        var connectionString = probe.Database.GetConnectionString()!;
+        return probe.Database.IsSqlite() ? schema.OpenSqlite(connectionString) : schema.OpenPostgres(connectionString);
+    }
+
     /// <summary>Two downloads with a saved link, in a database that still has the column.</summary>
     private static async Task SeedAsync(IDbContextFactory<AppDbContext> factory)
     {
-        await using var db = factory.CreateDbContext();
+        await using var db = await OpenAtItsSchemaAsync(factory);
         var movie = new Movie { Code = "URL-001" };
         db.Movies.Add(movie);
         await db.SaveChangesAsync();
@@ -171,7 +180,7 @@ public sealed class TorrentDownloadSourceUrlMigrationTests : IDisposable
 
     private static async Task AssertDownloadsAsync(IDbContextFactory<AppDbContext> factory)
     {
-        await using var db = factory.CreateDbContext();
+        await using var db = await OpenAtItsSchemaAsync(factory);
         var rows = await db.TorrentDownloads.AsNoTracking().Include(d => d.Movie).OrderBy(d => d.Id).ToListAsync();
         Assert.Equal([1, 2], rows.Select(d => d.Id));
         Assert.Equal(["Release 1", "Release 2"], rows.Select(d => d.ReleaseTitle));

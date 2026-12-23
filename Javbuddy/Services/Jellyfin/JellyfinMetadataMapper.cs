@@ -95,6 +95,7 @@ public static partial class JellyfinMetadataMapper
     {
         movie.JellyfinItemId = item.Id;
         movie.JellyfinServerId = item.ServerId;
+        movie.JellyfinLinkVerified = true;
         movie.JellyfinCheckedAt = DateTime.UtcNow;
         movie.JellyfinRetryAt = null;
     }

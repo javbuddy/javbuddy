@@ -41,6 +41,7 @@ internal static class MovieVersioning
         nameof(Movie.NewArtworkPending),
         nameof(Movie.JellyfinItemId),
         nameof(Movie.JellyfinServerId),
+        nameof(Movie.JellyfinLinkVerified),
         nameof(Movie.JellyfinCheckedAt),
         nameof(Movie.JellyfinRetryAt),
         nameof(Movie.LocalRootPath),

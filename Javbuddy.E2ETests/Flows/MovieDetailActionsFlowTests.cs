@@ -185,6 +185,7 @@ public class MovieDetailActionsFlowTests
             var m = await db.Movies.FindAsync(movie.Id);
             m!.MetaSourceName = "javinizer";
             m.JellyfinItemId = "fake-jf-item-play-1";
+            m.JellyfinLinkVerified = true; // or a link sync running meanwhile would clear it
             m.JellyfinServerId = FakeJellyfinServer.ServerId;
             await db.SaveChangesAsync();
         }
