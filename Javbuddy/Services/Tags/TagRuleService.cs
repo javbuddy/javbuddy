@@ -94,13 +94,7 @@ public class TagRuleService(IDbContextFactory<AppDbContext> dbFactory, ClipActor
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task<int> ApplyReplacementRulesToLibraryAsync(CancellationToken ct = default)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var count = await TagNormalization.ApplyToLibraryAsync(db, ct);
-        clipActors.Signal();
-        return count;
-    }
+    public Task<int> ApplyReplacementRulesToLibraryAsync(CancellationToken ct = default) => ApplyToLibraryAsync(ct);
 
     public async Task<IReadOnlyList<IgnoredTagItem>> GetIgnoredTagsAsync(CancellationToken ct = default)
     {
@@ -156,13 +150,7 @@ public class TagRuleService(IDbContextFactory<AppDbContext> dbFactory, ClipActor
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task<int> StripIgnoredTagsFromLibraryAsync(CancellationToken ct = default)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var count = await TagNormalization.ApplyToLibraryAsync(db, ct);
-        clipActors.Signal();
-        return count;
-    }
+    public Task<int> StripIgnoredTagsFromLibraryAsync(CancellationToken ct = default) => ApplyToLibraryAsync(ct);
 
     public async Task<bool> GetAutoIgnoreNonLatinAsync(CancellationToken ct = default)
     {
@@ -186,11 +174,19 @@ public class TagRuleService(IDbContextFactory<AppDbContext> dbFactory, ClipActor
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task<int> RunDiscoveryAsync(CancellationToken ct = default)
+    public Task<int> RunDiscoveryAsync(CancellationToken ct = default) => ApplyToLibraryAsync(ct);
+
+    private async Task<int> ApplyToLibraryAsync(CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var count = await TagNormalization.ApplyToLibraryAsync(db, ct);
-        clipActors.Signal();
-        return count;
+        try
+        {
+            return await TagNormalization.ApplyToLibraryAsync(db, ct);
+        }
+        finally
+        {
+            // Also when it was cancelled or failed halfway: the movies done by then are marked stale.
+            clipActors.Signal();
+        }
     }
 }

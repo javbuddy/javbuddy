@@ -1505,7 +1505,12 @@ public class MoviesTests : BunitContext
 
         var cut = RenderLoaded();
 
-        Assert.DoesNotContain("2019", cut.Markup);
+        // What the card shows and says, not its markup: a random element id there can contain "2019".
+        var card = cut.Find(".poster-card");
+        Assert.Contains("AAA-001", card.TextContent);
+        Assert.DoesNotContain("2019", card.TextContent);
+        string[] spoken = ["title", "alt", "aria-label"];
+        Assert.DoesNotContain(card.QuerySelectorAll("*").Append(card), e => spoken.Any(a => e.GetAttribute(a)?.Contains("2019") == true));
     }
 
     [Fact]
