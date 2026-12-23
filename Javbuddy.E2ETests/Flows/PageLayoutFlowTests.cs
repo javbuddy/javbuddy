@@ -7,8 +7,9 @@ using static Microsoft.Playwright.Assertions;
 
 namespace Javbuddy.E2ETests.Flows;
 
-/// <summary>Rows of controls that used to break in ugly places. Letter spacing stands in for a narrower or wider
-/// font than this machine's, so the result doesn't hang on which one is installed.</summary>
+/// <summary>Rows of controls that used to break in ugly places, and links that lost their button look. Letter
+/// spacing stands in for a narrower or wider font than this machine's, so the result doesn't hang on which one is
+/// installed.</summary>
 [Collection(E2ECollection.Name)]
 public class PageLayoutFlowTests(E2EFixture fixture)
 {
@@ -51,14 +52,17 @@ public class PageLayoutFlowTests(E2EFixture fixture)
     }
 
     [Theory]
-    [InlineData("-0.3px")]
-    [InlineData("0px")]
-    [InlineData("0.8px")]
-    public async Task Tags_UsageAndActionsStayOnOneLine_AtDesktopWidth(string spacing)
+    [InlineData(1440, "-0.3px")]
+    [InlineData(1440, "0px")]
+    [InlineData(1440, "0.8px")]
+    [InlineData(768, "0px")]
+    [InlineData(768, "0.8px")]
+    [InlineData(390, "0px")]
+    public async Task Tags_UsageAndActionsStayOnOneLine_AndNothingIsCutOff(int width, string spacing)
     {
         // Needs review and has no parent: the row with all eight action buttons.
-        var tag = new Tag { Name = $"E2ELAYOUT{spacing}", NeedsReview = true };
-        var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, $"E2E-LAYOUTTAG-{spacing}");
+        var tag = new Tag { Name = $"E2ELAYOUT{width}{spacing}", NeedsReview = true };
+        var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, $"E2E-LAYOUTTAG-{width}{spacing}");
         await using (var db = await fixture.DbFactory.CreateDbContextAsync())
         {
             db.MovieTags.Add(new MovieTag { MovieId = movie.Id, Tag = tag });
@@ -71,7 +75,7 @@ public class PageLayoutFlowTests(E2EFixture fixture)
 
         try
         {
-            var page = await OpenAsync("/movies/tags", 1440, spacing);
+            var page = await OpenAsync("/movies/tags", width, spacing);
             await page.GetByPlaceholder("Search tags…").FillAsync(tag.Name);
             var row = page.Locator(".movie-tags-table tbody tr", new() { HasText = tag.Name });
             await Expect(row.Locator(".movie-tags-actions button")).ToHaveCountAsync(8);
@@ -79,6 +83,7 @@ public class PageLayoutFlowTests(E2EFixture fixture)
 
             Assert.Equal(1, await row.Locator(".movie-tags-scene-count").EvaluateAsync<int>("e => e.getClientRects().length"));
             Assert.Equal(1, await row.Locator(".movie-tags-actions").EvaluateAsync<int>("e => new Set([...e.querySelectorAll('button')].map(b => Math.round(b.getBoundingClientRect().top))).size"));
+            Assert.Equal(0, await page.Locator(".tags-table-scroll").EvaluateAsync<int>("e => e.scrollWidth - e.clientWidth"));
         }
         finally
         {
@@ -118,11 +123,100 @@ public class PageLayoutFlowTests(E2EFixture fixture)
         }
         finally
         {
-            // MoviesFilterPersistenceFlowTests counts the missing movies.
-            await using var db = await fixture.DbFactory.CreateDbContextAsync();
-            db.Movies.Remove(await db.Movies.SingleAsync(m => m.Id == movie.Id));
+            await DeleteMovieAsync(movie.Id);
+        }
+    }
+
+    [Theory]
+    [InlineData("0px")]
+    [InlineData("0.8px")]
+    [InlineData("1.6px")]
+    public async Task Missing_ReleaseDateHeaderStaysOnOneLine(string spacing)
+    {
+        var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, $"E2E-LAYOUTMISSHEAD-{spacing}", MovieStatus.Missing);
+        try
+        {
+            var page = await OpenAsync("/missing", 1024, spacing);
+            var header = page.Locator(".missing-sortable");
+            await Expect(header).ToBeVisibleAsync();
+
+            Assert.Equal(1, await header.EvaluateAsync<int>("e => { const r = document.createRange(); r.selectNodeContents([...e.childNodes].find(n => n.textContent.trim() === 'Release Date')); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size; }"));
+        }
+        finally
+        {
+            await DeleteMovieAsync(movie.Id);
+        }
+    }
+
+    [Theory]
+    [InlineData(390)]
+    [InlineData(641)]
+    [InlineData(768)]
+    public async Task Tags_ALongNameWithoutSpacesWraps_AndItsRenameBoxHasRoom(int width)
+    {
+        var tag = new Tag { Name = "E2ELAYOUTLONG" + new string('W', 100) };
+        await using (var db = await fixture.DbFactory.CreateDbContextAsync())
+        {
+            db.Tags.Add(tag);
             await db.SaveChangesAsync();
         }
+
+        try
+        {
+            var page = await OpenAsync("/movies/tags", width, "0px");
+            await page.GetByPlaceholder("Search tags…").FillAsync("E2ELAYOUTLONG");
+            var row = page.Locator(".movie-tags-table tbody tr", new() { HasText = tag.Name });
+            await Expect(row).ToBeVisibleAsync();
+
+            Assert.Equal(width, await page.EvaluateAsync<int>("() => document.documentElement.scrollWidth"));
+            Assert.Equal(0, await page.Locator(".tags-table-scroll").EvaluateAsync<int>("e => e.scrollWidth - e.clientWidth"));
+
+            await row.GetByTitle("Rename").ClickAsync();
+            var renameBox = page.GetByLabel($"New name for {tag.Name}");
+            await Expect(renameBox).ToBeVisibleAsync();
+            var boxWidth = (await renameBox.BoundingBoxAsync())!.Width;
+            Assert.True(boxWidth >= 120, $"The rename box is only {boxWidth}px wide.");
+        }
+        finally
+        {
+            await using var db = await fixture.DbFactory.CreateDbContextAsync();
+            db.Tags.Remove(await db.Tags.SingleAsync(t => t.Id == tag.Id));
+            await db.SaveChangesAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Queue_QBittorrentLinkLooksLikeTheButtonsBesideIt()
+    {
+        var page = await OpenAsync("/activity/queue", 1440, "0px");
+
+        await Expect(page.Locator("a.activity-toolbar-btn")).ToHaveCSSAsync("text-decoration-line", "none");
+    }
+
+    [Fact]
+    public async Task DarkTheme_LinkWithItsOwnColorKeepsIt_AndAPlainLinkIsLightBlue()
+    {
+        var actor = await DbSeeding.SeedActorAsync(fixture.DbFactory, "E2E Layoutdark");
+        var page = await OpenAsync("/", 1440, "0px");
+        await page.Context.AddCookiesAsync([new() { Name = "ls-theme", Value = "dark", Url = fixture.App.ServerAddress }]);
+
+        await page.GotoInteractiveAsync("/");
+        await Expect(page.Locator("html")).ToHaveAttributeAsync("data-theme", "dark");
+        await Expect(page.Locator("a.btn-primary", new() { HasText = "Add New" })).ToHaveCSSAsync("color", "rgb(255, 255, 255)");
+
+        await page.GotoInteractiveAsync($"/actors/{Uri.EscapeDataString(actor.DisplayName)}");
+        await Expect(page.Locator("a.page-toolbar-btn", new() { HasText = "Edit" })).ToHaveCSSAsync("color", "rgb(207, 211, 222)");
+
+        await page.GotoAsync("/actors/E2E%20Nobody");
+        await Expect(page.Locator("article a", new() { HasText = "Back to actors" })).ToHaveCSSAsync("color", "rgb(110, 168, 254)");
+    }
+
+    // MoviesFilterPersistenceFlowTests counts the missing movies.
+    private async Task DeleteMovieAsync(int movieId)
+    {
+        await using var db = await fixture.DbFactory.CreateDbContextAsync();
+        db.Movies.Remove(await db.Movies.SingleAsync(m => m.Id == movieId));
+        await db.SaveChangesAsync();
     }
 
     private async Task<IPage> OpenAsync(string path, int width, string spacing)

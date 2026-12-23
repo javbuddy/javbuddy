@@ -2394,6 +2394,8 @@ public class MoviesTests : BunitContext
         // Labelled apart from the library's own Genre filter.
         cut.WaitForAssertion(() => Assert.Contains(cut.FindAll("button"), b => b.TextContent.Trim().StartsWith("Genre (r18.dev)")));
         cut.FindAll("button").First(b => b.TextContent.Trim().StartsWith("Genre (r18.dev)")).Click();
+        // A click returns before the menu has re-rendered when another render is still running.
+        cut.WaitForAssertion(() => Assert.Contains(cut.FindAll("button"), b => b.TextContent.Trim() == "Creampie"));
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Creampie").Click();
 
         cut.WaitForAssertion(() => browse.Received().BrowseAsync(
@@ -2471,6 +2473,8 @@ public class MoviesTests : BunitContext
         // The catalog's genre options load after the page renders, so the group isn't in the menu straight away.
         cut.WaitForAssertion(() => Assert.Contains(cut.FindAll("button"), b => b.TextContent.Trim().StartsWith("Genre (r18.dev)")));
         cut.FindAll("button").First(b => b.TextContent.Trim().StartsWith("Genre (r18.dev)")).Click();
+        // A click returns before the menu has re-rendered when another render is still running.
+        cut.WaitForAssertion(() => Assert.Contains(cut.FindAll("button"), b => b.TextContent.Trim() == "Creampie"));
         cut.FindAll("button").First(b => b.TextContent.Trim() == "Creampie").Click();
         cut.WaitForAssertion(() => Assert.Contains(LastSavedViewState(), a => a.Contains("\"Genres\":[\"Creampie\"]", StringComparison.Ordinal)));
 
