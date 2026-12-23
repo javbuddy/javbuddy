@@ -47,7 +47,7 @@ else
         <div class="r18dev-name-override">
             <label for="r18dev-name-input">r18.dev name override</label>
             <input id="r18dev-name-input" class="form-control form-control-sm" @bind="r18DevNameInput" @bind:event="oninput"
-                   placeholder="e.g. Ichika Matsumoto (leave blank to auto-detect)" />
+                   placeholder="e.g. Sora Kisaragi (leave blank to auto-detect)" />
             <button class="btn btn-sm btn-outline-secondary" @onclick="SaveR18DevName" disabled="@savingR18DevName">
                 @(savingR18DevName ? "Saving…" : "Save")
             </button>
@@ -69,7 +69,7 @@ else
         <div class="r18dev-name-override">
             <label for="r18dev-name-input">r18.dev name override</label>
             <input id="r18dev-name-input" class="form-control form-control-sm" @bind="r18DevNameInput" @bind:event="oninput"
-                   placeholder="e.g. Ichika Matsumoto (leave blank to auto-detect)" />
+                   placeholder="e.g. Sora Kisaragi (leave blank to auto-detect)" />
             <button class="btn btn-sm btn-outline-secondary" @onclick="SaveR18DevName" disabled="@savingR18DevName">
                 @(savingR18DevName ? "Saving…" : "Save")
             </button>
@@ -81,7 +81,7 @@ else
                 No filmography found on r18.dev for this actor.
                 @if (linkedMovieCount == 0 && string.IsNullOrWhiteSpace(actor.R18DevName))
                 {
-                    @: Add one of their movies to your library, or set an r18.dev name override above, to help find a match — r18.dev often romanizes names in the opposite word order (e.g. "Ichika Matsumoto" vs. "Matsumoto Ichika").
+                    @: Add one of their movies to your library, or set an r18.dev name override above, to help find a match — r18.dev often romanizes names in the opposite word order (e.g. "Sora Kisaragi" vs. "Kisaragi Sora").
                 }
             </p>
         }

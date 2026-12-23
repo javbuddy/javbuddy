@@ -22,7 +22,7 @@ public static class SearchApiEndpoints
             .ProducesValidationProblem();
     }
 
-    /// <param name="title">A release or file name, e.g. "[Group] ABP-123 1080p.mp4".</param>
+    /// <param name="title">A release or file name, e.g. "[Group] VLVO-135 1080p.mp4".</param>
     public static Task<IResult> ParseAsync(string? title, ILibraryCodeStatusService statuses, CancellationToken ct) =>
         ApiSystemOperations.ParseAsync(title, statuses, ct).ToResultAsync(TypedResults.Ok);
 
