@@ -19,8 +19,8 @@
          image's locked restore fails; a build without -r stays portable. -->
     <RuntimeIdentifiers>linux-x64;linux-arm64</RuntimeIdentifiers>
     <!-- Listing them would make every restore download both platforms' .NET runtimes (385 MB), which only
-         a self-contained publish uses. -->
-    <EnableRuntimePackDownload Condition="'$(SelfContained)' != 'true'">false</EnableRuntimePackDownload>
+         a self-contained or ReadyToRun publish uses. -->
+    <EnableRuntimePackDownload Condition="'$(SelfContained)' != 'true' and '$(PublishReadyToRun)' != 'true'">false</EnableRuntimePackDownload>
   </PropertyGroup>
 
   <ItemGroup>

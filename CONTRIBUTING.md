@@ -46,8 +46,8 @@ dotnet restore Javbuddy.slnx --force-evaluate
 
 Don't do that for an `NU1403` on a version nobody changed: the package isn't the one that was reviewed, so find out why first.
 
-- **Dependabot PRs.** Dependabot updates only the lock file of the project that references the package itself. The test, E2E and benchmark projects get the app's packages through it, so a PR that bumps one of those fails until you check it out, run the command above and push the result. Put `[dependabot skip]` in that commit's message, or Dependabot stops rebasing the PR.
-- **.NET SDK updates** don't touch the lock files. `Microsoft.AspNetCore.App.Internal.Assets` (`blazor.web.js`) normally follows the SDK's patch version; `Directory.Packages.props` pins it instead, so update it together with the other ASP.NET Core packages.
+- **Dependabot PRs.** Dependabot updates only the lock file of the project that references the package itself. The test, E2E and benchmark projects get the app's packages through it, so a PR that bumps one of those fails until you check it out, run the command above and push the result. Dependabot stops rebasing a PR you pushed to; with `[dependabot skip]` in your commit message it goes on, but a rebase drops your commit and you run the command again.
+- **.NET SDK updates** don't touch the lock files. `Microsoft.AspNetCore.App.Internal.Assets` (`blazor.web.js`) normally follows the SDK's patch version; `Directory.Packages.props` pins it instead, so update it together with the other ASP.NET Core packages. Keep it on the .NET version the app targets: Dependabot may offer the next major version, which doesn't belong to this runtime.
 - **Runtime identifiers.** The app's lock file has a section for each platform the image is built for (`RuntimeIdentifiers` in `Javbuddy.csproj`). `dotnet restore -r` doesn't work in locked mode; restore without it and pass `-r` to `dotnet publish --no-restore`, as the `Dockerfile` does.
 
 ## Conventions
