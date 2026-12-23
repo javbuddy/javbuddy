@@ -10,21 +10,21 @@ The library grid with status, filters and sorting.
 
 ## Filtering
 
-The Filter menu on the Movies grid combines filter groups: resolution, scan type, `.nfo` drift, codec, studio, genre, features and, under **Actor**, the cast's profile data. Selected groups show a count, the grid and the status tabs update as you go, and the × next to the Filter button clears everything at once.
+The Filter menu on the Movies grid combines filter groups: library, resolution, scan type, content type, codec, studio, label, genre, features (including `.nfo` drift), clips, release year, runtime, bitrate, file size and, under **Actor**, the cast's profile data. Selected groups show a count, the grid and the status tabs update as you go, and the × next to the Filter button clears everything at once.
 
-Actor filters work on the profile data of the people in a movie's cast: cup size, height, bust, waist, hips, age, transgender (only or exclude) and name. This shows movies whose cast includes someone with cup size C or D who is 163 cm or taller.
+Actor filters work on the profile data of the people in a movie's cast: cup size, height, bust, waist, hips, age, transgender (only or exclude) and name. Cast size filters by the number of people. This shows movies whose cast includes someone with cup size C or D who is 163 cm or taller.
 
 ![Actor filters: cup size and height](assets/filter-actor-cup-height.png)
 
-The menu with the Resolution, Genre and Features groups expanded: HD, the Drama and Romance genres, and movies that have scenes.
+The menu with the Resolution, Genre and Clips groups expanded: HD, the Drama and Romance genres, and movies that have one to three scenes.
 
-![Filter menu: resolution, genre and features](assets/filter-menu.png)
+![Filter menu: resolution, genre and clips](assets/filter-menu.png)
 
 Codec and Studio, with the Height range slider of the Actor group.
 
 ![Filter menu: codec, studio and actor height](assets/filter-combined.png)
 
-Cup size is a set of toggle buttons and Age is a range slider. Here cup size B or C and ages 20 to 25.
+Cup size is a set of toggle buttons and Age is a range slider. Here cup size B or C and ages 28 to 34.
 
 ![Filter menu: actor cup size and age](assets/filter-actor-age.png)
 
@@ -44,7 +44,7 @@ The whole page for a movie with scenes, highlights, apexes, favorites and extra 
 
 ## Trickplay and previews
 
-Hovering the scene timeline on Movie detail previews the movie at that moment from its trickplay frames. Here the pointer is at 0:43, and the frame comes from the whole movie's trickplay, which has one frame every few seconds.
+Hovering the scene timeline on Movie detail previews the movie at that moment from its trickplay frames. Here the pointer is at 49:33, and the frame comes from the whole movie's trickplay, which has one frame every 10 seconds.
 
 ![Movie trickplay on the scene timeline](assets/movie-trickplay.png)
 
@@ -70,7 +70,7 @@ The full-screen viewer for a movie's extra images and actor photos: previous/nex
 
 ## Review
 
-Step through the library one movie at a time in the built-in player, then keep, snooze or blacklist it.
+Step through the library one movie at a time in the built-in player: check its cast, tags and scenes, then move on to the next one. The Cleanup mode next to it is where you snooze, blacklist or delete movies.
 
 ![Review](assets/review.png)
 
