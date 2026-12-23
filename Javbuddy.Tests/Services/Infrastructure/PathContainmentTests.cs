@@ -56,6 +56,39 @@ public class PathContainmentTests
     }
 
     [Fact]
+    public void ResolveLinks_FollowsEveryLink_AndKeepsWhatDoesntExist()
+    {
+        if (OperatingSystem.IsWindows()) return;
+
+        var temp = Directory.CreateTempSubdirectory("jb-links-");
+        try
+        {
+            // The temp folder may itself be behind a link (/tmp on macOS).
+            var root = PathContainment.ResolveLinks(temp.FullName);
+            string At(params string[] segments) => Path.Combine([root, .. segments]);
+            Directory.CreateDirectory(At("real", "sub"));
+            Directory.CreateSymbolicLink(At("absolute"), At("real"));
+            Directory.CreateSymbolicLink(At("chained"), At("absolute", "sub"));
+            Directory.CreateSymbolicLink(At("real", "sub", "up"), "../../real");
+            Directory.CreateSymbolicLink(At("dangling"), "gone/x");
+            Directory.CreateSymbolicLink(At("loop"), "loop");
+            Directory.CreateSymbolicLink(At("top"), "/");
+
+            Assert.Equal(At("real", "missing", "x"), PathContainment.ResolveLinks(At("absolute", "missing", "x")));
+            Assert.Equal(At("real", "sub"), PathContainment.ResolveLinks(At("chained") + "/"));
+            // ".." in a target is taken from where the link really is.
+            Assert.Equal(At("real", "y"), PathContainment.ResolveLinks(At("chained", "up", "y")));
+            Assert.Equal(At("gone", "x"), PathContainment.ResolveLinks(At("dangling")));
+            Assert.Equal(At("loop", "z"), PathContainment.ResolveLinks(At("loop", "z")));
+            Assert.Equal("/", PathContainment.ResolveLinks(At("top")));
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void IsInside_DoesNotResolveSymlinks()
     {
         if (OperatingSystem.IsWindows()) return;

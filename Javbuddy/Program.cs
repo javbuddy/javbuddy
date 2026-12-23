@@ -22,7 +22,7 @@ ThreadPool.SetMinThreads(Math.Max(Environment.ProcessorCount * 4, 32), Environme
 var builder = WebApplication.CreateBuilder(args);
 
 // Cache maintenance deletes files under the image cache root, so refuse to start, before anything writes a file, when
-// that root holds (or is) the object store, data directory, backup folder or content root.
+// that root holds (or is) the object store, data directory, backup folder, key folder or content root.
 ImageCachePathGuard.Validate(builder.Configuration, builder.Environment.ContentRootPath);
 
 // The Docker image's program folder is read-only for the app: refuse a storage path that ends up in it.
