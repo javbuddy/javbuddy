@@ -4,6 +4,7 @@ using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Tasks;
@@ -15,8 +16,13 @@ public class R18DevImportTaskTests : IDisposable
 
     public void Dispose() => factory.Dispose();
 
-    private R18DevImportTask Task(string? enabledEnv = null) => new(importer,
-        new R18DevSettingsService(factory, new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["R18Dev:Enabled"] = enabledEnv }).Build()));
+    private readonly IR18DevDumpStore store = Substitute.For<IR18DevDumpStore>();
+
+    private R18DevImportTask Task(string? enabledEnv = null) =>
+        Task(new R18DevSettingsService(factory, new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["R18Dev:Enabled"] = enabledEnv }).Build()));
+
+    private R18DevImportTask Task(IR18DevSettingsService settings) =>
+        new(importer, settings, new R18DevDumpService(store, settings, NullLogger<R18DevDumpService>.Instance));
 
     [Fact]
     public async Task WhileDisabled_SkipsWithoutImporting()
@@ -93,11 +99,34 @@ public class R18DevImportTaskTests : IDisposable
             return new R18DevImportResult(true, null, "2026-11-17", 5, 2);
         });
 
-        await new R18DevImportTask(importer, service).RunAsync(default, new Progress<TaskProgress>());
+        await Task(service).RunAsync(default, new Progress<TaskProgress>());
 
         var row = await StoredAsync();
         Assert.Equal(lastSaved, row.DumpSourceOverride);
         Assert.Equal("2026-11-17", row.LastImportSourceDate);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async System.Threading.Tasks.Task SwitchedOffDuringTheImport_LeavesNoDumpOrDetails(bool succeeds)
+    {
+        var settings = new R18DevSettingsService(factory, new ConfigurationBuilder().Build());
+        await settings.SaveAsync(new R18DevSettings { Enabled = true });
+        importer.ImportAsync(default!, default).ReturnsForAnyArgs(async _ =>
+        {
+            await settings.SaveAsync(new R18DevSettings { Enabled = false });
+            return new R18DevImportResult(succeeds, succeeds ? null : "boom", "2026-11-17", 5, 2);
+        });
+
+        var result = await Task(settings).RunAsync(default, new Progress<TaskProgress>());
+
+        Assert.Equal(Task(settings).OffSummary, result);
+        store.Received(1).DeleteDump();
+        var row = await StoredAsync();
+        Assert.False(row.Enabled);
+        Assert.Null(row.LastImportedAt);
+        Assert.Null(row.LastImportError);
     }
 
     private async System.Threading.Tasks.Task<R18DevSettings> StoredAsync()

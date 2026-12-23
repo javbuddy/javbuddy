@@ -6,7 +6,7 @@ namespace Javbuddy.Services.Tasks;
 /// R18DevDumpImporter), on a weekly interval matching r18.dev's own Tuesday publish cadence.
 /// A no-op — skipped, not run, and checked again daily — while the r18.dev metadata source is disabled in Settings, since
 /// the whole feature is opt-in.</summary>
-public class R18DevImportTask(IR18DevDumpImporter importer, IR18DevSettingsService settingsService) : IScheduledTask
+public class R18DevImportTask(IR18DevDumpImporter importer, IR18DevSettingsService settingsService, IR18DevDumpService dumpService) : IScheduledTask
 {
     private static readonly TimeSpan Interval = TimeSpan.FromDays(7);
 
@@ -30,6 +30,14 @@ public class R18DevImportTask(IR18DevDumpImporter importer, IR18DevSettingsServi
         var result = await importer.ImportAsync(progress, ct);
 
         await settingsService.RecordImportAsync(result, ct);
+
+        // Switched off meanwhile, which deleted the dump that was there then. Checked last: switching off saves before it
+        // deletes, so if it's still on here, a later switch-off deletes this dump itself.
+        if (!(await settingsService.GetEffectiveAsync(ct)).Enabled)
+        {
+            await dumpService.DeleteDumpAsync(ct);
+            return OffSummary;
+        }
 
         if (!result.Success)
         {
