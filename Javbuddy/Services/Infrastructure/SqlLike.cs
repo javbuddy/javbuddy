@@ -16,6 +16,9 @@ public static class SqlLike
     /// <summary>A "starts with" pattern for <paramref name="term"/>, with <c>%</c>, <c>_</c> and the escape character taken literally.</summary>
     public static string StartsWith(string term) => Escape(term) + "%";
 
+    /// <summary>An "ends with" pattern for <paramref name="term"/>, with <c>%</c>, <c>_</c> and the escape character taken literally.</summary>
+    public static string EndsWith(string term) => "%" + Escape(term);
+
     private static string Escape(string term) =>
         term.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 }

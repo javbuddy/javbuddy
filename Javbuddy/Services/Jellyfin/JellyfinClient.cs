@@ -25,6 +25,18 @@ public interface IMediaServerClient
 /// none by that name; false means it couldn't be asked.</summary>
 public record JellyfinPersonLookupResult(bool Success, JellyfinPersonDto? Person);
 
+public enum JellyfinLinkState
+{
+    /// <summary>Jellyfin couldn't be asked, or its answer settles nothing.</summary>
+    Unknown,
+    Found,
+    /// <summary>The server the link was made on answered that it has no such item.</summary>
+    Gone,
+}
+
+/// <summary>What Jellyfin says about the item a movie is linked to; <paramref name="Item"/> is set when it was found.</summary>
+public record JellyfinLinkedItemResult(JellyfinLinkState State, MediaServerItemDto? Item = null);
+
 public interface IJellyfinClient : IMediaServerClient
 {
     /// <summary>The settings the lookups below take, read once for a run of many; null when the integration is off or
@@ -33,6 +45,10 @@ public interface IJellyfinClient : IMediaServerClient
 
     /// <summary><see cref="IMediaServerClient.LookupMovieAsync"/> with settings already read.</summary>
     Task<MediaServerLookupResult> LookupMovieAsync(string query, JellyfinSettings settings, CancellationToken ct = default);
+
+    /// <summary>Reads the item a movie is linked to by its id. <see cref="JellyfinLinkState.Unknown"/> on any failed or
+    /// incomplete answer, on another server than the link's, and while Jellyfin scans its library.</summary>
+    Task<JellyfinLinkedItemResult> GetLinkedItemAsync(string itemId, string? serverId, CancellationToken ct = default);
 
     /// <summary>Finds a person by exact name (ignoring case).</summary>
     Task<JellyfinPersonLookupResult> LookupPersonAsync(string name, JellyfinSettings settings, CancellationToken ct = default);
@@ -66,6 +82,9 @@ public class JellyfinClient(IHttpClientFactory httpClientFactory, IDbContextFact
     : ApiClientBase<JellyfinSettings>(httpClientFactory, dbFactory, configuration), IJellyfinClient
 {
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>For all requests of <see cref="GetLinkedItemAsync"/> together: a rescan waits for them after its search.</summary>
+    private static readonly TimeSpan LinkCheckTimeout = TimeSpan.FromSeconds(15);
 
     private readonly EffectiveSettingsResolver<JellyfinSettings> settingsResolver = new(
         dbFactory,
@@ -118,6 +137,60 @@ public class JellyfinClient(IHttpClientFactory httpClientFactory, IDbContextFact
                 return new MediaServerLookupResult(true, items, null);
             },
             message => new MediaServerLookupResult(false, null, message));
+
+    public async Task<JellyfinLinkedItemResult> GetLinkedItemAsync(string itemId, string? serverId, CancellationToken ct = default)
+    {
+        var unknown = new JellyfinLinkedItemResult(JellyfinLinkState.Unknown);
+        // Jellyfin ignores an id it can't parse and then lists everything, so such an id is never sent.
+        if (!Guid.TryParse(itemId, out var id) || id == Guid.Empty || string.IsNullOrWhiteSpace(serverId)
+            || await GetLookupSettingsAsync(ct) is not { } settings)
+        {
+            return unknown;
+        }
+
+        return await ExecuteAsync(LinkCheckTimeout, ct,
+            async (client, token) =>
+            {
+                async Task<T?> ReadAsync<T>(string path) where T : class
+                {
+                    using var response = await GetAsync(client, CombineUrl(settings.BaseUrl!, path), settings.ApiKey!, token);
+                    return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<T>(cancellationToken: token) : null;
+                }
+
+                // Read afresh, not from the cache: another server may answer at this address by now.
+                var server = await ReadAsync<JellyfinSystemInfoDto>("/System/Info");
+                if (!string.Equals(server?.Id, serverId, StringComparison.OrdinalIgnoreCase)) return unknown;
+
+                // During a library scan items can be missing that are back when it ends.
+                var tasks = await ReadAsync<List<JellyfinTaskDto>>("/ScheduledTasks");
+                if (tasks?.FirstOrDefault(t => t.Key == "RefreshLibrary")?.State != "Idle") return unknown;
+
+                var found = (await ReadAsync<JellyfinQueryResultDto>(
+                    $"/Items?ids={id:N}&enableImages=false&enableUserData=false&enableTotalRecordCount=false&fields=Path,OriginalTitle"))?.Items;
+                if (found is null) return unknown;
+                if (found.FirstOrDefault(i => Guid.TryParse(i.Id, out var foundId) && foundId == id) is { } item)
+                {
+                    return new JellyfinLinkedItemResult(JellyfinLinkState.Found, item);
+                }
+                if (found.Count > 0) return unknown;
+
+                // The list also leaves out an item hidden behind another version of the same movie (Jellyfin 12). Only this
+                // request, which looks the id itself up, answers 404 when there's really no such item.
+                using var ancestors = await GetAsync(client, CombineUrl(settings.BaseUrl!, $"/Items/{id:N}/Ancestors"), settings.ApiKey!, token);
+                // Jellyfin's own 404 is JSON, unlike the error page of most proxies in front of it.
+                if (ancestors.StatusCode != System.Net.HttpStatusCode.NotFound
+                    || ancestors.Content.Headers.ContentType?.MediaType?.EndsWith("json", StringComparison.OrdinalIgnoreCase) != true)
+                {
+                    return unknown;
+                }
+
+                // With a user's access token in place of an API key, 404 can also mean that the user may not see the item.
+                // An API key belongs to no user, for which this request answers 400.
+                using var user = await GetAsync(client, CombineUrl(settings.BaseUrl!, "/Users/Me"), settings.ApiKey!, token);
+                return user.StatusCode == System.Net.HttpStatusCode.BadRequest ? new JellyfinLinkedItemResult(JellyfinLinkState.Gone) : unknown;
+            },
+            _ => unknown);
+    }
 
     /// <summary>GET with the API key in the Authorization header (<c>MediaBrowser Token="…"</c>), so it
     /// never appears in a URL that HttpClient logging, traces or proxies would record.</summary>

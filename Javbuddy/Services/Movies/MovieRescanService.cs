@@ -1,6 +1,7 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Jellyfin;
 using Javbuddy.Services.LocalLibrary;
@@ -21,7 +22,8 @@ public sealed record MovieRescanResult(
     bool ExternalMetadataApplied = false,
     bool ActorsSynchronized = false,
     bool JellyfinLinked = false,
-    bool TrickplayQueued = false);
+    bool TrickplayQueued = false,
+    bool JellyfinLinkCleared = false);
 
 public interface IMovieRescanService
 {
@@ -33,7 +35,7 @@ public interface IMovieRescanService
 ///    and queue trickplay generation when the main video file has none yet.
 /// 2. Query external metadata providers (javinizer-go) if configured and applicable under unified precedence rules.
 /// 3. Re-synchronize actor relationships and alias mappings.
-/// 4. Look the movie up in Jellyfin and store its "Open in Jellyfin" link.</summary>
+/// 4. Look the movie up in Jellyfin and store its "Open in Jellyfin" link, or clear one that turns out to be wrong.</summary>
 public class MovieRescanService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
@@ -71,6 +73,7 @@ public class MovieRescanService(
             var nfoApplied = false;
             var externalMetadataApplied = false;
             var jellyfinLinked = false;
+            var jellyfinLinkCleared = false;
             var trickplayQueued = false;
 
             // Raw genre-name list captured alongside whichever of steps 1/2 actually applies fresh
@@ -233,8 +236,13 @@ public class MovieRescanService(
             // 4. Look the movie up in Jellyfin and store its link
             if (await jellyfinClient.IsEnabledAsync(ct))
             {
+                var link = await ReadJellyfinLinkAsync(movieId, ct);
                 var lookupResult = await jellyfinClient.LookupMovieAsync(code, ct);
                 var match = lookupResult.Success ? JellyfinMetadataMapper.FindMatch(lookupResult.Items, code) : null;
+                if (lookupResult.Success && match is null && link is not null)
+                {
+                    jellyfinLinkCleared = await ClearWrongJellyfinLinkAsync(movieId, code, link, ct);
+                }
 
                 await using var db = await dbFactory.CreateDbContextAsync(ct);
                 var movie = await db.Movies.FindAsync([movieId], ct);
@@ -257,19 +265,23 @@ public class MovieRescanService(
 
             movieChangeNotifier.NotifyChanged();
 
-            activities.Complete(activityId, "Rescan completed.");
+            var message = jellyfinLinkCleared
+                ? $"Rescan completed. Removed the Jellyfin link: it opened another movie, or one Jellyfin no longer has, and no match for {code} was found."
+                : "Rescan completed.";
+            activities.Complete(activityId, message);
             isCompleted = true;
 
             return new MovieRescanResult(
                 Success: true,
-                Message: "Rescan completed.",
+                Message: message,
                 LocalFound: localFound,
                 MediaInfoProbed: mediaInfoProbed,
                 NfoApplied: nfoApplied,
                 ExternalMetadataApplied: externalMetadataApplied,
                 ActorsSynchronized: true,
                 JellyfinLinked: jellyfinLinked,
-                TrickplayQueued: trickplayQueued);
+                TrickplayQueued: trickplayQueued,
+                JellyfinLinkCleared: jellyfinLinkCleared);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -291,5 +303,65 @@ public class MovieRescanService(
                 activities.Complete(activityId, "Rescan interrupted or failed.", failed: true);
             }
         }
+    }
+
+    private sealed record JellyfinLink(string ItemId, string? ServerId, DateTime? CheckedAt);
+
+    private async Task<JellyfinLink?> ReadJellyfinLinkAsync(int movieId, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await db.Movies
+            .Where(m => m.Id == movieId && m.JellyfinItemId != null && m.JellyfinItemId != "")
+            .Select(m => new JellyfinLink(m.JellyfinItemId!, m.JellyfinServerId, m.JellyfinCheckedAt))
+            .FirstOrDefaultAsync(ct);
+    }
+
+    /// <summary>Clears the link when the item it opens is certainly another movie or gone. That the search found no match
+    /// isn't enough: it covers names and original titles only, so it misses a linked item whose title lacks the code.</summary>
+    private async Task<bool> ClearWrongJellyfinLinkAsync(int movieId, string code, JellyfinLink link, CancellationToken ct)
+    {
+        var linked = await jellyfinClient.GetLinkedItemAsync(link.ItemId, link.ServerId, ct);
+        var wrong = linked switch
+        {
+            { State: JellyfinLinkState.Gone } => !await MayBeOfflineAsync(movieId, ct),
+            { State: JellyfinLinkState.Found, Item: { } item } => JellyfinMetadataMapper.IsAnotherMovie(item, code, await GetOwnedLongerCodesAsync(movieId, code, ct)),
+            _ => false,
+        };
+        if (!wrong) return false;
+
+        // The link fields are bookkeeping, for which the last save wins (see MovieVersioning), so the condition is what
+        // keeps a link that the link sync or another rescan stored or confirmed while Jellyfin was being asked.
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var cleared = await db.Movies
+            .Where(m => m.Id == movieId && m.JellyfinItemId == link.ItemId && m.JellyfinCheckedAt == link.CheckedAt)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(m => m.JellyfinItemId, (string?)null)
+                .SetProperty(m => m.JellyfinServerId, (string?)null), ct) > 0;
+        if (cleared)
+        {
+            logger.LogInformation("Removed the Jellyfin link of {Code}: item {ItemId} is {Reason}", code, link.ItemId,
+                linked.State == JellyfinLinkState.Gone ? "gone" : "another movie");
+        }
+        return cleared;
+    }
+
+    /// <summary>Whether the movie's files may be on a library root that is offline now. Jellyfin may have dropped the item for
+    /// the same reason, and gives it the same id when the files are back.</summary>
+    private async Task<bool> MayBeOfflineAsync(int movieId, CancellationToken ct)
+    {
+        var unreachableRoots = new UnreachableRoots(await folderResolver.GetUnreachableRootPathsAsync(ct));
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return unreachableRoots.MayHide(await db.Movies.Where(m => m.Id == movieId).Select(m => m.LocalRootPath).FirstOrDefaultAsync(ct));
+    }
+
+    /// <summary>The codes of other movies with a file that end in <paramref name="code"/> ("XABP-123" for "ABP-123").</summary>
+    private async Task<List<string>> GetOwnedLongerCodesAsync(int movieId, string code, CancellationToken ct)
+    {
+        var pattern = SqlLike.EndsWith(code);
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await db.Movies
+            .Where(m => m.Id != movieId && m.Status == MovieStatus.Got && m.Code != null && DbText.Like(m.Code, pattern, SqlLike.EscapeChar))
+            .Select(m => m.Code!)
+            .ToListAsync(ct);
     }
 }

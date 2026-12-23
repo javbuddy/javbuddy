@@ -24,6 +24,17 @@ public class JellyfinSystemInfoDto
     public string? Version { get; set; }
 }
 
+public class JellyfinTaskDto
+{
+    /// <summary>The same in every language, unlike the task's name.</summary>
+    [JsonPropertyName("Key")]
+    public string? Key { get; set; }
+
+    /// <summary><c>Idle</c>, <c>Running</c> or <c>Cancelling</c>.</summary>
+    [JsonPropertyName("State")]
+    public string? State { get; set; }
+}
+
 public class JellyfinPersonDto
 {
     [JsonPropertyName("Id")]

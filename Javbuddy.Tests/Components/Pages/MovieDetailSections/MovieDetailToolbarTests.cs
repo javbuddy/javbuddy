@@ -175,6 +175,20 @@ public class MovieDetailToolbarTests : BunitContext
 
         await rescanService.Received(1).RescanAsync(7, Arg.Any<CancellationToken>());
         Assert.Equal([MovieParts.All], reloaded);
+        Assert.Empty(notices);
+    }
+
+    [Fact]
+    public async Task Rescan_SaysSoWhenItRemovedTheJellyfinLink()
+    {
+        rescanService.RescanAsync(7, Arg.Any<CancellationToken>()).Returns(new MovieRescanResult(true, "Removed the link.", JellyfinLinkCleared: true));
+        var cut = RenderToolbar();
+        OpenMenu(cut, "Refresh");
+
+        await cut.InvokeAsync(() => MenuItem(cut, "Rescan").Click());
+
+        cut.WaitForAssertion(() => Assert.Equal([new MovieNotice("Removed the link.", false)], notices));
+        Assert.Equal([MovieParts.All], reloaded);
     }
 
     [Fact]

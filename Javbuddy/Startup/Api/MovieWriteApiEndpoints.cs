@@ -140,7 +140,7 @@ public static class MovieWriteApiEndpoints
 
         movies.MapPost("/{id:int}/rescan", RescanAsync)
             .WithSummary("Rescan the movie now: its files and .nfo, javinizer-go metadata, actor links and Jellyfin link")
-            .WithDescription("As the web UI's Rescan does, it may crop a landscape poster.jpg in the movie's library folder into portrait, in place. It writes no .nfo and deletes nothing.")
+            .WithDescription("As the web UI's Rescan does, it may crop a landscape poster.jpg in the movie's library folder into portrait, in place. It writes no .nfo and deletes no file. It removes the movie's Jellyfin link when that opens another movie or an item Jellyfin no longer has.")
             .Produces<MovieRescan>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
