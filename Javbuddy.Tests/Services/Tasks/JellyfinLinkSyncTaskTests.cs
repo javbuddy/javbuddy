@@ -24,7 +24,7 @@ public class JellyfinLinkSyncTaskTests
     {
         var client = Substitute.For<IJellyfinClient>();
         client.GetLookupSettingsAsync(Arg.Any<CancellationToken>()).Returns(new JellyfinSettings());
-        client.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns(new MediaServerTestResult(true, "ok"));
+        client.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns(new MediaServerTestResult(true, "ok", ServerId: "srv"));
         client.LookupMovieAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
             .Returns(new MediaServerLookupResult(true, [], null));
         client.LookupPersonAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
@@ -478,6 +478,7 @@ public class JellyfinLinkSyncTaskTests
                 Code = "AAA-001",
                 Status = MovieStatus.Got,
                 JellyfinItemId = "item",
+                JellyfinLinkVerified = true,
                 JellyfinCheckedAt = movieLinked ? now.AddHours(-1) : now.AddDays(-2),
             };
             db.AddRange(changed, unchanged, movie);
@@ -575,5 +576,68 @@ public class JellyfinLinkSyncTaskTests
         await using var verify = await factory.CreateDbContextAsync();
         Assert.Null((await verify.Movies.SingleAsync()).JellyfinCheckedAt);
         Assert.All(await verify.Actors.ToListAsync(), a => Assert.Null(a.JellyfinCheckedAt));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // JSON, but without Jellyfin's server id
+    public async Task RunAsync_NoAnswerFromJellyfin_KeepsTheLinksOfOlderVersions(bool answered)
+    {
+        using var factory = new TestDbContextFactory();
+        await SeedLinkedAsync(factory, verified: false, "AAA-001");
+        var jellyfinClient = ReachableJellyfin();
+        jellyfinClient.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns(new MediaServerTestResult(answered, ""));
+
+        await RunAsync(jellyfinClient, factory);
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal("old", (await db.Movies.SingleAsync()).JellyfinItemId);
+    }
+
+    [Fact]
+    public async Task RunAsync_JellyfinStopsAfterTheOldLinksWereCleared_TheNextRunLinksThem()
+    {
+        string[] codes = ["AAA-001", "AAA-002", "AAA-003", "AAA-004"];
+        using var factory = new TestDbContextFactory();
+        await SeedLinkedAsync(factory, verified: false, codes);
+        var jellyfinClient = ReachableJellyfin();
+        jellyfinClient.LookupMovieAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
+            .Returns(new MediaServerLookupResult(false, [], "down"));
+
+        Assert.StartsWith("cleared 4 movie links made by an older version; stopped after ", await RunAsync(jellyfinClient, factory));
+
+        jellyfinClient.LookupMovieAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
+            .Returns(call => new MediaServerLookupResult(true, [new MediaServerItemDto { Id = "new", ServerId = "srv", Name = call.ArgAt<string>(0) }], null));
+        Assert.Equal("checked 4, linked 4", await RunAsync(jellyfinClient, factory));
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.All(await db.Movies.ToListAsync(), m => Assert.Equal(("new", true), (m.JellyfinItemId, m.JellyfinLinkVerified)));
+    }
+
+    [Fact]
+    public async Task RunAsync_LinksOfThisVersion_AreNotClearedOrLookedUp()
+    {
+        using var factory = new TestDbContextFactory();
+        await SeedLinkedAsync(factory, verified: true, "AAA-001");
+        var jellyfinClient = ReachableJellyfin();
+
+        Assert.Equal("checked 0, linked 0", await RunAsync(jellyfinClient, factory));
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal("old", (await db.Movies.SingleAsync()).JellyfinItemId);
+    }
+
+    private static async Task SeedLinkedAsync(TestDbContextFactory factory, bool verified, params string[] codes)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        db.Movies.AddRange(codes.Select(code => new Movie
+        {
+            Code = code,
+            Status = MovieStatus.Got,
+            JellyfinItemId = "old",
+            JellyfinServerId = "srv",
+            JellyfinLinkVerified = verified,
+        }));
+        await db.SaveChangesAsync();
     }
 }
