@@ -77,6 +77,12 @@ public class ActorImageCacheService(
     public const string SourceMovieCodeCustom = "custom";
     public const string SourceMovieCodeRemote = "remote";
 
+    private bool ThumbnailsOnly => imageCache.Settings.Mode == ImageCacheMode.Thumbnails;
+
+    /// <summary>In thumbnails mode the full variant isn't kept, so it is made no larger than the thumbnail there rather than
+    /// decoded and encoded at full size only to be thrown away.</summary>
+    private int FullVariantMaxEdge => ThumbnailsOnly ? ImageConverter.ThumbMaxEdge : ImageConverter.FullMaxEdge;
+
     public async Task<ImageServingResult> GetOrCreateAsync(int actorId, string variant, CancellationToken ct = default)
     {
         var isSourceVariant = string.Equals(variant, VariantSource, StringComparison.OrdinalIgnoreCase)
@@ -269,9 +275,9 @@ public class ActorImageCacheService(
             {
                 var thumbPath = imageCache.GetStoragePath(remoteThumb.StorageId);
                 var fullPath = remoteFull is not null ? imageCache.GetStoragePath(remoteFull.StorageId) : thumbPath;
-                if (File.Exists(thumbPath) && (File.Exists(fullPath) || imageCache.Settings.Mode == ImageCacheMode.Thumbnails))
+                if (File.Exists(thumbPath) && (File.Exists(fullPath) || ThumbnailsOnly))
                 {
-                    return (thumbPath, fullPath);
+                    return (thumbPath, File.Exists(fullPath) ? fullPath : thumbPath);
                 }
 
                 if (remoteThumb.SourceStorageId is { } remoteSourceStorageId)
@@ -279,9 +285,17 @@ public class ActorImageCacheService(
                     var sourceBytes = await dataStore.ReadAsync(remoteSourceStorageId, remoteThumb.SourceExtension, ct);
                     if (sourceBytes is not null)
                     {
-                        var restoredFullStorageId = remoteFull?.StorageId ?? remoteThumb.StorageId;
                         var (restoredThumbBytes, restoredFullBytes) = await ImageConversionGate.RunAsync(() => ImageConverter.ConvertBytesToBothWebP(
-                            sourceBytes, qualityFull: imageCache.QualityFull, qualityThumb: imageCache.QualityThumb), ct);
+                            sourceBytes, fullMaxEdge: FullVariantMaxEdge, qualityFull: imageCache.QualityFull, qualityThumb: imageCache.QualityThumb), ct);
+                        if (ThumbnailsOnly)
+                        {
+                            Directory.CreateDirectory(Path.GetDirectoryName(thumbPath)!);
+                            await ILocalImageCache.WriteFileAtomicallyAsync(thumbPath, restoredThumbBytes, ct);
+                            cacheMaintenance.ReportWritten(restoredThumbBytes.Length);
+                            return (thumbPath, thumbPath);
+                        }
+
+                        var restoredFullStorageId = remoteFull?.StorageId ?? remoteThumb.StorageId;
                         await WriteCacheVariantsAsync(remoteThumb.StorageId, restoredFullStorageId, restoredThumbBytes, restoredFullBytes, ct);
                         return (imageCache.GetStoragePath(remoteThumb.StorageId), imageCache.GetStoragePath(restoredFullStorageId));
                     }
@@ -311,9 +325,11 @@ public class ActorImageCacheService(
             return (existingThumbPath, existingFullPath);
         }
 
+        if (ThumbnailsOnly && existingThumbPath is not null) return (existingThumbPath, srcPath);
+
         // Single-pass conversion
         var (thumbBytes, fullBytes) = await ImageConversionGate.RunAsync(
-            () => ImageConverter.ConvertToBothWebP(srcPath, qualityFull: imageCache.QualityFull, qualityThumb: imageCache.QualityThumb), ct);
+            () => ImageConverter.ConvertToBothWebP(srcPath, fullMaxEdge: FullVariantMaxEdge, qualityFull: imageCache.QualityFull, qualityThumb: imageCache.QualityThumb), ct);
 
         var thumbStorageId = thumbExisting?.StorageId ?? Guid.NewGuid();
         var fullStorageId = fullExisting?.StorageId ?? Guid.NewGuid();
@@ -327,7 +343,7 @@ public class ActorImageCacheService(
         Directory.CreateDirectory(Path.GetDirectoryName(destFullPath)!);
 
         await ILocalImageCache.WriteFileAtomicallyAsync(destThumbPath, thumbBytes, ct);
-        await ILocalImageCache.WriteFileAtomicallyAsync(destFullPath, fullBytes, ct);
+        if (!ThumbnailsOnly) await ILocalImageCache.WriteFileAtomicallyAsync(destFullPath, fullBytes, ct);
 
         var updatedAt = DateTime.UtcNow;
         await db.UpsertActorImagePairAsync(
@@ -346,10 +362,11 @@ public class ActorImageCacheService(
 
         var resultFullPath = destFullPath;
         var addedBytes = (long)thumbBytes.Length + fullBytes.Length;
-        if (imageCache.Settings.Mode == ImageCacheMode.Thumbnails)
+        if (ThumbnailsOnly)
         {
-            File.Delete(destFullPath);
             addedBytes = thumbBytes.Length;
+            // The row the upsert just wrote, and the file of a full variant cached before the mode was changed.
+            File.Delete(destFullPath);
             await db.ActorImages.Where(image => image.ActorId == actorId && image.Variant == VariantFull)
                 .ExecuteDeleteAsync(ct);
             resultFullPath = srcPath;
@@ -596,7 +613,7 @@ public class ActorImageCacheService(
         if (existingThumbPath is not null && !File.Exists(existingThumbPath)) existingThumbPath = null;
         if (existingFullPath is not null && !File.Exists(existingFullPath)) existingFullPath = null;
 
-        if (existingThumbPath is not null && (existingFullPath is not null || imageCache.Settings.Mode == ImageCacheMode.Thumbnails))
+        if (existingThumbPath is not null && (existingFullPath is not null || ThumbnailsOnly))
         {
             return (existingThumbPath, existingFullPath ?? existingThumbPath);
         }
@@ -614,6 +631,7 @@ public class ActorImageCacheService(
         {
             (thumbBytes, fullBytes) = await ImageConversionGate.RunAsync(() => ImageConverter.ConvertBytesToBothWebP(
                 sourceBytes,
+                fullMaxEdge: FullVariantMaxEdge,
                 qualityFull: imageCache.QualityFull,
                 qualityThumb: imageCache.QualityThumb), ct);
         }
@@ -635,7 +653,7 @@ public class ActorImageCacheService(
         Directory.CreateDirectory(Path.GetDirectoryName(destFullPath)!);
 
         await ILocalImageCache.WriteFileAtomicallyAsync(destThumbPath, thumbBytes, ct);
-        await ILocalImageCache.WriteFileAtomicallyAsync(destFullPath, fullBytes, ct);
+        if (!ThumbnailsOnly) await ILocalImageCache.WriteFileAtomicallyAsync(destFullPath, fullBytes, ct);
 
         var updatedAt = DateTime.UtcNow;
         await db.UpsertActorImagePairAsync(
@@ -655,10 +673,11 @@ public class ActorImageCacheService(
 
         var resultFullPath = destFullPath;
         var addedBytes = (long)thumbBytes.Length + fullBytes.Length;
-        if (imageCache.Settings.Mode == ImageCacheMode.Thumbnails)
+        if (ThumbnailsOnly)
         {
-            File.Delete(destFullPath);
             addedBytes = thumbBytes.Length;
+            // The row the upsert just wrote, and the file of a full variant cached before the mode was changed.
+            File.Delete(destFullPath);
             await db.ActorImages
                 .Where(image => image.ActorId == actorId && image.Variant == VariantFull)
                 .ExecuteDeleteAsync(ct);

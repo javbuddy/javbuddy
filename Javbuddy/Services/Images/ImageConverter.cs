@@ -136,7 +136,8 @@ public static class ImageConverter
         int qualityThumb = WebPQualityThumb)
     {
         using var span = JavbuddyTracing.StartImageConversion("bytes_to_both_webp");
-        using var bitmap = DecodeScaledFromBytes(sourceBytes, fullMaxEdge);
+        // Decoded at least as large as asked for, as in ConvertToBothWebP.
+        using var bitmap = DecodeBytesForCrop(sourceBytes, fullMaxEdge, (width, height) => new SKRectI(0, 0, width, height));
         return EncodeBothWebP(bitmap, thumbMaxEdge, fullMaxEdge, qualityFull, qualityThumb);
     }
 
