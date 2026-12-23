@@ -121,7 +121,7 @@ public class DatabaseCopierTests
         await using (await to.Database.BeginTransactionAsync())
         {
             var ex = await Assert.ThrowsAsync<DbUpdateException>(() => DatabaseCopier.CopyAllAsync(from, to));
-            Assert.Contains("MovieTags", ex.Message, StringComparison.Ordinal);
+            Assert.IsType<MovieTag>(Assert.Single(ex.Entries).Entity);
         }
         using var cancel = new CancellationTokenSource();
         await using (var from = source.CreateDbContext())

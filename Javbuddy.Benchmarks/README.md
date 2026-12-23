@@ -116,7 +116,7 @@ What stands out:
 - **Statistics** take 2.5–3.5 times as long on Postgres, more than half of it in two queries that group by tag and actor name.
 - **Many small queries add up on Postgres**: a query that takes 0.1 ms in SQLite, which runs inside the app, takes about 0.3 ms. It only shows where a page sends dozens.
 - **SQLite is slower at clips and an actor's movies**, and slows down as the library grows: it reads the whole clip cast tables (since #407) or checks every movie, where Postgres looks up only the rows it needs.
-- **The backup snapshot** took 30 seconds on Postgres in this run because every row is inserted into the portable SQLite file through EF Core. Those inserts were about 90% of the time; reading the rows from Postgres takes under a second. Since #415 the inserts reuse one command per table, and the same step takes about 11 seconds at 10,000 movies and 19 at 30,000 (against 15 and 32 before it on the same machine).
+- **The backup snapshot** took 30 seconds on Postgres in this run because every row is inserted into the portable SQLite file through EF Core. Those inserts were about 90% of the time; reading the rows from Postgres takes under a second. Since #415 EF Core gets the same command object for every insert, so SQLite parses each statement once, and the same step takes about 12 seconds at 10,000 movies and 21 at 30,000 (against 15 and 36 before it on the same, busier machine).
 
 ### With network latency
 
