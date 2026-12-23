@@ -87,11 +87,11 @@
                                    @onchange="e => ToggleSelectAll((bool)(e.Value ?? false))" />
                         </th>
                         <th>Name</th>
-                        @* Fixed widths: sized from their content, these columns would shift as different rows
+                        @* Fixed widths (Usage and Actions in the CSS): sized from their content, these columns would shift as different rows
                            scroll into the window. *@
-                        <th class="text-end movie-tags-usage" style="width: 4rem;">Usage</th>
+                        <th class="text-end movie-tags-usage">Usage</th>
                         <th class="movie-tags-added" style="width: 5.75rem;">Added</th>
-                        <th class="movie-tags-actions" style="width: 220px;">Actions</th>
+                        <th class="movie-tags-actions">Actions</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -128,7 +128,7 @@
                                     }
                                 }
                             </td>
-                            <td class="text-end">
+                            <td class="text-end movie-tags-usage-cell">
                                 <span class="badge rounded-pill text-bg-secondary">@tag.MovieCount</span>
                                 @if (tag.SceneCount > 0)
                                 {
@@ -200,9 +200,9 @@
     /// <summary>Show only the tags awaiting review (the "Needs Review" rail item).</summary>
     [Parameter] public bool NeedsReviewOnly { get; set; }
 
-    // Virtualize's estimate for one row, in px (the buttons wrap onto two lines at desktop widths); it
+    // Virtualize's estimate for one row, in px (one line at desktop widths, where the buttons fit; more on a narrow window); it
     // measures the rendered rows and takes over from there.
-    private const float TagRowHeight = 83;
+    private const float TagRowHeight = 48;
 
     // The part of the catalog the search box, the sort and Needs Review show, derived in memory (ApplyView).
     private List<TagListItem>? tags;

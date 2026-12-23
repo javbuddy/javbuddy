@@ -221,6 +221,7 @@ public class MovieDiscoverTests : BunitContext
         var cut = Render<MovieDiscover>();
 
         var topBar = cut.Find(".discover-top-bar");
+        Assert.Equal("Discover", topBar.QuerySelector("h1")!.TextContent);
         var logos = topBar.QuerySelectorAll("img.discover-top-bar-logo");
         Assert.Single(logos);
         Assert.Equal("/studio-logos/s1.png", logos[0].GetAttribute("src"));

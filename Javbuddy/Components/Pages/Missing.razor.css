@@ -65,8 +65,12 @@
     justify-content: center;
     width: 1.75rem;
     height: 1.75rem;
+    padding: 0;
+    background: none;
+    border: none;
     border-radius: 3px;
     color: var(--jb-muted);
+    cursor: pointer;
 }
 
     .missing-icon-btn:hover {
