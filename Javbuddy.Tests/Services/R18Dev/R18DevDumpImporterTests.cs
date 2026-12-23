@@ -4,9 +4,11 @@ using System.Text;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.Tasks;
+using Javbuddy.Startup;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.R18Dev;
@@ -94,7 +96,7 @@ public class R18DevDumpImporterTests : IDisposable
     private static IHttpClientFactory ServingDump(Func<HttpResponseMessage> respond)
     {
         var factory = Substitute.For<IHttpClientFactory>();
-        factory.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(new StubHandler(respond)));
+        factory.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(new StubHandler(_ => respond())));
         return factory;
     }
 
@@ -193,6 +195,44 @@ public class R18DevDumpImporterTests : IDisposable
     }
 
     [Fact]
+    public async Task ImportAsync_SendsTheAppsUserAgent()
+    {
+        string? userAgent = null;
+        var services = new ServiceCollection();
+        services.AddJavbuddyHttpClients(new ConfigurationBuilder().Build());
+        services.AddHttpClient(string.Empty).ConfigurePrimaryHttpMessageHandler(() => new StubHandler(request =>
+        {
+            userAgent = request.Headers.UserAgent.ToString();
+            return new HttpResponseMessage { Content = new StringContent(DumpWithVideos(1)) };
+        }));
+        await using var provider = services.BuildServiceProvider();
+
+        var result = await CreateImporter(provider.GetRequiredService<IHttpClientFactory>(), "https://dumps.invalid/latest")
+            .ImportAsync(new ImmediateProgress<TaskProgress>(_ => { }));
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal(AppUserAgent.Value, userAgent);
+    }
+
+    [Fact]
+    public async Task ImportAsync_CloudflareChallenge_SaysSoAndKeepsTheImportedOne()
+    {
+        Assert.True((await ImportTextAsync(DumpWithVideos(2))).Success);
+        var http = ServingDump(() =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent("<title>Just a moment...</title>") };
+            response.Headers.Add("cf-mitigated", "challenge");
+            return response;
+        });
+
+        var result = await CreateImporter(http, "https://dumps.invalid/latest").ImportAsync(new ImmediateProgress<TaskProgress>(_ => { }));
+
+        Assert.False(result.Success);
+        Assert.Equal("dumps.invalid blocked the download with a bot challenge (Cloudflare).", result.ErrorMessage);
+        Assert.Equal(2, LiveVideoCount());
+    }
+
+    [Fact]
     public async Task ImportAsync_ReportsRowProgressEveryTenThousandRows()
     {
         var path = Path.Combine(tempDir, "big.sql");
@@ -244,11 +284,11 @@ public class R18DevDumpImporterTests : IDisposable
         Assert.Null(importStages[^1].Total); // total row count isn't known up front for a streamed dump
     }
 
-    private sealed class StubHandler(Func<HttpResponseMessage> respond) : HttpMessageHandler
+    private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            var response = respond();
+            var response = respond(request);
             response.RequestMessage = request;
             return Task.FromResult(response);
         }
