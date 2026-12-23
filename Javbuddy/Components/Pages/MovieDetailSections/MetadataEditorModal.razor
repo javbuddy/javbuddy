@@ -7,10 +7,26 @@
     <ModalShell Themed="true" Title="Edit Metadata" MaxWidth="700px" Busy="saving" OnClose="Close">
         <ChildContent>
             @* The submit button sits in FooterContent, outside this form, so it points back here with form="@FormId". *@
-            <EditForm id="@FormId" Model="model" OnValidSubmit="SaveAsync">
+            <EditForm id="@FormId" Model="model" OnValidSubmit="() => SaveAsync()" Context="form">
                 @if (saveError is not null)
                 {
                     <div class="alert alert-danger mb-3">@saveError</div>
+                }
+                @if (newerFields.Count > 0)
+                {
+                    <div class="alert alert-warning mb-3 metadata-editor-conflict" role="alert">
+                        <p class="mb-2">Nothing was saved yet: @(newerFields.Count == 1 ? "a field" : "some fields") you edited changed elsewhere since you opened this. Your edits are still below.</p>
+                        <ul class="mb-2">
+                            @foreach (var field in newerFields)
+                            {
+                                <li><strong>@FormLabel(field.Name)</strong> is now @(field.Value is null ? "empty" : $"“{field.Value}”")</li>
+                            }
+                        </ul>
+                        <p class="mb-2">To keep a newer value, enter it below and save. Or save your edits over @(newerFields.Count == 1 ? "it" : "them"):</p>
+                        @* Not a submit button: Enter in a field would press it. *@
+                        <button type="button" class="btn btn-sm btn-outline-danger" disabled="@saving"
+                                @onclick="async () => { if (await form.ValidateAsync()) await SaveAsync(newerFields); }">Replace with my edits</button>
+                    </div>
                 }
                 @if (saveWarning is not null)
                 {
@@ -198,6 +214,9 @@
     private bool saving;
     private string? saveError;
     private string? saveWarning;
+
+    // What a refused save found: edited fields that hold a newer value somebody else saved.
+    private IReadOnlyList<NewerMovieField> newerFields = [];
     private EditModel model = new();
 
     // What the dialog opened with: only what was edited since is saved, and not over somebody else's change.
@@ -233,6 +252,7 @@
             loaded = ReadUpdate();
             saveError = null;
             saveWarning = null;
+            newerFields = [];
         }
         wasShown = Show;
     }
@@ -253,13 +273,24 @@
 
     private Task Close() => saving ? Task.CompletedTask : OnClose.InvokeAsync();
 
-    private async Task SaveAsync()
+    /// <summary>The service's name for a field, as this form labels it.</summary>
+    private static string FormLabel(string name) => name switch
+    {
+        "title override" => "Title",
+        "title" => "Display Title",
+        "description" => "Overview",
+        _ => char.ToUpperInvariant(name[0]) + name[1..],
+    };
+
+    /// <param name="replaces">The newer values shown that the edits may be saved over; without it they're refused.</param>
+    private async Task SaveAsync(IReadOnlyList<NewerMovieField>? replaces = null)
     {
         saving = true;
         saveError = null;
         saveWarning = null;
+        newerFields = [];
 
-        var update = ReadUpdate();
+        var update = ReadUpdate() with { Replaces = replaces ?? [] };
 
         OperationResult result = OperationResult.Ok();
         string? nfoWarning = null;
@@ -275,7 +306,10 @@
 
         if (!result.Success)
         {
-            saveError = result.ErrorMessage;
+            if (result is MovieMetadataConflict conflict) newerFields = conflict.Fields;
+            // Its advice to reload would lose what was entered here.
+            else if (result.ErrorMessage == OperationResult.ChangedElsewhereMessage) saveError = "This movie was changed elsewhere during the save, so nothing was saved. Your edits are still here: save again.";
+            else saveError = result.ErrorMessage;
             return;
         }
 

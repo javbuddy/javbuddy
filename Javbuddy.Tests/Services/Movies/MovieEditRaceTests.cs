@@ -180,6 +180,25 @@ public sealed class MovieEditRaceTests : IDisposable
         Assert.Equal((MovieContentType.Uncensored, VrFormat.Vr180Sbs), (files[second].ContentType, files[second].VrType));
     }
 
+    [Fact]
+    public async Task SavingTheMetadataForm_OverNewerVersionPickers_ReplacesOnlyTheOnesAgreedTo()
+    {
+        var (movieId, first, second) = await SeedVersionsAsync();
+        foreach (var id in new[] { first, second }) await EditFileAsync(id, (f, _) => f.ContentType = MovieContentType.Uncensored);
+        var service = TestServices.MovieService(factory);
+        var update = Form("Old") with { Versions = [Auto(first, MovieContentType.Decensored), Auto(second, MovieContentType.Decensored)] };
+        var loaded = Form("Old") with { Versions = [Auto(first), Auto(second)] };
+        var newer = Assert.IsType<MovieMetadataConflict>(await service.UpdateMetadataAsync(movieId, update, loaded: loaded)).Fields;
+        Assert.Equal([(first, "Uncensored"), (second, "Uncensored")], newer.Select(f => (f.FileId!.Value, f.Value!)).Order());
+
+        var one = await service.UpdateMetadataAsync(movieId, update with { Replaces = [.. newer.Where(f => f.FileId == first)] }, loaded: loaded);
+        Assert.Equal(second, Assert.Single(Assert.IsType<MovieMetadataConflict>(one).Fields).FileId);
+        Assert.All((await ReadFilesAsync(movieId)).Values, f => Assert.Equal(MovieContentType.Uncensored, f.ContentType));
+
+        Assert.True((await service.UpdateMetadataAsync(movieId, update with { Replaces = newer }, loaded: loaded)).Success);
+        Assert.All((await ReadFilesAsync(movieId)).Values, f => Assert.Equal(MovieContentType.Decensored, f.ContentType));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

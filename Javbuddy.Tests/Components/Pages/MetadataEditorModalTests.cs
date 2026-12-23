@@ -232,11 +232,119 @@ public class MetadataEditorModalTests : BunitContext
         cut.Find("#metadata-content-type-71").Change(nameof(MovieContentType.Decensored));
         await cut.InvokeAsync(() => cut.Find("form").Submit());
 
-        cut.WaitForAssertion(() => Assert.Contains("changed elsewhere", cut.Find(".alert-danger").TextContent));
+        cut.WaitForAssertion(() => Assert.Contains("Content type of version \"2D\" is now “Uncensored”", cut.Find(".metadata-editor-conflict").TextContent));
         await using var read = await factory.CreateDbContextAsync();
         var stored = await read.Movies.Include(m => m.MovieFiles).SingleAsync();
         Assert.Null(stored.MetaTitle);
         Assert.Equal(MovieContentType.Uncensored, stored.MovieFiles.Single(f => f.Id == 71).ContentType);
+    }
+
+    // The dialog open with "Mine" as the display title, which is "Theirs" by now, as is the studio.
+    private async Task<(IRenderedComponent<MetadataEditorModal> Cut, Func<Action<Movie>, Task> Elsewhere, Func<Task<Movie>> Read)> OpenOverANewerTitleAsync(TestDbContextFactory factory)
+    {
+        Services.AddSingleton<IMovieService>(TestServices.MovieService(factory));
+        var movie = new Movie { Code = "ABC-123", MetaTitle = "Old", MetaStudio = "Old" };
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+        }
+        async Task Elsewhere(Action<Movie> edit)
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            edit(await db.Movies.SingleAsync());
+            await db.SaveChangesAsync();
+        }
+        async Task<Movie> Read()
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            return await db.Movies.AsNoTracking().SingleAsync();
+        }
+        var cut = Render<MetadataEditorModal>(p => p.Add(x => x.Movie, movie));
+        cut.Render(p => p.Add(x => x.Show, true));
+        await Elsewhere(m => (m.MetaTitle, m.MetaStudio) = ("Theirs", "Theirs"));
+        cut.Find("#metadata-meta-title").Change("Mine");
+        await cut.InvokeAsync(() => cut.Find("form").Submit());
+        cut.WaitForAssertion(() => Assert.Contains("Display Title is now “Theirs”", cut.Find(".metadata-editor-conflict").TextContent));
+        return (cut, Elsewhere, Read);
+    }
+
+    [Fact]
+    public async Task AFieldChangedElsewhere_KeepsTheEdits_AndReplacesItOnlyWhenAsked()
+    {
+        using var factory = TestDbContextFactory.ForComponents();
+        var (cut, _, read) = await OpenOverANewerTitleAsync(factory);
+        Assert.Equal("Mine", cut.Find("#metadata-meta-title").GetAttribute("value"));
+        Assert.DoesNotContain("Studio is now", cut.Find(".metadata-editor-conflict").TextContent);
+
+        // Saving again the normal way is no agreement to replace it.
+        await cut.InvokeAsync(() => cut.Find("form").Submit());
+        cut.WaitForAssertion(() => Assert.NotEmpty(cut.FindAll(".metadata-editor-conflict")));
+        Assert.Equal("Theirs", (await read()).MetaTitle);
+
+        cut.Find(".metadata-editor-conflict button").Click();
+
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".metadata-editor-conflict")));
+        var stored = await read();
+        Assert.Equal(("Mine", "Theirs"), (stored.MetaTitle, stored.MetaStudio));
+    }
+
+    [Fact]
+    public async Task ReplacingANewerValue_IsRefusedAgain_WhenItChangedOnceMore()
+    {
+        using var factory = TestDbContextFactory.ForComponents();
+        var (cut, elsewhere, read) = await OpenOverANewerTitleAsync(factory);
+        await elsewhere(m => m.MetaTitle = "Theirs again");
+
+        cut.Find(".metadata-editor-conflict button").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("Display Title is now “Theirs again”", cut.Find(".metadata-editor-conflict").TextContent));
+        Assert.Equal("Theirs again", (await read()).MetaTitle);
+    }
+
+    [Fact]
+    public async Task ReplacingANewerValue_IsNoAgreementToReplaceAnotherOne()
+    {
+        using var factory = TestDbContextFactory.ForComponents();
+        var (cut, _, read) = await OpenOverANewerTitleAsync(factory);
+        cut.Find("#metadata-studio").Change("Mine");
+
+        cut.Find(".metadata-editor-conflict button").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("Studio is now “Theirs”", cut.Find(".metadata-editor-conflict").TextContent));
+        var stored = await read();
+        Assert.Equal(("Theirs", "Theirs"), (stored.MetaTitle, stored.MetaStudio));
+    }
+
+    [Theory]
+    [InlineData("Theirs")]
+    [InlineData("Old")]
+    public async Task EnteringTheNewerValue_OrSettingTheFieldBack_KeepsIt_AndSavesTheRest(string title)
+    {
+        using var factory = TestDbContextFactory.ForComponents();
+        var (cut, _, read) = await OpenOverANewerTitleAsync(factory);
+        cut.Find("#metadata-meta-title").Change(title);
+        cut.Find("#metadata-director").Change("Mine");
+
+        await cut.InvokeAsync(() => cut.Find("form").Submit());
+
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".metadata-editor-conflict")));
+        var stored = await read();
+        Assert.Equal(("Theirs", "Mine"), (stored.MetaTitle, stored.MetaDirector));
+    }
+
+    [Fact]
+    public async Task ASaveThatKeptLosing_SaysToSaveAgain_NotToReload()
+    {
+        var movieService = SetUpMovieService();
+        movieService.UpdateMetadataAsync(default, default!, default, default).ReturnsForAnyArgs(OperationResult.ChangedElsewhere());
+        var cut = Render<MetadataEditorModal>(p => p.Add(x => x.Movie, new Movie { Id = 1, Code = "ABC-123" }));
+        cut.Render(p => p.Add(x => x.Show, true));
+
+        await cut.InvokeAsync(() => cut.Find("form").Submit());
+
+        Assert.Contains("save again", cut.Find(".alert-danger").TextContent);
+        Assert.DoesNotContain("Reload", cut.Find(".alert-danger").TextContent);
     }
 
     [Fact]
