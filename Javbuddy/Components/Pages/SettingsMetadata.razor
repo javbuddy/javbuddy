@@ -464,9 +464,10 @@
 
         return saved = await UiGuard.RunAsync(async () =>
         {
-            await R18DevDumpService.SaveAsync(settings, savedEnabled);
+            var dumpNotDeleted = await R18DevDumpService.SaveAsync(settings, savedEnabled);
             savedEnabled = settings.Enabled;
             r18DevEffective = await R18DevSettingsService.GetEffectiveAsync();
+            r18DevError = dumpNotDeleted;
         }, Logger, e => r18DevError = e, "Could not save the r18.dev settings");
     }
 
@@ -485,7 +486,8 @@
 
     private async Task ImportNow()
     {
-        if (!await TrySaveAsync()) return;
+        // Also when the source was just switched off but its dump is still there: the import would only be skipped.
+        if (!await TrySaveAsync() || r18DevError is not null) return;
 
         importing = true;
         importMessage = null;

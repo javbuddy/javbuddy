@@ -26,10 +26,6 @@ public interface IR18DevSettingsService
     /// records about the last import as it is: the form may be older than the last import.</summary>
     Task SaveAsync(R18DevSettings settings, CancellationToken ct = default);
 
-    /// <summary>As <see cref="SaveAsync"/>, clearing what the row records about the last import in the same write,
-    /// for a source that is switched off along with its dump.</summary>
-    Task SaveAndClearImportBookkeepingAsync(R18DevSettings settings, CancellationToken ct = default);
-
     /// <summary>Records an import's outcome, leaving the settings as they are. A failed one records only its
     /// error, so the other fields keep describing the dump that is still in place.</summary>
     Task RecordImportAsync(R18DevImportResult result, CancellationToken ct = default);
@@ -46,14 +42,15 @@ public interface IR18DevSettingsService
 /// The form and the import each write only their own fields.</summary>
 public class R18DevSettingsService(IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration) : IR18DevSettingsService
 {
-    private readonly SingleRowSettingsRepository<R18DevSettings> repository = new(dbFactory, db => db.R18DevSettings, x => x.Id,
-        CopySettings);
+    // So that two saves can't both find the table empty and each insert a row.
+    private static readonly SemaphoreSlim SaveLock = new(1, 1);
 
-    private static void CopySettings(R18DevSettings existing, R18DevSettings form)
-    {
-        existing.Enabled = form.Enabled;
-        existing.DumpSourceOverride = form.DumpSourceOverride;
-    }
+    private readonly SingleRowSettingsRepository<R18DevSettings> repository = new(dbFactory, db => db.R18DevSettings, x => x.Id,
+        (existing, form) =>
+        {
+            existing.Enabled = form.Enabled;
+            existing.DumpSourceOverride = form.DumpSourceOverride;
+        });
 
     public async Task<R18DevSettings> GetEffectiveAsync(CancellationToken ct = default)
     {
@@ -64,17 +61,11 @@ public class R18DevSettingsService(IDbContextFactory<AppDbContext> dbFactory, IC
 
     public Task<R18DevSettings> GetStoredAsync(CancellationToken ct = default) => repository.GetAsync(() => new R18DevSettings(), ct);
 
-    public Task SaveAsync(R18DevSettings settings, CancellationToken ct = default) => repository.SaveAsync(settings, ct);
-
-    public Task SaveAndClearImportBookkeepingAsync(R18DevSettings settings, CancellationToken ct = default) =>
-        repository.UpdateAsync(() => new R18DevSettings(), s =>
-        {
-            CopySettings(s, settings);
-            s.ClearImportBookkeeping();
-        }, ct);
+    public Task SaveAsync(R18DevSettings settings, CancellationToken ct = default) =>
+        LockedAsync(() => repository.SaveAsync(settings, ct), ct);
 
     public Task RecordImportAsync(R18DevImportResult result, CancellationToken ct = default) =>
-        repository.UpdateAsync(() => new R18DevSettings(), s =>
+        UpdateAsync(s =>
         {
             if (result.Success)
             {
@@ -90,7 +81,23 @@ public class R18DevSettingsService(IDbContextFactory<AppDbContext> dbFactory, IC
         }, ct);
 
     public Task ClearImportBookkeepingAsync(CancellationToken ct = default) =>
-        repository.UpdateAsync(() => new R18DevSettings(), s => s.ClearImportBookkeeping(), ct);
+        UpdateAsync(s => s.ClearImportBookkeeping(), ct);
+
+    private Task UpdateAsync(Action<R18DevSettings> apply, CancellationToken ct) =>
+        LockedAsync(() => repository.UpdateAsync(() => new R18DevSettings(), apply, ct), ct);
+
+    private static async Task LockedAsync(Func<Task> write, CancellationToken ct)
+    {
+        await SaveLock.WaitAsync(ct);
+        try
+        {
+            await write();
+        }
+        finally
+        {
+            SaveLock.Release();
+        }
+    }
 
     public bool IsEnabledSetByEnvironment => R18DevEnvConfig.GetEnabled(configuration) is not null;
 }
