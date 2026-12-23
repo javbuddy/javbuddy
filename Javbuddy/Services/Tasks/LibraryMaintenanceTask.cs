@@ -40,6 +40,15 @@ public sealed class LibraryMaintenanceTask(
             referenced = (await db.ActorImages.Where(a => a.SourceStorageId != null).Select(a => a.SourceStorageId!.Value).ToListAsync(ct))
                 .Concat(await db.ActorPhotos.Where(p => p.SourceStorageId != null).Select(p => p.SourceStorageId!.Value).ToListAsync(ct))
                 .ToHashSet();
+
+            // A copy of a cached image is stored under that image's cache storage id. Rows from a database backup made before the
+            // copy don't point at it yet, and it may be the only file left: the Image Cache task links it again.
+            referenced.UnionWith(await db.ActorImages.Where(a => a.SourceStorageId == null).Select(a => a.StorageId).ToListAsync(ct));
+            foreach (var photo in await db.ActorPhotos.Where(p => p.SourceStorageId == null).Select(p => new { p.FullStorageId, p.ThumbStorageId }).ToListAsync(ct))
+            {
+                referenced.Add(photo.FullStorageId);
+                referenced.Add(photo.ThumbStorageId);
+            }
         }
 
         var cutoff = DateTimeOffset.UtcNow - UnreferencedSourceMaxAge;

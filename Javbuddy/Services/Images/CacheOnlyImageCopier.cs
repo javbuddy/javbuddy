@@ -79,15 +79,18 @@ public sealed class CacheOnlyImageCopier(
             var ids = portrait.Select(row => row.Id).ToList();
             var files = portrait.OrderBy(row => row.Variant != ActorImageCacheService.VariantFull).Select(row => row.StorageId).ToList();
             // The cached file is the portrait as cropped, so the crop must not be applied to it again.
-            await CopyAsync(run, files, bytes => SaveActorImageAsync(bytes, (sourceId, extension) => db.ActorImages
+            await CopyAsync(run, files, bytes => SaveActorImageAsync(files[0], bytes, LinkAsync, ct), ct,
+                alreadyStored: () => LinkStoredCopyAsync(files, LinkAsync, ct));
+
+            Task<int> LinkAsync(Guid copyId) => db.ActorImages
                 .Where(image => ids.Contains(image.Id) && image.SourceStorageId == null)
                 .ExecuteUpdateAsync(set => set
-                    .SetProperty(image => image.SourceStorageId, sourceId)
-                    .SetProperty(image => image.SourceExtension, extension)
+                    .SetProperty(image => image.SourceStorageId, (Guid?)copyId)
+                    .SetProperty(image => image.SourceExtension, StoredCacheCopy.Extension)
                     .SetProperty(image => image.CropX, (double?)null)
                     .SetProperty(image => image.CropY, (double?)null)
                     .SetProperty(image => image.CropWidth, (double?)null)
-                    .SetProperty(image => image.CropHeight, (double?)null), CancellationToken.None), ct), ct);
+                    .SetProperty(image => image.CropHeight, (double?)null), CancellationToken.None);
         }
     }
 
@@ -108,36 +111,50 @@ public sealed class CacheOnlyImageCopier(
 
             foreach (var row in rows)
             {
-                await CopyAsync(run, [row.FullStorageId, row.ThumbStorageId], bytes => SaveActorImageAsync(bytes, (sourceId, extension) => db.ActorPhotos
+                Guid[] files = [row.FullStorageId, row.ThumbStorageId];
+                await CopyAsync(run, files, bytes => SaveActorImageAsync(files[0], bytes, LinkAsync, ct), ct,
+                    alreadyStored: () => LinkStoredCopyAsync(files, LinkAsync, ct));
+
+                Task<int> LinkAsync(Guid copyId) => db.ActorPhotos
                     .Where(photo => photo.Id == row.Id && photo.SourceStorageId == null)
                     .ExecuteUpdateAsync(set => set
-                        .SetProperty(photo => photo.SourceStorageId, sourceId)
-                        .SetProperty(photo => photo.SourceExtension, extension), CancellationToken.None), ct), ct);
+                        .SetProperty(photo => photo.SourceStorageId, (Guid?)copyId)
+                        .SetProperty(photo => photo.SourceExtension, StoredCacheCopy.Extension), CancellationToken.None);
             }
         }
     }
 
-    /// <summary>Stores the bytes, then points the rows at them. False when the rows were replaced or deleted meanwhile.</summary>
-    private async Task<bool> SaveActorImageAsync(byte[] bytes, Func<Guid?, string, Task<int>> updateRows, CancellationToken ct)
+    /// <summary>Stores the bytes under the image's own cache storage id, then points the rows at them. The id is what finds the
+    /// copy again for rows that don't point at it, as after restoring a database backup from before the copy. False when the
+    /// rows were replaced, deleted or linked by another run meanwhile: the copy may be that run's, so it stays, and Library
+    /// Maintenance deletes it if nothing uses it.</summary>
+    private async Task<bool> SaveActorImageAsync(Guid copyId, byte[] bytes, Func<Guid, Task<int>> linkRows, CancellationToken ct)
     {
-        var sourceId = Guid.NewGuid();
-        var extension = await actorImages.WriteCacheCopyAsync(sourceId, bytes, ct);
-        if (await updateRows(sourceId, extension) > 0) return true;
-        await actorImages.DeleteAsync(sourceId, extension, CancellationToken.None);
+        await actorImages.WriteCacheCopyAsync(copyId, bytes, ct);
+        return await linkRows(copyId) > 0;
+    }
+
+    private async Task<bool> LinkStoredCopyAsync(IReadOnlyList<Guid> files, Func<Guid, Task<int>> linkRows, CancellationToken ct)
+    {
+        foreach (var id in files)
+        {
+            if (!await actorImages.ExistsAsync(id, StoredCacheCopy.Extension, ct)) continue;
+            await linkRows(id);
+            return true;
+        }
         return false;
     }
 
     /// <summary>Copies the first of an image's cached files (best first) that is there and is an image. One bad file or a failed
     /// write leaves the rest to go on, and the image to the next run.</summary>
-    private async Task CopyAsync(Run run, IReadOnlyList<Guid> files, Func<byte[], Task<bool>> save, CancellationToken ct, Func<Task<bool>>? alreadyStored = null)
+    private async Task CopyAsync(Run run, IReadOnlyList<Guid> files, Func<byte[], Task<bool>> save, CancellationToken ct, Func<Task<bool>> alreadyStored)
     {
         ct.ThrowIfCancellationRequested();
         try
         {
-            var paths = files.Select(imageCache.GetStoragePath).Where(File.Exists).ToList();
-            if (paths.Count == 0 || (alreadyStored is not null && await alreadyStored())) return;
+            if (await alreadyStored()) return;
 
-            foreach (var path in paths)
+            foreach (var path in files.Select(imageCache.GetStoragePath).Where(File.Exists))
             {
                 var bytes = await File.ReadAllBytesAsync(path, ct);
                 if (!IsImage(bytes)) continue;
@@ -145,7 +162,7 @@ public sealed class CacheOnlyImageCopier(
                 return;
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             run.Failed++;
             run.LastError = ex;

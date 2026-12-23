@@ -1,6 +1,7 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using SkiaSharp;
@@ -113,6 +114,46 @@ public sealed class CacheOnlyImageCopierTests : IDisposable
 
         Covers.WriteFailure = ActorImages.WriteFailure = null;
         Assert.Equal(3, (await Copier.CopyAsync()).Copied);
+    }
+
+    // The backup's rows know nothing of the copies, and the purge deleted the cached files: the copies are all there is.
+    [Fact]
+    public async Task ADatabaseRestoredFromBeforeTheCopy_KeepsItsCopies_AndIsLinkedToThemAgain()
+    {
+        byte[] portrait = Webp(500, 500), photo = Webp(640, 480);
+        await SeedAsync(Webp(300, 425), portrait, photo);
+        await TestServices.ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker(), stores).PurgeAsync();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await db.ActorImages.ExecuteUpdateAsync(set => set.SetProperty(i => i.SourceStorageId, (Guid?)null).SetProperty(i => i.SourceExtension, (string?)null)
+                .SetProperty(i => i.CropX, 0.1).SetProperty(i => i.CropY, 0.1).SetProperty(i => i.CropWidth, 0.5).SetProperty(i => i.CropHeight, 0.5));
+            await db.ActorPhotos.ExecuteUpdateAsync(set => set.SetProperty(p => p.SourceStorageId, (Guid?)null).SetProperty(p => p.SourceExtension, (string?)null));
+        }
+        foreach (var key in ActorImages.Keys.ToList()) ActorImages.SetLastModified(key, DateTimeOffset.UtcNow.AddDays(-2));
+        var dataStore = TestServices.ActorImageDataStore(stores);
+
+        await new LibraryMaintenanceTask(factory, dataStore, new Javbuddy.Services.Movies.MovieCoverStore(stores))
+            .RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+        await Copier.CopyAsync();
+
+        await using var verify = await factory.CreateDbContextAsync();
+        var portraits = await verify.ActorImages.ToListAsync();
+        Assert.All(portraits, row => Assert.Null(row.CropWidth));
+        Assert.Equal(portrait, await dataStore.ReadAsync(portraits[0].SourceStorageId!.Value, portraits[0].SourceExtension));
+        var photoRow = await verify.ActorPhotos.SingleAsync();
+        Assert.Equal(photo, await dataStore.ReadAsync(photoRow.SourceStorageId!.Value, photoRow.SourceExtension));
+    }
+
+    // An HTTP client's timeout is an OperationCanceledException that nobody asked for.
+    [Fact]
+    public async Task CopyAsync_AStoreThatTimesOut_LeavesTheImageForTheNextRun_AndGoesOn()
+    {
+        await SeedAsync(Webp(300, 425), Webp(500, 500), Webp(640, 480));
+        Covers.WriteFailure = new TaskCanceledException("timed out");
+
+        var result = await Copier.CopyAsync();
+
+        Assert.Equal((2, 2), (result.Copied, result.NotCopied.Count));
     }
 
     private async Task SeedAsync(byte[] crop, byte[] portrait, byte[] photo)
