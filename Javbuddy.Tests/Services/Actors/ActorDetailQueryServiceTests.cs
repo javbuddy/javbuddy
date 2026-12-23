@@ -149,6 +149,47 @@ public class ActorDetailQueryServiceTests
     }
 
     [Fact]
+    public async Task GetMoviesAsync_OrdersTiesById_AndGoesByTheLinkedCastOnly()
+    {
+        using var factory = new TestDbContextFactory();
+        int actorId, unlinkedId;
+        List<int> hers;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+            var costar = new Actor { FirstName = "Remu" };
+            var unlinked = new Actor { FirstName = "Mei" };
+            db.Actors.AddRange(actor, costar, unlinked);
+            await db.SaveChangesAsync();
+            db.ActorAliases.Add(new ActorAlias { ActorId = actor.Id, Name = "Kito Momona" });
+            var sameTime = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
+            var movies = Enumerable.Range(1, 12).Select(i => new Movie { Code = $"TIE-{i:000}", CreatedAt = sameTime }).ToList();
+            foreach (var movie in movies.Where((_, i) => i % 3 != 0))
+            {
+                movie.MovieActors.Add(new MovieActor { ActorId = costar.Id });
+                movie.MovieActors.Add(new MovieActor { ActorId = actor.Id });
+            }
+            // Named on the movie, by her name or an alias, but not linked: not in her filmography.
+            (movies[0].MetaActresses, movies[0].HasUnmatchedActors, movies[0].UnmatchedActorNames) = ("Kito Momona", true, "Kito Momona");
+            movies[3].MetaActresses = "Mikami Yua";
+            // Linked, with another name that matched nobody.
+            (movies[1].HasUnmatchedActors, movies[1].UnmatchedActorNames) = (true, "Someone Else");
+            db.Movies.AddRange(movies);
+            await db.SaveChangesAsync();
+            (actorId, unlinkedId) = (actor.Id, unlinked.Id);
+            hers = [.. movies.Where((_, i) => i % 3 != 0).Select(m => m.Id)];
+        }
+        var service = TestServices.ActorDetailQueryService(factory);
+
+        var loaded = await service.GetMoviesAsync(actorId);
+
+        Assert.Equal(hers.Order(), loaded.Select(m => m.Id));
+        Assert.All(loaded, m => Assert.Equal(["Remu", "Yua"], m.MovieActors.Select(ma => ma.Actor.FirstName).Order(StringComparer.Ordinal)));
+        Assert.Equal("Someone Else", Assert.Single(loaded, m => m.HasUnmatchedActors).UnmatchedActorNames);
+        Assert.Empty(await service.GetMoviesAsync(unlinkedId));
+    }
+
+    [Fact]
     public async Task GetPhotoCountAsync_CountsOnlyThisActorsPhotos()
     {
         using var factory = new TestDbContextFactory();

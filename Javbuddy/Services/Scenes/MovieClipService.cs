@@ -52,7 +52,7 @@ public static class ClipTagSets
 public interface IMovieClipService
 {
     /// <summary>The movie's scenes, highlights and apexes as the three services return them, from one load of the
-    /// movie's effective actors instead of one per service (Movie Detail reads all three on every load).</summary>
+    /// movie's clips and their actors instead of one per service (Movie Detail reads all three on every load).</summary>
     Task<MovieClips> GetClipsAsync(int movieId, CancellationToken ct = default);
 
     /// <summary><see cref="GetClipsAsync"/> with each clip's own, inherited and rolled-up tags resolved
@@ -65,16 +65,16 @@ public class MovieClipService(IDbContextFactory<AppDbContext> dbFactory, IMovieS
     public async Task<MovieClips> GetClipsAsync(int movieId, CancellationToken ct = default)
     {
         int[] ids = [movieId];
-        IReadOnlyDictionary<int, ClipActorsResult> effective;
+        LoadedMovieClips clips;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            effective = await ClipAssignments.LoadEffectiveActorsAsync(db, ids, ct);
+            clips = await ClipAssignments.LoadClipsAsync(db, ids, ct);
         }
 
         return new MovieClips(
-            (await sceneService.GetScenesForMoviesAsync(ids, effective, ct))[movieId],
-            (await highlightService.GetHighlightsForMoviesAsync(ids, effective, ct))[movieId],
-            (await apexService.GetApexesForMoviesAsync(ids, effective, ct))[movieId]);
+            (await sceneService.GetScenesForMoviesAsync(ids, clips, ct))[movieId],
+            (await highlightService.GetHighlightsForMoviesAsync(ids, clips, ct))[movieId],
+            (await apexService.GetApexesForMoviesAsync(ids, clips, ct))[movieId]);
     }
 
     public async Task<MovieClipsWithTags> GetClipsWithTagsAsync(int movieId, CancellationToken ct = default)

@@ -318,12 +318,17 @@ public sealed partial class SceneWallQueryService(
         var withScenes = scenePage.Select(p => p.MovieId).Distinct().ToList();
         var withHighlights = withScenes.Union(highlightPage.Select(p => p.MovieId)).ToList();
         var all = withHighlights.Union(apexPage.Select(p => p.MovieId)).ToList();
-        var effective = all.Count == 0 ? new Dictionary<int, ClipActorsResult>() : await ClipAssignments.LoadEffectiveActorsAsync(db, all, ct);
+        if (all.Count == 0)
+        {
+            return new MovieClipLists(new Dictionary<int, ClipActorsResult>(), new Dictionary<int, IReadOnlyList<SceneItem>>(),
+                new Dictionary<int, IReadOnlyList<HighlightItem>>(), new Dictionary<int, IReadOnlyList<ApexItem>>());
+        }
+        var loaded = await ClipAssignments.LoadClipsAsync(db, all, ct);
         return new MovieClipLists(
-            effective,
-            withScenes.Count == 0 ? new Dictionary<int, IReadOnlyList<SceneItem>>() : await sceneService.GetScenesForMoviesAsync(withScenes, effective, ct),
-            withHighlights.Count == 0 ? new Dictionary<int, IReadOnlyList<HighlightItem>>() : await highlights.GetHighlightsForMoviesAsync(withHighlights, effective, ct),
-            all.Count == 0 ? new Dictionary<int, IReadOnlyList<ApexItem>>() : await apexes.GetApexesForMoviesAsync(all, effective, ct));
+            loaded.EffectiveActors,
+            withScenes.Count == 0 ? new Dictionary<int, IReadOnlyList<SceneItem>>() : await sceneService.GetScenesForMoviesAsync(withScenes, loaded, ct),
+            withHighlights.Count == 0 ? new Dictionary<int, IReadOnlyList<HighlightItem>>() : await highlights.GetHighlightsForMoviesAsync(withHighlights, loaded, ct),
+            await apexes.GetApexesForMoviesAsync(all, loaded, ct));
     }
 
     private static async Task<(List<ClipRow> Rows, int Total)> SceneRowsAsync(AppDbContext db, SceneWallFilter filter, SceneWallSort sort, int randomSeed, int skip, int take, CancellationToken ct)

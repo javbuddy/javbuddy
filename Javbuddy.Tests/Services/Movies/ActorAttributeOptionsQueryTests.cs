@@ -140,6 +140,37 @@ public sealed class ActorAttributeOptionsQueryTests : IDisposable
     }
 
     [Fact]
+    public async Task Ranges_CoverEveryMovieOfEachActor_AndSkipWhatIsNotKnown()
+    {
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var early = new Movie { Code = "OPT-020", MetaReleaseDate = new DateTime(2015, 3, 1) };
+            var birthday = new Movie { Code = "OPT-021", MetaReleaseDate = new DateTime(2020, 3, 2) };
+            var undated = new Movie { Code = "OPT-022" }; // counts as today, 2026-06-15
+            static void Cast(Actor actor, params Movie[] movies)
+            {
+                foreach (var movie in movies) movie.MovieActors.Add(new MovieActor { Actor = actor });
+            }
+            Cast(new Actor { FirstName = "Young", BirthDate = new DateTime(1995, 3, 2) }, early, birthday); // 19 the day before her birthday, 25 on it
+            Cast(new Actor { FirstName = "Old", BirthDate = new DateTime(1980, 6, 16), HeightCm = 170 }, early, birthday, undated); // 34, 39 and 45 today
+            Cast(new Actor { FirstName = "NoBirthday", HeightCm = 150, Waist = 60 }, early, undated);
+            Cast(new Actor { FirstName = "NoHeight", BirthDate = new DateTime(1990, 1, 1), Hips = 90 }, birthday); // 30
+            Cast(new Actor { FirstName = "Nothing" }, early);
+            db.Movies.AddRange(early, birthday, undated);
+            db.Actors.Add(new Actor { FirstName = "Unlinked", HeightCm = 100, BirthDate = new DateTime(1940, 1, 1) });
+            await db.SaveChangesAsync();
+        }
+
+        var options = await LoadAsync();
+
+        Assert.Equal(new RangeBounds(19, 45), options.Age);
+        Assert.Equal(new RangeBounds(150, 170), options.Height);
+        Assert.Null(options.Bust);
+        Assert.Equal(new RangeBounds(60, 60), options.Waist);
+        Assert.Equal(new RangeBounds(90, 90), options.Hips);
+    }
+
+    [Fact]
     public async Task EmptyLibrary_OffersNothing()
     {
         var options = await LoadAsync();

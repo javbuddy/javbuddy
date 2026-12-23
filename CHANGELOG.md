@@ -23,6 +23,9 @@ Conventions:
 - **A movie you track but don't own is now called Wanted everywhere.** The status buttons, legend and counts on Movies and actor pages, posters, the movie page's badge and its Mark as Wanted button, deleted-movie history, System → Statistics, the Actors page's Wanted column and "Wanted movies" chip and the Library Rescan texts said Missing, while the API, MCP and r18.dev views already said Wanted. The Missing pages keep their name.
 - **Torrent sort's Preview step warns when Javbuddy won't be able to read the planned layout (#226).** It names the javinizer-go settings to change, for a movie nested one folder too deep, a folder not named after the code, and poster, fanart, screenshot or trailer names Javbuddy doesn't pick up. Before, only the folder name was checked. You can still organize.
 - **Discover's Scan Now is beside the page title**, and the studio logos start as one row (two on a phone) with a button that shows the rest.
+- **An actor's page loads the whole filmography faster on SQLite (#428).** It looks up the actor's movies by index instead of checking every movie in the library: about 3 ms instead of 50 at 30,000 movies. PostgreSQL already did.
+- **The Movies filter options load faster on SQLite (#428).** The youngest and oldest age to filter on are worked out once per actor instead of once per movie they are in: about 270 ms instead of 385 for all filter options of a 30,000-movie library. The Scenes filters use the same query.
+- **A movie's scenes, highlights and apexes load with fewer queries (#428).** The clips and their casts were read twice. Movie Detail and the clip editor now take 18 queries for them instead of 27 on SQLite, and 15 instead of 27 round trips on PostgreSQL; the Scenes, Highlights and Apexes walls gain the same way.
 
 ### Fixed
 
