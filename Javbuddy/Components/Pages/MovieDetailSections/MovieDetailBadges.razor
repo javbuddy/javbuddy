@@ -14,7 +14,7 @@
    Versions picker for the primary version, the Play button with its menu of the highlights and apexes, and the
    Jellyfin link. The filter badges go to the Movies page; the rest ask the page to open a dialog, play or reload. *@
 <div class="movie-detail-badges">
-    <span class="movie-detail-badge movie-detail-badge-status-@(Movie.Status == MovieStatus.Got ? "got" : "missing")" title="@MovieDetailText.MetaFetchedTooltip(Movie)">@Movie.Status</span>
+    <span class="movie-detail-badge movie-detail-badge-status-@(Movie.Status == MovieStatus.Got ? "got" : "missing")" title="@MovieDetailText.MetaFetchedTooltip(Movie)">@Movie.Status.ToDisplayName()</span>
     <button type="button" class="movie-detail-badge movie-detail-badge-content-type" @onclick="() => FilterByContentType(Movie.ContentType)" disabled="@(!Interactive)" title="Content type: show all @MovieFilterOptions.ContentTypeLabel(Movie.ContentType) movies">@MovieFilterOptions.ContentTypeLabel(Movie.ContentType)</button>
     @if (Movie.NfoDriftKind != NfoDriftKind.None && Movie.Status != MovieStatus.Missing)
     {

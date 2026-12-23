@@ -252,7 +252,7 @@ public class MovieDetailToolbarTests : BunitContext
     {
         var cut = RenderToolbar();
 
-        await cut.InvokeAsync(() => ToolbarButton(cut, "Mark as Missing").Click());
+        await cut.InvokeAsync(() => ToolbarButton(cut, "Mark as Wanted").Click());
 
         await movieService.Received(1).ToggleStatusAsync(7, Arg.Any<CancellationToken>());
         Assert.Equal([MovieParts.Core], reloaded);

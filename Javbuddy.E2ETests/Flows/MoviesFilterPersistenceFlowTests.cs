@@ -26,7 +26,7 @@ public class MoviesFilterPersistenceFlowTests(E2EFixture fixture)
         await page.GotoInteractiveAsync("/");
         await Expect(page.Locator(".poster-card").First).ToBeVisibleAsync();
 
-        var missingButton = page.Locator(".btn-group button", new() { HasText = "Missing (" });
+        var missingButton = page.Locator(".btn-group button", new() { HasText = "Wanted (" });
         await missingButton.ClickAsync();
         await Expect(missingButton).ToHaveClassAsync(new Regex("btn-secondary"));
         await Expect(page.Locator(".poster-card")).ToHaveCountAsync(1);
@@ -43,6 +43,6 @@ public class MoviesFilterPersistenceFlowTests(E2EFixture fixture)
         // reset-then-reapplied a moment later — asserting immediately after the reload, before any
         // further interaction, is deliberate.
         await Expect(page.Locator(".poster-card")).ToHaveCountAsync(1);
-        await Expect(page.Locator(".btn-group button", new() { HasText = "Missing (" })).ToHaveClassAsync(new Regex("btn-secondary"));
+        await Expect(page.Locator(".btn-group button", new() { HasText = "Wanted (" })).ToHaveClassAsync(new Regex("btn-secondary"));
     }
 }

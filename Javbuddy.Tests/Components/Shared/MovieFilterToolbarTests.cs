@@ -40,10 +40,10 @@ public class MovieFilterToolbarTests : BunitContext
         var cut = RenderToolbar(state, p => p.Add(x => x.StatusCounts, new MovieStatusCounts(12, 5, 7)));
 
         Assert.Contains("All (12)", cut.Markup);
-        Assert.Contains("Missing (5)", cut.Markup);
+        Assert.Contains("Wanted (5)", cut.Markup);
         Assert.Contains("Got (7)", cut.Markup);
 
-        var missingBtn = cut.FindAll("button").First(b => b.TextContent.Contains("Missing (5)"));
+        var missingBtn = cut.FindAll("button").First(b => b.TextContent.Contains("Wanted (5)"));
         missingBtn.Click();
 
         Assert.Equal(1, changes);

@@ -68,7 +68,7 @@
                 <div class="data-table-row data-table-stack activity-row activity-row-deleted" @key="movie.Id">
                     <a class="data-table-link activity-movie-link" href="@($"/movies/{Uri.EscapeDataString(movie.Code)}")">@movie.Code</a>
                     <span class="text-break">@(movie.MetaTitle ?? movie.Title ?? "—")</span>
-                    <span data-label="Previous status">@movie.PreviousStatus</span>
+                    <span data-label="Previous status">@movie.PreviousStatus.ToDisplayName()</span>
                     <span data-label="Deleted">@movie.DeletedAt.ToLocalTime().ToString("MMM d yyyy, HH:mm")</span>
                     <span>
                         <button type="button" class="btn btn-outline-danger btn-sm" aria-label="Purge history for @movie.Code" disabled="@busy" @onclick="() => RequestPurge(movie)">Purge</button>

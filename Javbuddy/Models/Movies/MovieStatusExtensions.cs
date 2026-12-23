@@ -13,5 +13,13 @@ public static class MovieStatusExtensions
         _ => "wanted",
     };
 
+    /// <summary>The status as the UI words it: <see cref="MovieStatus.Missing"/> is "Wanted", as in the REST API
+    /// and MCP. "Missing" is kept for the Missing pages.</summary>
+    public static string ToDisplayName(this MovieStatus status) => status switch
+    {
+        MovieStatus.Got => "Got",
+        _ => "Wanted",
+    };
+
     public static string ToPosterCssClass(this MovieStatus status) => $"status-{status.ToPosterStatusSuffix()}";
 }

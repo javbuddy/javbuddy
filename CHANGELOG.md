@@ -20,6 +20,7 @@ Conventions:
 
 ### Changed
 
+- **A movie you track but don't own is now called Wanted everywhere.** The status buttons, legend and counts on Movies and actor pages, posters, the movie page's badge and its Mark as Wanted button, deleted-movie history, System → Statistics, the Actors page's Wanted column and "Wanted movies" chip and the Library Rescan texts said Missing, while the API, MCP and r18.dev views already said Wanted. The Missing pages keep their name.
 - **Torrent sort's Preview step warns when Javbuddy won't be able to read the planned layout (#226).** It names the javinizer-go settings to change, for a movie nested one folder too deep, a folder not named after the code, and poster, fanart, screenshot or trailer names Javbuddy doesn't pick up. Before, only the folder name was checked. You can still organize.
 - **Discover's Scan Now is beside the page title**, and the studio logos start as one row (two on a phone) with a button that shows the rest.
 
