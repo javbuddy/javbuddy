@@ -74,8 +74,7 @@ public sealed class CircuitConnection
             open = [.. sockets];
             sockets.Clear();
         }
-        // The server's side first: a circuit it still holds a connection for can be refused to the reconnecting page,
-        // which then goes on with a new circuit, without its filters.
+        // Both sides, so the server notices the loss as well.
         foreach (var (socket, server) in open)
         {
             await server.CloseAsync();
