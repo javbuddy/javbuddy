@@ -144,8 +144,9 @@
         rescanning = true;
         await GuardAsync(async () =>
         {
-            await MovieRescanService.RescanAsync(Movie.Id);
+            var result = await MovieRescanService.RescanAsync(Movie.Id);
             await OnReload.InvokeAsync(MovieParts.All);
+            if (result is { JellyfinLinkCleared: true }) await OnNotice.InvokeAsync(new MovieNotice(result.Message, false));
         }, "Could not rescan the movie");
         rescanning = false;
     }
