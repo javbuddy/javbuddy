@@ -14,7 +14,8 @@ public sealed class ReusedCommandConnection(string connectionString) : SqliteCon
 {
     private ReusedCommand? _command;
 
-    /// <summary>The kept command when it's free, reset to what a new one has; an ordinary new one while it's in use.</summary>
+    /// <summary>The kept command when it's free, reset to what a new one has except for its SQL text, which the caller must
+    /// set (clearing it would drop the parsed statement); an ordinary new one while it's in use.</summary>
     public override SqliteCommand CreateCommand()
     {
         if (_command is { InUse: true })

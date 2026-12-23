@@ -1,9 +1,11 @@
+using System.Data.Common;
 using System.Globalization;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Javbuddy.Tests.Data;
@@ -136,6 +138,42 @@ public class DatabaseCopierTests
         await using var read = target.CreateDbContext();
         Assert.Equal(0, await read.Movies.CountAsync());
         Assert.NotEqual(0, await read.DeoVrGroups.CountAsync());
+    }
+
+    [Fact]
+    public async Task CopyAll_ThrowsWhenAnInsertDidNotReachTheTarget()
+    {
+        using var source = SqliteFactory();
+        await using (var db = source.CreateDbContext())
+        {
+            db.Tags.AddRange(new Tag { Name = "One" }, new Tag { Name = "Two" });
+            await db.SaveChangesAsync();
+        }
+        using var target = SqliteFactory();
+        var options = JavbuddyDatabase.Configure(new DbContextOptionsBuilder<AppDbContext>(), DatabaseProvider.Sqlite, target.ConnectionString)
+            .AddInterceptors(new LoseOneInsert());
+
+        await using var from = source.CreateDbContext();
+        await using var to = new AppDbContext(((DbContextOptionsBuilder<AppDbContext>)options).Options);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => DatabaseCopier.CopyAllAsync(from, to));
+
+        Assert.Equal("Copied 2 rows of Tag, but the target holds 1.", ex.Message);
+    }
+
+    /// <summary>Runs something else in place of the first insert, which EF Core doesn't notice.</summary>
+    private sealed class LoseOneInsert : DbCommandInterceptor
+    {
+        private bool lost;
+
+        public override DbCommand CommandInitialized(CommandEndEventData eventData, DbCommand result)
+        {
+            if (!lost && result.CommandText.StartsWith("INSERT INTO \"Tags\"", StringComparison.Ordinal))
+            {
+                lost = true;
+                result.CommandText = "SELECT 1";
+            }
+            return result;
+        }
     }
 
     /// <summary>Adds <paramref name="rows"/> rows to every table, with a value in every column of the odd ones and NULL

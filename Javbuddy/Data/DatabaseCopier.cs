@@ -128,6 +128,12 @@ public static class DatabaseCopier
             await target.SaveChangesAsync(ct);
             target.ChangeTracker.Clear();
         }
+        // EF Core doesn't check that an insert added its row, and a copy that lacks one must not pass for a backup.
+        var stored = await target.Set<TEntity>().CountAsync(ct);
+        if (stored != count)
+        {
+            throw new InvalidOperationException($"Copied {count} rows of {typeof(TEntity).Name}, but the target holds {stored}.");
+        }
         return count;
     }
 
