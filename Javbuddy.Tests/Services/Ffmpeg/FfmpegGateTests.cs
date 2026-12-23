@@ -121,7 +121,7 @@ public class FfmpegGateTests
                 "clip-export" => client.ExportClipCopyAsync("in.mp4", 0, 5, "mp4", "out.mp4"),
                 "vr-merge" => client.ConcatWithChaptersAsync(
                     new FfmpegConcatRequest([new FfmpegConcatPart("a.mp4", "A", 1_000_000), new FfmpegConcatPart("b.mp4", "B", 1_000_000)], "out.mp4"), progress: null),
-                _ => client.RemuxDts2PtsAsync("in.mp4", "out.mp4", TimeSpan.FromMinutes(10), progress: null),
+                _ => client.RemuxDts2PtsAsync("in.mp4", new FfprobeMediaInfo { VideoStreamCount = 1 }, "out.mp4", TimeSpan.FromMinutes(10), progress: null),
             };
             var result = await run.WaitAsync(TimeSpan.FromSeconds(5));
 
