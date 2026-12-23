@@ -137,6 +137,7 @@ The scenarios that changed with #429, #431, #436, #437, #438 and #440: before (t
 Later the same day, before → after at 30,000 movies, p50 in ms, both versions run in turns on a shared, loaded machine:
 
 - An actor's whole filmography is looked up through the cast index too: 49 → 3 on SQLite, unchanged on Postgres (9.7 → 9.4).
+- The library options work out ages once per actor: 386 → 268 on SQLite, 259 → 227 on Postgres, where the difference is within the noise. The same query for the Highlights and Apexes filters takes about 8 ms longer on Postgres (about 22 → 30), which no longer runs it in parallel.
 
 The sections on latency, queries per page and settings below were measured before these changes.
 
@@ -146,7 +147,7 @@ The sections on latency, queries per page and settings below were measured befor
 - **Postgres is slower at text matching** (text search, search box, actor search, code prefix). Its case-insensitive `citext` comparison costs more CPU per row than SQLite's `LIKE`, and `citext LIKE 'SSIS%'` can't use the index on the code, where SQLite searches a range of it. At 10,000 movies the text search also gets a poor plan: Postgres scans and sorts every movie instead of walking the date index.
 - **Statistics** take 1.5–2 times as long on Postgres.
 - **Many small queries add up on Postgres**: a query that takes 0.1 ms in SQLite, which runs inside the app, takes about 0.3 ms. It only shows where a page sends dozens.
-- **SQLite slows down more as the library grows** where it reads many rows: the actor cards and the Movies filter options take about twice as long as on Postgres at 30,000 movies. The actor page and the actor filter look up only the actor's movies.
+- **SQLite slows down more as the library grows** where it reads many rows: the actor cards take about twice as long as on Postgres at 30,000 movies, and the Movies filter options somewhat longer. The actor page and the actor filter look up only the actor's movies.
 - **Clips** are as fast on SQLite as on Postgres or faster, and no longer slow down much with the size of the library.
 - **The backup snapshot** takes about 9 seconds at 10,000 movies and 19 at 30,000 on Postgres, because every row is inserted into the portable SQLite file through EF Core. SQLite copies its file in under a second.
 
