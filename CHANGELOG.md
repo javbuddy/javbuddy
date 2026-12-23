@@ -24,6 +24,7 @@ Conventions:
 - **Discover's Scan Now is beside the page title**, and the studio logos start as one row (two on a phone) with a button that shows the rest.
 - **An actor's page loads the whole filmography faster on SQLite (#428).** It looks up the actor's movies by index instead of checking every movie in the library: about 3 ms instead of 50 at 30,000 movies. PostgreSQL already did.
 - **The Movies filter options load faster on SQLite (#428).** The youngest and oldest age to filter on are worked out once per actor instead of once per movie they are in: about 270 ms instead of 385 for all filter options of a 30,000-movie library. The Scenes filters use the same query.
+- **A movie's scenes, highlights and apexes load with fewer queries (#428).** The clips and their casts were read twice. Movie Detail and the clip editor now take 18 queries for them instead of 27 on SQLite, and 15 instead of 27 round trips on PostgreSQL; the Scenes, Highlights and Apexes walls gain the same way.
 
 ### Fixed
 

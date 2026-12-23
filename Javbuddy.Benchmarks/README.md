@@ -138,6 +138,7 @@ Later the same day, before → after at 30,000 movies, p50 in ms, both versions 
 
 - An actor's whole filmography is looked up through the cast index too: 49 → 3 on SQLite, unchanged on Postgres (9.7 → 9.4).
 - The library options work out ages once per actor: 386 → 268 on SQLite, 259 → 227 on Postgres, where the difference is within the noise. The same query for the Highlights and Apexes filters takes about 8 ms longer on Postgres (about 22 → 30), which no longer runs it in parallel.
+- Clips and their casts are read once per load instead of twice. Trips, SQLite and Postgres: a movie's clips 27 → 18 and 27 → 15, the scene wall 30 → 21 and 30 → 18, the highlight wall 27 → 21 and 26 → 18, the scenes or highlights of 60 movies 14 → 11 and 12 → 8. A movie's clips take 6.5 → 4.4 on SQLite and 25 → 18 on Postgres.
 
 The sections on latency, queries per page and settings below were measured before these changes.
 
