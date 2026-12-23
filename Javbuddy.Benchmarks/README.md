@@ -31,15 +31,15 @@ Never point it at a database you care about. `--seed` writes about 610,000 rows,
 |---|---|---|
 | `--provider` | `sqlite` | `sqlite` or `postgres` |
 | `--connection` | (required) | Connection string for the database to measure |
-| `--seed` | off | Migrate the empty database, fill it with a synthetic library, then optimize/analyze it. Without it, the database is reused as it is. |
+| `--seed` | off | Migrate the empty database, fill it with a synthetic library, then optimize/analyze it. Without it, the database is used as it is, and must have been seeded by this version of the harness. |
 | `--scale` | `1` | Library size for `--seed`. `1` is 30,000 movies, 8,000 actors and 2,000 tags, plus files, cast, tags, scenes, highlights, apexes and cached images. The data is deterministic (fixed random seed). |
 | `--iterations` | `30` | Timed runs per scenario |
 | `--warmup` | `3` | Untimed runs per scenario before timing starts |
 | `--concurrency` | `16` | Parallel workers in the mixed-load phase |
 | `--seconds` | `15` | How long the mixed-load phase runs |
 | `--only` | all | Run only the scenarios whose name matches this regular expression |
-| `--scenarios-only` | off | Skip the mixed load and the backup |
-| `--no-backup` | off | Skip the backup |
+| `--scenarios-only` | off | Skip the mixed load, the backup and `--restore-from` |
+| `--no-backup` | off | Skip the backup and `--restore-from` |
 | `--sql` | none | Append the SQL each scenario runs to this file, to look at its query plans |
 | `--label` | the provider | Heading for the results |
 | `--output` | `benchmark-results.md` | Markdown file the results are appended to |
@@ -138,7 +138,7 @@ Commands (plus commits, on Postgres only) sent for one page load against the 30k
 |---|---:|---:|---:|---:|---:|
 | Movies | 12 | 2 | 22–26 | 36 | 41–44 |
 | Movie Detail, 3 scenes and 3 highlights | 64+3 | 23 | 104–111 | 64–69 | 99–103 |
-| Movie Detail, 40 highlights | 213+3 | 135 | 137–140 | 123 | 299–327 |
+| Movie Detail, 40 highlights | 213+3 | 135 | 137–140 | 123–124 | 299–327 |
 | Actor Detail, the actor with most movies | 85+7 | 99+7 | 220 | 52–59 | 94–103 |
 | Actors | 13 | 13 | 52–59 | 68–87 | 79–93 |
 | Scenes (not prerendered) | 2 | 41+3 | 2–5 | 2–5 | 2–5 |
@@ -148,7 +148,7 @@ About 160 of the 213 queries on the page with 40 highlights are four small looku
 
 ### Connection and server settings
 
-Postgres 30k, three runs, 16 workers in the mixed load (without the cleanup queue).
+Postgres 30k, three runs of 20 iterations, 16 workers in the mixed load. The slowest scenarios (cleanup queue, library options, actor cards, statistics and the tasks) were left out, so these ops/s don't compare with the table above.
 
 | Connection | Mixed reads, ops/s | Mixed writes, ops/s | Movie's clips, p50 ms | Scenes of 60 movies, p50 ms |
 |---|---:|---:|---:|---:|
@@ -162,7 +162,9 @@ Postgres 30k, three runs, 16 workers in the mixed load (without the cleanup queu
 
 - `Max Auto Prepare` helps where many small queries are sent; the search box, actor search and tags list, whose time goes into matching text or reading rows, don't change.
 - **Don't combine `Max Auto Prepare` with PgBouncer**, although it is as fast there. Without `No Reset On Close=true` the load failed with `prepared statement did not exist` both times it was tried. With it the load ran without errors, but a save that Postgres aborts to break a deadlock then fails its retry with `prepared statement name is already in use`: `ClipActorRefreshDeadlockTests` failed 6 out of 6 times that way, and passed 6 out of 6 times through PgBouncer without `Max Auto Prepare` and directly with it.
-- `Maximum Pool Size` made no clear difference between 10 and 100 with 64 workers; 5 was about 20% slower. `Pooling=false` through PgBouncer was 3–5 times slower, with stalls of several seconds.
+- `Maximum Pool Size` made no clear difference between 10 and 100 with 64 workers; 5 was roughly 10–20% slower.
+- `Pooling=false` through PgBouncer (two runs) made pages with many queries 4–5 times slower at p50, with stalls of about 5 seconds, and the mixed load dropped to 9 reads and 19 writes per second.
+- Multiplexing wasn't measured: Npgsql 11, which Javbuddy uses, [removed it](https://www.npgsql.org/doc/release-notes/11.0.html).
 
 `random_page_cost` tells Postgres how much a random read costs compared with a sequential one. Its default of 4 suits hard disks; 1.1 is the usual value for SSDs. Two runs each, direct connection, p50 ms:
 
@@ -173,4 +175,4 @@ Postgres 30k, three runs, 16 workers in the mixed load (without the cleanup queu
 | Grid: code prefix "SSIS" | 10.9 | 10.0 | 19.6 | 3.8 |
 | Statistics | 79.9 | 79.4 | 191.1 | 170.1 |
 
-The other scenarios stayed the same or got slightly faster. The library fits in memory here, so this shows better plans, not faster disks.
+The other scenarios got slightly faster or stayed within the noise. The library fits in memory here, so this shows better plans, not faster disks.
