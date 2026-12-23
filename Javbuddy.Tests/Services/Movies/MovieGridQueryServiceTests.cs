@@ -766,6 +766,43 @@ public sealed class MovieGridQueryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ActorIds_CombineWithOtherFilters_AndCountAMovieOnceHoweverManyOfThemAreInIt()
+    {
+        int a1, a2, a3, placeholder, unlinked;
+        using (var db = factory.CreateDbContext())
+        {
+            Actor[] actors = [new() { FirstName = "A1" }, new() { FirstName = "A2" }, new() { FirstName = "A3" }, new() { FirstName = "Unknown" }, new() { FirstName = "Unlinked" }];
+            Movie Add(string code, MovieStatus status, params Actor[] cast)
+            {
+                var movie = new Movie { Code = code, Status = status, MetaStudio = "S1" };
+                foreach (var actor in cast) movie.MovieActors.Add(new MovieActor { Actor = actor });
+                db.Movies.Add(movie);
+                return movie;
+            }
+            Add("ABC-001", MovieStatus.Got, actors[0], actors[1]);
+            Add("ABC-002", MovieStatus.Missing, actors[1]);
+            Add("ABC-003", MovieStatus.Got, actors[1], actors[2]);
+            var withPlaceholder = Add("ABC-004", MovieStatus.Missing, actors[3]);
+            Add("ABC-005", MovieStatus.Got);
+            db.Actors.Add(actors[4]);
+            db.SaveChanges();
+            actors[3].PlaceholderMovieId = withPlaceholder.Id;
+            db.SaveChanges();
+            (a1, a2, a3, placeholder, unlinked) = (actors[0].Id, actors[1].Id, actors[2].Id, actors[3].Id, actors[4].Id);
+        }
+
+        async Task<IEnumerable<string?>> Codes(MovieGridFilter filter) => (await service.GetRangeAsync(filter, CodeAscending, 0, 10)).Select(m => m.Code);
+
+        Assert.Equal(["ABC-001", "ABC-002", "ABC-003"], await Codes(new(ActorIds: [a1, a2, a3])));
+        Assert.Equal(new MovieStatusCounts(3, 1, 2), await service.GetStatusCountsAsync(new(ActorIds: [a1, a2, a3])));
+        Assert.Equal(["ABC-001", "ABC-003"], await Codes(new(Status: MovieStatus.Got, ActorIds: [a2], Studios: ["S1"])));
+        Assert.Equal(["ABC-001", "ABC-002"], await Codes(new(ActorIds: [a1, a2], ExcludedActorIds: [a3])));
+        Assert.Equal(["ABC-004"], await Codes(new(ActorIds: [placeholder, unlinked])));
+        Assert.Empty(await Codes(new(ActorIds: [unlinked])));
+        Assert.Equal(new MovieStatusCounts(0, 0, 0), await service.GetStatusCountsAsync(new(ActorIds: [unlinked])));
+    }
+
+    [Fact]
     public async Task GetWithFilesAsync_ListsOnlyGotMoviesWithAFile_AndOffersOnlyTheirActors()
     {
         using (var db = factory.CreateDbContext())

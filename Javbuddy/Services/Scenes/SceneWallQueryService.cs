@@ -390,7 +390,7 @@ public sealed partial class SceneWallQueryService(
             .Distinct()
             .ToListAsync(ct);
         var attributes = await ActorAttributeOptionsQuery.LoadAsync(
-            CastAppearances(db.MovieActors.Where(ma => db.SceneEffectiveActors.Any(r =>
+            db, CastAppearances(db.MovieActors.Where(ma => db.SceneEffectiveActors.Any(r =>
                 r.MovieId == ma.MovieId && r.ActorId == ma.ActorId && (includeHidden || !r.Scene.IsHiddenFromOverview)))),
             DateOnly.FromDateTime(DateTime.UtcNow), ct);
 
@@ -562,7 +562,7 @@ public sealed partial class SceneWallQueryService(
             .Distinct()
             .ToListAsync(ct);
         var appearances = CastAppearances(db.MovieActors.Where(ma => db.ApexEffectiveActors.Any(r => r.MovieId == ma.MovieId && r.ActorId == ma.ActorId)));
-        var attributes = await ActorAttributeOptionsQuery.LoadAsync(appearances, DateOnly.FromDateTime(DateTime.UtcNow), ct);
+        var attributes = await ActorAttributeOptionsQuery.LoadAsync(db, appearances, DateOnly.FromDateTime(DateTime.UtcNow), ct);
 
         return new SceneWallOptions(
             [],
@@ -621,7 +621,7 @@ public sealed partial class SceneWallQueryService(
             .Distinct()
             .ToListAsync(ct);
         var appearances = CastAppearances(db.MovieActors.Where(ma => db.HighlightEffectiveActors.Any(r => r.MovieId == ma.MovieId && r.ActorId == ma.ActorId)));
-        var attributes = await ActorAttributeOptionsQuery.LoadAsync(appearances, DateOnly.FromDateTime(DateTime.UtcNow), ct);
+        var attributes = await ActorAttributeOptionsQuery.LoadAsync(db, appearances, DateOnly.FromDateTime(DateTime.UtcNow), ct);
 
         return new SceneWallOptions(
             TagOptions(tags),

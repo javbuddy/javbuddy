@@ -18,15 +18,21 @@ public static class ActorAttributeOptionsQuery
     public static IQueryable<ActorAppearance> ForMovies(AppDbContext db) =>
         db.MovieActors.Select(ma => new ActorAppearance { Actor = ma.Actor, Release = ma.Movie.MetaReleaseDate });
 
-    public static async Task<ActorAttributeOptions> LoadAsync(IQueryable<ActorAppearance> appearances, DateOnly today, CancellationToken ct)
+    public static async Task<ActorAttributeOptions> LoadAsync(AppDbContext db, IQueryable<ActorAppearance> appearances, DateOnly today, CancellationToken ct)
     {
-        // The cup each actress had on the release date, as MovieFilterPredicates resolves it.
-        var cupSizes = (await appearances
-                .Select(a => a.Actor.CupSizePeriods
-                    .Where(p => a.Release != null && p.EffectiveFrom <= a.Release)
-                    .OrderByDescending(p => p.EffectiveFrom)
-                    .Select(p => p.CupSize)
-                    .FirstOrDefault() ?? a.Actor.CupSize)
+        // The cup each actress had on the release date, as MovieFilterPredicates resolves it. Few have more than one, and
+        // looking it up for every appearance was most of this query's time, so everyone else's comes straight from the actor's row.
+        var ownCups = db.Actors
+            .Where(a => !a.CupSizePeriods.Any() && appearances.Any(x => x.Actor.Id == a.Id))
+            .Select(a => a.CupSize);
+        var cupsOnRelease = appearances
+            .Where(a => a.Actor.CupSizePeriods.Any())
+            .Select(a => a.Actor.CupSizePeriods
+                .Where(p => a.Release != null && p.EffectiveFrom <= a.Release)
+                .OrderByDescending(p => p.EffectiveFrom)
+                .Select(p => p.CupSize)
+                .FirstOrDefault() ?? a.Actor.CupSize);
+        var cupSizes = (await ownCups.Union(cupsOnRelease)
                 .Where(c => c != null && c.Trim() != "")
                 .Select(c => c!.Trim().ToUpper())
                 .Distinct()
