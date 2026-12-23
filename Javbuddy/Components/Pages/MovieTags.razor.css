@@ -85,6 +85,11 @@
         flex-direction: column;
     }
 
+    /* As wide as the page, however long a name in the panel's table: the table scrolls, not the page. */
+    .tags-panel {
+        width: 100%;
+    }
+
     .tags-rail {
         flex: 1 1 auto;
         width: 100%;

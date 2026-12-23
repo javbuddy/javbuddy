@@ -66,6 +66,16 @@ th.movie-tags-actions {
         flex: none;
     }
 
+    /* The rename box keeps a usable width: the usage and date move below it if there is no room beside it. */
+    .movie-tags-table td:has(.form-control) {
+        flex-basis: 18rem;
+    }
+
+    /* A long name without spaces breaks instead of widening the table. */
+    .movie-tags-table td > span {
+        overflow-wrap: anywhere;
+    }
+
     .movie-tags-table td.movie-tags-added {
         white-space: nowrap;
     }

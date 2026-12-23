@@ -7,8 +7,9 @@ using static Microsoft.Playwright.Assertions;
 
 namespace Javbuddy.E2ETests.Flows;
 
-/// <summary>Rows of controls that used to break in ugly places, and links that lost their button look. Letter spacing stands in for a narrower or wider
-/// font than this machine's, so the result doesn't hang on which one is installed.</summary>
+/// <summary>Rows of controls that used to break in ugly places, and links that lost their button look. Letter
+/// spacing stands in for a narrower or wider font than this machine's, so the result doesn't hang on which one is
+/// installed.</summary>
 [Collection(E2ECollection.Name)]
 public class PageLayoutFlowTests(E2EFixture fixture)
 {
@@ -122,10 +123,7 @@ public class PageLayoutFlowTests(E2EFixture fixture)
         }
         finally
         {
-            // MoviesFilterPersistenceFlowTests counts the missing movies.
-            await using var db = await fixture.DbFactory.CreateDbContextAsync();
-            db.Movies.Remove(await db.Movies.SingleAsync(m => m.Id == movie.Id));
-            await db.SaveChangesAsync();
+            await DeleteMovieAsync(movie.Id);
         }
     }
 
@@ -135,12 +133,56 @@ public class PageLayoutFlowTests(E2EFixture fixture)
     [InlineData("1.6px")]
     public async Task Missing_ReleaseDateHeaderStaysOnOneLine(string spacing)
     {
-        await DbSeeding.SeedMovieAsync(fixture.DbFactory, $"E2E-LAYOUTMISSHEAD-{spacing}", MovieStatus.Missing);
-        var page = await OpenAsync("/missing", 1024, spacing);
-        var header = page.Locator(".missing-sortable");
-        await Expect(header).ToBeVisibleAsync();
+        var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, $"E2E-LAYOUTMISSHEAD-{spacing}", MovieStatus.Missing);
+        try
+        {
+            var page = await OpenAsync("/missing", 1024, spacing);
+            var header = page.Locator(".missing-sortable");
+            await Expect(header).ToBeVisibleAsync();
 
-        Assert.Equal(1, await header.EvaluateAsync<int>("e => { const r = document.createRange(); r.selectNodeContents([...e.childNodes].find(n => n.textContent.trim() === 'Release Date')); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size; }"));
+            Assert.Equal(1, await header.EvaluateAsync<int>("e => { const r = document.createRange(); r.selectNodeContents([...e.childNodes].find(n => n.textContent.trim() === 'Release Date')); return new Set([...r.getClientRects()].map(b => Math.round(b.top))).size; }"));
+        }
+        finally
+        {
+            await DeleteMovieAsync(movie.Id);
+        }
+    }
+
+    [Theory]
+    [InlineData(390)]
+    [InlineData(641)]
+    [InlineData(768)]
+    public async Task Tags_ALongNameWithoutSpacesWraps_AndItsRenameBoxHasRoom(int width)
+    {
+        var tag = new Tag { Name = "E2ELAYOUTLONG" + new string('W', 100) };
+        await using (var db = await fixture.DbFactory.CreateDbContextAsync())
+        {
+            db.Tags.Add(tag);
+            await db.SaveChangesAsync();
+        }
+
+        try
+        {
+            var page = await OpenAsync("/movies/tags", width, "0px");
+            await page.GetByPlaceholder("Search tags…").FillAsync("E2ELAYOUTLONG");
+            var row = page.Locator(".movie-tags-table tbody tr", new() { HasText = tag.Name });
+            await Expect(row).ToBeVisibleAsync();
+
+            Assert.Equal(width, await page.EvaluateAsync<int>("() => document.documentElement.scrollWidth"));
+            Assert.Equal(0, await page.Locator(".tags-table-scroll").EvaluateAsync<int>("e => e.scrollWidth - e.clientWidth"));
+
+            await row.GetByTitle("Rename").ClickAsync();
+            var renameBox = page.GetByLabel($"New name for {tag.Name}");
+            await Expect(renameBox).ToBeVisibleAsync();
+            var boxWidth = (await renameBox.BoundingBoxAsync())!.Width;
+            Assert.True(boxWidth >= 120, $"The rename box is only {boxWidth}px wide.");
+        }
+        finally
+        {
+            await using var db = await fixture.DbFactory.CreateDbContextAsync();
+            db.Tags.Remove(await db.Tags.SingleAsync(t => t.Id == tag.Id));
+            await db.SaveChangesAsync();
+        }
     }
 
     [Fact]
@@ -167,6 +209,14 @@ public class PageLayoutFlowTests(E2EFixture fixture)
 
         await page.GotoAsync("/actors/E2E%20Nobody");
         await Expect(page.Locator("article a", new() { HasText = "Back to actors" })).ToHaveCSSAsync("color", "rgb(110, 168, 254)");
+    }
+
+    // MoviesFilterPersistenceFlowTests counts the missing movies.
+    private async Task DeleteMovieAsync(int movieId)
+    {
+        await using var db = await fixture.DbFactory.CreateDbContextAsync();
+        db.Movies.Remove(await db.Movies.SingleAsync(m => m.Id == movieId));
+        await db.SaveChangesAsync();
     }
 
     private async Task<IPage> OpenAsync(string path, int width, string spacing)
