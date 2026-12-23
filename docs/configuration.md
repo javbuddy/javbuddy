@@ -113,13 +113,18 @@ services:
     restart: unless-stopped
 ```
 
-Behind **PgBouncer** in transaction pooling mode, point the connection string at PgBouncer and add `No Reset On Close=true`: PgBouncer hands each transaction to whichever server connection is free, so Npgsql's reset on returning a connection to its pool does nothing useful. Nothing in Javbuddy relies on session state (no session settings, advisory locks or `LISTEN`), the startup migration's lock is held for one transaction, and Npgsql doesn't use prepared statements unless you turn them on (below). Keep Npgsql's pool (`Maximum Pool Size`, default 100) at or below PgBouncer's `max_client_conn` for this client.
-
-Optionally, add `Max Auto Prepare=100` to the connection string: Npgsql then prepares the queries Javbuddy runs most, so Postgres stops planning them again on every run (most reads were 10–30% faster in testing). Behind PgBouncer this needs PgBouncer 1.21 or later with `max_prepared_statements` above 0, the default since 1.24. Whether or not you turn it on, run PgBouncer 1.26.2 or later: it fixes ten security issues, among them CVE-2026-145683 in transaction pooling and CVE-2026-145681, which only affects setups with prepared statements on. Npgsql calls automatic preparation experimental: if you see errors mentioning prepared statements, remove the setting.
+Behind **PgBouncer** in transaction pooling mode, point the connection string at PgBouncer and add `No Reset On Close=true`: PgBouncer hands each transaction to whichever server connection is free, so Npgsql's reset on returning a connection to its pool does nothing useful and only costs time. Nothing in Javbuddy relies on session state (no session settings, advisory locks or `LISTEN`), the startup migration's lock is held for one transaction, and Npgsql doesn't use prepared statements unless you turn them on, which you shouldn't here (below). Keep Npgsql's pool (`Maximum Pool Size`, default 100) at or below PgBouncer's `max_client_conn` for this client, and leave pooling on: `Pooling=false` made Javbuddy much slower in testing, with stalls of several seconds. Run PgBouncer 1.26.2 or later: it fixes ten security issues, among them CVE-2026-145683 in transaction pooling.
 
 ```yaml
 ConnectionStrings__Default: "Host=pgbouncer;Port=6432;Database=javbuddy;Username=javbuddy;Password=...;No Reset On Close=true"
 ```
+
+**Optional tuning.** The defaults work; these two settings made a difference in [our measurements](../Javbuddy.Benchmarks/README.md#connection-and-server-settings):
+
+- On an SSD, set Postgres's `random_page_cost` to `1.1` (`ALTER DATABASE javbuddy SET random_page_cost = 1.1;`, then restart Javbuddy, and PgBouncer if you use it). Its default, 4, is meant for hard disks and makes Postgres scan all movies where an index is faster: in testing, some searches and later pages of the Movies grid got about 1.5 to 5 times faster, and nothing got clearly slower.
+- With a direct connection to Postgres, add `Max Auto Prepare=100` to the connection string. Npgsql then prepares the queries Javbuddy runs most, so Postgres stops planning them again on every run. Loading a movie's clips, for example, took about a third less time; queries that mostly match text or read many rows change little. Npgsql calls automatic preparation experimental: if you see errors mentioning prepared statements, remove the setting.
+
+**Don't use `Max Auto Prepare` through PgBouncer**, whatever its `max_prepared_statements`: after Postgres reports an error, such as a deadlock that Javbuddy would otherwise retry, later queries can fail with `prepared statement name is already in use`.
 
 What differs from SQLite:
 
