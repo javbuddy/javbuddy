@@ -7,20 +7,17 @@ namespace Javbuddy.Services.LocalLibrary;
 public interface ILocalNfoStore
 {
     /// <summary>Returns the raw text of the movie's .nfo file, or null if no local folder/.nfo
-    /// was found.</summary>
+    /// was found or it can't be read.</summary>
     Task<string?> GetRawNfoAsync(string code, CancellationToken ct = default);
-
-    /// <summary>Overwrites the movie's local .nfo file with the given text, via NfoFileWriter (atomic
-    /// swap). Only ever called explicitly by the user (never automatically) — this does not
-    /// re-parse/refresh the movie's stored metadata; that stays a separate, deliberate "Local"
-    /// refresh. Returns the content it replaced (for NfoHistoryService to keep), or null if no
-    /// local folder/.nfo file was found to overwrite, or it's read-only/unwritable.</summary>
-    Task<string?> SaveRawNfoAsync(string code, string content, CancellationToken ct = default);
 
     /// <summary>Creates "{code}.nfo" in the movie's local folder when it has no .nfo at all. Returns false (changing
     /// nothing) when the folder isn't found, an .nfo already exists, or the folder isn't writable.</summary>
     Task<bool> CreateNfoAsync(string code, string content, CancellationToken ct = default);
 
+    /// <summary>Overwrites the movie's local .nfo file with the given text, via NfoFileWriter (atomic
+    /// swap), only while it still holds <paramref name="expectedContent"/>. Only ever called explicitly by the
+    /// user (never automatically) — this does not re-parse/refresh the movie's stored metadata; that stays a
+    /// separate, deliberate "Local" refresh. The caller keeps the replaced text (see NfoHistoryService).</summary>
     Task<ConditionalNfoSaveResult> SaveRawNfoIfUnchangedAsync(
         string code,
         string expectedContent,
@@ -56,40 +53,9 @@ public class LocalNfoStore(ILibraryFolderResolver folderResolver, ILogger<LocalN
         {
             return await File.ReadAllTextAsync(nfoPath, ct);
         }
-        catch (IOException)
-        {
-            return null;
-        }
-    }
-
-    public async Task<string?> SaveRawNfoAsync(string code, string content, CancellationToken ct = default)
-    {
-        var folder = await folderResolver.ResolveMovieFolderPathAsync(code, ct);
-        if (folder is null)
-        {
-            logger.LogWarning("Cannot save .nfo for {Code}: movie folder not found", code);
-            return null;
-        }
-
-        var nfoPath = MovieFolderFiles.FindNfoFile(folder, code);
-        if (nfoPath is null)
-        {
-            logger.LogWarning("Cannot save .nfo for {Code}: no .nfo file in {Folder}", code, folder);
-            return null;
-        }
-
-        try
-        {
-            var result = await NfoFileWriter.WriteTextAsync(nfoPath, content, expectedContent: null, ct);
-            if (result.Status != NfoWriteStatus.Saved)
-            {
-                logger.LogWarning("Did not save .nfo {Path}: {Status}", nfoPath, result.Status);
-            }
-            return result.Status == NfoWriteStatus.Saved ? result.PreviousContent : null;
-        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            logger.LogWarning(ex, "Failed to write .nfo {Path}", nfoPath);
+            logger.LogWarning(ex, "Failed to read .nfo {Path}", nfoPath);
             return null;
         }
     }

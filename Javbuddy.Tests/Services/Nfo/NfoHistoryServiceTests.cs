@@ -9,8 +9,8 @@ namespace Javbuddy.Tests.Services.Nfo;
 
 public class NfoHistoryServiceTests
 {
-    /// <summary>A local library whose single .nfo lives in memory: SaveRawNfoAsync swaps it and
-    /// returns the replaced content, like the real client does through NfoFileWriter.</summary>
+    /// <summary>A local library whose single .nfo lives in memory: a conditional save swaps it
+    /// while it holds the expected content, like the real client does through NfoFileWriter.</summary>
     private sealed class FakeNfo
     {
         public string? Content { get; set; } = "<movie>v0</movie>";
@@ -19,13 +19,6 @@ public class NfoHistoryServiceTests
 
         public FakeNfo()
         {
-            Client.SaveRawNfoAsync("ABC-123", Arg.Any<string>(), Arg.Any<CancellationToken>())
-                .Returns(call =>
-                {
-                    var previous = Content;
-                    if (previous is not null) Content = call.ArgAt<string>(1);
-                    return previous;
-                });
             Client.SaveRawNfoIfUnchangedAsync("ABC-123", Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
                 .Returns(call =>
                 {
@@ -47,48 +40,32 @@ public class NfoHistoryServiceTests
     }
 
     [Fact]
-    public async Task SaveAsync_WritesContentAndStoresReplacedVersion()
-    {
-        using var factory = new TestDbContextFactory();
-        var movieId = SeedMovie(factory);
-        var nfo = new FakeNfo();
-        var service = new NfoHistoryService(factory, nfo.Client, new DatabaseMaintenanceGate());
-
-        Assert.True(await service.SaveAsync(movieId, "<movie>v1</movie>"));
-
-        Assert.Equal("<movie>v1</movie>", nfo.Content);
-        var generation = Assert.Single(await service.GetGenerationsAsync(movieId));
-        Assert.Equal("<movie>v0</movie>", generation.Content);
-        Assert.Equal(NfoWriteTrigger.ManualEdit, generation.Trigger);
-    }
-
-    [Fact]
-    public async Task SaveAsync_StoresNothing_WhenContentIsUnchanged()
+    public async Task SaveIfUnchangedAsync_StoresNothing_WhenContentIsUnchanged()
     {
         using var factory = new TestDbContextFactory();
         var movieId = SeedMovie(factory);
         var service = new NfoHistoryService(factory, new FakeNfo().Client, new DatabaseMaintenanceGate());
 
-        Assert.True(await service.SaveAsync(movieId, "<movie>v0</movie>"));
+        Assert.Equal(ConditionalNfoSaveResult.Saved, await service.SaveIfUnchangedAsync(movieId, "<movie>v0</movie>", "<movie>v0</movie>"));
 
         Assert.Empty(await service.GetGenerationsAsync(movieId));
     }
 
     [Fact]
-    public async Task SaveAsync_ReturnsFalseAndStoresNothing_WhenTheNfoCannotBeWritten()
+    public async Task SaveIfUnchangedAsync_ReturnsNotFoundAndStoresNothing_WhenTheNfoCannotBeWritten()
     {
         using var factory = new TestDbContextFactory();
         var movieId = SeedMovie(factory);
         var nfo = new FakeNfo { Content = null };
         var service = new NfoHistoryService(factory, nfo.Client, new DatabaseMaintenanceGate());
 
-        Assert.False(await service.SaveAsync(movieId, "<movie>v1</movie>"));
+        Assert.Equal(ConditionalNfoSaveResult.NotFoundOrUnwritable, await service.SaveIfUnchangedAsync(movieId, "<movie>v0</movie>", "<movie>v1</movie>"));
 
         Assert.Empty(await service.GetGenerationsAsync(movieId));
     }
 
     [Fact]
-    public async Task SaveAsync_KeepsOnlyTheNewestGenerations()
+    public async Task SaveIfUnchangedAsync_KeepsOnlyTheNewestGenerations()
     {
         using var factory = new TestDbContextFactory();
         var movieId = SeedMovie(factory);
@@ -96,7 +73,7 @@ public class NfoHistoryServiceTests
 
         for (var i = 1; i <= NfoHistoryService.GenerationsKept + 2; i++)
         {
-            Assert.True(await service.SaveAsync(movieId, $"<movie>v{i}</movie>"));
+            Assert.Equal(ConditionalNfoSaveResult.Saved, await service.SaveIfUnchangedAsync(movieId, $"<movie>v{i - 1}</movie>", $"<movie>v{i}</movie>"));
         }
 
         // v7 is on disk; v2–v6 are the five kept, newest first.
@@ -155,10 +132,10 @@ public class NfoHistoryServiceTests
         var movieId = SeedMovie(factory);
         var nfo = new FakeNfo();
         var service = new NfoHistoryService(factory, nfo.Client, new DatabaseMaintenanceGate());
-        await service.SaveAsync(movieId, "<movie>v1</movie>");
+        await service.SaveIfUnchangedAsync(movieId, "<movie>v0</movie>", "<movie>v1</movie>");
         var v0 = Assert.Single(await service.GetGenerationsAsync(movieId));
 
-        Assert.Equal("<movie>v0</movie>", await service.RestoreAsync(movieId, v0.Id));
+        Assert.Equal(NfoRestoreResult.Restored, await service.RestoreAsync(movieId, v0.Id, "<movie>v1</movie>"));
 
         Assert.Equal("<movie>v0</movie>", nfo.Content);
         var newest = (await service.GetGenerationsAsync(movieId))[0];
@@ -167,17 +144,75 @@ public class NfoHistoryServiceTests
     }
 
     [Fact]
-    public async Task RestoreAsync_ReturnsNull_ForAnotherMoviesGeneration()
+    public async Task RestoreAsync_ReturnsVersionNotFound_ForAnotherMoviesGeneration()
     {
         using var factory = new TestDbContextFactory();
         var movieId = SeedMovie(factory);
         var nfo = new FakeNfo();
         var service = new NfoHistoryService(factory, nfo.Client, new DatabaseMaintenanceGate());
-        await service.SaveAsync(movieId, "<movie>v1</movie>");
+        await service.SaveIfUnchangedAsync(movieId, "<movie>v0</movie>", "<movie>v1</movie>");
         var generation = Assert.Single(await service.GetGenerationsAsync(movieId));
 
-        Assert.Null(await service.RestoreAsync(movieId + 1, generation.Id));
+        Assert.Equal(NfoRestoreResult.VersionNotFound, await service.RestoreAsync(movieId + 1, generation.Id, "<movie>v1</movie>"));
         Assert.Equal("<movie>v1</movie>", nfo.Content);
+    }
+
+    [Fact]
+    public async Task RestoreAsync_FromASecondTab_IsRefused_AndLosesNothing()
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = SeedMovie(factory);
+        var nfo = new FakeNfo();
+        var service = new NfoHistoryService(factory, nfo.Client, new DatabaseMaintenanceGate());
+        await service.SaveIfUnchangedAsync(movieId, "<movie>v0</movie>", "<movie>v1</movie>");
+        await service.SaveIfUnchangedAsync(movieId, "<movie>v1</movie>", "<movie>v2</movie>");
+        // Both tabs show the history next to v2.
+        var generations = await service.GetGenerationsAsync(movieId);
+        var v1 = generations[0];
+        var v0 = generations[1];
+
+        Assert.Equal(NfoRestoreResult.Restored, await service.RestoreAsync(movieId, v0.Id, "<movie>v2</movie>"));
+        Assert.Equal(NfoRestoreResult.FileChanged, await service.RestoreAsync(movieId, v1.Id, "<movie>v2</movie>"));
+
+        Assert.Equal("<movie>v0</movie>", nfo.Content);
+        Assert.Equal(["<movie>v2</movie>", "<movie>v1</movie>", "<movie>v0</movie>"], (await service.GetGenerationsAsync(movieId)).Select(g => g.Content));
+    }
+
+    [Fact]
+    public async Task RestoreAsync_KeepsTheVersion_WhenTheNfoWasDeleted()
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = SeedMovie(factory);
+        var nfo = new FakeNfo();
+        var service = new NfoHistoryService(factory, nfo.Client, new DatabaseMaintenanceGate());
+        await service.SaveIfUnchangedAsync(movieId, "<movie>v0</movie>", "<movie>v1</movie>");
+        var v0 = Assert.Single(await service.GetGenerationsAsync(movieId));
+        nfo.Content = null;
+
+        Assert.Equal(NfoRestoreResult.NotFoundOrUnwritable, await service.RestoreAsync(movieId, v0.Id, "<movie>v1</movie>"));
+
+        Assert.Null(nfo.Content);
+        Assert.Equal(v0, Assert.Single(await service.GetGenerationsAsync(movieId)));
+    }
+
+    [Fact]
+    public async Task RestoreAsync_PutsTheFileBack_WhenTheReplacedVersionCouldNotBeKept()
+    {
+        using var factory = new TestDbContextFactory();
+        var movieId = SeedMovie(factory);
+        var nfo = new FakeNfo();
+        var service = new NfoHistoryService(factory, nfo.Client, new DatabaseMaintenanceGate());
+        await service.SaveIfUnchangedAsync(movieId, "<movie>v0</movie>", "<movie>v1</movie>");
+        var v0 = Assert.Single(await service.GetGenerationsAsync(movieId));
+        // Cancelled right after the file was written, so saving the generation fails.
+        using var cts = new CancellationTokenSource();
+        nfo.Client.When(c => c.SaveRawNfoIfUnchangedAsync("ABC-123", "<movie>v1</movie>", "<movie>v0</movie>", Arg.Any<CancellationToken>()))
+            .Do(_ => cts.Cancel());
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.RestoreAsync(movieId, v0.Id, "<movie>v1</movie>", cts.Token));
+
+        Assert.Equal("<movie>v1</movie>", nfo.Content);
+        Assert.Equal(v0, Assert.Single(await service.GetGenerationsAsync(movieId)));
     }
 
     [Fact]
@@ -186,7 +221,7 @@ public class NfoHistoryServiceTests
         using var factory = new TestDbContextFactory();
         var movieId = SeedMovie(factory);
         var service = new NfoHistoryService(factory, new FakeNfo().Client, new DatabaseMaintenanceGate());
-        await service.SaveAsync(movieId, "<movie>v1</movie>");
+        await service.SaveIfUnchangedAsync(movieId, "<movie>v0</movie>", "<movie>v1</movie>");
 
         using (var db = factory.CreateDbContext())
         {
@@ -207,7 +242,6 @@ public class NfoHistoryServiceTests
         var service = new NfoHistoryService(factory, nfo.Client, gate);
         using var vacuum = await gate.EnterExclusiveAsync();
 
-        await Assert.ThrowsAsync<DatabaseMaintenanceException>(() => service.SaveAsync(movieId, "<movie>v1</movie>"));
         await Assert.ThrowsAsync<DatabaseMaintenanceException>(() => service.SaveIfUnchangedAsync(movieId, "<movie>v0</movie>", "<movie>v1</movie>"));
 
         Assert.Equal("<movie>v0</movie>", nfo.Content);
