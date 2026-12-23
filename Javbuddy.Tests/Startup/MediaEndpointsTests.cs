@@ -1,5 +1,11 @@
 using System.Net;
+using Javbuddy.Data;
+using Javbuddy.Models;
+using Javbuddy.Services.Images;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using SkiaSharp;
 
 namespace Javbuddy.Tests.Startup;
 
@@ -22,6 +28,37 @@ public sealed class MediaEndpointsTests(ApiAppFactory factory) : IClassFixture<A
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.NotEqual("text/html", response.Content.Headers.ContentType?.MediaType);
         Assert.Empty(await response.Content.ReadAsByteArrayAsync());
+    }
+
+    [Theory]
+    [InlineData("?v=639000000000000000", true)]
+    [InlineData("", false)]
+    // What an actor without a portrait has every time, so not one version of anything.
+    [InlineData("?v=0", false)]
+    public async Task ActorImage_IsKeptForGoodByTheBrowser_OnlyUnderAVersionedUrl(string query, bool keptForGood)
+    {
+        int actorId;
+        using (var scope = factory.Services.CreateScope())
+        {
+            await using var db = await scope.ServiceProvider.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync();
+            var actor = new Actor { FirstName = "Noa", LastName = Guid.NewGuid().ToString("N") };
+            db.Actors.Add(actor);
+            await db.SaveChangesAsync();
+            actorId = actor.Id;
+
+            using var bitmap = new SKBitmap(300, 300);
+            bitmap.Erase(SKColors.LimeGreen);
+            using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+            await scope.ServiceProvider.GetRequiredService<IActorImageCacheService>().SaveCustomImageAsync(actorId, png.ToArray());
+        }
+
+        var response = await factory.CreateClient().GetAsync($"/actor-image/{actorId}/thumb{query}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var cacheControl = response.Headers.CacheControl!;
+        Assert.Equal(keptForGood ? TimeSpan.FromDays(365) : null, cacheControl.MaxAge);
+        Assert.Equal(keptForGood, cacheControl.Extensions.Any(e => e.Name == "immutable"));
+        Assert.Equal(!keptForGood, cacheControl.NoCache);
     }
 
     [Theory]
