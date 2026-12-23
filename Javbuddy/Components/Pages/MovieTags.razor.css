@@ -80,7 +80,7 @@
     min-width: 0;
 }
 
-@media (max-width: 640.98px) {
+@media (max-width: 1023.98px) {
     .tags-layout {
         flex-direction: column;
     }

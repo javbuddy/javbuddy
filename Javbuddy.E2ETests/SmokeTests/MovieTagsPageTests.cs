@@ -116,10 +116,9 @@ public class MovieTagsPageTests(E2EFixture fixture)
     }
 
     [Fact]
-    // The table is wider than the panel beside the rail here: it scrolls sideways in its own box, as it did before
-    // it was windowed, rather than the whole page; and that box mustn't become Virtualize's scroll container, which
+    // Each row wraps, so nothing is cut off; and the table's box mustn't become Virtualize's scroll container, which
     // would render every row.
-    public async Task TagsTable_OnAWindowNarrowerThanTheTable_ScrollsSidewaysInItsBox_AndStaysWindowed()
+    public async Task TagsTable_OnANarrowWindow_FitsItsBox_AndStaysWindowed()
     {
         var ids = await SeedTagsAsync(Enumerable.Range(0, 300).Select(i => $"E2EWIN {i:D4}"));
         try
@@ -131,8 +130,8 @@ public class MovieTagsPageTests(E2EFixture fixture)
             await Expect(firstName).ToHaveTextAsync("E2EWIN 0000");
 
             Assert.Equal(700, await page.EvaluateAsync<int>("() => document.documentElement.scrollWidth"));
-            Assert.True(await page.EvaluateAsync<bool>("() => { const box = document.querySelector('.tags-table-scroll'); box.scrollLeft = 10000; return box.scrollLeft > 0; }"),
-                "The table should scroll sideways in its own box.");
+            Assert.False(await page.EvaluateAsync<bool>("() => { const box = document.querySelector('.tags-table-scroll'); box.scrollLeft = 10000; return box.scrollLeft > 0; }"),
+                "The table is wider than its box.");
             var rows = await page.Locator(".movie-tags-table tbody tr td:nth-child(2)").CountAsync();
             Assert.True(rows < 100, $"{rows} of 300 rows rendered: the table isn't windowed.");
 

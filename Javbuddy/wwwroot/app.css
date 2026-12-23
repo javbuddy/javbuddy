@@ -105,7 +105,9 @@ h1:focus {
     color: var(--jb-dark-text);
 }
 
-:root[data-theme="dark"] a,
+/* :where() keeps this as weak as the light theme's plain `a`, so a link with a color of its own (a button, a badge,
+   a card, a toolbar link) keeps it in the dark theme too. */
+:where(:root[data-theme="dark"]) a,
 :root[data-theme="dark"] .btn-link {
     color: #6ea8fe;
 }
@@ -182,7 +184,8 @@ h1:focus {
     border-color: #4a5062;
 }
 
-:root[data-theme="dark"] .btn-outline-secondary:hover {
+:root[data-theme="dark"] .btn-outline-secondary:hover,
+:root[data-theme="dark"] .btn-outline-secondary:focus-visible {
     background-color: var(--jb-dark-hover);
     border-color: #4a5062;
     color: #ffffff;
