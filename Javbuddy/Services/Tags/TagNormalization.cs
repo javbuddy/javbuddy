@@ -365,14 +365,24 @@ public static class TagNormalization
             && !db.SceneActorTags.Any(link => link.TagId == t.Id)
             && !db.HighlightActorTags.Any(link => link.TagId == t.Id)
             && !db.ApexActorTags.Any(link => link.TagId == t.Id));
-        var unusedIds = await unused.Select(t => t.Id).ToListAsync(ct);
-        if (unusedIds.Count == 0) return;
+        while (true)
+        {
+            // Both steps or neither, or a tag that stays would lose its subtags.
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            var unusedIds = await unused.Select(t => t.Id).ToListAsync(ct);
+            if (unusedIds.Count == 0) return;
 
-        // Its subtags move to the top level.
-        await db.Tags.Where(t => t.ParentTagId != null && unusedIds.Contains(t.ParentTagId.Value))
-            .ExecuteUpdateAsync(s => s.SetProperty(t => t.ParentTagId, (int?)null), ct);
-        // Checked again by the delete itself: a clip can be given a tag without the catalog lock.
-        await unused.Where(t => unusedIds.Contains(t.Id)).ExecuteDeleteAsync(ct);
+            // Its subtags move to the top level.
+            await db.Tags.Where(t => t.ParentTagId != null && unusedIds.Contains(t.ParentTagId.Value))
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.ParentTagId, (int?)null), ct);
+            // Checked again by the delete itself: a clip can be given a tag without the catalog lock. If one was, that tag
+            // stays, so this starts over without it.
+            if (await unused.Where(t => unusedIds.Contains(t.Id)).ExecuteDeleteAsync(ct) == unusedIds.Count)
+            {
+                await transaction.CommitAsync(ct);
+                return;
+            }
+        }
     }
 
     /// <summary>Read-only variant for the TorrentSort review step, before a Movie row even

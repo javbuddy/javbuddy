@@ -216,6 +216,37 @@ public sealed class TagLibraryPassInterleavingTests
         Assert.Contains("Old", await library.TagNamesAsync());
     }
 
+    /// <summary>Pruning first moves the tag's subtags to the top level. A tag that stays after all must keep them.</summary>
+    [Fact]
+    public async Task APassThatFailsWhilePruning_LeavesTheSubtagsWhereTheyWere()
+    {
+        var pruning = new BeforePruning();
+        using var library = await Library.SeedAsync(pruning);
+        await library.SaveAsync(db => db.Tags.Add(new Tag { Name = "Older", ParentTagId = library.Tag("Old") }));
+        pruning.Run = () => throw new InvalidOperationException("boom");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => library.ApplyAsync());
+
+        Assert.Equal([library.Tag("Old")], await library.ReadAsync(db => db.Tags.Where(t => t.Name == "Older").Select(t => t.ParentTagId)));
+    }
+
+    /// <inheritdoc cref="APassThatFailsWhilePruning_LeavesTheSubtagsWhereTheyWere"/>
+    [PostgresFact]
+    public async Task ASupersededTag_PutOnAClipWhilePruning_KeepsItsSubtags()
+    {
+        var pruning = new BeforePruning();
+        using var library = await Library.SeedAsync(pruning);
+        await library.SaveAsync(db => db.Tags.Add(new Tag { Name = "Older", ParentTagId = library.Tag("Old") }));
+        pruning.Run = () => library.SaveAsync(db =>
+            db.MovieHighlights.Add(new MovieHighlight { MovieId = library.Movie(1), StartSeconds = 200, EndSeconds = 210, HighlightTags = { new HighlightTag { TagId = library.Tag("Old") } } }));
+
+        await library.ApplyAsync();
+
+        Assert.Null(pruning.Run);
+        Assert.Equal([library.Tag("Old")], await library.ReadAsync(db => db.Tags.Where(t => t.Name == "Older").Select(t => t.ParentTagId)));
+        Assert.DoesNotContain("Junk", await library.TagNamesAsync());
+    }
+
     [Fact]
     public async Task AnActorTagInUse_OnTheIgnoreList_IsNotPruned()
     {
@@ -302,7 +333,7 @@ public sealed class TagLibraryPassInterleavingTests
         private Dictionary<string, int> tagIds = [];
         private readonly List<int> movieIds = [], sceneIds = [], apexIds = [];
 
-        private Library() => Factory = TestDbContextFactory.WithConnectionPerContext(hooks, hooks.Saves);
+        private Library(IInterceptor[] interceptors) => Factory = TestDbContextFactory.WithConnectionPerContext([hooks, hooks.Saves, .. interceptors]);
 
         public TestDbContextFactory Factory { get; }
         public TagService Tags => TestServices.TagService(Factory, Substitute.For<INfoSyncService>());
@@ -315,9 +346,9 @@ public sealed class TagLibraryPassInterleavingTests
         public int Scene(int number) => sceneIds[number - 1];
         public int Apex(int number) => apexIds[number - 1];
 
-        public static async Task<Library> SeedAsync()
+        public static async Task<Library> SeedAsync(params IInterceptor[] interceptors)
         {
-            var library = new Library();
+            var library = new Library(interceptors);
             await using var db = await library.Factory.CreateDbContextAsync();
             var tags = new[] { "Drama", "Junk", "Old", "New", "Comedy", "Play" }.ToDictionary(n => n, n => new Tag { Name = n });
             tags["Solo"] = new Tag { Name = "Solo", ParentTag = tags["Play"] };
@@ -427,6 +458,23 @@ public sealed class TagLibraryPassInterleavingTests
         }
 
         public void Dispose() => Factory.Dispose();
+    }
+
+    /// <summary>Runs something once, right before the pass deletes the tags it prunes.</summary>
+    private sealed class BeforePruning : DbCommandInterceptor
+    {
+        public Func<Task>? Run { get; set; }
+
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Run is { } run && command.CommandText.StartsWith("DELETE FROM \"Tags\"", StringComparison.Ordinal))
+            {
+                Run = null;
+                await run();
+            }
+            return result;
+        }
     }
 
     /// <summary>Runs something once when the pass opens the transaction of a given chunk. It holds the catalog lock then.</summary>
