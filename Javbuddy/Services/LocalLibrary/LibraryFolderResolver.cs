@@ -56,6 +56,13 @@ public interface ILibraryFolderResolver
     /// then by the code within a longer name ("ABCD-123" for "ABCD-123-F"), then zero-padding tolerant.
     /// Both null when no root has one, or when the code isn't a single safe path segment.</summary>
     Task<(string? Root, string? Folder)> ResolveMovieFolderWithRootAsync(string code, CancellationToken ct = default);
+
+    /// <summary>Until the result is disposed, this resolver keeps each root's folder index from its first lookup instead
+    /// of walking the root again every <see cref="LibraryFolderIndexCache.Lifetime"/>. For a run over the whole library
+    /// that lasts much longer than that (the Image Cache task): most of its lookups are of movies without a folder,
+    /// which always go to the index. A folder named exactly after its code is still found the moment it appears; one
+    /// with a longer name that appears during the run is found by the next run.</summary>
+    IDisposable HoldFolderIndexes();
 }
 
 /// <summary>Reads local library root paths from environment variables / appsettings.
@@ -78,6 +85,9 @@ public class LibraryFolderResolver(
     LibraryFolderIndexCache folderIndexes,
     LocalLibraryRootPathsCache rootPathsCache) : ILibraryFolderResolver
 {
+    // Set while HoldFolderIndexes is in effect. This resolver is scoped, so only the run that asked for it sees them.
+    private Dictionary<string, Task<LibraryFolderIndex>>? heldIndexes;
+
     public async Task<List<string>> GetRootPathsAsync(CancellationToken ct = default)
     {
         var envPaths = LocalLibraryEnvConfig.GetRootPaths(configuration);
@@ -139,7 +149,7 @@ public class LibraryFolderResolver(
         foreach (var root in await GetRootPathsAsync(ct))
         {
             if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) continue;
-            indexes.Add(await GetRootFolderIndexAsync(root, ct));
+            indexes.Add((await GetRootFolderIndexAsync(root, ct)).Folders);
         }
 
         var names = indexes.SelectMany(index => index.Where(IsFolderName)).Select(e => e.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -162,9 +172,7 @@ public class LibraryFolderResolver(
         return folders;
     }
 
-    /// <summary>Whether an index entry is a folder's whole name, rather than the code within it.</summary>
-    private static bool IsFolderName(KeyValuePair<string, string> entry) =>
-        string.Equals(Path.GetFileName(entry.Value), entry.Key, StringComparison.OrdinalIgnoreCase);
+    private static bool IsFolderName(KeyValuePair<string, string> entry) => LibraryFolderIndex.IsFolderName(entry);
 
     public async Task<string?> ResolveRootForCodeAsync(string code, CancellationToken ct = default)
     {
@@ -206,7 +214,7 @@ public class LibraryFolderResolver(
         foreach (var root in roots)
         {
             if (string.IsNullOrWhiteSpace(root)) continue;
-            if (!(await GetRootFolderIndexAsync(root, ct)).TryGetValue(code, out var match)) continue;
+            if (!(await GetRootFolderIndexAsync(root, ct)).Folders.TryGetValue(code, out var match)) continue;
             if (IsFolderName(new(code, match))) return (root, match);
             withinName ??= (root, match);
         }
@@ -223,13 +231,10 @@ public class LibraryFolderResolver(
         foreach (var root in roots)
         {
             if (string.IsNullOrWhiteSpace(root)) continue;
-            foreach (var entry in await GetRootFolderIndexAsync(root, ct))
-            {
-                if (CodeNormalization.GetZeroPaddingToleranceKey(entry.Key) != paddingKey) continue;
-                // As above, and as LibraryRescanTask.FindClaimedFolders decides whose folder it is.
-                if (IsFolderName(entry)) return (root, entry.Value);
-                withinName ??= (root, entry.Value);
-            }
+            if (!(await GetRootFolderIndexAsync(root, ct)).ByPaddingKey.TryGetValue(paddingKey, out var entry)) continue;
+            // As above, and as LibraryRescanTask.FindClaimedFolders decides whose folder it is.
+            if (IsFolderName(entry)) return (root, entry.Value);
+            withinName ??= (root, entry.Value);
         }
 
         return withinName is { } padded ? padded : (null, null);
@@ -243,10 +248,35 @@ public class LibraryFolderResolver(
     // exact-name Directory.Exists fast path above is deliberately left uncached, so a folder that
     // was just created (by the torrent sorter, which names them exactly after the code) is still
     // picked up immediately rather than after the TTL.
-    private Task<IReadOnlyDictionary<string, string>> GetRootFolderIndexAsync(string root, CancellationToken ct) =>
-        folderIndexes.GetAsync(root, BuildRootFolderIndex, ct);
+    private Task<LibraryFolderIndex> GetRootFolderIndexAsync(string root, CancellationToken ct)
+    {
+        if (heldIndexes is not { } held) return folderIndexes.GetAsync(root, BuildRootFolderIndex, ct);
 
-    private static Dictionary<string, string> BuildRootFolderIndex(string root)
+        lock (held)
+        {
+            // One that failed (the root went offline mid-walk) is asked for again rather than kept.
+            if (!held.TryGetValue(root, out var index) || index.IsFaulted || index.IsCanceled)
+            {
+                held[root] = index = folderIndexes.GetAsync(root, BuildRootFolderIndex, CancellationToken.None);
+            }
+            return index.WaitAsync(ct);
+        }
+    }
+
+    public IDisposable HoldFolderIndexes()
+    {
+        heldIndexes ??= new Dictionary<string, Task<LibraryFolderIndex>>(StringComparer.Ordinal);
+        return new HeldIndexes(this);
+    }
+
+    private sealed class HeldIndexes(LibraryFolderResolver resolver) : IDisposable
+    {
+        public void Dispose() => resolver.heldIndexes = null;
+    }
+
+    private static LibraryFolderIndex BuildRootFolderIndex(string root) => new(ListRootFolders(root));
+
+    private static Dictionary<string, string> ListRootFolders(string root)
     {
         var index = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (!Directory.Exists(root)) return index;

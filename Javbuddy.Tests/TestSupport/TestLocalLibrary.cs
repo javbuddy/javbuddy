@@ -57,6 +57,7 @@ public sealed class TestLocalLibrary : ITestLocalLibrary
     public Task<string?> ResolveRootForCodeAsync(string code, CancellationToken ct = default) => folders.ResolveRootForCodeAsync(code, ct);
     public Task<string?> ResolveMovieFolderPathAsync(string code, CancellationToken ct = default) => folders.ResolveMovieFolderPathAsync(code, ct);
     public Task<(string? Root, string? Folder)> ResolveMovieFolderWithRootAsync(string code, CancellationToken ct = default) => folders.ResolveMovieFolderWithRootAsync(code, ct);
+    public IDisposable HoldFolderIndexes() => folders.HoldFolderIndexes();
 
     public Task<string?> GetRawNfoAsync(string code, CancellationToken ct = default) => nfo.GetRawNfoAsync(code, ct);
     public Task<bool> CreateNfoAsync(string code, string content, CancellationToken ct = default) => nfo.CreateNfoAsync(code, content, ct);

@@ -187,6 +187,10 @@ public class ImageCacheTask(
         // With the cache disabled PregenerateAsync is null for every movie, which says nothing about its trickplay.
         var timelinesCached = imageCache.Settings.Mode != ImageCacheMode.Disabled;
 
+        // Each movie's folder is looked up several times below, and a movie without one (every Wanted movie) is only
+        // found missing in the roots' folder index, which would otherwise be walked again every 30 seconds of the run.
+        using var heldIndexes = folderResolver.HoldFolderIndexes();
+
         foreach (var code in codes)
         {
             ct.ThrowIfCancellationRequested();
