@@ -22,7 +22,7 @@ ThreadPool.SetMinThreads(Math.Max(Environment.ProcessorCount * 4, 32), Environme
 var builder = WebApplication.CreateBuilder(args);
 
 // Cache maintenance deletes files under the image cache root, so refuse to start, before anything writes a file, when
-// that root holds (or is) the object store, data directory, backup folder, key folder or content root.
+// that root holds (or is) the object store, data directory, backup folder or content root.
 ImageCachePathGuard.Validate(builder.Configuration, builder.Environment.ContentRootPath);
 
 // The Docker image's program folder is read-only for the app: refuse a storage path that ends up in it.
@@ -34,6 +34,10 @@ var app = builder.Build();
 
 // A malformed setting falls back to its saved value or default; say so once, rather than leave it silently ignored.
 ConfigurationDiagnostics.LogProblems(app.Configuration, app.Logger);
+if (ImageCachePathGuard.FindWarning(app.Configuration, app.Environment.ContentRootPath) is { } cacheWarning)
+{
+    app.Logger.LogWarning("{Warning}", cacheWarning);
+}
 
 // Make sure SQLITE_TMPDIR exists and drop temp leftovers from a crashed or killed earlier run.
 StartupTempFiles.Prepare(

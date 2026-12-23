@@ -4,7 +4,7 @@ using Microsoft.Extensions.Configuration;
 namespace Javbuddy.Tests.Services.Images;
 
 /// <summary>Regression for #265 and #317: the app refuses to start when the image cache root holds a durable location,
-/// also through a symbolic link. Only the link tests create anything, in a temp folder.</summary>
+/// and warns when it holds the key folder or reaches one through a symbolic link. Only the link tests create anything, in a temp folder.</summary>
 public sealed class ImageCachePathGuardTests : IDisposable
 {
     private readonly string baseDir = Path.Combine(Path.GetTempPath(), "javbuddy-guard-" + Guid.NewGuid().ToString("N"));
@@ -34,20 +34,32 @@ public sealed class ImageCachePathGuardTests : IDisposable
         return Directory.CreateSymbolicLink(Path.Combine(baseDir, name), target).FullName;
     }
 
-    private string RefusalOf(IConfiguration configuration) =>
-        Assert.Throws<InvalidOperationException>(() => ImageCachePathGuard.Validate(configuration, ContentRoot)).Message;
+    /// <summary>The warning for a setup that must still start.</summary>
+    private string WarningOf(IConfiguration configuration)
+    {
+        ImageCachePathGuard.Validate(configuration, ContentRoot);
+        var warning = ImageCachePathGuard.FindWarning(configuration, ContentRoot);
+        Assert.NotNull(warning);
+        return warning;
+    }
+
+    private void AssertFine(IConfiguration configuration)
+    {
+        ImageCachePathGuard.Validate(configuration, ContentRoot);
+        Assert.Null(ImageCachePathGuard.FindWarning(configuration, ContentRoot));
+    }
 
     [Theory]
     [InlineData("")]
     [InlineData("keys")]
-    public void Validate_Throws_WhenTheKeyRingIsInOrIsTheCache(string subfolder)
+    public void OnlyWarns_WhenTheKeyRingIsInOrIsTheCache(string subfolder)
     {
         var cache = Path.Combine(baseDir, "cache");
 
-        var message = RefusalOf(Config(cache: cache, keys: Path.Combine(cache, subfolder)));
+        var message = WarningOf(Config(cache: cache, keys: Path.Combine(cache, subfolder)));
 
         Assert.Contains("DataProtection__KeysPath", message);
-        Assert.Contains("move each folder named above out of it, with its files", message);
+        Assert.Contains($"'{cache}'", message);
     }
 
     [Theory]
@@ -58,7 +70,7 @@ public sealed class ImageCachePathGuardTests : IDisposable
     public void Validate_Passes_ForAKeyRingThatIsUnsetOrElsewhere(string? keys)
     {
         if (!string.IsNullOrWhiteSpace(keys)) keys = Path.Combine(baseDir, keys);
-        ImageCachePathGuard.Validate(Config(cache: Path.Combine(baseDir, "cache"), keys: keys), ContentRoot);
+        AssertFine(Config(cache: Path.Combine(baseDir, "cache"), keys: keys));
     }
 
     [Fact]
@@ -66,34 +78,34 @@ public sealed class ImageCachePathGuardTests : IDisposable
     {
         var relative = Path.Combine("guard-" + Guid.NewGuid().ToString("N"), "keys");
 
-        RefusalOf(Config(cache: Path.GetDirectoryName(Path.GetFullPath(relative)), keys: relative));
-        ImageCachePathGuard.Validate(Config(cache: Path.Combine(baseDir, "cache"), keys: relative), ContentRoot);
+        WarningOf(Config(cache: Path.GetDirectoryName(Path.GetFullPath(relative)), keys: relative));
+        AssertFine(Config(cache: Path.Combine(baseDir, "cache"), keys: relative));
     }
 
     [Fact]
-    public void Validate_Throws_WhenADurableFolderReachesTheCacheThroughALink()
+    public void OnlyWarns_WhenADurableFolderReachesTheCacheThroughALink()
     {
         if (OperatingSystem.IsWindows()) return;
         var cache = Folder("cache");
         var data = Link("data", cache);
 
         // objects doesn't exist yet: only its parent is a link.
-        var message = RefusalOf(Config(cache: cache, objects: Path.Combine(data, "objects")));
+        var message = WarningOf(Config(cache: cache, objects: Path.Combine(data, "objects")));
 
         Assert.Contains($"'{Path.Combine(data, "objects")}'", message);
         Assert.Contains(Path.Combine("cache", "objects") + "' through a symbolic link", message);
     }
 
     [Fact]
-    public void Validate_Throws_WhenTheCacheIsALinkToAFolderHoldingDurableData()
+    public void OnlyWarns_WhenTheCacheIsALinkToAFolderHoldingDurableData()
     {
         if (OperatingSystem.IsWindows()) return;
         var volume = Folder("volume");
 
-        var message = RefusalOf(Config(cache: Link("cache", volume) + Path.DirectorySeparatorChar, objects: Path.Combine(volume, "objects")));
+        var message = WarningOf(Config(cache: Link("cache", volume) + Path.DirectorySeparatorChar, objects: Path.Combine(volume, "objects")));
 
-        Assert.Contains("it contains the object store", message);
-        Assert.Contains("same directory", RefusalOf(Config(cache: Path.Combine(baseDir, "cache"), backups: volume)));
+        Assert.Contains("also holds the object store", message);
+        Assert.Contains("the backup folder", WarningOf(Config(cache: Path.Combine(baseDir, "cache"), backups: volume)));
     }
 
     [Fact]
@@ -104,9 +116,9 @@ public sealed class ImageCachePathGuardTests : IDisposable
         var objects = Link("objects", Folder("disk1", "cache-objects"));
         var backups = Link("backups", Path.Combine(baseDir, "not-mounted"));
 
-        ImageCachePathGuard.Validate(Config(cache: cache, objects: objects, backups: backups, keys: Path.Combine(baseDir, "keys")), ContentRoot);
+        AssertFine(Config(cache: cache, objects: objects, backups: backups, keys: Path.Combine(baseDir, "keys")));
         // The cache inside a durable folder stays allowed, also through a link.
-        ImageCachePathGuard.Validate(Config(cache: Link("linked-cache", Folder("data", "cache"))), ContentRoot);
+        AssertFine(Config(cache: Link("linked-cache", Folder("data", "cache"))));
     }
 
     [Fact]
@@ -114,7 +126,7 @@ public sealed class ImageCachePathGuardTests : IDisposable
     {
         if (!OperatingSystem.IsLinux()) return;
 
-        ImageCachePathGuard.Validate(Config(cache: Folder("Volume"), objects: Folder("volume", "objects")), ContentRoot);
+        AssertFine(Config(cache: Folder("Volume"), objects: Folder("volume", "objects")));
     }
 
     [Fact]
@@ -126,7 +138,7 @@ public sealed class ImageCachePathGuardTests : IDisposable
         File.SetUnixFileMode(locked, UnixFileMode.None);
         try
         {
-            ImageCachePathGuard.Validate(Config(cache: Folder("cache"), objects: Path.Combine(locked, "objects")), ContentRoot);
+            AssertFine(Config(cache: Folder("cache"), objects: Path.Combine(locked, "objects")));
         }
         finally
         {
@@ -137,21 +149,21 @@ public sealed class ImageCachePathGuardTests : IDisposable
     [Fact]
     public void Validate_Passes_ForDisjointPaths()
     {
-        ImageCachePathGuard.Validate(Config(cache: Path.Combine(baseDir, "cache")), ContentRoot);
+        AssertFine(Config(cache: Path.Combine(baseDir, "cache")));
     }
 
     [Fact]
     public void Validate_Passes_ForTheDefaultCacheInsideTheContentRoot()
     {
         // The reverse case — the cache inside a durable folder — is the default <ContentRoot>/cache and stays allowed.
-        ImageCachePathGuard.Validate(Config(database: Path.Combine(ContentRoot, "Javbuddy.db")), ContentRoot);
+        AssertFine(Config(database: Path.Combine(ContentRoot, "Javbuddy.db")));
     }
 
     [Fact]
     public void Validate_Passes_ForASiblingWhoseNameStartsWithTheCacheName()
     {
         // /x/cache must not be taken to contain /x/cache-objects.
-        ImageCachePathGuard.Validate(Config(cache: Path.Combine(baseDir, "cache"), objects: Path.Combine(baseDir, "cache-objects")), ContentRoot);
+        AssertFine(Config(cache: Path.Combine(baseDir, "cache"), objects: Path.Combine(baseDir, "cache-objects")));
     }
 
     [Fact]
