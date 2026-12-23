@@ -14,9 +14,15 @@ Conventions:
 ### Added
 
 - **Discover can scan 18 more studio sites.** Attackers, BeFree, Chijo Heaven, Das!, E-BODY, Fitch, Hajime Kikaku, HHH Group, Honnaka, Madonna, M Girls' Lab, Muku, M's Video Group, OPPAI, PREMIUM, ROOKIE, Tameike Goro and WANZ FACTORY join S1, MOODYZ, kawaii and Idea Pocket. Like those, each is off until you enable it in Settings > Metadata > Studio sources, where a few have a shorter name: ChijoHeaven, Das, HHH, MkoLabo (M Girls' Lab), MVG (M's Video Group) and Wanz.
+- **Discover has search, filters and sorting.** Search by code, title or actress; show only released or upcoming titles, only the studios you pick, or with **My actors** only releases crediting an actress in your library. Sort by release date, when it was found, code or how many of your actors it has, and turn off **Group by studio** for one combined list. The view is remembered in your browser.
+
+### Changed
+
+- **Discover's Scan Now is beside the page title**, and the studio logos start as one row (two on a phone) with a button that shows the rest.
 
 ### Fixed
 
+- **Discover's scan messages no longer stay until the next scan.** The scan result and a scan error can be closed, and a cancelled scan leaves no message behind.
 - **Discover shows actresses a studio's site lists without a link.** A name the site printed as plain text was left out of the release's cast.
 - **A Discover scan no longer fails when a new code is listed twice.** Two sites, or one site's released and pre-order lists, naming the same new release made saving fail and lost the whole scan's results. The first listing is now kept.
 

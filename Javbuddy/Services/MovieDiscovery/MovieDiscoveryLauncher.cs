@@ -10,11 +10,13 @@ public sealed class MovieDiscoveryLauncher(
     BackgroundJobRunner jobs, TaskActivityTracker activities, TimeProvider timeProvider, ILogger<MovieDiscoveryLauncher> logger)
     : UserJobLauncher(jobs, activities, timeProvider, logger)
 {
-    /// <summary>The last scan's counts; null when it didn't complete, and while another runs.</summary>
+    /// <summary>The last scan's counts; null when it didn't complete, while another runs, and once dismissed.</summary>
     public MovieDiscoveryScanResult? LastResult { get; private set; }
 
     /// <summary>How many scans completed since the app started.</summary>
     public int CompletedScans { get; private set; }
+
+    protected override void OnOutcomeDismissed() => LastResult = null;
 
     /// <summary>Starts a scan; false when one is already running.</summary>
     public bool TryScan() => TryStart(

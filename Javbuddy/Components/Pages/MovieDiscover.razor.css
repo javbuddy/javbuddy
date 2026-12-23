@@ -3,20 +3,78 @@
     align-items: center;
     justify-content: space-between;
     gap: 0.6rem;
-    flex-wrap: wrap;
-    margin-bottom: 1.5rem;
+    margin-bottom: 1rem;
 }
 
-/* Beside the title, the button at the right edge. */
-.discover-top-bar-logos {
+.discover-toolbar {
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+}
+
+.discover-search {
+    width: 220px;
+}
+
+.discover-clear-filters {
+    padding: 0;
+}
+
+/* On a phone the Sort button wraps onto the line below, where the open Studio menu has to cover it. */
+.discover-toolbar .sort-dropdown-wrapper.is-open {
+    z-index: 41;
+}
+
+.discover-inline-progress {
+    margin-bottom: 1rem;
+}
+
+@media (max-width: 575.98px) {
+    .discover-search {
+        width: 100%;
+    }
+}
+
+/* Collapsed, the logos and their "+N more" button fit one row (two on a phone); expanded, they wrap. */
+.discover-logos {
+    container-type: inline-size;
+    margin-bottom: 1.25rem;
+}
+
+.discover-logo-row {
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.75rem;
-    margin-right: auto;
+}
+
+.discover-logo-more {
+    display: none;
+    padding: 0.3rem 0.8rem;
+    border: 1px solid #c4cad2;
+    border-radius: 1.25rem;
+    background: none;
+    color: inherit;
+    font-size: 0.85rem;
+}
+
+.discover-logo-more:hover {
+    background-color: rgba(0, 0, 0, 0.06);
+}
+
+:root[data-theme="dark"] .discover-logo-more {
+    border-color: #3a3f4b;
+}
+
+:root[data-theme="dark"] .discover-logo-more:hover {
+    background-color: rgba(255, 255, 255, 0.08);
 }
 
 .discover-top-bar-logo-link {
     display: block;
+    flex: none;
     border-radius: 4px;
     padding: 0.2rem;
     line-height: 0;
@@ -26,6 +84,57 @@
 .discover-top-bar-logo-link:hover,
 .discover-top-bar-logo-link:focus-visible {
     background-color: rgba(0, 0, 0, 0.06);
+}
+
+/* A logo takes up to 119px with its gap, the button about 110px. */
+@container (max-width: 599.98px) {
+    .discover-logo-row:not(.is-expanded) .discover-top-bar-logo-link:nth-child(n+4) {
+        display: none;
+    }
+
+    .discover-logo-more-3 {
+        display: block;
+    }
+}
+
+@container (min-width: 600px) and (max-width: 839.98px) {
+    .discover-logo-row:not(.is-expanded) .discover-top-bar-logo-link:nth-child(n+5) {
+        display: none;
+    }
+
+    .discover-logo-more-4 {
+        display: block;
+    }
+}
+
+@container (min-width: 840px) and (max-width: 1079.98px) {
+    .discover-logo-row:not(.is-expanded) .discover-top-bar-logo-link:nth-child(n+7) {
+        display: none;
+    }
+
+    .discover-logo-more-6 {
+        display: block;
+    }
+}
+
+@container (min-width: 1080px) and (max-width: 1439.98px) {
+    .discover-logo-row:not(.is-expanded) .discover-top-bar-logo-link:nth-child(n+9) {
+        display: none;
+    }
+
+    .discover-logo-more-8 {
+        display: block;
+    }
+}
+
+@container (min-width: 1440px) {
+    .discover-logo-row:not(.is-expanded) .discover-top-bar-logo-link:nth-child(n+12) {
+        display: none;
+    }
+
+    .discover-logo-more-11 {
+        display: block;
+    }
 }
 
 .discover-top-bar-logo {
@@ -39,7 +148,15 @@
     display: flex;
     align-items: center;
     gap: 0.6rem;
-    flex-wrap: wrap;
+    min-width: 0;
+}
+
+/* A long studio name is cut off rather than pushing Cancel off a phone's screen. */
+.scan-progress-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .discover-section-title {

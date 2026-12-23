@@ -1,5 +1,7 @@
+using AngleSharp.Dom;
 using Bunit;
 using Javbuddy.Components.Pages;
+using Javbuddy.Components.Pages.MovieDiscoverSections;
 using Javbuddy.Components.Shared;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
@@ -51,6 +53,32 @@ public class MovieDiscoverTests : BunitContext
         cut.WaitForAssertion(() => Assert.Contains("SIVR-501", cut.Find("article.discover-candidate-card").TextContent));
         Assert.Contains("1 new candidate", cut.Markup);
         Assert.False(token.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task AScansOutcome_CanBeDismissed_AndACancelledOneLeavesNoMessage()
+    {
+        var discoveryService = Substitute.For<IMovieDiscoveryService>();
+        discoveryService.GetCandidateSectionsAsync(Arg.Any<CancellationToken>()).Returns([]);
+        discoveryService.RunScanAsync(Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
+            .Returns(new MovieDiscoveryScanResult(TotalFound: 1, NewCount: 1, AlreadyTrackedCount: 0));
+        Services.AddSingleton(discoveryService);
+        var cut = Render<MovieDiscover>();
+
+        await cut.InvokeAsync(() => cut.Find("button.btn-primary").Click());
+        cut.WaitForAssertion(() => Assert.Contains("Scan complete", cut.Find(".alert").TextContent));
+        await cut.InvokeAsync(() => cut.Find(".alert .btn-close").Click());
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".alert")));
+
+        discoveryService.RunScanAsync(Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            await Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>());
+            return new MovieDiscoveryScanResult(0, 0, 0);
+        });
+        await cut.InvokeAsync(() => cut.Find("button.btn-primary").Click());
+        await cut.InvokeAsync(() => cut.Find(".discover-top-bar-actions .btn-outline-danger").Click());
+        cut.WaitForAssertion(() => Assert.Contains("Scan Now", cut.Find(".discover-top-bar-actions").TextContent));
+        Assert.Empty(cut.FindAll(".alert"));
     }
 
     private void SetDiscoveryEnabled(bool enabled)
@@ -208,7 +236,7 @@ public class MovieDiscoverTests : BunitContext
     }
 
     [Fact]
-    public void MovieDiscover_TopBar_ShowsOneLogoPerStudioWithALogoAndTheScanButtonOnTheRight()
+    public void MovieDiscover_ShowsTheScanButtonBesideTheTitle_AndOneLogoPerStudioWithALogo()
     {
         var discoveryService = Substitute.For<IMovieDiscoveryService>();
         discoveryService.GetCandidateSectionsAsync(Arg.Any<CancellationToken>()).Returns(
@@ -222,7 +250,7 @@ public class MovieDiscoverTests : BunitContext
 
         var topBar = cut.Find(".discover-top-bar");
         Assert.Equal("Discover", topBar.QuerySelector("h1")!.TextContent);
-        var logos = topBar.QuerySelectorAll("img.discover-top-bar-logo");
+        var logos = cut.FindAll(".discover-logo-row img.discover-top-bar-logo");
         Assert.Single(logos);
         Assert.Equal("/studio-logos/s1.png", logos[0].GetAttribute("src"));
 
@@ -255,6 +283,93 @@ public class MovieDiscoverTests : BunitContext
         var targetSection = cut.Find($"#{href!.Split('#')[1]}");
         Assert.Contains("discover-studio-section", targetSection.ClassList);
         Assert.Contains("S1 NO.1 STYLE", targetSection.TextContent);
+    }
+
+    private IRenderedComponent<MovieDiscover> RenderTwoStudios()
+    {
+        var discoveryService = Substitute.For<IMovieDiscoveryService>();
+        discoveryService.GetCandidateSectionsAsync(Arg.Any<CancellationToken>()).Returns(
+        [
+            Section("S1", "S1 NO.1 STYLE", "/studio-logos/s1.png",
+                View(Candidate(1, "SIVR-501"), [new("白石透羽", 42, "Shiraishi Tou")]), View(Candidate(2, "SIVR-502", isUpcoming: true))),
+            Section("Moodyz", "MOODYZ", "/studio-logos/moodyz.png", View(Candidate(3, "MIDV-001"), [new("Someone", null, null)])),
+        ]);
+        Services.AddSingleton(discoveryService);
+        return Render<MovieDiscover>();
+    }
+
+    private static IElement Button(IRenderedComponent<MovieDiscover> cut, string text) =>
+        cut.FindAll("button").First(b => b.TextContent.Trim() == text);
+
+    private static IEnumerable<string> ShownCodes(IRenderedComponent<MovieDiscover> cut) =>
+        cut.FindAll(".discover-candidate-code").Select(c => c.TextContent);
+
+    [Fact]
+    public async Task MyActors_LeavesTheTrackedReleases_SaysWhatItHid_SavesTheView_AndClears()
+    {
+        var cut = RenderTwoStudios();
+        Assert.Empty(cut.FindAll(".discover-filter-summary"));
+
+        await cut.InvokeAsync(() => Button(cut, "My actors").Click());
+
+        Assert.Equal(["SIVR-501"], ShownCodes(cut));
+        Assert.Single(cut.FindAll(".discover-logo-row a"));
+        var summary = cut.Find(".discover-filter-summary").TextContent;
+        Assert.Contains("1 of 3", summary);
+        Assert.Contains("1 hidden with no actress listed", summary);
+        var saved = JSInterop.Invocations["lsJsonCookie.set"].Last();
+        Assert.Equal(DiscoverViewState.CookieName, saved.Arguments[0]);
+        Assert.Contains("\"MyActorsOnly\":true", (string)saved.Arguments[1]!);
+
+        await cut.InvokeAsync(() => Button(cut, "Clear filters").Click());
+
+        Assert.Equal(3, ShownCodes(cut).Count());
+    }
+
+    [Fact]
+    public async Task Logos_OfferTheRestPerWidth_AndExpandingIsSaved()
+    {
+        var discoveryService = Substitute.For<IMovieDiscoveryService>();
+        discoveryService.GetCandidateSectionsAsync(Arg.Any<CancellationToken>()).Returns(
+            [.. Enumerable.Range(1, 7).Select(i => Section($"S{i}", $"Studio {i}", $"/studio-logos/{i}.png", View(Candidate(i, $"ABC-00{i}"))))]);
+        Services.AddSingleton(discoveryService);
+        var cut = Render<MovieDiscover>();
+
+        // Seven logos: nothing is left over once eight fit.
+        Assert.Equal(["+4 more", "+3 more", "+1 more"], cut.FindAll(".discover-logo-more").Select(b => b.TextContent.Trim()));
+
+        await cut.InvokeAsync(() => cut.Find(".discover-logo-more").Click());
+
+        Assert.All(cut.FindAll(".discover-logo-more"), b => Assert.Equal("Show fewer", b.TextContent.Trim()));
+        Assert.Contains("is-expanded", cut.Find(".discover-logo-row").ClassList);
+        Assert.Contains("\"LogosExpanded\":true", (string)JSInterop.Invocations["lsJsonCookie.set"].Last().Arguments[1]!);
+    }
+
+    [Fact]
+    public async Task UngroupingStudios_ShowsOneList_WithoutTheJumpLogos()
+    {
+        var cut = RenderTwoStudios();
+
+        await cut.InvokeAsync(() => cut.FindAll("button").First(b => b.TextContent.Contains("Sort:")).Click());
+        await cut.InvokeAsync(() => cut.FindAll(".sort-dropdown-item").First(b => b.TextContent.Contains("Group by studio")).Click());
+
+        Assert.Contains("3 new", Assert.Single(cut.FindAll(".discover-studio-section")).TextContent);
+        Assert.Empty(cut.FindAll(".discover-logo-row"));
+    }
+
+    [Fact]
+    public async Task AStudioPicked_ShowsOnlyIt_AndDismissingItsLastReleaseSaysNothingMatches()
+    {
+        var cut = RenderTwoStudios();
+        await cut.InvokeAsync(() => cut.FindAll("button").First(b => b.TextContent.Trim().StartsWith("Studio", StringComparison.Ordinal)).Click());
+        await cut.InvokeAsync(() => cut.FindAll(".sort-dropdown-item").First(b => b.TextContent.Contains("MOODYZ")).Click());
+        Assert.Equal(["MIDV-001"], ShownCodes(cut));
+
+        await cut.InvokeAsync(() => Button(cut, "Dismiss").Click());
+
+        Assert.Empty(ShownCodes(cut));
+        Assert.Contains("No releases match the selected filters", cut.Markup);
+        Assert.Contains("0 of 2", cut.Find(".discover-filter-summary").TextContent);
     }
 
     [Fact]
