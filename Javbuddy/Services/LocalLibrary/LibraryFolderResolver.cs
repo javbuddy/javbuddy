@@ -223,13 +223,16 @@ public class LibraryFolderResolver(
         foreach (var root in roots)
         {
             if (string.IsNullOrWhiteSpace(root)) continue;
-            foreach (var (folderName, folderPath) in await GetRootFolderIndexAsync(root, ct))
+            foreach (var entry in await GetRootFolderIndexAsync(root, ct))
             {
-                if (CodeNormalization.GetZeroPaddingToleranceKey(folderName) == paddingKey) return (root, folderPath);
+                if (CodeNormalization.GetZeroPaddingToleranceKey(entry.Key) != paddingKey) continue;
+                // As above, and as LibraryRescanTask.FindClaimedFolders decides whose folder it is.
+                if (IsFolderName(entry)) return (root, entry.Value);
+                withinName ??= (root, entry.Value);
             }
         }
 
-        return (null, null);
+        return withinName is { } padded ? padded : (null, null);
     }
 
     // The fallback above used to enumerate a whole root per lookup, and a miss enumerated *every*

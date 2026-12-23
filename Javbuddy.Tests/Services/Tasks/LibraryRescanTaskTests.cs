@@ -278,6 +278,12 @@ public class LibraryRescanTaskTests
     [InlineData("SAVR-01195 [VR]", "SAVR-01195")]
     [InlineData("Studio/" + JavinizerDefaultFolder, "ABCD-123")]
     [InlineData("Home Video", "Home Video")]
+    [InlineData("hhd800.com@ABCD-123", "ABCD-123")]
+    [InlineData("2024-01-05 ABCD-123", "ABCD-123")]
+    [InlineData("heydouga-4017-123", "heydouga-4017-123")]
+    [InlineData("012345_001-1pon", "012345_001")]
+    [InlineData("FC2-PPV-1234567 Title", "FC2-PPV-1234567")]
+    [InlineData("n1234", "n1234")]
     public async Task RunAsync_NewFolder_AddsOneMovie_WithTheCodeInItsName(string folder, string expectedCode)
     {
         using var factory = TestDbContextFactory.WithConnectionPerContext();
@@ -406,6 +412,42 @@ public class LibraryRescanTaskTests
         library.AddFolder("ABCD-123-cd2", "two.mp4");
 
         Assert.Equal(["ABCD-123 Got", "ABCD-123-cd2 Got"], await RescanTwiceAsync(factory, library));
+    }
+
+    [Theory]
+    [InlineData("SAVR-1195", "SAVR-01195 [Studio]", "SAVR-01195 [Studio]")]
+    [InlineData("SAVR-1195 [B]", "SAVR-01195 [A]", "SAVR-01195 [A]")]
+    [InlineData("SAVR-001195 [B]", "SAVR-01195 [A]", "SAVR-01195 [A]")]
+    [InlineData("Studio Z/SAVR-01195", "Studio A/SAVR-001195-F", "SAVR-001195-F")]
+    public async Task RunAsync_AnotherFolderWithTheTrackedCodeZeroPadded_IsAddedUnderItsWholeName(string own, string other, string added)
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempLibrary();
+        library.AddFolder(own, "own.mp4");
+        library.AddFolder(other, "other.mp4");
+        await AddMovieAsync(factory, new Movie { Code = "SAVR-1195", Status = MovieStatus.Got });
+
+        Assert.Equal([$"{added} Got", "SAVR-1195 Got"], await RescanTwiceAsync(factory, library));
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal("own.mp4", (await db.MovieFiles.SingleAsync(f => f.Movie.Code == "SAVR-1195")).FileName);
+        Assert.Equal("other.mp4", (await db.MovieFiles.SingleAsync(f => f.Movie.Code == added)).FileName);
+    }
+
+    [Fact]
+    public async Task RunAsync_ZeroPaddedFoldersInTwoRoots_TheOneNamedAfterTheCodeIsTheMovies()
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var first = new TempLibrary();
+        using var second = new TempLibrary();
+        first.AddFolder("SAVR-01195 [Studio]", "other.mp4");
+        second.AddFolder("SAVR-001195", "own.mp4");
+        await AddMovieAsync(factory, new Movie { Code = "SAVR-1195", Status = MovieStatus.Got });
+
+        Assert.Equal(["SAVR-01195 [Studio] Got", "SAVR-1195 Got"], await RescanTwiceAsync(factory, first, second));
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal("own.mp4", (await db.MovieFiles.SingleAsync(f => f.Movie.Code == "SAVR-1195")).FileName);
     }
 
     [Fact]

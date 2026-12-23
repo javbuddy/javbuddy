@@ -250,16 +250,22 @@ public class LibraryRescanTask(
     /// code within its name when it has one of its own. A folder is a tracked movie's when either its whole name or that
     /// code is tracked: a tracked "ABCD-123-F" keeps its folder from being added as "ABCD-123" too. Earlier versions added
     /// both, and those pairs stay as they are. A code that differs from a tracked one only in zero-padding ("SAVR-01195" for
-    /// "SAVR-1195") is that movie's.</summary>
+    /// "SAVR-1195") is that movie's, but a longer-named folder with such a code is added under its whole name when the
+    /// movie reads another folder: nothing would show its files otherwise.</summary>
     private async Task<int> ImportNewMoviesAsync(List<LibraryMovieFolder> folders, IProgress<TaskProgress> progress, CancellationToken ct)
     {
-        FolderCodeMatcher tracked;
+        List<string> trackedCodes;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            tracked = new FolderCodeMatcher(await db.Movies.Where(m => m.Code != null).Select(m => m.Code!).ToListAsync(ct));
+            trackedCodes = await db.Movies.Where(m => m.Code != null).Select(m => m.Code!).ToListAsync(ct);
         }
 
-        var newCodes = folders.Where(f => !f.LookupCodes.Any(tracked.Matches)).Select(f => f.Code ?? f.Name).ToList();
+        var tracked = new FolderCodeMatcher(trackedCodes);
+        var claimed = FindClaimedFolders(folders, trackedCodes);
+        var newCodes = folders
+            .Where(f => !tracked.Matches(f.Name) && !claimed.Contains(f))
+            .Select(f => f.Code is { } code && !tracked.Matches(code) ? code : f.Name)
+            .ToList();
         if (newCodes.Count == 0) return 0;
 
         var imported = 0;
@@ -325,6 +331,30 @@ public class LibraryRescanTask(
         }
 
         return imported;
+    }
+
+    /// <summary>The folders the tracked codes find, in the order LibraryFolderResolver looks: the exact name or code, then
+    /// zero-padding tolerant, with a folder's whole name before the code within one.</summary>
+    private static HashSet<LibraryMovieFolder> FindClaimedFolders(List<LibraryMovieFolder> folders, List<string> trackedCodes)
+    {
+        var byCode = new Dictionary<string, LibraryMovieFolder>(StringComparer.OrdinalIgnoreCase);
+        var byPaddingKey = new Dictionary<string, LibraryMovieFolder>(StringComparer.Ordinal);
+        foreach (var (code, folder) in folders.Select(f => (f.Name, f)).Concat(folders.Where(f => f.Code is not null).Select(f => (f.Code!, f))))
+        {
+            byCode.TryAdd(code, folder);
+            if (CodeNormalization.GetZeroPaddingToleranceKey(code) is { } key) byPaddingKey.TryAdd(key, folder);
+        }
+
+        var claimed = new HashSet<LibraryMovieFolder>();
+        foreach (var code in trackedCodes)
+        {
+            if (byCode.TryGetValue(code, out var folder)
+                || CodeNormalization.GetZeroPaddingToleranceKey(code) is { } key && byPaddingKey.TryGetValue(key, out folder))
+            {
+                claimed.Add(folder);
+            }
+        }
+        return claimed;
     }
 
     private sealed record ImportedRow(int MovieId, LocalMovieMetadata? Metadata);
