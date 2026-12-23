@@ -133,6 +133,24 @@ public class RemotePosterCropServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetOrCreateAsync_CustomCropWithOneVariantLeft_IsServedForBoth_NotOverwrittenByTheCover()
+    {
+        var storageId = Guid.NewGuid();
+        Directory.CreateDirectory(cache.RootPath);
+        await File.WriteAllTextAsync(cache.GetStoragePath(storageId), "custom");
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.CachedImages.Add(new CachedImage { Code = "ABC-123", Role = LocalImageCacheService.RolePoster, Variant = LocalImageCacheService.VariantFull, StorageId = storageId, SourceUrl = "custom" });
+            await db.SaveChangesAsync();
+        }
+
+        var thumb = await Create(Serving(LandscapeCover())).GetOrCreateAsync("ABC-123", CoverUrl, LocalImageCacheService.VariantThumb);
+
+        Assert.Equal(cache.GetStoragePath(storageId), thumb);
+        Assert.Equal("custom", await File.ReadAllTextAsync(thumb!));
+    }
+
+    [Fact]
     public async Task GetOrCreateAsync_CustomPosterRow_IsServedAsIs()
     {
         var storageId = Guid.NewGuid();

@@ -1,5 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -14,7 +15,8 @@ public class ImageServingServiceTests
         ILocalImageCacheService? imageCacheService = null,
         ILocalImageCache? imageCache = null,
         IRemotePosterCropService? remotePosterCropService = null,
-        IR18DevDumpStore? r18DevDumpStore = null)
+        IR18DevDumpStore? r18DevDumpStore = null,
+        IMovieCoverCropCache? coverCropCache = null)
     {
         if (imageCacheService is null)
         {
@@ -38,7 +40,7 @@ public class ImageServingServiceTests
 
         r18DevDumpStore ??= Substitute.For<IR18DevDumpStore>();
 
-        return new ImageServingService(imageCacheService, imageCache, remotePosterCropService, r18DevDumpStore, factory);
+        return new ImageServingService(imageCacheService, imageCache, coverCropCache ?? Substitute.For<IMovieCoverCropCache>(), remotePosterCropService, r18DevDumpStore, factory);
     }
 
     [Theory]
@@ -67,6 +69,23 @@ public class ImageServingServiceTests
 
         Assert.Equal(ImageServingResultKind.LocalFile, result.Kind);
         Assert.Equal("/cache/ABC-123-poster-thumb.webp", result.FilePath);
+    }
+
+    [Fact]
+    public async Task GetPosterOrFanartAsync_NoLocalFile_PrefersTheStoredCropToTheRemoteCover()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Missing, MetaCoverUrl = "https://example.com/cover.jpg" });
+            await db.SaveChangesAsync();
+        }
+        var crops = Substitute.For<IMovieCoverCropCache>();
+        crops.GetOrCreateAsync("ABC-123", "thumb", Arg.Any<CancellationToken>()).Returns(ImageServingResult.LocalFile("/cache/crop.webp"));
+        var service = CreateService(factory, coverCropCache: crops);
+
+        Assert.Equal("/cache/crop.webp", (await service.GetPosterOrFanartAsync("ABC-123", LocalImageCacheService.RolePoster, "thumb")).FilePath);
+        Assert.NotEqual(ImageServingResultKind.LocalFile, (await service.GetPosterOrFanartAsync("ABC-123", LocalImageCacheService.RoleFanart, "thumb")).Kind);
     }
 
     [Fact]

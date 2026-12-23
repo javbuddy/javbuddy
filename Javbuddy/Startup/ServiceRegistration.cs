@@ -269,7 +269,7 @@ public static class ServiceRegistration
         services.AddScoped<IDeoVrService, DeoVrService>();
         services.AddScoped<IDeoVrTimelineService, DeoVrTimelineService>();
         services.AddScoped<IDeoVrThumbnailService, DeoVrThumbnailService>();
-        // Durable data (actor images, trickplay) lives in one object store under ObjectStore:Path, one
+        // Durable data (actor images, cover crops, trickplay) lives in one object store under ObjectStore:Path, one
         // key prefix per area.
         services.AddSingleton<IObjectStoreProvider>(sp =>
         {
@@ -310,6 +310,8 @@ public static class ServiceRegistration
         services.AddHostedService<ImageCacheEvictionWorker>();
         services.AddSingleton(ImageUploadSettings.FromConfiguration(configuration));
         services.AddSingleton<IActorImageDataStore, ActorImageDataStore>();
+        services.AddSingleton<IMovieCoverStore, MovieCoverStore>();
+        services.AddScoped<ICacheOnlyImageCopier, CacheOnlyImageCopier>();
         services.AddScoped<ILocalImageCacheService, LocalImageCacheService>();
         services.AddScoped<IActorImageCacheService, ActorImageCacheService>();
         services.AddScoped<IActorPhotoService, ActorPhotoService>();
@@ -354,6 +356,7 @@ public static class ServiceRegistration
         services.AddScoped<ITagRuleService, TagRuleService>();
         services.AddScoped<IRemotePosterCropService, RemotePosterCropService>();
         services.AddScoped<IMovieCoverCropService, MovieCoverCropService>();
+        services.AddScoped<IMovieCoverCropCache, MovieCoverCropCache>();
         services.AddScoped<IMovieExtraFanartService, MovieExtraFanartService>();
         services.AddScoped<IMovieExtraFanartStillsService, MovieExtraFanartStillsService>();
         services.AddScoped<IMoviePosterGenerationService, MoviePosterGenerationService>();

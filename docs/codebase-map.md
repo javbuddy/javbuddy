@@ -233,8 +233,8 @@ Domain services (`Services/<Group>/*.cs`):
 | `TorrentHistoryService.cs` | Activity > History's download pages |
 | `TorrentCleanupSafety.cs` / `TorrentSourcePath.cs` / `SortPathChecks.cs` | TorrentSort checks: what cleanup may delete, where the torrent's files are, names too long for a filesystem |
 | `LocalImageCacheService.cs` / `LocalImageCache.cs` / `ActorImageCacheService.cs` / `ImageConverter.cs` / `ImageConversionGate.cs` / `InFlightImageConversions.cs` / `RemotePosterCropService.cs` | The WebP image cache: resolving and converting images, its settings, and limiting concurrent decodes |
-| `MovieSubtitleService.cs` / `MovieCoverCropService.cs` / `MovieVersionParser.cs` | The player's subtitle tracks; cover cropping; finding a movie's video files and versions |
-| `FileSystemObjectStore.cs` / `ObjectStore.cs` | The durable object store (actor photos, trickplay) |
+| `MovieSubtitleService.cs` / `MovieCoverCropService.cs` / `MovieCoverCropCache.cs` / `MovieCoverStore.cs` / `MovieVersionParser.cs` | The player's subtitle tracks; cover cropping, and the stored crop of a movie without a local folder with its cached variants; finding a movie's video files and versions |
+| `FileSystemObjectStore.cs` / `ObjectStore.cs` / `CacheOnlyImageCopier.cs` | The durable object store (actor photos, cover crops, trickplay); copying images older versions kept only in the image cache to it |
 | `SqlLike.cs` / `PathContainment.cs` / `StartupTempFiles.cs` | `LIKE` patterns for `DbText.Like`; path-inside-folder check; temp folder cleanup at startup |
 | `JavinizerDestinationAccessService.cs` | Which destination folders javinizer-go may not write to |
 | `MediaInfoSettingsService.cs` / `MediaProbeGate.cs` / `JasnaSettingsTag.cs` | MediaInfo settings; limiting native probes; reading Jasna's restoration settings tag |

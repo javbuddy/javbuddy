@@ -156,7 +156,7 @@
 
     private string SaveDestinationHint => hasLocalFolder
         ? "Saving writes poster.jpg to the movie folder and removes any other poster/folder images there."
-        : "This movie has no local folder, so the crop is kept in Javbuddy's image cache only. Once the movie is imported, the library's own poster replaces it.";
+        : "This movie has no local folder, so the crop is kept in Javbuddy's own storage. Once the movie is imported, the library's own poster replaces it.";
     private bool shouldInitCropper;
 
     // Everything that changes the image or saves is locked while it loads, rotates or saves.

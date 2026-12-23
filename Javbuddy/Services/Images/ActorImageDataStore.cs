@@ -19,6 +19,10 @@ public interface IActorImageDataStore
     /// <summary>Returns the extension the bytes were stored under, e.g. ".jpg".</summary>
     Task<string> WriteAsync(Guid storageId, ReadOnlyMemory<byte> bytes, CancellationToken ct = default);
 
+    /// <summary>Stores a copy of a converted cache file, for an image whose original was never kept. Returns
+    /// <see cref="StoredCacheCopy.Extension"/>, which marks it as one.</summary>
+    Task<string> WriteCacheCopyAsync(Guid storageId, byte[] webpBytes, CancellationToken ct = default);
+
     /// <summary>Returns the extension the bytes will be stored under on commit, e.g. ".jpg".</summary>
     Task<string> StageAsync(Guid storageId, ReadOnlyMemory<byte> bytes, CancellationToken ct = default);
 
@@ -138,6 +142,13 @@ public sealed class ActorImageDataStore : IActorImageDataStore, IDisposable
         using var stream = new MemoryStream(bytes.ToArray(), writable: false);
         await store.WriteAsync(Key(storageId, ext), stream, ct);
         return ext;
+    }
+
+    public async Task<string> WriteCacheCopyAsync(Guid storageId, byte[] webpBytes, CancellationToken ct = default)
+    {
+        using var stream = new MemoryStream(webpBytes, writable: false);
+        await store.WriteAsync(Key(storageId, StoredCacheCopy.Extension), stream, ct);
+        return StoredCacheCopy.Extension;
     }
 
     public async Task<byte[]?> ReadAsync(Guid storageId, string? extension, CancellationToken ct = default)

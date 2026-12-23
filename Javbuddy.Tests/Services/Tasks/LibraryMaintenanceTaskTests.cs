@@ -1,6 +1,7 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
 using SkiaSharp;
@@ -45,13 +46,39 @@ public class LibraryMaintenanceTaskTests
             db.SaveChanges();
         }
 
-        var summary = await new LibraryMaintenanceTask(factory, dataStore).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+        var summary = await new LibraryMaintenanceTask(factory, dataStore, new MovieCoverStore(stores)).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
 
         Assert.True(await dataStore.ExistsAsync(imageSourceId, ".png"), "an original an actor image references must be kept");
         Assert.True(await dataStore.ExistsAsync(photoSourceId, ".png"), "an original an actor photo references must be kept");
         Assert.True(await dataStore.ExistsAsync(newOrphanId, ".png"), "a new unreferenced original may be an in-flight save and must be kept");
         Assert.False(await dataStore.ExistsAsync(oldOrphanId, ".png"), "an old unreferenced original should be deleted");
-        Assert.Equal("checked 4 actor image originals, deleted 1 unreferenced", summary);
+        Assert.Equal("checked 4 actor image originals and 0 cover crops, deleted 1 unreferenced", summary);
+    }
+
+    [Fact]
+    public async Task RunAsync_DeletesOldCoverCropsOfMoviesThatAreGone()
+    {
+        using var factory = new TestDbContextFactory();
+        var stores = new InMemoryObjectStoreProvider();
+        var objects = stores.Get(ObjectStoreArea.MovieCovers);
+        var covers = new MovieCoverStore(stores);
+        await covers.SaveAsync("ABC-123", [1]);
+        await covers.SaveCacheCopyAsync("ABC-124", [1]);
+        await covers.SaveAsync("GONE-1", [1]);
+        await covers.SaveCacheCopyAsync("GONE-2", [1]);
+        foreach (var key in objects.Keys.ToList()) objects.SetLastModified(key, DateTimeOffset.UtcNow.AddDays(-2));
+        await covers.SaveAsync("JUST-GONE", [1]);
+        using (var db = factory.CreateDbContext())
+        {
+            // Codes ignore case, and so must their crops.
+            db.Movies.AddRange(new Movie { Code = "abc-123" }, new Movie { Code = "ABC-124" });
+            db.SaveChanges();
+        }
+
+        var summary = await new LibraryMaintenanceTask(factory, TestServices.ActorImageDataStore(stores), covers).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+
+        Assert.Equal(["ABC-123.jpg", "ABC-124.copy.webp", "JUST-GONE.jpg"], objects.Keys.Order());
+        Assert.Equal("checked 0 actor image originals and 5 cover crops, deleted 2 unreferenced", summary);
     }
 
     private static byte[] CreatePngBytes()

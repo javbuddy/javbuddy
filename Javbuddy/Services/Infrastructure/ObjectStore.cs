@@ -4,15 +4,17 @@ using System.Runtime.CompilerServices;
 namespace Javbuddy.Services.Infrastructure;
 
 /// <summary>One area of durable storage: a key prefix inside the one object store
-/// (<c>actor-images/</c>, <c>trickplay/</c>). The disposable image cache isn't one of these —
+/// (<c>actor-images/</c>, <c>movie-covers/</c>, <c>trickplay/</c>). The disposable image cache isn't one of these —
 /// it can be recreated at any time and stays a plain local folder.</summary>
 public sealed record ObjectStoreArea(string Prefix)
 {
     public static readonly ObjectStoreArea ActorImages = new("actor-images");
 
+    public static readonly ObjectStoreArea MovieCovers = new("movie-covers");
+
     public static readonly ObjectStoreArea Trickplay = new("trickplay");
 
-    public static IReadOnlyList<ObjectStoreArea> All { get; } = [ActorImages, Trickplay];
+    public static IReadOnlyList<ObjectStoreArea> All { get; } = [ActorImages, MovieCovers, Trickplay];
 }
 
 /// <summary>Durable object storage addressed by string keys (<c>/</c>-separated, like S3), working

@@ -13,7 +13,7 @@ public static class MovieDeletion
 {
     /// <summary>Deletes a movie tracked by <paramref name="db"/>: with <paramref name="deleteFiles"/> its folder first
     /// (<see cref="MovieFolderDeletion"/>), so that when the folder is refused or can't be deleted the record stays; then
-    /// the deletion history, its unidentified performers' images and the record itself.</summary>
+    /// the deletion history, its unidentified performers' images, the record itself and its stored cover crop.</summary>
     public static async Task<OperationResult> DeleteAsync(
         AppDbContext db,
         Movie movie,
@@ -21,6 +21,7 @@ public static class MovieDeletion
         ILibraryFolderResolver folderResolver,
         IActorImageCacheService actorImageCache,
         IActorPhotoService actorPhotos,
+        IMovieCoverCropCache coverCrops,
         MovieChangeNotifier movieChangeNotifier,
         CancellationToken ct = default)
     {
@@ -33,6 +34,7 @@ public static class MovieDeletion
         await PlaceholderActorCleanup.DeleteImagesAsync(db, movie.Id, actorImageCache, actorPhotos, ct);
         db.Movies.Remove(movie);
         await db.SaveChangesAsync(ct);
+        if (!string.IsNullOrWhiteSpace(movie.Code)) await coverCrops.DeleteAsync(movie.Code);
         movieChangeNotifier.NotifyChanged();
         return OperationResult.Ok();
     }

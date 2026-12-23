@@ -1,5 +1,6 @@
 using Javbuddy.Data;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Movies;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Images;
@@ -21,7 +22,8 @@ public interface IImageCacheMaintenanceService
     Task EvictIfOverLimitAsync(CancellationToken ct = default);
 
     /// <summary>Deletes movie-cache rows and every cached file under the cache directory. Actor rows
-    /// are deliberately retained so newly stored actor-image sources can regenerate their variants.</summary>
+    /// are deliberately retained so stored actor-image sources can regenerate their variants. An image that is still only in the
+    /// cache is copied to the object store first, and its file stays if that fails.</summary>
     Task PurgeAsync(CancellationToken ct = default);
 }
 
@@ -36,7 +38,7 @@ public record ImageCacheStats(int MovieImageRows, int ActorImageRows, int StillI
     public long TotalBytes => StillImageBytes + PreviewBytes + TimelineBytes;
 }
 
-public class ImageCacheMaintenanceService(ILocalImageCache imageCache, IDbContextFactory<AppDbContext> dbFactory, ImageCacheSizeTracker sizeTracker) : IImageCacheMaintenanceService
+public class ImageCacheMaintenanceService(ILocalImageCache imageCache, IDbContextFactory<AppDbContext> dbFactory, ImageCacheSizeTracker sizeTracker, ICacheOnlyImageCopier cacheOnlyImages) : IImageCacheMaintenanceService
 {
     /// <summary>Eviction frees down to this share of the limit rather than to the limit itself, so
     /// a full cache isn't rescanned on the very next conversion.</summary>
@@ -162,6 +164,8 @@ public class ImageCacheMaintenanceService(ILocalImageCache imageCache, IDbContex
 
         if (totalBytes > maxSizeBytes)
         {
+            var notCopied = (await cacheOnlyImages.CopyAsync(ct)).NotCopied;
+            if (notCopied.Count > 0) entries.RemoveAll(entry => notCopied.Contains(entry.StorageId));
             entries.Sort((a, b) => a.LastUsedUtc.CompareTo(b.LastUsedUtc));
             var targetBytes = (long)(maxSizeBytes * EvictionTargetRatio);
             await using var db = await dbFactory.CreateDbContextAsync(ct);
@@ -177,8 +181,7 @@ public class ImageCacheMaintenanceService(ILocalImageCache imageCache, IDbContex
 
                 // Rows first: an image requested in between is then converted under a new storage id, rather than back to
                 // the file about to be deleted. If this is cut short, the files left without a row are swept or evicted later.
-                // An entry rewritten under its storage id since the scan stays, row and file: a cropped cover saved without a
-                // movie folder exists nowhere else.
+                // An entry rewritten under its storage id since the scan stays, row and file: it is newer than what was judged.
                 var storageIds = batch.Select(entry => entry.StorageId).ToList();
                 await db.CachedImages.Where(image => storageIds.Contains(image.StorageId) && image.UpdatedAt < startedAt).ExecuteDeleteAsync(ct);
                 foreach (var entry in batch)
@@ -195,14 +198,17 @@ public class ImageCacheMaintenanceService(ILocalImageCache imageCache, IDbContex
 
     public async Task PurgeAsync(CancellationToken ct = default)
     {
+        var notCopied = (await cacheOnlyImages.CopyAsync(ct)).NotCopied;
         sizeTracker.Invalidate();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        await db.CachedImages.ExecuteDeleteAsync(ct);
+        // The row of a cover crop that couldn't be copied is what the next attempt finds it by.
+        await db.CachedImages.Where(image => notCopied.Count == 0 || image.SourceUrl != MovieCoverCropCache.CustomSourceUrl).ExecuteDeleteAsync(ct);
         if (!Directory.Exists(imageCache.RootPath)) return;
 
         foreach (var file in ILocalImageCache.EnumerateFiles(imageCache.RootPath))
         {
             ct.ThrowIfCancellationRequested();
+            if (Guid.TryParseExact(Path.GetFileNameWithoutExtension(file), "N", out var storageId) && notCopied.Contains(storageId)) continue;
             try
             {
                 File.Delete(file);

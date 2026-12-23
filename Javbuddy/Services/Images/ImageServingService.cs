@@ -1,6 +1,7 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.R18Dev;
 using Microsoft.EntityFrameworkCore;
 
@@ -40,13 +41,14 @@ public interface IImageServingService
     Task<string> GetPosterVersionAsync(string code, CancellationToken ct = default);
 }
 
-/// <summary>Resolves a movie's poster/fanart request: local WebP cache hit, else (poster only) a
-/// locally-cropped remote cover for a Missing movie or an untracked code previewed from the r18.dev
+/// <summary>Resolves a movie's poster/fanart request: local WebP cache hit, else (poster only) the
+/// movie's stored cover crop, else a locally-cropped remote cover for a Missing movie or an untracked code previewed from the r18.dev
 /// dump, else a redirect to the raw remote metadata image, else not found. See the
 /// "/image-cache/{code}/{role}/{variant}" endpoint in Program.cs for why this shape exists.</summary>
 public class ImageServingService(
     ILocalImageCacheService imageCacheService,
     ILocalImageCache imageCache,
+    IMovieCoverCropCache coverCropCache,
     IRemotePosterCropService remotePosterCropService,
     IR18DevDumpStore r18DevDumpStore,
     IDbContextFactory<AppDbContext> dbFactory) : IImageServingService
@@ -62,6 +64,11 @@ public class ImageServingService(
         if (path is not null)
         {
             return ImageServingResult.LocalFile(path);
+        }
+
+        if (role == LocalImageCacheService.RolePoster && await coverCropCache.GetOrCreateAsync(code, variant, ct) is { } crop)
+        {
+            return crop;
         }
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);

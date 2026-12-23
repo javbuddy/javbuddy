@@ -41,8 +41,8 @@ public class CachedImage
 
     /// <summary>Set only for a poster cropped from a Missing (non-local) movie's remote cover image
     /// — see RemotePosterCropService. Freshness for these rows is "does this still match the
-    /// movie's current MetaCoverUrl", not a local file's size/last-write time; null for every
-    /// locally-sourced row.</summary>
+    /// movie's current MetaCoverUrl", not a local file's size/last-write time. "custom" for the variants of a cover
+    /// the user cropped (see MovieCoverCropCache); null for every locally-sourced row.</summary>
     [StringLength(2000)]
     public string? SourceUrl { get; set; }
 

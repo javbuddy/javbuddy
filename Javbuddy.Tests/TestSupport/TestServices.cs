@@ -253,7 +253,8 @@ public static class TestServices
         IActorPhotoService? actorPhotoService = null,
         IDeoVrSettingsService? deoVrSettingsService = null,
         IDeoVrThumbnailService? deoVrThumbnailService = null,
-        IDeoVrTimelineService? deoVrTimelineService = null) =>
+        IDeoVrTimelineService? deoVrTimelineService = null,
+        ICacheOnlyImageCopier? cacheOnlyImages = null) =>
         new(
             folderResolver,
             localLibraryClient,
@@ -266,7 +267,30 @@ public static class TestServices
             actorPhotoService ?? Substitute.For<IActorPhotoService>(),
             deoVrSettingsService ?? StandIns.DeoVrOff(),
             deoVrThumbnailService ?? Substitute.For<IDeoVrThumbnailService>(),
-            deoVrTimelineService ?? Substitute.For<IDeoVrTimelineService>());
+            deoVrTimelineService ?? Substitute.For<IDeoVrTimelineService>(),
+            cacheOnlyImages ?? CacheOnlyImageCopier(dbFactory, imageCache));
+
+    public static CacheOnlyImageCopier CacheOnlyImageCopier(IDbContextFactory<AppDbContext> dbFactory, ILocalImageCache imageCache, IObjectStoreProvider? stores = null)
+    {
+        stores ??= new InMemoryObjectStoreProvider();
+        return new(dbFactory, imageCache, ActorImageDataStore(stores), new MovieCoverStore(stores), NullLogger<CacheOnlyImageCopier>.Instance);
+    }
+
+    public static ImageCacheMaintenanceService ImageCacheMaintenanceService(
+        ILocalImageCache imageCache,
+        IDbContextFactory<AppDbContext> dbFactory,
+        ImageCacheSizeTracker sizeTracker,
+        IObjectStoreProvider? stores = null) =>
+        new(imageCache, dbFactory, sizeTracker, CacheOnlyImageCopier(dbFactory, imageCache, stores));
+
+    public static MovieCoverCropCache MovieCoverCropCache(IDbContextFactory<AppDbContext> dbFactory, ILocalImageCache imageCache, IObjectStoreProvider? stores = null) =>
+        new(
+            new MovieCoverStore(stores ?? new InMemoryObjectStoreProvider()),
+            imageCache,
+            dbFactory,
+            Substitute.For<IImageCacheMaintenanceService>(),
+            new InFlightImageConversions(),
+            NullLogger<MovieCoverCropCache>.Instance);
 
     public static JavbuddyMetrics JavbuddyMetrics(TimeProvider? time = null) =>
         new(time ?? TimeProvider.System);
@@ -307,8 +331,8 @@ public static class TestServices
             movieChangeNotifyInterval);
 
     /// <summary>Keeps originals in memory; uploads are staged in a folder of its own.</summary>
-    private static ActorImageDataStore ActorImageDataStore() =>
-        new(new InMemoryObjectStoreProvider(), Path.Combine(SharedDirectory.Value, $"staging-{Guid.NewGuid():N}"));
+    public static ActorImageDataStore ActorImageDataStore(IObjectStoreProvider? stores = null) =>
+        new(stores ?? new InMemoryObjectStoreProvider(), Path.Combine(SharedDirectory.Value, $"staging-{Guid.NewGuid():N}"));
 
     /// <summary>Without a directory, one the whole test run shares: entries have unique names and only a recovery reads
     /// them back.</summary>
@@ -377,14 +401,16 @@ public static class TestServices
         MovieChangeNotifier? movieChangeNotifier = null,
         IMovieCleanupSessionTracker? sessionTracker = null,
         IActorImageCacheService? actorImageCache = null,
-        IActorPhotoService? actorPhotos = null) =>
+        IActorPhotoService? actorPhotos = null,
+        IMovieCoverCropCache? coverCrops = null) =>
         new(
             dbFactory,
             folderResolver,
             movieChangeNotifier ?? MovieChangeNotifier(),
             sessionTracker ?? new MovieCleanupSessionTracker(TimeProvider.System),
             actorImageCache ?? Substitute.For<IActorImageCacheService>(),
-            actorPhotos ?? Substitute.For<IActorPhotoService>());
+            actorPhotos ?? Substitute.For<IActorPhotoService>(),
+            coverCrops ?? Substitute.For<IMovieCoverCropCache>());
 
     public static MovieCleanupSessionTracker MovieCleanupSessionTracker(TimeProvider? timeProvider = null) =>
         new(timeProvider ?? TimeProvider.System);
@@ -399,13 +425,15 @@ public static class TestServices
         IHttpClientFactory httpClientFactory,
         ImageUploadSettings? uploadSettings = null,
         MovieChangeNotifier? movieChangeNotifier = null,
-        ILogger<MovieCoverCropService>? logger = null) =>
+        ILogger<MovieCoverCropService>? logger = null,
+        IObjectStoreProvider? stores = null) =>
         new(
             dbFactory,
             folderResolver,
             localLibraryClient,
             localRefresh,
             imageCache,
+            MovieCoverCropCache(dbFactory, imageCache, stores),
             cacheMaintenance,
             httpClientFactory,
             uploadSettings ?? ImageUploadSettings.Default,
@@ -501,7 +529,8 @@ public static class TestServices
         ILibraryFolderResolver? folderResolver = null,
         ILocalNfoStore? nfoStore = null,
         IActorImageCacheService? actorImageCache = null,
-        IActorPhotoService? actorPhotos = null) =>
+        IActorPhotoService? actorPhotos = null,
+        IMovieCoverCropCache? coverCrops = null) =>
         new(
             dbFactory,
             movieChangeNotifier ?? MovieChangeNotifier(),
@@ -511,7 +540,8 @@ public static class TestServices
             folderResolver ?? StandIns.NoLocalLibrary(),
             nfoStore ?? StandIns.NoLocalLibrary(),
             actorImageCache ?? Substitute.For<IActorImageCacheService>(),
-            actorPhotos ?? Substitute.For<IActorPhotoService>());
+            actorPhotos ?? Substitute.For<IActorPhotoService>(),
+            coverCrops ?? Substitute.For<IMovieCoverCropCache>());
 
     public static NewMovieArtworkWorker NewMovieArtworkWorker(
         IServiceScopeFactory scopeFactory,

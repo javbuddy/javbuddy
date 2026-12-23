@@ -161,7 +161,8 @@ public sealed class ActorPhotoService(
         .AsNoTracking()
         .OrderByDescending(photo => photo.UploadedAt)
         .ThenByDescending(photo => photo.Id)
-        .Select(photo => new ActorPhotoSummary(photo.Id, photo.AlbumId, photo.UploadedAt, photo.AspectRatio ?? 1.0, photo.SourceStorageId != null, photo.MediaKind));
+        .Select(photo => new ActorPhotoSummary(photo.Id, photo.AlbumId, photo.UploadedAt, photo.AspectRatio ?? 1.0,
+            photo.SourceStorageId != null && photo.SourceExtension != StoredCacheCopy.Extension, photo.MediaKind));
 
     public Task<IReadOnlyList<GlobalActorPhotoItem>> GetGlobalPhotosAsync(
         int? actorId = null,
@@ -237,7 +238,7 @@ public sealed class ActorPhotoService(
                 p.AspectRatio,
                 p.UploadedAt,
                 IsFavorite = p.Actor != null && p.Actor.IsFavorite,
-                HasOriginal = p.SourceStorageId != null,
+                HasOriginal = p.SourceStorageId != null && p.SourceExtension != StoredCacheCopy.Extension,
                 p.MediaKind
             })
             .ToListAsync(ct);
