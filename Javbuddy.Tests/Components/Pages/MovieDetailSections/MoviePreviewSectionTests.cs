@@ -93,7 +93,7 @@ public class MoviePreviewSectionTests : BunitContext
 
         cut.Find("button.related-releases-see-all").Click();
 
-        Assert.EndsWith("/", Services.GetRequiredService<NavigationManager>().Uri);
-        Assert.Equal(series, filterState.PeekPendingFilter()!.CatalogSeries);
+        Assert.Equal("/", new Uri(Services.GetRequiredService<NavigationManager>().Uri).AbsolutePath);
+        Assert.Equal(series, filterState.PendingAt(Services.GetRequiredService<NavigationManager>())!.CatalogSeries);
     }
 }

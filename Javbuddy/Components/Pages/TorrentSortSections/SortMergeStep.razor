@@ -19,7 +19,7 @@ else if (Step.Merging)
 else
 {
     <label class="sort-label" for="mergeSourcePath">Folder to scan for VR parts (as Javbuddy's own process sees it)</label>
-    <input id="mergeSourcePath" class="form-control sort-input" @bind="Step.MergeSourcePath" @bind:event="oninput" placeholder="e.g. D:\scratch\torrent\javbuddy\devr-041" />
+    <input id="mergeSourcePath" class="form-control sort-input" @bind="Step.MergeSourcePath" @bind:event="oninput" placeholder="e.g. D:\scratch\torrent\javbuddy\VLVO-135" />
     @if (Step.MergeSourcePathAttempts.Count > 0 && Step.MergeCandidate is null)
     {
         <p class="text-muted sort-hint">

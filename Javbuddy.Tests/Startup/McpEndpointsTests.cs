@@ -46,7 +46,6 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
             ["get_movie"] = (true, false, true, false),
             ["get_movie_clips"] = (true, false, true, false),
             ["find_clips"] = (true, false, true, false),
-            ["list_missing_movies"] = (true, false, true, false),
             ["list_actors"] = (true, false, true, false),
             ["get_actor"] = (true, false, true, false),
             ["get_actor_missing_releases"] = (true, false, true, false),
@@ -244,6 +243,52 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var json = Assert.IsType<TextContentBlock>(result.Content[1]).Text;
         using var parsed = JsonDocument.Parse(json);
         Assert.Equal(Structured(result).GetRawText(), parsed.RootElement.GetRawText());
+    }
+
+    [Fact]
+    public async Task ListMovies_WantedByRelease_ListsTheMissingMovies_UndatedLast()
+    {
+        // Its own app, so the library holds only these movies.
+        using var app = new ApiAppFactory();
+        var http = app.CreateClient();
+        http.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync())
+        {
+            static DateTime Day(int day) => new(2024, 1, day, 0, 0, 0, DateTimeKind.Utc);
+            db.AddRange(
+                new Movie { Code = "MISS-1", Status = MovieStatus.Missing, MetaReleaseDate = Day(5) },
+                new Movie { Code = "MISS-2", Status = MovieStatus.Missing },
+                new Movie { Code = "MISS-3", Status = MovieStatus.Missing, MetaReleaseDate = Day(1) },
+                new Movie { Code = "MISS-4", Status = MovieStatus.Missing, MetaReleaseDate = Day(5) },
+                new Movie { Code = "MISS-5", Status = MovieStatus.Missing },
+                new Movie { Code = "OWNED-1", Status = MovieStatus.Got, MetaReleaseDate = Day(3) });
+            await db.SaveChangesAsync();
+        }
+        await using var client = await ConnectAsync(app);
+
+        async Task<List<string>> ListAsync(bool desc)
+        {
+            var codes = new List<string>();
+            for (var skip = 0; skip < 5; skip += 2)
+            {
+                var page = Structured(await CallAsync(client, "list_movies",
+                    new() { ["status"] = "wanted", ["sort"] = "release", ["desc"] = desc, ["skip"] = skip, ["take"] = 2 }));
+                Assert.Equal(5, page.GetProperty("total").GetInt32());
+                codes.AddRange(page.GetProperty("items").EnumerateArray().Select(m => m.GetProperty("code").GetString()!));
+            }
+            return codes;
+        }
+        async Task<List<string>> MissingAsync(bool desc)
+        {
+            using var page = JsonDocument.Parse(await http.GetStringAsync($"/api/v1/movies/missing?desc={(desc ? "true" : "false")}"));
+            return [.. page.RootElement.GetProperty("items").EnumerateArray().Select(m => m.GetProperty("code").GetString()!)];
+        }
+
+        Assert.Equal(["MISS-1", "MISS-4", "MISS-3", "MISS-2", "MISS-5"], await ListAsync(desc: true));
+        Assert.Equal(await MissingAsync(desc: true), await ListAsync(desc: true));
+        // Oldest first, the REST route puts undated movies first and list_movies puts them last.
+        Assert.Equal(["MISS-3", "MISS-1", "MISS-4", "MISS-2", "MISS-5"], await ListAsync(desc: false));
+        Assert.Equal(["MISS-2", "MISS-5", "MISS-3", "MISS-1", "MISS-4"], await MissingAsync(desc: false));
     }
 
     // ---- tools/list ----

@@ -45,7 +45,7 @@ public sealed class McpMovieTools(
         UseStructuredContent = true, OutputSchemaType = typeof(CodeStatusResponse))]
     [Description("The library status of up to 500 release codes at once: got, wanted, downloading, deleted or untracked, one entry per code in order. Codes match ignoring case, hyphens, zero-padding and distributor prefixes (matchedCode says what each matched); text that isn't a code comes back untracked.")]
     public async Task<CallToolResult> CheckCodes(
-        [Description("The codes to check, e.g. [\"ABP-123\", \"118abp00123\"].")] string[] codes,
+        [Description("The codes to check, e.g. [\"VLVO-135\", \"118vlvo00135\"].")] string[] codes,
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiMovieOperations.GetStatusesAsync(codes, statuses, PathBase, ct),
@@ -53,7 +53,7 @@ public sealed class McpMovieTools(
 
     [McpServerTool(Name = "parse_release_title", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ParseResult))]
-    [Description("Find the release code in a release or file name (e.g. \"[Group] ABP-123 1080p.mp4\") and say whether the library has it, as check_codes would.")]
+    [Description("Find the release code in a release or file name (e.g. \"[Group] VLVO-135 1080p.mp4\") and say whether the library has it, as check_codes would.")]
     public async Task<CallToolResult> ParseReleaseTitle(
         [Description("The release or file name.")] string title,
         CancellationToken ct = default) =>
@@ -73,7 +73,7 @@ public sealed class McpMovieTools(
 
     [McpServerTool(Name = "list_movies", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<MovieSummary>))]
-    [Description("The library's movies matching the filters, one page at a time (as the Movies page lists them).")]
+    [Description("The library's movies matching the filters, one page at a time (as the Movies page lists them). Missing movies (tracked, not owned yet) are status=wanted; for the oldest release first add sort=release and desc=false (undated ones come last).")]
     public async Task<CallToolResult> ListMovies(
         [Description("wanted or got.")] ApiMovieStatus? status = null,
         [Description("Text in the code or title.")] string? text = null,
@@ -188,16 +188,6 @@ public sealed class McpMovieTools(
             t => ApiClipOperations.ListAsync(new ClipListQuery(ApiEnum.Name(kind), actorId, tagId, movieId, favorite, McpResolvers.Name(sort), skip, t), wall, tags, PathBase, ct),
             "clips");
     }
-
-    [McpServerTool(Name = "list_missing_movies", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(Page<MissingMovie>))]
-    [Description("The wanted (missing) movies by release date, one page at a time.")]
-    public async Task<CallToolResult> ListMissingMovies(
-        [Description("Newest release first (default false: oldest first).")] bool? desc = null,
-        [Description("How many to skip (default 0).")] int? skip = null,
-        [Description("How many to return (1-100, default 25).")] int? take = null,
-        CancellationToken ct = default) =>
-        await McpPaging.PageAsync(take, t => ApiMovieOperations.GetMissingAsync(desc, skip, t, grid, PathBase, ct), "wanted movies");
 
     internal static string MovieSummaryLine(MovieDetail movie) => MovieSummaryLine(movie.Code, movie.Id, movie.Title, movie.Status, movie.IsFavorite);
 

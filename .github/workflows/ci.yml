@@ -266,6 +266,13 @@ jobs:
             grep -qw "$encoder" <<< "$encoders" || { echo "::error::ffmpeg lacks $encoder"; exit 1; }
           done
           docker exec smoke ffprobe -hide_banner -version
+          # The app must not be able to change its own program files, and any `user:` must be able to read them.
+          # (busybox find has no -writable, and a symlink's own mode is always 777.)
+          bad=$(docker exec --user 0 smoke find /app ! -type l \( ! -user 0 -o -perm /022 -o ! -perm -444 -o -type d ! -perm -111 \))
+          if [ -n "$bad" ] || docker exec smoke touch /app/write-test; then
+            echo "::error::/app has files the app can write to or not everyone can read: $bad"
+            exit 1
+          fi
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:

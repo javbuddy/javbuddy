@@ -429,7 +429,7 @@ What's traced:
 
 A failed span has Error status, the standard `error.type` attribute (an exception's type, or a short reason such as ffmpeg's `no_such_file`) and, when an exception caused it, an `exception` event with its message and stack trace. Every span carries a `javbuddy.outcome` (`success`, `skipped`, `cancelled`, `failure`, `timeout` and so on).
 
-What traces contain: besides timings and SQL without its values, traces carry what identifies your library. Movie codes and actor names appear in request paths (`url.path`, e.g. `/movies/MIDV-461`), and codes in the `javbuddy.movie.code` tag of trickplay and library lookups. Exception messages and stack traces can name files and folders. Send traces only to a backend you'd trust with that.
+What traces contain: besides timings and SQL without its values, traces carry what identifies your library. Movie codes and actor names appear in request paths (`url.path`, e.g. `/movies/VLVO-135`), and codes in the `javbuddy.movie.code` tag of trickplay and library lookups. Exception messages and stack traces can name files and folders. Send traces only to a backend you'd trust with that.
 
 Database spans always follow the current OpenTelemetry database conventions (`db.system.name`, `db.namespace`, `db.query.text`, `db.query.summary`), never the deprecated `db.statement` set; `OTEL_SEMCONV_STABILITY_OPT_IN` is set by Javbuddy itself and a value given for it is ignored.
 
@@ -485,6 +485,8 @@ Settings of the Docker image itself, read by its entrypoint or by SQLite rather 
 | `TZ` | *(none; the container's own, usually UTC)* | The time zone for the times Javbuddy renders on the server (last run, fetched at, …), as an IANA name such as `Europe/Berlin`. The image ships the time zone database. |
 | `ASPNETCORE_HTTP_PORTS` | `8080` | The port Javbuddy listens on inside the container. Map it with `ports:` (`"5000:8080"`); if you change it, override the `healthcheck:` to match. |
 | `SQLITE_TMPDIR` | `/data/tmp` | Where SQLite puts its temporary files, such as the copy `VACUUM` builds. Javbuddy creates the folder at start and removes SQLite's leftovers from it (at start, and daily once they're a week old). Keep it on the `/data` volume (not under `/cache`, whose cleanup would touch it). |
+
+**Storage paths in the image.** It sets `ConnectionStrings__Default`, `Data__Path` and `DataProtection__KeysPath` to paths under `/data`, `ImageCache__Path` to `/cache` and `ObjectStore__Path` to `/objects`, so you only set these to use other folders. Use absolute paths on a mounted volume: a relative path, or `ConnectionStrings__Default`, `ImageCache__Path`, `ObjectStore__Path` or `Data__Path` set to an empty value, ends up in the program folder `/app`, which belongs to root and is read-only for the container's user. Javbuddy then refuses to start and names the setting (this includes `Backup__Path`). A writable volume mounted under `/app`, such as `/app/data`, works.
 
 The image also has a `HEALTHCHECK` against `/healthz/live`; see [Health check and read-only root filesystem](getting-started.md#health-check-and-read-only-root-filesystem).
 
