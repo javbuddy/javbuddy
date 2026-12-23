@@ -4,11 +4,11 @@ using Javbuddy.Services.Infrastructure;
 namespace Javbuddy.Services.MovieDiscovery.Sources;
 
 /// <summary>One <see cref="IStudioDiscoverySource"/> for any studio site built on the
-/// up-timely.com site template/vendor. s1s1s1.com, moodyz.com, kawaiikawaii.jp, and
-/// ideapocket.com all share this exact scraping shape (release/reserve listing pages, detail-page
+/// up-timely.com site template/vendor. s1s1s1.com, moodyz.com, madonna-av.com and
+/// the other registered sites all share this exact scraping shape (release/reserve listing pages, detail-page
 /// gallery/actress enrichment, unhyphenated product codes) — verified against each live site
 /// — so one class handles all of them, each registered in
-/// Program.cs with its own domain/name/logo/studio. No age-gate cookie is needed on any of
+/// ServiceRegistration with its own domain/name/logo/studio. No age-gate cookie is needed on any of
 /// them — verified live that both listing pages return the real page directly, with no prior
 /// visit to an age-check interstitial required.</summary>
 public class UpTimelyDiscoverySource(

@@ -337,6 +337,24 @@ public static class ServiceRegistration
         AddUpTimelyStudio("https://moodyz.com", "Moodyz", new StudioLogo("/studio-logos/moodyz.png", 830, 660), "MOODYZ");
         AddUpTimelyStudio("https://kawaiikawaii.jp", "Kawaii", new StudioLogo("/studio-logos/kawaii.png", 200, 46), "kawaii");
         AddUpTimelyStudio("https://ideapocket.com", "IdeaPocket", new StudioLogo("/studio-logos/ideapocket.png", 209, 38), "Idea Pocket");
+        AddUpTimelyStudio("https://attackers.net", "Attackers", new StudioLogo("/studio-logos/attackers.png", 416, 119), "Attackers");
+        AddUpTimelyStudio("https://befreebe.com", "BeFree", new StudioLogo("/studio-logos/befree.png", 183, 52), "BeFree");
+        AddUpTimelyStudio("https://bi-av.com", "ChijoHeaven", new StudioLogo("/studio-logos/chijoheaven.png", 276, 84), "Chijo Heaven");
+        AddUpTimelyStudio("https://dasdas.jp", "Das", new StudioLogo("/studio-logos/das.png", 100, 80), "Das!");
+        AddUpTimelyStudio("https://av-e-body.com", "E-Body", new StudioLogo("/studio-logos/ebody.png", 400, 157), "E-BODY");
+        AddUpTimelyStudio("https://fitch-av.com", "Fitch", new StudioLogo("/studio-logos/fitch.png", 400, 194), "Fitch");
+        AddUpTimelyStudio("https://hajimekikaku.com", "HajimeKikaku", new StudioLogo("/studio-logos/hajimekikaku.png", 183, 106), "Hajime Kikaku");
+        AddUpTimelyStudio("https://hhh-av.com", "HHH", new StudioLogo("/studio-logos/hhh.png", 206, 106), "HHH Group");
+        AddUpTimelyStudio("https://honnaka.jp", "Honnaka", new StudioLogo("/studio-logos/honnaka.png", 142, 91), "Honnaka");
+        AddUpTimelyStudio("https://madonna-av.com", "Madonna", new StudioLogo("/studio-logos/madonna.png", 214, 78), "Madonna");
+        AddUpTimelyStudio("https://mko-labo.net", "MkoLabo", new StudioLogo("/studio-logos/mkolabo.png", 407, 155), "M Girls' Lab");
+        AddUpTimelyStudio("https://muku.tv", "Muku", new StudioLogo("/studio-logos/muku.png", 416, 149), "Muku");
+        AddUpTimelyStudio("https://mvg.jp", "MVG", new StudioLogo("/studio-logos/mvg.png", 170, 120), "M's Video Group");
+        AddUpTimelyStudio("https://oppai-av.com", "Oppai", new StudioLogo("/studio-logos/oppai.png", 285, 73), "OPPAI");
+        AddUpTimelyStudio("https://premium-beauty.com", "Premium", new StudioLogo("/studio-logos/premium.png", 192, 40), "PREMIUM");
+        AddUpTimelyStudio("https://rookie-av.jp", "Rookie", new StudioLogo("/studio-logos/rookie.png", 345, 235), "ROOKIE");
+        AddUpTimelyStudio("https://tameikegoro.jp", "TameikeGoro", new StudioLogo("/studio-logos/tameikegoro.png", 400, 99), "Tameike Goro");
+        AddUpTimelyStudio("https://wanz-factory.com", "Wanz", new StudioLogo("/studio-logos/wanz.png", 197, 50), "WANZ FACTORY");
 
         void AddUpTimelyStudio(string baseUrl, string sourceName, StudioLogo logo, string studio) =>
             services.AddScoped<IStudioDiscoverySource>(sp => new UpTimelyDiscoverySource(

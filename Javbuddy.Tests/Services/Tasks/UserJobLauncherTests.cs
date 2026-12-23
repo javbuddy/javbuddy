@@ -78,6 +78,13 @@ public class UserJobLauncherTests
         Assert.Equal(0, discover.CompletedScans);
         Assert.True(tracker.Current!.Failed);
 
+        discover.DismissOutcome();
+        Assert.Null(discover.ErrorMessage);
+        ended = Ended(discover);
+        discover.TryScan();
+        await ended;
+        Assert.NotNull(discover.ErrorMessage);
+
         movies.RunScanAsync(Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>()).Returns(new TaskCompletionSource<MovieDiscoveryScanResult>().Task);
         Assert.True(discover.TryScan());
         Assert.Null(discover.ErrorMessage);

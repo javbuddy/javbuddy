@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Reflection;
 using Javbuddy.Components.Shared;
 using Javbuddy.Models;
@@ -122,7 +123,42 @@ public sealed class ServiceRegistrationTests : IDisposable
         await using var scope = app.Services.CreateAsyncScope();
 
         // One class per site family, so the check above can't tell the studios apart.
-        Assert.Equal(["S1", "Moodyz", "Kawaii", "IdeaPocket"], scope.ServiceProvider.GetServices<IStudioDiscoverySource>().Select(s => s.SourceName));
+        Assert.Equal(
+            ["S1", "Moodyz", "Kawaii", "IdeaPocket", "Attackers", "BeFree", "ChijoHeaven", "Das",
+             "E-Body", "Fitch", "HajimeKikaku", "HHH", "Honnaka", "Madonna", "MkoLabo", "Muku",
+             "MVG", "Oppai", "Premium", "Rookie", "TameikeGoro", "Wanz"],
+            scope.ServiceProvider.GetServices<IStudioDiscoverySource>().Select(s => s.SourceName));
+    }
+
+    [Fact]
+    public async Task EveryStudioLogo_IsBundled_WithItsRealPixelSize()
+    {
+        var (app, _) = Build();
+        await using var __ = app;
+        await using var scope = app.Services.CreateAsyncScope();
+        var webRoot = Path.Combine(RepositoryRoot(), "Javbuddy", "wwwroot");
+
+        foreach (var source in scope.ServiceProvider.GetServices<IStudioDiscoverySource>())
+        {
+            var logo = Assert.IsType<StudioLogo>(source.Logo);
+            var file = Path.Combine(webRoot, logo.Url.TrimStart('/'));
+            Assert.True(File.Exists(file), $"{source.SourceName}: {logo.Url} is missing");
+
+            // A PNG's IHDR chunk holds its width and height at bytes 16-23.
+            var header = new byte[24];
+            await using var stream = File.OpenRead(file);
+            await stream.ReadExactlyAsync(header);
+            Assert.Equal(
+                (source.SourceName, logo.Width, logo.Height),
+                (source.SourceName, BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(16)), BinaryPrimitives.ReadInt32BigEndian(header.AsSpan(20))));
+        }
+    }
+
+    private static string RepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Javbuddy.slnx"))) directory = directory.Parent;
+        return directory?.FullName ?? throw new DirectoryNotFoundException("Javbuddy.slnx not found above the test output.");
     }
 
     /// <summary>Classes only looked up by type (from a job's scope or as an endpoint's parameter), so no constructor or

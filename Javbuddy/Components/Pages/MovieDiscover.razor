@@ -1,9 +1,14 @@
 @page "/movies/discover"
+@using Javbuddy.Components.Pages.MovieDiscoverSections
 @using Javbuddy.Models
+@using Javbuddy.Services.Infrastructure
 @using Javbuddy.Services.MovieDiscovery
+@using Microsoft.AspNetCore.Http
 @inject IMovieDiscoveryService DiscoveryService
 @inject IDiscoverySettingsService DiscoverySettings
 @inject MovieDiscoveryLauncher Launcher
+@inject IJSRuntime JS
+@inject IServiceProvider ServiceProvider
 @inject ILogger<MovieDiscover> Logger
 @rendermode InteractiveServer
 @implements IDisposable
@@ -12,31 +17,15 @@
 
 <div class="discover-top-bar">
     <h1 class="mb-0">Discover</h1>
-    <div class="discover-top-bar-logos">
-        @if (sections is not null)
-        {
-            @foreach (var section in sections)
-            {
-                @if (section.Logo is { } logo)
-                {
-                    @* href includes the page's own path, not just "#fragment" — App.razor's <base href="/">
-                       makes the browser resolve a hash-only href against the base URL, not the current
-                       page, so a bare "#fragment" here would navigate to "/" instead of scrolling. *@
-                    <a class="discover-top-bar-logo-link" href="@($"/movies/discover#{SectionAnchorId(section.SourceName)}")" title="Jump to @section.StudioDisplayName">
-                        <img class="discover-top-bar-logo" src="@logo.Url" width="@logo.Width" height="@logo.Height" alt="@section.StudioDisplayName" />
-                    </a>
-                }
-            }
-        }
-    </div>
     <div class="discover-top-bar-actions">
-        <button class="btn btn-primary" @onclick="Scan" disabled="@(Launcher.IsRunning || !discoveryEnabled || sections is null)">
-            @(Launcher.IsRunning ? "Scanning…" : "Scan Now")
-        </button>
         @if (Launcher.IsRunning)
         {
-            <span class="scan-progress-label text-muted small">@Launcher.ProgressLabel</span>
+            <span class="scan-progress-label text-muted small" title="@Launcher.ProgressLabel">@Launcher.ProgressLabel</span>
             <button type="button" class="btn btn-outline-danger btn-sm" @onclick="Launcher.Cancel">Cancel</button>
+        }
+        else
+        {
+            <button class="btn btn-primary" @onclick="Scan" disabled="@(!discoveryEnabled || sections is null)">Scan Now</button>
         }
     </div>
 </div>
@@ -63,7 +52,10 @@
 
 @if (Launcher.ErrorMessage is { } scanError)
 {
-    <div class="alert alert-danger mt-3" style="max-width: 900px;">@scanError</div>
+    <div class="alert alert-danger alert-dismissible mt-3" style="max-width: 900px;">
+        @scanError
+        <button type="button" class="btn-close" aria-label="Dismiss" @onclick="Launcher.DismissOutcome"></button>
+    </div>
 }
 
 @if (errorMessage is not null)
@@ -71,17 +63,104 @@
     <div class="alert alert-danger mt-3" style="max-width: 900px;">@errorMessage</div>
 }
 
-@if (Launcher.InfoMessage is { } infoMessage)
-{
-    <div class="alert alert-info mt-3" style="max-width: 900px;">@infoMessage</div>
-}
-
+@* No message for a cancelled scan: Scan Now being back says it, and the sidebar mentions it for a moment. *@
 @if (Launcher.LastResult is { } lastScanResult)
 {
-    <div class="alert alert-info mt-3" style="max-width: 900px;">
+    <div class="alert alert-info alert-dismissible mt-3" style="max-width: 900px;">
         Scan complete. Found @lastScanResult.TotalFound release@(lastScanResult.TotalFound == 1 ? "" : "s")
         (@lastScanResult.AlreadyTrackedCount already tracked). @lastScanResult.NewCount new candidate@(lastScanResult.NewCount == 1 ? "" : "s").
+        <button type="button" class="btn-close" aria-label="Dismiss" @onclick="Launcher.DismissOutcome"></button>
     </div>
+}
+
+@* While the releases load, the toolbar already renders (docs/ui-guidelines.md, "Loading states"). *@
+@if (sections is not { Count: 0 })
+{
+    <div class="discover-toolbar">
+        <input type="search"
+               class="form-control form-control-sm discover-search"
+               placeholder="Code, title or actress…"
+               aria-label="Filter by code, title or actress"
+               value="@filter.Text"
+               @oninput="OnTextInput" />
+        <StatusFilterButtonGroup Options="ReleaseOptions" />
+        <button type="button" class="btn btn-sm @(filter.MyActorsOnly ? "btn-secondary" : "btn-outline-secondary")"
+                aria-pressed="@(filter.MyActorsOnly ? "true" : "false")" title="Only releases with an actress in your library"
+                @onclick="() => ApplyAsync(() => filter.MyActorsOnly = !filter.MyActorsOnly)">
+            My actors
+        </button>
+
+        @if (menus.AnyOpen)
+        {
+            <div class="dropdown-backdrop" @onclick="menus.Close"></div>
+        }
+        <div class="sort-dropdown-wrapper @(menus.IsOpen(ToolbarMenu.Filter) ? "is-open" : "")">
+            <DropdownMenuButton Label="@($"Studio{(filter.Studios.Count > 0 ? $" ({filter.Studios.Count})" : "")}")"
+                                Active="filter.Studios.Count > 0"
+                                ShowClear="filter.Studios.Count > 0"
+                                OnClear="() => ApplyAsync(filter.Studios.Clear)"
+                                ClearTitle="Show all studios"
+                                ClearAriaLabel="Show all studios"
+                                ShowMenu="menus.IsOpen(ToolbarMenu.Filter)"
+                                OnToggle="@(() => menus.Toggle(ToolbarMenu.Filter))"
+                                OnClose="menus.Close">
+                <MultiSelectFilterGroup GroupLabel="Studio" AlwaysExpanded="true" Options="StudioOptions" />
+            </DropdownMenuButton>
+        </div>
+        <div class="sort-dropdown-wrapper">
+            <DropdownMenuButton Label="@($"Sort: {DiscoverFilter.SortLabel(filter.Sort)}")"
+                                Arrow="@(filter.SortDescending ? "▼" : "▲")"
+                                ShowMenu="menus.IsOpen(ToolbarMenu.Sort)"
+                                OnToggle="@(() => menus.Toggle(ToolbarMenu.Sort))"
+                                OnClose="menus.Close">
+                @foreach (var sort in DiscoverFilter.Sorts)
+                {
+                    <button type="button" class="sort-dropdown-item @(filter.Sort == sort ? "active" : "")" @onclick="() => SetSortAsync(sort)">
+                        @DiscoverFilter.SortLabel(sort)
+                        @if (filter.Sort == sort)
+                        {
+                            <span class="sort-dropdown-arrow">@(filter.SortDescending ? "▼" : "▲")</span>
+                        }
+                    </button>
+                }
+                <div class="sort-dropdown-divider"></div>
+                <DropdownToggleItem Label="Group by studio" Active="filter.GroupByStudio" Pressed="filter.GroupByStudio"
+                                    OnClick="() => ApplyAsync(() => filter.GroupByStudio = !filter.GroupByStudio)" />
+            </DropdownMenuButton>
+        </div>
+        @if (sections is not null && filter.HasActiveFilters)
+        {
+            <span class="discover-filter-summary text-muted small">
+                @shown.Sum(s => s.Candidates.Count) of @(sections.Sum(s => s.Candidates.Count))@(filter.CountHiddenWithoutCast(sections) is > 0 and var withoutCast ? $" · {withoutCast} hidden with no actress listed" : "")
+            </span>
+            <button type="button" class="btn btn-link btn-sm discover-clear-filters" @onclick="ClearFiltersAsync">Clear filters</button>
+        }
+    </div>
+}
+
+@if (filter.GroupByStudio && shown.Where(s => s.Logo is not null).ToList() is { Count: > 0 } logoSections)
+{
+    <nav class="discover-logos" aria-label="Jump to a studio">
+        <div class="discover-logo-row @(filter.LogosExpanded ? "is-expanded" : "")">
+            @foreach (var section in logoSections)
+            {
+                @* href includes the page's own path, not just "#fragment" — App.razor's <base href="/">
+                   makes the browser resolve a hash-only href against the base URL, not the current
+                   page, so a bare "#fragment" here would navigate to "/" instead of scrolling. *@
+                <a class="discover-top-bar-logo-link" href="@($"/movies/discover#{SectionAnchorId(section.SourceName)}")" title="Jump to @section.StudioDisplayName">
+                    <img class="discover-top-bar-logo" src="@section.Logo!.Url" width="@section.Logo.Width" height="@section.Logo.Height" alt="@section.StudioDisplayName" />
+                </a>
+            }
+            @* How many logos show depends on the width, which only the browser knows: one button per step, and the
+               stylesheet shows the one that applies. *@
+            @foreach (var visible in CollapsedLogoCounts.Where(n => n < logoSections.Count))
+            {
+                <button type="button" class="discover-logo-more discover-logo-more-@visible" aria-expanded="@(filter.LogosExpanded ? "true" : "false")" @onclick="ToggleLogosAsync">
+                    @(filter.LogosExpanded ? "Show fewer" : $"+{logoSections.Count - visible} more")
+                </button>
+            }
+        </div>
+    </nav>
 }
 
 @if (sections is null)
@@ -98,11 +177,15 @@ else if (sections.Count == 0)
 {
     <p class="text-muted">Nothing new right now — run a scan, or check back after next week's automatic scan.</p>
 }
+else if (shown.Count == 0)
+{
+    <p class="text-muted">No releases match the selected filters.</p>
+}
 else
 {
-    @for (var sectionIndex = 0; sectionIndex < sections.Count; sectionIndex++)
+    @for (var sectionIndex = 0; sectionIndex < shown.Count; sectionIndex++)
     {
-        var section = sections[sectionIndex];
+        var section = shown[sectionIndex];
         var isFirstSection = sectionIndex == 0;
         var window = WindowFor(section);
         <div class="discover-studio-section" id="@SectionAnchorId(section.SourceName)" @key="section.SourceName">
@@ -227,7 +310,15 @@ else
 }
 
 @code {
+    // Every release awaiting a decision, by studio; null while they load. The page shows what the filters leave of it.
     private List<DiscoveredStudioSection>? sections;
+    private List<DiscoveredStudioSection> shown = [];
+    private readonly DiscoverFilter filter = new();
+    private readonly ToolbarMenus menus = new();
+    private readonly Debouncer textDebouncer = new();
+    private const string PersistStateKey = "discover-view-state";
+    private PersistentComponentState? applicationState;
+    private PersistingComponentStateSubscription persistingSubscription;
     private int? addingCandidateId;
     private int? dismissingCandidateId;
     private string? errorMessage;
@@ -262,8 +353,92 @@ else
         // running is shown when they come back.
         Launcher.Changed += OnLauncherChanged;
         loadedScan = Launcher.CompletedScans;
+        RestoreView();
         discoveryEnabled = await DiscoverySettings.IsAnyEnabledAsync();
         await LoadCandidatesAsync();
+    }
+
+    // The cookie is only current on the prerendered pass; the interactive one gets that pass's view handed over, since its
+    // HttpContext dates from when the circuit connected (as in Actors.razor).
+    private void RestoreView()
+    {
+        if (JsonCookieState.TryLoad<DiscoverViewState>(ServiceProvider.GetService<IHttpContextAccessor>(), DiscoverViewState.CookieName) is { } saved)
+        {
+            filter.Restore(saved);
+        }
+        applicationState = ServiceProvider.GetService<PersistentComponentState>();
+        if (applicationState is null) return;
+
+        persistingSubscription = applicationState.RegisterOnPersisting(() =>
+        {
+            applicationState.PersistAsJson(PersistStateKey, filter.ToViewState());
+            return Task.CompletedTask;
+        });
+        if (applicationState.TryTakeFromJson<DiscoverViewState>(PersistStateKey, out var persisted) && persisted is not null)
+        {
+            filter.Restore(persisted);
+        }
+    }
+
+    private IReadOnlyList<FilterButtonOption> ReleaseOptions =>
+    [
+        ReleaseOption("All", DiscoverReleaseFilter.All),
+        ReleaseOption("Released", DiscoverReleaseFilter.Released),
+        ReleaseOption("Upcoming", DiscoverReleaseFilter.Upcoming),
+    ];
+
+    private FilterButtonOption ReleaseOption(string label, DiscoverReleaseFilter value) =>
+        new(label, filter.Release == value, EventCallback.Factory.Create(this, () => ApplyAsync(() => filter.Release = value)));
+
+    private IReadOnlyList<MultiSelectOption> StudioOptions => (sections ?? [])
+        .OrderBy(s => s.StudioDisplayName, StringComparer.OrdinalIgnoreCase)
+        .Select(s => new MultiSelectOption(
+            s.StudioDisplayName,
+            filter.Studios.Contains(s.SourceName),
+            EventCallback.Factory.Create(this, () => ApplyAsync(() => filter.Studios.Toggle(s.SourceName)))))
+        .ToList();
+
+    /// <summary>How many logos the collapsed row shows, from the narrowest page to the widest. MovieDiscover.razor.css
+    /// has the width for each.</summary>
+    private static readonly int[] CollapsedLogoCounts = [3, 4, 6, 8, 11];
+
+    private Task ToggleLogosAsync()
+    {
+        filter.LogosExpanded = !filter.LogosExpanded;
+        return SaveViewAsync();
+    }
+
+    private Task ApplyAsync(Action change)
+    {
+        change();
+        ShowFiltered();
+        return SaveViewAsync();
+    }
+
+    private Task SaveViewAsync() => JsonCookieState.SaveAsync(JS, DiscoverViewState.CookieName, filter.ToViewState());
+
+    private void ShowFiltered()
+    {
+        shown = filter.Apply(sections ?? []);
+        sectionWindows = new();
+    }
+
+    private async Task OnTextInput(ChangeEventArgs e)
+    {
+        var text = e.Value?.ToString() ?? "";
+        await textDebouncer.RunAsync(_ => ApplyAsync(() => filter.Text = text));
+    }
+
+    private Task SetSortAsync(DiscoverSort sort)
+    {
+        menus.Close();
+        return ApplyAsync(() => filter.SetSort(sort));
+    }
+
+    private Task ClearFiltersAsync()
+    {
+        textDebouncer.Cancel();
+        return ApplyAsync(filter.Clear);
     }
 
     private void OnLauncherChanged()
@@ -287,7 +462,7 @@ else
         var found = await DiscoveryService.GetCandidateSectionsAsync();
         if (version != loadVersion) return;
         sections = found.ToList();
-        sectionWindows = new();
+        ShowFiltered();
     }
 
     private GridWindow WindowFor(DiscoveredStudioSection section) =>
@@ -299,7 +474,7 @@ else
     /// viewport needs. Every candidate is already in memory, so this is only a re-render.</summary>
     private Task SetSectionRange(string sourceName, int start, int count, int columns)
     {
-        var section = sections?.FirstOrDefault(s => s.SourceName == sourceName);
+        var section = shown.FirstOrDefault(s => s.SourceName == sourceName);
         if (section is null) return Task.CompletedTask;
 
         sectionColumns[sourceName] = columns;
@@ -322,9 +497,10 @@ else
             .Select(s => s with { Candidates = s.Candidates.Where(v => v.Candidate.Id != candidateId).ToList() })
             .Where(s => s.Candidates.Count > 0)
             .ToList();
+        shown = filter.Apply(sections);
 
         // The section that lost a card may now be shorter than its window reaches.
-        foreach (var section in sections)
+        foreach (var section in shown)
         {
             var window = WindowFor(section);
             sectionWindows[section.SourceName] = GridWindow.Clamp(
@@ -398,5 +574,10 @@ else
     {
         disposed = true;
         Launcher.Changed -= OnLauncherChanged;
+        textDebouncer.Dispose();
+        if (applicationState is not null)
+        {
+            persistingSubscription.Dispose();
+        }
     }
 }

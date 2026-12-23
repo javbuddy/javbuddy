@@ -85,6 +85,40 @@ public class UpTimelyHtmlParserTests
     }
 
     [Fact]
+    public void ParseActressNames_ReadsPlainTextNames_BesideLinkedOnes()
+    {
+        const string html = """
+            <div class="item">
+                <div class="th">女優</div>
+                <div class="td">
+                    <div class="item">
+                        <a class="c-tag" href="https://mvg.jp/actress/detail/870592">白石透羽</a>
+                    </div>
+                    <div class="item">
+                        <p>根尾あかり</p>
+                    </div>
+                </div>
+            </div>
+            <div class="item">
+                <div class="th">男優</div>
+                <div class="td">
+                    <div class="item">
+                        <p>しみけん</p>
+                    </div>
+                </div>
+            </div>
+            <div class="item">
+                <div class="th">発売日</div>
+                <div class="td"><p>2026年12月15日</p></div>
+            </div>
+            """;
+        var parser = new UpTimelyHtmlParser("https://mvg.jp", "M's Video Group");
+
+        Assert.Equal(["白石透羽", "根尾あかり"], parser.ParseActressNames(html));
+        Assert.Equal(["しみけん"], parser.ParseMaleActorNames(html));
+    }
+
+    [Fact]
     public void ParseActressNames_ExcludesMaleActors_WhenBothActressAndActorFieldsPresent()
     {
         var parser = new UpTimelyHtmlParser("https://s1s1s1.com", "S1 NO.1 STYLE");
