@@ -214,10 +214,13 @@ public class UpdateMovieRequestDto
     [JsonPropertyName("movie")]
     public MovieViewDto Movie { get; set; } = new();
 
-    /// <summary>Compare-and-swap baseline: the result's <see cref="BatchFileResultDto.Revision"/>.</summary>
-    [JsonPropertyName("expected_result_revision")]
+    /// <summary>Compare-and-swap baseline: the <see cref="BatchFileResultDto.Revision"/> of every part of
+    /// the movie, by result id. The PATCH saves all parts at once, and javinizer-go answers 409 when a part
+    /// is at another revision or isn't listed. Its singular <c>expected_result_revision</c> covers one part
+    /// only, so it refuses every edit of a multi-part movie; both came in the same release (1.5.2).</summary>
+    [JsonPropertyName("expected_result_revisions")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public ulong? ExpectedResultRevision { get; set; }
+    public IReadOnlyDictionary<string, ulong>? ExpectedResultRevisions { get; set; }
 }
 
 /// <summary>Request body for POST /api/v1/batch/{id}/results/{resultId}/poster-from-url — the
@@ -479,7 +482,7 @@ public class BatchFileResultDto
     [JsonPropertyName("ended_at")]
     public DateTime? EndedAt { get; set; }
 
-    /// <summary>Server-managed update counter, sent back as expected_result_revision on a PATCH
+    /// <summary>Server-managed update counter, sent back in expected_result_revisions on a PATCH
     /// (javinizer-go requires it, with the movie's cast_version, for a cast change).</summary>
     [JsonPropertyName("revision")]
     public ulong? Revision { get; set; }

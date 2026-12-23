@@ -141,7 +141,8 @@ public sealed class ReviewStep(WizardSession session, ITorrentSortService torren
         var clone = TorrentSortEditingHelper.Clone(movie);
         mutate(clone);
 
-        var result = await torrentSortService.UpdateResultAsync(session.TorrentDownloadId, resultId, clone, ct, live.Revision);
+        var result = await torrentSortService.UpdateResultAsync(session.TorrentDownloadId, resultId, clone, ct,
+            TorrentSortEditingHelper.MovieRevisions(session.JobData, live));
         if (!result.Success)
         {
             session.ReviewError = result.ErrorMessage ?? "Failed to update screenshot.";

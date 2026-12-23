@@ -483,6 +483,44 @@ public class TorrentSortWizardStateTests
         Assert.False(state.EditModal.IsDirty);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SavingAMultiPartMovie_SendsTheRevisionsTheUserSawForAllItsParts(bool fromReviewCard)
+    {
+        // #478: javinizer-go refuses the save when a part's revision is missing. The revisions are the
+        // ones on screen, not fetched again, so an edit made elsewhere still conflicts.
+        using var factory = new TestDbContextFactory();
+        var (state, sortService, _, _) = CreateState(factory);
+        static BatchFileResultDto Part(string id, string movieId, ulong revision) => new() { ResultId = id, FilePath = $"/dl/{id}.mp4", MovieId = movieId, Revision = revision, Movie = new MovieViewDto { Id = movieId } };
+        var job = new BatchJobResponseDto
+        {
+            Results = new[] { Part("res-1", "ABC-123", 3), Part("res-2", "ABC-123", 4), Part("other", "XYZ-9", 9) }.ToDictionary(p => p.FilePath!)
+        };
+        sortService.PollJobAsync(Arg.Any<int>(), true, Arg.Any<CancellationToken>()).Returns(new JavinizerBatchJobResult(true, job, null));
+        await state.Review.RefreshJobDataAsync();
+        IReadOnlyDictionary<string, ulong>? sent = null;
+        sortService.UpdateResultAsync(default, default!, default!, default, default).ReturnsForAnyArgs(ci =>
+        {
+            sent = ci.ArgAt<IReadOnlyDictionary<string, ulong>?>(4);
+            return new JavinizerUpdateResult(false, "javinizer-go returned 409: result revision stale");
+        });
+
+        if (fromReviewCard)
+        {
+            await state.Review.SetCoverFromScreenshotAsync("res-2", "shot.jpg");
+        }
+        else
+        {
+            state.EditModal.OpenEditModal("res-2", job.Results["/dl/res-2.mp4"].Movie);
+            await state.EditModal.SaveEditedMovieAsync();
+        }
+
+        Assert.Equal([new("res-1", 3UL), new("res-2", 4UL)], sent!.OrderBy(r => r.Key));
+        Assert.Equal("javinizer-go returned 409: result revision stale", fromReviewCard ? state.ReviewError : state.EditModal.EditModalError);
+        await sortService.Received(1).PollJobAsync(Arg.Any<int>(), true, Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task EditModal_SaveFailure_KeepsDrawerOpenWithError()
     {
@@ -816,11 +854,11 @@ public class TorrentSortWizardStateTests
         };
 
         MovieViewDto? sent = null;
-        ulong? revision = null;
+        IReadOnlyDictionary<string, ulong>? revisions = null;
         sortService.UpdateResultAsync(default, default!, default!, default, default).ReturnsForAnyArgs(ci =>
         {
             sent = ci.ArgAt<MovieViewDto>(2);
-            revision = ci.ArgAt<ulong?>(4);
+            revisions = ci.ArgAt<IReadOnlyDictionary<string, ulong>?>(4);
             return new JavinizerUpdateResult(true, null);
         });
         sortService.PollJobAsync(default, default, default).ReturnsForAnyArgs(new JavinizerBatchJobResult(true, new BatchJobResponseDto(), null));
@@ -833,7 +871,7 @@ public class TorrentSortWizardStateTests
         Assert.Equal(["shot2.jpg"], sent.ScreenshotUrls);
         Assert.Equal("cv1", sent.CastVersion);
         Assert.Equal("yui", sent.Actresses![0].NameKey);
-        Assert.Equal((ulong)5, revision);
+        Assert.Equal([new("res-1", 5UL)], revisions!);
     }
 
     [Fact]
