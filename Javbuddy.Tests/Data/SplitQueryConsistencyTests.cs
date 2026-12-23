@@ -4,6 +4,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Nfo;
+using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -229,7 +230,76 @@ public sealed class SplitQueryConsistencyTests : IDisposable
     /// open statement keeps its connection on one snapshot. On a WAL file, as in the app, where another connection can
     /// write meanwhile.</summary>
     [Fact]
-    public async Task Sqlite_KeepsASplitQueryOnOneSnapshot()
+    public Task Sqlite_KeepsASplitQueryOnOneSnapshot() => OnSqliteWalFileAsync(async create =>
+    {
+        await using (var seed = create())
+        {
+            seed.Movies.AddRange(NewMovieWithCast(), NewMovieWithCast());
+            await seed.SaveChangesAsync();
+        }
+        between.Arm("ActorAliases", async () =>
+        {
+            await using var other = create();
+            foreach (var id in await other.Movies.Select(m => m.Id).ToListAsync())
+            {
+                other.MovieActors.Add(new MovieActor { MovieId = id, Actor = NewActor() });
+            }
+            other.Movies.Add(NewMovieWithCast());
+            await other.SaveChangesAsync();
+        });
+
+        await using var db = create();
+        var movies = await db.Movies.AsNoTracking().AsSplitQuery()
+            .Include(m => m.MovieActors).ThenInclude(ma => ma.Actor).ThenInclude(a => a.Aliases)
+            .OrderBy(m => m.Id)
+            .ToListAsync();
+
+        between.AssertRan();
+        Assert.Equal(2, movies.Count);
+        Assert.All(movies, m => Assert.Single(Assert.Single(m.MovieActors).Actor.Aliases));
+        Assert.Equal(3, await db.Movies.CountAsync());
+    });
+
+    /// <summary>The same for the clip casts, which <see cref="ReadSnapshot.AsSingleQueryOnPostgres"/> splits on SQLite. One clip of
+    /// each kind, so its row is also the last one when its cast is read.</summary>
+    [Theory]
+    [InlineData("SceneActors")]
+    [InlineData("HighlightActors")]
+    [InlineData("ApexActors")]
+    public Task Sqlite_KeepsClipCastsOnOneSnapshot(string table) => OnSqliteWalFileAsync(async create =>
+    {
+        int movieId;
+        await using (var seed = create()) (movieId, _, _) = await SeedAsync(seed);
+        between.Arm(table, async () =>
+        {
+            await using var other = create();
+            var deleted = table switch
+            {
+                "SceneActors" => await other.SceneActors.ExecuteDeleteAsync(),
+                "HighlightActors" => await other.HighlightActors.ExecuteDeleteAsync(),
+                _ => await other.ApexActors.ExecuteDeleteAsync(),
+            };
+            Assert.Equal(1, deleted);
+        });
+
+        await using var db = create();
+        var during = Source(await ClipAssignments.LoadEffectiveActorsAsync(db, movieId, default));
+        between.AssertRan();
+        between.Disarm();
+        var after = Source(await ClipAssignments.LoadEffectiveActorsAsync(db, movieId, default));
+
+        Assert.Equal(ActorSource.Explicit, during);
+        Assert.NotEqual(ActorSource.Explicit, after);
+
+        ActorSource Source(ClipActorsResult actors) => Assert.Single(table switch
+        {
+            "SceneActors" => actors.Scenes,
+            "HighlightActors" => actors.Highlights,
+            _ => actors.Apexes,
+        }).Value.Source;
+    });
+
+    private async Task OnSqliteWalFileAsync(Func<Func<AppDbContext>, Task> test)
     {
         var folder = Directory.CreateTempSubdirectory("javbuddy-split-");
         try
@@ -237,34 +307,12 @@ public sealed class SplitQueryConsistencyTests : IDisposable
             var options = new DbContextOptionsBuilder<AppDbContext>();
             JavbuddyDatabase.Configure(options, DatabaseProvider.Sqlite, $"Data Source={Path.Combine(folder.FullName, "test.db")};Pooling=False");
             options.AddInterceptors(between);
-            await using (var seed = new AppDbContext(options.Options))
+            await using (var db = new AppDbContext(options.Options))
             {
-                await seed.Database.EnsureCreatedAsync();
-                SqlitePragmaInterceptor.EnableWal(seed.Database, NullLogger.Instance);
-                seed.Movies.AddRange(NewMovieWithCast(), NewMovieWithCast());
-                await seed.SaveChangesAsync();
+                await db.Database.EnsureCreatedAsync();
+                SqlitePragmaInterceptor.EnableWal(db.Database, NullLogger.Instance);
             }
-            between.Arm("ActorAliases", async () =>
-            {
-                await using var other = new AppDbContext(options.Options);
-                foreach (var id in await other.Movies.Select(m => m.Id).ToListAsync())
-                {
-                    other.MovieActors.Add(new MovieActor { MovieId = id, Actor = NewActor() });
-                }
-                other.Movies.Add(NewMovieWithCast());
-                await other.SaveChangesAsync();
-            });
-
-            await using var db = new AppDbContext(options.Options);
-            var movies = await db.Movies.AsNoTracking().AsSplitQuery()
-                .Include(m => m.MovieActors).ThenInclude(ma => ma.Actor).ThenInclude(a => a.Aliases)
-                .OrderBy(m => m.Id)
-                .ToListAsync();
-
-            between.AssertRan();
-            Assert.Equal(2, movies.Count);
-            Assert.All(movies, m => Assert.Single(Assert.Single(m.MovieActors).Actor.Aliases));
-            Assert.Equal(3, await db.Movies.CountAsync());
+            await test(() => new AppDbContext(options.Options));
         }
         finally
         {
@@ -301,6 +349,11 @@ public sealed class SplitQueryConsistencyTests : IDisposable
     private async Task<(int MovieId, int ActorId, int TagId)> SeedAsync()
     {
         await using var db = await factory.CreateDbContextAsync();
+        return await SeedAsync(db);
+    }
+
+    private static async Task<(int MovieId, int ActorId, int TagId)> SeedAsync(AppDbContext db)
+    {
         var actor = new Actor { FirstName = "Yua", Aliases = { new ActorAlias { Name = "Yuu" } } };
         var tag = new Tag { Name = "Drama" };
         var movie = new Movie
@@ -349,6 +402,8 @@ public sealed class SplitQueryConsistencyTests : IDisposable
         private int runs;
 
         public void Arm(string childTable, Func<Task> action) => (table, write) = ($"\"{childTable}\"", action);
+
+        public void Disarm() => write = null;
 
         public void AssertRan() => Assert.True(runs > 0, $"Nothing read {table}, so nothing was tested.");
 
