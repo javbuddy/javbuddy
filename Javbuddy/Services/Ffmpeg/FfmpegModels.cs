@@ -19,6 +19,10 @@ public record FfprobeMediaInfo
     public int AudioStreamCount { get; init; }
     public int SubtitleStreamCount { get; init; }
 
+    /// <summary>Which of the VideoStreamCount video streams are embedded cover art (attached pictures), as 0-based
+    /// positions among the video streams (ffmpeg's v:N). A cover can come before the real video.</summary>
+    public IReadOnlyList<int> CoverStreamPositions { get; init; } = [];
+
     /// <summary>Number of chapters ffprobe reports (via -show_chapters) — used by VrMergeService to
     /// verify a just-merged file really got one chapter per source part before trusting it.</summary>
     public int ChapterCount { get; init; }

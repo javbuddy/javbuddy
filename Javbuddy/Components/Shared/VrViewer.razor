@@ -3,10 +3,10 @@
 
 @* Best-effort 2D view of a side-by-side VR video. Draws the left eye of the <video>
    selected by VideoSelector onto a WebGL canvas, unwarped through a draggable virtual camera, and
-   overlays it on the video (the host hides the video's own picture but keeps its native controls).
+   overlays it on the video (the host hides the video's own picture, not its element).
    All rendering and pointer handling live in VrViewer.razor.js — a redraw per drag event over a
    SignalR round-trip would lag — so this component only renders the markup. The canvas is hidden
-   from assistive tech: the host's toggle button and the video's native controls are the accessible
+   from assistive tech: the host's toggle button and the player's controls are the accessible
    surface. *@
 <div class="vr-viewer" @ref="root">
     <canvas class="vr-viewer-canvas" aria-hidden="true"></canvas>

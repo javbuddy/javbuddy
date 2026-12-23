@@ -254,7 +254,7 @@ public class VideoPlayerColumnTests : BunitContext
     }
 
     [Fact]
-    public void WithTheScrubBar_ThePlayerControlsReplaceTheBrowsers_ExceptInVrMode()
+    public void WithTheScrubBar_ThePlayerControlsReplaceTheBrowsers_InVrModeToo()
     {
         var cut = Render<VideoPlayerColumn>(p => p
             .Add(x => x.VideoClass, "test-video")
@@ -264,10 +264,26 @@ public class VideoPlayerColumnTests : BunitContext
         Assert.False(cut.Find("video.test-video").HasAttribute("controls"));
         Assert.True(cut.FindComponent<ScrubBar>().Instance.PlayerControls);
 
-        cut.Render(p => p.Add(x => x.VrMode, true));
+        cut.Render(p => p.Add(x => x.VrMode, true).Add(x => x.Subtitles, TwoTracks));
+
+        Assert.False(cut.Find("video.test-video").HasAttribute("controls"));
+        Assert.True(cut.FindComponent<ScrubBar>().Instance.PlayerControls);
+        // The viewer draws the video itself, so no subtitles, in the bar neither.
+        Assert.Empty(cut.FindAll(".video-player-subtitles-button"));
+    }
+
+    [Fact]
+    public void WithoutAScrubBar_VrModeKeepsTheBrowsersControls()
+    {
+        var cut = Render<VideoPlayerColumn>(p => p
+            .Add(x => x.VideoClass, "test-video")
+            .Add(x => x.Src, "/stream/movies/1")
+            .Add(x => x.VrMode, true));
 
         Assert.True(cut.Find("video.test-video").HasAttribute("controls"));
-        Assert.False(cut.FindComponent<ScrubBar>().Instance.PlayerControls);
+        Assert.Empty(cut.FindComponents<ScrubBar>());
+        // The viewer takes the player fullscreen; the browser's own double-click would do it to the bare video.
+        Assert.Equal("nofullscreen", cut.Find("video.test-video").GetAttribute("controlslist"));
     }
 
     [Fact]

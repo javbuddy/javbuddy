@@ -1,3 +1,4 @@
+using System.Globalization;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
@@ -33,7 +34,28 @@ public sealed record MovieMetadataUpdate(
     string? MetaDirector,
     string? MetaDescription,
     MovieContentType? ContentType = null,
-    IReadOnlyList<MovieVersionPick>? Versions = null);
+    IReadOnlyList<MovieVersionPick>? Versions = null)
+{
+    /// <summary>The newer values this edit may replace: those a refused save showed (<see cref="MovieMetadataConflict"/>)
+    /// and the user chose to save over. A field that holds yet another value by now is refused again.</summary>
+    public IReadOnlyList<NewerMovieField> Replaces { get; init; } = [];
+}
+
+/// <summary>A field that was edited, but holds a newer value somebody else saved. <paramref name="Value"/> is that value as
+/// text, null when it's empty; <paramref name="FileId"/> is set for a version's field.</summary>
+public sealed record NewerMovieField(string Name, string? Value, int? FileId = null);
+
+/// <summary>A metadata edit refused because of <see cref="Fields"/>; nothing was saved.</summary>
+public sealed record MovieMetadataConflict : OperationResult
+{
+    public MovieMetadataConflict(string error, IReadOnlyList<NewerMovieField> fields) : base(false, error)
+    {
+        Fields = fields;
+        IsConflict = true;
+    }
+
+    public IReadOnlyList<NewerMovieField> Fields { get; }
+}
 
 /// <summary>What the metadata editor's pickers say about one version. <paramref name="VrPinned"/> false is "Auto" (the
 /// VR format is detected, <paramref name="VrType"/> is null); true with a null <paramref name="VrType"/> is flat
@@ -146,7 +168,8 @@ public interface IMovieService
     /// never writes into the library).</summary>
     /// <param name="loaded">The values the edit started from (the modal's when it opened, a PATCH's when it was read).
     /// Only the fields that differ from them are written, and when one of those was changed elsewhere since, nothing is
-    /// saved and the result is a conflict (<see cref="OperationResult.IsConflict"/>). The same goes for each version's
+    /// saved and the result is a <see cref="MovieMetadataConflict"/> with the newer values, unless
+    /// <see cref="MovieMetadataUpdate.Replaces"/> has them. The same goes for each version's
     /// content type and VR format, and for a version edited here that is gone. Null writes every field.</param>
     Task<OperationResult> UpdateMetadataAsync(int movieId, MovieMetadataUpdate update, bool createMissingNfo = true, MovieMetadataUpdate? loaded = null, CancellationToken ct = default);
 
@@ -511,14 +534,15 @@ public class MovieService(
 
             if (versions.FirstOrDefault(v => movie.MovieFiles.All(f => f.Id != v.FileId)) is { } gone)
             {
-                return OperationResult.ChangedElsewhere($"The version \"{gone.VersionLabel}\" you changed no longer exists, so nothing was saved. Reload the movie and try again.");
+                return OperationResult.ChangedElsewhere($"The version \"{gone.VersionLabel}\" you changed no longer exists, so nothing was saved. Set its content type and VR format back to what they were to save the rest.");
             }
 
             var changedElsewhere = ApplyMetadata(movie, update, loaded, versions);
             if (changedElsewhere.Count > 0)
             {
-                return OperationResult.ChangedElsewhere(
-                    $"The {string.Join(", ", changedElsewhere)} of this movie {(changedElsewhere.Count == 1 ? "was" : "were")} changed elsewhere since you opened it, so nothing was saved. Reload the movie and try again.");
+                return new MovieMetadataConflict(
+                    $"The {string.Join(", ", changedElsewhere.Select(f => f.Name))} of this movie {(changedElsewhere.Count == 1 ? "was" : "were")} changed elsewhere since you opened it, so nothing was saved. Reload the movie and try again.",
+                    changedElsewhere);
             }
 
             await db.SaveChangesAsync(ct);
@@ -551,33 +575,34 @@ public class MovieService(
         return new OperationResult(true, nfoWarning);
     }
 
-    /// <summary>Sets the fields the edit changed from <paramref name="loaded"/> (every field without it), and names the
-    /// ones among them that hold neither the loaded value nor the new one: somebody else changed those.
+    /// <summary>Sets the fields the edit changed from <paramref name="loaded"/> (every field without it), and returns the
+    /// ones among them that hold neither the loaded value, the new one nor one the edit may replace: somebody else changed those.
     /// <paramref name="versions"/> are the version pickers to apply, all of versions the movie has.</summary>
-    private static List<string> ApplyMetadata(Movie movie, MovieMetadataUpdate update, MovieMetadataUpdate? loaded, IReadOnlyList<MovieVersionPick> versions)
+    private static List<NewerMovieField> ApplyMetadata(Movie movie, MovieMetadataUpdate update, MovieMetadataUpdate? loaded, IReadOnlyList<MovieVersionPick> versions)
     {
-        var changedElsewhere = new List<string>();
-        void Apply<T>(string name, Func<MovieMetadataUpdate, T> read, T stored, Action<T> set)
+        var changedElsewhere = new List<NewerMovieField>();
+        void Apply<T>(string name, Func<MovieMetadataUpdate, T> read, T stored, Action<T> set, Func<T, string?> text, int? fileId = null)
         {
             var value = read(update);
             if (loaded is not null)
             {
                 var before = read(loaded);
                 if (EqualityComparer<T>.Default.Equals(value, before)) return;
-                if (!EqualityComparer<T>.Default.Equals(stored, before) && !EqualityComparer<T>.Default.Equals(stored, value))
+                var newer = new NewerMovieField(name, text(stored), fileId);
+                if (!EqualityComparer<T>.Default.Equals(stored, before) && !EqualityComparer<T>.Default.Equals(stored, value) && !update.Replaces.Contains(newer))
                 {
-                    changedElsewhere.Add(name);
+                    changedElsewhere.Add(newer);
                 }
             }
             set(value);
         }
         void ApplyText(string name, Func<MovieMetadataUpdate, string?> read, string? stored, Action<string?> set) =>
-            Apply(name, u => read(u).TrimToNull(), stored.TrimToNull(), set);
+            Apply(name, u => read(u).TrimToNull(), stored.TrimToNull(), set, v => v);
 
         ApplyText("title override", u => u.Title, movie.Title, v => movie.Title = v);
         ApplyText("title", u => u.MetaTitle, movie.MetaTitle, v => movie.MetaTitle = v);
         ApplyText("original title", u => u.MetaOriginalTitle, movie.MetaOriginalTitle, v => movie.MetaOriginalTitle = v);
-        Apply("release date", u => u.MetaReleaseDate, movie.MetaReleaseDate, v => movie.MetaReleaseDate = v);
+        Apply("release date", u => u.MetaReleaseDate, movie.MetaReleaseDate, v => movie.MetaReleaseDate = v, v => v?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         ApplyText("studio", u => u.MetaStudio, movie.MetaStudio, v => movie.MetaStudio = v);
         ApplyText("label", u => u.MetaLabel, movie.MetaLabel, v => movie.MetaLabel = v);
         ApplyText("series", u => u.MetaSeries, movie.MetaSeries, v => movie.MetaSeries = v);
@@ -592,7 +617,7 @@ public class MovieService(
                 // With local versions the primary one is the source of truth (it is mirrored onto the movie on refresh).
                 var primary = movie.MovieFiles.FirstOrDefault(f => f.IsPrimary);
                 if (primary is not null) primary.ContentType = v.Value;
-            });
+            }, v => v?.ToString());
         }
         foreach (var fileId in versions.Select(v => v.FileId))
         {
@@ -600,9 +625,10 @@ public class MovieService(
             var ofVersion = movie.MovieFiles.Count > 1 ? $" of version \"{file.VersionTag}\"" : "";
             MovieVersionPick Pick(MovieMetadataUpdate form) => form.Versions!.First(v => v.FileId == fileId);
 
-            Apply("content type" + ofVersion, u => Pick(u).ContentType, file.ContentType, v => SetContentType(movie, file, v));
+            Apply("content type" + ofVersion, u => Pick(u).ContentType, file.ContentType, v => SetContentType(movie, file, v), v => v.ToString(), fileId);
             // A detected format may change by itself: that's still "Auto".
-            Apply<(bool Pinned, string? VrType)>("VR format" + ofVersion, u => (Pick(u).VrPinned, Pick(u).VrType), (file.VrTypePinned, file.VrTypePinned ? file.VrType : null), v => SetVrFormat(movie, file, v.Pinned, v.VrType));
+            Apply<(bool Pinned, string? VrType)>("VR format" + ofVersion, u => (Pick(u).VrPinned, Pick(u).VrType), (file.VrTypePinned, file.VrTypePinned ? file.VrType : null), v => SetVrFormat(movie, file, v.Pinned, v.VrType),
+                v => v.Pinned ? v.VrType ?? "None (flat)" : "Auto", fileId);
         }
         return changedElsewhere;
     }

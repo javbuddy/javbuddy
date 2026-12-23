@@ -1,3 +1,5 @@
+/* Light text and icons, for the dark it's usually on. A host that puts it on a light background sets
+   --scrub-bar-fg, --scrub-bar-hover-fg and --scrub-bar-hover-bg (MovieCleanup's card). */
 .scrub-bar {
     position: relative;
     flex: none;
@@ -33,7 +35,7 @@
     min-width: 28px;
     height: 26px;
     padding: 0 0.3rem;
-    color: #cbd5e1;
+    color: var(--scrub-bar-fg, #cbd5e1);
     background: transparent;
     border: none;
     border-radius: 4px;
@@ -42,13 +44,13 @@
 }
 
 .scrub-bar-btn:hover {
-    color: #fff;
-    background-color: rgba(255, 255, 255, 0.1);
+    color: var(--scrub-bar-hover-fg, #fff);
+    background-color: var(--scrub-bar-hover-bg, rgba(255, 255, 255, 0.1));
 }
 
 .scrub-bar-btn:disabled,
 .scrub-bar-btn:disabled:hover {
-    color: #cbd5e1;
+    color: var(--scrub-bar-fg, #cbd5e1);
     background: transparent;
     opacity: 0.35;
     cursor: default;
@@ -74,7 +76,7 @@
     font-size: 0.8rem;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    color: #cbd5e1;
+    color: var(--scrub-bar-fg, #cbd5e1);
 }
 
 .scrub-bar-volume-group {
@@ -130,7 +132,7 @@
     width: 26px;
     height: 22px;
     padding: 0;
-    color: var(--jb-dark-muted-cool);
+    color: var(--scrub-bar-fg, var(--jb-dark-muted-cool));
     background: transparent;
     border: none;
     border-radius: 4px;
@@ -139,8 +141,8 @@
 }
 
 .scrub-bar-fullscreen:hover {
-    color: #fff;
-    background-color: rgba(255, 255, 255, 0.1);
+    color: var(--scrub-bar-hover-fg, #fff);
+    background-color: var(--scrub-bar-hover-bg, rgba(255, 255, 255, 0.1));
 }
 
 .scrub-bar-fullscreen ::deep .scrub-bar-fs-icon-exit {
@@ -150,6 +152,10 @@
 .scrub-bar-is-fullscreen {
     padding: 0 1rem 0.5rem 1rem;
     background-color: #000;
+    /* On black again, whatever the host's background. */
+    --scrub-bar-fg: initial;
+    --scrub-bar-hover-fg: initial;
+    --scrub-bar-hover-bg: initial;
 }
 
 .scrub-bar-is-fullscreen .scrub-bar-fullscreen ::deep .scrub-bar-fs-icon-enter {

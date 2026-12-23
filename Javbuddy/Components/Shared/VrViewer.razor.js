@@ -13,8 +13,8 @@ import { isShortcutBlocked } from './ScrubBar.razor.js';
 
 const VERTICAL_FOV_DEGREES = 75;
 const DRAG_THRESHOLD_PX = 4;
-// The strip at the bottom of the <video> where the browser draws its native controls; presses
-// there are left to the browser instead of starting a drag.
+// The strip at the bottom of the <video> where the browser draws its native controls, if it has them;
+// presses there are left to the browser instead of starting a drag.
 const CONTROLS_STRIP_PX = 56;
 const MAX_DEVICE_PIXEL_RATIO = 2;
 
@@ -210,11 +210,12 @@ export function init(root, videoSelector, key) {
     // Dragging on the video pans the view. It is listened for on the <video> itself, not the
     // canvas, so hovering still reveals the native controls and a plain click still toggles
     // playback; a drag's trailing click is swallowed so it doesn't also pause the video.
+    const inControlsStrip = (event) => video.controls && event.clientY > video.getBoundingClientRect().bottom - CONTROLS_STRIP_PX;
     let drag = null;
     let swallowClick = false;
     const onPointerDown = (event) => {
         if (event.button !== 0 || !event.isPrimary) return;
-        if (event.clientY > video.getBoundingClientRect().bottom - CONTROLS_STRIP_PX) return;
+        if (inControlsStrip(event)) return;
         drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
     };
     const onPointerMove = (event) => {
@@ -258,7 +259,10 @@ export function init(root, videoSelector, key) {
     // arms a resume where this viewer exits fullscreen. Only the F key, the double-click and the video's own request go to the column here.
     // The player column includes the area plus the optional scrub bar, so fullscreening it keeps
     // all player controls visible. The viewer is rendered inside .video-player-area.
-    const container = root.closest('.cleanup-player-column') || root.parentElement || video.parentElement || video;
+    const container = root.closest('.video-player-column') || root.parentElement || video.parentElement || video;
+    // The scrub bar and the clip controls bind F and the double-click themselves (bindFullscreen). Handling them here
+    // too would toggle twice, so this viewer does it only for a player without either.
+    const columnHasFullscreen = () => container.querySelector('.scrub-bar-fullscreen, .clip-controls-fullscreen') !== null;
     const isFullscreen = () => document.fullscreenElement === container;
 
     const toggleFullscreen = () => {
@@ -275,14 +279,14 @@ export function init(root, videoSelector, key) {
     };
 
     const onDblClick = (event) => {
-        if (event.clientY > video.getBoundingClientRect().bottom - CONTROLS_STRIP_PX) return;
+        if (columnHasFullscreen() || inControlsStrip(event)) return;
         toggleFullscreen();
     };
     video.addEventListener('dblclick', onDblClick);
 
     const onKeyDown = (event) => {
         if (event.key === 'f' || event.key === 'F') {
-            if (isShortcutBlocked(event)) return;
+            if (columnHasFullscreen() || isShortcutBlocked(event)) return;
             event.preventDefault();
             toggleFullscreen();
         }
@@ -326,7 +330,8 @@ export function init(root, videoSelector, key) {
         if (originalWebkitRequestFullscreen) {
             video.webkitRequestFullscreen = originalWebkitRequestFullscreen;
         }
-        if (isFullscreen() && document.exitFullscreen) {
+        // With the column's own controls, fullscreen isn't this viewer's to end: a playlist's next clip replaces the viewer.
+        if (!columnHasFullscreen() && isFullscreen() && document.exitFullscreen) {
             document.exitFullscreen().catch(() => {});
         }
         projectionSelect.removeEventListener('change', onProjectionChange);

@@ -39,7 +39,7 @@
 
 /* VR 2D mode: the unwarped canvas from VrViewer replaces the video's picture, so push the
    picture itself out of the element's box while keeping the element transparent on top (z-index: 1)
-   so the native controls dynamically overlay the full-height canvas without a persistent black bar.
+   so drags and clicks still land on it, and the native controls, where there's no scrub bar, overlay the canvas.
    Drags on the video pan the view, so it must not scroll the page on touch. */
 .video-player-vr {
     position: relative;

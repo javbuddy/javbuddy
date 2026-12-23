@@ -16,7 +16,8 @@
 
 .vr-viewer-projection {
     position: absolute;
-    top: 0.5rem;
+    /* Below the player modal's header, which overlays the top of the video (--video-player-header-height). */
+    top: calc(var(--video-player-header-height, 0rem) + 0.5rem);
     left: 0.5rem;
     z-index: 2;
     pointer-events: auto;

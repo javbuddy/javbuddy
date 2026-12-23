@@ -9,6 +9,8 @@ namespace Javbuddy.Tests.Services.Ffmpeg;
 /// real ffmpeg is needed), which is enough to exercise the real process lifecycle and its metrics. POSIX only.</summary>
 public sealed class FfmpegClientMetricsTests : IDisposable
 {
+    private static readonly FfprobeMediaInfo OneVideo = new() { VideoStreamCount = 1 };
+
     private readonly DirectoryInfo dir = Directory.CreateTempSubdirectory("javbuddy-ffmpeg-metrics-");
     private readonly JavbuddyMetrics metrics = TestServices.JavbuddyMetrics();
     private readonly MetricsRecorder recorder;
@@ -140,7 +142,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         if (OperatingSystem.IsWindows()) return;
         var ffmpeg = Script("ffmpeg", "exit 0");
 
-        var result = await Client(ffmpeg).RemuxDts2PtsAsync("in.mp4", "out.mp4", TimeSpan.FromSeconds(90), null);
+        var result = await Client(ffmpeg).RemuxDts2PtsAsync("in.mp4", OneVideo, "out.mp4", TimeSpan.FromSeconds(90), null);
 
         Assert.True(result.Success);
         Assert.Equal(1L, Run("remux_dts2pts", "success").Value);
@@ -172,7 +174,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         if (OperatingSystem.IsWindows()) return;
         var ffmpeg = Script("ffmpeg", "exit 1");
 
-        await Client(ffmpeg).RemuxDts2PtsAsync("in.mp4", "out.mp4", TimeSpan.FromSeconds(90), null);
+        await Client(ffmpeg).RemuxDts2PtsAsync("in.mp4", OneVideo, "out.mp4", TimeSpan.FromSeconds(90), null);
 
         Assert.Equal(1L, Run("remux_dts2pts", "failed").Value);
         Assert.Empty(Of("javbuddy_ffmpeg_input_media_seconds_total"));
@@ -216,7 +218,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         var client = Client(Script("ffmpeg", "exec sleep 30"));
         using var cts = new CancellationTokenSource();
 
-        var run = client.RemuxDts2PtsAsync("in.mp4", "out.mp4", TimeSpan.FromSeconds(90), null, cts.Token);
+        var run = client.RemuxDts2PtsAsync("in.mp4", OneVideo, "out.mp4", TimeSpan.FromSeconds(90), null, cts.Token);
         await SampleUntilAsync(() => Of("javbuddy_ffmpeg_active_processes").Any(m => (string)m.Tags["gate"]! == "none" && (int)m.Value! == 1));
 
         cts.Cancel();
@@ -392,7 +394,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
     {
         if (OperatingSystem.IsWindows()) return;
 
-        await Client(Script("ffmpeg", "exit 0")).RemuxDts2PtsAsync("in.mp4", "out.mp4", TimeSpan.FromSeconds(90), null);
+        await Client(Script("ffmpeg", "exit 0")).RemuxDts2PtsAsync("in.mp4", OneVideo, "out.mp4", TimeSpan.FromSeconds(90), null);
 
         var ratio = Assert.Single(Of("javbuddy_ffmpeg_speed_ratio"));
         Assert.Equal("remux_dts2pts", ratio.Tags["operation"]);
@@ -406,7 +408,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         if (OperatingSystem.IsWindows()) return;
 
         await Client(Script("ffmpeg-ok", "exit 0")).ExtractStillWebpAsync("in.mp4", 5, false, "out.webp"); // still: no known duration
-        await Client(Script("ffmpeg-bad", "exit 1")).RemuxDts2PtsAsync("in.mp4", "out.mp4", TimeSpan.FromSeconds(90), null);
+        await Client(Script("ffmpeg-bad", "exit 1")).RemuxDts2PtsAsync("in.mp4", OneVideo, "out.mp4", TimeSpan.FromSeconds(90), null);
 
         Assert.Empty(Of("javbuddy_ffmpeg_speed_ratio"));
     }
@@ -436,7 +438,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         if (OperatingSystem.IsWindows()) return;
 
         await Client(Script("ffmpeg", "echo 'frame=1 time=00:00:01.00' >&2; echo 'in.mp4: Invalid data found when processing input' >&2; exit 1"))
-            .RemuxDts2PtsAsync("in.mp4", "out.mp4", TimeSpan.FromSeconds(90), null);
+            .RemuxDts2PtsAsync("in.mp4", OneVideo, "out.mp4", TimeSpan.FromSeconds(90), null);
         Assert.Null(await Client(Script("ffmpeg-scene", "echo 'moov atom not found' >&2; exit 1")).DetectSceneSignalsAsync("in.mp4", TimeSpan.FromMinutes(1), null));
 
         Assert.Equal("invalid_data", Assert.Single(Of("javbuddy_ffmpeg_failures_total"), m => (string)m.Tags["operation"]! == "remux_dts2pts").Tags["reason"]);
@@ -457,11 +459,11 @@ public sealed class FfmpegClientMetricsTests : IDisposable
     public async Task SuccessAndCancelledRuns_CountNoFailure()
     {
         if (OperatingSystem.IsWindows()) return;
-        await Client(Script("ffmpeg", "exit 0")).RemuxDts2PtsAsync("in.mp4", "out.mp4", TimeSpan.FromSeconds(9), null);
+        await Client(Script("ffmpeg", "exit 0")).RemuxDts2PtsAsync("in.mp4", OneVideo, "out.mp4", TimeSpan.FromSeconds(9), null);
         var client = Client(Script("ffmpeg-slow", "exec sleep 30"));
         using var cts = new CancellationTokenSource(200);
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.RemuxDts2PtsAsync("in.mp4", "out.mp4", TimeSpan.FromSeconds(9), null, cts.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.RemuxDts2PtsAsync("in.mp4", OneVideo, "out.mp4", TimeSpan.FromSeconds(9), null, cts.Token));
 
         Assert.Empty(Of("javbuddy_ffmpeg_failures_total"));
     }
@@ -473,7 +475,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         var client = Client(Script("ffmpeg", "exec sleep 30"));
         using var cts = new CancellationTokenSource();
 
-        var run = client.RemuxDts2PtsAsync("in.mp4", "out.mp4", TimeSpan.FromSeconds(90), null, cts.Token);
+        var run = client.RemuxDts2PtsAsync("in.mp4", OneVideo, "out.mp4", TimeSpan.FromSeconds(90), null, cts.Token);
         await SampleUntilAsync(() => Of("javbuddy_ffmpeg_active_processes").Any(m => (string)m.Tags["gate"]! == "none" && (int)m.Value! == 1));
         cts.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
