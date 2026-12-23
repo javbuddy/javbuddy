@@ -192,7 +192,6 @@
     // Actor tags aren't Genre options: they have the Actor tag filter.
     private void FilterByTag(int tagId)
     {
-        FilterNavigationState.SetPendingActorTagFilter(tagId);
-        Nav.NavigateTo("/");
+        Nav.NavigateTo(FilterNavigationState.SetPendingActorTagFilter(tagId));
     }
 }

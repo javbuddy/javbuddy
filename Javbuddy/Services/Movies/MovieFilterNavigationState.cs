@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Javbuddy.Models;
 using Javbuddy.Services.R18Dev;
 
@@ -11,7 +12,6 @@ public sealed record MovieFilterNavigationTarget(
     string? Studio = null,
     string? Genre = null,
     string? CodePrefix = null,
-    DateTimeOffset? Timestamp = null,
     R18DevCatalogRef? CatalogSeries = null,
     R18DevCatalogRef? CatalogLabel = null,
     int? ActorTagId = null,
@@ -23,77 +23,78 @@ public sealed record MovieFilterNavigationTarget(
 /// <summary>Holds short-lived, user-triggered navigation filter targets (e.g. clicking a studio
 /// or genre badge on MovieDetail) so the Movies grid at "/" can receive and apply the filter
 /// without polluting the URL with query string parameters. Singleton so it bridges circuits and
-/// prerendered requests across enhanced navigation.</summary>
+/// prerendered requests across enhanced navigation. Each target is kept under its own random id, which the
+/// address to navigate to carries (<see cref="QueryParameter"/>), so only the tab that was clicked in finds it; the
+/// Movies page takes the id out of the address bar once it has applied the filter.</summary>
 public sealed class MovieFilterNavigationState(TimeProvider timeProvider)
 {
-    private static readonly TimeSpan Expiry = TimeSpan.FromSeconds(30);
-    private readonly object gate = new();
-    private MovieFilterNavigationTarget? pending;
+    /// <summary>The query parameter of the Movies page that carries a pending filter's id.</summary>
+    public const string QueryParameter = "filter";
 
-    public void SetPendingFilter(string? studio = null, string? genre = null, string? codePrefix = null)
-    {
-        lock (gate)
-        {
-            pending = new MovieFilterNavigationTarget(studio, genre, codePrefix, timeProvider.GetUtcNow());
-        }
-    }
+    /// <summary>The most targets held at once; the oldest is dropped first.</summary>
+    public const int MaxPending = 100;
+
+    private static readonly TimeSpan Expiry = TimeSpan.FromSeconds(30);
+
+    private sealed record Pending(string Id, MovieFilterNavigationTarget Target, DateTimeOffset SetAt);
+
+    private readonly Lock gate = new();
+
+    // Oldest first.
+    private readonly List<Pending> pending = [];
+
+    /// <summary>Opens the Movies grid filtered by one studio, genre or code prefix. Like the other setters, returns the
+    /// address to navigate to.</summary>
+    public string SetPendingFilter(string? studio = null, string? genre = null, string? codePrefix = null) =>
+        Add(new MovieFilterNavigationTarget(studio, genre, codePrefix));
 
     /// <summary>Opens the Movies page's r18.dev catalog browse narrowed to one series or label.</summary>
-    public void SetPendingCatalogFilter(R18DevCatalogRef? series = null, R18DevCatalogRef? label = null)
-    {
-        lock (gate)
-        {
-            pending = new MovieFilterNavigationTarget(Timestamp: timeProvider.GetUtcNow(), CatalogSeries: series, CatalogLabel: label);
-        }
-    }
+    public string SetPendingCatalogFilter(R18DevCatalogRef? series = null, R18DevCatalogRef? label = null) =>
+        Add(new MovieFilterNavigationTarget(CatalogSeries: series, CatalogLabel: label));
 
     /// <summary>Opens the Movies grid filtered by one actor tag.</summary>
-    public void SetPendingActorTagFilter(int actorTagId)
-    {
-        lock (gate)
-        {
-            pending = new MovieFilterNavigationTarget(Timestamp: timeProvider.GetUtcNow(), ActorTagId: actorTagId);
-        }
-    }
+    public string SetPendingActorTagFilter(int actorTagId) => Add(new MovieFilterNavigationTarget(ActorTagId: actorTagId));
 
     /// <summary>Opens the Movies grid filtered by one content type (clicked on a movie's detail page).</summary>
-    public void SetPendingContentTypeFilter(MovieContentType contentType)
+    public string SetPendingContentTypeFilter(MovieContentType contentType) => Add(new MovieFilterNavigationTarget(ContentType: contentType));
+
+    /// <summary>The target kept under <paramref name="id"/>, or null when there is none (never set, consumed or expired).
+    /// It stays, for the interactive render that follows a prerender.</summary>
+    public MovieFilterNavigationTarget? PeekPendingFilter(string? id)
     {
         lock (gate)
         {
-            pending = new MovieFilterNavigationTarget(Timestamp: timeProvider.GetUtcNow(), ContentType: contentType);
+            DropExpired();
+            return pending.Find(p => p.Id == id)?.Target;
         }
     }
 
-    public MovieFilterNavigationTarget? PeekPendingFilter()
+    /// <summary>As <see cref="PeekPendingFilter"/>, and forgets the target.</summary>
+    public MovieFilterNavigationTarget? ConsumePendingFilter(string? id)
     {
         lock (gate)
         {
-            if (pending is null) return null;
-            if (pending.Timestamp.HasValue && timeProvider.GetUtcNow() - pending.Timestamp.Value > Expiry)
-            {
-                pending = null;
-                return null;
-            }
-            return pending;
-        }
-    }
-
-    public MovieFilterNavigationTarget? ConsumePendingFilter()
-    {
-        lock (gate)
-        {
-            var target = PeekPendingFilter();
-            pending = null;
+            var target = PeekPendingFilter(id);
+            pending.RemoveAll(p => p.Id == id);
             return target;
         }
     }
 
-    public void Clear()
+    private string Add(MovieFilterNavigationTarget target)
     {
+        var id = RandomNumberGenerator.GetHexString(16, lowercase: true);
         lock (gate)
         {
-            pending = null;
+            DropExpired();
+            if (pending.Count >= MaxPending) pending.RemoveAt(0);
+            pending.Add(new Pending(id, target, timeProvider.GetUtcNow()));
         }
+        return $"/?{QueryParameter}={id}";
+    }
+
+    private void DropExpired()
+    {
+        var now = timeProvider.GetUtcNow();
+        pending.RemoveAll(p => now - p.SetAt > Expiry);
     }
 }

@@ -79,8 +79,8 @@ public class MovieDetailBadgesTests : BunitContext
 
         cut.FindAll("button.movie-detail-badge").Single(b => b.TextContent.Trim() == "Studio Shot").Click();
 
-        Assert.EndsWith("/", Services.GetRequiredService<NavigationManager>().Uri);
-        Assert.Equal("Studio Shot", filterState.PeekPendingFilter()!.Studio);
+        Assert.Equal("/", new Uri(Services.GetRequiredService<NavigationManager>().Uri).AbsolutePath);
+        Assert.Equal("Studio Shot", filterState.PendingAt(Services.GetRequiredService<NavigationManager>())!.Studio);
     }
 
     [Fact]
@@ -91,8 +91,8 @@ public class MovieDetailBadgesTests : BunitContext
 
         cut.Find("button.movie-detail-code-prefix").Click();
 
-        Assert.EndsWith("/", Services.GetRequiredService<NavigationManager>().Uri);
-        Assert.Equal("ABC", filterState.PeekPendingFilter()!.CodePrefix);
+        Assert.Equal("/", new Uri(Services.GetRequiredService<NavigationManager>().Uri).AbsolutePath);
+        Assert.Equal("ABC", filterState.PendingAt(Services.GetRequiredService<NavigationManager>())!.CodePrefix);
     }
 
     [Fact]
@@ -105,8 +105,8 @@ public class MovieDetailBadgesTests : BunitContext
 
         cut.Find("button.movie-detail-badge-content-type").Click();
 
-        Assert.EndsWith("/", Services.GetRequiredService<NavigationManager>().Uri);
-        Assert.Equal(MovieContentType.Uncensored, filterState.PeekPendingFilter()!.ContentType);
+        Assert.Equal("/", new Uri(Services.GetRequiredService<NavigationManager>().Uri).AbsolutePath);
+        Assert.Equal(MovieContentType.Uncensored, filterState.PendingAt(Services.GetRequiredService<NavigationManager>())!.ContentType);
     }
 
     [Fact]
@@ -127,7 +127,7 @@ public class MovieDetailBadgesTests : BunitContext
 
         cut.FindAll("button.movie-detail-badge").Single(b => b.TextContent.Trim() == "Series Shot").Click();
 
-        Assert.Equal(series, filterState.PeekPendingFilter()!.CatalogSeries);
+        Assert.Equal(series, filterState.PendingAt(Services.GetRequiredService<NavigationManager>())!.CatalogSeries);
     }
 
     [Fact]

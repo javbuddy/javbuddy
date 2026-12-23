@@ -579,15 +579,15 @@ public class MovieDetailTests : InteractiveBunitContext
         Assert.NotNull(bigTitsButton);
 
         studioButton.Click();
-        Assert.Equal("Attackers", filterState.PeekPendingFilter()?.Studio);
-        Assert.Null(filterState.PeekPendingFilter()?.Genre);
-        Assert.Equal("http://localhost/", nav.Uri);
+        Assert.Equal("Attackers", filterState.PendingAt(Services.GetRequiredService<NavigationManager>())?.Studio);
+        Assert.Null(filterState.PendingAt(Services.GetRequiredService<NavigationManager>())?.Genre);
+        Assert.Equal("/", new Uri(nav.Uri).AbsolutePath);
 
         dramaButton = cut.FindAll("button.movie-detail-badge").Single(b => b.TextContent.Trim() == "Drama");
         dramaButton.Click();
-        Assert.Null(filterState.PeekPendingFilter()?.Studio);
-        Assert.Equal("Drama", filterState.PeekPendingFilter()?.Genre);
-        Assert.Equal("http://localhost/", nav.Uri);
+        Assert.Null(filterState.PendingAt(Services.GetRequiredService<NavigationManager>())?.Studio);
+        Assert.Equal("Drama", filterState.PendingAt(Services.GetRequiredService<NavigationManager>())?.Genre);
+        Assert.Equal("/", new Uri(nav.Uri).AbsolutePath);
     }
 
     [Fact]
@@ -839,10 +839,10 @@ public class MovieDetailTests : InteractiveBunitContext
 
         prefixButton.Click();
 
-        Assert.Equal("FC2-PPV", filterState.PeekPendingFilter()?.CodePrefix);
-        Assert.Null(filterState.PeekPendingFilter()?.Studio);
-        Assert.Null(filterState.PeekPendingFilter()?.Genre);
-        Assert.Equal("http://localhost/", nav.Uri);
+        Assert.Equal("FC2-PPV", filterState.PendingAt(Services.GetRequiredService<NavigationManager>())?.CodePrefix);
+        Assert.Null(filterState.PendingAt(Services.GetRequiredService<NavigationManager>())?.Studio);
+        Assert.Null(filterState.PendingAt(Services.GetRequiredService<NavigationManager>())?.Genre);
+        Assert.Equal("/", new Uri(nav.Uri).AbsolutePath);
     }
 
     [Fact]
@@ -1061,11 +1061,11 @@ public class MovieDetailTests : InteractiveBunitContext
 
         cut.Find("button.movie-detail-badge-content-type").Click();
 
-        var target = filterState.PeekPendingFilter();
+        var target = filterState.PendingAt(Services.GetRequiredService<NavigationManager>());
         Assert.Equal(MovieContentType.Uncensored, target?.ContentType);
         Assert.Null(target?.Studio);
         Assert.Null(target?.CodePrefix);
-        Assert.Equal("http://localhost/", nav.Uri);
+        Assert.Equal("/", new Uri(nav.Uri).AbsolutePath);
     }
 
     [Fact]
@@ -2113,10 +2113,10 @@ public class MovieDetailTests : InteractiveBunitContext
 
         cut.FindAll("button.movie-detail-badge").Single(b => b.TextContent == "Series A").Click();
 
-        var pending = Services.GetRequiredService<MovieFilterNavigationState>().PeekPendingFilter();
+        var pending = Services.GetRequiredService<MovieFilterNavigationState>().PendingAt(Services.GetRequiredService<NavigationManager>());
         Assert.Equal(series, pending?.CatalogSeries);
         Assert.Null(pending?.CatalogLabel);
-        Assert.EndsWith("/", Services.GetRequiredService<NavigationManager>().Uri);
+        Assert.Equal("/", new Uri(Services.GetRequiredService<NavigationManager>().Uri).AbsolutePath);
     }
 
     [Fact]
@@ -2136,7 +2136,7 @@ public class MovieDetailTests : InteractiveBunitContext
         cut.WaitForAssertion(() => Assert.Contains(cut.FindAll("button.movie-detail-badge"), b => b.TextContent == "Label B"));
 
         cut.FindAll("button.movie-detail-badge").Single(b => b.TextContent == "Label B").Click();
-        Assert.Equal(label, filterState.PeekPendingFilter()?.CatalogLabel);
+        Assert.Equal(label, filterState.PendingAt(Services.GetRequiredService<NavigationManager>())?.CatalogLabel);
     }
 
     [Fact]
@@ -2173,7 +2173,7 @@ public class MovieDetailTests : InteractiveBunitContext
 
         cut.FindAll("button").Single(b => b.TextContent.Trim() == "See all 30").Click();
 
-        Assert.Equal(series, Services.GetRequiredService<MovieFilterNavigationState>().PeekPendingFilter()?.CatalogSeries);
+        Assert.Equal(series, Services.GetRequiredService<MovieFilterNavigationState>().PendingAt(Services.GetRequiredService<NavigationManager>())?.CatalogSeries);
     }
 
     [Fact]
@@ -2191,7 +2191,7 @@ public class MovieDetailTests : InteractiveBunitContext
 
         cut.FindAll("button.movie-hero-badge").Single(b => b.TextContent == "Series A").Click();
 
-        Assert.Equal(series, Services.GetRequiredService<MovieFilterNavigationState>().PeekPendingFilter()?.CatalogSeries);
+        Assert.Equal(series, Services.GetRequiredService<MovieFilterNavigationState>().PendingAt(Services.GetRequiredService<NavigationManager>())?.CatalogSeries);
     }
 
     [Fact]

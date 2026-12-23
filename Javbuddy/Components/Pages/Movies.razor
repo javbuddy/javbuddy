@@ -178,6 +178,14 @@ else
     [SupplyParameterFromQuery(Name = "q")]
     [Parameter] public string? Q { get; set; }
 
+    // The id of the filter clicked to get here (see MovieFilterNavigationState). Taken out of the address bar after the
+    // interactive render that applied it, but this parameter keeps it: its filter is consumed by then, so it finds nothing.
+    [SupplyParameterFromQuery(Name = MovieFilterNavigationState.QueryParameter)]
+    [Parameter] public string? PendingFilterId { get; set; }
+
+    // The last id consumed. Going back can bring another one to this same page: a double click navigates twice.
+    private string? handledFilterId;
+
     private readonly MovieGridFilterState filters = new();
     private MovieCatalogBrowseState browse = null!;
     private MovieGridWindow window = null!;
@@ -286,7 +294,7 @@ else
             }
         }
 
-        initialNavigationTarget = FilterNavigationState.PeekPendingFilter();
+        initialNavigationTarget = FilterNavigationState.PeekPendingFilter(PendingFilterId);
         await LoadLibraryOptionsAsync();
         NormalizeFiltersToLibrary();
         await LoadStatusCountsAsync();
@@ -532,7 +540,7 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
-        var pendingFilter = FilterNavigationState.PeekPendingFilter() ?? initialNavigationTarget;
+        var pendingFilter = FilterNavigationState.PeekPendingFilter(PendingFilterId) ?? initialNavigationTarget;
         initialNavigationTarget = null;
         var targetStudio = pendingFilter?.Studio;
         var targetGenre = pendingFilter?.Genre;
@@ -618,9 +626,12 @@ else
     {
         try
         {
+            var newFilterId = PendingFilterId == handledFilterId ? null : PendingFilterId;
+            handledFilterId = PendingFilterId;
+            var consumedFilter = FilterNavigationState.ConsumePendingFilter(newFilterId);
+
             if (firstRender)
             {
-                var consumedFilter = FilterNavigationState.ConsumePendingFilter();
                 // OnAfterRenderAsync's returned Task isn't awaited by the renderer, so a second call can
                 // start (e.g. from a MovieChangeNotifier/TorrentChangeNotifier-triggered StateHasChanged)
                 // before this import finishes. Stash the Task itself — not the awaited result — so every
@@ -643,6 +654,19 @@ else
                         posterOptions = options;
                         StateHasChanged();
                     }
+                }
+                catch (JSException)
+                {
+                }
+            }
+
+            // After the view state is saved, so a reload from the clean address still shows the clicked filter.
+            if (newFilterId is not null && jsModuleTask is not null)
+            {
+                try
+                {
+                    var module = await jsModuleTask;
+                    await module.InvokeVoidAsync("removeQueryParameter", MovieFilterNavigationState.QueryParameter, newFilterId);
                 }
                 catch (JSException)
                 {
@@ -885,7 +909,6 @@ else
     {
         filters.Clear();
         browse.Filter = new();
-        FilterNavigationState.Clear();
 
         await ResetAndLoadAsync();
 
