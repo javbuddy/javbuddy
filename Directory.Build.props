@@ -17,10 +17,9 @@
     <!-- A moderate, high or critical advisory on any package, transitive ones included, fails restore. -->
     <NuGetAuditMode>all</NuGetAuditMode>
     <WarningsAsErrors>$(WarningsAsErrors);NU1902;NU1903;NU1904</WarningsAsErrors>
-    <!-- packages.lock.json records what each project resolved. A local restore updates it; CI and the
-         Dockerfile restore in locked mode, which fails instead (see CONTRIBUTING.md, "Package lock files").
-         CI also keys its NuGet cache on them. -->
-    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- Only the app has a packages.lock.json (Javbuddy.csproj turns it on). An explicit false, because NuGet
+         would use a leftover file in another project when this isn't set; now it fails with NU1005. -->
+    <RestorePackagesWithLockFile>false</RestorePackagesWithLockFile>
   </PropertyGroup>
 
 </Project>

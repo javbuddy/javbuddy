@@ -15,6 +15,10 @@
          256 MB GCHeapHardLimit made no measurable difference, because the managed heap stayed
          around 45 MB in that test (a large library reaches 180 MB and more). Note the MSBuild property is ServerGarbageCollection, not ...Collector. -->
     <ServerGarbageCollection>false</ServerGarbageCollection>
+    <!-- packages.lock.json records the version and hash of every package the app uses. A local restore updates
+         it; CI and the Dockerfile restore in locked mode, which fails instead (see CONTRIBUTING.md, "Package
+         lock file"). -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <!-- The platforms the Docker image is published for. packages.lock.json needs a section for each, or the
          image's locked restore fails; a build without -r stays portable. -->
     <RuntimeIdentifiers>linux-x64;linux-arm64</RuntimeIdentifiers>

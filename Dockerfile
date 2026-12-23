@@ -42,7 +42,7 @@ WORKDIR /src
 
 COPY Directory.Build.props Directory.Packages.props ./
 COPY Javbuddy/Javbuddy.csproj Javbuddy/packages.lock.json Javbuddy/
-# Fails when packages.lock.json doesn't match the project (see CONTRIBUTING.md, "Package lock files"). No -r:
+# Fails when packages.lock.json doesn't match the project (see CONTRIBUTING.md, "Package lock file"). No -r:
 # it would replace the project's RuntimeIdentifiers with one, which no longer matches the lock file.
 RUN dotnet restore Javbuddy/Javbuddy.csproj --locked-mode
 
