@@ -69,7 +69,9 @@ public static class McpEndpoints
             .AddAuthorizationFilters()
             // A missing required argument is refused by name (McpRequiredArgumentFilter).
             // Closed-set arguments are checked against their schema's enum before a tool runs (McpEnumArgumentFilter).
+            // A save refused because database maintenance is running says so (McpMaintenanceFilter).
             .WithRequestFilters(filters => filters
+                .AddCallToolFilter(McpMaintenanceFilter.Apply)
                 .AddCallToolFilter(McpRequiredArgumentFilter.Apply)
                 .AddCallToolFilter(McpEnumArgumentFilter.Apply))
             // Named, so it binds to the overload taking tool types, not WithTools<T>(T target) with the list as T.

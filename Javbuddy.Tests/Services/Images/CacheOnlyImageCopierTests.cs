@@ -132,7 +132,9 @@ public sealed class CacheOnlyImageCopierTests : IDisposable
         foreach (var key in ActorImages.Keys.ToList()) ActorImages.SetLastModified(key, DateTimeOffset.UtcNow.AddDays(-2));
         var dataStore = TestServices.ActorImageDataStore(stores);
 
-        await new LibraryMaintenanceTask(factory, dataStore, new Javbuddy.Services.Movies.MovieCoverStore(stores))
+        await new LibraryMaintenanceTask(factory, dataStore, new Javbuddy.Services.Movies.MovieCoverStore(stores),
+                new TempFolders(null, Path.Combine(Path.GetTempPath(), $"javbuddy-test-none-{Guid.NewGuid():N}")),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<LibraryMaintenanceTask>.Instance)
             .RunAsync(CancellationToken.None, new Progress<TaskProgress>());
         await Copier.CopyAsync();
 

@@ -2,6 +2,7 @@ using System.Xml;
 using System.Xml.Linq;
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Tags;
@@ -160,7 +161,8 @@ public interface INfoSyncService
 public class NfoSyncService(
     IDbContextFactory<AppDbContext> dbFactory,
     ILocalNfoStore nfoStore,
-    ILogger<NfoSyncService> logger) : INfoSyncService
+    ILogger<NfoSyncService> logger,
+    DatabaseMaintenanceGate maintenanceGate) : INfoSyncService
 {
     public async Task<ActorNfoSyncPreviewResult> PreviewSyncActorAsync(
         int actorId,
@@ -305,6 +307,8 @@ public class NfoSyncService(
         IReadOnlyList<string>? extraNamesToMatch = null,
         CancellationToken ct = default)
     {
+        // Refused before any file is overwritten when the text it replaces couldn't be kept.
+        using var access = maintenanceGate.EnterSharedOrThrow();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var actor = await db.Actors
             .AsNoTracking()
@@ -700,6 +704,7 @@ public class NfoSyncService(
 
     public async Task<bool> SyncMovieMetadataToNfoAsync(int movieId, CancellationToken ct = default)
     {
+        using var access = maintenanceGate.EnterSharedOrThrow();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await LoadForNfoAsync(db, movieId, ct);
 
@@ -946,6 +951,7 @@ public class NfoSyncService(
             return new(false, false);
         }
 
+        using var access = maintenanceGate.EnterSharedOrThrow();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movie = await LoadForNfoAsync(db, movieId, ct);
 

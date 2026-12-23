@@ -1,3 +1,4 @@
+@using Javbuddy.Services.Infrastructure
 @inject IActorPhotoService ActorPhotoService
 @inject ImageUploadSettings UploadSettings
 
@@ -123,6 +124,10 @@
         catch (IOException)
         {
             errorMessage = "One or more selected files could not be read.";
+        }
+        catch (DatabaseMaintenanceException ex)
+        {
+            errorMessage = ex.Message;
         }
         finally
         {

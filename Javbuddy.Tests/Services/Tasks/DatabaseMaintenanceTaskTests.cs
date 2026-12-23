@@ -181,4 +181,88 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
     {
         public AppDbContext CreateDbContext() => new(options);
     }
+
+    [Fact]
+    public async Task Compact_RemovesADeletedSecretFromTheFiles_ThoughFewPagesAreFree()
+    {
+        const string secret = "apikey-marker-5f0c1f";
+        var dbPath = Path.Combine(dir.FullName, "secret.db");
+        var factory = new Factory(new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite($"Data Source={dbPath};Pooling=False")
+            .AddInterceptors(new SqlitePragmaInterceptor())
+            .Options);
+        // Kept open, as the app's connection pool does: SQLite would empty and delete the log when the last one closes.
+        await using var open = factory.CreateDbContext();
+        await open.Database.EnsureCreatedAsync();
+        SqlitePragmaInterceptor.EnableWal(open.Database, NullLogger.Instance);
+        await open.Database.OpenConnectionAsync();
+        await using (var db = factory.CreateDbContext())
+        {
+            db.Tags.AddRange(Enumerable.Range(0, 2000).Select(i => new Tag { Name = $"Tag {i} {new string('x', 150)}" }));
+            db.Tags.Add(new Tag { Name = $"http://prowlarr/download?{secret}" });
+            await db.SaveChangesAsync();
+            await db.Tags.Where(t => t.Name.Contains(secret)).ExecuteDeleteAsync();
+        }
+        Assert.True(FilesContain(dbPath, secret), "deleting the row alone should leave its bytes in the files, or this test shows nothing");
+
+        // The weekly run leaves it there.
+        var weekly = await TestServices.DatabaseMaintenanceTask(factory).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+        Assert.StartsWith("optimized statistics, skipped vacuum (", weekly);
+        Assert.True(FilesContain(dbPath, secret));
+
+        var task = TestServices.DatabaseMaintenanceTask(factory);
+        task.Compact = true;
+        var summary = await task.RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+
+        Assert.StartsWith("optimized statistics, vacuumed ", summary);
+        Assert.DoesNotContain("compact it again", summary);
+        Assert.False(FilesContain(dbPath, secret), "neither the database nor its log may still hold the deleted text");
+        Assert.True(File.Exists(dbPath + "-wal"), "the log should still have been there to look in");
+    }
+
+    [Fact]
+    public async Task Compact_WhileTheDatabaseIsBeingRead_SaysDeletedDataCanStillBeThere()
+    {
+        var dbPath = Path.Combine(dir.FullName, "read.db");
+        // Without the app's pragmas, so the checkpoint doesn't wait 5 s for the reader.
+        var factory = new Factory(new DbContextOptionsBuilder<AppDbContext>().UseSqlite($"Data Source={dbPath};Pooling=False").Options);
+        await using var reader = factory.CreateDbContext();
+        await reader.Database.EnsureCreatedAsync();
+        SqlitePragmaInterceptor.EnableWal(reader.Database, NullLogger.Instance);
+        await using (var db = factory.CreateDbContext())
+        {
+            db.Tags.AddRange(Enumerable.Range(0, 200).Select(i => new Tag { Name = $"Tag {i}" }));
+            await db.SaveChangesAsync();
+        }
+        await reader.Database.OpenConnectionAsync();
+        await using var command = reader.Database.GetDbConnection().CreateCommand();
+        command.CommandText = "SELECT * FROM \"Tags\"";
+        await using var rows = await command.ExecuteReaderAsync();
+        await rows.ReadAsync();
+
+        var task = TestServices.DatabaseMaintenanceTask(factory);
+        task.Compact = true;
+        task.LogWait = TimeSpan.Zero;
+        var summary = await task.RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+
+        Assert.EndsWith("deleted data can still be in its files: compact it again to remove it", summary);
+
+        // A reader that finishes in time doesn't matter: the log is emptied at a later try.
+        task.LogWait = TimeSpan.FromSeconds(30);
+        var running = task.RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+        await Task.Delay(300);
+        await rows.DisposeAsync();
+
+        Assert.DoesNotContain("in use", await running);
+        Assert.Equal(0, new FileInfo(dbPath + "-wal").Length);
+    }
+
+    private static bool FilesContain(string dbPath, string text) =>
+        new[] { dbPath, dbPath + "-wal" }.Where(File.Exists).Any(path =>
+        {
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var bytes = new MemoryStream();
+            file.CopyTo(bytes);
+            return bytes.ToArray().AsSpan().IndexOf(System.Text.Encoding.UTF8.GetBytes(text)) >= 0;
+        });
 }

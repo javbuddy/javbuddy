@@ -332,7 +332,12 @@ else
     }
 }
 
+<ActionErrorNotice @bind-Message="actionError" />
+
 @code {
+    // A heart that couldn't be saved.
+    private string? actionError;
+
     /// <summary>Empty cards shown while the actors load: enough to fill a screen.</summary>
     private const int LoadingCardCount = 24;
 
@@ -587,7 +592,7 @@ else
         await ResetWindow();
     }
 
-    private async Task ToggleFavorite(ActorCardModel actor)
+    private Task ToggleFavorite(ActorCardModel actor) => UiGuard.RunAsync(async () =>
     {
         var newStatus = await ActorService.ToggleFavoriteAsync(actor.Id);
         var idx = visibleActors.FindIndex(a => a.Id == actor.Id);
@@ -604,7 +609,7 @@ else
             // The sort moves the actor.
             await LoadWindowAsync();
         }
-    }
+    }, Logger, e => actionError = e, "Could not change the favorite");
 
     // The needs-attention chips are one-click shortcuts: "No photo" and "No movies" drive the same
     // photo / movie filter the Filter dropdown cycles, so the two never disagree.

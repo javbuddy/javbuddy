@@ -26,7 +26,9 @@ public static class ApiEndpoints
         var api = app.MapGroup(Root)
             .RequireAuthorization(AuthorizationPolicy)
             .DisableAntiforgery()
-            .ProducesProblem(StatusCodes.Status401Unauthorized);
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            // Any route that saves, while database maintenance runs (ApiMaintenanceErrors); with Retry-After.
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         api.MapSystemApiEndpoints();
         api.MapSearchApiEndpoints();

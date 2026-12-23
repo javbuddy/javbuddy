@@ -1,4 +1,5 @@
 using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.Movies;
@@ -51,7 +52,7 @@ public class MovieServiceTests
             config,
             TestServices.LibraryFolderIndexCache(),
             Substitute.For<IMediaInfoProber>());
-        var nfoSync = new NfoSyncService(factory, localLibraryClient, NullLogger<NfoSyncService>.Instance);
+        var nfoSync = new NfoSyncService(factory, localLibraryClient, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
         return (TestServices.MovieService(factory, movieChangeNotifier, nfoSync, javinizerClient), nfoSync);
     }
 
@@ -554,6 +555,29 @@ public class MovieServiceTests
         Assert.False(result.Success);
         Assert.True(Directory.Exists(link));
         Assert.True(File.Exists(Path.Combine(real, "ABC-123.mp4")));
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WithDeleteFiles_DuringDatabaseMaintenance_KeepsTheFolder()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        var folder = root.AddMovieFolder("ABC-123");
+        var library = Substitute.For<ITestLocalLibrary>();
+        library.ResolveMovieFolderPathAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(folder);
+        library.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns([root.Path]);
+        var movieId = await AddMovieAsync(factory, "ABC-123");
+        var gate = new DatabaseMaintenanceGate();
+        var service = TestServices.MovieService(factory, folderResolver: library, nfoStore: library, maintenanceGate: gate);
+
+        using (await gate.EnterExclusiveAsync())
+        {
+            await Assert.ThrowsAsync<DatabaseMaintenanceException>(() => service.DeleteAsync(movieId, deleteFiles: true));
+        }
+        Assert.True(Directory.Exists(folder));
+
+        Assert.True((await service.DeleteAsync(movieId, deleteFiles: true)).Success);
+        Assert.False(Directory.Exists(folder));
     }
 
     [Fact]

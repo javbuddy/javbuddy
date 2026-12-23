@@ -104,4 +104,33 @@ public class DatabaseMaintenanceGateTests
         Assert.True(job.IsCompleted);
         Assert.False(ran);
     }
+
+    [Fact]
+    public async Task EnterSharedOrThrow_IsRefusedDuringAVacuum_AndOtherwiseHoldsOneBack()
+    {
+        using (await gate.EnterExclusiveAsync())
+        {
+            Assert.Throws<DatabaseMaintenanceException>(() => gate.EnterSharedOrThrow());
+        }
+
+        var shared = gate.EnterSharedOrThrow();
+        var exclusive = gate.EnterExclusiveAsync();
+        Assert.False(exclusive.IsCompleted);
+        shared.Dispose();
+        (await exclusive.WaitAsync(Failsafe)).Dispose();
+    }
+
+    [Fact]
+    public async Task WasExclusiveWithin_CoversNowAndTheGivenPeriodOnly()
+    {
+        Assert.False(gate.WasExclusiveWithin(TimeSpan.FromHours(1)));
+        using (await gate.EnterExclusiveAsync())
+        {
+            Assert.True(gate.WasExclusiveWithin(TimeSpan.Zero));
+        }
+        await Task.Delay(50);
+
+        Assert.True(gate.WasExclusiveWithin(TimeSpan.FromHours(1)));
+        Assert.False(gate.WasExclusiveWithin(TimeSpan.FromMilliseconds(10)));
+    }
 }

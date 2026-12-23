@@ -29,10 +29,19 @@ public sealed class ScheduledTaskLauncher(BackgroundJobRunner jobs, ScheduledTas
     /// run list right after is sure to find it. Also returns when the job ends first (an unknown task
     /// name, or a failure before the row), or when the run has to wait for a database vacuum: its row then follows the
     /// vacuum, and the change notifier announces it. Returns false, queueing nothing, when the task is already running.</summary>
-    public async Task<bool> QueueAndWaitUntilRecordedAsync(string taskName)
+    public Task<bool> QueueAndWaitUntilRecordedAsync(string taskName) => QueueAndWaitUntilRecordedAsync(taskName, prepare: null);
+
+    /// <summary>Queues a run of Database Maintenance that vacuums the SQLite database whatever share of it is free
+    /// (<see cref="DatabaseMaintenanceTask.Compact"/>). Otherwise as <see cref="QueueAndWaitUntilRecordedAsync(string)"/>.</summary>
+    public Task<bool> QueueDatabaseCompactionAsync() => QueueAndWaitUntilRecordedAsync(DatabaseMaintenanceTask.TaskName, task =>
+    {
+        if (task is DatabaseMaintenanceTask maintenance) maintenance.Compact = true;
+    });
+
+    private async Task<bool> QueueAndWaitUntilRecordedAsync(string taskName, Action<IScheduledTask>? prepare)
     {
         var recorded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var job = TryQueue(taskName, () => recorded.TrySetResult());
+        var job = TryQueue(taskName, () => recorded.TrySetResult(), prepare);
         if (job is null) return false;
 
         await Task.WhenAny(recorded.Task, job);
@@ -41,7 +50,8 @@ public sealed class ScheduledTaskLauncher(BackgroundJobRunner jobs, ScheduledTas
 
     /// <summary>Claims the task, then queues it; null when it is already running. Claiming here, not in the job,
     /// means two near-simultaneous requests can't both get queued.</summary>
-    private Task? TryQueue(string taskName, Action? onRecorded)
+    /// <param name="prepare">Sets up the run's own instance of the task.</param>
+    private Task? TryQueue(string taskName, Action? onRecorded, Action<IScheduledTask>? prepare = null)
     {
         if (!tracker.TryBegin(taskName)) return null;
 
@@ -56,6 +66,7 @@ public sealed class ScheduledTaskLauncher(BackgroundJobRunner jobs, ScheduledTas
             {
                 var task = services.GetServices<IScheduledTask>().FirstOrDefault(t => t.Name == taskName);
                 if (task is null) return;
+                prepare?.Invoke(task);
 
                 var runner = services.GetRequiredService<ScheduledTaskRunner>();
                 entered = true;

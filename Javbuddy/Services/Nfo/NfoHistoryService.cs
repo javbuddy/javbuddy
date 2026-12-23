@@ -1,5 +1,6 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
 using Microsoft.EntityFrameworkCore;
 
@@ -35,7 +36,7 @@ public interface INfoHistoryService
 /// instead of a ".nfo.bak" next to the file in the media folder. Every Javbuddy .nfo write goes
 /// through NfoFileWriter, which returns the content it replaced; the writer's caller stores it via
 /// <see cref="AddGenerationAsync"/>. History is lost with the database, which is accepted.</summary>
-public class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory, ILocalNfoStore nfoStore) : INfoHistoryService
+public class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory, ILocalNfoStore nfoStore, DatabaseMaintenanceGate maintenanceGate) : INfoHistoryService
 {
     public const int GenerationsKept = 5;
 
@@ -83,6 +84,8 @@ public class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory, ILocal
 
     public async Task<bool> SaveAsync(int movieId, string content, NfoWriteTrigger trigger = NfoWriteTrigger.ManualEdit, CancellationToken ct = default)
     {
+        // Refused before the file is overwritten when the text it replaces couldn't be kept.
+        using var access = maintenanceGate.EnterSharedOrThrow();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var code = await db.Movies.Where(m => m.Id == movieId).Select(m => m.Code).FirstOrDefaultAsync(ct);
         if (string.IsNullOrWhiteSpace(code)) return false;
@@ -97,6 +100,7 @@ public class NfoHistoryService(IDbContextFactory<AppDbContext> dbFactory, ILocal
 
     public async Task<ConditionalNfoSaveResult> SaveIfUnchangedAsync(int movieId, string expectedContent, string content, CancellationToken ct = default)
     {
+        using var access = maintenanceGate.EnterSharedOrThrow();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var code = await db.Movies.Where(m => m.Id == movieId).Select(m => m.Code).FirstOrDefaultAsync(ct);
         if (string.IsNullOrWhiteSpace(code)) return ConditionalNfoSaveResult.NotFoundOrUnwritable;

@@ -2,6 +2,7 @@
 @using Javbuddy.Models
 @inject IActorService ActorService
 @inject NavigationManager Nav
+@inject ILogger<ActorAdd> Logger
 @rendermode InteractiveServer
 
 <PageTitle>Add an actor · Javbuddy</PageTitle>
@@ -48,16 +49,16 @@
     private async Task AddActor()
     {
         adding = true;
-        addError = null;
-
-        var result = await ActorService.CreateAsync(newActor.FirstName!, newActor.LastName);
-        if (!result.Success)
+        string? failure = null;
+        var added = await UiGuard.RunAsync(async () =>
         {
-            addError = result.ErrorMessage;
-            adding = false;
-            return;
-        }
+            var result = await ActorService.CreateAsync(newActor.FirstName!, newActor.LastName);
+            if (result.Success) Nav.NavigateTo($"/actors/{Uri.EscapeDataString(result.Actor!.DisplayName)}");
+            else failure = result.ErrorMessage;
+        }, Logger, e => addError = e, "Could not add the actor");
+        if (added && failure is null) return;
 
-        Nav.NavigateTo($"/actors/{Uri.EscapeDataString(result.Actor!.DisplayName)}");
+        addError ??= failure;
+        adding = false;
     }
 }

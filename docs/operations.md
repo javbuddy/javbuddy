@@ -36,6 +36,16 @@ Startup problems (a setting that doesn't parse, a database from a newer version,
 
 None of the three needs a login, so don't publish them beyond where you trust (see [Reverse proxy](reverse-proxy.md#behind-an-authenticating-proxy)). Point your orchestrator or uptime monitor at `/healthz/ready`.
 
+## Database maintenance
+
+The **Database Maintenance** task (System → Tasks) runs weekly. On SQLite it rebuilds the database file (a vacuum) when at least 10% of it is free space left by deleted data, and it needs free disk space for that: up to twice the size of the data when `/data` holds SQLite's temporary files too, as it does by default.
+
+**Compact database**, in the same row, does the rebuild however little space is free. Use it when something deleted must no longer be in the file, such as the download links in the changelog's security notes: SQLite leaves deleted data in the file until that space is reused, and every new backup copies it along. Existing backups keep it, so delete those too. The run fails, and says so, when the disk has too little room.
+
+While the database is being rebuilt, which can take minutes on a file of several GB, pages keep loading but nothing can be saved. A save waits up to 30 seconds and then says that database maintenance is running; the API answers 503 with `Retry-After`. The change was not saved in that case, so try again later. Actions that also change files in your library or torrents in qBittorrent are refused at once, before anything is changed. The health endpoints aren't affected.
+
+On PostgreSQL the task runs `VACUUM (ANALYZE)`, which blocks no saves and doesn't rewrite the files, so there is no **Compact database** there.
+
 ## Backups and restore
 
 Automatic and manual backups are on **System → Backups** and are described in [Database backups](configuration.md#database-backups). They hold the database only: copy `/objects` yourself to keep uploaded actor photos and cropped covers. Javbuddy also backs up the database itself before an upgrade that migrates it. To restore when the page isn't reachable because Javbuddy won't start, follow [Restoring by hand](getting-started.md#restoring-by-hand-when-javbuddy-wont-start).

@@ -10,7 +10,10 @@ public sealed record ScheduledTaskRow(
     string Name, string Description, TimeSpan Interval, DateTime? LastExecution, TimeSpan? LastDuration, DateTime NextExecution,
     ScheduledTaskOutcome? LastOutcome = null);
 
-public sealed record ScheduledTaskOverview(IReadOnlyList<ScheduledTaskRow> Rows, IReadOnlyList<ScheduledTaskRun> History);
+/// <summary><paramref name="CanCompactDatabase"/>: the database is SQLite, whose file Database Maintenance can rebuild on
+/// request. On PostgreSQL it runs a plain VACUUM, which makes space reusable but doesn't rewrite the data files.</summary>
+public sealed record ScheduledTaskOverview(
+    IReadOnlyList<ScheduledTaskRow> Rows, IReadOnlyList<ScheduledTaskRun> History, bool CanCompactDatabase = false);
 
 /// <summary>A task's most recently queued run and its most recently finished one.</summary>
 public sealed record ScheduledTaskRunState(ScheduledTaskRun? Latest, ScheduledTaskRun? LastCompleted);
@@ -85,7 +88,7 @@ public class ScheduledTaskOverviewService(
             .Take(HistoryLimit)
             .ToListAsync(ct);
 
-        return new ScheduledTaskOverview(rows, history);
+        return new ScheduledTaskOverview(rows, history, db.Database.IsSqlite());
     }
 
     public async Task<ScheduledTaskRun?> GetActiveRunAsync(CancellationToken ct = default)

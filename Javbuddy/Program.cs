@@ -90,6 +90,8 @@ app.UseWhen(context => ApiEndpoints.IsApiRequest(context.Request), api =>
     api.UseStatusCodePages();
     // A binding failure (bad JSON, an unknown enum name, ?take=abc) is a ValidationProblem naming the field.
     api.UseApiBindingErrors();
+    // A save that database maintenance (the SQLite vacuum) kept waiting too long is a 503 with Retry-After.
+    api.UseApiMaintenanceErrors();
 });
 // Minimal APIs throw on a binding failure (RouteHandlerOptions.ThrowOnBadRequest, for the API branch above); every
 // other route keeps answering a bare 400 outside Development, as before.

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Metrics;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
@@ -17,13 +18,14 @@ namespace Javbuddy.Tests.Services.Torrents;
 
 public class TorrentGrabServiceTests
 {
-    private static TorrentGrabService CreateService(TestDbContextFactory factory, JavbuddyMetrics metrics, IQBittorrentClient? qBittorrentClient = null) =>
+    private static TorrentGrabService CreateService(TestDbContextFactory factory, JavbuddyMetrics metrics, IQBittorrentClient? qBittorrentClient = null, DatabaseMaintenanceGate? gate = null) =>
         new(
             qBittorrentClient ?? Substitute.For<IQBittorrentClient>(),
             new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(System.Net.HttpStatusCode.NotFound)),
             factory,
             TestServices.TorrentChangeNotifier(),
-            metrics);
+            metrics,
+            gate ?? new DatabaseMaintenanceGate());
 
     [Fact]
     public async Task GrabAsync_MovieHasNoCode_RecordsFailureOutcome()
@@ -115,7 +117,7 @@ public class TorrentGrabServiceTests
         var clients = provider.GetRequiredService<IHttpClientFactory>();
         using var metrics = TestServices.JavbuddyMetrics();
         using var factory = new TestDbContextFactory();
-        var service = new TorrentGrabService(Substitute.For<IQBittorrentClient>(), clients, factory, TestServices.TorrentChangeNotifier(), metrics);
+        var service = new TorrentGrabService(Substitute.For<IQBittorrentClient>(), clients, factory, TestServices.TorrentChangeNotifier(), metrics, new DatabaseMaintenanceGate());
 
         var result = await service.GrabAsync(new Movie { Code = "ABC-125" },
             new ReleaseResourceDto { DownloadUrl = "http://prowlarr.test/1/download?apikey=key-secret", Title = "Release" });
@@ -141,7 +143,7 @@ public class TorrentGrabServiceTests
         var clients = provider.GetRequiredService<IHttpClientFactory>();
         using var metrics = TestServices.JavbuddyMetrics();
         using var factory = new TestDbContextFactory();
-        var service = new TorrentGrabService(Substitute.For<IQBittorrentClient>(), clients, factory, TestServices.TorrentChangeNotifier(), metrics);
+        var service = new TorrentGrabService(Substitute.For<IQBittorrentClient>(), clients, factory, TestServices.TorrentChangeNotifier(), metrics, new DatabaseMaintenanceGate());
 
         // Nothing listens on port 1; the span is made, with its URL, before the connection is refused.
         var result = await service.GrabAsync(new Movie { Code = "ABC-126" },
@@ -183,5 +185,20 @@ public class TorrentGrabServiceTests
         public void Dispose()
         {
         }
+    }
+
+    [Fact]
+    public async Task GrabAsync_DuringDatabaseMaintenance_IsRefusedBeforeQBittorrentGetsTheTorrent()
+    {
+        using var metrics = TestServices.JavbuddyMetrics();
+        using var factory = new TestDbContextFactory();
+        var qBittorrentClient = Substitute.For<IQBittorrentClient>();
+        var gate = new DatabaseMaintenanceGate();
+        using var vacuum = await gate.EnterExclusiveAsync();
+
+        await Assert.ThrowsAsync<DatabaseMaintenanceException>(() => CreateService(factory, metrics, qBittorrentClient, gate)
+            .GrabAsync(new Movie { Code = "ABC-126" }, new ReleaseResourceDto { MagnetUrl = "magnet:?xt=urn:btih:abc" }));
+
+        Assert.Empty(qBittorrentClient.ReceivedCalls());
     }
 }

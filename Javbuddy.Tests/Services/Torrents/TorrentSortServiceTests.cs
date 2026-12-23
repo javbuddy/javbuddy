@@ -1,6 +1,7 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Movies;
@@ -19,7 +20,8 @@ public class TorrentSortServiceTests
         ITestLocalLibrary? localLibraryClient = null,
         TorrentChangeNotifier? changeNotifier = null,
         IQBittorrentClient? qBittorrentClient = null,
-        MovieChangeNotifier? movieChangeNotifier = null) =>
+        MovieChangeNotifier? movieChangeNotifier = null,
+        DatabaseMaintenanceGate? maintenanceGate = null) =>
         new(
             javinizerClient,
             localLibraryClient ??= Substitute.For<ITestLocalLibrary>(),
@@ -27,7 +29,8 @@ public class TorrentSortServiceTests
             qBittorrentClient ?? Substitute.For<IQBittorrentClient>(),
             factory,
             changeNotifier ?? TestServices.TorrentChangeNotifier(),
-            movieChangeNotifier ?? TestServices.MovieChangeNotifier());
+            movieChangeNotifier ?? TestServices.MovieChangeNotifier(),
+            maintenanceGate ?? new DatabaseMaintenanceGate());
 
     private static (IJavinizerClient JavinizerClient, ITestLocalLibrary LocalLibraryClient) SetUpOrganizedJob(string jobId, int movieId, bool localMatchFound)
     {
@@ -854,5 +857,22 @@ public class TorrentSortServiceTests
         Assert.Null(source);
         Assert.Contains("500", error);
         await javinizerClient.DidNotReceive().GetTempPosterAsync(Arg.Any<string>(), Arg.Any<string>(), false, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task OrganizeAndCleanup_DuringDatabaseMaintenance_AreRefusedBeforeAnyFileIsTouched()
+    {
+        using var factory = new TestDbContextFactory();
+        var javinizer = Substitute.For<IJavinizerClient>();
+        var qBittorrent = Substitute.For<IQBittorrentClient>();
+        var gate = new DatabaseMaintenanceGate();
+        var service = CreateService(factory, javinizer, qBittorrentClient: qBittorrent, maintenanceGate: gate);
+        using var vacuum = await gate.EnterExclusiveAsync();
+
+        await Assert.ThrowsAsync<DatabaseMaintenanceException>(() => service.OrganizeAsync(1, "/library"));
+        await Assert.ThrowsAsync<DatabaseMaintenanceException>(() => service.CleanupSourceAsync(1));
+
+        Assert.Empty(javinizer.ReceivedCalls());
+        Assert.Empty(qBittorrent.ReceivedCalls());
     }
 }

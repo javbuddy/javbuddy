@@ -69,7 +69,8 @@ public class ActorImageCacheService(
     ILogger<ActorImageCacheService> logger,
     IActorImageDataStore dataStore,
     ImageUploadSettings uploadSettings,
-    InFlightImageConversions inFlightConversions) : IActorImageCacheService
+    InFlightImageConversions inFlightConversions,
+    DatabaseMaintenanceGate maintenanceGate) : IActorImageCacheService
 {
     public const string VariantThumb = "thumb";
     public const string VariantFull = "full";
@@ -389,6 +390,8 @@ public class ActorImageCacheService(
         NormalizedCropRect? cropRect = null,
         CancellationToken ct = default)
     {
+        // Refused before the cached portrait is overwritten when its row couldn't be saved.
+        using var access = maintenanceGate.EnterSharedOrThrow();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
         var actor = await db.Actors.FindAsync([actorId], ct);
@@ -450,14 +453,9 @@ public class ActorImageCacheService(
 
         if (customImages.Count == 0) return false;
 
-        foreach (var img in customImages)
-        {
-            TryDeleteStorageFile(img.StorageId);
-            if (img.SourceStorageId is { } sourceStorageId) await DeleteSourceAsync(sourceStorageId, img.SourceExtension);
-        }
-
         db.ActorImages.RemoveRange(customImages);
         await db.SaveChangesAsync(ct);
+        await DeleteFilesAsync(customImages);
         return true;
     }
 
@@ -465,13 +463,19 @@ public class ActorImageCacheService(
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var images = await db.ActorImages.Where(image => image.ActorId == actorId).ToListAsync(ct);
-        foreach (var image in images)
+        db.ActorImages.RemoveRange(images);
+        await db.SaveChangesAsync(ct);
+        await DeleteFilesAsync(images);
+    }
+
+    /// <summary>Only once the rows are gone: a stored original can't be made again, so a save that fails must leave it.</summary>
+    private async Task DeleteFilesAsync(IEnumerable<ActorImage> deletedImages)
+    {
+        foreach (var image in deletedImages)
         {
             TryDeleteStorageFile(image.StorageId);
             if (image.SourceStorageId is { } sourceStorageId) await DeleteSourceAsync(sourceStorageId, image.SourceExtension);
         }
-        db.ActorImages.RemoveRange(images);
-        await db.SaveChangesAsync(ct);
     }
 
     public async Task TransferImagesAsync(int sourceActorId, int targetActorId, CancellationToken ct = default)

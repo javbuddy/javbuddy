@@ -1,6 +1,7 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Tasks;
 using Microsoft.EntityFrameworkCore;
@@ -40,7 +41,8 @@ public class TorrentQueueService(
     IDbContextFactory<AppDbContext> dbFactory,
     IQBittorrentClient qBittorrentClient,
     ScheduledTaskLauncher taskLauncher,
-    TorrentChangeNotifier changeNotifier) : ITorrentQueueService
+    TorrentChangeNotifier changeNotifier,
+    DatabaseMaintenanceGate maintenanceGate) : ITorrentQueueService
 {
     // RemovedFromClientAt/SortedAt (not Status) is the source of truth for "in the queue": an
     // errored torrent stays in it until removed or sorted.
@@ -84,6 +86,8 @@ public class TorrentQueueService(
     {
         if (ids.Count == 0) return new OperationResult(true);
 
+        // Refused before qBittorrent drops the torrents when that couldn't be recorded.
+        using var access = maintenanceGate.EnterSharedOrThrow();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var rows = await db.TorrentDownloads.Where(d => ids.Contains(d.Id)).ToListAsync(ct);
 

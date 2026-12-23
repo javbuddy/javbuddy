@@ -3,6 +3,7 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Trickplay;
@@ -324,7 +325,7 @@ public sealed class SplitQueryConsistencyTests : IDisposable
     {
         var library = Substitute.For<ITestLocalLibrary>();
         library.ResolveNfoFilePathAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns((string?)null);
-        return new NfoSyncService(factory, library, NullLogger<NfoSyncService>.Instance);
+        return new NfoSyncService(factory, library, NullLogger<NfoSyncService>.Instance, new DatabaseMaintenanceGate());
     }
 
     private Movie NewMovieWithCast() => new() { Code = NextCode(), MovieActors = { new MovieActor { Actor = NewActor() } } };

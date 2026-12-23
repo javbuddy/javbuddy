@@ -48,6 +48,33 @@
         cursor: default;
     }
 
+.tasks-compact-btn {
+    padding: 0.1rem 0.5rem;
+    background: none;
+    border: 1px solid #ced4da;
+    border-radius: 3px;
+    color: var(--jb-muted);
+    font-size: 0.8rem;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+    .tasks-compact-btn:hover:not(:disabled) {
+        background-color: #eef0f2;
+        color: var(--jb-info);
+    }
+
+    .tasks-compact-btn:disabled {
+        opacity: 0.5;
+        cursor: default;
+    }
+
+.tasks-compact-note {
+    margin: 0;
+    color: var(--jb-dark-text-dim);
+    font-size: 0.9rem;
+}
+
 .tasks-dismiss-btn {
     display: inline-flex;
     align-items: center;
@@ -93,6 +120,7 @@
 
 .tasks-name-cell {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.4rem;
 }
@@ -160,6 +188,16 @@
 }
 
     :root[data-theme="dark"] .tasks-run-btn:hover:not(:disabled) {
+        background-color: var(--jb-dark-hover);
+        color: #4fc3e0;
+    }
+
+:root[data-theme="dark"] .tasks-compact-btn {
+    border-color: var(--jb-dark-border);
+    color: var(--jb-dark-text-dim);
+}
+
+    :root[data-theme="dark"] .tasks-compact-btn:hover:not(:disabled) {
         background-color: var(--jb-dark-hover);
         color: #4fc3e0;
     }

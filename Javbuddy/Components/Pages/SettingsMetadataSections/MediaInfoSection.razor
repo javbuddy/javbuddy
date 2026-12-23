@@ -1,6 +1,7 @@
 @using Javbuddy.Models
 @using Javbuddy.Services.MediaInfo
 @inject IMediaInfoSettingsService SettingsService
+@inject ILogger<MediaInfoSection> Logger
 
 @* Local Library drawer's MediaInfo section. *@
 <p class="text-muted">
@@ -24,6 +25,10 @@
         {
             <div class="alert alert-success mt-3 mb-0">Saved.</div>
         }
+        @if (error is not null)
+        {
+            <div class="alert alert-danger mt-3 mb-0" role="alert">@error</div>
+        }
     </EditForm>
 }
 
@@ -33,13 +38,15 @@
 
     private MediaInfoSettings? settings;
     private bool saved;
+    private string? error;
 
     protected override async Task OnInitializedAsync() => settings = await SettingsService.GetAsync();
 
-    private async Task SaveAsync()
+    private Task SaveAsync() => UiGuard.RunAsync(async () =>
     {
+        saved = false;
         await SettingsService.SaveAsync(settings!);
         saved = true;
         await OnSaved.InvokeAsync();
-    }
+    }, Logger, e => error = e, "Could not save the settings");
 }

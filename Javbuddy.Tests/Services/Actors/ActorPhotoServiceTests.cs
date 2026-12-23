@@ -1059,6 +1059,7 @@ public class ActorPhotoServiceTests : IDisposable
     private sealed class InMemoryDataStore : IActorImageDataStore
     {
         public Task<string> WriteCacheCopyAsync(Guid storageId, byte[] webpBytes, CancellationToken ct = default) => throw new NotSupportedException();
+        public string StagingPath => "";
 
         private readonly Dictionary<Guid, byte[]> files = [];
         private readonly Dictionary<Guid, byte[]> staged = [];
