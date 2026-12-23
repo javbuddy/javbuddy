@@ -1,0 +1,98 @@
+using System.Text;
+using Microsoft.Playwright;
+
+namespace Javbuddy.E2ETests.Support;
+
+/// <summary>Sits between a page and the server's SignalR socket, to lose the connection at a chosen moment or to slow
+/// it down. Attach it before the page is opened.</summary>
+public sealed class CircuitConnection
+{
+    private readonly List<(IWebSocketRoute Page, IWebSocketRoute Server)> sockets = [];
+    private volatile bool down;
+    private volatile bool dropReplies;
+    private volatile Call? awaited;
+
+    private sealed record Call(byte[] Method, TaskCompletionSource Sent);
+
+    /// <summary>Added to everything the server sends, without changing its order.</summary>
+    public TimeSpan ReplyDelay { get; set; }
+
+    public async Task AttachAsync(IPage page)
+    {
+        // Without a socket SignalR falls back to plain requests, so those are refused too.
+        await page.RouteAsync(IsCircuit, route => down ? route.AbortAsync() : route.ContinueAsync());
+        await page.RouteWebSocketAsync(IsCircuit, OnSocket);
+    }
+
+    private static bool IsCircuit(string url) => url.Contains("/_blazor", StringComparison.Ordinal);
+
+    private void OnSocket(IWebSocketRoute socket)
+    {
+        if (down)
+        {
+            _ = socket.CloseAsync();
+            return;
+        }
+        var server = socket.ConnectToServer();
+        lock (sockets) sockets.Add((socket, server));
+        socket.OnMessage(frame =>
+        {
+            Forward(server, frame);
+            if (awaited is { } call && frame.Binary is { } bytes && bytes.AsSpan().IndexOf(call.Method) >= 0) call.Sent.TrySetResult();
+        });
+        // One after the other, so a delay can't reorder them.
+        var last = Task.CompletedTask;
+        server.OnMessage(frame =>
+        {
+            if (dropReplies) return;
+            var delay = ReplyDelay;
+            last = last.ContinueWith(async _ =>
+            {
+                if (delay > TimeSpan.Zero) await Task.Delay(delay);
+                Forward(socket, frame);
+            }, TaskScheduler.Default).Unwrap();
+        });
+    }
+
+    /// <summary>Loses everything the server sends from now on. The task completes once the page has called the
+    /// [JSInvokable] <paramref name="method"/>, which therefore never gets its answer.</summary>
+    public Task DropRepliesUntilSent(string method)
+    {
+        var call = new Call(Encoding.UTF8.GetBytes(method), new(TaskCreationOptions.RunContinuationsAsynchronously));
+        awaited = call;
+        dropReplies = true;
+        return call.Sent.Task.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    /// <summary>Closes the connection, and refuses new ones until <see cref="Restore"/>.</summary>
+    public async Task CloseAsync()
+    {
+        down = true;
+        (IWebSocketRoute Page, IWebSocketRoute Server)[] open;
+        lock (sockets)
+        {
+            open = [.. sockets];
+            sockets.Clear();
+        }
+        // The server's side first: a circuit it still holds a connection for can be refused to the reconnecting page,
+        // which then goes on with a new circuit, without its filters.
+        foreach (var (socket, server) in open)
+        {
+            await server.CloseAsync();
+            await socket.CloseAsync();
+        }
+    }
+
+    public void Restore()
+    {
+        awaited = null;
+        dropReplies = false;
+        down = false;
+    }
+
+    private static void Forward(IWebSocketRoute target, IWebSocketFrame frame)
+    {
+        if (frame.Text is { } text) target.Send(text);
+        else target.Send(frame.Binary!);
+    }
+}

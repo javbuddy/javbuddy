@@ -108,20 +108,24 @@ public class ActorPhotosLoadingTests(E2EFixture fixture)
     public Task LostConnection_LoadsTheCurrentPosition_AfterReconnecting(bool duringACall)
     {
         var connection = new CircuitConnection();
-        return WithLargeGalleryAsync($"GalleryReconnect{duringACall}", 1440, false, async (page, _, _) =>
+        return WithLargeGalleryAsync($"GalleryReconnect{duringACall}", 1440, false, async (page, actorName, _) =>
         {
             if (duringACall)
             {
-                connection.DropReplies = true;
+                var sent = connection.DropRepliesUntilSent("SetViewport");
                 await ScrollToAsync(page, 0.3);
-                await connection.MessageSent.WaitAsync(TimeSpan.FromSeconds(10));
+                await sent;
             }
             await connection.CloseAsync();
             await Expect(page.Locator("#components-reconnect-modal")).ToBeVisibleAsync();
             await ScrollToAsync(page, 0.8);
+            // The grid looks at the scroll position a frame later; it has to do that while the connection is still down.
+            await page.EvaluateAsync("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 100))))");
             connection.Restore();
             await Expect(page.Locator("#components-reconnect-modal")).Not.ToBeVisibleAsync(new() { Timeout = 20000 });
 
+            // The same circuit came back, not a new page.
+            await Expect(page.GetByPlaceholder("Filter by actor or album…")).ToHaveValueAsync(actorName);
             await WaitForVisiblePhotosAsync(page);
             await AssertLayoutMatchesAsync(page);
         }, connection);
@@ -159,69 +163,6 @@ public class ActorPhotosLoadingTests(E2EFixture fixture)
             const double twoRows = 2 * (JustifiedGridLayout.DefaultTileHeight + JustifiedGridLayout.TileGap);
             Assert.InRange(moved, -twoRows, twoRows);
         }, connection);
-    }
-
-    // Sits between the page and the server's SignalR socket.
-    private sealed class CircuitConnection
-    {
-        private readonly TaskCompletionSource messageSent = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly List<IWebSocketRoute> sockets = [];
-        private volatile bool down;
-
-        public volatile bool DropReplies;
-
-        public TimeSpan ReplyDelay { get; set; }
-
-        // Something was sent to the server since DropReplies was set.
-        public Task MessageSent => messageSent.Task;
-
-        public Task AttachAsync(IPage page) => page.RouteWebSocketAsync(url => url.Contains("/_blazor", StringComparison.Ordinal), socket =>
-        {
-            if (down)
-            {
-                _ = socket.CloseAsync();
-                return;
-            }
-            lock (sockets) sockets.Add(socket);
-            var server = socket.ConnectToServer();
-            socket.OnMessage(frame =>
-            {
-                Forward(server, frame);
-                if (DropReplies) messageSent.TrySetResult();
-            });
-            // One after the other, so a delay can't reorder them.
-            var last = Task.CompletedTask;
-            server.OnMessage(frame =>
-            {
-                if (DropReplies) return;
-                var delay = ReplyDelay;
-                last = last.ContinueWith(async _ =>
-                {
-                    if (delay > TimeSpan.Zero) await Task.Delay(delay);
-                    Forward(socket, frame);
-                }, TaskScheduler.Default).Unwrap();
-            });
-        });
-
-        public async Task CloseAsync()
-        {
-            down = true;
-            IWebSocketRoute[] open;
-            lock (sockets) open = [.. sockets];
-            foreach (var socket in open) await socket.CloseAsync();
-        }
-
-        public void Restore()
-        {
-            DropReplies = false;
-            down = false;
-        }
-
-        private static void Forward(IWebSocketRoute target, IWebSocketFrame frame)
-        {
-            if (frame.Text is { } text) target.Send(text);
-            else target.Send(frame.Binary!);
-        }
     }
 
     private static Task<string> TotalHeightAsync(IPage page) =>
