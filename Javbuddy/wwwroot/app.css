@@ -47,6 +47,16 @@ html[data-scroll-restoring] {
     --jb-dark-control: #454a5e;
 }
 
+/* The loading placeholders' moving highlights, each animated in its component's own .razor.css: with reduced motion the
+   still block underneath is left. None of those rules sets `display`, so this wins without `!important`. */
+@media (prefers-reduced-motion: reduce) {
+    .skeleton-shimmer,
+    .scene-preview-shimmer::after,
+    .stills-shimmer::after {
+        display: none;
+    }
+}
+
 /* The video player modal and the image viewers cover the whole viewport, so the page behind them
    mustn't keep its own scrollbar (next to the player's side panel, or over the viewer's dark
    overlay), or scroll along when the wheel lands outside that panel. */

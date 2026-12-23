@@ -111,6 +111,7 @@ Conventions:
 
 ### Fixed
 
+- **Loading placeholders stand still with Reduce motion on (#310).** The poster grid, scene preview and movie still placeholders kept shimmering when the system or browser asks for reduced motion; they now show a still block, as the other placeholders already did.
 - **Small layout fixes.** The search buttons on Missing no longer have the browser's grey frame, a tag's usage and action buttons stay on one line on a desktop-wide window, Delete on an actor's page and Shuffle on Movies no longer wrap onto a line of their own, Compact database on System → Tasks keeps its distance from the interval, and Discover shows its title.
 - **The r18.dev import works again (#411).** Cloudflare started to challenge the browser-like User-Agent the import sent, so every import failed with a 403. It now sends the same User-Agent as the rest of Javbuddy. If the download is challenged anyway, Settings > Metadata says it was blocked by Cloudflare.
 - **Settings saves no longer put older values back (#421).** Changing the apex lead-in and then the tail quickly keeps both, and an error now shows under the field it belongs to. Saving the r18.dev settings on a page opened before or during an import keeps that import's date, summary and error.
