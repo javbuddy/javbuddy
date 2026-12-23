@@ -148,13 +148,14 @@ public class VideoRepairServiceTests : IDisposable
         var ffmpegClient = Substitute.For<IFfmpegClient>();
         ffmpegClient.RemuxDts2PtsAsync(
             Arg.Is<string>(s => s == originalFile),
+            Arg.Any<FfprobeMediaInfo>(),
             Arg.Any<string>(),
             Arg.Any<TimeSpan>(),
             Arg.Any<IProgress<FfmpegProgress>>(),
             Arg.Any<CancellationToken>())
             .Returns(async callInfo =>
             {
-                var staging = callInfo.ArgAt<string>(1);
+                var staging = callInfo.ArgAt<string>(2);
                 await File.WriteAllBytesAsync(staging, [10, 20, 30, 40, 50, 60]);
                 return FfmpegRunResult.Ok();
             });
@@ -213,6 +214,7 @@ public class VideoRepairServiceTests : IDisposable
         var ffmpegClient = Substitute.For<IFfmpegClient>();
         ffmpegClient.RemuxDts2PtsAsync(
             Arg.Any<string>(),
+            Arg.Any<FfprobeMediaInfo>(),
             Arg.Any<string>(),
             Arg.Any<TimeSpan>(),
             Arg.Any<IProgress<FfmpegProgress>>(),
@@ -259,10 +261,10 @@ public class VideoRepairServiceTests : IDisposable
         localLibrary.ResolveMovieFolderPathAsync("TWO-001", Arg.Any<CancellationToken>()).Returns(tempFolder);
 
         var ffmpegClient = Substitute.For<IFfmpegClient>();
-        ffmpegClient.RemuxDts2PtsAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<IProgress<FfmpegProgress>>(), Arg.Any<CancellationToken>())
+        ffmpegClient.RemuxDts2PtsAsync(Arg.Any<string>(), Arg.Any<FfprobeMediaInfo>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<IProgress<FfmpegProgress>>(), Arg.Any<CancellationToken>())
             .Returns(async callInfo =>
             {
-                await File.WriteAllBytesAsync(callInfo.ArgAt<string>(1), [9, 9, 9, 9, 9, 9]);
+                await File.WriteAllBytesAsync(callInfo.ArgAt<string>(2), [9, 9, 9, 9, 9, 9]);
                 return FfmpegRunResult.Ok();
             });
         ffmpegClient.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
@@ -310,11 +312,11 @@ public class VideoRepairServiceTests : IDisposable
         var (dbFactory, localLibrary, ffmpegClient) = await SetUpTwoVersionMovieAsync();
         using var _ = dbFactory;
         var calls = 0;
-        ffmpegClient.RemuxDts2PtsAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<IProgress<FfmpegProgress>>(), Arg.Any<CancellationToken>())
+        ffmpegClient.RemuxDts2PtsAsync(Arg.Any<string>(), Arg.Any<FfprobeMediaInfo>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<IProgress<FfmpegProgress>>(), Arg.Any<CancellationToken>())
             .Returns(async callInfo =>
             {
                 if (++calls == 2) return FfmpegRunResult.Failed("boom");
-                await File.WriteAllBytesAsync(callInfo.ArgAt<string>(1), [9, 9, 9, 9, 9, 9]);
+                await File.WriteAllBytesAsync(callInfo.ArgAt<string>(2), [9, 9, 9, 9, 9, 9]);
                 return FfmpegRunResult.Ok();
             });
         var service = TestServices.VideoRepairService(dbFactory, localLibrary, localLibrary, ffmpegClient, Substitute.For<IVideoRepairJobTracker>());
@@ -339,7 +341,7 @@ public class VideoRepairServiceTests : IDisposable
 
         Assert.False(result.Success);
         Assert.Contains("no longer exists", result.ErrorMessage);
-        await ffmpegClient.DidNotReceiveWithAnyArgs().RemuxDts2PtsAsync(default!, default!, default, default, default);
+        await ffmpegClient.DidNotReceiveWithAnyArgs().RemuxDts2PtsAsync(default!, default!, default!, default, default, default);
     }
 
     [Fact]
@@ -364,10 +366,10 @@ public class VideoRepairServiceTests : IDisposable
         var (dbFactory, localLibrary, ffmpegClient) = await SetUpTwoVersionMovieAsync();
         using var _ = dbFactory;
         List<string>? seenDuringRemux = null;
-        ffmpegClient.RemuxDts2PtsAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<IProgress<FfmpegProgress>>(), Arg.Any<CancellationToken>())
+        ffmpegClient.RemuxDts2PtsAsync(Arg.Any<string>(), Arg.Any<FfprobeMediaInfo>(), Arg.Any<string>(), Arg.Any<TimeSpan>(), Arg.Any<IProgress<FfmpegProgress>>(), Arg.Any<CancellationToken>())
             .Returns(async callInfo =>
             {
-                await File.WriteAllBytesAsync(callInfo.ArgAt<string>(1), [9, 9]);
+                await File.WriteAllBytesAsync(callInfo.ArgAt<string>(2), [9, 9]);
                 seenDuringRemux = MovieVersionParser.FindVideoFiles(tempFolder);
                 return FfmpegRunResult.Ok();
             });

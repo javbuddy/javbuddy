@@ -96,7 +96,7 @@ public class SceneChapterWriteService(
         var result = await VideoFileReplacer.ReplaceAsync(
             file.Path,
             ffmpegClient,
-            stagingPath => ffmpegClient.RemuxWithChaptersAsync(file.Path, metadata, stagingPath, totalDuration, progress, ct),
+            (stagingPath, _) => ffmpegClient.RemuxWithChaptersAsync(file.Path, metadata, stagingPath, totalDuration, progress, ct),
             verify: probe => probe.ChapterCount == plan.Chapters.Count
                 ? null
                 : $"The rewritten file has {probe.ChapterCount} chapters instead of {plan.Chapters.Count}; the original was kept.",

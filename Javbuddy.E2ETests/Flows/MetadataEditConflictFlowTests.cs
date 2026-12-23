@@ -20,7 +20,7 @@ public class MetadataEditConflictFlowTests
     }
 
     [Fact]
-    public async Task ASaveKeepsOtherChanges_AndIsRefusedOverTheSameField_WhichReopeningThePageResolves()
+    public async Task ASaveKeepsOtherChanges_AndIsRefusedOverTheSameField_UntilToldToReplaceIt()
     {
         var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-CONFLICT-1", MovieStatus.Got);
         var page = await fixture.NewPageAsync();
@@ -42,20 +42,44 @@ public class MetadataEditConflictFlowTests
             await EditElsewhereAsync(movie.Id, m => m.MetaTitle = "Title elsewhere");
             await page.Locator("#metadata-meta-title").FillAsync("My second title");
             await Save(page).ClickAsync();
-            var error = page.GetByRole(AriaRole.Dialog).Locator(".alert-danger");
-            await Expect(error).ToContainTextAsync("title", new() { IgnoreCase = true });
+            var conflict = page.GetByRole(AriaRole.Dialog).GetByRole(AriaRole.Alert);
+            await Expect(conflict).ToContainTextAsync("Display Title is now “Title elsewhere”");
             await Expect(page.Locator("#metadata-meta-title")).ToHaveValueAsync("My second title");
             Assert.Equal(("Title elsewhere", "Studio elsewhere"), await StoredAsync(movie.Id));
 
-            // Reloaded, as the message asks, the edit goes through.
-            await page.GotoInteractiveAsync($"/movies/{movie.Code}");
-            await OpenAsync(page);
-            await Expect(page.Locator("#metadata-meta-title")).ToHaveValueAsync("Title elsewhere");
-            await page.Locator("#metadata-meta-title").FillAsync("My second title");
-            await Save(page).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Replace with my edits" }).ClickAsync();
             await Expect(page.Locator("#metadata-meta-title")).ToHaveCountAsync(0);
             Assert.Equal(("My second title", "Studio elsewhere"), await StoredAsync(movie.Id));
             await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+        }
+        finally
+        {
+            await page.CloseAsync();
+        }
+    }
+
+    [Fact]
+    public async Task OnAPhone_TheRefusalIsScrolledToAndFocused_AndLongValuesStayInside()
+    {
+        var movie = await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-CONFLICT-2", MovieStatus.Got);
+        var page = await fixture.NewPageAsync();
+        try
+        {
+            await page.SetViewportSizeAsync(390, 844);
+            await page.GotoInteractiveAsync($"/movies/{movie.Code}");
+            await OpenAsync(page);
+            await EditElsewhereAsync(movie.Id, m => (m.MetaTitle, m.MetaStudio, m.MetaDescription) =
+                (new string('T', 300), new string('S', 300), string.Join(' ', Enumerable.Repeat("overview", 300))));
+            await page.Locator("#metadata-meta-title").FillAsync("Mine");
+            await page.Locator("#metadata-studio").FillAsync("Mine");
+            await page.Locator("#metadata-description").FillAsync("Mine");
+            await Save(page).ClickAsync();
+
+            var conflict = page.Locator(".metadata-editor-conflict");
+            await Expect(conflict).ToBeFocusedAsync();
+            await Expect(conflict.GetByText("Nothing was saved yet")).ToBeInViewportAsync();
+            await Expect(conflict.GetByRole(AriaRole.Button)).ToBeInViewportAsync();
+            Assert.True(await conflict.EvaluateAsync<bool>("el => el.scrollWidth <= el.clientWidth && el.closest('.modal-shell-body').scrollWidth <= el.closest('.modal-shell-body').clientWidth"));
         }
         finally
         {

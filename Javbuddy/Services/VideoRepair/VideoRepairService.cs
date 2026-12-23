@@ -247,7 +247,7 @@ public class VideoRepairService(
         return await VideoFileReplacer.ReplaceAsync(
             targetPath,
             ffmpegClient,
-            stagingPath => ffmpegClient.RemuxDts2PtsAsync(targetPath, stagingPath, totalDuration, progress, ct),
+            (stagingPath, originalProbe) => ffmpegClient.RemuxDts2PtsAsync(targetPath, originalProbe, stagingPath, totalDuration, progress, ct),
             verify: _ => null,
             logger,
             stagingJournal,
