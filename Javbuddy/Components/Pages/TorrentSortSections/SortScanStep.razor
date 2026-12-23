@@ -7,7 +7,7 @@
     <div class="alert alert-success">Merged parts into <code>@MergedFilePath</code>. Exclude the original source parts below before continuing.</div>
 }
 <label class="sort-label" for="scanPath">Folder or file to scan (as javinizer-go sees it)</label>
-<input id="scanPath" class="form-control sort-input" @bind="Step.ScanPath" @bind:event="oninput" placeholder="e.g. /scratch/torrent/javinizarr/SNOS-100" />
+<input id="scanPath" class="form-control sort-input" @bind="Step.ScanPath" @bind:event="oninput" placeholder="e.g. /scratch/torrent/javinizarr/PCRN-128" />
 @if (Step.ScanPathMapped)
 {
     <p class="text-muted sort-hint">Pre-filled from qBittorrent's content path, translated using your configured <a href="/settings/connections">path mapping</a>. Edit it if the scan below comes back empty or wrong.</p>

@@ -22,7 +22,7 @@
             <DataAnnotationsValidator />
             <div class="row g-2 align-items-start">
                 <div class="col-md-10">
-                    <InputText class="form-control" @bind-Value="newMovie.Code" @oninput="OnCodeInput" placeholder="Code, e.g. IPX-535" disabled="@adding" autocomplete="off" />
+                    <InputText class="form-control" @bind-Value="newMovie.Code" @oninput="OnCodeInput" placeholder="Code, e.g. VLVO-135" disabled="@adding" autocomplete="off" />
                     <ValidationMessage For="() => newMovie.Code" />
                     @if (suggestions.Count > 0)
                     {

@@ -7,8 +7,8 @@ namespace Javbuddy.Services.Api;
 // rather than a silent default. The PATCH bodies are read field by field.
 
 /// <summary>POST /actors: a new actor's name. <c>firstName</c> is required; leave <c>lastName</c> out for an actor
-/// known by one name. Javbuddy shows the name family name first ("Mikami Yua" for firstName "Yua", lastName
-/// "Mikami").</summary>
+/// known by one name. Javbuddy shows the name family name first ("Kisaragi Sora" for firstName "Sora", lastName
+/// "Kisaragi").</summary>
 public sealed record ActorCreateRequest(string? FirstName, string? LastName = null);
 
 /// <summary>PATCH /actors/{id} (this record documents the body; the route reads it field by field). Only the fields

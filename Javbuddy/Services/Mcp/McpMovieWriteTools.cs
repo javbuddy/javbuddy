@@ -56,7 +56,7 @@ public sealed class McpMovieWriteTools(
         UseStructuredContent = true, OutputSchemaType = typeof(McpMovieAdd))]
     [Description("Add a movie to the library by release code, as wanted, looking up its metadata (local library, then javinizer-go). A code the library already tracks (matched ignoring case, hyphens, zero-padding and distributor prefixes) isn't added again: the existing movie comes back with added false.")]
     public async Task<CallToolResult> AddMovie(
-        [Description("The release code, e.g. ABP-123.")] string code,
+        [Description("The release code, e.g. VLVO-135.")] string code,
         CancellationToken ct = default)
     {
         var outcome = await ApiMovieWriteOperations.AddAsync(code, adds, ct);

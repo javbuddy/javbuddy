@@ -45,7 +45,7 @@ public sealed class McpMovieTools(
         UseStructuredContent = true, OutputSchemaType = typeof(CodeStatusResponse))]
     [Description("The library status of up to 500 release codes at once: got, wanted, downloading, deleted or untracked, one entry per code in order. Codes match ignoring case, hyphens, zero-padding and distributor prefixes (matchedCode says what each matched); text that isn't a code comes back untracked.")]
     public async Task<CallToolResult> CheckCodes(
-        [Description("The codes to check, e.g. [\"ABP-123\", \"118abp00123\"].")] string[] codes,
+        [Description("The codes to check, e.g. [\"VLVO-135\", \"118vlvo00135\"].")] string[] codes,
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiMovieOperations.GetStatusesAsync(codes, statuses, PathBase, ct),
@@ -53,7 +53,7 @@ public sealed class McpMovieTools(
 
     [McpServerTool(Name = "parse_release_title", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ParseResult))]
-    [Description("Find the release code in a release or file name (e.g. \"[Group] ABP-123 1080p.mp4\") and say whether the library has it, as check_codes would.")]
+    [Description("Find the release code in a release or file name (e.g. \"[Group] VLVO-135 1080p.mp4\") and say whether the library has it, as check_codes would.")]
     public async Task<CallToolResult> ParseReleaseTitle(
         [Description("The release or file name.")] string title,
         CancellationToken ct = default) =>
