@@ -202,8 +202,9 @@ public class TorrentSortService(
         }
 
         // javinizer-go saves an edit for every part of a movie at once, so each movie is edited once.
+        // Grouped by the scraped id: movie_id is the file name's, which a fixed match doesn't change.
         var movies = (batchJob.Data.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>())
-            .GroupBy(r => string.IsNullOrWhiteSpace(r.MovieId) ? r.ResultId : r.MovieId, StringComparer.OrdinalIgnoreCase);
+            .GroupBy(r => new[] { r.Movie?.Id, r.MovieId }.FirstOrDefault(id => !string.IsNullOrWhiteSpace(id)) ?? r.ResultId, StringComparer.OrdinalIgnoreCase);
         foreach (var movieParts in movies)
         {
             var parts = movieParts
@@ -219,17 +220,23 @@ public class TorrentSortService(
                 continue;
             }
 
-            var result = parts.FirstOrDefault(r => r.Movie!.ShouldCropPoster != !TorrentSortEditingHelper.HasCustomPoster(r.Movie));
-            if (result?.Movie is not { } movie)
+            if (parts.All(r => r.Movie!.ShouldCropPoster == !TorrentSortEditingHelper.HasCustomPoster(r.Movie)))
             {
                 continue;
             }
 
+            // Save the part with the most edits: a source override changes one part only, and would be lost
+            // if another part's metadata were saved over it. When a part's movie_id is the scraped id,
+            // javinizer-go only accepts the save through such a part.
+            bool IsNamedAfterMovie(BatchFileResultDto r) => string.Equals(r.MovieId, movieParts.Key, StringComparison.OrdinalIgnoreCase);
+            var source = parts.OrderByDescending(IsNamedAfterMovie).ThenByDescending(r => r.Revision).First();
+            var target = IsNamedAfterMovie(source) ? source : movieParts.FirstOrDefault(IsNamedAfterMovie) ?? source;
+            var movie = source.Movie!;
             movie.ShouldCropPoster = !TorrentSortEditingHelper.HasCustomPoster(movie);
             // javinizer-go (1.6.4+) rejects a PATCH it reads as a cast change with 409 unless it
             // carries both the echoed cast_version and the result revisions fetched above.
-            var update = await javinizerClient.UpdateResultAsync(jobId, result.ResultId, movie, ct,
-                TorrentSortEditingHelper.MovieRevisions(batchJob.Data, result));
+            var update = await javinizerClient.UpdateResultAsync(jobId, target.ResultId, movie, ct,
+                TorrentSortEditingHelper.MovieRevisions(batchJob.Data, target));
             if (!update.Success)
             {
                 return new OperationResult(false, update.ErrorMessage ?? "Could not save poster settings before organizing.");

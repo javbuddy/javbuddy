@@ -222,17 +222,18 @@ public class TorrentSortServiceTests
             Arg.Is<IReadOnlyDictionary<string, ulong>?>(r => r!.Count == 1 && r["res-1"] == 7));
     }
 
-    private static BatchFileResultDto Part(string resultId, string movieId, ulong revision, bool? crop = false, CropBoundsDto? bounds = null) => new()
+    private static BatchFileResultDto Part(string resultId, string movieId, ulong revision, bool? crop = false, CropBoundsDto? bounds = null, string? scrapedId = null) => new()
     {
         ResultId = resultId,
         FilePath = $"/dl/{resultId}.mp4",
         MovieId = movieId,
         Revision = revision,
-        Movie = new MovieViewDto { Id = movieId, PosterUrl = "default.jpg", OriginalPosterUrl = "default.jpg", ShouldCropPoster = crop, PosterCropBounds = bounds }
+        Movie = new MovieViewDto { Id = scrapedId ?? movieId, PosterUrl = "default.jpg", OriginalPosterUrl = "default.jpg", ShouldCropPoster = crop, PosterCropBounds = bounds }
     };
 
     /// <summary>A fake that saves like javinizer-go: an edit covers every part of the movie and is refused
-    /// with a 409 unless the revisions list all of them, each at its current value.</summary>
+    /// with a 409 unless the revisions list all of them, each at its current value. Parts are the results
+    /// whose movie_id or scraped id is the edited one's movie_id; the scraped id may not be another movie's.</summary>
     private static async Task<(OperationResult Result, List<string> Edits, IJavinizerClient Client)> OrganizeAsync(
         Dictionary<string, bool>? excluded, params BatchFileResultDto[] parts)
     {
@@ -246,7 +247,13 @@ public class TorrentSortServiceTests
         javinizerClient.UpdateResultAsync(default!, default!, default!, default, default).ReturnsForAnyArgs(ci =>
         {
             var target = parts.Single(p => p.ResultId == ci.ArgAt<string>(1));
-            var family = parts.Where(p => string.Equals(p.MovieId, target.MovieId, StringComparison.OrdinalIgnoreCase)).Select(p => p.ResultId).ToList();
+            static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+            var family = parts.Where(p => Same(p.MovieId, target.MovieId) || Same(p.Movie?.Id, target.MovieId)).Select(p => p.ResultId).ToList();
+            var scrapedId = ci.ArgAt<MovieViewDto>(2).Id;
+            if (!Same(scrapedId, target.MovieId) && parts.Any(p => (Same(p.MovieId, scrapedId) || Same(p.Movie?.Id, scrapedId)) && !Same(p.MovieId, target.MovieId)))
+            {
+                return new JavinizerUpdateResult(false, "javinizer-go returned 409: target movie ID already belongs to a different family");
+            }
             var sent = ci.ArgAt<IReadOnlyDictionary<string, ulong>?>(4)!;
             if (!sent.Keys.Order().SequenceEqual(family.Order()) || sent.Any(r => stored[r.Key] != r.Value))
             {
@@ -268,11 +275,49 @@ public class TorrentSortServiceTests
             Part("a1", "ABC-123", 3), Part("b1", "XYZ-9", 5), Part("a2", "abc-123", 4), Part("b2", "XYZ-9", 5));
 
         Assert.True(result.Success, result.ErrorMessage);
-        Assert.Equal(["a1", "b1"], edits);
+        Assert.Equal(["a2", "b1"], edits);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OrganizeAsync_PartWithAFixedMatch_IsSavedThroughThePartNamedAfterTheMovie(bool fixedMatchFirst)
+    {
+        // Fix match changes the scraped id but not movie_id, and javinizer-go counts the result as a part by either.
+        var named = Part("a1", "ABC-123", 3);
+        var fixedMatch = Part("a2", "WRONG-1", 4, scrapedId: "ABC-123");
+
+        var (result, edits, _) = await OrganizeAsync(null, fixedMatchFirst ? [fixedMatch, named] : [named, fixedMatch]);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal(["a1"], edits);
     }
 
     [Fact]
-    public async Task OrganizeAsync_OnlyALaterPartNeedsTheCropFlag_EditsThatPart()
+    public async Task OrganizeAsync_SourceOverrideOnOnePart_IsKeptWhenTheCropFlagIsSaved()
+    {
+        // javinizer-go applies a source override to one part only, which raises just that part's revision.
+        var overridden = Part("a2", "ABC-123", 4);
+        overridden.Movie!.Title = "Overridden";
+
+        var (result, _, client) = await OrganizeAsync(null, Part("a1", "ABC-123", 3), overridden);
+
+        Assert.True(result.Success, result.ErrorMessage);
+        await client.Received(1).UpdateResultAsync("job-1", "a2", Arg.Is<MovieViewDto>(m => m.Title == "Overridden" && m.ShouldCropPoster == true),
+            Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyDictionary<string, ulong>?>());
+    }
+
+    [Fact]
+    public async Task OrganizeAsync_SingleFileWithAFixedMatch_IsSaved()
+    {
+        var (result, edits, _) = await OrganizeAsync(null, Part("a1", "WRONG-1", 3, scrapedId: "ABC-123"));
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal(["a1"], edits);
+    }
+
+    [Fact]
+    public async Task OrganizeAsync_OnlyOnePartNeedsTheCropFlag_SavesTheMovieOnce()
     {
         var (result, edits, _) = await OrganizeAsync(null, Part("a1", "ABC-123", 3, crop: true), Part("a2", "ABC-123", 4));
 

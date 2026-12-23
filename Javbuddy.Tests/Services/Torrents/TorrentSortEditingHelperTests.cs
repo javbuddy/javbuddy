@@ -125,6 +125,21 @@ public class TorrentSortEditingHelperTests
     }
 
     [Fact]
+    public void MovieRevisions_PartWithAFixedMatch_IsListedByItsScrapedId()
+    {
+        var job = new BatchJobResponseDto
+        {
+            Results = new()
+            {
+                ["/dl/1"] = new() { ResultId = "a1", MovieId = "ABC-123", Revision = 3 },
+                ["/dl/2"] = new() { ResultId = "a2", MovieId = "WRONG-1", Revision = 4, Movie = new() { Id = "abc-123" } }
+            }
+        };
+
+        Assert.Equal([new("a1", 3UL), new("a2", 4UL)], TorrentSortEditingHelper.MovieRevisions(job, job.Results["/dl/1"])!.OrderBy(r => r.Key));
+    }
+
+    [Fact]
     public void MovieRevisions_WithoutAMovieId_ListsOnlyTheResultItself()
     {
         var job = new BatchJobResponseDto { Results = new() { ["/dl/1"] = new() { ResultId = "a1", Revision = 3 }, ["/dl/2"] = new() { ResultId = "a2", Revision = 4 } } };
