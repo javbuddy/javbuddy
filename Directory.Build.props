@@ -2,9 +2,10 @@
 
   <PropertyGroup>
     <Version>0.16.1</Version>
-    <!-- .NET 11's Runtime Async (preview): the runtime tracks async suspension/resumption
-         natively instead of the compiler emitting state-machine classes, giving cleaner live
-         stack traces and lower overhead. See:
+    <!-- .NET 11's Runtime Async: the runtime tracks async suspension/resumption natively
+         instead of the compiler emitting state-machine classes, giving cleaner live stack
+         traces and lower overhead. A net11.0 project turns it on with this property alone,
+         without EnablePreviewFeatures. See:
          https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/runtime#runtime-async -->
     <Features>runtime-async=on</Features>
     <!-- MediaInfo.Core.Native's build target symlinks libmediainfo in both $(OutDir) and $(PublishDir),

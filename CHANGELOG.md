@@ -211,6 +211,7 @@ Conventions:
 
 ### Security
 
+- **Breaking (Docker): Javbuddy can no longer change its own program files in the image (#308).** `/app` now belongs to root and is read-only for the container's user, whichever `user:` you set (except root). Nothing changes for you if your storage paths are the image's own (`/data`, `/cache`, `/objects`) or on volumes. If `ConnectionStrings__Default`, `Data__Path`, `Backup__Path`, `DataProtection__KeysPath`, `ImageCache__Path` or `ObjectStore__Path` is relative, empty or under `/app` without a writable volume there, Javbuddy now refuses to start and names the setting; remove it or set an absolute path on a volume. Files stored that way are only in the old container and are deleted with it, so copy them out first, e.g. `docker cp javbuddy:/app/. ./old-app`.
 - **The link of a grabbed release is no longer saved, and the links already saved are removed (#308).** A Prowlarr download link can contain Prowlarr's API key, and nothing used the saved copy; the downloads themselves stay in the queue and history. Copies can remain in these places:
   - Backups made before this update, and the pre-upgrade backup this update makes of a SQLite database. Delete them once you no longer need them.
   - On SQLite, the free pages of the database file, where this update leaves the old rows, links included, until something else is stored there. Every new backup copies them too. **Compact database** on System → Tasks clears them (#422); the weekly Database Maintenance only does so when at least 10% of the file is free.
