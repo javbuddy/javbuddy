@@ -1,14 +1,18 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using Javbuddy.Benchmarks;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Backups;
+using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Scenes;
+using Javbuddy.Services.Statistics;
 using Javbuddy.Services.Tags;
+using Javbuddy.Services.Trickplay;
 using Javbuddy.Startup;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
@@ -27,21 +31,26 @@ var options = Options.Parse(args);
 var provider = JavbuddyDatabase.ParseProvider(options.Provider);
 var signal = new ClipActorRefreshSignal();
 
-AppDbContext CreateContext()
+var counter = new CommandCounter();
+
+// Built once, as the app's context factory does.
+Func<AppDbContext> createContext;
+if (provider == DatabaseProvider.Postgres)
 {
-    if (provider == DatabaseProvider.Postgres)
-    {
-        var postgres = new DbContextOptionsBuilder<PostgresAppDbContext>();
-        JavbuddyDatabase.Configure(postgres, provider, options.Connection);
-        postgres.AddInterceptors(new ClipActorStaleInterceptor(signal));
-        return new PostgresAppDbContext(postgres.Options);
-    }
+    var postgres = new DbContextOptionsBuilder<PostgresAppDbContext>();
+    JavbuddyDatabase.Configure(postgres, provider, options.Connection);
+    postgres.AddInterceptors(new ClipActorStaleInterceptor(signal), counter);
+    createContext = () => new PostgresAppDbContext(postgres.Options);
+}
+else
+{
     var sqlite = new DbContextOptionsBuilder<AppDbContext>();
     JavbuddyDatabase.Configure(sqlite, provider, options.Connection);
     // As in the app: WAL, synchronous=NORMAL, busy timeout, cache size.
-    sqlite.AddInterceptors(new SqlitePragmaInterceptor(), new ClipActorStaleInterceptor(signal));
-    return new AppDbContext(sqlite.Options);
+    sqlite.AddInterceptors(new SqlitePragmaInterceptor(), new ClipActorStaleInterceptor(signal), counter);
+    createContext = () => new AppDbContext(sqlite.Options);
 }
+AppDbContext CreateContext() => createContext();
 
 var factory = new Factory(CreateContext);
 var label = options.Label ?? options.Provider;
@@ -67,16 +76,20 @@ if (options.Seed)
     var seed = Stopwatch.StartNew();
     var rows = await BenchmarkSeeder.SeedAsync(CreateContext, BenchmarkSeeder.Scale.FromFactor(options.Scale), Console.WriteLine);
     Log($"Seed {rows:N0} rows: {seed.Elapsed.TotalSeconds:F1} s ({rows / seed.Elapsed.TotalSeconds:N0} rows/s)");
-    await using (var db = CreateContext())
-    {
-        if (db.Database.IsSqlite()) await SqliteMaintenance.OptimizeAsync(db.Database, default);
-        else await PostgresMaintenance.VacuumAnalyzeAsync(db.Database, default);
-    }
+}
+
+// Every run starts from a tidy database: the dead rows an earlier run's writes left on Postgres, until autovacuum gets to
+// them, made some reads of the next run several times slower.
+await using (var db = CreateContext())
+{
+    if (db.Database.IsSqlite()) await SqliteMaintenance.OptimizeAsync(db.Database, default);
+    else await PostgresMaintenance.VacuumAnalyzeAsync(db.Database, default);
 }
 
 int movieCount, maxMovieId;
 string sampleCode, sampleActorRoute;
-int sampleActorId, sampleTagId;
+int sampleActorId, sampleTagId, clipMovieId, busyActorId;
+List<int> pageOfMovies;
 await using (var db = CreateContext())
 {
     movieCount = await db.Movies.CountAsync();
@@ -86,6 +99,10 @@ await using (var db = CreateContext())
     sampleActorId = actor.Id;
     sampleActorRoute = $"{actor.LastName} {actor.FirstName}";
     sampleTagId = await db.Tags.Where(t => t.ParentTagId != null).OrderBy(t => t.Id).Skip(10).Select(t => t.Id).FirstAsync();
+    // The movie with the most highlights, the actor with the most movies, and a scene wall page's worth of movies with clips.
+    clipMovieId = await db.MovieHighlights.GroupBy(h => h.MovieId).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).FirstAsync();
+    busyActorId = await db.MovieActors.GroupBy(ma => ma.ActorId).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).FirstAsync();
+    pageOfMovies = await db.MovieHighlights.Select(h => h.MovieId).Distinct().OrderBy(id => id).Take(60).ToListAsync();
 }
 Log($"Library: {movieCount:N0} movies. Iterations per scenario: {options.Iterations} (after {options.Warmup} warm-up).");
 Log("");
@@ -115,6 +132,14 @@ var detail = Service<IMovieDetailQueryService>();
 var actors = Service<IActorService>();
 var tags = Service<ITagService>();
 var scenes = Service<ISceneWallQueryService>();
+var clips = Service<IMovieClipService>();
+var movieScenes = Service<IMovieSceneService>();
+var movieHighlights = Service<IMovieHighlightService>();
+var highlightTrickplay = Service<IHighlightTrickplayService>();
+var filmography = Service<IActorDetailQueryService>();
+var cleanup = Service<IMovieCleanupService>();
+var folders = Service<ILibraryFolderResolver>();
+var clipMovie = (await detail.GetByIdAsync(clipMovieId))!;
 var byAdded = new MovieGridSort("added", true, 0);
 
 var scenarios = new List<(string Name, Func<Task> Run)>
@@ -141,6 +166,18 @@ var scenarios = new List<(string Name, Func<Task> Run)>
     ("Tags list (with usage)", () => tags.GetTagsAsync()),
     ("Tag subtree ids", () => tags.GetTagSubtreeIdsAsync(sampleTagId)),
     ("Scene wall first page", () => scenes.GetPageAsync(new SceneWallFilter(), SceneWallSort.DateAdded, 0, 0, 60)),
+    ("Highlight wall first page", () => scenes.GetHighlightPageAsync(new SceneWallFilter(), SceneWallSort.DateAdded, 0, 0, 60)),
+    ("Movie: cast", () => detail.GetCastAsync(clipMovie)),
+    ("Movie: scenes, highlights, apexes", () => clips.GetClipsAsync(clipMovieId)),
+    ("Movie: missing highlight trickplay (40 highlights)", () => highlightTrickplay.EnsureQueuedAsync(clipMovieId)),
+    ("Scenes of 60 movies", () => movieScenes.GetScenesForMoviesAsync(pageOfMovies)),
+    ("Highlights of 60 movies", () => movieHighlights.GetHighlightsForMoviesAsync(pageOfMovies)),
+    ("Actor page: first window of 60", () => filmography.GetWindowAsync(busyActorId, 0, 60)),
+    ("Actor page: whole filmography", () => filmography.GetMoviesAsync(busyActorId)),
+    ("Cleanup: build the queue", () => cleanup.BuildQueueAsync(CleanupOrder.OldestAdded)),
+    ("Statistics", () => new LibraryStatisticsService(factory, folders, new LibraryStatisticsCache(TimeProvider.System)).GetAsync()),
+    ("Task: actor names for matching", async () => { await using var db = CreateContext(); await ActorMatching.LoadActorLookupsAsync(db); }),
+    ("Task: every movie's main file (trickplay)", async () => { await using var db = CreateContext(); await TrickplayMainFiles.LoadAllWithLocalVideoAsync(db); }),
 };
 
 var writeCounter = 0;
@@ -174,19 +211,40 @@ var writes = new List<(string Name, Func<Task> Run)>
     }),
 };
 
-Log("| Scenario | p50 ms | p95 ms | mean ms |");
-Log("|---|---:|---:|---:|");
+if (options.Only is { } only)
+{
+    var pattern = new Regex(only, RegexOptions.IgnoreCase);
+    scenarios.RemoveAll(s => !pattern.IsMatch(s.Name));
+    writes.RemoveAll(s => !pattern.IsMatch(s.Name));
+}
+
+Log("| Scenario | p50 ms | p95 ms | mean ms | round trips |");
+Log("|---|---:|---:|---:|---:|");
 foreach (var (name, run) in scenarios.Concat(writes))
 {
     var times = await TimeAsync(run, options.Warmup, options.Iterations);
-    Log($"| {name} | {Percentile(times, 0.50):F2} | {Percentile(times, 0.95):F2} | {times.Average():F2} |");
+    counter.Sql = options.Sql is null ? null : [];
+    var before = counter.RoundTrips;
+    await run();
+    Log($"| {name} | {Percentile(times, 0.50):F2} | {Percentile(times, 0.95):F2} | {times.Average():F2} | {counter.RoundTrips - before} |");
+    if (options.Sql is not null)
+    {
+        await File.AppendAllTextAsync(options.Sql, $"-- ## {name}\n{string.Join(";\n\n", counter.Sql!)};\n\n");
+        counter.Sql = null;
+    }
 }
 Log("");
+if (options.ScenariosOnly)
+{
+    contentRoot.Delete(recursive: true);
+    await File.AppendAllTextAsync(options.Output, report.ToString());
+    return 0;
+}
 
 // Throughput: many circuits browsing at once (a mix of the read scenarios), and many writers at once.
 Log($"| Concurrent ({options.Concurrency} workers, {options.Seconds} s) | ops/s | p95 ms | errors |");
 Log("|---|---:|---:|---:|");
-foreach (var (name, pool) in new[] { ("Mixed reads", scenarios), ("Mixed writes", writes) })
+foreach (var (name, pool) in new[] { ("Mixed reads", scenarios), ("Mixed writes", writes) }.Where(p => p.Item2.Count > 0))
 {
     var (opsPerSecond, p95, errors) = await ThroughputAsync(pool, options.Concurrency, TimeSpan.FromSeconds(options.Seconds));
     Log($"| {name} | {opsPerSecond:F0} | {p95:F1} | {errors} |");
@@ -195,6 +253,12 @@ Log("");
 
 // Backups: the snapshot the Database Backup task takes, and (with --restore-from <SQLite backup file>) restoring one
 // into Postgres, which is also how an existing SQLite library moves to Postgres.
+if (options.NoBackup)
+{
+    contentRoot.Delete(recursive: true);
+    await File.AppendAllTextAsync(options.Output, report.ToString());
+    return 0;
+}
 var work = Directory.CreateTempSubdirectory("javbuddy-bench-");
 try
 {
@@ -278,7 +342,7 @@ internal sealed class Factory(Func<AppDbContext> create) : IDbContextFactory<App
 }
 
 internal sealed record Options(string Provider, string Connection, bool Seed, double Scale, int Iterations, int Warmup,
-    int Concurrency, int Seconds, string? Label, string Output, string? RestoreFrom)
+    int Concurrency, int Seconds, string? Label, string Output, string? RestoreFrom, string? Only, string? Sql, bool ScenariosOnly, bool NoBackup)
 {
     public static Options Parse(string[] args)
     {
@@ -294,6 +358,10 @@ internal sealed record Options(string Provider, string Connection, bool Seed, do
             int.Parse(Value("--seconds") ?? "15", CultureInfo.InvariantCulture),
             Value("--label"),
             Value("--output") ?? "benchmark-results.md",
-            Value("--restore-from"));
+            Value("--restore-from"),
+            Value("--only"),
+            Value("--sql"),
+            args.Contains("--scenarios-only"),
+            args.Contains("--no-backup"));
     }
 }
