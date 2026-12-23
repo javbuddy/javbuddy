@@ -21,6 +21,7 @@ public class ApiOperationsTests
     [InlineData(ApiErrorKind.NotFound, 404)]
     [InlineData(ApiErrorKind.Conflict, 409)]
     [InlineData(ApiErrorKind.Gone, 410)]
+    [InlineData(ApiErrorKind.TooLarge, 413)]
     [InlineData(ApiErrorKind.Unprocessable, 422)]
     [InlineData(ApiErrorKind.BadGateway, 502)]
     [InlineData(ApiErrorKind.Unavailable, 503)]

@@ -19,7 +19,7 @@ namespace Javbuddy.Tests.Startup;
 
 /// <summary>The /api/v1/actors/{id} picture routes (photos, albums, portrait) against the real app (in-memory
 /// TestServer, its own database and image cache): each route's success shape, and its 400s, 404s (another actor's photo
-/// or album), 409s and 422s. A URL fetch can only reach a local address here, which the downloader refuses; the success
+/// or album), 409s, 413s and 422s. A URL fetch can only reach a local address here, which the downloader refuses; the success
 /// path is in ApiOperationsTests. Each test seeds its own actor, since the class shares one app and database.</summary>
 public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassFixture<ApiAppFactory>
 {
@@ -166,15 +166,25 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
     }
 
     [Fact]
-    public async Task AddPhotos_OverTheSizeLimit_Is422()
+    public async Task AddPhotos_OverTheSizeLimit_Is413_AndAddsNothing()
     {
         var actor = await SeedActorAsync("Gallerybig");
         var tooBig = new byte[ImageUploadSettings.Default.MaxSizeBytes + 1];
-        using var form = Form(("files", "big.png", tooBig));
+        using var form = Form(("files", "fine.png", Png()), ("files", "big.png", tooBig));
 
-        var problem = await ProblemAsync(await Client().PostAsync($"/api/v1/actors/{actor.Id}/photos", form), HttpStatusCode.UnprocessableEntity);
+        var problem = await ProblemAsync(await Client().PostAsync($"/api/v1/actors/{actor.Id}/photos", form), HttpStatusCode.RequestEntityTooLarge);
 
         Assert.Contains($"{ImageUploadSettings.Default.MaxSizeMb} MB", problem.GetProperty("detail").GetString());
+        Assert.Empty((await GalleryAsync(actor.Id)).Photos);
+    }
+
+    [Fact]
+    public async Task AddPhotos_AnEmptyFile_Is422()
+    {
+        var actor = await SeedActorAsync("Galleryempty");
+        using var form = Form(("files", "empty.png", []));
+
+        await ProblemAsync(await Client().PostAsync($"/api/v1/actors/{actor.Id}/photos", form), HttpStatusCode.UnprocessableEntity);
     }
 
     // API-6 (#293): the upload used to have no request limit at all, though the form is buffered to disk whole.
@@ -428,7 +438,7 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
     }
 
     [Fact]
-    public async Task SetPortrait_NotAnImage_OrTooBig_Is422()
+    public async Task SetPortrait_NotAnImage_Is422_AndTooBig_Is413()
     {
         var actor = await SeedActorAsync("Portraitbad");
 
@@ -439,20 +449,20 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         await ProblemAsync(await Client().PutAsync($"/api/v1/actors/{actor.Id}/portrait", gif), HttpStatusCode.UnprocessableEntity);
 
         using var big = Form(("file", "p.png", new byte[ImageUploadSettings.Default.MaxSizeBytes + 1]));
-        var problem = await ProblemAsync(await Client().PutAsync($"/api/v1/actors/{actor.Id}/portrait", big), HttpStatusCode.UnprocessableEntity);
+        var problem = await ProblemAsync(await Client().PutAsync($"/api/v1/actors/{actor.Id}/portrait", big), HttpStatusCode.RequestEntityTooLarge);
         Assert.Contains($"{ImageUploadSettings.Default.MaxSizeMb} MB", problem.GetProperty("detail").GetString());
 
         Assert.False(await HasCustomPortraitAsync(actor.Id));
     }
 
     [Fact]
-    public async Task SetPortrait_ARequestOverItsLimit_Is422_WithoutReadingTheForm()
+    public async Task SetPortrait_ARequestOverItsLimit_Is413_WithoutReadingTheForm()
     {
         var actor = await SeedActorAsync("Portraithuge");
         var limit = ActorPhotoApiEndpoints.PortraitRequestLimit(ImageUploadSettings.Default);
 
         using var huge = Form(("file", "p.png", new byte[limit + 1]));
-        var problem = await ProblemAsync(await Client().PutAsync($"/api/v1/actors/{actor.Id}/portrait", huge), HttpStatusCode.UnprocessableEntity);
+        var problem = await ProblemAsync(await Client().PutAsync($"/api/v1/actors/{actor.Id}/portrait", huge), HttpStatusCode.RequestEntityTooLarge);
 
         Assert.Contains($"{ImageUploadSettings.Default.MaxSizeMb} MB", problem.GetProperty("detail").GetString());
         Assert.False(await HasCustomPortraitAsync(actor.Id));
@@ -474,7 +484,7 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
     }
 
     [Fact]
-    public async Task AddPhotos_AJsonBodyOverItsLimit_Is422_AndAddsNothing()
+    public async Task AddPhotos_AJsonBodyOverItsLimit_Is413_AndAddsNothing()
     {
         var actor = await SeedActorAsync("Photojsonhuge");
         var padding = new string(' ', (int)ActorPhotoApiEndpoints.MaxPhotoJsonBytes);
@@ -482,7 +492,7 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
 
         var problem = await ProblemAsync(
             await Client().PostAsync($"/api/v1/actors/{actor.Id}/photos", Body(json)),
-            HttpStatusCode.UnprocessableEntity);
+            HttpStatusCode.RequestEntityTooLarge);
 
         Assert.Contains("too large", problem.GetProperty("detail").GetString());
         var gallery = await JsonAsync(await Client().GetAsync($"/api/v1/actors/{actor.Id}/photos"));

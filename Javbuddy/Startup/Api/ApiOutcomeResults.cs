@@ -24,6 +24,7 @@ public static class ApiOutcomeResults
         ApiErrorKind.NotFound => StatusCodes.Status404NotFound,
         ApiErrorKind.Conflict => StatusCodes.Status409Conflict,
         ApiErrorKind.Gone => StatusCodes.Status410Gone,
+        ApiErrorKind.TooLarge => StatusCodes.Status413PayloadTooLarge,
         ApiErrorKind.Unprocessable => StatusCodes.Status422UnprocessableEntity,
         ApiErrorKind.BadGateway => StatusCodes.Status502BadGateway,
         ApiErrorKind.Unavailable => StatusCodes.Status503ServiceUnavailable,

@@ -8,9 +8,10 @@ namespace Javbuddy.Services.Api;
 /// operations behind the REST <c>/actors/{id}/photos</c>, <c>/albums</c> and <c>/portrait</c> routes and the MCP
 /// picture tools. An unknown actor, or a photo or album that isn't this actor's, is
 /// <see cref="ApiErrorKind.NotFound"/>; an album name another of the actor's albums has is
-/// <see cref="ApiErrorKind.Conflict"/> naming that album (<c>albumId</c>); a refused upload (too big, not an image)
-/// or a URL that can't be fetched is <see cref="ApiErrorKind.Unprocessable"/> with the reason. Everything here lives
-/// in Javbuddy's own data and image cache: nothing in the media library is touched.</summary>
+/// <see cref="ApiErrorKind.Conflict"/> naming that album (<c>albumId</c>); an upload or a file in it over a size limit is
+/// <see cref="ApiErrorKind.TooLarge"/>; one refused for another reason (not an image, too many files) or a URL that can't be
+/// fetched is <see cref="ApiErrorKind.Unprocessable"/> with the reason. Everything here lives in Javbuddy's own data and
+/// image cache: nothing in the media library is touched.</summary>
 public static class ApiActorPhotoOperations
 {
     /// <summary>The longest album name, as the gallery allows.</summary>
@@ -22,7 +23,7 @@ public static class ApiActorPhotoOperations
 
     /// <summary>An uploaded portrait over the size limit, with the upload dialog's message.</summary>
     public static ApiError PortraitTooLarge(ImageUploadSettings settings) =>
-        ApiError.Unprocessable($"Image size exceeds {settings.MaxSizeMb} MB limit.");
+        ApiError.TooLarge($"Image size exceeds {settings.MaxSizeMb} MB limit.");
 
     /// <summary>The largest photo upload request accepted when the batch and image limits work out to less, so a small
     /// batch limit still leaves room for a clip (which has no size limit of its own).</summary>
@@ -39,7 +40,7 @@ public static class ApiActorPhotoOperations
             : long.MaxValue / 2;
 
     public static ApiError PhotosTooLarge(ImageUploadSettings settings) =>
-        ApiError.Unprocessable($"The upload is too large: one request can hold at most {PhotosRequestLimit(settings) / (1024 * 1024)} MB. Send the files in smaller batches.");
+        ApiError.TooLarge($"The upload is too large: one request can hold at most {PhotosRequestLimit(settings) / (1024 * 1024)} MB. Send the files in smaller batches.");
 
     public static ApiError TooManyPhotos(ImageUploadSettings settings) =>
         ApiError.Unprocessable($"You can upload at most {settings.MaxBatchFiles} photos at a time.");
@@ -60,7 +61,7 @@ public static class ApiActorPhotoOperations
     }
 
     private static ApiError NoSpaceForUpload() =>
-        ApiError.Unprocessable("There isn't enough free space on the server to receive this upload.");
+        ApiError.TooLarge("There isn't enough free space on the server to receive this upload.");
 
     /// <summary>Why reading an upload stopped at its size limit: the request limit, or for one that didn't say its length
     /// the free space, when <see cref="UnknownLengthLimit"/> was that.</summary>
@@ -173,7 +174,7 @@ public static class ApiActorPhotoOperations
         var result = await photos.UploadAsync(actorId, items, albumId, null, ct);
         if (!result.Success)
         {
-            return ApiError.Unprocessable(result.ErrorMessage);
+            return result is { IsTooLarge: true, ErrorMessage: { } message } ? ApiError.TooLarge(message) : ApiError.Unprocessable(result.ErrorMessage);
         }
         var added = await photos.GetPhotosAsync(actorId, result.PhotoIds, ct);
         return ApiOutcome.Ok(new ActorPhotosAdded([.. added.Select(p => ApiMappers.ToActorPhotoItem(p, pathBase))]));

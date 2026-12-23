@@ -7,7 +7,7 @@ using Javbuddy.Services.Movies;
 namespace Javbuddy.Services.Api;
 
 /// <summary>The tracked actors: the operations behind the REST actor routes and the MCP actor tools. An unknown actor
-/// is <see cref="ApiErrorKind.NotFound"/>, a name another actor has <see cref="ApiErrorKind.Conflict"/> naming that
+/// is <see cref="ApiErrorKind.NotFound"/>, a name or alias another actor has <see cref="ApiErrorKind.Conflict"/> naming that
 /// actor (<c>actorId</c>), an edit that kept losing to changes made elsewhere also a conflict, and a service that refuses
 /// <see cref="ApiErrorKind.Unprocessable"/> with its reason.</summary>
 public static class ApiActorOperations

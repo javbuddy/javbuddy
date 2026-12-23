@@ -128,6 +128,6 @@ With `Api__Key` unset, `/api` answers 404, and with both `Api__Key` and `Mcp__Ke
 
 - **The page loads, then "Attempting to reconnect…" or nothing responds to clicks**: the WebSocket isn't getting through. Check the upgrade headers (nginx) and the timeouts above. In the browser's developer tools, `/_blazor` should show a `101 Switching Protocols` WebSocket request.
 - **`/api/docs` or DeoVR show `http://` links, or the browser blocks them as mixed content**: Javbuddy isn't getting `X-Forwarded-Proto` from a proxy it trusts. Check that the proxy sends it, and that the proxy connects from a private address, or list it in `ForwardedHeaders__KnownProxies`.
-- **A 413 on a photo upload through the API**: the proxy's body limit (`client_max_body_size` in nginx).
+- **A 413 on a photo upload through the API**: the proxy's body limit (`client_max_body_size` in nginx), or Javbuddy's own. Javbuddy's is JSON (`application/problem+json`) whose `detail` names the limit; see [Uploading local photos](configuration.md#uploading-local-photos-from-an-assistant).
 - **A video stops partway or seeking fails**: a proxy read/send timeout, or buffering of the response.
 - **Assets and images 404 under `/javbuddy/`**: sub-path hosting isn't supported; use a subdomain.

@@ -14,8 +14,9 @@ namespace Javbuddy.Startup.Api;
 /// <summary>The <c>/api/v1/actors/{id}</c> picture routes: the photo gallery (<c>photos</c>), its albums
 /// (<c>albums</c>) and the portrait (<c>portrait</c>), through the same services as the actor's page and the shared
 /// <see cref="ApiActorPhotoOperations"/> the MCP tools use. An unknown actor, or a photo or album of another actor, is
-/// a 404; an album name the actor already has a 409 naming that album; a refused upload (too big, not an image) or a
-/// URL that can't be fetched a 422 with the reason. Nothing in the media library is touched: these pictures live in
+/// a 404; an album name the actor already has a 409 naming that album; a request or a file over its size limit a 413;
+/// an upload refused for another reason (not an image, too many files) or a URL that can't be fetched a 422 with the
+/// reason. Nothing in the media library is touched: these pictures live in
 /// Javbuddy's own data and image cache.</summary>
 public static class ActorPhotoApiEndpoints
 {
@@ -43,18 +44,19 @@ public static class ActorPhotoApiEndpoints
 
         actors.MapPost("/photos", AddPhotosAsync)
             .WithSummary("Add photos to the actor's gallery: uploaded files, or one image fetched from a URL")
-            .WithDescription($"As multipart/form-data: one or more files (any field name) and an optional albumId field. Images (JPEG, PNG, WebP or GIF; animated GIFs and WebPs stay animated) are held to the upload size limit, {uploadSettings.MaxSizeMb} MB each; MP4 and WebM clips aren't; at most {uploadSettings.MaxBatchFiles} files (ImageUpload__MaxSizeMb and ImageUpload__MaxBatchFiles) and {ApiActorPhotoOperations.PhotosRequestLimit(uploadSettings) / (1024 * 1024)} MB in all a request. A request over that, or over the server's free temporary space, is a 422. One refused file refuses them all. As JSON: url, a JPEG, PNG or WebP fetched as the portrait dialog's \"from URL\" does, and an optional albumId (a JSON body over {MaxPhotoJsonBytes / 1024} KB is a 422). Answers the photos added. Another actor's album is a 404; a refused file or a URL that can't be fetched a 422 with the reason.")
+            .WithDescription($"As multipart/form-data: one or more files (any field name) and an optional albumId field. Images (JPEG, PNG, WebP or GIF; animated GIFs and WebPs stay animated) are held to the upload size limit, {uploadSettings.MaxSizeMb} MB each; MP4 and WebM clips aren't; at most {uploadSettings.MaxBatchFiles} files (ImageUpload__MaxSizeMb and ImageUpload__MaxBatchFiles) and {ApiActorPhotoOperations.PhotosRequestLimit(uploadSettings) / (1024 * 1024)} MB in all a request. A request or an image over its size limit, or a request over the server's free temporary space, is a 413; too many files, or a file that isn't an image or clip, a 422. One refused file refuses them all. As JSON: url, a JPEG, PNG or WebP fetched as the portrait dialog's \"from URL\" does, and an optional albumId (a JSON body over {MaxPhotoJsonBytes / 1024} KB is a 413). Answers the photos added. Another actor's album is a 404; a URL that can't be fetched a 422 with the reason.")
             // One Accepts for both: routing matches the content type against only the last one.
             .Accepts<ActorPhotoUrlRequest>(Json, Multipart)
             .AddOpenApiOperationTransformer(MultipartBody(MultipartPhotosSchema))
             .Produces<ActorPhotosAdded>(StatusCodes.Status201Created)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             // A clip has no size limit of its own, so the request's is large, but not endless: the form is buffered to
-            // disk whole. The form's limit is a little higher, so going over is always the request limit's 413
-            // (answered as a 422). Far more files than the batch limit stop the reading rather than being buffered first; the
-            // service refuses the few over it that still fit.
+            // disk whole. The form's limit is a little higher, so going over is always the request limit's 413. Far more
+            // files than the batch limit stop the reading rather than being buffered first; the service refuses the few
+            // over it that still fit.
             .WithMetadata(new RequestSizeLimitAttribute(ApiActorPhotoOperations.PhotosRequestLimit(uploadSettings)))
             .WithFormOptions(
                 multipartBodyLengthLimit: ApiActorPhotoOperations.PhotosRequestLimit(uploadSettings) + ApiActorPhotoOperations.FormOverheadBytes,
@@ -105,16 +107,17 @@ public static class ActorPhotoApiEndpoints
 
         actors.MapPut("/portrait", SetPortraitAsync)
             .WithSummary("Set the actor's portrait from an uploaded file, a URL or one of their gallery photos")
-            .WithDescription($"The whole image, not cropped (cropping stays in the web UI); it replaces any portrait uploaded before. As multipart/form-data: one file, a JPEG, PNG or WebP of at most {uploadSettings.MaxSizeMb} MB (ImageUpload__MaxSizeMb). As JSON: url, fetched as the portrait dialog's \"from URL\" does, or photoId, one of the actor's gallery photos (an animation or a clip gives its still). Answers the actor. A photo of another actor is a 404; a refused file or a URL that can't be fetched a 422 with the reason.")
+            .WithDescription($"The whole image, not cropped (cropping stays in the web UI); it replaces any portrait uploaded before. As multipart/form-data: one file, a JPEG, PNG or WebP of at most {uploadSettings.MaxSizeMb} MB (ImageUpload__MaxSizeMb). As JSON: url, fetched as the portrait dialog's \"from URL\" does, or photoId, one of the actor's gallery photos (an animation or a clip gives its still). Answers the actor. A photo of another actor is a 404; a file over the size limit a 413; one that isn't a JPEG, PNG or WebP, or a URL that can't be fetched a 422 with the reason.")
             .Accepts<ActorPortraitRequest>(Json, Multipart)
             .AddOpenApiOperationTransformer(MultipartBody(MultipartPortraitSchema))
             .Produces<ActorDetail>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .WithMetadata(new RequestSizeLimitAttribute(PortraitRequestLimit(uploadSettings)))
             // The form's own limit (128 MB by default) would otherwise refuse a portrait a larger ImageUpload__MaxSizeMb
-            // allows. A little above the request's, so going over is always the request limit's 413 (answered as a 422).
+            // allows. A little above the request's, so going over is always the request limit's 413.
             .WithFormOptions(multipartBodyLengthLimit: PortraitRequestLimit(uploadSettings) + ApiActorPhotoOperations.FormOverheadBytes);
 
         actors.MapDelete("/portrait", ResetPortraitAsync)
@@ -180,7 +183,7 @@ public static class ActorPhotoApiEndpoints
     }
 
     private static IResult JsonTooLarge() =>
-        ApiError.Unprocessable($"The JSON body is too large: send a url and an optional albumId, at most {MaxPhotoJsonBytes / 1024} KB.").ToProblem();
+        ApiError.TooLarge($"The JSON body is too large: send a url and an optional albumId, at most {MaxPhotoJsonBytes / 1024} KB.").ToProblem();
 
     private static IResult NotFormOrJson() =>
         ApiError.Invalid("", "Send the image as multipart/form-data, or a JSON object.").ToProblem();
@@ -335,7 +338,7 @@ public static class ActorPhotoApiEndpoints
             if (file.Length > Array.MaxLength)
             {
                 // Only with an ImageUpload__MaxSizeMb of 2 GB or more.
-                return ApiError.Unprocessable("The image is too large to read.").ToProblem();
+                return ApiError.TooLarge("The image is too large to read.").ToProblem();
             }
             var imageBytes = new byte[file.Length];
             await using (var stream = file.OpenReadStream())

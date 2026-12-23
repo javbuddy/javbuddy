@@ -124,14 +124,14 @@ public class ApiActorPhotoOperationsTests
     }
 
     [Fact]
-    public async Task SetPortraitAsync_OverTheSizeLimit_IsUnprocessable_AndNeverSaved()
+    public async Task SetPortraitAsync_OverTheSizeLimit_IsTooLarge_AndNeverSaved()
     {
         var images = Substitute.For<IActorImageCacheService>();
         var settings = new ImageUploadSettings(MaxSizeMb: 1);
 
         var outcome = await ApiActorPhotoOperations.SetPortraitAsync(5, new byte[settings.MaxSizeBytes + 1], ActorsWith(5), images, settings, "", default);
 
-        Assert.Equal(ApiErrorKind.Unprocessable, outcome.Error?.Kind);
+        Assert.Equal(ApiErrorKind.TooLarge, outcome.Error?.Kind);
         Assert.Equal("Image size exceeds 1 MB limit.", outcome.Error!.Message);
         Assert.Empty(images.ReceivedCalls());
     }
@@ -198,7 +198,7 @@ public class ApiActorPhotoOperationsTests
         Assert.Contains("too large", ApiActorPhotoOperations.CheckUploadSize(limit + 1, long.MaxValue, settings)!.Message);
         Assert.Null(ApiActorPhotoOperations.CheckUploadSize(95, 100, settings));
         var noSpace = ApiActorPhotoOperations.CheckUploadSize(96, 100, settings)!;
-        Assert.Equal(ApiErrorKind.Unprocessable, noSpace.Kind);
+        Assert.Equal(ApiErrorKind.TooLarge, noSpace.Kind);
         Assert.Contains("free space", noSpace.Message);
     }
 

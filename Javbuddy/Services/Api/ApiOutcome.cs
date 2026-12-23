@@ -20,6 +20,10 @@ public enum ApiErrorKind
     /// <summary>A handoff id that's unknown or expired (REST 410).</summary>
     Gone,
 
+    /// <summary>The request body, or a file in it, holds more bytes than the server takes (REST 413). A limit on
+    /// anything else (how many files, how many pixels, a name's length) isn't this.</summary>
+    TooLarge,
+
     /// <summary>The service refused, with its reason (REST 422).</summary>
     Unprocessable,
 
@@ -51,6 +55,8 @@ public sealed record ApiError(
         new(ApiErrorKind.Conflict, message, Extensions: extensions);
 
     public static ApiError Gone(string message) => new(ApiErrorKind.Gone, message);
+
+    public static ApiError TooLarge(string message) => new(ApiErrorKind.TooLarge, message);
 
     /// <summary>The service refused: its reason, with any server path replaced.</summary>
     public static ApiError Unprocessable(string? message) =>

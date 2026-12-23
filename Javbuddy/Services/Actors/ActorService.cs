@@ -632,7 +632,7 @@ public class ActorService(
 
         if (otherActorPrimary is not null)
         {
-            return ActorOperationResult.Fail($"\"{trimmed}\" is already the primary name of actor \"{otherActorPrimary.DisplayName}\". If these are the same person, use the Merge tool instead.");
+            return ActorOperationResult.Duplicate(otherActorPrimary.Id, $"\"{trimmed}\" is already the primary name of actor \"{otherActorPrimary.DisplayName}\". If these are the same person, use the Merge tool instead.");
         }
 
         // 4. Check if alias is already assigned to another actor
@@ -644,7 +644,7 @@ public class ActorService(
         if (otherAlias is not null)
         {
             var otherName = otherAlias.Actor?.DisplayName ?? "another actor";
-            return ActorOperationResult.Fail($"Alias \"{trimmed}\" is already assigned to actor \"{otherName}\". If these are the same person, use the Merge tool instead.");
+            return ActorOperationResult.Duplicate(otherAlias.ActorId, $"Alias \"{trimmed}\" is already assigned to actor \"{otherName}\". If these are the same person, use the Merge tool instead.");
         }
 
         // 5. Add alias

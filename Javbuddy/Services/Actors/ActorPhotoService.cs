@@ -62,6 +62,9 @@ public sealed record GlobalPhotoFilter(
 /// <summary>An upload's outcome: the ids of the photos it added (in album order), or why the batch was refused.</summary>
 public sealed record ActorPhotoUploadResult(bool Success, string? ErrorMessage, IReadOnlyList<int> PhotoIds)
 {
+    /// <summary>Set when the upload was refused because an image in it is over the size limit.</summary>
+    public bool IsTooLarge { get; init; }
+
     public static ActorPhotoUploadResult Ok(IReadOnlyList<int> photoIds) => new(true, null, photoIds);
     public static ActorPhotoUploadResult Fail(string error) => new(false, error, []);
 }
@@ -368,7 +371,7 @@ public sealed class ActorPhotoService(
             if (ex is UploadRejectedException rejected)
             {
                 logger.LogInformation("Rejected an upload of {Count} photo(s) for actor {ActorId} at photo {Position}: {Reason}", items.Count, actorId, photos.Count + 1, rejected.Message);
-                return ActorPhotoUploadResult.Fail(rejected.Message);
+                return ActorPhotoUploadResult.Fail(rejected.Message) with { IsTooLarge = rejected.TooLarge };
             }
             if (ct.IsCancellationRequested || ex is OperationCanceledException or DatabaseMaintenanceException)
             {
@@ -400,7 +403,7 @@ public sealed class ActorPhotoService(
         {
             if (length == 0 || length > uploadSettings.MaxSizeBytes)
             {
-                throw new UploadRejectedException($"Each image must be no larger than {uploadSettings.MaxSizeMb} MB.");
+                throw new UploadRejectedException($"Each image must be no larger than {uploadSettings.MaxSizeMb} MB.", tooLarge: length > 0);
             }
 
             imageBytes = await File.ReadAllBytesAsync(uploadPath, ct);
@@ -743,7 +746,11 @@ public sealed class ActorPhotoService(
     }
 
     /// <summary>A rejected upload, with the message to show; the batch is rolled back.</summary>
-    private sealed class UploadRejectedException(string message) : Exception(message);
+    private sealed class UploadRejectedException(string message, bool tooLarge = false) : Exception(message)
+    {
+        /// <summary>The file is over the image size limit.</summary>
+        public bool TooLarge { get; } = tooLarge;
+    }
 
     /// <summary>A uniquely named file under the OS temp directory, deleted on dispose.</summary>
     private sealed class TempFile(string extension) : IDisposable

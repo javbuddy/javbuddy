@@ -248,7 +248,7 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
     }
 
     [Fact]
-    public async Task AddAlias_AnotherActorsAlias_Is422_ABlankOne_Is400_UnknownActor_Is404()
+    public async Task AddAlias_AnotherActorsAliasOrName_Is409NamingThem_ItsOwn_Is422_ABlankOne_Is400_UnknownActor_Is404()
     {
         var other = new Actor { FirstName = "Other", LastName = "Actaliasdup" };
         other.Aliases.Add(new ActorAlias { Name = "Actaliasdup Shared" });
@@ -256,7 +256,13 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         var actor = await SeedAsync(new Actor { FirstName = "Mine", LastName = "Actaliasdup" });
         var client = Client();
 
-        await ProblemAsync(await client.PostAsync($"/api/v1/actors/{actor.Id}/aliases", Body("""{"name":"Actaliasdup Shared"}""")), HttpStatusCode.UnprocessableEntity);
+        foreach (var taken in new[] { "Actaliasdup Shared", "Actaliasdup Other" })
+        {
+            var conflict = await ProblemAsync(await client.PostAsync($"/api/v1/actors/{actor.Id}/aliases", Body($$"""{"name":"{{taken}}"}""")), HttpStatusCode.Conflict);
+            Assert.Equal(other.Id, conflict.GetProperty("actorId").GetInt32());
+        }
+        await ProblemAsync(await client.PostAsync($"/api/v1/actors/{actor.Id}/aliases", Body("""{"name":"Actaliasdup Mine"}""")), HttpStatusCode.UnprocessableEntity);
+        Assert.Empty((await ReadActorAsync(actor.Id)).Aliases);
         await ProblemAsync(await client.PostAsync($"/api/v1/actors/{actor.Id}/aliases", Body("""{"name":" "}""")), HttpStatusCode.BadRequest);
         await ProblemAsync(await client.PostAsync("/api/v1/actors/999999/aliases", Body("""{"name":"Anyone"}""")), HttpStatusCode.NotFound);
     }

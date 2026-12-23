@@ -321,7 +321,7 @@ if [ -n "$ALBUM" ]; then args+=(-F "albumId=$ALBUM"); fi
 curl -sS -H "X-Api-Key: $JAVBUDDY_API_KEY" "${args[@]}" "https://<host>/api/v1/actors/$ACTOR/photos"
 ```
 
-The gallery's limits apply: images up to `ImageUpload__MaxSizeMb`, at most `ImageUpload__MaxBatchFiles` files a request (split a larger folder), and one refused file refuses the whole request. The whole request can hold at most the batch limit times the image size limit, and never less than 4 GB (with the defaults, about 10 GB), clips included; one over that, or over the free space where the server buffers uploads, is a 422.
+The gallery's limits apply: images up to `ImageUpload__MaxSizeMb`, at most `ImageUpload__MaxBatchFiles` files a request (split a larger folder), and one refused file refuses the whole request. The whole request can hold at most the batch limit times the image size limit, and never less than 4 GB (with the defaults, about 10 GB), clips included; one over that, or over the free space where the server buffers uploads, is a 413, and so is one with an image over the size limit. Too many files, or a file that isn't an image or clip, is a 422.
 
 ### Path Mapping
 
