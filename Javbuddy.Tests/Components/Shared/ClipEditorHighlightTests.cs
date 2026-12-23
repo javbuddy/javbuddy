@@ -1,6 +1,7 @@
 using Bunit;
 using Javbuddy.Components.Shared;
 using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -505,5 +506,25 @@ public class ClipEditorHighlightTests : ClipEditorTestBase
         await cut.InvokeAsync(() => cut.FindComponent<TagSearchAdd>().Instance.OnAdd.InvokeAsync(tagId));
         await cut.Find(".highlight-editor-form").SubmitAsync();
         Assert.Equal(1, propagated);
+    }
+
+    [Fact]
+    public void AddHighlight_RefusedDuringMaintenance_SaysSo_AndKeepsTheForm()
+    {
+        var refusing = Substitute.For<IMovieHighlightService>();
+        refusing.AddHighlightAsync(default, default, default, default).ReturnsForAnyArgs(
+            Task.FromException<HighlightOperationResult>(new DatabaseMaintenanceException()));
+        Services.AddSingleton(refusing);
+        PlayerAt(100);
+        var cut = RenderEditor();
+
+        cut.Find(".highlight-editor-add-btn").Click();
+        cut.Find(".highlight-editor-end-input").Input("2:00");
+        cut.Find(".highlight-editor-title-input").Input("Tease");
+        cut.Find(".highlight-editor-form").Submit();
+
+        cut.WaitForAssertion(() => Assert.Equal(DatabaseMaintenanceException.UserMessage, cut.Find(".scene-editor-error").TextContent));
+        Assert.Equal("Tease", cut.Find(".highlight-editor-title-input").GetAttribute("value"));
+        Assert.Equal("2:00", cut.Find(".highlight-editor-end-input").GetAttribute("value"));
     }
 }

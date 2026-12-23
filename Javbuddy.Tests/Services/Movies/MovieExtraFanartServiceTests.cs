@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using Javbuddy.Models;
 using Javbuddy.Services.Images;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -48,8 +49,8 @@ public sealed class MovieExtraFanartServiceTests : IDisposable
         ? Directory.GetFiles(ExtraDir).Select(f => Path.GetFileName(f)).Where(n => !n.StartsWith('.')).Order().ToList()
         : [];
 
-    private MovieExtraFanartService CreateService(IHttpClientFactory? http = null) =>
-        TestServices.MovieExtraFanartService(factory, client, client, client, cache, http ?? Substitute.For<IHttpClientFactory>());
+    private MovieExtraFanartService CreateService(IHttpClientFactory? http = null, DatabaseMaintenanceGate? gate = null) =>
+        TestServices.MovieExtraFanartService(factory, client, client, client, cache, http ?? Substitute.For<IHttpClientFactory>(), maintenanceGate: gate);
 
     private static byte[] Image(SKEncodedImageFormat format)
     {
@@ -347,5 +348,22 @@ public sealed class MovieExtraFanartServiceTests : IDisposable
         await CreateService(http).AddFromUrlAsync(movieId, "https://example.com/a.jpg");
 
         http.Received(1).CreateClient(RemoteImageDownloader.ImportClientName);
+    }
+
+    [Fact]
+    public async Task AddAndDelete_DuringDatabaseMaintenance_LeaveTheFolderAlone()
+    {
+        Directory.CreateDirectory(ExtraDir);
+        var existing = Path.Combine(ExtraDir, "fanart1.png");
+        await File.WriteAllBytesAsync(existing, Image(SKEncodedImageFormat.Png));
+        client.ResolveLiveExtraFanartFilePathAsync("IPX-535", "fanart1.png", Arg.Any<CancellationToken>()).Returns(existing);
+        var gate = new DatabaseMaintenanceGate();
+        var service = CreateService(gate: gate);
+        using var vacuum = await gate.EnterExclusiveAsync();
+
+        await Assert.ThrowsAsync<DatabaseMaintenanceException>(() => service.AddAsync(movieId, [Item(Image(SKEncodedImageFormat.Png))]));
+        await Assert.ThrowsAsync<DatabaseMaintenanceException>(() => service.DeleteAsync(movieId, "fanart1.png"));
+
+        Assert.Equal(["fanart1.png"], ListExtra());
     }
 }

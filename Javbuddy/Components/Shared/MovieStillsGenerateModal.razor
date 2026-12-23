@@ -1,3 +1,4 @@
+@using Javbuddy.Services.Infrastructure
 @* Generates extrafanart from the movie's own video: pick how many stills, preview the sharpest evenly
    spaced frames, tick the ones to keep and save them as WebP into the extrafanart folder.
    Hosted by Movie Detail (Tools menu, or the Add Images dialog's hand-off). *@
@@ -273,6 +274,10 @@
         }
         catch (OperationCanceledException) when (disposed)
         {
+        }
+        catch (DatabaseMaintenanceException ex)
+        {
+            errorMessage = ex.Message;
         }
         finally
         {

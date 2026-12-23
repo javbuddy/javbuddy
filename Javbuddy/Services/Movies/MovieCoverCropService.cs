@@ -58,7 +58,8 @@ public class MovieCoverCropService(
     IHttpClientFactory httpClientFactory,
     ImageUploadSettings uploadSettings,
     MovieChangeNotifier movieChangeNotifier,
-    ILogger<MovieCoverCropService> logger) : IMovieCoverCropService
+    ILogger<MovieCoverCropService> logger,
+    DatabaseMaintenanceGate maintenanceGate) : IMovieCoverCropService
 {
     private static readonly string[] FanartCandidates = { "fanart.jpg", "fanart.jpeg", "fanart.png", "fanart.webp" };
     private const string PosterFileName = "poster.jpg";
@@ -254,6 +255,9 @@ public class MovieCoverCropService(
         {
             return MovieCoverCropSaveResult.Fail("Source image is empty.");
         }
+
+        // Refused before the folder's poster is replaced when that couldn't be recorded.
+        using var access = maintenanceGate.EnterSharedOrThrow();
 
         var clamped = cropRect.Clamp();
 

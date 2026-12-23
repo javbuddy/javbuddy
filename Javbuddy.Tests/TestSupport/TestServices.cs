@@ -87,7 +87,8 @@ public static class TestServices
         ILogger<ActorImageCacheService>? logger = null,
         IActorImageDataStore? dataStore = null,
         ImageUploadSettings? uploadSettings = null,
-        InFlightImageConversions? inFlightConversions = null) =>
+        InFlightImageConversions? inFlightConversions = null,
+        DatabaseMaintenanceGate? maintenanceGate = null) =>
         new(
             localLibraryClient,
             imageCache,
@@ -97,7 +98,8 @@ public static class TestServices
             logger ?? NullLogger<ActorImageCacheService>.Instance,
             dataStore ?? ActorImageDataStore(),
             uploadSettings ?? ImageUploadSettings.Default,
-            inFlightConversions ?? new InFlightImageConversions());
+            inFlightConversions ?? new InFlightImageConversions(),
+            maintenanceGate ?? new DatabaseMaintenanceGate());
 
     public static ActorImportService ActorImportService(IDbContextFactory<AppDbContext> dbFactory, IActorImageCacheService? imageCacheService = null) =>
         new(dbFactory, imageCacheService ?? Substitute.For<IActorImageCacheService>());
@@ -106,12 +108,14 @@ public static class TestServices
         IDbContextFactory<AppDbContext> dbFactory,
         IActorImageCacheService? imageCacheService = null,
         INfoSyncService? nfoSyncService = null,
-        MovieChangeNotifier? movieChangeNotifier = null) =>
+        MovieChangeNotifier? movieChangeNotifier = null,
+        DatabaseMaintenanceGate? maintenanceGate = null) =>
         new(
             dbFactory,
             imageCacheService ?? Substitute.For<IActorImageCacheService>(),
             nfoSyncService ?? StandIns.NfoSync(),
-            movieChangeNotifier ?? MovieChangeNotifier());
+            movieChangeNotifier ?? MovieChangeNotifier(),
+            maintenanceGate ?? new DatabaseMaintenanceGate());
 
     public static ActorPhotoService ActorPhotoService(
         IDbContextFactory<AppDbContext> dbFactory,
@@ -402,7 +406,8 @@ public static class TestServices
         IMovieCleanupSessionTracker? sessionTracker = null,
         IActorImageCacheService? actorImageCache = null,
         IActorPhotoService? actorPhotos = null,
-        IMovieCoverCropCache? coverCrops = null) =>
+        IMovieCoverCropCache? coverCrops = null,
+        DatabaseMaintenanceGate? maintenanceGate = null) =>
         new(
             dbFactory,
             folderResolver,
@@ -410,7 +415,8 @@ public static class TestServices
             sessionTracker ?? new MovieCleanupSessionTracker(TimeProvider.System),
             actorImageCache ?? Substitute.For<IActorImageCacheService>(),
             actorPhotos ?? Substitute.For<IActorPhotoService>(),
-            coverCrops ?? Substitute.For<IMovieCoverCropCache>());
+            coverCrops ?? Substitute.For<IMovieCoverCropCache>(),
+            maintenanceGate ?? new DatabaseMaintenanceGate());
 
     public static MovieCleanupSessionTracker MovieCleanupSessionTracker(TimeProvider? timeProvider = null) =>
         new(timeProvider ?? TimeProvider.System);
@@ -426,7 +432,8 @@ public static class TestServices
         ImageUploadSettings? uploadSettings = null,
         MovieChangeNotifier? movieChangeNotifier = null,
         ILogger<MovieCoverCropService>? logger = null,
-        IObjectStoreProvider? stores = null) =>
+        IObjectStoreProvider? stores = null,
+        DatabaseMaintenanceGate? maintenanceGate = null) =>
         new(
             dbFactory,
             folderResolver,
@@ -438,7 +445,8 @@ public static class TestServices
             httpClientFactory,
             uploadSettings ?? ImageUploadSettings.Default,
             movieChangeNotifier ?? MovieChangeNotifier(),
-            logger ?? NullLogger<MovieCoverCropService>.Instance);
+            logger ?? NullLogger<MovieCoverCropService>.Instance,
+            maintenanceGate ?? new DatabaseMaintenanceGate());
 
     public static MovieDetailQueryService MovieDetailQueryService(IDbContextFactory<AppDbContext> dbFactory, IMediaServerClient? mediaServer = null) =>
         new(dbFactory, mediaServer ?? StandIns.NoMediaServer());
@@ -464,7 +472,8 @@ public static class TestServices
         ILocalImageCache imageCache,
         IHttpClientFactory httpClientFactory,
         ImageUploadSettings? uploadSettings = null,
-        ILogger<MovieExtraFanartService>? logger = null) =>
+        ILogger<MovieExtraFanartService>? logger = null,
+        DatabaseMaintenanceGate? maintenanceGate = null) =>
         new(
             dbFactory,
             folderResolver,
@@ -473,7 +482,8 @@ public static class TestServices
             imageCache,
             httpClientFactory,
             uploadSettings ?? ImageUploadSettings.Default,
-            logger ?? NullLogger<MovieExtraFanartService>.Instance);
+            logger ?? NullLogger<MovieExtraFanartService>.Instance,
+            maintenanceGate ?? new DatabaseMaintenanceGate());
 
     public static MovieExtraFanartStillsService MovieExtraFanartStillsService(
         IDbContextFactory<AppDbContext> dbFactory,
@@ -482,7 +492,8 @@ public static class TestServices
         IFfmpegClient ffmpegClient,
         IMovieExtraFanartService extraFanartService,
         ILogger<MovieExtraFanartStillsService> logger,
-        ImageUploadSettings? uploadSettings = null) =>
+        ImageUploadSettings? uploadSettings = null,
+        DatabaseMaintenanceGate? maintenanceGate = null) =>
         new(
             dbFactory,
             folderResolver,
@@ -490,7 +501,8 @@ public static class TestServices
             ffmpegClient,
             extraFanartService,
             logger,
-            uploadSettings ?? ImageUploadSettings.Default);
+            uploadSettings ?? ImageUploadSettings.Default,
+            maintenanceGate ?? new DatabaseMaintenanceGate());
 
     public static MovieFilterNavigationState MovieFilterNavigationState(TimeProvider? timeProvider = null) =>
         new(timeProvider ?? TimeProvider.System);
@@ -530,7 +542,8 @@ public static class TestServices
         ILocalNfoStore? nfoStore = null,
         IActorImageCacheService? actorImageCache = null,
         IActorPhotoService? actorPhotos = null,
-        IMovieCoverCropCache? coverCrops = null) =>
+        IMovieCoverCropCache? coverCrops = null,
+        DatabaseMaintenanceGate? maintenanceGate = null) =>
         new(
             dbFactory,
             movieChangeNotifier ?? MovieChangeNotifier(),
@@ -541,7 +554,8 @@ public static class TestServices
             nfoStore ?? StandIns.NoLocalLibrary(),
             actorImageCache ?? Substitute.For<IActorImageCacheService>(),
             actorPhotos ?? Substitute.For<IActorPhotoService>(),
-            coverCrops ?? Substitute.For<IMovieCoverCropCache>());
+            coverCrops ?? Substitute.For<IMovieCoverCropCache>(),
+            maintenanceGate ?? new DatabaseMaintenanceGate());
 
     public static NewMovieArtworkWorker NewMovieArtworkWorker(
         IServiceScopeFactory scopeFactory,

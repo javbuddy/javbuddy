@@ -1,6 +1,7 @@
 @using Javbuddy.Models
 @using Javbuddy.Services.Trickplay
 @inject ITrickplaySettingsService SettingsService
+@inject ILogger<TrickplaySection> Logger
 
 @* Settings > Metadata's Trickplay drawer. A field set by its Trickplay__<Field>
    environment variable is shown with that value and can't be changed here. *@
@@ -32,6 +33,10 @@
         {
             <div class="alert alert-success mt-3 mb-0">Saved.</div>
         }
+        @if (error is not null)
+        {
+            <div class="alert alert-danger mt-3 mb-0" role="alert">@error</div>
+        }
     </EditForm>
 }
 
@@ -46,6 +51,7 @@
     private TrickplaySettings? effective;
     private bool allFromEnv;
     private bool saved;
+    private string? error;
 
     protected override async Task OnInitializedAsync()
     {
@@ -72,12 +78,12 @@
         }
     </div>;
 
-    private async Task SaveAsync()
+    private Task SaveAsync() => UiGuard.RunAsync(async () =>
     {
         saved = false;
         await SettingsService.SaveAsync(settings!);
         effective = await SettingsService.GetEffectiveAsync();
         saved = true;
         await OnSaved.InvokeAsync();
-    }
+    }, Logger, e => error = e, "Could not save the settings");
 }

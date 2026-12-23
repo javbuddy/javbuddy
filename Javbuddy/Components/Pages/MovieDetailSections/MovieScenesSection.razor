@@ -244,7 +244,12 @@
                  OnEdit="EditClipAsync"
                  OnClose="ClosePlayer" />
 
+<ActionErrorNotice @bind-Message="actionError" />
+
 @code {
+    // A heart that couldn't be saved.
+    private string? actionError;
+
     private const int SegmentColors = 8;
     private const int PinLanePx = 24;
 
@@ -619,19 +624,19 @@
         await OnEdit.InvokeAsync(clip.Kind == PlayerClipKind.Highlight ? (clip.StartSeconds, clip.EndSeconds) : (clip.StartSeconds, null));
     }
 
-    private async Task ToggleSceneFavoriteAsync(SceneItem scene)
+    private Task ToggleSceneFavoriteAsync(SceneItem scene) => UiGuard.RunAsync(async () =>
     {
         var isFavorite = await SceneService.ToggleFavoriteAsync(scene.Id);
         if (disposed) return;
         await OnScenesChanged.InvokeAsync(Scenes.Select(s => s.Id == scene.Id ? s with { IsFavorite = isFavorite } : s).ToList());
-    }
+    }, Logger, e => actionError = e, "Could not change the favorite");
 
-    private async Task ToggleHighlightFavoriteAsync(HighlightItem highlight)
+    private Task ToggleHighlightFavoriteAsync(HighlightItem highlight) => UiGuard.RunAsync(async () =>
     {
         var isFavorite = await HighlightService.ToggleFavoriteAsync(highlight.Id);
         if (disposed) return;
         await OnHighlightsChanged.InvokeAsync(Highlights.Select(h => h.Id == highlight.Id ? h with { IsFavorite = isFavorite } : h).ToList());
-    }
+    }, Logger, e => actionError = e, "Could not change the favorite");
 
     private async Task ScrollShelfAsync(int direction)
     {

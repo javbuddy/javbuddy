@@ -1,0 +1,16 @@
+@* Why an action in a long, scrolled page or grid (a poster's heart) didn't go through, fixed at the bottom of the window:
+   an alert in the page's own flow could be far out of view. Shows nothing while Message is null. *@
+@if (Message is not null)
+{
+    <div class="action-error-notice alert alert-danger" role="alert">
+        <span>@Message</span>
+        <button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => MessageChanged.InvokeAsync(null)"></button>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string? Message { get; set; }
+
+    /// <summary>Raised with null when the user dismisses the notice.</summary>
+    [Parameter] public EventCallback<string?> MessageChanged { get; set; }
+}

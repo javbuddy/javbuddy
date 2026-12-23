@@ -4,6 +4,7 @@ using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.Extensions.Logging.Abstractions;
 using SkiaSharp;
 
 namespace Javbuddy.Tests.Services.Tasks;
@@ -46,7 +47,7 @@ public class LibraryMaintenanceTaskTests
             db.SaveChanges();
         }
 
-        var summary = await new LibraryMaintenanceTask(factory, dataStore, new MovieCoverStore(stores)).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+        var summary = await CreateTask(factory, stores, dataStore, Path.Combine(Path.GetTempPath(), $"javbuddy-test-none-{Guid.NewGuid():N}")).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
 
         Assert.True(await dataStore.ExistsAsync(imageSourceId, ".png"), "an original an actor image references must be kept");
         Assert.True(await dataStore.ExistsAsync(photoSourceId, ".png"), "an original an actor photo references must be kept");
@@ -75,11 +76,48 @@ public class LibraryMaintenanceTaskTests
             db.SaveChanges();
         }
 
-        var summary = await new LibraryMaintenanceTask(factory, TestServices.ActorImageDataStore(stores), covers).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+        var summary = await CreateTask(factory, stores, TestServices.ActorImageDataStore(stores), Path.Combine(Path.GetTempPath(), $"javbuddy-test-none-{Guid.NewGuid():N}")).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
 
         Assert.Equal(["ABC-123.jpg", "ABC-124.copy.webp", "JUST-GONE.jpg"], objects.Keys.Order());
         Assert.Equal("checked 0 actor image originals and 5 cover crops, deleted 2 unreferenced", summary);
     }
+
+    [Fact]
+    public async Task RunAsync_RemovesTemporaryFilesOlderThanAWeek_ButNotTheUploadsStaging()
+    {
+        var temp = Directory.CreateTempSubdirectory("library-maintenance-");
+        try
+        {
+            using var factory = new TestDbContextFactory();
+            var staging = Path.Combine(temp.FullName, $"javbuddy-actor-image-staging-{Guid.NewGuid():N}");
+            var stores = new InMemoryObjectStoreProvider();
+            var dataStore = new ActorImageDataStore(stores, staging);
+            string File(int days)
+            {
+                var path = Path.Combine(temp.FullName, $"javbuddy-chapters-{Guid.NewGuid():N}.metadata.txt");
+                System.IO.File.WriteAllText(path, "x");
+                System.IO.File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-days));
+                return path;
+            }
+            var (old, recent) = (File(8), File(6));
+            Directory.CreateDirectory(staging);
+            Directory.SetLastWriteTimeUtc(staging, DateTime.UtcNow.AddDays(-30));
+
+            var summary = await CreateTask(factory, stores, dataStore, temp.FullName).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+
+            Assert.False(System.IO.File.Exists(old));
+            Assert.True(System.IO.File.Exists(recent));
+            Assert.True(Directory.Exists(staging));
+            Assert.Equal("checked 0 actor image originals and 0 cover crops, deleted 0 unreferenced; removed 1 leftover temporary entry", summary);
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+    }
+
+    private static LibraryMaintenanceTask CreateTask(TestDbContextFactory factory, InMemoryObjectStoreProvider stores, ActorImageDataStore dataStore, string tempPath) =>
+        new(factory, dataStore, new MovieCoverStore(stores), new TempFolders(null, tempPath), NullLogger<LibraryMaintenanceTask>.Instance);
 
     private static byte[] CreatePngBytes()
     {

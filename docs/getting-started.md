@@ -109,7 +109,7 @@ services:
       - /tmp:size=1g
 ```
 
-SQLite's temporary files (the copy `VACUUM` builds, as large as the database) go to `/data/tmp` (`SQLITE_TMPDIR`), on the `/data` volume rather than in RAM. Javbuddy creates that folder at start and removes stale temp leftovers from earlier runs.
+SQLite's temporary files (the copy `VACUUM` builds, as large as the database) go to `/data/tmp` (`SQLITE_TMPDIR`), on the `/data` volume rather than in RAM. Javbuddy creates that folder at start and removes stale temp leftovers from earlier runs; the daily Library Maintenance task removes those that were too recent at the start once they're a week old.
 
 ## Folder permissions
 

@@ -4,6 +4,7 @@
 @inject IMovieCleanupService CleanupService
 @inject IMovieService MovieService
 @inject ITagService TagService
+@inject ILogger<MovieCleanupCastTags> Logger
 
 @if (Actors is { Count: > 0 })
 {
@@ -122,21 +123,21 @@
         tagEditError = null;
     }
 
-    private async Task AddTagAsync(int tagId)
+    private Task AddTagAsync(int tagId) => UiGuard.RunAsync(async () =>
     {
         var movieId = Movie.Id;
         var result = await TagService.AddTagToMovieAsync(movieId, tagId);
         if (result.Success) await CleanupService.RecordTagEditAsync(movieId, tagId, added: true);
         await ApplyTagEditResultAsync(movieId, result.Success, result.ErrorMessage);
-    }
+    }, Logger, e => tagEditError = e, "Could not add the tag");
 
-    private async Task RemoveTagAsync(int tagId)
+    private Task RemoveTagAsync(int tagId) => UiGuard.RunAsync(async () =>
     {
         var movieId = Movie.Id;
         var result = await TagService.RemoveTagFromMovieAsync(movieId, tagId);
         if (result.Success) await CleanupService.RecordTagEditAsync(movieId, tagId, added: false);
         await ApplyTagEditResultAsync(movieId, result.Success, result.ErrorMessage);
-    }
+    }, Logger, e => tagEditError = e, "Could not remove the tag");
 
     /// <summary>Shows a tag edit's outcome and has the page re-read the movie's tags from the
     /// database.</summary>
@@ -166,7 +167,7 @@
     /// if it succeeded, then re-reads its cast text: the card's Movie is loaded once
     /// when the card comes up, so it would otherwise keep showing the pre-edit MetaActresses
     ///.</summary>
-    private async Task ApplyCastEditAsync(Func<int, Task<OperationResult>> edit, Func<int, Task> record)
+    private Task ApplyCastEditAsync(Func<int, Task<OperationResult>> edit, Func<int, Task> record) => UiGuard.RunAsync(async () =>
     {
         var movie = Movie;
         var movieId = movie.Id;
@@ -176,5 +177,5 @@
 
         castEditError = result.Success ? null : result.ErrorMessage;
         await OnCastChanged.InvokeAsync(movieId);
-    }
+    }, Logger, e => castEditError = e, "Could not change the cast");
 }
