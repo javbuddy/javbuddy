@@ -97,15 +97,28 @@ public sealed class McpActorPhotoTools(IHttpContextAccessor http, IActorService 
             await ApiActorPhotoOperations.RenameAlbumAsync(actorId, albumId, name, actors, photos, ct),
             a => $"Renamed album {a.Id} to {a.Name}.");
 
+    // An argument the tool doesn't have is ignored, so an album id under a misspelled name looks left out: taking the photo
+    // out of its album has to be asked for, never inferred from a missing albumId.
     [McpServerTool(Name = "move_actor_photo", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorPhotoItem))]
-    [Description("Move one of an actor's photos into one of their albums, or, with albumId left out, out of any album. Returns the photo afterwards.")]
+    [Description("Move one of an actor's photos into one of their albums (send albumId), or take it out of its album and keep it in the gallery (send removeFromAlbum: true). Exactly one of the two is required: with neither or both, the call is an error and nothing changes. Returns the photo afterwards.")]
     public async Task<CallToolResult> MoveActorPhoto(
         [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The photo's id, from get_actor_photos.")] int photoId,
-        [Description("The id of the album to move it into; leave out to take it out of its album.")] int? albumId = null,
-        CancellationToken ct = default) =>
-        McpToolResults.From(
+        [Description("The id of the album to move it into, from get_actor_photos. Required unless removeFromAlbum is true.")] int? albumId = null,
+        [Description("true takes the photo out of its album. Required when albumId isn't given; not with albumId.")] bool? removeFromAlbum = null,
+        CancellationToken ct = default)
+    {
+        if (albumId is null == (removeFromAlbum != true))
+        {
+            var problem = albumId is null ? "move_actor_photo needs albumId or removeFromAlbum: true" : "Send albumId or removeFromAlbum: true, not both";
+            return McpToolResults.Error(new ApiError(
+                ApiErrorKind.Invalid,
+                $"{problem}. albumId moves the photo into that album; removeFromAlbum: true takes it out of its album. Nothing was changed.",
+                new Dictionary<string, string[]> { ["albumId"] = [problem], ["removeFromAlbum"] = [problem] }));
+        }
+        return McpToolResults.From(
             await ApiActorPhotoOperations.MovePhotoAsync(actorId, photoId, albumId, actors, photos, PathBase, ct),
             p => p.AlbumId is { } album ? $"Moved photo {p.Id} into album {album}." : $"Moved photo {p.Id} out of its album.");
+    }
 }

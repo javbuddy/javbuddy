@@ -1,7 +1,12 @@
+using System.Data.Common;
+using System.Globalization;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace Javbuddy.Tests.Data;
 
@@ -43,6 +48,210 @@ public class DatabaseCopierTests
 
         await using var read = target.CreateDbContext();
         await AssertSeededAsync(read);
+    }
+
+    [Fact]
+    public async Task CopyAll_IntoTheBackupsSqliteContext_StoresExactlyWhatEfCoresOwnInsertsDo_InEveryTableAndColumn()
+    {
+        using var source = new TestDbContextFactory();
+        await using (var db = source.CreateDbContext())
+        {
+            // More rows than one save copies.
+            await FillEveryTableAsync(db, rows: 60);
+        }
+        using var expected = SqliteFactory();
+        using var actual = SqliteFactory();
+
+        await using (var from = source.CreateDbContext())
+        await using (var plain = expected.CreateDbContext())
+        await using (var reusing = OlderSchema.Current.OpenSqlite(actual.ConnectionString))
+        await using (var transaction = await reusing.Database.BeginTransactionAsync())
+        {
+            var rows = await DatabaseCopier.CopyAllAsync(from, plain);
+            Assert.Equal(rows, await DatabaseCopier.CopyAllAsync(from, reusing));
+            await transaction.CommitAsync();
+        }
+
+        var tables = DatabaseCopier.TablesInInsertOrder(expected.CreateDbContext().Model).Select(t => t.GetTableName()!).ToList();
+        foreach (var table in tables)
+        {
+            var stored = ReadStored(expected.ConnectionString, table);
+            Assert.True(stored.Count >= 60, $"{table} holds {stored.Count} rows.");
+            Assert.Equal(stored, ReadStored(actual.ConnectionString, table));
+        }
+    }
+
+    [Fact]
+    public async Task TheBackupsSqliteContext_StillGeneratesKeysUpdatesAndDeletes()
+    {
+        using var target = SqliteFactory();
+        int generated;
+        await using (var db = OlderSchema.Current.OpenSqlite(target.ConnectionString))
+        {
+            var kept = new Tag { Name = "Kept" };
+            db.Tags.AddRange(new Tag { Id = 40, Name = "With key" }, kept);
+            await db.SaveChangesAsync();
+            generated = kept.Id;
+            kept.Name = "Renamed";
+            db.Tags.Remove(db.Tags.Local.Single(t => t.Id == 40));
+            db.Tags.Add(new Tag { Id = 50, Name = "Added later" });
+            await db.SaveChangesAsync();
+        }
+
+        await using var read = target.CreateDbContext();
+        Assert.Equal([(generated, "Renamed"), (50, "Added later")], (await read.Tags.OrderBy(t => t.Id).ToListAsync()).Select(t => (t.Id, t.Name)));
+    }
+
+    [Fact]
+    public async Task CopyAll_IntoTheBackupsSqliteContext_LeavesNothingWhenItFailsOrIsCanceled()
+    {
+        using var source = SqliteFactory();
+        await using (var db = source.CreateDbContext())
+        {
+            db.Movies.AddRange(Enumerable.Range(1, 120).Select(i => new Movie { Code = $"ABC-{i:D3}" }));
+            await db.SaveChangesAsync();
+            // SQLite stores a reference to a missing row while its foreign keys are off, and refuses it in the copy.
+            await db.Database.OpenConnectionAsync();
+            await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = OFF");
+            db.MovieTags.Add(new MovieTag { MovieId = 1, TagId = 999 });
+            await db.SaveChangesAsync();
+        }
+        using var target = SqliteFactory();
+
+        await using (var from = source.CreateDbContext())
+        await using (var to = OlderSchema.Current.OpenSqlite(target.ConnectionString))
+        await using (await to.Database.BeginTransactionAsync())
+        {
+            var ex = await Assert.ThrowsAsync<DbUpdateException>(() => DatabaseCopier.CopyAllAsync(from, to));
+            Assert.IsType<MovieTag>(Assert.Single(ex.Entries).Entity);
+        }
+        using var cancel = new CancellationTokenSource();
+        await using (var from = source.CreateDbContext())
+        await using (var to = OlderSchema.Current.OpenSqlite(target.ConnectionString))
+        await using (await to.Database.BeginTransactionAsync())
+        {
+            // Raised after each save, so part of the movies are written by then.
+            to.SavedChanges += (_, _) => cancel.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => DatabaseCopier.CopyAllAsync(from, to, cancel.Token));
+        }
+
+        await using var read = target.CreateDbContext();
+        Assert.Equal(0, await read.Movies.CountAsync());
+        Assert.NotEqual(0, await read.DeoVrGroups.CountAsync());
+    }
+
+    [Fact]
+    public async Task CopyAll_ThrowsWhenAnInsertDidNotReachTheTarget()
+    {
+        using var source = SqliteFactory();
+        await using (var db = source.CreateDbContext())
+        {
+            db.Tags.AddRange(new Tag { Name = "One" }, new Tag { Name = "Two" });
+            await db.SaveChangesAsync();
+        }
+        using var target = SqliteFactory();
+        var options = JavbuddyDatabase.Configure(new DbContextOptionsBuilder<AppDbContext>(), DatabaseProvider.Sqlite, target.ConnectionString)
+            .AddInterceptors(new LoseOneInsert());
+
+        await using var from = source.CreateDbContext();
+        await using var to = new AppDbContext(((DbContextOptionsBuilder<AppDbContext>)options).Options);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => DatabaseCopier.CopyAllAsync(from, to));
+
+        Assert.Equal("Copied 2 rows of Tag, but the target holds 1.", ex.Message);
+    }
+
+    /// <summary>Runs something else in place of the first insert, which EF Core doesn't notice.</summary>
+    private sealed class LoseOneInsert : DbCommandInterceptor
+    {
+        private bool lost;
+
+        public override DbCommand CommandInitialized(CommandEndEventData eventData, DbCommand result)
+        {
+            if (!lost && result.CommandText.StartsWith("INSERT INTO \"Tags\"", StringComparison.Ordinal))
+            {
+                lost = true;
+                result.CommandText = "SELECT 1";
+            }
+            return result;
+        }
+    }
+
+    /// <summary>Adds <paramref name="rows"/> rows to every table, with a value in every column of the odd ones and NULL
+    /// wherever the even ones may have it. Row n refers to row n of another table, and to row n + 1 of its own.</summary>
+    private static async Task FillEveryTableAsync(AppDbContext db, int rows)
+    {
+        // Above any row a migration seeds.
+        const int firstKey = 1000;
+        foreach (var entityType in DatabaseCopier.TablesInInsertOrder(db.Model))
+        {
+            for (var row = 0; row < rows; row++)
+            {
+                var entry = db.Entry(Activator.CreateInstance(entityType.ClrType)!);
+                foreach (var property in entityType.GetProperties().Where(p => p.GetBeforeSaveBehavior() == PropertySaveBehavior.Save))
+                {
+                    entry.Property(property.Name).CurrentValue = ValueFor(property, row, rows);
+                }
+                entry.State = EntityState.Added;
+            }
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+        }
+
+        static object? ValueFor(IProperty property, int row, int count)
+        {
+            if (property.GetContainingForeignKeys().FirstOrDefault() is { } foreignKey)
+            {
+                if (property.IsNullable && row % 2 == 0)
+                {
+                    return null;
+                }
+                var principal = foreignKey.PrincipalKey.Properties[foreignKey.Properties.ToList().IndexOf(property)];
+                var self = foreignKey.PrincipalEntityType == property.DeclaringType;
+                return self && row == count - 1 ? null : ValueFor(principal, self ? row + 1 : row, count);
+            }
+            if (property.IsNullable && row % 2 == 0)
+            {
+                return null;
+            }
+            var type = Nullable.GetUnderlyingType(property.ClrType) ?? property.ClrType;
+            var number = firstKey + row;
+            return type switch
+            {
+                _ when type == typeof(string) => $"{property.Name} {number} 日本語 ' \" é",
+                _ when type == typeof(int) => property.IsPrimaryKey() ? number : int.MaxValue - row,
+                _ when type == typeof(long) => property.IsPrimaryKey() ? number : long.MaxValue - row,
+                _ when type == typeof(double) => 1.0 / 3 + row,
+                _ when type == typeof(float) => 0.1f + row,
+                _ when type == typeof(decimal) => 0.1m + row,
+                _ when type == typeof(bool) => row % 4 == 1,
+                _ when type == typeof(DateTime) => new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc).AddMicroseconds(123456 + row),
+                _ when type == typeof(DateOnly) => new DateOnly(1999, 12, 31).AddDays(row),
+                _ when type == typeof(TimeSpan) => TimeSpan.FromMicroseconds(1234567 + row),
+                _ when type == typeof(Guid) => new Guid(number, 1, 2, 3, 4, 5, 6, 7, 8, 9, 255),
+                _ when type == typeof(byte[]) => new byte[] { 0, 1, 255, (byte)row },
+                _ when type.IsEnum => Enum.GetValues(type).GetValue(row % Enum.GetValues(type).Length),
+                _ when type == typeof(List<string>) => new List<string> { $"a {number}", "b ' \"" },
+                _ => throw new NotSupportedException($"Give {property.DeclaringType.DisplayName()}.{property.Name} ({type}) a value here."),
+            };
+        }
+    }
+
+    /// <summary>A table's rows as SQLite stores them, with each value's storage type, in a fixed order.</summary>
+    private static List<string> ReadStored(string connectionString, string table)
+    {
+        using var connection = new SqliteConnection(connectionString);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT * FROM \"{table}\"";
+        using var reader = command.ExecuteReader();
+        var rows = new List<string>();
+        while (reader.Read())
+        {
+            rows.Add(string.Join("|", Enumerable.Range(0, reader.FieldCount).Select(i =>
+                $"{reader.GetName(i)}:{(reader.IsDBNull(i) ? "NULL" : $"{reader.GetDataTypeName(i)}/{reader.GetValue(i).GetType().Name}={(reader.GetValue(i) is byte[] bytes ? Convert.ToHexString(bytes) : Convert.ToString(reader.GetValue(i), CultureInfo.InvariantCulture))}")}")));
+        }
+        rows.Sort(StringComparer.Ordinal);
+        return rows;
     }
 
     [PostgresFact]
@@ -278,9 +487,10 @@ public class DatabaseCopierTests
             db.Database.Migrate();
         }
 
+        public string ConnectionString => $"Data Source={path};Pooling=False";
+
         public AppDbContext CreateDbContext() => new(
-            JavbuddyDatabase.Configure(new DbContextOptionsBuilder<AppDbContext>(), DatabaseProvider.Sqlite,
-                $"Data Source={path};Pooling=False").Options);
+            JavbuddyDatabase.Configure(new DbContextOptionsBuilder<AppDbContext>(), DatabaseProvider.Sqlite, ConnectionString).Options);
 
         public void Dispose() => File.Delete(path);
     }

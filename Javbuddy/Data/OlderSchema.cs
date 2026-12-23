@@ -86,11 +86,13 @@ public sealed class OlderSchema
     }
 
     /// <summary>A SQLite context whose model has only what this schema has. Not for migrating: its model differs from the
-    /// migrations' on purpose.</summary>
+    /// migrations' on purpose. It runs its commands on one reused command object (<see cref="ReusedCommandConnection"/>),
+    /// which makes it a faster target for a copy.</summary>
     public AppDbContext OpenSqlite(string connectionString)
     {
         var options = new DbContextOptionsBuilder<AppDbContext>();
-        JavbuddyDatabase.Configure(options, DatabaseProvider.Sqlite, connectionString);
+        // The options JavbuddyDatabase.Configure sets, on this connection instead of a connection string.
+        options.UseSqlite(new ReusedCommandConnection(connectionString), contextOwnsConnection: true, JavbuddyDatabase.ConfigureSqlite);
         return IsCurrent ? new AppDbContext(options.Options) : new TrimmedSqliteContext(Cached(options).Options, this);
     }
 

@@ -249,7 +249,7 @@ public sealed class McpMovieWriteTools(
 
     [McpServerTool(Name = "rescan_movie", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(MovieRescan))]
-    [Description("Rescan one movie now, as the web UI's Rescan does: its files and .nfo (read), javinizer-go metadata, actor links and Jellyfin link. Writes no .nfo and deletes nothing, but it may crop a landscape poster.jpg in the movie's library folder into portrait, in place.")]
+    [Description("Rescan one movie now, as the web UI's Rescan does: its files and .nfo (read), javinizer-go metadata, actor links and Jellyfin link. Writes no .nfo and deletes no file, but it may crop a landscape poster.jpg in the movie's library folder into portrait, in place. It removes the movie's Jellyfin link when that opens another movie or an item Jellyfin no longer has.")]
     public async Task<CallToolResult> RescanMovie(
         [Description("The movie's id (id in movie results).")] int movieId,
         CancellationToken ct = default) =>
