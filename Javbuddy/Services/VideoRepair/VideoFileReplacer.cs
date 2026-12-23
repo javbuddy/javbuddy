@@ -162,7 +162,7 @@ public static class VideoFileReplacer
 
     /// <summary>Checks a rewritten (stream-copied) file against the original's probe: duration
     /// within DurationToleranceSeconds or DurationToleranceFraction of it, whichever is larger,
-    /// and the same number of video, audio and subtitle streams. Returns an error message, or null
+    /// and the same number of video, audio, subtitle and cover art streams. Returns an error message, or null
     /// when it matches.</summary>
     public static string? CompareWithOriginal(FfprobeMediaInfo original, FfprobeMediaInfo replacement)
     {
@@ -178,6 +178,8 @@ public static class VideoFileReplacer
         AddMismatch(mismatch, "video", original.VideoStreamCount, replacement.VideoStreamCount);
         AddMismatch(mismatch, "audio", original.AudioStreamCount, replacement.AudioStreamCount);
         AddMismatch(mismatch, "subtitle", original.SubtitleStreamCount, replacement.SubtitleStreamCount);
+        // A cover that became an ordinary video track leaves the video count as it was (e.g. an MP4's chapter thumbnails).
+        AddMismatch(mismatch, "cover art", original.CoverStreamPositions.Count, replacement.CoverStreamPositions.Count);
         return mismatch.Count == 0
             ? null
             : $"The new video file has {string.Join(", ", mismatch)}; the original was kept.";

@@ -27,13 +27,13 @@ The image's `org.opencontainers.image.licenses` label is `MIT AND LGPL-2.1-or-la
       --disable-encoders --enable-encoder=libwebp,libsvtav1,wrapped_avframe,pcm_s16le \
       --disable-muxers --enable-muxer=mp4,mov,matroska,webm,avi,mpegts,asf,null,image2,webp \
       --disable-protocols --enable-protocol=file,pipe \
-      --enable-libwebp --enable-libsvtav1 --enable-libdav1d \
+      --enable-libwebp --enable-libsvtav1 --enable-libdav1d --enable-zlib \
       --disable-shared --enable-static
   ```
 
 FFmpeg's own libraries are linked statically into the two executables, as the LGPL permits. To rebuild them with a modified FFmpeg, change `FFMPEG_VERSION` and `FFMPEG_SHA256` (or patch the source in the `ffmpeg` stage) in the [`Dockerfile`](Dockerfile) and build the image. FFmpeg is a trademark of Fabrice Bellard; Javbuddy is not affiliated with or endorsed by the FFmpeg project.
 
-FFmpeg links dynamically against these Ubuntu libraries (see the next section): `libwebp` (BSD-3-Clause), `libdav1d` (BSD-2-Clause) and `libsvtav1enc` (SVT-AV1: BSD-3-Clause-Clear together with the Alliance for Open Media patent license).
+FFmpeg links dynamically against these Ubuntu libraries (see the next section): `libwebp` (BSD-3-Clause), `libdav1d` (BSD-2-Clause) and `libsvtav1enc` (SVT-AV1: BSD-3-Clause-Clear together with the Alliance for Open Media patent license). It also links against `libz` (zlib license) from the base image, whose copyright file is at `/usr/share/doc/zlib1g/copyright`.
 
 ## BusyBox
 

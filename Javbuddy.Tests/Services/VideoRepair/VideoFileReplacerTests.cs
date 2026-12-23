@@ -107,6 +107,15 @@ public sealed class VideoFileReplacerTests : IDisposable
     }
 
     [Fact]
+    public void CompareWithOriginal_CoverBecameAnOrdinaryVideoTrack_IsAMismatch()
+    {
+        var original = Original with { VideoStreamCount = 2, CoverStreamPositions = [1] };
+
+        Assert.Null(VideoFileReplacer.CompareWithOriginal(original, original with { CoverStreamPositions = [0] }));
+        Assert.Contains("0 cover art streams instead of 1", VideoFileReplacer.CompareWithOriginal(original, original with { CoverStreamPositions = [] }));
+    }
+
+    [Fact]
     public async Task ReplaceAsync_OriginalCantBeProbed_FailsWithoutProducing()
     {
         originalProbe = null;
