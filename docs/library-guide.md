@@ -7,7 +7,7 @@ How Javbuddy expects your collection to be organized, how to bring an existing o
 Javbuddy reads your library straight from disk. You give it one or more **root folders** (`LocalLibrary__RootPaths__0`, `__1`, …, or **Settings → Metadata**), and:
 
 - **Each immediate subfolder of a root is one movie**, named after its release code.
-- Folders deeper than that are not scanned as movies.
+- Javbuddy doesn't look inside a movie's folder for another one: in `ABCD-123/ABCD-123/ABCD-123.mp4` it finds no video.
 
 ```
 /media/jav/            ← a root
@@ -22,9 +22,9 @@ Javbuddy reads your library straight from disk. You give it one or more **root f
 
 You can use several roots to separate your collection, e.g. `/media/jav` and `/media/vr`.
 
-Everything beside the video is optional. A `.nfo`, `poster.*`, `fanart.*`, `extrafanart/`, a `-trailer` video, subtitles and a `.actors/` folder are picked up when present. If you use javinizer-go to organize, it writes these for you. See [local-library-format.md](local-library-format.md) for details.
+Everything beside the video is optional. A `.nfo`, `poster.*`, `fanart.*`, `extrafanart/`, a `-trailer` video, subtitles and a `.actors/` folder are picked up when present. If you use javinizer-go to organize, it writes these for you once its [settings](getting-started.md#javinizer-go-settings) fit. See [local-library-format.md](local-library-format.md) for details.
 
-**Tip:** if you let javinizer-go organize your files, set its folder format to the bare code (`folder_format: <ID>`), otherwise its default names such as `ABCD-123 [Studio] - Title (2024)` won't match a code.
+**If you let javinizer-go organize your files**, whether through Torrent sort or on its own, change its folder, poster and fanart names first. With its defaults (`ABCD-123/ABCD-123 [Studio] - Title (2024)/ABCD-123-poster.jpg`) Javbuddy adds the movie without its video, metadata and artwork. The settings to copy, and what each one is for, are in [javinizer-go settings](getting-started.md#javinizer-go-settings).
 
 ## Importing an existing collection
 
@@ -46,7 +46,7 @@ If a movie lacks metadata (no `.nfo`), open it and fetch it through javinizer-go
 3. **Destination**: pick one of your destination aliases, i.e. the library folder to move into.
 4. **Scrape**: javinizer-go fetches the metadata for each match.
 5. **Review**: check the matches, posters and screenshots, and fix wrong ones.
-6. **Preview**: shows the final folder and file names before anything moves.
+6. **Preview**: shows the final folder and file names before anything moves, and warns when Javbuddy won't be able to read them, with the [javinizer-go setting](getting-started.md#javinizer-go-settings) to change.
 7. **Organize**: javinizer-go renames and moves the files into the destination, and the movie becomes **Got**. You can then remove the download from qBittorrent.
 
 Destination aliases are set with environment variables on Javbuddy, one `Name`/`Path` pair per destination:

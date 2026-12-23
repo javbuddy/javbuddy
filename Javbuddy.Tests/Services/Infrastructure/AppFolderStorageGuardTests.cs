@@ -53,6 +53,18 @@ public class AppFolderStorageGuardTests
     }
 
     [Fact]
+    public void TheError_ListsTheLocationsInAFixedOrder()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["DataProtection:KeysPath"] = Path.Combine(AppFolder, "keys"),
+        }).Build();
+
+        Assert.Equal(["object store", "data directory", "backup folder", "image cache", "key ring"],
+            AppFolderStorageGuard.Locations(configuration, AppFolder).Select(location => location.Name));
+    }
+
+    [Fact]
     public void WhyNotWritable_ProbesTheNearestExistingFolder_AndLeavesNothingBehind()
     {
         var folder = Directory.CreateTempSubdirectory("javbuddy-storage-guard-");

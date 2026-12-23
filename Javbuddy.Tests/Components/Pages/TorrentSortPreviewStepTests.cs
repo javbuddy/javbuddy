@@ -150,4 +150,70 @@ public class TorrentSortPreviewStepTests : BunitContext
         Assert.Equal("ABC-123", cut.Find(".sort-preview-card h3").TextContent);
         Assert.Empty(cut.FindAll("h4, h5"));
     }
+
+    private async Task<IRenderedComponent<TorrentSort>> RenderPreviewAsync(TorrentSortWizardState state, int torrentDownloadId, params OrganizePreviewResponseDto[] previews)
+    {
+        var cut = await RenderAtPreviewStepAsync(torrentDownloadId);
+        await cut.InvokeAsync(() =>
+        {
+            state.Session.JobData = new BatchJobResponseDto { Results = [] };
+            foreach (var (i, preview) in previews.Index())
+            {
+                state.Session.JobData.Results[$"file-{i}"] = new BatchFileResultDto { ResultId = $"res-{i}", Movie = new MovieViewDto { Id = "ABC-123" } };
+                state.Preview.Previews[$"res-{i}"] = preview;
+            }
+            state.Step = WizardStep.Preview;
+        });
+        cut.Render();
+        return cut;
+    }
+
+    [Fact]
+    public async Task UnreadableLayout_WarnsOnceWithTheSettingsAndDocs_AndStillOrganizes()
+    {
+        var (factory, torrentDownloadId, sortService) = SetUpServices();
+        using var f = factory;
+        var state = Services.GetRequiredService<TorrentSortWizardState>();
+        sortService.OrganizeAsync(torrentDownloadId, "/media/jav", Arg.Any<CancellationToken>()).Returns(new OperationResult(true, null));
+        const string dir = "/media/jav/ABC-123/ABC-123";
+        static OrganizePreviewResponseDto Part() => new()
+        {
+            SubfolderPath = "ABC-123",
+            FolderName = "ABC-123",
+            VideoFiles = [$"{dir}/ABC-123-pt1.mp4", $"{dir}/ABC-123-pt2.mp4"],
+            PosterPath = $"{dir}/ABC-123-pt1-poster.jpg",
+            FanartPath = $"{dir}/fanart.jpg"
+        };
+
+        var cut = await RenderPreviewAsync(state, torrentDownloadId, Part(), Part());
+
+        var warning = cut.Find(".sort-layout-warning");
+        Assert.Equal(["subfolder_format: []", "poster_format: poster.jpg"], warning.QuerySelectorAll("li > code:first-child").Select(c => c.TextContent));
+        Assert.Contains("ABC-123/ABC-123/", warning.TextContent);
+        Assert.Equal(SortLayoutCheck.DocsUrl, warning.QuerySelector("a")!.GetAttribute("href"));
+
+        var organize = cut.Find("button:contains('Organize')");
+        Assert.False(organize.HasAttribute("disabled"));
+        organize.Click();
+        cut.WaitForState(() => state.Step == WizardStep.Done);
+    }
+
+    [Fact]
+    public async Task ReadableLayout_HasNoWarning()
+    {
+        var (factory, torrentDownloadId, _) = SetUpServices();
+        using var f = factory;
+        var state = Services.GetRequiredService<TorrentSortWizardState>();
+
+        var cut = await RenderPreviewAsync(state, torrentDownloadId, new OrganizePreviewResponseDto
+        {
+            FolderName = "ABC-123",
+            VideoFiles = ["/media/jav/ABC-123/ABC-123-pt1.mp4", "/media/jav/ABC-123/ABC-123-pt2.mp4"],
+            PosterPath = "/media/jav/ABC-123/poster.jpg",
+            FanartPath = "/media/jav/ABC-123/fanart.jpg"
+        });
+
+        Assert.Single(cut.FindAll(".sort-preview-card"));
+        Assert.Empty(cut.FindAll(".sort-layout-warning"));
+    }
 }

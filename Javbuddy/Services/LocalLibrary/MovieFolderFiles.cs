@@ -19,6 +19,9 @@ public static class MovieFolderFiles
     public static readonly string[] FanartFileNames =
         ImageExtensions.Select(ext => "fanart" + ext).ToArray();
 
+    /// <summary>The movie's subfolder holding its screenshots.</summary>
+    public const string ExtraFanartFolderName = "extrafanart";
+
     public static string? FindNfoFile(string folder, string code)
     {
         var exact = Path.Combine(folder, code + ".nfo");
@@ -68,7 +71,7 @@ public static class MovieFolderFiles
         {
             return Directory.EnumerateFiles(folder)
                 .Any(f => MovieVersionParser.VideoExtensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase)
-                    && Path.GetFileNameWithoutExtension(f).EndsWith("-trailer", StringComparison.OrdinalIgnoreCase));
+                    && MovieVersionParser.HasTrailerName(f));
         }
         catch (IOException)
         {
@@ -109,7 +112,7 @@ public static class MovieFolderFiles
 
         var extraCount = 0;
         long extraTotalSize = 0;
-        var extraFanartFolder = Path.Combine(folder, "extrafanart");
+        var extraFanartFolder = Path.Combine(folder, ExtraFanartFolderName);
         if (Directory.Exists(extraFanartFolder))
         {
             try

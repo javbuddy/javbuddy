@@ -28,7 +28,7 @@ public static class MovieVersionParser
         {
             return Directory.EnumerateFiles(folder)
                 .Where(f => VideoExtensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase))
-                .Where(f => !Path.GetFileNameWithoutExtension(f).EndsWith("-trailer", StringComparison.OrdinalIgnoreCase))
+                .Where(f => !HasTrailerName(f))
                 .Where(f => !IsStagingFile(Path.GetFileName(f)))
                 .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -42,6 +42,10 @@ public static class MovieVersionParser
             return [];
         }
     }
+
+    /// <summary>Whether a video file is named as a trailer ("ABC-123-trailer.mp4") rather than as the movie itself.</summary>
+    public static bool HasTrailerName(string path) =>
+        Path.GetFileNameWithoutExtension(path).EndsWith("-trailer", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether a file name carries one of the app's own staging markers (a repair or VR merge
     /// output that isn't finished, or was left behind by an interrupted run).</summary>
