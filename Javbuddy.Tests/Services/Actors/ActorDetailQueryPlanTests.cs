@@ -1,3 +1,4 @@
+using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Tests.TestSupport;
 
@@ -19,15 +20,34 @@ public sealed class ActorDetailQueryPlanTests : IDisposable
     public async Task Window_ReadsNoWholeTable()
     {
         await using var db = await factory.CreateDbContextAsync();
+        var actorId = await SeedAsync(db);
+
+        var window = await TestServices.ActorDetailQueryService(factory).GetWindowAsync(actorId, 0, 60);
+
+        Assert.Equal(["PLAN-001"], window.Movies.Select(m => m.Code));
+        await recorder.AssertNoWholeTableReadAsync(db, "Movies", "MovieActors");
+    }
+
+    [Fact]
+    public async Task WholeFilmography_ReadsNoWholeTable()
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var actorId = await SeedAsync(db);
+
+        var movies = await TestServices.ActorDetailQueryService(factory).GetMoviesAsync(actorId);
+
+        Assert.Equal(["PLAN-001"], movies.Select(m => m.Code));
+        await recorder.AssertNoWholeTableReadAsync(db, "Movies", "MovieActors", "MovieTags", "Scenes");
+    }
+
+    /// <summary>A movie of the actor's and one that isn't. Returns the actor's id.</summary>
+    private async Task<int> SeedAsync(AppDbContext db)
+    {
         var actor = new Actor { FirstName = "Yua" };
         db.Movies.Add(new Movie { Code = "PLAN-001", MovieActors = { new MovieActor { Actor = actor } } });
         db.Movies.Add(new Movie { Code = "PLAN-002" });
         await db.SaveChangesAsync();
         recorder.Selects.Clear();
-
-        var window = await TestServices.ActorDetailQueryService(factory).GetWindowAsync(actor.Id, 0, 60);
-
-        Assert.Equal(["PLAN-001"], window.Movies.Select(m => m.Code));
-        await recorder.AssertNoWholeTableReadAsync(db, "Movies", "MovieActors");
+        return actor.Id;
     }
 }

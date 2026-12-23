@@ -22,6 +22,7 @@ Conventions:
 
 - **Torrent sort's Preview step warns when Javbuddy won't be able to read the planned layout (#226).** It names the javinizer-go settings to change, for a movie nested one folder too deep, a folder not named after the code, and poster, fanart, screenshot or trailer names Javbuddy doesn't pick up. Before, only the folder name was checked. You can still organize.
 - **Discover's Scan Now is beside the page title**, and the studio logos start as one row (two on a phone) with a button that shows the rest.
+- **An actor's page loads the whole filmography faster on SQLite (#428).** It looks up the actor's movies by index instead of checking every movie in the library: about 3 ms instead of 50 at 30,000 movies. PostgreSQL already did.
 
 ### Fixed
 
