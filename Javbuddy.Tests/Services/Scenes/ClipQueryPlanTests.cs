@@ -64,8 +64,9 @@ public sealed class ClipQueryPlanTests : IDisposable
             {
                 while (await reader.ReadAsync()) plan.Add(reader.GetString(3));
             }
-            // A "virtual table" is json_each over the ids asked for.
+            // A "virtual table" is json_each over the ids asked for. An automatic index is built from the whole table for one query.
             var wholeTables = plan.Where(step => step.StartsWith("MATERIALIZE", StringComparison.Ordinal)
+                || step.Contains(" AUTOMATIC ", StringComparison.Ordinal)
                 || (step.StartsWith("SCAN", StringComparison.Ordinal) && !step.Contains("VIRTUAL TABLE", StringComparison.Ordinal)));
             Assert.True(!wholeTables.Any(), $"SQLite reads a whole table:\n{string.Join('\n', plan)}\n\n{sql}");
         }
