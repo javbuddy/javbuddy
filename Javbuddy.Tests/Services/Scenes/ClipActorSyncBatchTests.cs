@@ -91,7 +91,7 @@ public sealed class ClipActorSyncBatchTests
         await db.ApexActorTags.Where(t => t.MovieId == ids.Retagged).ExecuteDeleteAsync();
         db.SceneActorTags.Add(new SceneActorTag { SceneId = ids.RetaggedScene, MovieId = ids.Retagged, ActorId = tall.ActorId, TagId = tall.TagId });
         await db.SaveChangesAsync();
-        await ClipActorStale.MarkAllAsync(db, default);
+        await db.Movies.ExecuteUpdateAsync(s => s.SetProperty(m => m.ClipActorsStale, true));
     }
 
     private static async Task<List<string>> SnapshotAsync(TestDbContextFactory factory)
