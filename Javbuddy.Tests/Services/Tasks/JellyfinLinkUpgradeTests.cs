@@ -123,7 +123,7 @@ public sealed class JellyfinLinkUpgradeTests : IDisposable
     {
         var client = Substitute.For<IJellyfinClient>();
         client.GetLookupSettingsAsync(Arg.Any<CancellationToken>()).Returns(new JellyfinSettings());
-        client.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns(new MediaServerTestResult(true, "ok"));
+        client.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns(new MediaServerTestResult(true, "ok", ServerId: "srv"));
         client.LookupPersonAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
             .Returns(new JellyfinPersonLookupResult(true, null));
         client.LookupMovieAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())

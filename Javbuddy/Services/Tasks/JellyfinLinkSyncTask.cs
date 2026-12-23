@@ -55,7 +55,9 @@ public class JellyfinLinkSyncTask(
             return $"skipped — Jellyfin is not reachable ({connection.Message})";
         }
 
-        var cleared = await ClearUnverifiedLinksAsync(ct);
+        // Without a server id the answer wasn't Jellyfin's (a proxy or another app that answers with JSON), and its empty
+        // searches would replace nothing.
+        var cleared = string.IsNullOrWhiteSpace(connection.ServerId) ? 0 : await ClearUnverifiedLinksAsync(ct);
         var clearedNote = cleared > 0 ? $"cleared {cleared} movie links made by an older version; " : "";
 
         var runStartedAt = DateTime.UtcNow;

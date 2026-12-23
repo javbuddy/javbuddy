@@ -24,7 +24,7 @@ public class JellyfinLinkSyncTaskTests
     {
         var client = Substitute.For<IJellyfinClient>();
         client.GetLookupSettingsAsync(Arg.Any<CancellationToken>()).Returns(new JellyfinSettings());
-        client.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns(new MediaServerTestResult(true, "ok"));
+        client.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns(new MediaServerTestResult(true, "ok", ServerId: "srv"));
         client.LookupMovieAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
             .Returns(new MediaServerLookupResult(true, [], null));
         client.LookupPersonAsync(Arg.Any<string>(), Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
@@ -578,13 +578,15 @@ public class JellyfinLinkSyncTaskTests
         Assert.All(await verify.Actors.ToListAsync(), a => Assert.Null(a.JellyfinCheckedAt));
     }
 
-    [Fact]
-    public async Task RunAsync_JellyfinUnreachable_KeepsTheLinksOfOlderVersions()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // JSON, but without Jellyfin's server id
+    public async Task RunAsync_NoAnswerFromJellyfin_KeepsTheLinksOfOlderVersions(bool answered)
     {
         using var factory = new TestDbContextFactory();
         await SeedLinkedAsync(factory, verified: false, "AAA-001");
         var jellyfinClient = ReachableJellyfin();
-        jellyfinClient.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns(new MediaServerTestResult(false, "down"));
+        jellyfinClient.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns(new MediaServerTestResult(answered, ""));
 
         await RunAsync(jellyfinClient, factory);
 
