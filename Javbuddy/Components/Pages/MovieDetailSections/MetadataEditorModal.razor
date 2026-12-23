@@ -249,7 +249,7 @@
         model.MetaDescription,
         model.Versions.Count == 0 ? model.ContentType : null,
         model.Versions.Zip(model.VrFormats, (type, vr) => new MovieVersionPick(
-            type.FileId, type.ContentType, vr.Choice != VrChoice.Auto, vr.Choice is VrChoice.Auto or VrChoice.None ? null : vr.Choice)).ToList());
+            type.FileId, type.VersionLabel, type.ContentType, vr.Choice != VrChoice.Auto, vr.Choice is VrChoice.Auto or VrChoice.None ? null : vr.Choice)).ToList());
 
     private Task Close() => saving ? Task.CompletedTask : OnClose.InvokeAsync();
 

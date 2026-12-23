@@ -206,7 +206,7 @@ public class MetadataEditorModalTests : BunitContext
 
     /// <summary>What <see cref="VrMovie"/>'s pickers show.</summary>
     private static readonly MovieVersionPick[] OpenedWith =
-        [new(70, MovieContentType.Censored, false, null), new(71, MovieContentType.Censored, true, null)];
+        [new(70, "Original", MovieContentType.Censored, false, null), new(71, "2D", MovieContentType.Censored, true, null)];
 
     [Fact]
     public async Task APickerWhoseVersionWasChangedElsewhere_IsRefused_AndNothingElseIsSaved()
@@ -268,7 +268,7 @@ public class MetadataEditorModalTests : BunitContext
 
         await service.Received(1).UpdateMetadataAsync(
             Arg.Any<int>(),
-            Arg.Is<MovieMetadataUpdate>(u => u.ContentType == null && u.Versions!.Except(OpenedWith).SequenceEqual(new[] { new MovieVersionPick(71, MovieContentType.Decensored, true, null) })),
+            Arg.Is<MovieMetadataUpdate>(u => u.ContentType == null && u.Versions!.Except(OpenedWith).SequenceEqual(new[] { new MovieVersionPick(71, "2D", MovieContentType.Decensored, true, null) })),
             Arg.Any<bool>(), Arg.Is<MovieMetadataUpdate?>(l => l!.Versions!.SequenceEqual(OpenedWith)), Arg.Any<CancellationToken>());
     }
 
@@ -291,8 +291,8 @@ public class MetadataEditorModalTests : BunitContext
             7,
             Arg.Is<MovieMetadataUpdate>(u => u.Versions!.SequenceEqual(new[]
             {
-                new MovieVersionPick(70, MovieContentType.Censored, true, "VR180 TB"),
-                new MovieVersionPick(71, MovieContentType.Censored, false, null),
+                new MovieVersionPick(70, "Original", MovieContentType.Censored, true, "VR180 TB"),
+                new MovieVersionPick(71, "2D", MovieContentType.Censored, false, null),
             })),
             Arg.Any<bool>(), Arg.Is<MovieMetadataUpdate?>(l => l!.Versions!.SequenceEqual(OpenedWith)), Arg.Any<CancellationToken>());
         Assert.Equal(1, saved);

@@ -36,8 +36,8 @@ public sealed record MovieMetadataUpdate(
 
 /// <summary>What the metadata editor's pickers say about one version. <paramref name="VrPinned"/> false is "Auto" (the
 /// VR format is detected, <paramref name="VrType"/> is null); true with a null <paramref name="VrType"/> is flat
-/// video.</summary>
-public sealed record MovieVersionPick(int FileId, MovieContentType ContentType, bool VrPinned, string? VrType);
+/// video. <paramref name="VersionLabel"/> is the version's name in the form, to say which one is gone.</summary>
+public sealed record MovieVersionPick(int FileId, string VersionLabel, MovieContentType ContentType, bool VrPinned, string? VrType);
 
 /// <summary>An edit of one version: each part is applied only when set. <see cref="VrType"/> applies when
 /// <see cref="SetVrType"/> (null there means flat video) and is pinned so a library refresh keeps it;
@@ -506,9 +506,9 @@ public class MovieService(
                 return OperationResult.Fail("Movie not found.");
             }
 
-            if (versions.Any(v => movie.MovieFiles.All(f => f.Id != v.FileId)))
+            if (versions.FirstOrDefault(v => movie.MovieFiles.All(f => f.Id != v.FileId)) is { } gone)
             {
-                return OperationResult.ChangedElsewhere("A version you changed no longer exists, so nothing was saved. Reload the movie and try again.");
+                return OperationResult.ChangedElsewhere($"The version \"{gone.VersionLabel}\" you changed no longer exists, so nothing was saved. Reload the movie and try again.");
             }
 
             var changedElsewhere = ApplyMetadata(movie, update, loaded, versions);

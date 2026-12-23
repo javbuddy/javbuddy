@@ -155,7 +155,7 @@ public sealed class MovieEditRaceTests : IDisposable
         await db.SaveChangesAsync();
     }
 
-    private static MovieVersionPick Auto(int fileId, MovieContentType type = MovieContentType.Censored) => new(fileId, type, false, null);
+    private static MovieVersionPick Auto(int fileId, MovieContentType type = MovieContentType.Censored) => new(fileId, $"Version {fileId}", type, false, null);
 
     [Theory]
     [InlineData(false)]
@@ -169,7 +169,7 @@ public sealed class MovieEditRaceTests : IDisposable
 
         var result = await TestServices.MovieService(factory).UpdateMetadataAsync(
             movieId,
-            Form("Mine") with { Versions = [Auto(first, MovieContentType.Decensored), new(second, MovieContentType.Decensored, true, null)] },
+            Form("Mine") with { Versions = [Auto(first, MovieContentType.Decensored), new(second, "2D", MovieContentType.Decensored, true, null)] },
             loaded: Form("Old") with { Versions = [Auto(first), Auto(second)] });
 
         Assert.Equal((false, true), (result.Success, result.IsConflict));
@@ -192,7 +192,7 @@ public sealed class MovieEditRaceTests : IDisposable
 
         var result = await TestServices.MovieService(factory).UpdateMetadataAsync(
             movieId,
-            Form("Mine") with { Versions = [new(first, MovieContentType.Decensored, true, VrFormat.Vr180Sbs), Auto(second)] },
+            Form("Mine") with { Versions = [new(first, "Original", MovieContentType.Decensored, true, VrFormat.Vr180Sbs), Auto(second)] },
             loaded: Form("Old") with { Versions = [Auto(first), Auto(second)] });
 
         Assert.True(result.Success);
@@ -217,7 +217,8 @@ public sealed class MovieEditRaceTests : IDisposable
             loaded: Form("Old") with { Versions = [Auto(first), Auto(second)] });
 
         Assert.True(before.Ran);
-        Assert.Equal(!pickerChanged, result.Success);
+        Assert.Equal((!pickerChanged, pickerChanged), (result.Success, result.IsConflict));
+        if (pickerChanged) Assert.Contains($"\"Version {second}\"", result.ErrorMessage);
         Assert.Equal(pickerChanged ? "Old" : "Mine", (await ReadAsync(movieId)).MetaTitle);
     }
 
