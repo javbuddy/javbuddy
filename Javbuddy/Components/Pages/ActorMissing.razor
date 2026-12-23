@@ -147,7 +147,7 @@ else
 
             <p class="missing-summary">
                 @displayedFilmography.Count movies
-                (@missingCount missing · @inLibraryCount already in your library · @deletedCount previously deleted@(hidePreviouslyDeleted && deletedCount > 0 ? ", hidden" : ""))
+                (@untrackedCount untracked · @wantedCount wanted · @gotCount got · @deletedCount previously deleted@(hidePreviouslyDeleted && deletedCount > 0 ? ", hidden" : ""))
                 @if (hideDuplicates && duplicateCount > 0)
                 {
                     <span class="text-muted ms-1">(@duplicateCount duplicate releases filtered)</span>
@@ -185,7 +185,7 @@ else
     [Parameter]
     public string RouteName { get; set; } = "";
 
-    private enum StatusFilterOption { Missing, InLibrary }
+    private enum StatusFilterOption { Untracked, Wanted, Got }
     private enum SortFieldOption { ReleaseDate, Code, Title }
 
     private static readonly SortFieldOption[] SortFields = Enum.GetValues<SortFieldOption>();
@@ -238,8 +238,9 @@ else
     private readonly ToolbarMenus menus = new();
 
     private int totalDeduplicatedCount;
-    private int missingCount;
-    private int inLibraryCount;
+    private int untrackedCount;
+    private int wantedCount;
+    private int gotCount;
     private int deletedCount;
     private int duplicateCount;
 
@@ -387,7 +388,7 @@ else
 
     private void CloseSearchModal() => showSearchModal = false;
 
-    // Updates the matching filmography row(s) in place from "missing" to the newly added movie's
+    // Updates the matching filmography row(s) in place from untracked to the newly added movie's
     // status, mirroring the exact-code-then-canonical matching LoadFilmographyAsync uses, so
     // duplicate releases under the same canonical key all flip over too instead of just the one
     // that was searched.
@@ -458,8 +459,8 @@ else
                 r.Movie.DisplayTitle.Contains(search, StringComparison.OrdinalIgnoreCase));
         }
 
-        // Computed after every filter except status itself, so "All/Missing/In Library (N)" and the
-        // "X movies (Y missing · Z already in your library)" summary always agree with each other and
+        // Computed after every filter except status itself, so "All/Untracked/Wanted/Got (N)" and the
+        // "X movies (Y untracked · Z wanted · …)" summary always agree with each other and
         // with the grid — previously these counted right after dedup, before the other filters
         // (distributor/compilation/VR/etc.) ran, so they silently drifted from what was on screen.
         // Previously deleted releases are counted before they're hidden, so the summary still
@@ -472,21 +473,13 @@ else
         }
 
         totalDeduplicatedCount = filteredExceptStatus.Count;
-        missingCount = filteredExceptStatus.Count(r => r.StatusClass == "missing");
-        inLibraryCount = filteredExceptStatus.Count(r => r.InLibrary);
+        untrackedCount = filteredExceptStatus.Count(r => HasStatus(r, StatusFilterOption.Untracked));
+        wantedCount = filteredExceptStatus.Count(r => HasStatus(r, StatusFilterOption.Wanted));
+        gotCount = filteredExceptStatus.Count(r => HasStatus(r, StatusFilterOption.Got));
 
-        if (statusFilter == StatusFilterOption.Missing)
-        {
-            working = filteredExceptStatus.Where(r => r.StatusClass == "missing");
-        }
-        else if (statusFilter == StatusFilterOption.InLibrary)
-        {
-            working = filteredExceptStatus.Where(r => r.InLibrary);
-        }
-        else
-        {
-            working = filteredExceptStatus;
-        }
+        working = statusFilter is { } status
+            ? filteredExceptStatus.Where(r => HasStatus(r, status))
+            : filteredExceptStatus;
 
         working = sortField switch
         {
@@ -522,6 +515,14 @@ else
         return keys;
     }
 
+    // The row's StatusClass for an untracked release is "missing" (docs/ui-guidelines.md, "Status color coding").
+    private static bool HasStatus(R18DevReleaseRow row, StatusFilterOption status) => row.StatusClass == status switch
+    {
+        StatusFilterOption.Got => "got",
+        StatusFilterOption.Wanted => "wanted",
+        _ => "missing",
+    };
+
     private void SetStatusFilter(StatusFilterOption? opt)
     {
         statusFilter = opt;
@@ -537,8 +538,9 @@ else
     private IReadOnlyList<FilterButtonOption> StatusFilterOptions => new[]
     {
         new FilterButtonOption($"All ({totalDeduplicatedCount})", statusFilter is null, EventCallback.Factory.Create(this, () => SetStatusFilter(null))),
-        new FilterButtonOption($"Missing ({missingCount})", statusFilter == StatusFilterOption.Missing, EventCallback.Factory.Create(this, () => SetStatusFilter(StatusFilterOption.Missing))),
-        new FilterButtonOption($"In Library ({inLibraryCount})", statusFilter == StatusFilterOption.InLibrary, EventCallback.Factory.Create(this, () => SetStatusFilter(StatusFilterOption.InLibrary))),
+        new FilterButtonOption($"Untracked ({untrackedCount})", statusFilter == StatusFilterOption.Untracked, EventCallback.Factory.Create(this, () => SetStatusFilter(StatusFilterOption.Untracked))),
+        new FilterButtonOption($"Wanted ({wantedCount})", statusFilter == StatusFilterOption.Wanted, EventCallback.Factory.Create(this, () => SetStatusFilter(StatusFilterOption.Wanted))),
+        new FilterButtonOption($"Got ({gotCount})", statusFilter == StatusFilterOption.Got, EventCallback.Factory.Create(this, () => SetStatusFilter(StatusFilterOption.Got))),
     };
 
     private IReadOnlyList<MultiSelectOption> StudioFilterOptions => availableMakers

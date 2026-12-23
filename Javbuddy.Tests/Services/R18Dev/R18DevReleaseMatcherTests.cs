@@ -38,7 +38,7 @@ public class R18DevReleaseMatcherTests
         var rows = new[]
         {
             new R18DevReleaseRow(Entry("MIDE-001DOD"), "deleted", "Previously Deleted", "/movies/MIDE-001DOD", "MIDE1"),
-            new R18DevReleaseRow(Entry("MIDE-001"), "missing", "Missing", "/movies/MIDE-001", "MIDE1"),
+            new R18DevReleaseRow(Entry("MIDE-001"), "missing", "Untracked", "/movies/MIDE-001", "MIDE1"),
         };
         var row = Assert.Single(R18DevReleaseMatcher.CollapseDuplicates(rows));
         Assert.Equal("MIDE-001", row.Movie.DvdId);
@@ -64,11 +64,11 @@ public class R18DevReleaseMatcherTests
     }
 
     [Fact]
-    public void Classify_UntrackedReleaseWithoutDate_LabelsItMissing()
+    public void Classify_UntrackedReleaseWithoutDate_LabelsItUntracked()
     {
         var row = Assert.Single(R18DevReleaseMatcher.Classify(new[] { Entry("MIDE-001") }, Array.Empty<Movie>()));
 
-        Assert.Equal("Missing", row.StatusLabel);
+        Assert.Equal("Untracked", row.StatusLabel);
     }
 
     [Fact]
@@ -89,6 +89,7 @@ public class R18DevReleaseMatcherTests
         var row = Assert.Single(R18DevReleaseMatcher.Classify(new[] { Entry("MIDE-001") }, new[] { Local("MIDE-001", MovieStatus.Missing) }));
 
         Assert.Equal("wanted", row.StatusClass);
+        Assert.Equal("Wanted", row.StatusLabel);
         Assert.True(row.InLibrary);
     }
 
@@ -116,6 +117,7 @@ public class R18DevReleaseMatcherTests
         var updated = R18DevReleaseMatcher.ApplyAddedMovie(rows, Local("MIDE-001", MovieStatus.Missing));
 
         Assert.Equal("wanted", updated.Single(r => r.Movie.DvdId == "MIDE-001").StatusClass);
+        Assert.Equal("Wanted", updated.Single(r => r.Movie.DvdId == "MIDE-001").StatusLabel);
         Assert.Equal("/movies/MIDE-001", updated.Single(r => r.Movie.DvdId == "MIDE-001").LinkUrl);
         Assert.Equal("missing", updated.Single(r => r.Movie.DvdId == "MIDE-002").StatusClass);
     }
