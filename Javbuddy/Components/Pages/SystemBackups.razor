@@ -193,7 +193,8 @@
             <p>
                 Restore the database from the backup made @restoring.Manifest.CreatedUtc.ToLocalTime().ToString("G")
                 (@restoring.Manifest.Movies.ToString("N0") movies)? Everything changed since then is lost. The current
-                database is first kept as a pre-restore backup, and the restore applies when Javbuddy restarts.
+                database is first kept as a pre-restore backup, and the restore applies when Javbuddy restarts. To undo a restore,
+                do it before Library Maintenance runs, or some images added since that backup will be missing.
             </p>
         </ChildContent>
         <FooterContent>
