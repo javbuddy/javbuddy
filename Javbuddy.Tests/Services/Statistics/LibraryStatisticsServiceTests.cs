@@ -85,6 +85,106 @@ public class LibraryStatisticsServiceTests
     }
 
     [Fact]
+    public async Task Get_TopTags_ShowASubtagWithItsParent()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var hair = new Tag { Name = "Hair" };
+            var skirt = new Tag { Name = "Skirt" };
+            var movies = Movies(3);
+            db.AddRange(movies);
+            db.AddRange(
+                Link(movies[..3], new Tag { Name = "Long hair", ParentTag = hair })
+                    .Concat(Link(movies[..2], new Tag { Name = "Long skirt", ParentTag = skirt }))
+                    .Concat(Link(movies[..1], hair)));
+            await db.SaveChangesAsync();
+        }
+
+        var stats = await Service(factory).GetAsync();
+
+        Assert.Equal([("Hair › Long hair", 3), ("Skirt › Long skirt", 2), ("Hair", 1)], stats.TopTags.Select(r => (r.Label, r.Count)));
+    }
+
+    [Fact]
+    public async Task Get_TopActors_KeepsActorsThatReadTheSameApart()
+    {
+        // The unique indexes refuse two actors with the same first and last name, but a blank last name isn't a missing
+        // one to them, while both show as just the first name.
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movies = Movies(3);
+            db.AddRange(movies);
+            db.AddRange(Link(movies[..2], new Actor { FirstName = "Aika" }).Concat(Link(movies, new Actor { FirstName = "Aika", LastName = "" })));
+            await db.SaveChangesAsync();
+        }
+
+        var stats = await Service(factory).GetAsync();
+
+        Assert.Equal([("Aika", 3), ("Aika", 2)], stats.TopActors.Select(r => (r.Label, r.Count)));
+    }
+
+    [Fact]
+    public async Task Get_TopLists_BreakTiesByIdAndLeavePlaceholdersOutBeforeTheCut()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movies = Movies(2);
+            db.AddRange(movies);
+            await db.SaveChangesAsync();
+            // Placeholders first, so they have the lowest ids and would fill the list if they counted.
+            for (var i = 0; i < 12; i++)
+            {
+                db.AddRange(Link(movies[..1], new Actor { FirstName = $"Unknown {i:D2}", LastName = "TOP-000", PlaceholderMovieId = movies[0].Id }));
+                await db.SaveChangesAsync();
+            }
+            // Saved one at a time and named backwards, so id order is neither the name order nor up to a batch insert.
+            for (var i = 0; i < 12; i++)
+            {
+                db.AddRange(Link(movies[..1], new Actor { FirstName = $"Actor {11 - i:D2}" }));
+                db.AddRange(Link(movies[..1], new Tag { Name = $"Tag {11 - i:D2}" }));
+                await db.SaveChangesAsync();
+            }
+            db.AddRange(Link(movies, new Actor { FirstName = "Most" }));
+            db.AddRange(Link(movies, new Tag { Name = "Most" }));
+            await db.SaveChangesAsync();
+        }
+
+        var stats = await Service(factory).GetAsync();
+
+        var tied = Enumerable.Range(0, 9).Select(i => 11 - i).ToList();
+        Assert.Equal(["Most", .. tied.Select(i => $"Actor {i:D2}")], stats.TopActors.Select(r => r.Label));
+        Assert.Equal(["Most", .. tied.Select(i => $"Tag {i:D2}")], stats.TopTags.Select(r => r.Label));
+    }
+
+    [Fact]
+    public async Task Get_CodecsAndRoots_BreakTiesByName()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.AddRange(new[] { ("/vr", "HEVC"), ("/b", "AV1"), ("/a", "VP9"), ("/jav", "AVC"), ("/vr", "HEVC") }
+                .Select((m, i) => new Movie { Code = $"TIE-{i:D3}", LocalFileSizeBytes = 1, LocalRootPath = m.Item1, MediaVideoCodec = m.Item2 }));
+            await db.SaveChangesAsync();
+        }
+
+        var stats = await Service(factory).GetAsync();
+
+        Assert.Equal(["HEVC", "AV1", "AVC", "VP9"], stats.ByCodec.Select(r => r.Label));
+        Assert.Equal(["/vr", "/a", "/b", "/jav"], stats.ByRoot.Select(r => r.Label));
+    }
+
+    private static Movie[] Movies(int count) => [.. Enumerable.Range(0, count).Select(i => new Movie { Code = $"TOP-{i:D3}" })];
+
+    private static IEnumerable<object> Link(IEnumerable<Movie> movies, Tag tag) =>
+        movies.Select(m => new MovieTag { Movie = m, Tag = tag });
+
+    private static IEnumerable<object> Link(IEnumerable<Movie> movies, Actor actor) =>
+        movies.Select(m => new MovieActor { Movie = m, Actor = actor });
+
+    [Fact]
     public async Task Get_AddedPerMonth_OnlyCoversTheLast12Months()
     {
         using var factory = new TestDbContextFactory();
