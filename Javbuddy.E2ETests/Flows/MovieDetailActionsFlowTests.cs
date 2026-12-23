@@ -69,6 +69,57 @@ public class MovieDetailActionsFlowTests
         }
     }
 
+    /// <summary>The clicked filter travels under an id in the address, which needs a real browser to check: it must be gone from
+    /// the address bar without breaking reload, back and forward, and two tabs clicking at once must each get their own.</summary>
+    [Fact]
+    public async Task ClickedFilters_StayInTheirOwnTab_AndLeaveTheAddressClean()
+    {
+        var movieA = await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-TABS-1", MovieStatus.Got);
+        var movieB = await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-TABS-2", MovieStatus.Got);
+        await using (var db = await fixture.DbFactory.CreateDbContextAsync())
+        {
+            (await db.Movies.FindAsync(movieA.Id))!.MetaStudio = "Tab Studio A";
+            (await db.Movies.FindAsync(movieB.Id))!.MetaStudio = "Tab Studio B";
+            await db.SaveChangesAsync();
+        }
+        var tabA = await fixture.NewPageAsync();
+        await tabA.GotoInteractiveAsync($"/movies/{movieA.Code}");
+        var home = new Uri(new Uri(tabA.Url), "/").ToString();
+        var studioA = tabA.GetByRole(AriaRole.Button, new() { Name = "Tab Studio A", Exact = true });
+
+        await studioA.ClickAsync();
+        await ExpectOnlyAsync(tabA, movieA);
+        await Expect(tabA).ToHaveURLAsync(home);
+
+        await tabA.ReloadAsync();
+        await ExpectOnlyAsync(tabA, movieA);
+
+        await tabA.GoBackAsync();
+        await studioA.WaitForInteractiveAsync();
+        await tabA.GoForwardAsync();
+        await ExpectOnlyAsync(tabA, movieA);
+        await Expect(tabA).ToHaveURLAsync(home);
+
+        await tabA.GoBackAsync();
+        await studioA.WaitForInteractiveAsync();
+        var tabB = await tabA.Context.NewPageAsync();
+        await tabB.GotoInteractiveAsync($"/movies/{movieB.Code}");
+        await Task.WhenAll(
+            studioA.ClickAsync(),
+            tabB.GetByRole(AriaRole.Button, new() { Name = "Tab Studio B", Exact = true }).ClickAsync());
+
+        await Expect(tabA).ToHaveURLAsync(home);
+        await Expect(tabB).ToHaveURLAsync(home);
+        await ExpectOnlyAsync(tabA, movieA);
+        await ExpectOnlyAsync(tabB, movieB);
+
+        static async Task ExpectOnlyAsync(IPage page, Movie movie)
+        {
+            await Expect(page.Locator(".poster-card")).ToHaveCountAsync(1);
+            await Expect(page.Locator(".poster-card")).ToContainTextAsync(movie.Code!);
+        }
+    }
+
     [Fact]
     public async Task ClickingStudioBadge_NavigatesToMoviesPageWithActiveStudioFilter()
     {

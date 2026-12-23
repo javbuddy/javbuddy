@@ -72,8 +72,7 @@
     // Opens the Movies page's r18.dev catalog narrowed to one series or label.
     private void BrowseCatalog((R18DevCatalogRef? Series, R18DevCatalogRef? Label) target)
     {
-        FilterNavigationState.SetPendingCatalogFilter(target.Series, target.Label);
-        Nav.NavigateTo("/");
+        Nav.NavigateTo(FilterNavigationState.SetPendingCatalogFilter(target.Series, target.Label));
     }
 
     private void BrowseRelated() => BrowseCatalog((Related.Series, null));
