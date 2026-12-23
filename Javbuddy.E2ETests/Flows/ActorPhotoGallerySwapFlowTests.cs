@@ -60,21 +60,30 @@ public class ActorPhotoGallerySwapFlowTests(E2EFixture fixture)
             await page.WaitForURLAsync($"**/movies/{movie.Code}**");
             await Expect(page.Locator(".actor-photo-gallery")).ToHaveCountAsync(0);
 
-            // Every frame from here on: a photo that was loaded before must have its src and be fully visible.
+            // Every frame from here on: a photo that was loaded before must have its src and be fully visible. The
+            // elements are counted as they're inserted, not per frame: the circuit can replace the prerendered tiles
+            // within one frame, and then no frame ever shows the first ones.
             await page.EvaluateAsync("""
                 () => {
-                    window.__swap = { blank: [], elements: 0, sampling: true };
-                    const seen = new WeakSet();
+                    const swap = window.__swap = { blank: [], elements: 0, checked: 0, sampling: true };
+                    const loadedTiles = () => [...document.querySelectorAll('.actor-photo-gallery .actor-photo-tile-img')]
+                        .filter(img => window.__loadedTiles.has(img.dataset.src));
+                    const inserted = new WeakSet();
+                    new MutationObserver(() => {
+                        for (const img of loadedTiles()) {
+                            if (!inserted.has(img)) { inserted.add(img); swap.elements++; }
+                        }
+                    }).observe(document, { childList: true, subtree: true });
                     const tick = () => {
-                        for (const img of document.querySelectorAll('.actor-photo-gallery .actor-photo-tile-img')) {
-                            if (!window.__loadedTiles.has(img.dataset.src)) continue;
-                            if (!seen.has(img)) { seen.add(img); window.__swap.elements++; }
+                        const tiles = loadedTiles();
+                        for (const img of tiles) {
                             const opacity = +getComputedStyle(img).opacity;
                             if (!img.getAttribute('src') || opacity < 0.99) {
-                                window.__swap.blank.push(`${img.dataset.src} src=${!!img.getAttribute('src')} opacity=${opacity.toFixed(2)}`);
+                                swap.blank.push(`${img.dataset.src} src=${!!img.getAttribute('src')} opacity=${opacity.toFixed(2)}`);
                             }
                         }
-                        if (window.__swap.sampling) requestAnimationFrame(tick);
+                        swap.checked = tiles.length;
+                        if (swap.sampling) requestAnimationFrame(tick);
                     };
                     requestAnimationFrame(tick);
                 }
@@ -86,6 +95,8 @@ public class ActorPhotoGallerySwapFlowTests(E2EFixture fixture)
             await page.WaitForTimeoutAsync(500);
             var blank = await page.EvaluateAsync<string[]>("() => { window.__swap.sampling = false; return window.__swap.blank; }");
 
+            // The last frame checked every photo, so "nothing went blank" isn't said of a gallery that wasn't there.
+            Assert.Equal(loadedCount, await page.EvaluateAsync<int>("() => window.__swap.checked"));
             Assert.True(blank.Length == 0, $"Already-shown photos went blank: {string.Join("; ", blank.Distinct().Take(5))}");
             await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
         }
