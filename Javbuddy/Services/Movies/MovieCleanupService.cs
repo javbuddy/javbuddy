@@ -530,11 +530,8 @@ public class MovieCleanupService(
     private static List<QueueCandidate> ExcludeFavoriteMetaActresses(List<QueueCandidate> movies, List<ActorMatching.ActorLookup> favoriteActors)
     {
         if (favoriteActors.Count == 0) return movies;
-        return movies.Where(m =>
-        {
-            if (string.IsNullOrWhiteSpace(m.MetaActresses)) return true;
-            var names = ActorMatching.SplitNames(m.MetaActresses).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            return names.Count == 0 || !favoriteActors.Any(fa => fa.Matches(names));
-        }).ToList();
+        // A lookup by name, not a scan over every favorite: the scan made the time grow with movies times favorites (#417).
+        var favorites = new ActorMatching.ActorIndex(favoriteActors);
+        return movies.Where(m => !ActorMatching.SplitNames(m.MetaActresses).Any(name => favorites.FindMatch(name) is not null)).ToList();
     }
 }
