@@ -185,6 +185,32 @@ public sealed class ClipActorRefreshDeadlockTests : IDisposable
         Assert.False(await check.SceneTags.AnyAsync(st => st.Tag.Name == "Old"));
     }
 
+    [PostgresFact]
+    public async Task ApplyingRules_ToASceneOfOneMovie_AndTheTagsOfAnother_DuringABatchRefresh_DoesNotDeadlock()
+    {
+        // The library pass does both in one transaction. Saving the movie tags first would lock the last movie and then go
+        // back to the first one for its scene.
+        var (first, last, _) = await SeedAsync();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var old = new Tag { Name = "Old" };
+            var target = new Tag { Name = "Target" };
+            db.AddRange(old, target);
+            await db.SaveChangesAsync();
+            db.TagReplacementRules.Add(new TagReplacementRule { SourceValue = "Old", TargetTagId = target.Id });
+            db.Scenes.Add(new Scene { MovieId = first, StartSeconds = 10, SceneTags = { new SceneTag { TagId = old.Id, PropagatesDown = true } } });
+            db.MovieTags.Add(new MovieTag { MovieId = last, TagId = old.Id, PropagatesDown = true });
+            await db.SaveChangesAsync();
+            await db.Movies.Where(m => m.Id == last).ExecuteUpdateAsync(s => s.SetProperty(m => m.MetaGenres, "Old"));
+        }
+
+        await RunBehindTheRefreshAsync(first, last, ApplyRulesAsync);
+
+        await using var check = await factory.CreateDbContextAsync();
+        Assert.Equal(["Target", "Target"], await check.Movies.Where(m => m.MetaGenres != null).Select(m => m.MetaGenres!).ToListAsync());
+        Assert.False(await check.Tags.AnyAsync(t => t.Name == "Old"));
+    }
+
     /// <summary>Queues the refresh, then the write, behind a lock on the first movie, and lets go.</summary>
     private async Task RunBehindTheRefreshAsync(int first, int last, Func<Task> write)
     {

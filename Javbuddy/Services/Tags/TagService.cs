@@ -301,6 +301,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
             return TagOperationResult.Fail("A tag cannot be its own parent.");
         }
 
+        using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
         var tag = await db.Tags.Include(t => t.Subtags).FirstOrDefaultAsync(t => t.Id == tagId, ct);
@@ -783,6 +784,9 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
     private async Task<TagOperationResult> AddTagToMovieCoreAsync(int movieId, int tagId, CancellationToken ct)
     {
+        // Until the genre text is saved too: the library pass goes by the text, so between the two saves it would take the
+        // new tag off again (and, below, put a removed one back).
+        using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
         // Tracked, so the new link raises the movie's version: a rescan working from the older tags then starts over
@@ -820,6 +824,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         await db.SaveChangesAsync(ct);
 
         await TagNormalization.SyncMetaGenresAsync(db, [movieId], ct);
+        catalog.Dispose();
 
         // Re-checks .nfo drift immediately rather than waiting for the next scheduled Library
         // Rescan (the genre comparison would otherwise only ever catch up on this movie's
@@ -834,6 +839,8 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
     private async Task<OperationResult> RemoveTagFromMovieCoreAsync(int movieId, int tagId, CancellationToken ct)
     {
+        // See AddTagToMovieCoreAsync.
+        using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         // Tracked for its version; see AddTagToMovieAsync.
         await db.Movies.FindAsync([movieId], ct);
@@ -859,6 +866,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         await db.SaveChangesAsync(ct);
 
         await TagNormalization.SyncMetaGenresAsync(db, [movieId], ct);
+        catalog.Dispose();
 
         // See AddTagToMovieAsync's matching comment: re-check .nfo drift immediately instead of
         // only on the next scheduled Library Rescan.
@@ -869,6 +877,8 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
     public async Task<OperationResult> RemoveTagFromMovieAndClipsAsync(int movieId, int tagId, CancellationToken ct = default)
     {
+        // See AddTagToMovieCoreAsync.
+        using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
         if (!await db.MovieTags.AnyAsync(mt => mt.MovieId == movieId && mt.TagId == tagId, ct))
@@ -898,6 +908,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         await db.MovieTags.Where(mt => mt.MovieId == movieId && mt.TagId == tagId && !mt.IsExplicit && !mt.FromClips).ExecuteDeleteAsync(ct);
 
         await TagNormalization.SyncMetaGenresAsync(db, [movieId], ct);
+        catalog.Dispose();
         await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
 
         return OperationResult.Ok();
@@ -948,6 +959,8 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
     public async Task<OperationResult> SetMovieTagPropagatesDownAsync(int movieId, int tagId, bool propagatesDown, CancellationToken ct = default)
     {
+        // The library pass moves the toggle to a rule's target tag, so this goes before or after it.
+        using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var link = await db.MovieTags.Include(mt => mt.Tag).FirstOrDefaultAsync(mt => mt.MovieId == movieId && mt.TagId == tagId, ct);
         if (link is not { IsExplicit: true } || link.Tag.IsActorTag)
