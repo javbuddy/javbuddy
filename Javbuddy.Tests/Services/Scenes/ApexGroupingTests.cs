@@ -96,7 +96,7 @@ public class ApexGroupingTests
         Assert.Equal(a1, (await service.GetApexesAsync(movieId))[1].GroupLeaderId);
 
         // Shrink default to 2s/2s: 100 [98,102] and 109 [107,111] no longer overlap.
-        var error = await settings.SaveAsync(new ApexPlaybackSettings { LeadInSeconds = 2, TailSeconds = 2 });
+        var error = await settings.SaveAsync(leadInSeconds: 2, tailSeconds: 2);
         Assert.Null(error);
 
         var apexes = await service.GetApexesAsync(movieId);
@@ -104,7 +104,7 @@ public class ApexGroupingTests
         Assert.True(apexes.Single(a => a.Id == a2).GroupWithPrevious); // the opt-in survives
 
         // Back to 5s/5s: the kept opt-in groups them again.
-        Assert.Null(await settings.SaveAsync(new ApexPlaybackSettings { LeadInSeconds = 5, TailSeconds = 5 }));
+        Assert.Null(await settings.SaveAsync(leadInSeconds: 5, tailSeconds: 5));
         Assert.Equal(a1, (await service.GetApexesAsync(movieId)).Single(a => a.Id == a2).GroupLeaderId);
     }
 

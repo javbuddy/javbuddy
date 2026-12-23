@@ -92,14 +92,10 @@
 <div class="card mt-4" style="max-width: 640px;">
     <div class="card-body">
         <h5 class="card-title">Apex playback</h5>
-        @if (apexPlayback is not null)
+        @if (apexPlaybackLoaded)
         {
-            @WindowField("apex-lead-in-seconds", nameof(ApexPlaybackSettings.LeadInSeconds), "Lead-in (seconds)", 0, apexWindow.LeadInSeconds, apexPlayback.LeadInSeconds, OnApexLeadInChanged)
-            @WindowField("apex-tail-seconds", nameof(ApexPlaybackSettings.TailSeconds), "Tail (seconds)", 1, apexWindow.TailSeconds, apexPlayback.TailSeconds, OnApexTailChanged)
-            @if (apexPlaybackError is not null)
-            {
-                <div class="text-danger mb-2">@apexPlaybackError</div>
-            }
+            @WindowField("apex-lead-in-seconds", nameof(ApexPlaybackSettings.LeadInSeconds), "Lead-in (seconds)", 0, leadIn, seconds => ApexPlayback.SaveAsync(leadInSeconds: seconds))
+            @WindowField("apex-tail-seconds", nameof(ApexPlaybackSettings.TailSeconds), "Tail (seconds)", 1, tail, seconds => ApexPlayback.SaveAsync(tailSeconds: seconds))
         }
         <p class="text-muted mb-0">
             Clicking an apex starts playback this long before it, and an apex's clip on the Scenes wall runs
@@ -114,28 +110,43 @@
     private bool apexCountdownOn;
     private int apexCountdownSeconds = ApexRanges.DefaultCountdownSeconds;
     private IReadOnlyList<ActorDetailSection> actorDetailSections = ActorDetailSectionOrder.Default;
-    private ApexPlaybackSettings? apexPlayback;
-    private ApexWindow apexWindow = ApexWindow.Default;
-    private string? apexPlaybackError;
+    private bool apexPlaybackLoaded;
+    private readonly WindowSide leadIn = new();
+    private readonly WindowSide tail = new();
+
+    /// <summary>One side of the apex window as its box shows it: what was last entered, valid or not.</summary>
+    private sealed class WindowSide
+    {
+        public string? Text { get; set; }
+        public string? Error { get; set; }
+        public int Edits { get; set; }
+    }
 
     protected override async Task OnInitializedAsync()
     {
-        apexPlayback = await ApexPlayback.GetStoredAsync();
-        apexWindow = await ApexPlayback.GetEffectiveAsync();
+        // The effective value: a side that differs from its stored one is set by the environment, and read-only.
+        var window = await ApexPlayback.GetEffectiveAsync();
+        leadIn.Text = Format(window.LeadInSeconds);
+        tail.Text = Format(window.TailSeconds);
+        apexPlaybackLoaded = true;
     }
 
-    private RenderFragment WindowField(string id, string field, string label, double min, double effectiveValue, double storedValue,
-        Func<ChangeEventArgs, Task> onChange) => @<div class="mb-2">
+    private RenderFragment WindowField(string id, string field, string label, double min, WindowSide side,
+        Func<double, Task<string?>> save) => @<div class="mb-2">
         <label class="form-label" for="@id">@label</label>
         @if (ApexPlayback.IsSetByEnvironment(field))
         {
-            <input class="form-control" style="max-width: 120px;" type="number" id="@id" value="@Format(effectiveValue)" disabled />
+            <input class="form-control" style="max-width: 120px;" type="number" id="@id" value="@side.Text" disabled />
             <div class="form-text">Set by the <code>ApexPlayback__@field</code> environment variable.</div>
         }
         else
         {
             <input class="form-control" style="max-width: 120px;" type="number" id="@id" step="any"
-                   min="@Format(min)" max="@Format(ApexRanges.MaxWindowSeconds)" value="@Format(storedValue)" @onchange="onChange" />
+                   min="@Format(min)" max="@Format(ApexRanges.MaxWindowSeconds)" @bind:get="side.Text" @bind:set="text => SaveApexPlaybackAsync(side, text, save)" />
+        }
+        @if (side.Error is not null)
+        {
+            <div class="text-danger">@side.Error</div>
         }
     </div>;
 
@@ -213,31 +224,22 @@
         }
     }
 
-    private Task OnApexLeadInChanged(ChangeEventArgs e) =>
-        SaveApexPlaybackAsync(e, (settings, seconds) => settings.LeadInSeconds = seconds);
-
-    private Task OnApexTailChanged(ChangeEventArgs e) =>
-        SaveApexPlaybackAsync(e, (settings, seconds) => settings.TailSeconds = seconds);
-
-    private async Task SaveApexPlaybackAsync(ChangeEventArgs e, Action<ApexPlaybackSettings, double> set)
+    private async Task SaveApexPlaybackAsync(WindowSide side, string? text, Func<double, Task<string?>> save)
     {
-        if (apexPlayback is null) return;
-        if (!double.TryParse(e.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds))
+        // Saving regroups the apexes, so it can finish after the same box was changed again: it leaves the box
+        // alone, and its outcome counts only for the newest change.
+        var edit = ++side.Edits;
+        side.Text = text;
+        if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds))
         {
-            apexPlaybackError = "Enter a number of seconds.";
+            side.Error = "Enter a number of seconds.";
             return;
         }
-        var edited = new ApexPlaybackSettings { Id = apexPlayback.Id, LeadInSeconds = apexPlayback.LeadInSeconds, TailSeconds = apexPlayback.TailSeconds };
-        set(edited, seconds);
-        await UiGuard.RunAsync(async () =>
+        void SetError(string? error)
         {
-            apexPlaybackError = await ApexPlayback.SaveAsync(edited);
-            if (apexPlaybackError is null)
-            {
-                apexPlayback = edited;
-                apexWindow = await ApexPlayback.GetEffectiveAsync();
-            }
-        }, Logger, e => apexPlaybackError = e, "Could not save the apex playback window");
+            if (edit == side.Edits) side.Error = error;
+        }
+        await UiGuard.RunAsync(async () => SetError(await save(seconds)), Logger, SetError, "Could not save the apex playback window");
     }
 
     private Task MoveActorDetailSectionAsync(int index, int direction) =>
