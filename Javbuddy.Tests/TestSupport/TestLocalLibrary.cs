@@ -59,7 +59,6 @@ public sealed class TestLocalLibrary : ITestLocalLibrary
     public Task<(string? Root, string? Folder)> ResolveMovieFolderWithRootAsync(string code, CancellationToken ct = default) => folders.ResolveMovieFolderWithRootAsync(code, ct);
 
     public Task<string?> GetRawNfoAsync(string code, CancellationToken ct = default) => nfo.GetRawNfoAsync(code, ct);
-    public Task<string?> SaveRawNfoAsync(string code, string content, CancellationToken ct = default) => nfo.SaveRawNfoAsync(code, content, ct);
     public Task<bool> CreateNfoAsync(string code, string content, CancellationToken ct = default) => nfo.CreateNfoAsync(code, content, ct);
     public Task<ConditionalNfoSaveResult> SaveRawNfoIfUnchangedAsync(string code, string expectedContent, string content, CancellationToken ct = default) => nfo.SaveRawNfoIfUnchangedAsync(code, expectedContent, content, ct);
     public Task<List<LocalActorMetadata>> GetMovieActorsAsync(string code, CancellationToken ct = default) => nfo.GetMovieActorsAsync(code, ct);

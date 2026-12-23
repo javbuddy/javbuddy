@@ -3,6 +3,7 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Tests.TestSupport;
@@ -2114,7 +2115,7 @@ public class NfoSyncServiceTests
         await service.CheckMovieNfoConflictAsync(movieId);
 
         // A hand edit through Edit .nfo is still an edit to the file, not to Javbuddy's data.
-        Assert.NotNull(await client.SaveRawNfoAsync("DRF-001", "<movie><title>Title C</title><plot>Plot A</plot><actor><name>Mikami Yua</name></actor></movie>"));
+        Assert.Equal(ConditionalNfoSaveResult.Saved, await client.SaveRawNfoIfUnchangedAsync("DRF-001", await File.ReadAllTextAsync(nfoPath), "<movie><title>Title C</title><plot>Plot A</plot><actor><name>Mikami Yua</name></actor></movie>"));
         await service.CheckMovieNfoConflictAsync(movieId);
 
         var reloaded = Reload(factory, movieId);
@@ -2300,7 +2301,7 @@ public class NfoSyncServiceTests
         var (service, client, movieId, nfoPath) = await SeedDriftMovieAsync(factory, root);
         await service.CheckMovieNfoConflictAsync(movieId);
         const string edited = "<movie><title>Title C</title><plot>Plot A</plot><actor><name>Mikami Yua</name></actor></movie>";
-        Assert.NotNull(await client.SaveRawNfoAsync("DRF-001", edited));
+        Assert.Equal(ConditionalNfoSaveResult.Saved, await client.SaveRawNfoIfUnchangedAsync("DRF-001", await File.ReadAllTextAsync(nfoPath), edited));
         await service.CheckMovieNfoConflictAsync(movieId);
         Assert.Equal(NfoDriftKind.ExternalEdit, Reload(factory, movieId).NfoDriftKind);
 
