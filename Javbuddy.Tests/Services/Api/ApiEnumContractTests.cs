@@ -17,8 +17,8 @@ public class ApiEnumContractTests
     private static IEnumerable<Type> ContractTypes() => App.GetTypes().Where(t =>
         t.IsPublic && (t.Namespace == typeof(ApiMappers).Namespace || t.Namespace == typeof(McpMappers).Namespace)
         && t.GetMethod("<Clone>$") is not null
-        // In-process only, never serialized: an operation's error (answered as ProblemDetails) and a parsed PATCH.
-        && t != typeof(ApiError) && t != typeof(MovieFileEdit));
+        // In-process only, never serialized: an operation's error (answered as ProblemDetails).
+        && t != typeof(ApiError));
 
     private static Type Unwrap(Type type)
     {

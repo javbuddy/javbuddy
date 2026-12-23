@@ -16,7 +16,7 @@ namespace Javbuddy.Services.Movies;
 /// core movie field it's allowed to edit (README's "Non-goals": no MediaInfo-probed technical
 /// fields, no external integration IDs). Saving only ever updates the DB — never the local .nfo
 /// directly — so <see cref="Title"/> (Javbuddy-only, no .nfo counterpart at all) isn't
-/// functionally different from the rest here (as is <see cref="ContentType"/>, where null leaves it unchanged); what differs is that the other eight feed
+/// functionally different from the rest here (as are <see cref="ContentType"/> and <see cref="Versions"/>, where null leaves them unchanged); what differs is that the other eight feed
 /// NfoSyncService's .nfo-drift check (CheckMovieNfoConflictAsync), surfacing a "Resolve .nfo
 /// Conflict" the user reviews as a diff and applies (or not) themselves, the same way the cast
 /// editing and the tag editing already work. Movie.Notes isn't edited here, so saving
@@ -31,7 +31,18 @@ public sealed record MovieMetadataUpdate(
     string? MetaSeries,
     string? MetaDirector,
     string? MetaDescription,
-    MovieContentType? ContentType = null);
+    MovieContentType? ContentType = null,
+    IReadOnlyList<MovieVersionPick>? Versions = null);
+
+/// <summary>What the metadata editor's pickers say about one version. <paramref name="VrPinned"/> false is "Auto" (the
+/// VR format is detected, <paramref name="VrType"/> is null); true with a null <paramref name="VrType"/> is flat
+/// video. <paramref name="VersionLabel"/> is the version's name in the form, to say which one is gone.</summary>
+public sealed record MovieVersionPick(int FileId, string VersionLabel, MovieContentType ContentType, bool VrPinned, string? VrType);
+
+/// <summary>An edit of one version: each part is applied only when set. <see cref="VrType"/> applies when
+/// <see cref="SetVrType"/> (null there means flat video) and is pinned so a library refresh keeps it;
+/// <see cref="DetectVr"/> goes back to the detected format.</summary>
+public sealed record MovieFileEdit(bool SetPrimary = false, bool SetVrType = false, string? VrType = null, bool DetectVr = false, MovieContentType? ContentType = null);
 
 /// <summary>Result of FetchJavinizerMetadataAsync — the "Refresh with Javinizer" field picker's
 /// fetch step, which makes no DB changes; <see cref="Scraped"/> is held in memory by the
@@ -134,7 +145,8 @@ public interface IMovieService
     /// never writes into the library).</summary>
     /// <param name="loaded">The values the edit started from (the modal's when it opened, a PATCH's when it was read).
     /// Only the fields that differ from them are written, and when one of those was changed elsewhere since, nothing is
-    /// saved and the result is a conflict (<see cref="OperationResult.IsConflict"/>). Null writes every field.</param>
+    /// saved and the result is a conflict (<see cref="OperationResult.IsConflict"/>). The same goes for each version's
+    /// content type and VR format, and for a version edited here that is gone. Null writes every field.</param>
     Task<OperationResult> UpdateMetadataAsync(int movieId, MovieMetadataUpdate update, bool createMissingNfo = true, MovieMetadataUpdate? loaded = null, CancellationToken ct = default);
 
     /// <summary>Writes a new .nfo from the movie's stored metadata when its folder has none, then marks the metadata
@@ -161,17 +173,11 @@ public interface IMovieService
     /// the movie's files.</summary>
     Task<OperationResult> SetPrimaryFileAsync(int movieId, int fileId, CancellationToken ct = default);
 
-    /// <summary>Sets one version's VR / 3D format by hand: <paramref name="vrType"/> is
-    /// one of VrFormat.All, or null for flat video, pinned so a library refresh keeps it. With
-    /// <paramref name="detect"/> the version goes back to being detected (vrType is ignored). Only
-    /// Javbuddy's own data changes; the file isn't renamed. Fails when fileId isn't one of the
-    /// movie's files or vrType isn't a known format.</summary>
-    Task<OperationResult> SetVrTypeAsync(int movieId, int fileId, string? vrType, bool detect = false, CancellationToken ct = default);
-
-    /// <summary>Sets one version's content type (e.g. a censored and a decensored version of the same movie). The
-    /// primary version's value is mirrored onto the movie. Only Javbuddy's own data changes. Fails when fileId isn't
-    /// one of the movie's files or contentType isn't a defined value.</summary>
-    Task<OperationResult> SetFileContentTypeAsync(int movieId, int fileId, MovieContentType contentType, CancellationToken ct = default);
+    /// <summary>Applies every part of <paramref name="edit"/> to one of the movie's versions in a single save, so a
+    /// refusal leaves nothing applied. A new primary is pinned and synced as <see cref="SetPrimaryFileAsync"/> says; the
+    /// primary version's content type and VR format are mirrored onto the movie. Only Javbuddy's own data changes; the
+    /// file isn't renamed. Fails when fileId isn't one of the movie's files, or a value isn't a known one.</summary>
+    Task<OperationResult> UpdateFileAsync(int movieId, int fileId, MovieFileEdit edit, CancellationToken ct = default);
 }
 
 /// <summary>Mutations for MovieDetail.razor's toolbar actions — extracted so the page doesn't
@@ -187,83 +193,71 @@ public class MovieService(
     IActorImageCacheService actorImageCache,
     IActorPhotoService actorPhotos) : IMovieService
 {
-    public Task<OperationResult> SetVrTypeAsync(int movieId, int fileId, string? vrType, bool detect = false, CancellationToken ct = default) =>
-        MovieConcurrency.RunAsync(() => SetVrTypeCoreAsync(movieId, fileId, vrType, detect, ct));
+    public Task<OperationResult> SetPrimaryFileAsync(int movieId, int fileId, CancellationToken ct = default) =>
+        UpdateFileAsync(movieId, fileId, new MovieFileEdit(SetPrimary: true), ct);
 
-    private async Task<OperationResult> SetVrTypeCoreAsync(int movieId, int fileId, string? vrType, bool detect, CancellationToken ct)
+    public async Task<OperationResult> UpdateFileAsync(int movieId, int fileId, MovieFileEdit edit, CancellationToken ct = default)
     {
-        if (!detect && vrType is not null && !VrFormat.All.Contains(vrType))
+        if (InvalidVersionValue(edit.ContentType, edit.SetVrType ? edit.VrType : null) is { } invalid)
         {
-            return new OperationResult(false, $"Unknown VR format \"{vrType}\".");
+            return OperationResult.Fail(invalid);
         }
 
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var movie = await db.Movies.Include(m => m.MovieFiles).FirstOrDefaultAsync(m => m.Id == movieId, ct);
-        var file = movie?.MovieFiles.FirstOrDefault(f => f.Id == fileId);
-        if (movie is null || file is null)
+        ClipMediaSource? previousMain = null;
+        var saved = await MovieConcurrency.RunAsync(async () =>
         {
-            return new OperationResult(false, "That version no longer exists.");
-        }
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
+            var movie = await db.Movies.Include(m => m.MovieFiles).FirstOrDefaultAsync(m => m.Id == movieId, ct);
+            var file = movie?.MovieFiles.FirstOrDefault(f => f.Id == fileId);
+            if (movie is null || file is null)
+            {
+                return OperationResult.Fail("That version no longer exists.");
+            }
 
-        file.VrTypePinned = !detect;
-        if (!detect) file.VrType = vrType;
-        LocalLibraryMetadataMapper.ApplyVrFormats(movie);
-        await db.SaveChangesAsync(ct);
+            if (edit.ContentType is { } contentType) SetContentType(movie, file, contentType);
+            if (edit.SetVrType || edit.DetectVr) SetVrFormat(movie, file, pinned: !edit.DetectVr, edit.VrType);
+            // Last: it copies the version's content type and VR format onto the movie.
+            if (edit.SetPrimary)
+            {
+                var previous = ClipMediaSource.From(movie.MovieFiles);
+                previousMain = previous;
+                foreach (var other in movie.MovieFiles)
+                {
+                    other.IsPrimary = other == file;
+                    other.IsPrimaryPinned = other == file;
+                }
+                LocalLibraryMetadataMapper.SyncPrimaryFileToMovie(movie, file, movie.MovieFiles.Count, movie.MovieFiles.Sum(f => f.FileSizeBytes));
+                await mainVideoChanged.RecordPreviousFileAsync(movieId, previous, ClipMediaSource.From(movie.MovieFiles), ct);
+            }
+            await db.SaveChangesAsync(ct);
+            return OperationResult.Ok();
+        });
+        if (!saved.Success) return saved;
+
         movieChangeNotifier.NotifyChanged();
-        return new OperationResult(true);
+        if (previousMain is { } replaced) await mainVideoChanged.OnMovieFilesChangedAsync(movieId, replaced, pickedByUser: true, ct);
+        return saved;
     }
 
-    public Task<OperationResult> SetFileContentTypeAsync(int movieId, int fileId, MovieContentType contentType, CancellationToken ct = default) =>
-        MovieConcurrency.RunAsync(() => SetFileContentTypeCoreAsync(movieId, fileId, contentType, ct));
+    /// <summary>Why a version can't get these values, or null when it can.</summary>
+    private static string? InvalidVersionValue(MovieContentType? contentType, string? vrType) =>
+        contentType is { } type && !Enum.IsDefined(type) ? $"Unknown content type \"{type}\"."
+        : vrType is not null && !VrFormat.All.Contains(vrType) ? $"Unknown VR format \"{vrType}\"."
+        : null;
 
-    private async Task<OperationResult> SetFileContentTypeCoreAsync(int movieId, int fileId, MovieContentType contentType, CancellationToken ct)
+    /// <summary>The primary version's content type is the movie's.</summary>
+    private static void SetContentType(Movie movie, MovieFile file, MovieContentType contentType)
     {
-        if (!Enum.IsDefined(contentType))
-        {
-            return new OperationResult(false, $"Unknown content type \"{contentType}\".");
-        }
-
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var movie = await db.Movies.Include(m => m.MovieFiles).FirstOrDefaultAsync(m => m.Id == movieId, ct);
-        var file = movie?.MovieFiles.FirstOrDefault(f => f.Id == fileId);
-        if (movie is null || file is null)
-        {
-            return new OperationResult(false, "That version no longer exists.");
-        }
-
         file.ContentType = contentType;
         if (file.IsPrimary) movie.ContentType = contentType;
-        await db.SaveChangesAsync(ct);
-        movieChangeNotifier.NotifyChanged();
-        return new OperationResult(true);
     }
 
-    public Task<OperationResult> SetPrimaryFileAsync(int movieId, int fileId, CancellationToken ct = default) =>
-        MovieConcurrency.RunAsync(() => SetPrimaryFileCoreAsync(movieId, fileId, ct));
-
-    private async Task<OperationResult> SetPrimaryFileCoreAsync(int movieId, int fileId, CancellationToken ct)
+    /// <summary>An unpinned format is detected again, and the primary version's is the movie's.</summary>
+    private static void SetVrFormat(Movie movie, MovieFile file, bool pinned, string? vrType)
     {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var movie = await db.Movies.Include(m => m.MovieFiles).FirstOrDefaultAsync(m => m.Id == movieId, ct);
-        var primary = movie?.MovieFiles.FirstOrDefault(f => f.Id == fileId);
-        if (movie is null || primary is null)
-        {
-            return new OperationResult(false, "That version no longer exists.");
-        }
-
-        var previousMain = ClipMediaSource.From(movie.MovieFiles);
-        foreach (var file in movie.MovieFiles)
-        {
-            file.IsPrimary = file == primary;
-            file.IsPrimaryPinned = file == primary;
-        }
-        LocalLibraryMetadataMapper.SyncPrimaryFileToMovie(movie, primary, movie.MovieFiles.Count, movie.MovieFiles.Sum(f => f.FileSizeBytes));
-        await mainVideoChanged.RecordPreviousFileAsync(movieId, previousMain, ClipMediaSource.From(movie.MovieFiles), ct);
-        await db.SaveChangesAsync(ct);
-        movieChangeNotifier.NotifyChanged();
-
-        await mainVideoChanged.OnMovieFilesChangedAsync(movieId, previousMain, pickedByUser: true, ct);
-        return new OperationResult(true);
+        file.VrTypePinned = pinned;
+        if (pinned) file.VrType = vrType;
+        LocalLibraryMetadataMapper.ApplyVrFormats(movie);
     }
 
     public Task ToggleStatusAsync(int movieId, CancellationToken ct = default) =>
@@ -495,6 +489,13 @@ public class MovieService(
 
     public async Task<OperationResult> UpdateMetadataAsync(int movieId, MovieMetadataUpdate update, bool createMissingNfo = true, MovieMetadataUpdate? loaded = null, CancellationToken ct = default)
     {
+        // Only the versions whose pickers were changed, so nothing about the others can refuse the save.
+        var versions = (update.Versions ?? []).Except(loaded?.Versions ?? []).ToList();
+        if (versions.Select(v => InvalidVersionValue(v.ContentType, v.VrType)).FirstOrDefault(e => e is not null) is { } invalid)
+        {
+            return OperationResult.Fail(invalid);
+        }
+
         string? code = null;
         var saved = await MovieConcurrency.RunAsync(async () =>
         {
@@ -505,7 +506,12 @@ public class MovieService(
                 return OperationResult.Fail("Movie not found.");
             }
 
-            var changedElsewhere = ApplyMetadata(movie, update, loaded);
+            if (versions.FirstOrDefault(v => movie.MovieFiles.All(f => f.Id != v.FileId)) is { } gone)
+            {
+                return OperationResult.ChangedElsewhere($"The version \"{gone.VersionLabel}\" you changed no longer exists, so nothing was saved. Reload the movie and try again.");
+            }
+
+            var changedElsewhere = ApplyMetadata(movie, update, loaded, versions);
             if (changedElsewhere.Count > 0)
             {
                 return OperationResult.ChangedElsewhere(
@@ -543,8 +549,9 @@ public class MovieService(
     }
 
     /// <summary>Sets the fields the edit changed from <paramref name="loaded"/> (every field without it), and names the
-    /// ones among them that hold neither the loaded value nor the new one: somebody else changed those.</summary>
-    private static List<string> ApplyMetadata(Movie movie, MovieMetadataUpdate update, MovieMetadataUpdate? loaded)
+    /// ones among them that hold neither the loaded value nor the new one: somebody else changed those.
+    /// <paramref name="versions"/> are the version pickers to apply, all of versions the movie has.</summary>
+    private static List<string> ApplyMetadata(Movie movie, MovieMetadataUpdate update, MovieMetadataUpdate? loaded, IReadOnlyList<MovieVersionPick> versions)
     {
         var changedElsewhere = new List<string>();
         void Apply<T>(string name, Func<MovieMetadataUpdate, T> read, T stored, Action<T> set)
@@ -583,6 +590,16 @@ public class MovieService(
                 var primary = movie.MovieFiles.FirstOrDefault(f => f.IsPrimary);
                 if (primary is not null) primary.ContentType = v.Value;
             });
+        }
+        foreach (var fileId in versions.Select(v => v.FileId))
+        {
+            var file = movie.MovieFiles.First(f => f.Id == fileId);
+            var ofVersion = movie.MovieFiles.Count > 1 ? $" of version \"{file.VersionTag}\"" : "";
+            MovieVersionPick Pick(MovieMetadataUpdate form) => form.Versions!.First(v => v.FileId == fileId);
+
+            Apply("content type" + ofVersion, u => Pick(u).ContentType, file.ContentType, v => SetContentType(movie, file, v));
+            // A detected format may change by itself: that's still "Auto".
+            Apply<(bool Pinned, string? VrType)>("VR format" + ofVersion, u => (Pick(u).VrPinned, Pick(u).VrType), (file.VrTypePinned, file.VrTypePinned ? file.VrType : null), v => SetVrFormat(movie, file, v.Pinned, v.VrType));
         }
         return changedElsewhere;
     }

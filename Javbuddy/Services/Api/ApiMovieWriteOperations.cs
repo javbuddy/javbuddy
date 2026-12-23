@@ -232,18 +232,10 @@ public static class ApiMovieWriteOperations
             return ApiError.Invalid(errors);
         }
 
-        // In the metadata editor's order: content type, then VR format; then primary, which syncs the movie from it.
-        if (edit.ContentType is { } contentType && await movies.SetFileContentTypeAsync(id, fileId, contentType, ct) is { Success: false } typeFailed)
+        var result = await movies.UpdateFileAsync(id, fileId, edit, ct);
+        if (!result.Success)
         {
-            return ApiError.Refused(typeFailed);
-        }
-        if ((edit.SetVrType || edit.DetectVr) && await movies.SetVrTypeAsync(id, fileId, edit.VrType, edit.DetectVr, ct) is { Success: false } vrFailed)
-        {
-            return ApiError.Refused(vrFailed);
-        }
-        if (edit.SetPrimary && await movies.SetPrimaryFileAsync(id, fileId, ct) is { Success: false } primaryFailed)
-        {
-            return ApiError.Refused(primaryFailed);
+            return ApiError.Refused(result);
         }
 
         return await ApiMovieOperations.GetVersionsAsync(id, details, ct);
