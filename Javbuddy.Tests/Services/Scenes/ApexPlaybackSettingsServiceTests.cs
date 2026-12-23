@@ -84,6 +84,23 @@ public class ApexPlaybackSettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task SaveAsync_WhenBothStoredSidesAreInvalid_EachCanStillBeCorrected()
+    {
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            db.ApexPlaybackSettings.Add(new ApexPlaybackSettings { LeadInSeconds = -1, TailSeconds = 0 });
+            await db.SaveChangesAsync();
+        }
+        var service = Service();
+
+        Assert.Null(await service.SaveAsync(leadInSeconds: 3));
+        Assert.Contains("tail", await service.SaveAsync(tailSeconds: 0));
+        Assert.Null(await service.SaveAsync(tailSeconds: 10));
+
+        Assert.Equal(new ApexWindow(3, 10), await service.GetEffectiveAsync());
+    }
+
+    [Fact]
     public async Task EachEnvironmentVariable_OverridesJustItsOwnField_AndAnInvalidOneIsIgnored()
     {
         await Service().SaveAsync(leadInSeconds: 3, tailSeconds: 10);

@@ -73,11 +73,37 @@ public class SettingsUiTests : BunitContext
         });
     }
 
-    private void AssertStoredAndShown(IRenderedComponent<SettingsUi> cut, double leadIn, double tail)
+    [Fact]
+    public void ApexPlayback_ASaveFinishingAfterTheSameSideWasChangedAgain_LeavesTheNewerEntryAndItsError()
+    {
+        var cut = Render<SettingsUi>();
+        var release = new TaskCompletionSource();
+        afterSave.Gate = release.Task;
+
+        cut.Find("#apex-lead-in-seconds").Change("3");
+        cut.Find("#apex-lead-in-seconds").Change("-1");
+        // Queued behind the first save, so once it is stored that one is done too.
+        cut.Find("#apex-tail-seconds").Change("12");
+        release.SetResult();
+
+        cut.WaitForAssertion(() =>
+        {
+            AssertStored(3, 12);
+            Assert.Equal("-1", cut.Find("#apex-lead-in-seconds").GetAttribute("value"));
+            Assert.Contains("lead-in must be between 0 and 300", cut.Find(".text-danger").TextContent);
+        });
+    }
+
+    private void AssertStored(double leadIn, double tail)
     {
         using var db = dbFactory.CreateDbContext();
         var row = Assert.Single(db.ApexPlaybackSettings);
         Assert.Equal((leadIn, tail), (row.LeadInSeconds, row.TailSeconds));
+    }
+
+    private void AssertStoredAndShown(IRenderedComponent<SettingsUi> cut, double leadIn, double tail)
+    {
+        AssertStored(leadIn, tail);
         Assert.Equal(leadIn.ToString(CultureInfo.InvariantCulture), cut.Find("#apex-lead-in-seconds").GetAttribute("value"));
         Assert.Equal(tail.ToString(CultureInfo.InvariantCulture), cut.Find("#apex-tail-seconds").GetAttribute("value"));
     }

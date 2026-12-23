@@ -31,7 +31,7 @@ public interface IApexPlaybackSettingsService
     Task<ApexPlaybackSettings> GetStoredAsync(CancellationToken ct = default);
 
     /// <summary>Saves the sides given, leaving a null one as stored, and regroups overlapping apexes by the new
-    /// window; returns an error message when the resulting window is invalid, else null.</summary>
+    /// window; returns an error message when a side given is invalid, else null.</summary>
     Task<string?> SaveAsync(double? leadInSeconds = null, double? tailSeconds = null, CancellationToken ct = default);
 
     /// <summary>Brings every movie's apex overlap groups in step with the default window in effect. Run on save
@@ -68,11 +68,11 @@ public sealed class ApexPlaybackSettingsService(IDbContextFactory<AppDbContext> 
 
     public async Task<string?> SaveAsync(double? leadInSeconds = null, double? tailSeconds = null, CancellationToken ct = default)
     {
+        // Only what is being saved: an invalid stored side must not keep the other from being changed.
+        if (ApexRanges.ValidateWindow(leadInSeconds, tailSeconds) is { } error) return error;
         await SaveLock.WaitAsync(ct);
         try
         {
-            var stored = await GetStoredAsync(ct);
-            if (ApexRanges.ValidateWindow(leadInSeconds ?? stored.LeadInSeconds, tailSeconds ?? stored.TailSeconds) is { } error) return error;
             await repository.UpdateAsync(() => new ApexPlaybackSettings(), row =>
             {
                 row.LeadInSeconds = leadInSeconds ?? row.LeadInSeconds;
