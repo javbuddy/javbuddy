@@ -103,4 +103,41 @@ public class TorrentSortEditingHelperTests
         Assert.Equal(primary, SortEditorFormat.ActressPrimaryName(a));
         Assert.Equal(secondary, SortEditorFormat.ActressSecondaryName(a));
     }
+
+    [Fact]
+    public void MovieRevisions_ListsEveryPartOfTheMovie_AlsoExcludedAndFailedOnes()
+    {
+        var job = new BatchJobResponseDto
+        {
+            Excluded = new() { ["/dl/2"] = true },
+            Results = new()
+            {
+                ["/dl/1"] = new() { ResultId = "a1", MovieId = "ABC-123", Revision = 0 },
+                ["/dl/2"] = new() { ResultId = "a2", MovieId = "abc-123", Revision = 4 },
+                ["/dl/3"] = new() { ResultId = "a3", MovieId = "ABC-123", Revision = 5, Status = JavinizerJobStatus.Failed },
+                ["/dl/4"] = new() { ResultId = "b1", MovieId = "XYZ-9", Revision = 6 }
+            }
+        };
+
+        var revisions = TorrentSortEditingHelper.MovieRevisions(job, job.Results["/dl/1"]);
+
+        Assert.Equal([new("a1", 0UL), new("a2", 4UL), new("a3", 5UL)], revisions!.OrderBy(r => r.Key));
+    }
+
+    [Fact]
+    public void MovieRevisions_WithoutAMovieId_ListsOnlyTheResultItself()
+    {
+        var job = new BatchJobResponseDto { Results = new() { ["/dl/1"] = new() { ResultId = "a1", Revision = 3 }, ["/dl/2"] = new() { ResultId = "a2", Revision = 4 } } };
+
+        Assert.Equal([new("a1", 3UL)], TorrentSortEditingHelper.MovieRevisions(job, job.Results["/dl/1"])!);
+    }
+
+    [Fact]
+    public void MovieRevisions_ServerSentNone_IsNull()
+    {
+        var job = new BatchJobResponseDto { Results = new() { ["/dl/1"] = new() { ResultId = "a1", MovieId = "ABC-123" } } };
+
+        Assert.Null(TorrentSortEditingHelper.MovieRevisions(job, job.Results["/dl/1"]));
+        Assert.Null(TorrentSortEditingHelper.MovieRevisions(job, null));
+    }
 }

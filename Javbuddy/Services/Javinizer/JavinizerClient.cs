@@ -70,7 +70,7 @@ public interface IJavinizerClient
     Task<OperationResult> OrganizeAsync(string jobId, OrganizePreviewRequestDto request, CancellationToken ct = default);
     Task<OperationResult> RescrapeAsync(string jobId, string resultId, BatchRescrapeRequestDto request, CancellationToken ct = default);
     Task<JavinizerExcludeResult> ExcludeResultAsync(string jobId, string resultId, CancellationToken ct = default);
-    Task<JavinizerUpdateResult> UpdateResultAsync(string jobId, string resultId, MovieViewDto movie, CancellationToken ct = default, ulong? expectedResultRevision = null);
+    Task<JavinizerUpdateResult> UpdateResultAsync(string jobId, string resultId, MovieViewDto movie, CancellationToken ct = default, IReadOnlyDictionary<string, ulong>? expectedResultRevisions = null);
     Task<JavinizerPosterFromUrlResult> SetPosterFromUrlAsync(string jobId, string resultId, string url, CancellationToken ct = default);
     Task<JavinizerSourcesResult> GetResultSourcesAsync(string jobId, string resultId, CancellationToken ct = default);
     Task<JavinizerFieldOverrideResult> OverrideFieldAsync(string jobId, string resultId, string field, string source, CancellationToken ct = default);
@@ -234,10 +234,10 @@ public class JavinizerClient(IHttpClientFactory httpClientFactory, IDbContextFac
         return new JavinizerExcludeResult(success, error);
     }
 
-    public async Task<JavinizerUpdateResult> UpdateResultAsync(string jobId, string resultId, MovieViewDto movie, CancellationToken ct = default, ulong? expectedResultRevision = null)
+    public async Task<JavinizerUpdateResult> UpdateResultAsync(string jobId, string resultId, MovieViewDto movie, CancellationToken ct = default, IReadOnlyDictionary<string, ulong>? expectedResultRevisions = null)
     {
         var path = $"/api/v1/batch/{Uri.EscapeDataString(jobId)}/results/{Uri.EscapeDataString(resultId)}";
-        var request = new UpdateMovieRequestDto { Movie = movie, ExpectedResultRevision = expectedResultRevision };
+        var request = new UpdateMovieRequestDto { Movie = movie, ExpectedResultRevisions = expectedResultRevisions };
         var (success, _, error) = await SendAsync<JsonElement>(HttpMethod.Patch, path, request, ct);
         return new JavinizerUpdateResult(success, error);
     }

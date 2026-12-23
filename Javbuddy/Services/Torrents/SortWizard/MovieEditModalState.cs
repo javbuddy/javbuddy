@@ -365,7 +365,7 @@ public sealed class MovieEditModalState(
             }
 
             // Media actions in the drawer already went to javinizer-go; take those fields (and the
-            // CAS revision they bumped) from the live result rather than the buffer cloned at open.
+            // CAS revisions they bumped) from the live result rather than the buffer cloned at open.
             var resultId = EditingResultId;
             var live = session.JobData?.Results?.Values.FirstOrDefault(r => r.ResultId == resultId);
             if (live?.Movie is { } liveMovie)
@@ -373,7 +373,8 @@ public sealed class MovieEditModalState(
                 TorrentSortEditingHelper.CopyMediaFields(liveMovie, toSave);
             }
 
-            var result = await torrentSortService.UpdateResultAsync(session.TorrentDownloadId, resultId, toSave, ct, live?.Revision);
+            var result = await torrentSortService.UpdateResultAsync(session.TorrentDownloadId, resultId, toSave, ct,
+                TorrentSortEditingHelper.MovieRevisions(session.JobData, live));
             if (!result.Success)
             {
                 if (generation == editGeneration) EditModalError = result.ErrorMessage ?? "Failed to save metadata update.";

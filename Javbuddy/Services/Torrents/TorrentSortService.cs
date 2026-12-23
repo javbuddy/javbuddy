@@ -39,9 +39,10 @@ public interface ITorrentSortService
     Task<OperationResult> OrganizeAsync(int torrentDownloadId, string destination, CancellationToken ct = default);
     Task<OperationResult> RescrapeAsync(int torrentDownloadId, string resultId, string manualSearchInput, CancellationToken ct = default);
     Task<JavinizerExcludeResult> ExcludeResultAsync(int torrentDownloadId, string resultId, CancellationToken ct = default);
-    /// <summary>PATCHes the whole result. <paramref name="expectedResultRevision"/> (the result's
-    /// revision) is required by javinizer-go when the cast changes.</summary>
-    Task<JavinizerUpdateResult> UpdateResultAsync(int torrentDownloadId, string resultId, MovieViewDto movie, CancellationToken ct = default, ulong? expectedResultRevision = null);
+    /// <summary>PATCHes the whole movie, for all its parts. <paramref name="expectedResultRevisions"/> (from
+    /// <see cref="TorrentSortEditingHelper.MovieRevisions"/>) makes javinizer-go refuse the save when the
+    /// movie was edited elsewhere, and is required when the cast changes.</summary>
+    Task<JavinizerUpdateResult> UpdateResultAsync(int torrentDownloadId, string resultId, MovieViewDto movie, CancellationToken ct = default, IReadOnlyDictionary<string, ulong>? expectedResultRevisions = null);
     Task<JavinizerPosterFromUrlResult> SetPosterFromUrlAsync(int torrentDownloadId, string resultId, string url, CancellationToken ct = default);
 
     /// <summary>Re-scrape limited to <paramref name="scrapers"/> (the editor's "Re-scrape with").</summary>
@@ -200,32 +201,35 @@ public class TorrentSortService(
             return new OperationResult(false, batchJob.ErrorMessage ?? "Could not load poster settings before organizing.");
         }
 
-        foreach (var result in batchJob.Data.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>())
+        // javinizer-go saves an edit for every part of a movie at once, so each movie is edited once.
+        var movies = (batchJob.Data.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>())
+            .GroupBy(r => string.IsNullOrWhiteSpace(r.MovieId) ? r.ResultId : r.MovieId, StringComparer.OrdinalIgnoreCase);
+        foreach (var movieParts in movies)
         {
-            if (result.Movie is not { } movie || string.IsNullOrWhiteSpace(movie.PosterUrl)
-                || batchJob.Data.Excluded?.GetValueOrDefault(result.ResultId) == true
-                || (result.FilePath is not null && batchJob.Data.Excluded?.GetValueOrDefault(result.FilePath) == true))
-            {
-                continue;
-            }
+            var parts = movieParts
+                .Where(r => !string.IsNullOrWhiteSpace(r.Movie?.PosterUrl)
+                    && batchJob.Data.Excluded?.GetValueOrDefault(r.ResultId) != true
+                    && (r.FilePath is null || batchJob.Data.Excluded?.GetValueOrDefault(r.FilePath) != true))
+                .ToList();
 
             // A manual crop (javinizer-go poster-crop) stores PosterCropBounds and clears the
             // auto-crop flag on purpose; forcing the flag back on would re-crop over it.
-            if (movie.PosterCropBounds is not null)
+            if (parts.Any(r => r.Movie!.PosterCropBounds is not null))
             {
                 continue;
             }
 
-            var shouldCrop = !TorrentSortEditingHelper.HasCustomPoster(movie);
-            if (movie.ShouldCropPoster == shouldCrop)
+            var result = parts.FirstOrDefault(r => r.Movie!.ShouldCropPoster != !TorrentSortEditingHelper.HasCustomPoster(r.Movie));
+            if (result?.Movie is not { } movie)
             {
                 continue;
             }
 
-            movie.ShouldCropPoster = shouldCrop;
+            movie.ShouldCropPoster = !TorrentSortEditingHelper.HasCustomPoster(movie);
             // javinizer-go (1.6.4+) rejects a PATCH it reads as a cast change with 409 unless it
-            // carries both the echoed cast_version and the result revision fetched above.
-            var update = await javinizerClient.UpdateResultAsync(jobId, result.ResultId, movie, ct, result.Revision);
+            // carries both the echoed cast_version and the result revisions fetched above.
+            var update = await javinizerClient.UpdateResultAsync(jobId, result.ResultId, movie, ct,
+                TorrentSortEditingHelper.MovieRevisions(batchJob.Data, result));
             if (!update.Success)
             {
                 return new OperationResult(false, update.ErrorMessage ?? "Could not save poster settings before organizing.");
@@ -331,7 +335,7 @@ public class TorrentSortService(
         return await javinizerClient.ExcludeResultAsync(jobId, resultId, ct);
     }
 
-    public async Task<JavinizerUpdateResult> UpdateResultAsync(int torrentDownloadId, string resultId, MovieViewDto movie, CancellationToken ct = default, ulong? expectedResultRevision = null)
+    public async Task<JavinizerUpdateResult> UpdateResultAsync(int torrentDownloadId, string resultId, MovieViewDto movie, CancellationToken ct = default, IReadOnlyDictionary<string, ulong>? expectedResultRevisions = null)
     {
         var jobId = await GetJobIdAsync(torrentDownloadId, ct);
         if (jobId is null)
@@ -339,7 +343,7 @@ public class TorrentSortService(
             return new JavinizerUpdateResult(false, "This torrent has no active sorting job.");
         }
 
-        return await javinizerClient.UpdateResultAsync(jobId, resultId, movie, ct, expectedResultRevision);
+        return await javinizerClient.UpdateResultAsync(jobId, resultId, movie, ct, expectedResultRevisions);
     }
 
     public async Task<JavinizerPosterFromUrlResult> SetPosterFromUrlAsync(int torrentDownloadId, string resultId, string url, CancellationToken ct = default)

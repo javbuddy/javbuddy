@@ -208,17 +208,96 @@ public class TorrentSortServiceTests
                     ["res-1"] = new() { ResultId = "res-1", FilePath = "/path/1.mp4", Movie = movie, Revision = 7 }
                 }
             }, null));
-        javinizerClient.UpdateResultAsync("job-1", "res-1", Arg.Any<MovieViewDto>(), Arg.Any<CancellationToken>(), Arg.Any<ulong?>())
+        javinizerClient.UpdateResultAsync("job-1", "res-1", Arg.Any<MovieViewDto>(), Arg.Any<CancellationToken>(), Arg.Any<IReadOnlyDictionary<string, ulong>?>())
             .Returns(new JavinizerUpdateResult(true, null));
 
         var service = CreateService(factory, javinizerClient, localLibraryClient);
         var result = await service.OrganizeAsync(torrentId, "/media/dest");
 
         Assert.True(result.Success);
-        // The revision is required by javinizer-go 1.6.4+ (409 "explicit cast changes require an
+        // The revisions are required by javinizer-go 1.6.4+ (409 "explicit cast changes require an
         // authoritative cast version and result revision" otherwise).
         await javinizerClient.Received(1).UpdateResultAsync(
-            "job-1", "res-1", Arg.Is<MovieViewDto>(m => m.ShouldCropPoster == true), Arg.Any<CancellationToken>(), 7UL);
+            "job-1", "res-1", Arg.Is<MovieViewDto>(m => m.ShouldCropPoster == true), Arg.Any<CancellationToken>(),
+            Arg.Is<IReadOnlyDictionary<string, ulong>?>(r => r!.Count == 1 && r["res-1"] == 7));
+    }
+
+    private static BatchFileResultDto Part(string resultId, string movieId, ulong revision, bool? crop = false, CropBoundsDto? bounds = null) => new()
+    {
+        ResultId = resultId,
+        FilePath = $"/dl/{resultId}.mp4",
+        MovieId = movieId,
+        Revision = revision,
+        Movie = new MovieViewDto { Id = movieId, PosterUrl = "default.jpg", OriginalPosterUrl = "default.jpg", ShouldCropPoster = crop, PosterCropBounds = bounds }
+    };
+
+    /// <summary>A fake that saves like javinizer-go: an edit covers every part of the movie and is refused
+    /// with a 409 unless the revisions list all of them, each at its current value.</summary>
+    private static async Task<(OperationResult Result, List<string> Edits, IJavinizerClient Client)> OrganizeAsync(
+        Dictionary<string, bool>? excluded, params BatchFileResultDto[] parts)
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, torrentId) = await SetUpOrganizedTorrentAsync(factory);
+        var (javinizerClient, localLibraryClient) = SetUpOrganizedJob("job-1", movieId, localMatchFound: false);
+        javinizerClient.GetBatchJobAsync("job-1", true, Arg.Any<CancellationToken>())
+            .Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto { Results = parts.ToDictionary(p => p.FilePath!), Excluded = excluded }, null));
+        var stored = parts.ToDictionary(p => p.ResultId, p => p.Revision!.Value);
+        var edits = new List<string>();
+        javinizerClient.UpdateResultAsync(default!, default!, default!, default, default).ReturnsForAnyArgs(ci =>
+        {
+            var target = parts.Single(p => p.ResultId == ci.ArgAt<string>(1));
+            var family = parts.Where(p => string.Equals(p.MovieId, target.MovieId, StringComparison.OrdinalIgnoreCase)).Select(p => p.ResultId).ToList();
+            var sent = ci.ArgAt<IReadOnlyDictionary<string, ulong>?>(4)!;
+            if (!sent.Keys.Order().SequenceEqual(family.Order()) || sent.Any(r => stored[r.Key] != r.Value))
+            {
+                return new JavinizerUpdateResult(false, "javinizer-go returned 409: result set changed");
+            }
+            family.ForEach(id => stored[id]++);
+            edits.Add(target.ResultId);
+            return new JavinizerUpdateResult(true, null);
+        });
+
+        return (await CreateService(factory, javinizerClient, localLibraryClient).OrganizeAsync(torrentId, "/media/dest"), edits, javinizerClient);
+    }
+
+    [Fact]
+    public async Task OrganizeAsync_MultiPartMovies_EditsEachOnceWithTheRevisionsOfAllItsParts()
+    {
+        // #478: one edit per part, each with only its own revision, was refused with a 409.
+        var (result, edits, _) = await OrganizeAsync(null,
+            Part("a1", "ABC-123", 3), Part("b1", "XYZ-9", 5), Part("a2", "abc-123", 4), Part("b2", "XYZ-9", 5));
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal(["a1", "b1"], edits);
+    }
+
+    [Fact]
+    public async Task OrganizeAsync_OnlyALaterPartNeedsTheCropFlag_EditsThatPart()
+    {
+        var (result, edits, _) = await OrganizeAsync(null, Part("a1", "ABC-123", 3, crop: true), Part("a2", "ABC-123", 4));
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal(["a2"], edits);
+    }
+
+    [Fact]
+    public async Task OrganizeAsync_ExcludedPart_IsNotEditedButItsRevisionIsSent()
+    {
+        var (result, edits, _) = await OrganizeAsync(new() { ["/dl/a1.mp4"] = true }, Part("a1", "ABC-123", 3), Part("a2", "ABC-123", 4));
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal(["a2"], edits);
+    }
+
+    [Fact]
+    public async Task OrganizeAsync_AnyPartCroppedByHand_LeavesTheMovieAlone()
+    {
+        // The edit is saved for every part, so it would replace that part's crop.
+        var (result, edits, client) = await OrganizeAsync(null, Part("a1", "ABC-123", 3), Part("a2", "ABC-123", 4, bounds: new CropBoundsDto()));
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Empty(edits);
+        await client.DidNotReceiveWithAnyArgs().UpdateResultAsync(default!, default!, default!, default, default);
     }
 
     [Fact]

@@ -90,6 +90,26 @@ public static class TorrentSortEditingHelper
         to.Extra = from.Extra != null ? new Dictionary<string, JsonElement>(from.Extra) : null;
     }
 
+    /// <summary>The revisions a save of <paramref name="result"/> must be based on: those of every part
+    /// of its movie in <paramref name="job"/>, by result id. javinizer-go groups parts by
+    /// <c>movie_id</c>, ignoring case, and counts excluded and failed ones too. Null when the server
+    /// sent no revision.</summary>
+    public static IReadOnlyDictionary<string, ulong>? MovieRevisions(BatchJobResponseDto? job, BatchFileResultDto? result)
+    {
+        if (result?.Revision is not { } own) return null;
+        var revisions = new Dictionary<string, ulong> { [result.ResultId] = own };
+        if (string.IsNullOrWhiteSpace(result.MovieId)) return revisions;
+        foreach (var part in job?.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>())
+        {
+            if (part.Revision is { } revision && string.Equals(part.MovieId, result.MovieId, StringComparison.OrdinalIgnoreCase))
+            {
+                revisions[part.ResultId] = revision;
+            }
+        }
+
+        return revisions;
+    }
+
     public static string FormatActressName(ActressViewDto a)
     {
         var fullName = ActorDisplayName.WesternOrder(a.FirstName, a.LastName);

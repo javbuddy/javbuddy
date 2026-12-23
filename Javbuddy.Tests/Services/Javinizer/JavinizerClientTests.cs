@@ -439,7 +439,7 @@ public class JavinizerClientTests
     }
 
     [Fact]
-    public async Task UpdateResultAsync_WithRevision_SendsExpectedResultRevision()
+    public async Task UpdateResultAsync_WithRevisions_SendsThemByResultId()
     {
         using var factory = await SeededFactoryAsync();
         string? body = null;
@@ -450,14 +450,18 @@ public class JavinizerClientTests
         });
         var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
 
-        await client.UpdateResultAsync("j", "r", new MovieViewDto { CastVersion = "cv1" }, expectedResultRevision: 7);
+        await client.UpdateResultAsync("j", "r", new MovieViewDto { CastVersion = "cv1" }, expectedResultRevisions: new Dictionary<string, ulong> { ["r"] = 7, ["r2"] = 8 });
 
-        Assert.Contains("\"expected_result_revision\":7", body);
-        Assert.Contains("\"cast_version\":\"cv1\"", body);
+        // javinizer-go's UpdateMovieRequest: a result_id-to-revision object, never beside the
+        // one-part expected_result_revision, which it checks too.
+        using var doc = System.Text.Json.JsonDocument.Parse(body!);
+        Assert.Equal(["movie", "expected_result_revisions"], doc.RootElement.EnumerateObject().Select(p => p.Name));
+        Assert.Equal("""{"r":7,"r2":8}""", doc.RootElement.GetProperty("expected_result_revisions").GetRawText());
+        Assert.Equal("cv1", doc.RootElement.GetProperty("movie").GetProperty("cast_version").GetString());
     }
 
     [Fact]
-    public async Task UpdateResultAsync_WithoutRevision_OmitsIt()
+    public async Task UpdateResultAsync_WithoutRevisions_OmitsThem()
     {
         using var factory = await SeededFactoryAsync();
         string? body = null;
