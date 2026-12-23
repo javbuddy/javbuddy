@@ -87,7 +87,7 @@ Create Javbuddy's three folders first (`mkdir -p javbuddy/data javbuddy/cache ja
 
 #### javinizer-go settings
 
-With its defaults, javinizer-go can't open `/downloads`, and Javbuddy can't read what it sorts. Edit its `config.yaml` (in the folder mounted at `/javinizer`): add these to the sections that are already there, then run `docker compose restart javinizer`.
+With its defaults, javinizer-go can't open `/downloads`, and Javbuddy can't read what it sorts. Edit its `config.yaml` (in the folder mounted at `/javinizer`): set these values, then run `docker compose restart javinizer`. Where a section or setting is already in the file (`allowed_directories` usually is), change it there; javinizer-go can't load a file that has the same one twice.
 
 ```yaml
 api:
@@ -112,7 +112,9 @@ output:
 
 Leave javinizer-go's other output names at their defaults, or remove your own values for them: `file_format`, `trailer_format`, `screenshot_folder`, `screenshot_format` and `actress_folder` already fit. In particular, don't set `file_format: <ID>`: every part of a multi-part movie would get the same file name, and javinizer-go refuses to sort that. The default adds `-pt1`, `-pt2` and so on.
 
-The `output:` settings exist in every javinizer-go 1.x release. Torrent sort's Preview step warns when a planned sort doesn't fit. Changing them doesn't rename what is already sorted.
+The `output:` settings exist in every javinizer-go 1.x release and only apply to new sorts. Torrent sort's Preview step warns when a planned sort doesn't fit.
+
+Movies already sorted into `ABCD-123/ABCD-123/` stay that way until you fix them by hand: move everything in the inner folder up into the outer one, rename `ABCD-123-poster.jpg` and `ABCD-123-fanart.jpg` to `poster.jpg` and `fanart.jpg`, then run **System → Tasks → Library Rescan**.
 
 ### qBittorrent
 
