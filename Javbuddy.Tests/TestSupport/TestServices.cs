@@ -119,14 +119,16 @@ public static class TestServices
         IActorImageDataStore? dataStore = null,
         ImageUploadSettings? uploadSettings = null,
         IImageCacheMaintenanceService? cacheMaintenance = null,
-        IFfmpegClient? ffmpeg = null) =>
+        IFfmpegClient? ffmpeg = null,
+        ILogger<ActorPhotoService>? logger = null) =>
         new(
             dbFactory,
             imageCache,
             dataStore ?? ActorImageDataStore(),
             uploadSettings ?? ImageUploadSettings.Default,
             cacheMaintenance ?? Substitute.For<IImageCacheMaintenanceService>(),
-            ffmpeg ?? StandIns.NoFfmpeg());
+            ffmpeg ?? StandIns.NoFfmpeg(),
+            logger ?? NullLogger<ActorPhotoService>.Instance);
 
     public static ActorService ActorService(
         IDbContextFactory<AppDbContext> dbFactory,

@@ -185,7 +185,7 @@ public class ActorImageCacheServiceTests
         public string RootPath { get; } = Path.Combine(Path.GetTempPath(), "javbuddy-tests-actorcache-" + Guid.NewGuid().ToString("N"));
         public int QualityFull => ImageConverter.WebPQualityFull;
         public int QualityThumb => ImageConverter.WebPQualityThumb;
-        public ImageCacheSettings Settings { get; } = new(ImageCacheMode.LocalMovies, null, null);
+        public ImageCacheSettings Settings { get; set; } = new(ImageCacheMode.LocalMovies, null, null);
 
         public TempCacheRoot() => Directory.CreateDirectory(RootPath);
 
@@ -1187,6 +1187,76 @@ public class ActorImageCacheServiceTests
         Assert.NotNull(thumb);
         Assert.NotNull(full);
         maintenance.Received(1).ReportWritten(new FileInfo(thumb).Length + new FileInfo(full).Length);
+    }
+
+    // The full variant of a library portrait is the library's own file in thumbnails mode. A JPEG only decodes at eighths of
+    // its size: the nearest one to a 400 px thumbnail is 275 px here.
+    [Fact]
+    public async Task GetOrCreateBothAsync_ThumbnailsMode_StoresOnlyTheThumbnail_AndConvertsItOnce()
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempCacheRoot { Settings = new(ImageCacheMode.Thumbnails, null, null) };
+        using var library = new TempCacheRoot();
+        var sourcePath = Path.Combine(library.RootPath, "Yui Hatano.jpg");
+        await File.WriteAllBytesAsync(sourcePath, JpegBytes(1480, 2200));
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.MovieActors.Add(new MovieActor { Actor = new Actor { FirstName = "Yui", LastName = "Hatano" }, Movie = new Movie { Code = "FGAN-188" } });
+            await db.SaveChangesAsync();
+        }
+        var client = Substitute.For<ITestLocalLibrary>();
+        client.ResolveActorImagePathAsync("FGAN-188", Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns(sourcePath);
+        var maintenance = Substitute.For<IImageCacheMaintenanceService>();
+        var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance);
+
+        var first = await service.GetOrCreateBothAsync(1);
+        var second = await service.GetOrCreateBothAsync(1);
+
+        Assert.Equal(sourcePath, first.FullPath);
+        Assert.Equal(first, second);
+        maintenance.Received(1).ReportWritten(new FileInfo(first.ThumbPath!).Length);
+        await AssertOnlyTheThumbnailIsStoredAsync(factory, cache, first.ThumbPath);
+    }
+
+    [Fact]
+    public async Task DownloadAndCacheRemoteImageAsync_ThumbnailsMode_StoresOnlyTheThumbnail_AndRestoresOnlyThat()
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempCacheRoot { Settings = new(ImageCacheMode.Thumbnails, null, null) };
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Actors.Add(new Actor { FirstName = "Noa", LastName = "Araki" });
+            await db.SaveChangesAsync();
+        }
+        var bytes = JpegBytes(1480, 2200);
+        var service = TestServices.ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory, Substitute.For<IImageCacheMaintenanceService>(),
+            new FakeHttpClientFactory(Responding(() => new ByteArrayContent(bytes))));
+
+        var (thumbPath, fullPath) = await service.DownloadAndCacheRemoteImageAsync(1, "https://pics.dmm.co.jp/mono/actjpgs/araki_noa.jpg");
+
+        Assert.Equal(thumbPath, fullPath);
+        await AssertOnlyTheThumbnailIsStoredAsync(factory, cache, thumbPath);
+
+        // As after a purge: rebuilt from the stored original, and still no larger than a thumbnail.
+        File.Delete(thumbPath!);
+        Assert.Equal((thumbPath, thumbPath), await service.GetOrCreateBothAsync(1));
+        await AssertOnlyTheThumbnailIsStoredAsync(factory, cache, thumbPath);
+    }
+
+    private static async Task AssertOnlyTheThumbnailIsStoredAsync(TestDbContextFactory factory, TempCacheRoot cache, string? thumbPath)
+    {
+        Assert.Equal([thumbPath!], Directory.GetFiles(cache.RootPath, "*.webp"));
+        using (var thumb = SkiaSharp.SKBitmap.Decode(thumbPath)) Assert.Equal(ImageConverter.ThumbMaxEdge, thumb.Height);
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(ActorImageCacheService.VariantThumb, Assert.Single(await db.ActorImages.ToListAsync()).Variant);
+    }
+
+    private static byte[] JpegBytes(int width, int height)
+    {
+        using var bitmap = new SkiaSharp.SKBitmap(width, height);
+        bitmap.Erase(SkiaSharp.SKColors.SteelBlue);
+        using var data = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 85);
+        return data.ToArray();
     }
 
     private static async Task<(int ActorId, Guid SourceStorageId)> SeedActorWithSourcedImageAsync(TestDbContextFactory factory, string sourceMovieCode)
