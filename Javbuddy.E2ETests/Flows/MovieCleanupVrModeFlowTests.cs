@@ -252,6 +252,42 @@ public class MovieCleanupVrModeFlowTests
         Assert.Contains("cleanup-player-column", fsClass);
     }
 
+    // The bar sits on the card here, which is near-white in the light theme; fullscreen puts it on black.
+    [Theory]
+    [InlineData("light")]
+    [InlineData("dark")]
+    public async Task ScrubBarControls_HaveEnoughContrast_OnTheCardAndInFullscreen(string theme)
+    {
+        var page = await OpenCleanupOnVrMovieAsync("E2E-VR-CONTRAST-" + theme);
+        await page.EvaluateAsync("theme => window.lsTheme.set(theme)", theme);
+        await Expect(page.Locator(".scrub-bar-clock")).ToBeVisibleAsync();
+
+        await page.WaitForFunctionAsync(ReadableScript);
+        await page.Locator(".scrub-bar-fullscreen").ClickAsync();
+        await Expect(page.Locator(".scrub-bar-is-fullscreen")).ToBeVisibleAsync();
+        await page.WaitForFunctionAsync(ReadableScript);
+    }
+
+    // WCAG AA against the nearest opaque background: 4.5:1 for the clock's text, 3:1 for the icons. Waited for, as
+    // the colors change with a transition.
+    private const string ReadableScript = """
+        () => {
+            const rgba = (s) => s.match(/[\d.]+/g).map(Number);
+            const luminance = (c) => {
+                const [r, g, b] = c.map(v => v / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+                return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            };
+            const contrast = (el) => {
+                let host = el;
+                while ((rgba(getComputedStyle(host).backgroundColor)[3] ?? 1) < 1) host = host.parentElement;
+                const [a, b] = [getComputedStyle(el).color, getComputedStyle(host).backgroundColor].map(s => luminance(rgba(s).slice(0, 3)));
+                return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+            };
+            return contrast(document.querySelector('.scrub-bar-clock')) >= 4.5
+                && ['play', 'mute', 'fullscreen'].every(n => contrast(document.querySelector('.scrub-bar-' + n)) >= 3);
+        }
+        """;
+
     /// <summary>Seeds a movie linked to its own actor and opens Cleanup scoped to
     /// that actor, so the queue holds exactly this movie. Skipping through the unscoped queue
     /// instead meant one SignalR round trip per Got movie other tests left in the shared fixture
