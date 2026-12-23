@@ -19,9 +19,10 @@ namespace Javbuddy.Services.Tasks;
 ///    holds a video file becomes Got, and its local .nfo is imported over the metadata stored while it
 ///    was Missing — the same promotion the per-movie Rescan does (MovieRescanService). A folder with
 ///    only an .nfo or artwork leaves the movie Missing.
-/// 2. Discovers new movies: any top-level folder with no matching tracked Movie (zero-padding tolerant,
-///    so "SAVR-01195" belongs to a tracked "SAVR-1195") is imported as Got, exactly like
-///    LibraryImport.razor's Discover flow (create the row, then apply local .nfo/image metadata onto it).
+/// 2. Discovers new movies: any movie folder with no matching tracked Movie (zero-padding tolerant,
+///    so "SAVR-01195" belongs to a tracked "SAVR-1195") is imported as one Got movie (create the row, then
+///    apply local .nfo/image metadata onto it). A folder whose name holds more than the code ("ABCD-123-F") is
+///    imported as "ABCD-123", unless either of the two is tracked already: then it's that movie's.
 /// 3. Reverts deleted movies: any Got movie whose folder no longer exists goes back to Missing, with
 ///    its local-file-derived fields cleared via LocalLibraryMetadataMapper.ClearLocalFileData —
 ///    its version rows (MovieFiles) removed, and likewise any such rows an older revert left on a Missing
@@ -99,8 +100,8 @@ public class LibraryRescanTask(
         var unreachableRoots = new UnreachableRoots(await folderResolver.GetUnreachableRootPathsAsync(ct));
 
         progress.Report(new TaskProgress(0, null, "Scanning local library folders"));
-        var folderCodes = await folderResolver.ListMovieCodesAsync(ct);
-        var folders = new FolderCodeMatcher(folderCodes);
+        var movieFolders = await folderResolver.ListMovieFoldersAsync(ct);
+        var folders = new FolderCodeMatcher(movieFolders.SelectMany(f => f.LookupCodes));
 
         // Before import, so a folder that belongs to a Missing movie is never imported as a second one,
         // and before the per-movie passes below, so they already cover a promoted movie this run.
@@ -108,7 +109,7 @@ public class LibraryRescanTask(
         var promoted = await PromoteFoundMissingMoviesAsync(folders, progress, ct);
 
         progress.Report(new TaskProgress(0, null, "Importing new movies"));
-        var imported = await ImportNewMoviesAsync(folderCodes, progress, ct);
+        var imported = await ImportNewMoviesAsync(movieFolders, progress, ct);
 
         progress.Report(new TaskProgress(0, null, "Reverting deleted movies"));
         var reverted = await RevertDeletedMoviesAsync(folders, unreachableRoots, ct);
@@ -122,7 +123,7 @@ public class LibraryRescanTask(
 
         movieChangeNotifier.NotifyChanged();
 
-        return $"{folderCodes.Count} folders scanned, {promoted.Count} Missing movie(s) found and marked Got, {imported} new movie(s) imported, "
+        return $"{movieFolders.Count} folders scanned, {promoted.Count} Missing movie(s) found and marked Got, {imported} new movie(s) imported, "
             + $"{reverted} movie(s) reverted to Missing (file no longer found), {probed}, {folderStateSynced}"
             + (conflictsDetected is not null ? $", {conflictsDetected}" : "");
     }
@@ -245,11 +246,12 @@ public class LibraryRescanTask(
         await db.SaveSkippingConflictsAsync(ct);
     }
 
-    /// <summary>Mirrors LibraryImport.razor's DiscoverFromLocalLibrary: any folder code with no
-    /// existing tracked Movie (regardless of that movie's status) is imported as Got. A folder whose
-    /// code differs from a tracked one only in zero-padding ("SAVR-01195" for "SAVR-1195") is that
-    /// movie's folder, not a new movie.</summary>
-    private async Task<int> ImportNewMoviesAsync(List<string> folderCodes, IProgress<TaskProgress> progress, CancellationToken ct)
+    /// <summary>Imports each folder that isn't a tracked movie's (whatever that movie's status) as one Got movie, with the
+    /// code within its name when it has one of its own. A folder is a tracked movie's when either its whole name or that
+    /// code is tracked: a tracked "ABCD-123-F" keeps its folder from being added as "ABCD-123" too. Earlier versions added
+    /// both, and those pairs stay as they are. A code that differs from a tracked one only in zero-padding ("SAVR-01195" for
+    /// "SAVR-1195") is that movie's.</summary>
+    private async Task<int> ImportNewMoviesAsync(List<LibraryMovieFolder> folders, IProgress<TaskProgress> progress, CancellationToken ct)
     {
         FolderCodeMatcher tracked;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
@@ -257,7 +259,7 @@ public class LibraryRescanTask(
             tracked = new FolderCodeMatcher(await db.Movies.Where(m => m.Code != null).Select(m => m.Code!).ToListAsync(ct));
         }
 
-        var newCodes = folderCodes.Where(c => !tracked.Matches(c)).ToList();
+        var newCodes = folders.Where(f => !f.LookupCodes.Any(tracked.Matches)).Select(f => f.Code ?? f.Name).ToList();
         if (newCodes.Count == 0) return 0;
 
         var imported = 0;

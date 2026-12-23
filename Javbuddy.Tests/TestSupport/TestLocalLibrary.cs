@@ -53,7 +53,7 @@ public sealed class TestLocalLibrary : ITestLocalLibrary
     public Task<List<string>> GetRootPathsAsync(CancellationToken ct = default) => folders.GetRootPathsAsync(ct);
     public Task<bool> AnyRootReachableAsync(CancellationToken ct = default) => folders.AnyRootReachableAsync(ct);
     public Task<List<string>> GetUnreachableRootPathsAsync(CancellationToken ct = default) => folders.GetUnreachableRootPathsAsync(ct);
-    public Task<List<string>> ListMovieCodesAsync(CancellationToken ct = default) => folders.ListMovieCodesAsync(ct);
+    public Task<List<LibraryMovieFolder>> ListMovieFoldersAsync(CancellationToken ct = default) => folders.ListMovieFoldersAsync(ct);
     public Task<string?> ResolveRootForCodeAsync(string code, CancellationToken ct = default) => folders.ResolveRootForCodeAsync(code, ct);
     public Task<string?> ResolveMovieFolderPathAsync(string code, CancellationToken ct = default) => folders.ResolveMovieFolderPathAsync(code, ct);
     public Task<(string? Root, string? Folder)> ResolveMovieFolderWithRootAsync(string code, CancellationToken ct = default) => folders.ResolveMovieFolderWithRootAsync(code, ct);

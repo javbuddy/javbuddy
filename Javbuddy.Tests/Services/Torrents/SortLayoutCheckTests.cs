@@ -39,11 +39,11 @@ public class SortLayoutCheckTests : IDisposable
         [.. SortLayoutCheck.Check(preview, code).Select(p => p.Setting)];
 
     [Fact]
-    public void DefaultSettings_NameEverySettingToChange()
+    public void DefaultSettings_NameTheSettingsToChange()
     {
         var preview = Preview("/media/jav", "ZZQA-101", DefaultFolder, ["ZZQA-101.mp4"], "ZZQA-101-poster.jpg", "ZZQA-101-fanart.jpg");
 
-        Assert.Equal(["subfolder_format", "folder_format", "poster_format", "fanart_format"], Settings(preview));
+        Assert.Equal(["subfolder_format", "poster_format", "fanart_format"], Settings(preview));
     }
 
     [Fact]
@@ -82,6 +82,15 @@ public class SortLayoutCheckTests : IDisposable
     [InlineData("ZZQA-00101")]
     public void FolderDifferingInCaseOrZeroPadding_HasNoProblem(string folder) =>
         Assert.Empty(Settings(Preview("/media/jav", null, folder, ["ZZQA-101.mp4"])));
+
+    [Theory]
+    [InlineData("ZZQA-101", DefaultFolder, false)]
+    [InlineData("ZZQA-101", "ZZQA-101-F", false)]
+    [InlineData("ZZQA-101-F", "ZZQA-101-F", false)]
+    [InlineData("ZZQA-101-F", "ZZQA-101-F [Invented Studio]", true)]
+    [InlineData("ZZQA-101", "Invented Title", true)]
+    public void FolderIsReported_OnlyWhenTheCodeDoesNotFindIt(string code, string folder, bool reported) =>
+        Assert.Equal(reported, Settings(Preview("/media/jav", null, folder, ["ZZQA-101.mp4"]), code).Contains("folder_format"));
 
     [Fact]
     public void ScreenshotFolderAndTrailerName_AreReported() =>

@@ -105,7 +105,7 @@ output:
 | Setting | Default | What goes wrong with the default |
 |---|---|---|
 | `allowed_directories` | `/media` | Torrent sort's Scan step fails with "path outside allowed directories". List every folder javinizer-go reads from or sorts into. |
-| `folder_format` | `<ID> [<STUDIO>] - <TITLE> (<YEAR>)` | Javbuddy takes a movie's code from its folder name. A library rescan adds the movie a second time, with the whole folder name as its code. |
+| `folder_format` | `<ID> [<STUDIO>] - <TITLE> (<YEAR>)` | Javbuddy takes a movie's code from its folder name. It finds `ABCD-123` in the default name, but reads a longer code such as `ABCD-123-F` as `ABCD-123` there, so a library rescan adds that movie under the wrong code. |
 | `subfolder_format` | `["<ID>"]` | The movie is nested in a second folder, `ABCD-123/ABCD-123/`. Javbuddy reads only the outer one, so the movie shows up without a video, metadata or artwork. |
 | `poster_format` | `<ID>-poster.jpg` | Javbuddy only reads `poster.*` or `folder.*`, so it ignores the downloaded poster. |
 | `fanart_format` | `<ID>-fanart.jpg` | Javbuddy only reads `fanart.*`, so it ignores the downloaded fanart. |
