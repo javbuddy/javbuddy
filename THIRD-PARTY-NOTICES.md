@@ -25,7 +25,7 @@ The image's `org.opencontainers.image.licenses` label is `MIT AND LGPL-2.1-or-la
   ./configure --prefix=/out --disable-doc --disable-debug --disable-ffplay --disable-network \
       --disable-autodetect --disable-hwaccels --disable-devices \
       --disable-encoders --enable-encoder=libwebp,libsvtav1,wrapped_avframe,pcm_s16le \
-      --disable-muxers --enable-muxer=mp4,mov,matroska,webm,avi,mpegts,asf,null,image2,webp \
+      --disable-muxers --enable-muxer=mp4,ipod,mov,matroska,webm,avi,mpegts,asf,null,image2,webp \
       --disable-protocols --enable-protocol=file,pipe \
       --enable-libwebp --enable-libsvtav1 --enable-libdav1d --enable-zlib \
       --disable-shared --enable-static

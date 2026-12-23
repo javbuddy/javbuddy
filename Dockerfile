@@ -5,8 +5,9 @@
 # full-featured static build. libwebp/libsvtav1/libdav1d are linked dynamically against the distro's
 # libraries, which the final stage installs (so their security fixes arrive via apt). zlib (in the
 # final base image) has to be enabled by name because of --disable-autodetect: without it there is no
-# PNG decoder, so a PNG cover's size stays unknown and no remux that copies the cover works. Bump by
-# updating FFMPEG_VERSION and FFMPEG_SHA256 (the sha256 of ffmpeg-<version>.tar.xz).
+# PNG decoder, so a PNG cover's size stays unknown and no remux that copies the cover works.
+# The ipod muxer is the one ffmpeg picks for .m4v files. Bump by updating FFMPEG_VERSION and
+# FFMPEG_SHA256 (the sha256 of ffmpeg-<version>.tar.xz).
 FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute AS ffmpeg
 ARG FFMPEG_VERSION=9.1
 ARG FFMPEG_SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
@@ -25,7 +26,7 @@ RUN apt-get update \
 RUN ./configure --prefix=/out --disable-doc --disable-debug --disable-ffplay --disable-network \
         --disable-autodetect --disable-hwaccels --disable-devices \
         --disable-encoders --enable-encoder=libwebp,libsvtav1,wrapped_avframe,pcm_s16le \
-        --disable-muxers --enable-muxer=mp4,mov,matroska,webm,avi,mpegts,asf,null,image2,webp \
+        --disable-muxers --enable-muxer=mp4,ipod,mov,matroska,webm,avi,mpegts,asf,null,image2,webp \
         --disable-protocols --enable-protocol=file,pipe \
         --enable-libwebp --enable-libsvtav1 --enable-libdav1d --enable-zlib \
         --disable-shared --enable-static \
