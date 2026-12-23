@@ -233,8 +233,10 @@ else
     private IReadOnlyList<ApexItem> apexes = [];
     // Read once here for the two sections that show them, and again whenever the clips or the cast may have changed.
     private MovieActorTags actorTags = MovieActorTags.None;
-    // Bumped by every read of the actor tags and by a change of movie, so only the newest read is shown.
+    // Numbers the reads of the actor tags. One that lands after a newer one was shown, or after a change of movie, is
+    // dropped; one whose newer read is still running or failed is shown, so a failed read can't hide it.
     private int actorTagsVersion;
+    private int actorTagsShownVersion;
     private IReadOnlyDictionary<int, int> highlightCounts = new Dictionary<int, int>();
     private IReadOnlyDictionary<int, int> apexCounts = new Dictionary<int, int>();
 
@@ -346,7 +348,7 @@ else
     private void ResetForNewMovie()
     {
         loadVersion++;
-        actorTagsVersion++;
+        actorTagsShownVersion = ++actorTagsVersion;
         pendingParts = MovieParts.Core;
         loaded = false;
         movie = null;
@@ -515,7 +517,7 @@ else
     private Task OnTagsChangedAsync() => LoadAsync(MovieParts.Core);
 
     // An implied tag was removed from the movie's scenes, highlights and apexes as well.
-    private Task OnClipTagsChangedAsync() => LoadAsync(MovieParts.Clips);
+    private Task OnClipTagsChangedAsync() => LoadAsync(MovieParts.Clips | MovieParts.ActorTags);
 
     // A cast member or an actor's tag changed: the cast text, the tag chips the clips roll up and the NFO drift
     // badge (Core), the cast chips, and what the clips inherit and can be assigned to.
@@ -599,7 +601,9 @@ else
         if (movie is null) return;
         var version = ++actorTagsVersion;
         var tags = await ActorTagService.GetForMovieAsync(movie.Id);
-        if (version == actorTagsVersion) actorTags = tags;
+        if (version <= actorTagsShownVersion) return;
+        actorTagsShownVersion = version;
+        actorTags = tags;
     }
 
     private async Task OnScenesChanged(IReadOnlyList<SceneItem> changed)
