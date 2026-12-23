@@ -48,6 +48,24 @@ public static class ClipTagSync
 
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
+    /// <summary>Keeps every other refresh out until disposed, for <see cref="RecomputeAsync"/> inside a transaction. Take it after
+    /// the tag catalog lock and before the transaction: a refresh that is running may need the write lock.</summary>
+    public static async Task<IDisposable> LockAsync(CancellationToken ct)
+    {
+        await Gate.WaitAsync(ct);
+        return new Held();
+    }
+
+    private sealed class Held : IDisposable
+    {
+        private int released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref released, 1) == 0) Gate.Release();
+        }
+    }
+
     private static async Task<bool> RefreshOnceAsync(AppDbContext db, int movieId, CancellationToken ct)
     {
         // Tracked, and read before the links, so changing one raises the movie's version: a rescan or an edit working from
@@ -55,45 +73,58 @@ public static class ClipTagSync
         var wasTracked = db.Movies.Local.FindEntry(movieId) is not null;
         var movie = await db.Movies.FindAsync([movieId], ct);
 
-        var wanted = (await db.SceneTags.Where(st => st.Scene.MovieId == movieId).Select(st => st.TagId)
-                .Concat(db.HighlightTags.Where(ht => ht.Highlight.MovieId == movieId).Select(ht => ht.TagId))
-                .Concat(db.ApexTags.Where(at => at.Apex.MovieId == movieId).Select(at => at.TagId))
-                .ToListAsync(ct))
-            .ToHashSet();
-        var links = await db.MovieTags.Where(mt => mt.MovieId == movieId).Include(mt => mt.Tag).ToListAsync(ct);
-
-        var changed = false;
-        foreach (var link in links)
-        {
-            // Actor tags no longer reach the movie; a link left by an earlier version goes.
-            if (link.Tag.IsActorTag)
-            {
-                db.MovieTags.Remove(link);
-                changed = true;
-                continue;
-            }
-            var fromClips = wanted.Contains(link.TagId);
-            if (link.FromClips == fromClips) continue;
-
-            changed = true;
-            if (!fromClips && !link.IsExplicit)
-            {
-                db.MovieTags.Remove(link);
-            }
-            else
-            {
-                link.FromClips = fromClips;
-            }
-        }
-        foreach (var tagId in wanted.Where(id => links.All(l => l.TagId != id)))
-        {
-            db.MovieTags.Add(new MovieTag { MovieId = movieId, TagId = tagId, IsExplicit = false, FromClips = true });
-            changed = true;
-        }
-
+        var changed = (await RecomputeAsync(db, [movieId], ct)).Count > 0;
         await db.SaveChangesAsync(ct);
-        // The library-wide pass refreshes many movies on one context.
+        // A caller may refresh many movies on one context.
         if (movie is not null && !wasTracked) db.Entry(movie).State = EntityState.Detached;
+        return changed;
+    }
+
+    /// <summary>Works out the movies' flags again without saving them, and returns the movies with a MovieTag row to add,
+    /// remove or change. Needs <see cref="LockAsync"/>, and the changed movies tracked when it's saved.</summary>
+    public static async Task<IReadOnlyCollection<int>> RecomputeAsync(AppDbContext db, IReadOnlyCollection<int> movieIds, CancellationToken ct)
+    {
+        var wantedByMovie = (await db.SceneTags.Where(st => movieIds.Contains(st.Scene.MovieId)).Select(st => new { st.Scene.MovieId, st.TagId })
+                .Concat(db.HighlightTags.Where(ht => movieIds.Contains(ht.Highlight.MovieId)).Select(ht => new { ht.Highlight.MovieId, ht.TagId }))
+                .Concat(db.ApexTags.Where(at => movieIds.Contains(at.Apex.MovieId)).Select(at => new { at.Apex.MovieId, at.TagId }))
+                .ToListAsync(ct))
+            .ToLookup(row => row.MovieId, row => row.TagId);
+        var linksByMovie = (await db.MovieTags.Where(mt => movieIds.Contains(mt.MovieId)).Include(mt => mt.Tag).ToListAsync(ct))
+            .ToLookup(mt => mt.MovieId);
+
+        var changed = new HashSet<int>();
+        foreach (var movieId in movieIds)
+        {
+            var wanted = wantedByMovie[movieId].ToHashSet();
+            var links = linksByMovie[movieId].ToList();
+            foreach (var link in links)
+            {
+                // Actor tags no longer reach the movie; a link left by an earlier version goes.
+                if (link.Tag.IsActorTag)
+                {
+                    db.MovieTags.Remove(link);
+                    changed.Add(movieId);
+                    continue;
+                }
+                var fromClips = wanted.Contains(link.TagId);
+                if (link.FromClips == fromClips) continue;
+
+                changed.Add(movieId);
+                if (!fromClips && !link.IsExplicit)
+                {
+                    db.MovieTags.Remove(link);
+                }
+                else
+                {
+                    link.FromClips = fromClips;
+                }
+            }
+            foreach (var tagId in wanted.Where(id => links.All(l => l.TagId != id)))
+            {
+                db.MovieTags.Add(new MovieTag { MovieId = movieId, TagId = tagId, IsExplicit = false, FromClips = true });
+                changed.Add(movieId);
+            }
+        }
         return changed;
     }
 }
@@ -111,10 +142,14 @@ public class ClipTagSyncService(IDbContextFactory<AppDbContext> dbFactory, INfoS
 {
     public async Task<bool> RefreshAsync(int movieId, CancellationToken ct = default)
     {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        if (!await ClipTagSync.RefreshAsync(db, movieId, ct)) return false;
-
-        await TagNormalization.SyncMetaGenresAsync(db, [movieId], ct);
+        // The links and the genre text are saved one after the other. The library pass goes by the text, so in between
+        // it would take a tag that just left the clips for one of the movie's own.
+        using (await TagNormalization.LockCatalogAsync(ct))
+        {
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
+            if (!await ClipTagSync.RefreshAsync(db, movieId, ct)) return false;
+            await TagNormalization.SyncMetaGenresAsync(db, [movieId], ct);
+        }
         await nfoSyncService.CheckMovieNfoConflictAsync(movieId, ct);
         return true;
     }

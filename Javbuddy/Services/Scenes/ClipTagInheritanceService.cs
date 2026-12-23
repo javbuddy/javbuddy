@@ -1,5 +1,6 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Tags;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Scenes;
@@ -32,6 +33,8 @@ public class ClipTagInheritanceService(IDbContextFactory<AppDbContext> dbFactory
 
     public async Task<SceneOperationResult> SetSceneTagPropagatesDownAsync(int sceneId, int tagId, bool propagatesDown, CancellationToken ct = default)
     {
+        // The library pass moves toggles and opt-outs to a rule's target tag, so an edit goes before or after it.
+        using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var link = await db.SceneTags.FirstOrDefaultAsync(st => st.SceneId == sceneId && st.TagId == tagId, ct);
         if (link is null)
@@ -48,6 +51,7 @@ public class ClipTagInheritanceService(IDbContextFactory<AppDbContext> dbFactory
 
     public async Task<SceneOperationResult> SetExcludedAsync(ClipKind kind, int clipId, int tagId, bool excluded, CancellationToken ct = default)
     {
+        using var catalog = await TagNormalization.LockCatalogAsync(ct);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var movieId = kind switch
         {

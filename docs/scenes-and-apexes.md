@@ -62,7 +62,7 @@ A row exists while either flag is set; every reader treats any row as the movie'
 - **Adding a clip-only tag to the movie** sets `IsExplicit` on the existing row.
 - **Metadata never promotes a clip-only row.** `TagNormalization.ApplyToMovieAsync` leaves the flags of rows the metadata lists alone, because clip tags come back as "metadata" twice: from `MetaGenres` on "Apply Rules to Library", and from an `.nfo` that lists them (the `.nfo` includes clip tags). A tag the metadata drops loses `IsExplicit`; the row stays if `FromClips`.
 - **Tag merges** move highlight and apex tags with scene tags (`TagService.RepointClipTagsAsync`) and OR the flags together.
-- **Self-heal.** `TagNormalization.ApplyToLibraryAsync` refreshes every movie with clip tags, so "Apply Rules to Library" fixes flags a missed write path left behind.
+- **Self-heal.** `TagNormalization.ApplyToLibraryAsync` refreshes every movie with clip tags, so "Apply Rules to Library" fixes flags a missed write path left behind. It does so chunk by chunk, in the transaction that rewrites the chunk's movie and scene tags, so a pass stopped halfway leaves no movie with flags that don't match its clips.
 
 ## Tags can pass down (opt-in)
 

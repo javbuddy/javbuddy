@@ -98,8 +98,12 @@ public static class ClipActorSync
 
         foreach (var movieId in withActorTags.Order())
         {
-            if (!await ClipTagSync.RefreshAsync(db, movieId, ct)) continue;
-            await TagNormalization.SyncMetaGenresAsync(db, [movieId], ct);
+            // As ClipTagSyncService does: the library pass must not see the links without the genre text.
+            using (await TagNormalization.LockCatalogAsync(ct))
+            {
+                if (!await ClipTagSync.RefreshAsync(db, movieId, ct)) continue;
+                await TagNormalization.SyncMetaGenresAsync(db, [movieId], ct);
+            }
             if (onMovieTagsChanged is not null) await onMovieTagsChanged(movieId, ct);
         }
         return ids.Count;
@@ -244,13 +248,10 @@ public static class ClipActorSync
 }
 
 /// <summary>Marks movies' stored effective actors stale where ClipActorStaleInterceptor can't see
-/// the change: the ExecuteDelete paths and the "Apply Rules to Library" self-heal. Callers then call
+/// the change: the ExecuteDelete paths. Callers then call
 /// ClipActorRefreshSignal.Signal so the worker picks them up.</summary>
 public static class ClipActorStale
 {
     public static Task MarkAsync(AppDbContext db, int movieId, CancellationToken ct) =>
         db.Movies.Where(m => m.Id == movieId).ExecuteUpdateAsync(s => s.SetProperty(m => m.ClipActorsStale, true), ct);
-
-    public static Task MarkAllAsync(AppDbContext db, CancellationToken ct) =>
-        db.Movies.ExecuteUpdateAsync(s => s.SetProperty(m => m.ClipActorsStale, true), ct);
 }
