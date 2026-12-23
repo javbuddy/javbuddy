@@ -11,6 +11,13 @@ Conventions:
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-23
+
+**Updating from 0.17.0** needs no changes, and the database stays as it is. Coming from 0.16.1 or earlier, read the [0.17.0 list](#0170---2026-12-23) first. Two things are worth a look afterwards:
+
+1. **Do you use Torrent sort with javinizer-go?** The setup guide left out settings Javbuddy needs. Compare yours with the [full list](docs/getting-started.md#javinizer-go-settings).
+2. **Does a movie appear twice, once under its whole folder name?** Rescans no longer add such movies, but the ones already there stay. Delete the extra one with **Delete files from disk** unchecked, because both use the same folder ([how](docs/library-guide.md#importing-an-existing-collection)).
+
 ### Added
 
 - **A warning at startup when the image cache folder also holds files you want to keep (#317).** Javbuddy logs one when `DataProtection__KeysPath` is inside `ImageCache__Path`, or when a symbolic link puts the data, object store, backup or app folder in it. Cache cleanup leaves those files alone, but emptying the cache folder by hand would delete them. Nothing stops working; to get rid of the warning, give `ImageCache__Path` a folder of its own.
@@ -1107,7 +1114,8 @@ First release.
 - System pages: status and health checks, scheduled background tasks, and library statistics.
 - Docker image with FFmpeg and MediaInfo bundled, configured through the UI or environment variables.
 
-[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.17.1...HEAD
+[0.17.1]: https://github.com/javbuddy/javbuddy/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/javbuddy/javbuddy/compare/v0.16.1...v0.17.0
 [0.16.1]: https://github.com/javbuddy/javbuddy/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/javbuddy/javbuddy/compare/v0.15.0...v0.16.0
