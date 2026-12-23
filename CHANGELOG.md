@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+### Added
+
+- **A warning at startup when the image cache folder also holds files you want to keep (#317).** Javbuddy logs one when `DataProtection__KeysPath` is inside `ImageCache__Path`, or when a symbolic link puts the data, object store, backup or app folder in it. Cache cleanup leaves those files alone, but emptying the cache folder by hand would delete them. Nothing stops working; to get rid of the warning, give `ImageCache__Path` a folder of its own.
+
 ## [0.17.0] - 2026-12-23
 
 **Before you update from 0.16.1 or earlier**
