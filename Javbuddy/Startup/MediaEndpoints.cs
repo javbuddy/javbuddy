@@ -36,7 +36,7 @@ public static class MediaEndpoints
             {
                 ImageServingResultKind.LocalFile => ImageFile(http, result.FilePath!, imageCache.IsCachedFile(result.FilePath!) ? "private, max-age=300" : null),
                 ImageServingResultKind.Stored => StoredImage(http, result.Object!, "private, max-age=300"),
-                ImageServingResultKind.Redirect => Results.Redirect(result.RedirectUrl!),
+                ImageServingResultKind.Redirect => RedirectToRemoteImage(http, result.RedirectUrl!),
                 _ => Results.NotFound(),
             };
         });
@@ -123,11 +123,16 @@ public static class MediaEndpoints
         // redirects to external domains or leaks client network traffic.
         // Uses "no-cache" so browsers revalidate with ETag / Last-Modified on every view — ensuring
         // newly uploaded or cropped custom portraits reflect immediately without hard reloads.
+        // A URL with "?v=" names one version of the portrait (the time its cache rows were last written, see
+        // ActorCardModel.ImageVersion): a changed portrait gets another URL, so the browser may keep that one for good.
+        // Not "?v=0", which an actor without a portrait has every time (ActorPortraitInfo.ImageVersion).
         images.MapGet("/actor-image/{actorId:int}/{variant}", async (
-            HttpContext http, int actorId, string variant, IActorImageCacheService imageCacheService, CancellationToken ct) =>
+            HttpContext http, int actorId, string variant, IActorImageCacheService imageCacheService, ILocalImageCache imageCache, CancellationToken ct) =>
         {
             var result = await imageCacheService.GetOrCreateAsync(actorId, variant, ct);
-            return ServeImage(http, result, "no-cache");
+            var versioned = http.Request.Query["v"].ToString() is not ("" or "0")
+                && result is { Kind: ImageServingResultKind.LocalFile, FilePath: { } path } && imageCache.IsCachedFile(path);
+            return ServeImage(http, result, versioned ? "private, max-age=31536000, immutable" : "no-cache");
         });
 
         images.MapGet("/actor-photo/{photoId:int}/{variant}", async (
@@ -174,6 +179,14 @@ public static class MediaEndpoints
             lastModified: stored.LastModified,
             entityTag: new EntityTagHeaderValue(stored.ETag),
             enableRangeProcessing: stored.Content.CanSeek);
+    }
+
+    // Kept as long as a cached image is: without a Cache-Control the browser doesn't keep a redirect at all, so every
+    // card of a movie with only a remote cover asked for it again each time it re-appeared.
+    private static IResult RedirectToRemoteImage(HttpContext http, string url)
+    {
+        http.Response.Headers.CacheControl = "private, max-age=300";
+        return Results.Redirect(url);
     }
 
     private static IResult ServeImage(HttpContext http, ImageServingResult result, string? cacheControl) => result.Kind switch

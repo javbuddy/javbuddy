@@ -212,7 +212,9 @@ public class MovieLocalRefreshService(
         // A file probed by an older MediaInfoProber.ProbeRevision is probed once more to fill the new
         // fields, but only while MediaInfo is on: a skipped probe can't fill them, so with MediaInfo off
         // the revision would never catch up and every rescan would treat the movie as changed.
-        var mediaInfoOn = await db.MediaInfoSettings.ReadSingleRowAsync(ct) is not { Enabled: false };
+        // The setting is only read for a movie that has such a file: this runs for every movie of a rescan.
+        var mediaInfoOn = movie.MovieFiles.Any(f => f.MediaProbeRevision < MediaInfoProber.ProbeRevision)
+            && await db.MediaInfoSettings.ReadSingleRowAsync(ct) is not { Enabled: false };
         bool ProbeRevisionCurrent(MovieFile f) => !mediaInfoOn || f.MediaProbeRevision >= MediaInfoProber.ProbeRevision;
 
         static bool ProbedAsOnDisk(MovieFile f, FileInfo info) =>

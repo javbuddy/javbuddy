@@ -533,6 +533,80 @@ public class ActorImageCacheServiceTests
         Assert.Equal(full1, full2);
     }
 
+    private static async Task<int> AddActorWithAMovieAsync(TestDbContextFactory factory)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var actor = new Actor { FirstName = "Noa", LastName = "Araki" };
+        db.MovieActors.Add(new MovieActor { Movie = new Movie { Code = "ABC-123" }, Actor = actor });
+        await db.SaveChangesAsync();
+        return actor.Id;
+    }
+
+    private static ITestLocalLibrary LibraryWithoutActorImages()
+    {
+        var client = Substitute.For<ITestLocalLibrary>();
+        client.ResolveActorImagePathAsync(Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns((string?)null);
+        return client;
+    }
+
+    private static FakeHttpClientFactory ServingASampleImage() =>
+        new(new FakeHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(CreateSampleImageBytes(300, 300)),
+        })));
+
+    [Theory]
+    [InlineData(ActorImageCacheService.VariantThumb)]
+    [InlineData(ActorImageCacheService.VariantFull)]
+    public async Task GetOrCreateAsync_APortraitAlreadyCached_IsServedWithoutLookingInTheLibrary(string variant)
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempCacheRoot();
+        var client = LibraryWithoutActorImages();
+        var actorId = await AddActorWithAMovieAsync(factory);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, Substitute.For<IImageCacheMaintenanceService>(), ServingASampleImage());
+        var (thumb, full) = await service.DownloadAndCacheRemoteImageAsync(actorId, "https://pics.dmm.co.jp/mono/actjpgs/araki_noa.jpg");
+
+        var result = await service.GetOrCreateAsync(actorId, variant);
+
+        Assert.Equal(ImageServingResultKind.LocalFile, result.Kind);
+        Assert.Equal(variant == ActorImageCacheService.VariantThumb ? thumb : full, result.FilePath);
+        await client.DidNotReceiveWithAnyArgs().ResolveActorImagePathAsync(default!, Arg.Any<IReadOnlyList<string>>(), default);
+    }
+
+    [Fact]
+    public async Task GetOrCreateAsync_WithNoPortraitCached_LooksInTheLibrary()
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempCacheRoot();
+        var client = LibraryWithoutActorImages();
+        var actorId = await AddActorWithAMovieAsync(factory);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, Substitute.For<IImageCacheMaintenanceService>());
+
+        var result = await service.GetOrCreateAsync(actorId, ActorImageCacheService.VariantThumb);
+
+        Assert.Equal(ImageServingResultKind.NotFound, result.Kind);
+        await client.Received(1).ResolveActorImagePathAsync("ABC-123", Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetOrCreateAsync_ACachedPortraitWhoseFileIsGone_LooksInTheLibrary_AndRestoresIt()
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempCacheRoot();
+        var client = LibraryWithoutActorImages();
+        var actorId = await AddActorWithAMovieAsync(factory);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, Substitute.For<IImageCacheMaintenanceService>(), ServingASampleImage());
+        var (thumb, _) = await service.DownloadAndCacheRemoteImageAsync(actorId, "https://pics.dmm.co.jp/mono/actjpgs/araki_noa.jpg");
+        File.Delete(thumb!);
+
+        var result = await service.GetOrCreateAsync(actorId, ActorImageCacheService.VariantThumb);
+
+        await client.Received(1).ResolveActorImagePathAsync("ABC-123", Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>());
+        Assert.Equal(thumb, result.FilePath);
+        Assert.True(File.Exists(thumb));
+    }
+
     [Fact]
     public async Task GetOrCreateBothAsync_WhenNoImageAvailable_MakesZeroHttpRequests()
     {

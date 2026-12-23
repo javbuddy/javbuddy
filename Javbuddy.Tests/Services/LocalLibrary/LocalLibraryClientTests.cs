@@ -353,6 +353,47 @@ public class LocalLibraryClientTests
     }
 
     [Fact]
+    public async Task ResolveMovieFolderPathAsync_OfTwoFoldersWithDifferentZeroPadding_TheOneNamedAfterTheCodeComesFirst()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        // Sorts, and so is listed, before the folder that is only the code.
+        await File.WriteAllTextAsync(Path.Combine(root.AddMovieFolder("SAVR-001195 [Studio]"), "a.mp4"), "x");
+        var whole = root.AddMovieFolder("SAVR-01195");
+
+        Assert.Equal(whole, await CreateClientFor(factory, root).ResolveMovieFolderPathAsync("SAVR-1195"));
+    }
+
+    [Fact]
+    public async Task HoldFolderIndexes_KeepsTheFirstWalk_UntilItIsReleased()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = root.Path })
+            .Build();
+        var client = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(time), Substitute.For<IMediaInfoProber>());
+
+        using (client.HoldFolderIndexes())
+        {
+            Assert.Null(await client.ResolveMovieFolderPathAsync("ABC-123"));
+
+            var longName = root.AddMovieFolder("ABC-123 [Studio]");
+            await File.WriteAllTextAsync(Path.Combine(longName, "a.mp4"), "x");
+            var exact = root.AddMovieFolder("XYZ-456");
+            time.Advance(LibraryFolderIndexCache.Lifetime + TimeSpan.FromSeconds(1));
+
+            // Without the hold the index would be walked again here and find it.
+            Assert.Null(await client.ResolveMovieFolderPathAsync("ABC-123"));
+            // A folder named exactly after its code never needs the index.
+            Assert.Equal(exact, await client.ResolveMovieFolderPathAsync("XYZ-456"));
+        }
+
+        Assert.Equal(Path.Combine(root.Path, "ABC-123 [Studio]"), await client.ResolveMovieFolderPathAsync("ABC-123"));
+    }
+
+    [Fact]
     public async Task ResolveFirstExistingLocalFilePathAsync_DoesNotFalsePositiveOnUnrelatedCodesThatShareATrailingDigit()
     {
         // "E2E-IMPORT-1" and "E2E-001" both reduce to the same distributor-stripped canonical

@@ -55,7 +55,7 @@ This shows what that exact-match rule looks like in practice on a messy library:
 - `Mei.jpg` is a single stage name with no surname — matching still works the same way, exact-match against whatever `Actor.Name` is.
 - `Thumbs.db` (a Windows Explorer thumbnail cache file, not an actor photo) is harmless here — only `.jpg`/`.jpeg`/`.png`/`.webp` files are even considered, so it's silently skipped.
 
-`ActorImageCacheService` is what actually calls this: for a given actor, it searches every movie already linked to them in the DB (via `Movie.MetaActresses`, newest movie first — **not** a library-wide folder scan) and caches the first `.actors/` match it finds as WebP (thumb + full), keyed by source file size/mtime so a changed or added image gets picked up on the next request rather than serving a stale cache forever.
+`ActorImageCacheService` is what actually calls this: for a given actor, it searches every movie already linked to them in the DB (via `Movie.MetaActresses`, newest movie first — **not** a library-wide folder scan) and caches the first `.actors/` match it finds as WebP (thumb + full), keyed by source file size/mtime so a changed or added image gets picked up rather than serving a stale cache forever. That search runs when an actor has no cached portrait yet and once a day in the Image Cache task (System → Tasks runs it on demand); a request for a portrait that is already cached serves it as it is.
 
 ## Video, trailer, and subtitle files
 

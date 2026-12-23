@@ -11,6 +11,13 @@ Conventions:
 
 ## [Unreleased]
 
+### Changed
+
+- **Actor portraits load without searching the library.** A portrait that is already cached is served as it is, instead of looking through the `.actors` folders of the actor's movies for a newer one on every request. That search now runs when an actor has no cached portrait yet, and once a day in the Image Cache task, so a portrait you replace in a movie's `.actors` folder shows up after the task's next run (or run it from System → Tasks). Portraits you upload, crop or delete in Javbuddy still change at once.
+- **The browser keeps actor portraits instead of asking for them again on every page.** Where a page knows which version of a portrait it shows (the Actors grid, an actor's page, a movie's cast), the browser no longer checks with Javbuddy each time; a changed portrait still appears at once. A movie poster that comes straight from the remote cover is kept for five minutes, like the other posters.
+- **Posters of Wanted movies and the Image Cache task do less work on large libraries.** A movie without a folder used to be compared with every folder in the library on each poster request, and the Image Cache task also listed the library folders again every 30 seconds while it ran. Both now look the movie up directly, and the task lists the folders once per run.
+- **Library Rescan reads the MediaInfo setting only for movies it has to probe again**, not once for every movie.
+
 ## [0.17.1] - 2026-12-23
 
 **Updating from 0.17.0** needs no changes, and the database stays as it is. Coming from 0.16.1 or earlier, read the [0.17.0 list](#0170---2026-12-23) first. Two things are worth a look afterwards:

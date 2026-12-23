@@ -184,14 +184,16 @@ public class ActorPhotoUploadFlowTests
             await modal.GetByRole(AriaRole.Button, new() { Name = "Save Photo" }).ClickAsync();
             await Expect(modal).Not.ToBeVisibleAsync();
 
-            // 4. Navigate back to /actors — should fetch thumbnail with no-cache and an ETag
+            // 4. Navigate back to /actors — the card asks for this version of the portrait, which the browser may
+            // keep for good: a replaced portrait gets another URL (step 6).
             var thumbResponse1 = await page.RunAndWaitForResponseAsync(
                 () => page.GoBackAsync(),
                 r => r.Url.Contains($"/actor-image/{actorId}/thumb"));
 
             Assert.Equal(200, thumbResponse1.Status);
+            Assert.Contains("?v=", thumbResponse1.Url);
             var cacheControl = thumbResponse1.Headers.GetValueOrDefault("cache-control");
-            Assert.Contains("no-cache", cacheControl);
+            Assert.Contains("immutable", cacheControl);
             var etag1 = thumbResponse1.Headers.GetValueOrDefault("etag");
             Assert.NotNull(etag1);
 
@@ -228,6 +230,8 @@ public class ActorPhotoUploadFlowTests
                 r => r.Url.Contains($"/actor-image/{actorId}/thumb"));
 
             Assert.Equal(200, thumbResponse2.Status);
+            // Another URL, so the first portrait the browser kept isn't what it shows.
+            Assert.NotEqual(thumbResponse1.Url, thumbResponse2.Url);
             var etag2 = thumbResponse2.Headers.GetValueOrDefault("etag");
             Assert.NotNull(etag2);
             Assert.NotEqual(etag1, etag2);

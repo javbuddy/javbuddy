@@ -14,12 +14,14 @@ namespace Javbuddy.Services.Images;
 /// ImageCacheTask's background scan.</summary>
 public interface IActorImageCacheService
 {
-    /// <summary>The cached (and up to date) WebP file for this actor/variant, converting/caching it
+    /// <summary>The cached WebP file for this actor/variant, converting/caching it
     /// first if needed; for the source variant, the stored original bytes when there are any. Not
-    /// found if no local image was found in any linked movie's ".actors" subfolder.</summary>
+    /// found if no local image was found in any linked movie's ".actors" subfolder. A portrait already cached is served
+    /// without looking in the library for a newer one: <see cref="GetOrCreateBothAsync"/> does that.</summary>
     Task<ImageServingResult> GetOrCreateAsync(int actorId, string variant, CancellationToken ct = default);
 
-    /// <summary>Generates/ensures both Thumb and Full cached WebP files in a single decode pass.</summary>
+    /// <summary>Generates/ensures both Thumb and Full cached WebP files in a single decode pass, from the actor's
+    /// image in the library as it is now.</summary>
     Task<(string? ThumbPath, string? FullPath)> GetOrCreateBothAsync(int actorId, CancellationToken ct = default);
 
     /// <summary>Attempts to download an external image URL and cache it locally for the actor.
@@ -94,6 +96,8 @@ public class ActorImageCacheService(
             return ImageServingResult.Stored(source);
         }
 
+        if (await FindCachedAsync(actorId, variant, ct) is { } cached) return ImageServingResult.LocalFile(cached);
+
         var (thumbPath, fullPath) = await GetOrCreateBothAsync(actorId, ct);
         if (variant == VariantThumb) return ImageServingResult.LocalFileOrNotFound(thumbPath);
 
@@ -104,6 +108,39 @@ public class ActorImageCacheService(
         }
 
         return ImageServingResult.LocalFileOrNotFound(fullPath);
+    }
+
+    /// <summary>The portrait already in the cache, served as it is: one query and one file check. Looking in the library
+    /// for a newer one (<see cref="GetOrCreateBothAsync"/>) walks the ".actors" folders of the actor's movies, far too
+    /// much for every avatar on every page; the Image Cache task does that once a day. Null when there's none to serve
+    /// this way, which leaves it to that lookup.</summary>
+    private async Task<string?> FindCachedAsync(int actorId, string variant, CancellationToken ct)
+    {
+        if (variant is not (VariantThumb or VariantFull) || imageCache.Settings.Mode == ImageCacheMode.Disabled) return null;
+
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var row = await db.ActorImages
+            .AsNoTracking()
+            .Where(a => a.ActorId == actorId && a.Variant == variant)
+            .Select(a => new
+            {
+                a.StorageId,
+                a.SourceMovieCode,
+                a.UpdatedAt,
+                IsPlaceholder = db.Actors.Any(actor => actor.Id == a.ActorId && actor.PlaceholderMovieId != null),
+            })
+            .FirstOrDefaultAsync(ct);
+        if (row is null) return null;
+
+        var isCustom = string.Equals(row.SourceMovieCode, SourceMovieCodeCustom, StringComparison.OrdinalIgnoreCase);
+        var isRemote = string.Equals(row.SourceMovieCode, SourceMovieCodeRemote, StringComparison.OrdinalIgnoreCase);
+        // As the lookup has it: an unidentified performer only has an uploaded portrait, and only one converted from a
+        // file in the library expires.
+        if (row.IsPlaceholder && !isCustom) return null;
+        if (!isCustom && !isRemote && imageCache.Settings.IsExpired(row.UpdatedAt)) return null;
+
+        var path = imageCache.GetStoragePath(row.StorageId);
+        return File.Exists(path) ? path : null;
     }
 
     private async Task<StoredObject?> OpenSourceAsync(int actorId, CancellationToken ct)

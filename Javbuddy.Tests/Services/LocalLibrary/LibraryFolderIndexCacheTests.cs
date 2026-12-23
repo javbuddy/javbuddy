@@ -12,17 +12,35 @@ public sealed class LibraryFolderIndexCacheTests
 
     public LibraryFolderIndexCacheTests() => cache = new LibraryFolderIndexCache(time);
 
-    private IReadOnlyDictionary<string, string> Build(string root)
+    private LibraryFolderIndex Build(string root)
     {
         Interlocked.Increment(ref builds);
-        return new Dictionary<string, string> { ["ABC-123"] = root };
+        return new LibraryFolderIndex(new Dictionary<string, string> { ["ABC-123"] = root });
+    }
+
+    [Fact]
+    public void Index_ByPaddingKey_FindsAFoldersWholeNameBeforeTheCodeWithinALongerOne()
+    {
+        var index = new LibraryFolderIndex(new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            // "SAVR-001195" here is the code within the first folder's name, listed before the second folder's whole name.
+            ["SAVR-001195"] = "/lib/SAVR-001195 [Studio]",
+            ["SAVR-01195"] = "/lib/SAVR-01195",
+            ["ABC-0007 [Studio]"] = "/lib/ABC-0007 [Studio]",
+            ["ABC-0007"] = "/lib/ABC-0007 [Studio]",
+            ["Not a code"] = "/lib/Not a code",
+        });
+
+        Assert.Equal("/lib/SAVR-01195", index.ByPaddingKey["SAVR-1195"].Value);
+        Assert.Equal("/lib/ABC-0007 [Studio]", index.ByPaddingKey["ABC-7"].Value);
+        Assert.Equal(2, index.ByPaddingKey.Count);
     }
 
     [Fact]
     public async Task MissesAtOnce_ShareOneBuild_ThatDoesntRunOnTheCaller()
     {
         using var release = new ManualResetEventSlim();
-        IReadOnlyDictionary<string, string> Slow(string root)
+        LibraryFolderIndex Slow(string root)
         {
             release.Wait(Patience);
             return Build(root);
@@ -42,7 +60,7 @@ public sealed class LibraryFolderIndexCacheTests
     {
         using var release = new ManualResetEventSlim();
         using var cancelled = new CancellationTokenSource();
-        IReadOnlyDictionary<string, string> Slow(string root)
+        LibraryFolderIndex Slow(string root)
         {
             release.Wait(Patience);
             return Build(root);
@@ -54,7 +72,7 @@ public sealed class LibraryFolderIndexCacheTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
         release.Set();
 
-        Assert.Equal("/a", (await second.WaitAsync(Patience))["ABC-123"]);
+        Assert.Equal("/a", (await second.WaitAsync(Patience)).Folders["ABC-123"]);
         Assert.Equal(1, builds);
     }
 
@@ -63,7 +81,7 @@ public sealed class LibraryFolderIndexCacheTests
     {
         await Assert.ThrowsAsync<IOException>(() => cache.GetAsync("/a", _ => throw new IOException("share gone"), default));
 
-        Assert.Equal("/a", (await cache.GetAsync("/a", Build, default))["ABC-123"]);
+        Assert.Equal("/a", (await cache.GetAsync("/a", Build, default)).Folders["ABC-123"]);
     }
 
     [Fact]
