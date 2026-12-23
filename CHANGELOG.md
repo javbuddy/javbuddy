@@ -29,6 +29,7 @@ Conventions:
 
 ### Fixed
 
+- **Movies, Actors, Missing and the other card grids no longer stay blank after a lost connection.** When the connection dropped while cards were loading, or you scrolled before it was back, a grid stopped loading until you reloaded the page. (#475)
 - **A library rescan no longer adds a movie twice when its folder name has more than the code (#477).** A folder named `ABCD-123 [Studio] - Title (2024)` or `ABCD-123-F` was added as `ABCD-123` and again under its whole name. It's now added once, as `ABCD-123`, or not at all when either is already tracked. Second movies added earlier stay: delete them with **Delete files from disk** unchecked, as they share the real movie's folder ([how](docs/library-guide.md#importing-an-existing-collection)).
 - **A site name or release date in front of a folder's code is no longer taken for the code (#477).** `hhd800.com@ABCD-123` was added as `hhd800` and `2024-01-05 ABCD-123` as `2024-01`; both are now read as `ABCD-123`. `heydouga-4017-123` and `10musume-010120-01` keep their last number. A movie added earlier under such a wrong code goes back to Wanted at the next rescan, and can then be deleted.
 - **Deleting such a second movie with its files can no longer delete the real movie's folder (#477).** That was already refused, except when the two codes differed in zero-padding, e.g. `SAVR-1195` in the folder `SAVR-01195 [Studio]`.

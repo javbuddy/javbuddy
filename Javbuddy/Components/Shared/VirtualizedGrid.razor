@@ -84,20 +84,21 @@
     private bool rangeBusy;
     private (int Start, int Count, int Columns)? pendingRange;
 
+    /// <summary>How long the JS may take to start. An answer the connection dropped under never comes, so after this
+    /// it is started again; the default of a minute would leave the grid at its first window that long.</summary>
+    internal static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(10);
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        Task<IJSObjectReference>? import = null;
         try
         {
-            if (firstRender)
-            {
-                // OnAfterRenderAsync's returned Task isn't awaited by the renderer, so a second call can
-                // start before this import finishes. Stash the Task itself — not the awaited result — so
-                // every concurrent caller awaits the same in-flight import instead of a field that's still null.
-                jsModuleTask = JS.InvokeAsync<IJSObjectReference>("import", "./Components/Shared/VirtualizedGrid.razor.js").AsTask();
-            }
-
-            if (jsModuleTask is null || !Ready) return;
-            var module = await jsModuleTask;
+            // OnAfterRenderAsync's returned Task isn't awaited by the renderer, so a second call can
+            // start before this import finishes. Stash the Task itself — not the awaited result — so
+            // every concurrent caller awaits the same in-flight import instead of a field that's still null.
+            import = jsModuleTask ??= JS.InvokeAsync<IJSObjectReference>("import", StartTimeout, "./Components/Shared/VirtualizedGrid.razor.js").AsTask();
+            if (!Ready) return;
+            var module = await import;
 
             // The import above is a real round trip on the first visit, and navigating away during it
             // disposes this component — init() would then attach listeners nothing ever detaches.
@@ -109,7 +110,7 @@
                 dotNetRef ??= DotNetObjectReference.Create(this);
                 // Returns false when the grid has already left the DOM, so a later render
                 // can still try again if this component turns out to be staying after all.
-                gridInitialized = await module.InvokeAsync<bool>("init", gridId, dotNetRef, gridWrapperRef, leadingSpacerRef, trailingSpacerRef,
+                gridInitialized = await module.InvokeAsync<bool>("init", StartTimeout, gridId, dotNetRef, gridWrapperRef, leadingSpacerRef, trailingSpacerRef,
                     new { activePath = ActivePath, gridSelector = GridSelector, cardSelector = CardSelector, scrollStorageKey = ScrollStorageKey, windowStartCookie = WindowStartCookie, windowStartScope = WindowStartScope });
             }
 
@@ -121,6 +122,15 @@
         }
         catch (JSDisconnectedException)
         {
+        }
+        catch (OperationCanceledException) when (!disposed)
+        {
+            // Several renders can wait for the same import; the first one to get here starts over.
+            if (jsModuleTask != import) return;
+            Logger.LogDebug("The grid's script did not start in time, trying again");
+            jsModuleTask = null;
+            gridInitialized = false;
+            StateHasChanged();
         }
     }
 
@@ -171,16 +181,20 @@
             var request = (Start: start, Count: count, Columns: columns);
             while (true)
             {
-                await LoadRange(request.Start, request.Count, request.Columns);
+                try
+                {
+                    await LoadRange(request.Start, request.Count, request.Columns);
+                }
+                catch (Exception ex)
+                {
+                    // One that arrived meanwhile still runs: the JS already has its answer and won't ask again.
+                    Logger.LogError(ex, "Failed to load the grid's visible window.");
+                }
 
                 if (pendingRange is null) break;
                 request = pendingRange.Value;
                 pendingRange = null;
             }
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Failed to load the grid's visible window.");
         }
         finally
         {
