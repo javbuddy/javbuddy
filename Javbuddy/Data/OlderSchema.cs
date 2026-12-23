@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Update;
 
 namespace Javbuddy.Data;
 
@@ -86,11 +87,13 @@ public sealed class OlderSchema
     }
 
     /// <summary>A SQLite context whose model has only what this schema has. Not for migrating: its model differs from the
-    /// migrations' on purpose.</summary>
+    /// migrations' on purpose. Its inserts run on one reused command per table (<see cref="ReusedInsertBatchFactory"/>),
+    /// which makes it the fast target for a copy.</summary>
     public AppDbContext OpenSqlite(string connectionString)
     {
         var options = new DbContextOptionsBuilder<AppDbContext>();
         JavbuddyDatabase.Configure(options, DatabaseProvider.Sqlite, connectionString);
+        options.ReplaceService<IModificationCommandBatchFactory, ReusedInsertBatchFactory>();
         return IsCurrent ? new AppDbContext(options.Options) : new TrimmedSqliteContext(Cached(options).Options, this);
     }
 

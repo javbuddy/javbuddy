@@ -28,6 +28,7 @@ Conventions:
 
 ### Changed
 
+- **Backups of a large PostgreSQL library take about half the time (#415).** The rows are copied into the backup file with one reused command per table instead of a new one per row. The backup itself is the same as before.
 - **Cleanup's Delete dialog lists the files it removes (#303).** It shows the movie's folder, every file in it and the space that frees, as Movie Detail's does, and says so when there is no folder on disk. It is now the same dialog as the other deletes: Esc or a click outside cancels (not while the delete runs), Cancel has the focus when it opens, and screen readers announce it as a dialog. What gets deleted is unchanged.
 - **The Tags page's rename box has an accessible name (#303).**
 - **Breaking (API and MCP): a movie write can answer 409 (MCP: `Conflict: …`) when the movie was changed elsewhere (#302).** This applies to `status`, `favorite` and the `/api/v1/movies/{id}` writes that could already be refused with a 422: delete, `metadata`, `files/{fileId}`, `broken-bframes`, `review/*`, `actors`, `cast`, `tags` and `metadata/javinizer/apply`. Read the movie again and retry. Nothing was saved, also when `files/{fileId}` (MCP: `set_movie_version`) sets several things at once. Such a write used to overwrite the other change. An actor edit, alias change or merge that keeps losing to changes made elsewhere also answers 409.
