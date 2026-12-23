@@ -1,4 +1,6 @@
+using Javbuddy.Models;
 using Javbuddy.Services.Movies;
+using Javbuddy.Tests.TestSupport;
 
 namespace Javbuddy.Tests.Services.Movies;
 
@@ -10,90 +12,66 @@ public class MovieFilterNavigationStateTests
         public override DateTimeOffset GetUtcNow() => CurrentTime;
     }
 
+    private readonly SettableTimeProvider clock = new();
+    private readonly MovieFilterNavigationState state;
+
+    public MovieFilterNavigationStateTests() => state = new MovieFilterNavigationState(clock);
+
+    private static string Id(string address) => MovieFilterNavigationStateExtensions.IdIn(address)!;
+
     [Fact]
-    public void SetPendingFilter_Studio_CanBePeekedAndConsumed()
+    public void EachSetter_CarriesOnlyItsOwnFilter()
     {
-        var clock = new SettableTimeProvider();
-        var state = new MovieFilterNavigationState(clock);
-
-        state.SetPendingFilter(studio: "S1");
-
-        var peeked = state.PeekPendingFilter();
-        Assert.NotNull(peeked);
-        Assert.Equal("S1", peeked.Studio);
-        Assert.Null(peeked.Genre);
-
-        var consumed = state.ConsumePendingFilter();
-        Assert.NotNull(consumed);
-        Assert.Equal("S1", consumed.Studio);
-
-        Assert.Null(state.PeekPendingFilter());
-        Assert.Null(state.ConsumePendingFilter());
+        Assert.Equal(new MovieFilterNavigationTarget(Studio: "S1"), state.PendingAt(state.SetPendingFilter(studio: "S1")));
+        Assert.Equal(new MovieFilterNavigationTarget(Genre: "Drama"), state.PendingAt(state.SetPendingFilter(genre: "Drama")));
+        Assert.Equal(new MovieFilterNavigationTarget(ActorTagId: 7), state.PendingAt(state.SetPendingActorTagFilter(7)));
+        Assert.Equal(new MovieFilterNavigationTarget(ContentType: MovieContentType.Decensored), state.PendingAt(state.SetPendingContentTypeFilter(MovieContentType.Decensored)));
     }
 
     [Fact]
-    public void SetPendingFilter_Genre_CanBePeekedAndConsumed()
+    public void AFilter_CanBePeekedRepeatedly_AndConsumedOnce()
     {
-        var clock = new SettableTimeProvider();
-        var state = new MovieFilterNavigationState(clock);
+        var id = Id(state.SetPendingFilter(studio: "S1"));
 
-        state.SetPendingFilter(genre: "Drama");
+        Assert.Equal("S1", state.PeekPendingFilter(id)?.Studio);
+        Assert.Equal("S1", state.PeekPendingFilter(id)?.Studio);
+        Assert.Equal("S1", state.ConsumePendingFilter(id)?.Studio);
 
-        var peeked = state.PeekPendingFilter();
-        Assert.NotNull(peeked);
-        Assert.Null(peeked.Studio);
-        Assert.Equal("Drama", peeked.Genre);
-
-        var consumed = state.ConsumePendingFilter();
-        Assert.NotNull(consumed);
-        Assert.Equal("Drama", consumed.Genre);
-
-        Assert.Null(state.PeekPendingFilter());
+        Assert.Null(state.PeekPendingFilter(id));
+        Assert.Null(state.ConsumePendingFilter(id));
     }
 
     [Fact]
-    public void PendingFilter_ExpiresAfter30Seconds()
+    public void TwoPendingFilters_AreEachFoundOnlyUnderTheirOwnId()
     {
-        var clock = new SettableTimeProvider();
-        var state = new MovieFilterNavigationState(clock);
+        var first = Id(state.SetPendingFilter(studio: "S1"));
+        var second = Id(state.SetPendingFilter(genre: "Drama"));
 
-        state.SetPendingFilter(studio: "Attackers");
+        Assert.Null(state.ConsumePendingFilter(null));
+        Assert.Null(state.ConsumePendingFilter("unknown"));
+        Assert.Equal("Drama", state.ConsumePendingFilter(second)?.Genre);
+        Assert.Equal("S1", state.ConsumePendingFilter(first)?.Studio);
+    }
+
+    [Fact]
+    public void AFilter_ExpiresAfter30Seconds()
+    {
+        var id = Id(state.SetPendingFilter(studio: "Attackers"));
 
         clock.CurrentTime = clock.CurrentTime.AddSeconds(29);
-        Assert.NotNull(state.PeekPendingFilter());
+        Assert.NotNull(state.PeekPendingFilter(id));
 
         clock.CurrentTime = clock.CurrentTime.AddSeconds(2);
-        Assert.Null(state.PeekPendingFilter());
-        Assert.Null(state.ConsumePendingFilter());
+        Assert.Null(state.PeekPendingFilter(id));
+        Assert.Null(state.ConsumePendingFilter(id));
     }
 
     [Fact]
-    public void Clear_RemovesPendingFilterImmediately()
+    public void BeyondTheLimit_TheOldestIsDropped()
     {
-        var clock = new SettableTimeProvider();
-        var state = new MovieFilterNavigationState(clock);
+        var ids = Enumerable.Range(0, MovieFilterNavigationState.MaxPending + 1).Select(i => Id(state.SetPendingActorTagFilter(i))).ToList();
 
-        state.SetPendingFilter(genre: "Creampie");
-        Assert.NotNull(state.PeekPendingFilter());
-
-        state.Clear();
-        Assert.Null(state.PeekPendingFilter());
-    }
-
-    [Fact]
-    public void SetPendingContentTypeFilter_CarriesOnlyTheContentType_AndExpiresLikeTheOthers()
-    {
-        var clock = new SettableTimeProvider();
-        var state = new MovieFilterNavigationState(clock);
-
-        state.SetPendingContentTypeFilter(Javbuddy.Models.MovieContentType.Decensored);
-
-        var peeked = state.PeekPendingFilter();
-        Assert.Equal(Javbuddy.Models.MovieContentType.Decensored, peeked?.ContentType);
-        Assert.Null(peeked?.Studio);
-        Assert.False(peeked!.IsCatalogTarget);
-
-        clock.CurrentTime += TimeSpan.FromSeconds(31);
-        Assert.Null(state.PeekPendingFilter());
+        Assert.Null(state.PeekPendingFilter(ids[0]));
+        Assert.All(ids.Skip(1), id => Assert.NotNull(state.PeekPendingFilter(id)));
     }
 }

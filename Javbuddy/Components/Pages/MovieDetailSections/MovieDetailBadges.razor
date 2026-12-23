@@ -236,27 +236,23 @@
     // Opens the Movies page's r18.dev catalog narrowed to one series or label.
     private void BrowseCatalog((R18DevCatalogRef? Series, R18DevCatalogRef? Label) target)
     {
-        FilterNavigationState.SetPendingCatalogFilter(target.Series, target.Label);
-        Nav.NavigateTo("/");
+        Nav.NavigateTo(FilterNavigationState.SetPendingCatalogFilter(target.Series, target.Label));
     }
 
     private void FilterByStudio(string? studio)
     {
         if (string.IsNullOrWhiteSpace(studio)) return;
-        FilterNavigationState.SetPendingFilter(studio: studio);
-        Nav.NavigateTo("/");
+        Nav.NavigateTo(FilterNavigationState.SetPendingFilter(studio: studio));
     }
 
     private void FilterByContentType(MovieContentType contentType)
     {
-        FilterNavigationState.SetPendingContentTypeFilter(contentType);
-        Nav.NavigateTo("/");
+        Nav.NavigateTo(FilterNavigationState.SetPendingContentTypeFilter(contentType));
     }
 
     private void FilterByCodePrefix(string prefix)
     {
-        FilterNavigationState.SetPendingFilter(codePrefix: prefix);
-        Nav.NavigateTo("/");
+        Nav.NavigateTo(FilterNavigationState.SetPendingFilter(codePrefix: prefix));
     }
 
     private async Task RemoveFromCleanupBlacklist()

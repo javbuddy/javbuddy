@@ -27,8 +27,8 @@ public class ActorAddFlowTests
         var page = await fixture.NewPageAsync();
 
         await page.GotoInteractiveAsync("/actors/add/new");
-        await page.GetByPlaceholder("First name, e.g. Yua").FillAsync(firstName);
-        await page.GetByPlaceholder("Last name (optional), e.g. Mikami").FillAsync(lastName);
+        await page.GetByPlaceholder("First name, e.g. Sora").FillAsync(firstName);
+        await page.GetByPlaceholder("Last name (optional), e.g. Kisaragi").FillAsync(lastName);
         await page.GetByRole(AriaRole.Button, new() { Name = "Add" }).ClickAsync();
 
         var encodedName = Uri.EscapeDataString(displayName);

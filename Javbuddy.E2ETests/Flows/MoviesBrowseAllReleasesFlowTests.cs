@@ -86,7 +86,7 @@ public class MoviesBrowseAllReleasesFlowTests
         await page.GetByRole(AriaRole.Button, new() { NameRegex = new Regex("^Filter") }).ClickUntilVisibleAsync(hideDeleted);
         await hideDeleted.ClickAsync();
         await Expect(page.Locator(".status-deleted")).ToBeVisibleAsync();
-        await Expect(page.Locator(".missing-summary")).ToContainTextAsync("0 missing · 0 already in your library · 1 previously deleted");
+        await Expect(page.Locator(".missing-summary")).ToContainTextAsync("0 untracked · 0 wanted · 0 got · 1 previously deleted");
         // Back on Movies, the catalog and its "Hide previously deleted" being off are remembered.
         await page.GotoInteractiveAsync("/");
         await page.GetByPlaceholder("Filter by code or title…").FillAsync("HIST");

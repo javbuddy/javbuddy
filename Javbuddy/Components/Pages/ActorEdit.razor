@@ -60,7 +60,7 @@ else
                 <div class="row g-3">
                     <div class="col-md-6">
                         <label class="form-label" for="actor-first-name">@(actor?.IsPlaceholder == true ? "Label" : "First Name") <span class="text-danger">*</span></label>
-                        <InputText id="actor-first-name" class="form-control" @bind-Value="model.FirstName" placeholder="@(actor?.IsPlaceholder == true ? "e.g. Redhead" : "e.g. Yua")" disabled="@FormDisabled" />
+                        <InputText id="actor-first-name" class="form-control" @bind-Value="model.FirstName" placeholder="@(actor?.IsPlaceholder == true ? "e.g. Redhead" : "e.g. Sora")" disabled="@FormDisabled" />
                         <small class="text-muted">@(actor?.IsPlaceholder == true ? "What to call them on this movie (required)." : "Given name (required).")</small>
                     </div>
                     @if (actor?.IsPlaceholder == true)
@@ -75,7 +75,7 @@ else
                     {
                         <div class="col-md-6">
                             <label class="form-label" for="actor-last-name">Last Name</label>
-                            <InputText id="actor-last-name" class="form-control" @bind-Value="model.LastName" placeholder="e.g. Mikami (optional)" disabled="@FormDisabled" />
+                            <InputText id="actor-last-name" class="form-control" @bind-Value="model.LastName" placeholder="e.g. Kisaragi (optional)" disabled="@FormDisabled" />
                             <small class="text-muted">Family name (leave blank for single-name actors).</small>
                         </div>
                     }
@@ -83,12 +83,12 @@ else
                     {
                     <div class="col-md-6">
                         <label class="form-label" for="actor-japanese-kanji">Japanese Name (Kanji)</label>
-                        <InputText id="actor-japanese-kanji" class="form-control" @bind-Value="model.JapaneseNameKanji" placeholder="e.g. 三上悠亜" disabled="@FormDisabled" />
+                        <InputText id="actor-japanese-kanji" class="form-control" @bind-Value="model.JapaneseNameKanji" placeholder="e.g. 如月そら" disabled="@FormDisabled" />
                         <small class="text-muted">Used when matching movies against Japanese cast listings.</small>
                     </div>
                     <div class="col-md-6">
                         <label class="form-label" for="actor-japanese-kana">Japanese Name (Kana / Reading)</label>
-                        <InputText id="actor-japanese-kana" class="form-control" @bind-Value="model.JapaneseNameKana" placeholder="e.g. みかみ ゆあ" disabled="@FormDisabled" />
+                        <InputText id="actor-japanese-kana" class="form-control" @bind-Value="model.JapaneseNameKana" placeholder="e.g. きさらぎ そら" disabled="@FormDisabled" />
                         <small class="text-muted">Hiragana or Katakana pronunciation reading.</small>
                     </div>
                     }
@@ -202,7 +202,7 @@ else
                 <div class="row g-3">
                     <div class="col-md-6">
                         <label class="form-label" for="actor-r18dev-name">r18.dev Name Override</label>
-                        <InputText id="actor-r18dev-name" class="form-control" @bind-Value="model.R18DevName" placeholder="e.g. Yua Mikami" disabled="@FormDisabled" />
+                        <InputText id="actor-r18dev-name" class="form-control" @bind-Value="model.R18DevName" placeholder="e.g. Sora Kisaragi" disabled="@FormDisabled" />
                         <small class="text-muted">Overrides name used on r18.dev when filmography matching differs from standard romanization.</small>
                     </div>
                     <div class="col-md-6">

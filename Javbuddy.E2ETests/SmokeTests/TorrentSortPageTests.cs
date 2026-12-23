@@ -34,7 +34,7 @@ public class TorrentSortPageTests(E2EFixture fixture)
             await skipMergeButton.ClickAsync();
         }
 
-        await Expect(page.GetByPlaceholder("e.g. /scratch/torrent/javinizarr/SNOS-100")).ToBeVisibleAsync();
+        await Expect(page.GetByPlaceholder("e.g. /scratch/torrent/javinizarr/PCRN-128")).ToBeVisibleAsync();
         await Expect(page.Locator("nav.nav a.nav-link", new() { HasText = "Activity" })).ToHaveClassAsync(new Regex("active"));
     }
 }

@@ -97,8 +97,7 @@
     private void FilterByGenre(string genre)
     {
         if (string.IsNullOrWhiteSpace(genre)) return;
-        FilterNavigationState.SetPendingFilter(genre: genre);
-        Nav.NavigateTo("/");
+        Nav.NavigateTo(FilterNavigationState.SetPendingFilter(genre: genre));
     }
 
     private void ToggleTagEdit()

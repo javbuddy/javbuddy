@@ -283,8 +283,7 @@
 
     private void FilterByTag(string tagName)
     {
-        FilterNavigationState.SetPendingFilter(genre: tagName);
-        Nav.NavigateTo("/");
+        Nav.NavigateTo(FilterNavigationState.SetPendingFilter(genre: tagName));
     }
 
     private void OpenMergeModal(TagListItem tag)

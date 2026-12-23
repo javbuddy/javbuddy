@@ -13,6 +13,9 @@ public sealed record DurableLocation(string Name, string Setting, string Path);
 /// the cache inside one of them, is the default layout (<c>&lt;ContentRoot&gt;/cache</c>) and is allowed.</summary>
 public static class ImageCachePathGuard
 {
+    /// <summary>The <see cref="DurableLocation.Name"/> of the app's own folder, the only location no setting moves.</summary>
+    public const string ContentRootName = "content root";
+
     /// <summary>Throws an <see cref="InvalidOperationException"/> naming both paths when the configured cache root
     /// contains or equals a durable location.</summary>
     public static void Validate(IConfiguration configuration, string contentRootPath)
@@ -27,7 +30,7 @@ public static class ImageCachePathGuard
         new("object store", "ObjectStore__Path", FileSystemObjectStore.ResolveRoot(configuration, contentRootPath)),
         new("data directory", "ConnectionStrings__Default or Data__Path", DataDirectory.Resolve(configuration)),
         new("backup folder", "Backup__Path", BackupLocation.Resolve(configuration).Folder),
-        new("content root", "the app's install folder", contentRootPath),
+        new(ContentRootName, "the app's install folder", contentRootPath),
     ];
 
     /// <summary>The configuration error for every durable location inside or equal to cacheRoot, or null when there is none.</summary>

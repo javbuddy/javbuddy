@@ -100,6 +100,8 @@ public class MoviesTests : BunitContext
         }
     }
 
+    private NavigationManager Nav => Services.GetRequiredService<NavigationManager>();
+
     /// <summary>The page once its first load is done: the options cache loads on the thread pool, so rendering returns before.</summary>
     private IRenderedComponent<Movies> RenderLoaded()
     {
@@ -483,7 +485,7 @@ public class MoviesTests : BunitContext
     }
 
     [Fact]
-    public void ResetFilters_ClearsSearchQueryAndPendingNavigationFilter()
+    public void ResetFilters_ClearsSearchQuery()
     {
         using var factory = SetUpServices();
         using (var db = factory.CreateDbContext())
@@ -496,15 +498,12 @@ public class MoviesTests : BunitContext
         var nav = Services.GetRequiredService<NavigationManager>();
         nav.NavigateTo("?q=AAA");
         var cut = RenderLoaded();
-        var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
-        filterState.SetPendingFilter(studio: "Studio A");
 
         Assert.Equal(new[] { "AAA-001" }, RenderedCodes(cut));
         cut.Find(".dropdown-clear-btn").Click();
 
         Assert.Equal(new[] { "AAA-001", "BBB-002" }, RenderedCodes(cut).OrderBy(code => code));
         Assert.Equal("http://localhost/", nav.Uri);
-        Assert.Null(filterState.PeekPendingFilter());
         Assert.Empty(cut.FindAll(".dropdown-clear-btn"));
     }
 
@@ -1650,12 +1649,59 @@ public class MoviesTests : BunitContext
         }
 
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
-        filterState.SetPendingFilter(studio: "Studio A");
+        Nav.NavigateTo(filterState.SetPendingFilter(studio: "Studio A"));
 
         var cut = RenderLoaded();
 
         Assert.Equal(new[] { "AAA-001" }, RenderedCodes(cut));
-        Assert.Null(filterState.PeekPendingFilter());
+        Assert.Null(filterState.PendingAt(Nav));
+    }
+
+    [Fact]
+    public async Task PendingNavigationState_OnlyReachesThePageOpenedWithItsAddress()
+    {
+        using var factory = SetUpServices();
+        using (var db = factory.CreateDbContext())
+        {
+            db.Movies.Add(new Movie { Code = "AAA-001", MetaStudio = "Studio A" });
+            db.Movies.Add(new Movie { Code = "BBB-002", MetaStudio = "Studio B" });
+            db.SaveChanges();
+        }
+        var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
+        var clickedInTabA = filterState.SetPendingFilter(studio: "Studio A");
+        var clickedInTabB = filterState.SetPendingFilter(studio: "Studio B");
+
+        // A third tab opens the Movies page while both are pending. Each page is closed before the next opens, as they
+        // share one address here.
+        Assert.Equal(new[] { "AAA-001", "BBB-002" }, RenderedCodes(RenderLoaded()).OrderBy(code => code));
+
+        await DisposeComponentsAsync();
+        Nav.NavigateTo(clickedInTabA);
+        Assert.Equal(new[] { "AAA-001" }, RenderedCodes(RenderLoaded()));
+
+        await DisposeComponentsAsync();
+        Nav.NavigateTo(clickedInTabB);
+        Assert.Equal(new[] { "BBB-002" }, RenderedCodes(RenderLoaded()));
+    }
+
+    [Fact]
+    public void PendingNavigationState_ReachingAnOpenPage_IsAppliedAndConsumed()
+    {
+        using var factory = SetUpServices();
+        using (var db = factory.CreateDbContext())
+        {
+            db.Movies.Add(new Movie { Code = "AAA-001", MetaStudio = "Studio A" });
+            db.Movies.Add(new Movie { Code = "BBB-002", MetaStudio = "Studio B" });
+            db.SaveChanges();
+        }
+        var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
+        Nav.NavigateTo(filterState.SetPendingFilter(studio: "Studio A"));
+        var cut = RenderLoaded();
+
+        Nav.NavigateTo(filterState.SetPendingFilter(studio: "Studio B"));
+
+        cut.WaitForAssertion(() => Assert.Equal(new[] { "BBB-002" }, RenderedCodes(cut)));
+        cut.WaitForAssertion(() => Assert.Null(filterState.PendingAt(Nav)));
     }
 
     [Fact]
@@ -1671,12 +1717,12 @@ public class MoviesTests : BunitContext
         }
 
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
-        filterState.SetPendingContentTypeFilter(MovieContentType.Uncensored);
+        Nav.NavigateTo(filterState.SetPendingContentTypeFilter(MovieContentType.Uncensored));
 
         var cut = RenderLoaded();
 
         Assert.Equal(new[] { "BBB-002" }, RenderedCodes(cut));
-        Assert.Null(filterState.PeekPendingFilter());
+        Assert.Null(filterState.PendingAt(Nav));
     }
 
     [Fact]
@@ -1690,12 +1736,12 @@ public class MoviesTests : BunitContext
         }
 
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
-        filterState.SetPendingFilter(genre: "Drama");
+        Nav.NavigateTo(filterState.SetPendingFilter(genre: "Drama"));
 
         var cut = RenderLoaded();
 
         Assert.Equal(new[] { "AAA-001" }, RenderedCodes(cut));
-        Assert.Null(filterState.PeekPendingFilter());
+        Assert.Null(filterState.PendingAt(Nav));
     }
 
     [Fact]
@@ -1711,13 +1757,13 @@ public class MoviesTests : BunitContext
         }
 
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
-        filterState.SetPendingFilter(codePrefix: "HMN");
+        Nav.NavigateTo(filterState.SetPendingFilter(codePrefix: "HMN"));
 
         var cut = RenderLoaded();
 
         Assert.Equal(new[] { "HMN-869" }, RenderedCodes(cut));
         Assert.Equal("HMN", cut.Find("input[type=search]").GetAttribute("value"));
-        Assert.Null(filterState.PeekPendingFilter());
+        Assert.Null(filterState.PendingAt(Nav));
     }
 
     [Fact]
@@ -1733,7 +1779,7 @@ public class MoviesTests : BunitContext
         }
 
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
-        filterState.SetPendingFilter(codePrefix: "HMN");
+        Nav.NavigateTo(filterState.SetPendingFilter(codePrefix: "HMN"));
         var cut = RenderLoaded();
 
         cut.Find("input[type=search]").Input(string.Empty);
@@ -1809,7 +1855,7 @@ public class MoviesTests : BunitContext
         Services.AddSingleton(httpContextAccessor);
 
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
-        filterState.SetPendingFilter(studio: "Studio A");
+        Nav.NavigateTo(filterState.SetPendingFilter(studio: "Studio A"));
 
         var cut = RenderLoaded();
 
@@ -1852,10 +1898,10 @@ public class MoviesTests : BunitContext
         var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
         switch (target)
         {
-            case "studio": filterState.SetPendingFilter(studio: "Studio A"); break;
-            case "genre": filterState.SetPendingFilter(genre: "Drama"); break;
-            case "contentType": filterState.SetPendingContentTypeFilter(MovieContentType.Uncensored); break;
-            default: filterState.SetPendingFilter(codePrefix: "AAA"); break;
+            case "studio": Nav.NavigateTo(filterState.SetPendingFilter(studio: "Studio A")); break;
+            case "genre": Nav.NavigateTo(filterState.SetPendingFilter(genre: "Drama")); break;
+            case "contentType": Nav.NavigateTo(filterState.SetPendingContentTypeFilter(MovieContentType.Uncensored)); break;
+            default: Nav.NavigateTo(filterState.SetPendingFilter(codePrefix: "AAA")); break;
         }
 
         var cut = RenderLoaded();
@@ -2255,7 +2301,7 @@ public class MoviesTests : BunitContext
     {
         using var factory = SetUpServices();
         var browse = SetUpReleaseBrowsing();
-        Services.GetRequiredService<MovieFilterNavigationState>().SetPendingFilter(codePrefix: "HMN");
+        Nav.NavigateTo(Services.GetRequiredService<MovieFilterNavigationState>().SetPendingFilter(codePrefix: "HMN"));
         var cut = RenderLoaded();
 
         FindButton(cut, "All releases (r18.dev)")!.Click();
@@ -2272,7 +2318,7 @@ public class MoviesTests : BunitContext
     {
         using var factory = SetUpServices();
         var browse = SetUpReleaseBrowsing();
-        Services.GetRequiredService<MovieFilterNavigationState>().SetPendingFilter(codePrefix: "HMN");
+        Nav.NavigateTo(Services.GetRequiredService<MovieFilterNavigationState>().SetPendingFilter(codePrefix: "HMN"));
         var cut = RenderLoaded();
 
         FindButton(cut, "All releases (r18.dev)")!.Click();
@@ -2292,7 +2338,7 @@ public class MoviesTests : BunitContext
     {
         using var factory = SetUpServices();
         var browse = SetUpReleaseBrowsing();
-        Services.GetRequiredService<MovieFilterNavigationState>().SetPendingFilter(studio: "Studio A");
+        Nav.NavigateTo(Services.GetRequiredService<MovieFilterNavigationState>().SetPendingFilter(studio: "Studio A"));
         var cut = RenderLoaded();
 
         FindButton(cut, "All releases (r18.dev)")!.Click();
@@ -2306,7 +2352,7 @@ public class MoviesTests : BunitContext
     {
         using var factory = SetUpServices();
         SetUpReleaseBrowsing();
-        Services.GetRequiredService<MovieFilterNavigationState>().SetPendingFilter(codePrefix: "HMN");
+        Nav.NavigateTo(Services.GetRequiredService<MovieFilterNavigationState>().SetPendingFilter(codePrefix: "HMN"));
         var cut = RenderLoaded();
         Assert.Contains("All (", cut.Markup);
 
@@ -2321,7 +2367,7 @@ public class MoviesTests : BunitContext
     {
         using var factory = SetUpServices();
         var browse = SetUpReleaseBrowsing();
-        Services.GetRequiredService<MovieFilterNavigationState>().SetPendingFilter(codePrefix: "HMN");
+        Nav.NavigateTo(Services.GetRequiredService<MovieFilterNavigationState>().SetPendingFilter(codePrefix: "HMN"));
         var cut = RenderLoaded();
         FindButton(cut, "All releases (r18.dev)")!.Click();
         cut.WaitForAssertion(() => Assert.Contains("No releases on r18.dev match", cut.Markup));
@@ -2368,7 +2414,7 @@ public class MoviesTests : BunitContext
         using var factory = SetUpServices();
         var browse = SetUpReleaseBrowsing();
         var series = new R18DevCatalogRef(20, "Series A");
-        Services.GetRequiredService<MovieFilterNavigationState>().SetPendingCatalogFilter(series: series);
+        Nav.NavigateTo(Services.GetRequiredService<MovieFilterNavigationState>().SetPendingCatalogFilter(series: series));
 
         var cut = RenderLoaded();
 
@@ -2438,7 +2484,7 @@ public class MoviesTests : BunitContext
         using var factory = SetUpServices();
         SetUpReleaseBrowsing();
         SetViewStateCookie("""{"BrowseReleases":true}""");
-        Services.GetRequiredService<MovieFilterNavigationState>().SetPendingFilter(studio: "Studio A");
+        Nav.NavigateTo(Services.GetRequiredService<MovieFilterNavigationState>().SetPendingFilter(studio: "Studio A"));
 
         var cut = RenderLoaded();
 

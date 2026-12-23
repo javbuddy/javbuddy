@@ -25,7 +25,7 @@ public class R18DevReleaseCardTests : BunitContext
     public void InLibraryRelease_HasNoQuickActions()
     {
         var cut = Render<R18DevReleaseCard>(p => p
-            .Add(x => x.Release, Row("wanted", "Missing"))
+            .Add(x => x.Release, Row("wanted", "Wanted"))
             .Add(x => x.OnSearch, EventCallback.Factory.Create<string>(this, _ => { }))
             .Add(x => x.OnAdd, EventCallback.Factory.Create<string>(this, _ => { })));
 
