@@ -4,6 +4,19 @@ using Javbuddy.Services.Tasks;
 
 namespace Javbuddy.Services.Actors;
 
+/// <summary>The notices about the last scan and import on the Import actors page. An import can show several at once, so
+/// each is closed on its own.</summary>
+[Flags]
+public enum ActorImportNotices
+{
+    None = 0,
+    Scan = 1,
+    Imported = 2,
+    Failures = 4,
+    ImageFailures = 8,
+    Import = Imported | Failures | ImageFailures,
+}
+
 /// <summary>Runs the Import actors page's library scan and its imports, and keeps their results (the candidates still
 /// to review, the last import's outcome) until the next scan, so leaving the page neither stops a job halfway nor
 /// loses what it found.</summary>
@@ -12,6 +25,7 @@ public sealed class ActorDiscoveryLauncher(
     : UserJobLauncher(jobs, activities, timeProvider, logger)
 {
     private bool importing;
+    private ActorImportNotices dismissed;
 
     public bool IsScanning => IsRunning && !importing;
 
@@ -30,6 +44,11 @@ public sealed class ActorDiscoveryLauncher(
     /// <summary>Everyone imported since the last scan. Replaced, never changed in place.</summary>
     public IReadOnlyList<string> ImportedNames { get; private set; } = [];
 
+    public bool IsDismissed(ActorImportNotices notice) => dismissed.HasFlag(notice);
+
+    /// <summary>Closes a notice until the next scan, or for an import's the next import. What it told about stays.</summary>
+    public void Dismiss(ActorImportNotices notice) => Update(() => dismissed |= notice);
+
     /// <summary>Starts a scan; false when a scan or import is already running.</summary>
     public bool TryScan(ActorDiscoverySource source) => TryStart(
         "Actor scan", "Scan", "Failed to scan local library for actors",
@@ -39,6 +58,7 @@ public sealed class ActorDiscoveryLauncher(
         {
             importing = false;
             LastImport = null;
+            dismissed = ActorImportNotices.None;
         },
         result =>
         {
@@ -57,6 +77,7 @@ public sealed class ActorDiscoveryLauncher(
         {
             importing = true;
             LastImport = null;
+            dismissed &= ~ActorImportNotices.Import;
         },
         result =>
         {

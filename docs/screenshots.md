@@ -100,7 +100,7 @@ Adds the movies already in your library folders, one per subfolder, and shows th
 
 ## Discover
 
-New and upcoming releases from studio sites, grouped by studio, ready to add to your wanted list.
+New and upcoming releases from studio sites, ready to add to your wanted list. Search them, show only released or upcoming ones, only some studios or only releases with actors in your library, and sort them or turn off grouping by studio. With real studios, a row of their logos above the list jumps to each one.
 
 ![Discover](assets/discover.png)
 

@@ -79,25 +79,26 @@
 
 @if (Launcher.ErrorMessage is { } errorMessage)
 {
-    <div class="alert alert-danger mt-3" style="max-width: 800px;">@errorMessage</div>
-}
-
-@if (Launcher.InfoMessage is { } infoMessage)
-{
-    <div class="alert alert-info mt-3" style="max-width: 800px;">@infoMessage</div>
-}
-
-@if (lastImportResult is not null)
-{
-    <div class="alert alert-success mt-3" style="max-width: 800px;">
-        Successfully imported @lastImportResult.ImportedCount new actor@(lastImportResult.ImportedCount == 1 ? "" : "s").
-        @lastImportResult.ImagesCached actor headshot@(lastImportResult.ImagesCached == 1 ? " was" : "s were") cached locally.
+    <div class="alert alert-danger alert-dismissible mt-3" style="max-width: 800px;">
+        @errorMessage
+        <button type="button" class="btn-close" aria-label="Dismiss" @onclick="Launcher.DismissOutcome"></button>
     </div>
 }
 
-@if (lastImportResult is { Failures.Count: > 0 })
+@* No message for a cancelled scan or import: its button being back says it, and the sidebar mentions it for a moment. *@
+
+@if (lastImportResult is not null && !Launcher.IsDismissed(ActorImportNotices.Imported))
 {
-    <div class="alert alert-warning mt-3" style="max-width: 800px;">
+    <div class="alert alert-success alert-dismissible mt-3" style="max-width: 800px;">
+        Successfully imported @lastImportResult.ImportedCount new actor@(lastImportResult.ImportedCount == 1 ? "" : "s").
+        @lastImportResult.ImagesCached actor headshot@(lastImportResult.ImagesCached == 1 ? " was" : "s were") cached locally.
+        <button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => Launcher.Dismiss(ActorImportNotices.Imported)"></button>
+    </div>
+}
+
+@if (lastImportResult is { Failures.Count: > 0 } && !Launcher.IsDismissed(ActorImportNotices.Failures))
+{
+    <div class="alert alert-warning alert-dismissible mt-3" style="max-width: 800px;">
         Could not import @lastImportResult.Failures.Count actor@(lastImportResult.Failures.Count == 1 ? "" : "s"):
         <ul class="mb-0 mt-2">
             @foreach (var failure in lastImportResult.Failures)
@@ -105,12 +106,13 @@
                 <li><strong>@failure.ActorName</strong> — @failure.Reason</li>
             }
         </ul>
+        <button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => Launcher.Dismiss(ActorImportNotices.Failures)"></button>
     </div>
 }
 
-@if (lastImportResult is { ImageFailures.Count: > 0 })
+@if (lastImportResult is { ImageFailures.Count: > 0 } && !Launcher.IsDismissed(ActorImportNotices.ImageFailures))
 {
-    <div class="alert alert-warning mt-3" style="max-width: 800px;">
+    <div class="alert alert-warning alert-dismissible mt-3" style="max-width: 800px;">
         Could not import @lastImportResult.ImageFailures.Count actor image@(lastImportResult.ImageFailures.Count == 1 ? "" : "s"):
         <ul class="mb-0 mt-2">
             @foreach (var failure in lastImportResult.ImageFailures)
@@ -118,20 +120,23 @@
                 <li><strong>@failure.ActorName</strong> — <code>@failure.ImagePath</code>: @failure.Reason</li>
             }
         </ul>
+        <button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => Launcher.Dismiss(ActorImportNotices.ImageFailures)"></button>
     </div>
 }
 
-@if (scanResult is not null && candidates.Count == 0 && lastImportResult is null)
+@if (scanResult is not null && candidates.Count == 0 && lastImportResult is null && !Launcher.IsDismissed(ActorImportNotices.Scan))
 {
-    <div class="alert alert-info mt-3" style="max-width: 800px;">
+    <div class="alert alert-info alert-dismissible mt-3" style="max-width: 800px;">
         Scan complete. Found @scanResult.TotalFound distinct actor name@(scanResult.TotalFound == 1 ? "" : "s") across your movies, and all @scanResult.AlreadyTracked are already tracked in your library.
+        <button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => Launcher.Dismiss(ActorImportNotices.Scan)"></button>
     </div>
 }
 
-@if (scanResult is not null && candidates.Count > 0)
+@if (scanResult is not null && candidates.Count > 0 && !Launcher.IsDismissed(ActorImportNotices.Scan))
 {
-    <div class="alert alert-info mt-3" style="max-width: 800px;">
+    <div class="alert alert-info alert-dismissible mt-3" style="max-width: 800px;">
         Scan complete. Found @scanResult.TotalFound actors (@scanResult.AlreadyTracked already tracked). @candidates.Count candidate actor@(candidates.Count == 1 ? "" : "s") ready for review:
+        <button type="button" class="btn-close" aria-label="Dismiss" @onclick="() => Launcher.Dismiss(ActorImportNotices.Scan)"></button>
     </div>
 }
 
