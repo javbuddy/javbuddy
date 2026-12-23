@@ -23,7 +23,7 @@ dotnet run -c Release --project Javbuddy.Benchmarks -- --provider postgres \
 
 Put the SQLite file on the same kind of disk the app's database would live on, not on a tmpfs such as `/tmp` on many Linux systems: there SQLite's disk syncs cost nothing, and its writes and backup look much faster than they are. The backup phase writes a full-size temporary copy of the database under `TMPDIR`, so set `TMPDIR` to a real disk with room for it too.
 
-Never point it at a database you care about. As a safety net it stops before writing anything when `--seed` meets a database that already holds data, or when a run without `--seed` meets one the harness didn't fill (it looks for its own first actor). `--seed` writes about 610,000 rows, the write scenarios change data, and `--restore-from` replaces the whole database.
+Never point it at a database you care about. As a safety net it stops before writing anything when `--seed` meets a database that already has tables, or when a run without `--seed` meets one the harness didn't fill (it looks for its own first actor). After `--restore-from` with a backup of another library, create a new database and seed it before the next run. `--seed` writes about 610,000 rows, the write scenarios change data, and `--restore-from` replaces the whole database.
 
 ## Options
 

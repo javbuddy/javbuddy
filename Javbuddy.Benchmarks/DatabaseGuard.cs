@@ -1,5 +1,7 @@
 using Javbuddy.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Javbuddy.Benchmarks;
 
@@ -10,16 +12,19 @@ internal static class DatabaseGuard
     public static async Task<string?> FindProblemAsync(Func<AppDbContext> createContext, bool seed)
     {
         await using var db = createContext();
-        // No migration applied: a new database, without any of the tables read below.
-        var isNew = !(await db.Database.GetAppliedMigrationsAsync()).Any();
         if (seed)
         {
-            return isNew || !(await db.Movies.AnyAsync() || await db.Actors.AnyAsync() || await db.Tags.AnyAsync())
-                ? null
-                : "--seed needs an empty database, and this one already holds movies, actors or tags. Nothing was changed.";
+            // Any table counts: another application's, or a Javbuddy that has settings but no movies yet. HasTables needs an
+            // existing database (on SQLite it would create the file), and seeding creates a missing one.
+            var creator = db.GetService<IRelationalDatabaseCreator>();
+            return await creator.ExistsAsync() && await creator.HasTablesAsync()
+                ? "--seed needs a new, empty database, and this one already has tables. Nothing was changed."
+                : null;
         }
 
-        // The seeder's first actor; restoring another backup with --restore-from replaces it, so seed again after that.
+        // No migration applied: a missing or empty database, or another application's, without the table read below.
+        var isNew = !(await db.Database.GetAppliedMigrationsAsync()).Any();
+        // The seeder's first actor; restoring another backup with --restore-from replaces it, so that needs a newly seeded database.
         var first = isNew ? null : await db.Actors.OrderBy(a => a.Id).Select(a => new { a.FirstName, a.LastName }).FirstOrDefaultAsync();
         return first is { FirstName: "Name0", LastName: "Family0" }
             ? null
