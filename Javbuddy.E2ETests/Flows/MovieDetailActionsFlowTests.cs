@@ -100,6 +100,16 @@ public class MovieDetailActionsFlowTests
         await ExpectOnlyAsync(tabA, movieA);
         await Expect(tabA).ToHaveURLAsync(home);
 
+        // A double click navigates twice, so going back stays on the Movies page: that address must be cleaned as well.
+        await tabA.GoBackAsync();
+        await studioA.WaitForInteractiveAsync();
+        await studioA.DblClickAsync();
+        await ExpectOnlyAsync(tabA, movieA);
+        await Expect(tabA).ToHaveURLAsync(home);
+        await tabA.GoBackAsync();
+        await Expect(tabA).ToHaveURLAsync(home);
+        await ExpectOnlyAsync(tabA, movieA);
+
         await tabA.GoBackAsync();
         await studioA.WaitForInteractiveAsync();
         var tabB = await tabA.Context.NewPageAsync();

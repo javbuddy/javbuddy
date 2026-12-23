@@ -100,9 +100,9 @@ public class MoviesTests : BunitContext
         }
     }
 
-    /// <summary>The page once its first load is done: the options cache loads on the thread pool, so rendering returns before.</summary>
     private NavigationManager Nav => Services.GetRequiredService<NavigationManager>();
 
+    /// <summary>The page once its first load is done: the options cache loads on the thread pool, so rendering returns before.</summary>
     private IRenderedComponent<Movies> RenderLoaded()
     {
         var cut = Render<Movies>();
@@ -1658,7 +1658,7 @@ public class MoviesTests : BunitContext
     }
 
     [Fact]
-    public void PendingNavigationState_OnlyReachesThePageOpenedWithItsAddress()
+    public async Task PendingNavigationState_OnlyReachesThePageOpenedWithItsAddress()
     {
         using var factory = SetUpServices();
         using (var db = factory.CreateDbContext())
@@ -1671,14 +1671,37 @@ public class MoviesTests : BunitContext
         var clickedInTabA = filterState.SetPendingFilter(studio: "Studio A");
         var clickedInTabB = filterState.SetPendingFilter(studio: "Studio B");
 
-        // A third tab opens the Movies page while both are pending.
+        // A third tab opens the Movies page while both are pending. Each page is closed before the next opens, as they
+        // share one address here.
         Assert.Equal(new[] { "AAA-001", "BBB-002" }, RenderedCodes(RenderLoaded()).OrderBy(code => code));
 
+        await DisposeComponentsAsync();
         Nav.NavigateTo(clickedInTabA);
         Assert.Equal(new[] { "AAA-001" }, RenderedCodes(RenderLoaded()));
 
+        await DisposeComponentsAsync();
         Nav.NavigateTo(clickedInTabB);
         Assert.Equal(new[] { "BBB-002" }, RenderedCodes(RenderLoaded()));
+    }
+
+    [Fact]
+    public void PendingNavigationState_ReachingAnOpenPage_IsAppliedAndConsumed()
+    {
+        using var factory = SetUpServices();
+        using (var db = factory.CreateDbContext())
+        {
+            db.Movies.Add(new Movie { Code = "AAA-001", MetaStudio = "Studio A" });
+            db.Movies.Add(new Movie { Code = "BBB-002", MetaStudio = "Studio B" });
+            db.SaveChanges();
+        }
+        var filterState = Services.GetRequiredService<MovieFilterNavigationState>();
+        Nav.NavigateTo(filterState.SetPendingFilter(studio: "Studio A"));
+        var cut = RenderLoaded();
+
+        Nav.NavigateTo(filterState.SetPendingFilter(studio: "Studio B"));
+
+        cut.WaitForAssertion(() => Assert.Equal(new[] { "BBB-002" }, RenderedCodes(cut)));
+        cut.WaitForAssertion(() => Assert.Null(filterState.PendingAt(Nav)));
     }
 
     [Fact]
