@@ -117,6 +117,66 @@ public class MovieCleanupServiceTests
         Assert.DoesNotContain("FAV-META-1", codes);
     }
 
+    // A favorite found only through the movie's cast text (no MovieActor row) protects the movie too: display, reversed
+    // and R18Dev names match whole, kanji, kana and aliases also ignoring spaces, all ignoring case but not accents.
+    [Theory]
+    [InlineData("Hatano Yui", false)]
+    [InlineData("hatano YUI", false)]
+    [InlineData("Yui Hatano", false)]
+    [InlineData("  Yui Hatano  ", false)]
+    [InlineData("YuiHatano", true)]
+    [InlineData("Yui  Hatano", true)]
+    [InlineData("Yui H. R18", false)]
+    [InlineData("YuiH.R18", true)]
+    [InlineData("波多野結衣", false)]
+    [InlineData("波多野\u3000結衣", false)]
+    [InlineData("はたのゆい", false)]
+    [InlineData("ハタノユイ", true)]
+    [InlineData("éLISE dupont", false)]
+    [InlineData("ÉliseDupont", false)]
+    [InlineData("Elise Dupont", true)]
+    [InlineData("Unknown Girl", false)]
+    [InlineData("UnknownGirl", true)]
+    [InlineData("Araki Noa", true)]
+    [InlineData("Nobody, Araki Noa; Hatano Yui", false)]
+    [InlineData("Nobody、波多野 結衣", false)]
+    [InlineData("Nobody Hatano Yui", true)]
+    [InlineData(" ,、; ", true)]
+    [InlineData("", true)]
+    [InlineData(null, true)]
+    public async Task BuildQueueAsync_FavoriteNamedOnlyInTheCastText_IsMatchedByEveryKnownName(string? castText, bool queued)
+    {
+        using var factory = new TestDbContextFactory();
+        var (service, root) = CreateService(factory);
+        using var _ = root;
+
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var other = new Movie { Code = "OTHER-1", Status = MovieStatus.Missing };
+            db.Movies.AddRange(other, new Movie { Code = "CAST-1", Status = MovieStatus.Got, MetaActresses = castText });
+            await db.SaveChangesAsync();
+            db.Actors.AddRange(
+                new Actor
+                {
+                    FirstName = "Yui",
+                    LastName = "Hatano",
+                    JapaneseNameKanji = "波多野 結衣",
+                    JapaneseNameKana = "はたの ゆい",
+                    R18DevName = "Yui H. R18",
+                    IsFavorite = true,
+                    Aliases = { new ActorAlias { Name = "Élise Dupont" } },
+                },
+                new Actor { FirstName = "Noa", LastName = "Araki", JapaneseNameKanji = "", IsFavorite = false },
+                new Actor { FirstName = "Mina", JapaneseNameKanji = "", IsFavorite = true },
+                new Actor { FirstName = "Unknown Girl", PlaceholderMovieId = other.Id, IsFavorite = true });
+            await db.SaveChangesAsync();
+        }
+
+        var queue = await LoadQueueAsync(factory, await service.BuildQueueAsync(CleanupOrder.OldestAdded));
+
+        Assert.Equal(queued ? ["CAST-1"] : [], queue.Select(m => m.Code));
+    }
+
     [Fact]
     public async Task BuildQueueAsync_OldestAdded_OrdersByFileAddedAtAscending()
     {
