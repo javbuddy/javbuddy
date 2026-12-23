@@ -108,7 +108,7 @@ public class LibraryStatisticsService(IDbContextFactory<AppDbContext> dbFactory,
                 .ToListAsync(ct))
             .GroupBy(r => string.IsNullOrWhiteSpace(r.Codec) ? "Unknown" : r.Codec)
             .Select(g => new StatRow(g.Key, g.Sum(r => r.Count)))
-            .OrderByDescending(r => r.Count)
+            .OrderByDescending(r => r.Count).ThenBy(r => r.Label, StringComparer.Ordinal)
             .ToList();
 
         // Counted by id over the link table alone, which is much cheaper on Postgres than grouping by the joined names;
@@ -158,7 +158,7 @@ public class LibraryStatisticsService(IDbContextFactory<AppDbContext> dbFactory,
             Scenes: await db.Scenes.CountAsync(ct),
             Highlights: await db.MovieHighlights.CountAsync(ct),
             Apexes: await db.MovieApexes.CountAsync(ct),
-            ByRoot: rootCounts.OrderByDescending(kv => kv.Value.Count)
+            ByRoot: rootCounts.OrderByDescending(kv => kv.Value.Count).ThenBy(kv => kv.Key, StringComparer.Ordinal)
                 .Select(kv => new StatRow(kv.Key, kv.Value.Count, kv.Value.Bytes)).ToList(),
             ByResolution: byResolution,
             ByCodec: byCodec,

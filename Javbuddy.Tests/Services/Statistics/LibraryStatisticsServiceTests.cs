@@ -109,8 +109,8 @@ public class LibraryStatisticsServiceTests
     [Fact]
     public async Task Get_TopActors_KeepsActorsThatReadTheSameApart()
     {
-        // The unique indexes refuse two actors with the same name; a blank and a missing last name are what can still
-        // show as the same one.
+        // The unique indexes refuse two actors with the same first and last name, but a blank last name isn't a missing
+        // one to them, while both show as just the first name.
         using var factory = new TestDbContextFactory();
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -157,6 +157,23 @@ public class LibraryStatisticsServiceTests
         var tied = Enumerable.Range(0, 9).Select(i => 11 - i).ToList();
         Assert.Equal(["Most", .. tied.Select(i => $"Actor {i:D2}")], stats.TopActors.Select(r => r.Label));
         Assert.Equal(["Most", .. tied.Select(i => $"Tag {i:D2}")], stats.TopTags.Select(r => r.Label));
+    }
+
+    [Fact]
+    public async Task Get_CodecsAndRoots_BreakTiesByName()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.AddRange(new[] { ("/vr", "HEVC"), ("/b", "AV1"), ("/a", "VP9"), ("/jav", "AVC"), ("/vr", "HEVC") }
+                .Select((m, i) => new Movie { Code = $"TIE-{i:D3}", LocalFileSizeBytes = 1, LocalRootPath = m.Item1, MediaVideoCodec = m.Item2 }));
+            await db.SaveChangesAsync();
+        }
+
+        var stats = await Service(factory).GetAsync();
+
+        Assert.Equal(["HEVC", "AV1", "AVC", "VP9"], stats.ByCodec.Select(r => r.Label));
+        Assert.Equal(["/vr", "/a", "/b", "/jav"], stats.ByRoot.Select(r => r.Label));
     }
 
     private static Movie[] Movies(int count) => [.. Enumerable.Range(0, count).Select(i => new Movie { Code = $"TOP-{i:D3}" })];

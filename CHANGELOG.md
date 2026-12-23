@@ -188,7 +188,7 @@ Conventions:
 - **The "queued" message on System › Tasks goes away** after a few seconds (#308).
 - **A video repair finishing late no longer shows its result** in another movie's repair dialog (#308).
 - **A double click on Snooze or Blacklist in Movie Cleanup** no longer acts on the next movie too (#308).
-- **System → Statistics loads faster, above all on PostgreSQL, and its top tags show a subtag with its parent (#416).** A subtag reads "Hair › Long", as on other pages. Tags or actors with the same number of movies now keep the same order each time.
+- **System → Statistics loads faster, above all on PostgreSQL, and its top tags show a subtag with its parent (#416).** A subtag reads "Hair › Long", as on other pages, and a long name wraps instead of being cut off. Tags, actors, video codecs or library roots with the same number of movies now keep the same order each time.
 
 ### Security
 
