@@ -139,7 +139,7 @@ public class LocalLibraryClient(
         var folder = await folderResolver.ResolveMovieFolderPathAsync(code, ct);
         if (folder is null) return new List<string>();
 
-        var extraFanartFolder = Path.Combine(folder, "extrafanart");
+        var extraFanartFolder = Path.Combine(folder, MovieFolderFiles.ExtraFanartFolderName);
         if (!Directory.Exists(extraFanartFolder)) return new List<string>();
 
         return MovieFolderFiles.EnumerateExtraFanartFiles(extraFanartFolder)
@@ -157,7 +157,7 @@ public class LocalLibraryClient(
         var folder = await folderResolver.ResolveMovieFolderPathAsync(code, ct);
         if (folder is null) return null;
 
-        var extraFanartFolder = Path.Combine(folder, "extrafanart");
+        var extraFanartFolder = Path.Combine(folder, MovieFolderFiles.ExtraFanartFolderName);
         if (!Directory.Exists(extraFanartFolder)) return null;
 
         return MovieFolderFiles.EnumerateExtraFanartFiles(extraFanartFolder)
