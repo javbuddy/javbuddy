@@ -11,6 +11,15 @@ Conventions:
 
 ## [Unreleased]
 
+### Added
+
+- **Discover can scan 18 more studio sites.** Attackers, BeFree, Chijo Heaven, Das!, E-BODY, Fitch, Hajime Kikaku, HHH Group, Honnaka, Madonna, M Girls' Lab, Muku, M's Video Group, OPPAI, PREMIUM, ROOKIE, Tameike Goro and WANZ FACTORY join S1, MOODYZ, kawaii and Idea Pocket. Like those, each is off until you enable it in Settings > Metadata > Studio sources, where a few have a shorter name: ChijoHeaven, Das, HHH, MkoLabo (M Girls' Lab), MVG (M's Video Group) and Wanz.
+
+### Fixed
+
+- **Discover shows actresses a studio's site lists without a link.** A name the site printed as plain text was left out of the release's cast.
+- **A Discover scan no longer fails when a new code is listed twice.** Two sites, or one site's released and pre-order lists, naming the same new release made saving fail and lost the whole scan's results. The first listing is now kept.
+
 ## [0.17.0] - 2026-12-23
 
 **Before you update from 0.16.1 or earlier**

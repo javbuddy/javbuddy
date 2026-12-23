@@ -7,17 +7,18 @@ namespace Javbuddy.Services.MovieDiscovery.Sources;
 
 /// <summary>Parses the "released" (<c>/works/list/release</c>) and "reserved"/pre-order
 /// (<c>/works/list/reserve</c>) listing pages of any studio site built on the up-timely.com site
-/// template/vendor. s1s1s1.com, moodyz.com, kawaiikawaii.jp, and ideapocket.com all share this
+/// template/vendor. s1s1s1.com, moodyz.com, madonna-av.com and the other registered sites all share this
 /// exact markup, down to the CDN host (<c>cdn.up-timely.com</c>) — verified against each live
 /// site's real markup — so one parser handles all of them; only
 /// the domain baked into card/actress links and the studio's display name vary per site, supplied
 /// via the constructor instead of one parser subclass per studio.</summary>
 public partial class UpTimelyHtmlParser(string baseUrl, string studio)
 {
-    // Compiled once per site: a parser is created with every DI scope, and compiling a regex is slow.
+    // Compiled once per site, on the first parse: a parser is created for every site with every DI scope (just listing
+    // the sources does that), and compiling a regex is slow.
     private static readonly ConcurrentDictionary<string, SiteRegexes> RegexesByBaseUrl = new(StringComparer.Ordinal);
 
-    private readonly SiteRegexes regexes = RegexesByBaseUrl.GetOrAdd(baseUrl, SiteRegexes.For);
+    private SiteRegexes Regexes => RegexesByBaseUrl.GetOrAdd(baseUrl, SiteRegexes.For);
 
     /// <summary>The patterns that contain the site's own domain.</summary>
     private sealed record SiteRegexes(Regex Card, Regex ActressLink, Regex PerformerLink)
@@ -65,6 +66,11 @@ public partial class UpTimelyHtmlParser(string baseUrl, string studio)
     [GeneratedRegex(@"<a [^>]*>(?<name>[^<]+)</a>", RegexOptions.None, ScraperDefaults.RegexTimeoutMilliseconds)]
     private static partial Regex TagLinkRegex();
 
+    // A performer without a page of their own on the site is plain text instead of a link, e.g. "<p>逢沢みゆ</p>" (every
+    // one on mvg.jp and hhh-av.com).
+    [GeneratedRegex("""<div class="item">\s*<p>(?<name>[^<]*[^<\s][^<]*)</p>""", RegexOptions.None, ScraperDefaults.RegexTimeoutMilliseconds)]
+    private static partial Regex PlainNameRegex();
+
     // Every site's own "品番" (product code) field and detail-page URL slug have no hyphen (e.g.
     // "SIVR501") — normalized here to match the hyphenated convention javinizer-go/DMM use (e.g.
     // "SIVR-501") and that the rest of Javbuddy's Movie.Code values follow.
@@ -83,7 +89,7 @@ public partial class UpTimelyHtmlParser(string baseUrl, string studio)
             .ToList();
 
         var items = new List<DiscoveredMovieItem>();
-        foreach (Match card in regexes.Card.Matches(html))
+        foreach (Match card in Regexes.Card.Matches(html))
         {
             var releaseDate = headers
                 .Where(h => h.Index <= card.Index)
@@ -97,7 +103,7 @@ public partial class UpTimelyHtmlParser(string baseUrl, string studio)
     public IReadOnlyList<DiscoveredMovieItem> ParseReserveListing(string html) =>
         // Only one release-window header for the whole page, not per item, so exact per-item
         // release dates aren't available here.
-        regexes.Card.Matches(html)
+        Regexes.Card.Matches(html)
             .Select(card => BuildItem(card, releaseDate: null, isUpcoming: true))
             .ToList();
 
@@ -123,7 +129,9 @@ public partial class UpTimelyHtmlParser(string baseUrl, string studio)
 
         var maleActorNames = ParseMaleActorNames(html).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        return regexes.ActressLink.Matches(section.Groups["body"].Value)
+        var body = section.Groups["body"].Value;
+        return Regexes.ActressLink.Matches(body)
+            .Concat(PlainNameRegex().Matches(body))
             .Select(match => WebUtility.HtmlDecode(match.Groups["name"].Value.Trim()))
             .Where(name => !maleActorNames.Contains(name))
             .Distinct(StringComparer.Ordinal)
@@ -136,10 +144,10 @@ public partial class UpTimelyHtmlParser(string baseUrl, string studio)
         if (!section.Success) return [];
 
         var body = section.Groups["body"].Value;
-        var links = regexes.PerformerLink.Matches(body);
-        if (links.Count > 0)
+        var names = Regexes.PerformerLink.Matches(body).Concat(PlainNameRegex().Matches(body)).ToList();
+        if (names.Count > 0)
         {
-            return links
+            return names
                 .Select(match => WebUtility.HtmlDecode(match.Groups["name"].Value.Trim()))
                 .Distinct(StringComparer.Ordinal)
                 .ToList();

@@ -147,6 +147,10 @@ public class MovieDiscoveryService(
             }
         }
 
+        // Two sites, or one site's released and pre-order lists, can name the same code, and Code is unique. The first one
+        // wins: within a site that's the released title, which has a date, over the pre-order.
+        found = found.DistinctBy(f => f.Item.Code, StringComparer.OrdinalIgnoreCase).ToList();
+
         progress?.Report(new TaskProgress(enabledSources.Count, enabledSources.Count, "Saving results"));
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
