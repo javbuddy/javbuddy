@@ -282,6 +282,8 @@ public class VideoPlayerColumnTests : BunitContext
 
         Assert.True(cut.Find("video.test-video").HasAttribute("controls"));
         Assert.Empty(cut.FindComponents<ScrubBar>());
+        // The viewer takes the player fullscreen; the browser's own double-click would do it to the bare video.
+        Assert.Equal("nofullscreen", cut.Find("video.test-video").GetAttribute("controlslist"));
     }
 
     [Fact]
