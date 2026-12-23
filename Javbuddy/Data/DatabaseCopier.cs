@@ -14,7 +14,10 @@ namespace Javbuddy.Data;
 /// </summary>
 public static class DatabaseCopier
 {
-    private const int BatchSize = 1000;
+    /// <summary>Rows per save. Postgres takes a save's rows in few round trips, so more is better there; SQLite runs in
+    /// this process, where a small batch does the same work on memory that is still in the processor's cache.</summary>
+    private const int PostgresBatchSize = 1000;
+    private const int SqliteBatchSize = 50;
 
     private static readonly MethodInfo CopyTableMethod =
         typeof(DatabaseCopier).GetMethod(nameof(CopyTableAsync), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -34,11 +37,19 @@ public static class DatabaseCopier
         }
 
         target.ChangeTracker.AutoDetectChangesEnabled = false;
+        var batchSize = PostgresBatchSize;
+        if (target.Database.IsSqlite())
+        {
+            batchSize = SqliteBatchSize;
+            // A savepoint per save only helps a caller that goes on after a failed one; a failed copy is rolled back whole.
+            target.Database.AutoSavepointsEnabled = false;
+        }
         var total = 0;
         foreach (var entityType in tables)
         {
+            // A table that references itself goes in one save, which EF orders so every parent row precedes its children.
             var task = (Task<int>)CopyTableMethod.MakeGenericMethod(entityType.ClrType)
-                .Invoke(null, [source, target, HasSelfReference(entityType), ct])!;
+                .Invoke(null, [source, target, HasSelfReference(entityType) ? int.MaxValue : batchSize, ct])!;
             total += await task;
         }
         return total;
@@ -96,7 +107,7 @@ public static class DatabaseCopier
     private static bool HasSelfReference(IEntityType entityType) =>
         entityType.GetForeignKeys().Any(fk => fk.PrincipalEntityType == entityType);
 
-    private static async Task<int> CopyTableAsync<TEntity>(AppDbContext source, AppDbContext target, bool selfReferencing, CancellationToken ct)
+    private static async Task<int> CopyTableAsync<TEntity>(AppDbContext source, AppDbContext target, int batchSize, CancellationToken ct)
         where TEntity : class
     {
         var count = 0;
@@ -105,8 +116,7 @@ public static class DatabaseCopier
         {
             target.Entry(row).State = EntityState.Added;
             count++;
-            // A table that references itself goes in one save, which EF orders so every parent row precedes its children.
-            if (++pending >= BatchSize && !selfReferencing)
+            if (++pending >= batchSize)
             {
                 await target.SaveChangesAsync(ct);
                 target.ChangeTracker.Clear();
@@ -117,6 +127,12 @@ public static class DatabaseCopier
         {
             await target.SaveChangesAsync(ct);
             target.ChangeTracker.Clear();
+        }
+        // EF Core doesn't check that an insert added its row, and a copy that lacks one must not pass for a backup.
+        var stored = await target.Set<TEntity>().CountAsync(ct);
+        if (stored != count)
+        {
+            throw new InvalidOperationException($"Copied {count} rows of {typeof(TEntity).Name}, but the target holds {stored}.");
         }
         return count;
     }

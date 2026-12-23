@@ -136,6 +136,7 @@ How the two providers work and how to change the schema: [database-workflow.md](
 | `SqliteNullOrdering.cs` / `PostgresDeadlockRetryStrategy.cs` | Makes Postgres sort NULL as SQLite does; reruns a save a deadlock aborted |
 | `SqlitePragmaInterceptor.cs` / `SqliteMaintenance.cs` / `PostgresMaintenance.cs` | Connection PRAGMAs, whole-database upkeep, and the id counters a backup carries |
 | `DatabaseCopier.cs` / `OlderSchema.cs` | Copies one database's rows into another of either provider (portable backups), including from an older schema |
+| `ReusedCommandConnection.cs` | A SQLite connection that hands out one command object again and again, so repeated SQL is parsed once; the SQLite side of a copy uses it |
 | `DataDirectory.cs` | Where backups and the r18.dev database live |
 | `MovieConcurrency.cs` | `Movie.Version` conflicts and retries |
 | `SingleRowSettingsQueryExtensions.cs` / `AppDbContextImageCacheExtensions.cs` | Reading a single-row settings table; atomic image cache upserts |
