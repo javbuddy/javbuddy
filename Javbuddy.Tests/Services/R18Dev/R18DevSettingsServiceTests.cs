@@ -64,6 +64,33 @@ public class R18DevSettingsServiceTests
         Assert.Equal(1, await check.R18DevSettings.CountAsync());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TwoFirstWritesAtOnce_ShareOneRow(bool secondIsAnImport)
+    {
+        var before = new BeforeNextSave();
+        using var factory = TestDbContextFactory.WithConnectionPerContext(before);
+        Task? second = null;
+        before.Do(async () =>
+        {
+            // Without the lock it also finds no row and inserts one, before the first save does.
+            second = secondIsAnImport
+                ? Service(factory).RecordImportAsync(new R18DevImportResult(true, null, "2026-11-24", 10, 2))
+                : Service(factory).SaveAsync(new R18DevSettings { Enabled = true, DumpSourceOverride = "/dumps/second.sql" });
+            await Task.WhenAny(second, Task.Delay(TimeSpan.FromSeconds(1)));
+        });
+
+        await Service(factory).SaveAsync(new R18DevSettings { Enabled = true, DumpSourceOverride = "/dumps/first.sql" });
+        await second!;
+
+        await using var db = await factory.CreateDbContextAsync();
+        var row = await db.R18DevSettings.SingleAsync();
+        Assert.Equal(
+            secondIsAnImport ? ("/dumps/first.sql", "10 movies, 2 actresses") : ("/dumps/second.sql", null),
+            (row.DumpSourceOverride, row.LastImportSummary));
+    }
+
     private static R18DevSettingsService Service(TestDbContextFactory factory, string? enabledEnv = null) =>
         new(factory, new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["R18Dev:Enabled"] = enabledEnv }).Build());
 
