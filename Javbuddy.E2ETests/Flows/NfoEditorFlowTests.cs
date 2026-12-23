@@ -8,7 +8,7 @@ using static Microsoft.Playwright.Assertions;
 namespace Javbuddy.E2ETests.Flows;
 
 /// <summary>Covers MovieDetail's "Edit .nfo" modal end to end — BlazorMonaco drives it purely
-/// through JS interop (no plain form control bUnit could render), and SaveRawNfoAsync does real
+/// through JS interop (no plain form control bUnit could render), and SaveRawNfoIfUnchangedAsync does real
 /// file I/O against LocalLibrary:RootPaths that only a live app instance resolves.</summary>
 [Collection(E2ECollection.Name)]
 public class NfoEditorFlowTests : IAsyncLifetime
@@ -100,6 +100,13 @@ public class NfoEditorFlowTests : IAsyncLifetime
         await Expect(modal.Locator(".monaco-diff-editor")).ToBeVisibleAsync();
         await Expect(modal).ToContainTextAsync("e2e-edit-marker");
 
+        // Something else rewrites the file while the history is open: the restore is refused.
+        await File.WriteAllTextAsync(nfoPath, "<movie><title>Outside edit</title></movie>");
+        await modal.GetByRole(AriaRole.Button, new() { Name = "Restore this version" }).ClickAsync();
+        await Expect(modal.Locator(".alert-danger")).ToContainTextAsync("so nothing was restored");
+        Assert.Equal("<movie><title>Outside edit</title></movie>", await File.ReadAllTextAsync(nfoPath));
+
+        await File.WriteAllTextAsync(nfoPath, savedContent);
         await modal.GetByRole(AriaRole.Button, new() { Name = "Restore this version" }).ClickAsync();
         await Expect(modal.Locator(".alert-success")).ToBeVisibleAsync();
         await Expect(modal.Locator(".modal-shell-title")).ToHaveTextAsync("Edit .nfo");

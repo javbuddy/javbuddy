@@ -41,14 +41,32 @@ public sealed class ApiBodyLimitTests(ApiBodyLimitTests.KestrelApiAppFactory fac
         return actor.Id;
     }
 
+    /// <summary>The server answers and closes the connection without reading the rest of the body, so a client that is
+    /// still sending can get a broken pipe instead of the answer. Expect: 100-continue lets it learn the answer before it
+    /// sends a body with a known length; a chunked one, only refused part-way, is sent again.</summary>
+    private static async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpMethod method, string url, HttpContent content, bool chunked)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            // Not disposed: that would dispose the content, which the next attempt sends again.
+            var request = new HttpRequestMessage(method, url) { Content = content };
+            request.Headers.Add("X-Api-Key", ApiAppFactory.Key);
+            request.Headers.TransferEncodingChunked = chunked;
+            request.Headers.ExpectContinue = true;
+            try
+            {
+                return await client.SendAsync(request);
+            }
+            catch (HttpRequestException ex) when (ex.InnerException is IOException && attempt < 10)
+            {
+            }
+        }
+    }
+
     private async Task<JsonElement> SendTooLargeAsync(HttpMethod method, string url, HttpContent content, bool chunked)
     {
         using var client = factory.CreateClient();
-        using var request = new HttpRequestMessage(method, url) { Content = content };
-        request.Headers.Add("X-Api-Key", ApiAppFactory.Key);
-        request.Headers.TransferEncodingChunked = chunked;
-
-        using var response = await client.SendAsync(request);
+        using var response = await SendAsync(client, method, url, content, chunked);
 
         var body = await response.Content.ReadAsStringAsync();
         Assert.True(response.StatusCode == HttpStatusCode.RequestEntityTooLarge, $"{(int)response.StatusCode}: {body}");
