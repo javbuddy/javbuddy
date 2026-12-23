@@ -775,10 +775,14 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var removed = Structured(await CallAsync(client, "remove_actor_alias", new() { ["actorId"] = actor.Id, ["aliasId"] = aliasId }));
         var again = await CallAsync(client, "remove_actor_alias", new() { ["actorId"] = actor.Id, ["aliasId"] = aliasId });
         var blank = await CallAsync(client, "add_actor_alias", new() { ["actorId"] = actor.Id, ["name"] = " " });
+        var other = await SeedAsync(new Actor { FirstName = "Taken", LastName = "Mcpalias" });
+        var taken = await CallAsync(client, "add_actor_alias", new() { ["actorId"] = actor.Id, ["name"] = "Mcpalias Taken" });
 
         Assert.Empty(removed.GetProperty("aliases").EnumerateArray());
         Assert.Equal($"Not found: Actor {actor.Id} has no alias with the id {aliasId}.", Text(again));
         Assert.Equal("Invalid arguments: name is required. (arguments: name)", Text(blank));
+        Assert.StartsWith("Conflict: ", Text(taken));
+        Assert.EndsWith($"(actorId {other.Id})", Text(taken));
     }
 
     [Fact]

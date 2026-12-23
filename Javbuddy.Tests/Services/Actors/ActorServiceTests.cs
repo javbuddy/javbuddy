@@ -1280,6 +1280,7 @@ public class ActorServiceTests
     {
         using var factory = new TestDbContextFactory();
         int a1Id;
+        int a2Id;
         string expectedName;
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -1288,6 +1289,7 @@ public class ActorServiceTests
             db.Actors.AddRange(a1, a2);
             await db.SaveChangesAsync();
             a1Id = a1.Id;
+            a2Id = a2.Id;
             expectedName = a2.DisplayName;
         }
 
@@ -1295,6 +1297,7 @@ public class ActorServiceTests
         var result = await service.AddAliasAsync(a1Id, "Eimi Fukada");
 
         Assert.False(result.Success);
+        Assert.Equal(a2Id, result.DuplicateOfId);
         Assert.Contains($"already the primary name of actor \"{expectedName}\"", result.ErrorMessage);
         Assert.Contains("Merge", result.ErrorMessage);
     }
@@ -1304,6 +1307,7 @@ public class ActorServiceTests
     {
         using var factory = new TestDbContextFactory();
         int a1Id;
+        int a2Id;
         string expectedName;
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -1313,6 +1317,7 @@ public class ActorServiceTests
             db.Actors.AddRange(a1, a2);
             await db.SaveChangesAsync();
             a1Id = a1.Id;
+            a2Id = a2.Id;
             expectedName = a2.DisplayName;
         }
 
@@ -1320,6 +1325,7 @@ public class ActorServiceTests
         var result = await service.AddAliasAsync(a1Id, "Alternate Name");
 
         Assert.False(result.Success);
+        Assert.Equal(a2Id, result.DuplicateOfId);
         Assert.Contains($"already assigned to actor \"{expectedName}\"", result.ErrorMessage);
         Assert.Contains("Merge", result.ErrorMessage);
     }

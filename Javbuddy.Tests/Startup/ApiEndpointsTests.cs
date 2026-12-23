@@ -514,6 +514,19 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     }
 
     [Theory]
+    [InlineData("/api/v1/actors/{id}/photos", "post", "413")]
+    [InlineData("/api/v1/actors/{id}/portrait", "put", "413")]
+    [InlineData("/api/v1/actors/{id}/aliases", "post", "409")]
+    public async Task OpenApiDocument_ListsTheError(string path, string method, string status)
+    {
+        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+
+        var response = document.GetProperty("paths").GetProperty(path).GetProperty(method).GetProperty("responses").GetProperty(status);
+
+        Assert.True(response.GetProperty("content").TryGetProperty("application/problem+json", out _));
+    }
+
+    [Theory]
     [InlineData("/api/v1/movies/{id}/metadata", "MovieMetadataPatch")]
     [InlineData("/api/v1/movies/{id}/files/{fileId}", "MovieFilePatch")]
     [InlineData("/api/v1/actors/{id}", "ActorPatch")]

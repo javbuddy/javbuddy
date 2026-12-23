@@ -50,7 +50,7 @@ public static class ActorWriteApiEndpoints
 
         actors.MapPost("/{id:int}/aliases", AddAliasAsync)
             .WithSummary("Give the actor another name they're credited under")
-            .WithDescription("Movies whose cast credits the alias are linked to the actor. A name that's already this actor's, or another actor's name or alias, is a 422.")
+            .WithDescription("Movies whose cast credits the alias are linked to the actor. Another actor's name or alias is a 409 whose actorId names that actor. A name that's already this actor's is a 422.")
             .Produces<ActorDetail>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)

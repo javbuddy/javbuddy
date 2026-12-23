@@ -76,6 +76,7 @@ public static class McpToolResults
         ApiErrorKind.NotFound => "Not found",
         ApiErrorKind.Conflict => "Conflict",
         ApiErrorKind.Gone => "Expired",
+        ApiErrorKind.TooLarge => "Too large",
         ApiErrorKind.Unprocessable => "Refused",
         ApiErrorKind.BadGateway => "Upstream failure",
         ApiErrorKind.Unavailable => "Not available",

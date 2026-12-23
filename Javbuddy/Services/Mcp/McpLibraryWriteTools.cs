@@ -77,7 +77,7 @@ public sealed class McpLibraryWriteTools(IHttpContextAccessor http, IActorServic
 
     [McpServerTool(Name = "add_actor_alias", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(ActorDetail))]
-    [Description("Give an actor another name they're credited under. Movies whose cast credits the alias are linked to the actor. A name that's already this actor's, or another actor's name or alias, is refused. Returns the actor afterwards, with each alias's id.")]
+    [Description("Give an actor another name they're credited under. Movies whose cast credits the alias are linked to the actor. A name that's already this actor's, or another actor's name or alias, is refused, naming that other actor's id. Returns the actor afterwards, with each alias's id.")]
     public async Task<CallToolResult> AddActorAlias(
         [Description("The actor's id (id in actor results).")] int actorId,
         [Description("The alias.")] string name,
