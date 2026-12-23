@@ -107,16 +107,44 @@ How it was measured (#309):
 | Mixed load: writes, ops/s / p95 ms |  | 2,562 / 20.6 | 4,454 / 6.8 | 4,648 / 6.4 | 2,581 / 22.3 | 4,433 / 6.9 | 4,522 / 6.7 |
 | Backup snapshot, seconds |  | 0.1 | 12.2 | 13.6 | 0.1 | 30.3 | 30.3 |
 
-The mixed load at 30,000 movies is dominated by its cleanup-queue reads, which take about 3 seconds each on either provider.
+The mixed load at 30,000 movies was dominated by its cleanup-queue reads, which took about 3 seconds each on either provider.
 
-What stands out:
+### Changes since, 2026-12-23
+
+The scenarios that changed with #429, #431, #436, #437, #438 and #440: before (the code of the table above) → after (as of #438), p50 / p95 in milliseconds unless the row says otherwise. Both versions were measured again in one session, on a machine with 8 cores and 15 GB of memory, with the same settings and library sizes, each on its own databases: three runs per column in changing order, median of the three. PgBouncer was left out, and Postgres was reached through Docker's published port on localhost, so compare before with after here, not with the table above.
+
+| Scenario | Trips | SQLite 10k | Postgres 10k | SQLite 30k | Postgres 30k |
+|---|---:|---:|---:|---:|---:|
+| Grid: actor filter | 2 | 6.1 / 7.7 → 1.6 / 1.8 | 2.9 / 3.4 → 3.6 / 4.7 | 17.8 / 19.5 → 1.9 / 2.3 | 3.6 / 5.5 → 3.8 / 4.4 |
+| Grid: library options (facets) | 16 | 142.8 / 169.0 → 116.4 / 130.5 | 173.7 / 198.8 → 88.2 / 116.2 | 489.2 / 547.5 → 362.2 / 415.9 | 433.6 / 468.6 → 191.9 / 214.0 |
+| Scene wall first page | 28, 31 → 30 | 24.8 / 30.2 → 13.8 / 20.3 | 25.2 / 32.6 → 24.6 / 34.3 | 60.3 / 69.9 → 21.9 / 26.0 | 30.3 / 40.1 → 26.1 / 35.5 |
+| Highlight wall first page | 26, 28 → 27, 26 | 24.2 / 28.9 → 11.9 / 14.3 | 24.2 / 31.3 → 22.9 / 31.2 | 51.1 / 60.7 → 16.9 / 20.6 | 23.6 / 27.9 → 22.4 / 26.0 |
+| Movie: scenes, highlights, apexes | 24, 27 → 27 | 17.5 / 20.6 → 5.3 / 7.8 | 16.7 / 21.3 → 16.6 / 21.1 | 40.3 / 44.1 → 5.7 / 8.7 | 15.7 / 17.5 → 14.8 / 18.5 |
+| Movie: missing highlight trickplay (40 highlights) | 42 → 3 | 4.7 / 7.5 → 0.8 / 1.0 | 15.5 / 20.6 → 1.7 / 2.1 | 4.4 / 7.1 → 0.9 / 1.2 | 14.9 / 21.4 → 1.5 / 1.7 |
+| Scenes of 60 movies | 11, 12 → 14, 12 | 21.1 / 26.4 → 11.2 / 13.6 | 15.1 / 18.7 → 16.2 / 23.1 | 45.7 / 52.9 → 10.0 / 13.4 | 17.2 / 19.6 → 15.4 / 21.7 |
+| Highlights of 60 movies | 11, 12 → 14, 12 | 25.5 / 30.9 → 15.7 / 18.6 | 17.8 / 24.0 → 17.5 / 24.8 | 47.3 / 52.7 → 17.0 / 21.0 | 19.2 / 25.2 → 17.6 / 23.1 |
+| Actor page: first window of 60 | 5 | 13.1 / 15.0 → 1.1 / 1.4 | 3.8 / 5.8 → 3.8 / 4.5 | 41.6 / 46.2 → 1.2 / 1.4 | 3.5 / 6.0 → 3.5 / 4.4 |
+| Cleanup: build the queue | 2 | 353.3 / 390.0 → 22.0 / 25.1 | 342.5 / 380.6 → 19.2 / 29.6 | 3002.8 / 3159.4 → 90.3 / 106.7 | 3045.4 / 3184.5 → 47.1 / 64.7 |
+| Statistics | 19 | 31.3 / 36.2 → 18.5 / 21.8 | 87.3 / 96.5 → 36.0 / 52.5 | 80.2 / 89.2 → 68.6 / 80.0 | 200.3 / 223.8 → 100.9 / 116.4 |
+| Mixed load: reads, ops/s / p95 ms |  | 122 / 813.6 → 180 / 406.1 | 154 / 325.1 → 327 / 146.3 | 19 / 4777.6 → 61 / 1048.8 | 25 / 1149.3 → 142 / 383.8 |
+| Mixed load: writes, ops/s / p95 ms |  | 1,991 / 34.2 → 2,025 / 33.8 | 3,820 / 7.6 → 3,742 / 7.8 | 2,056 / 34.2 → 1,996 / 33.7 | 3,969 / 7.3 → 3,721 / 7.9 |
+| Backup snapshot, seconds |  | 0.1 → 0.1 | 13.7 → 9.1 | 0.3 → 0.3 | 31.0 → 19.2 |
+
+- The other scenarios stayed within the noise. A few looked more than 20% slower in the three runs (the Actors page, the actor cards and a movie by code on Postgres, the Actors page on SQLite at 10,000 movies); measured again with 100 to 200 iterations, with each version on both versions' databases, the difference was gone.
+- Nothing here got clearly slower. Mixed writes and, on Postgres, the clip queries and the actor filter are unchanged within the noise. One case the harness doesn't have did get slower with #440: filtering on an actor who is in more than about 30% of the library, by up to about 20 ms on SQLite at 30,000 movies.
+- The mixed load gained mostly from the cleanup queue, which no longer takes seconds.
+
+The sections on latency, queries per page and settings below were measured before these changes.
+
+### What stands out
 
 - **PgBouncer costs next to nothing** compared with a direct connection.
 - **Postgres is slower at text matching** (text search, search box, actor search, code prefix). Its case-insensitive `citext` comparison costs more CPU per row than SQLite's `LIKE`, and `citext LIKE 'SSIS%'` can't use the index on the code, where SQLite searches a range of it. At 10,000 movies the text search also gets a poor plan: Postgres scans and sorts every movie instead of walking the date index.
-- **Statistics** take 2.5–3.5 times as long on Postgres, more than half of it in two queries that group by tag and actor name.
+- **Statistics** take 1.5–2 times as long on Postgres.
 - **Many small queries add up on Postgres**: a query that takes 0.1 ms in SQLite, which runs inside the app, takes about 0.3 ms. It only shows where a page sends dozens.
-- **SQLite is slower at clips and an actor's movies**, and slows down as the library grows: it reads the whole clip cast tables (since #407) or checks every movie, where Postgres looks up only the rows it needs.
-- **The backup snapshot** took 30 seconds on Postgres in this run because every row is inserted into the portable SQLite file through EF Core. Those inserts were about 90% of the time; reading the rows from Postgres takes under a second. Since #415 EF Core gets the same command object for every insert, so SQLite parses each statement once, and the same step takes about 12 seconds at 10,000 movies and 21 at 30,000 (against 15 and 36 before it on the same, busier machine).
+- **SQLite slows down more as the library grows** where it reads many rows: the actor cards and the Movies filter options take about twice as long as on Postgres at 30,000 movies. An actor's whole filmography takes about 50 ms against 6, because SQLite still checks every movie for it. The actor page's first window and the actor filter look up only the actor's movies.
+- **Clips** are as fast on SQLite as on Postgres or faster, and no longer slow down much with the size of the library.
+- **The backup snapshot** takes about 9 seconds at 10,000 movies and 19 at 30,000 on Postgres, because every row is inserted into the portable SQLite file through EF Core. SQLite copies its file in under a second.
 
 ### With network latency
 
