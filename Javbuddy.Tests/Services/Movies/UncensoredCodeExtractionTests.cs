@@ -11,8 +11,26 @@ public class UncensoredCodeExtractionTests
     [InlineData("[HD] 10musume-010120_001.mp4", "10musume-010120_001")]
     [InlineData("pacopacomama-010120_001 1080p", "pacopacomama-010120_001")]
     [InlineData("tokyo-hot-n1234", "tokyo-hot-n1234")]
+    [InlineData("10musume-010120-01", "10musume-010120-01")]
+    [InlineData("heydouga-4017-123 [1080p]", "heydouga-4017-123")]
+    [InlineData("heydouga-4017-PPV123", "heydouga-4017-PPV123")]
     [InlineData("SSNI-081 [1080p]", "SSNI-081")]
     public void ExtractMovieCode_keeps_the_full_uncensored_studio_code(string text, string expected)
+    {
+        Assert.Equal(expected, CodeNormalization.ExtractMovieCode(text));
+    }
+
+    [Theory]
+    [InlineData("hhd800.com@ABCD-123", "ABCD-123")]
+    [InlineData("[hhd800.com]ABCD-123-C.mp4", "ABCD-123")]
+    [InlineData("2024-01-05 ABCD-123", "ABCD-123")]
+    [InlineData("[2024-01-05] ABCD-123 - Title", "ABCD-123")]
+    [InlineData("2024-01-05-ABCD-123", "ABCD-123")]
+    [InlineData("ABCD-123 (2024-01-05)", "ABCD-123")]
+    [InlineData("Holiday 2024-01-05", null)]
+    [InlineData("ABCD-123.mp4", "ABCD-123")]
+    [InlineData("ABCD123.ts", "ABCD123")]
+    public void ExtractMovieCode_SkipsASiteNameOrDateInFrontOfTheCode(string text, string? expected)
     {
         Assert.Equal(expected, CodeNormalization.ExtractMovieCode(text));
     }
