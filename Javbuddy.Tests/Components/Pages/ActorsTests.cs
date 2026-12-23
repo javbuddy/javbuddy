@@ -110,7 +110,7 @@ public class ActorsTests : BunitContext
         Assert.Equal("async", img.GetAttribute("decoding"));
         Assert.Contains("actor-avatar-img", img.GetAttribute("class"));
         Assert.Contains("Mikami Yua", cards[0].TextContent);
-        Assert.Contains("0 owned · 5 missing", cards[0].TextContent);
+        Assert.Contains("0 owned · 5 wanted", cards[0].TextContent);
         Assert.Contains("2 images", cards[0].TextContent);
 
         // Second card has initials avatar

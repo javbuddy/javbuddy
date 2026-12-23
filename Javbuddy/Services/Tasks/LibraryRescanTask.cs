@@ -73,8 +73,8 @@ public class LibraryRescanTask(
     public string Name => "Library Rescan";
 
     public string Description =>
-        "Syncs the tracked Movies against your local library folders: marks Missing movies whose files " +
-        "have arrived as Got, discovers new movies, reverts deleted ones to Missing, and detects video/subtitle/trailer/.nfo/image changes on existing ones.";
+        "Syncs the tracked Movies against your local library folders: marks Wanted movies whose files " +
+        "have arrived as Got, discovers new movies, reverts deleted ones to Wanted, and detects video/subtitle/trailer/.nfo/image changes on existing ones.";
 
     public TimeSpan GetInterval() => DefaultInterval;
 
@@ -104,7 +104,7 @@ public class LibraryRescanTask(
 
         // Before import, so a folder that belongs to a Missing movie is never imported as a second one,
         // and before the per-movie passes below, so they already cover a promoted movie this run.
-        progress.Report(new TaskProgress(0, null, "Finding Missing movies whose files arrived"));
+        progress.Report(new TaskProgress(0, null, "Finding Wanted movies whose files arrived"));
         var promoted = await PromoteFoundMissingMoviesAsync(folders, progress, ct);
 
         progress.Report(new TaskProgress(0, null, "Importing new movies"));
@@ -122,8 +122,8 @@ public class LibraryRescanTask(
 
         movieChangeNotifier.NotifyChanged();
 
-        return $"{folderCodes.Count} folders scanned, {promoted.Count} Missing movie(s) found and marked Got, {imported} new movie(s) imported, "
-            + $"{reverted} movie(s) reverted to Missing (file no longer found), {probed}, {folderStateSynced}"
+        return $"{folderCodes.Count} folders scanned, {promoted.Count} Wanted movie(s) found and marked Got, {imported} new movie(s) imported, "
+            + $"{reverted} movie(s) reverted to Wanted (file no longer found), {probed}, {folderStateSynced}"
             + (conflictsDetected is not null ? $", {conflictsDetected}" : "");
     }
 
@@ -172,7 +172,7 @@ public class LibraryRescanTask(
                 catch (UnauthorizedAccessException)
                 {
                 }
-                progress.Report(new TaskProgress(++processed, candidates.Count, "Finding Missing movies whose files arrived"));
+                progress.Report(new TaskProgress(++processed, candidates.Count, "Finding Wanted movies whose files arrived"));
             }
 
             // A movie changed elsewhere while its folder's metadata was applied is read again and redone; one that keeps
@@ -220,7 +220,7 @@ public class LibraryRescanTask(
                 await tags.ApplyAsync(movie, metadata.Genres, ct);
             }
             promoted.Add((id, metadata.IsGenerated));
-            logger.LogDebug("Local video file found for Missing movie {Code} — marked Got", movie.Code);
+            logger.LogDebug("Local video file found for Wanted movie {Code} — marked Got", movie.Code);
         }
 
         var skipped = await tags.SaveAsync(ct);
@@ -435,7 +435,7 @@ public class LibraryRescanTask(
                 movie.Status = MovieStatus.Missing;
                 LocalLibraryMetadataMapper.ClearLocalFileData(movie);
                 db.MovieFiles.RemoveRange(movie.MovieFiles);
-                logger.LogDebug("Local file no longer found for {Code} — reverted to Missing", movie.Code);
+                logger.LogDebug("Local file no longer found for {Code} — reverted to Wanted", movie.Code);
             }
 
             // One whose file details changed meanwhile isn't gone after all; the next run looks at it again.

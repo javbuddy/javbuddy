@@ -35,7 +35,7 @@ public class ActorMoviesSectionTests : BunitContext
             .Add(c => c.RefreshToken, refreshToken));
 
     private static void ShowMissing(IRenderedComponent<ActorMoviesSection> cut) =>
-        cut.FindAll("button").First(b => b.TextContent.Contains("Missing (")).Click();
+        cut.FindAll("button").First(b => b.TextContent.Contains("Wanted (")).Click();
 
     [Fact]
     public void WhileLoading_KeepsTheCardWithPlaceholderPosters_NotTheEmptyState()
@@ -58,7 +58,7 @@ public class ActorMoviesSectionTests : BunitContext
         Assert.Equal("Movies (0)", cut.Find("section.actor-detail-movies h2.card-title").TextContent);
         Assert.Contains("No movies in your library are matched to this actor yet.", cut.Markup);
         Assert.Empty(cut.FindAll(".poster-card"));
-        Assert.DoesNotContain(cut.FindAll("button"), b => b.TextContent.Contains("Missing ("));
+        Assert.DoesNotContain(cut.FindAll("button"), b => b.TextContent.Contains("Wanted ("));
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public class ActorMoviesSectionTests : BunitContext
     public void WhenNoMovieMatchesTheFilters_OffersToResetThem()
     {
         var cut = RenderSection([MovieOf(1, MovieStatus.Got), MovieOf(2)]);
-        cut.FindAll("button").First(b => b.TextContent.Contains("Missing (")).Click();
+        cut.FindAll("button").First(b => b.TextContent.Contains("Wanted (")).Click();
         Assert.Contains("No movies match the active filters.", cut.Markup);
 
         cut.Find("button.btn-link").Click();

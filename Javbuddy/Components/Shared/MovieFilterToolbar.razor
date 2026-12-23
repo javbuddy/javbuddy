@@ -146,9 +146,9 @@
     /// <summary>What there is to pick from; a group with nothing offered is hidden.</summary>
     [Parameter] public MovieFilterChoices Choices { get; set; } = MovieFilterChoices.None;
 
-    /// <summary>How many movies are in each status under the other active filters, for the All / Missing / Got buttons.</summary>
+    /// <summary>How many movies are in each status under the other active filters, for the All / Wanted / Got buttons.</summary>
     [Parameter] public MovieStatusCounts StatusCounts { get; set; } = new(0, 0, 0);
-    /// <summary>Off hides the All/Missing/Got buttons, for a host that only ever lists one status
+    /// <summary>Off hides the All/Wanted/Got buttons, for a host that only ever lists one status
     /// (the DeoVR group editor lists Got movies only).</summary>
     [Parameter] public bool ShowStatusFilter { get; set; } = true;
     /// <summary>Off hides Features' "Has trickplay", for a host that filters its movies in memory, which can't see the stored trickplay.</summary>
@@ -259,7 +259,7 @@
     private IReadOnlyList<FilterButtonOption> StatusFilterOptions =>
     [
         new($"All ({StatusCounts.TotalCount})", State.Status is null, EventCallback.Factory.Create(this, () => ChangeAsync(() => State.Status = null))),
-        new($"Missing ({StatusCounts.MissingCount})", State.Status == MovieStatus.Missing, EventCallback.Factory.Create(this, () => ChangeAsync(() => State.Status = MovieStatus.Missing))),
+        new($"Wanted ({StatusCounts.MissingCount})", State.Status == MovieStatus.Missing, EventCallback.Factory.Create(this, () => ChangeAsync(() => State.Status = MovieStatus.Missing))),
         new($"Got ({StatusCounts.GotCount})", State.Status == MovieStatus.Got, EventCallback.Factory.Create(this, () => ChangeAsync(() => State.Status = MovieStatus.Got))),
     ];
 

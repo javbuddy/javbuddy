@@ -38,7 +38,7 @@ else
             }
             else
             {
-                <div class="stats-stack" role="img" aria-label="Got @stats.MoviesGot, missing @stats.MoviesMissing">
+                <div class="stats-stack" role="img" aria-label="Got @stats.MoviesGot, wanted @stats.MoviesMissing">
                     @if (stats.Movies > 0)
                     {
                         <span class="stats-stack-got" style="width:@Pct(stats.MoviesGot, stats.Movies)"></span>
@@ -47,7 +47,7 @@ else
                 </div>
                 <div class="stats-legend">
                     <span><i class="stats-swatch stats-stack-got"></i> Got @stats.MoviesGot</span>
-                    <span><i class="stats-swatch stats-stack-missing"></i> Missing @stats.MoviesMissing</span>
+                    <span><i class="stats-swatch stats-stack-missing"></i> Wanted @stats.MoviesMissing</span>
                     <span>VR @stats.MoviesVr</span>
                     <span>Favorites @stats.MoviesFavorite</span>
                 </div>
