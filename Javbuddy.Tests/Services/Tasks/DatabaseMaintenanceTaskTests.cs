@@ -78,6 +78,9 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
             new ScheduledTaskRunTracker(), NullLogger<ScheduledTaskRunner>.Instance, gate);
         var rescan = await gate.EnterSharedAsync();
 
+        var notices = new List<bool>();
+        gate.ExclusiveChanged += () => notices.Add(gate.IsExclusive);
+
         // The task's own run must not hold the shared access its vacuum waits on.
         var run = runner.RunAsync(new DatabaseMaintenanceTask(factory, gate), CancellationToken.None);
         await using (var db = factory.CreateDbContext())
@@ -91,6 +94,7 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
             Assert.True(await SqliteMaintenance.GetFreeBytesAsync(db.Database, CancellationToken.None) > 0, "it must not vacuum while other work runs");
         }
         Assert.False(run.IsCompleted);
+        Assert.Empty(notices); // saves still go through while it waits
 
         rescan.Dispose();
         await run.WaitAsync(TimeSpan.FromSeconds(30));
@@ -100,6 +104,7 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
         Assert.True(row.Success, row.ErrorMessage);
         Assert.StartsWith("optimized statistics, vacuumed ", row.ResultSummary);
         Assert.True(gate.EnterSharedAsync().IsCompletedSuccessfully, "the vacuum must release its access");
+        Assert.Equal([true, false], notices);
     }
 
     [Fact]
@@ -118,8 +123,13 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
             await db.Tags.Where(t => t.Id <= 100).ExecuteDeleteAsync();
         }
 
-        var summary = await TestServices.DatabaseMaintenanceTask(factory).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+        var gate = new DatabaseMaintenanceGate();
+        var notices = 0;
+        gate.ExclusiveChanged += () => notices++;
 
+        var summary = await new DatabaseMaintenanceTask(factory, gate).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+
+        Assert.Equal(0, notices); // optimizing alone blocks no saves worth a notice
         Assert.StartsWith("optimized statistics, skipped vacuum (", summary);
         await using (var db = factory.CreateDbContext())
             Assert.True(await SqliteMaintenance.GetFreeBytesAsync(db.Database, CancellationToken.None) > 0, "the free pages should be left alone");
@@ -152,8 +162,13 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
             await db.SaveChangesAsync();
         }
 
-        var summary = await TestServices.DatabaseMaintenanceTask(factory).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+        var gate = new DatabaseMaintenanceGate();
+        var notices = 0;
+        gate.ExclusiveChanged += () => notices++;
 
+        var summary = await new DatabaseMaintenanceTask(factory, gate).RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+
+        Assert.Equal(0, notices);
         Assert.StartsWith("vacuumed and analyzed the database (", summary);
         // 0: no limit, since a large database takes longer than the 30-second default.
         Assert.Equal([0], timeouts.Seconds);
@@ -163,6 +178,44 @@ public sealed class DatabaseMaintenanceTaskTests : IDisposable
             .SqlQueryRaw<DateTime?>("SELECT last_analyze AS \"Value\" FROM pg_stat_user_tables WHERE relname = 'Tags'")
             .SingleAsync();
         Assert.NotNull(analyzed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AVacuumThatFailsOrIsCancelled_EndsTheNoticeToo(bool cancelled)
+    {
+        using var cts = new CancellationTokenSource();
+        var factory = new Factory(new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlite($"Data Source={Path.Combine(dir.FullName, "fails.db")};Pooling=False")
+            .AddInterceptors(new VacuumFailure(cancelled ? cts : null))
+            .Options);
+        await using (var db = factory.CreateDbContext())
+        {
+            await db.Database.EnsureCreatedAsync();
+        }
+        var gate = new DatabaseMaintenanceGate();
+        var notices = new List<bool>();
+        gate.ExclusiveChanged += () => notices.Add(gate.IsExclusive);
+
+        var run = new DatabaseMaintenanceTask(factory, gate) { Compact = true }.RunAsync(cts.Token, new Progress<TaskProgress>());
+
+        if (cancelled) await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        else await Assert.ThrowsAsync<InvalidOperationException>(() => run);
+        Assert.Equal([true, false], notices);
+    }
+
+    /// <summary>Fails the VACUUM, or with <paramref name="cancel"/> cancels the run as it starts.</summary>
+    private sealed class VacuumFailure(CancellationTokenSource? cancel) : DbCommandInterceptor
+    {
+        public override async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (!command.CommandText.StartsWith("VACUUM", StringComparison.Ordinal)) return result;
+            if (cancel is null) throw new InvalidOperationException("disk full");
+            await cancel.CancelAsync();
+            cancellationToken.ThrowIfCancellationRequested();
+            return result;
+        }
     }
 
     private sealed class VacuumTimeouts : DbCommandInterceptor

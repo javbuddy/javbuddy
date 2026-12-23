@@ -1,0 +1,38 @@
+@implements IDisposable
+@using Javbuddy.Services.Infrastructure
+@inject DatabaseMaintenanceGate MaintenanceGate
+@inject ILogger<DatabaseMaintenanceNotice> Logger
+@rendermode InteractiveServer
+
+@* Tells every open page that saves have to wait while the SQLite vacuum runs, instead of only when a save gives up after
+   30 s. Its own interactive root, so a change renders nothing else on the page. The status element stays in the page
+   while it's empty: screen readers only announce text added to one that was already there. *@
+<div class="database-maintenance" role="status">
+    @if (running)
+    {
+        <div class="database-maintenance-notice">
+            <span class="database-maintenance-spinner" aria-hidden="true"></span>
+            <span>Database maintenance is running. Saves have to wait.</span>
+        </div>
+    }
+</div>
+
+@code {
+    private bool running;
+
+    protected override void OnInitialized()
+    {
+        // Subscribed before the first read, so a change in between isn't missed.
+        MaintenanceGate.ExclusiveChanged += OnExclusiveChanged;
+        running = MaintenanceGate.IsExclusive;
+    }
+
+    private void OnExclusiveChanged() => UiGuard.Dispatch(InvokeAsync, () =>
+    {
+        running = MaintenanceGate.IsExclusive;
+        StateHasChanged();
+        return Task.CompletedTask;
+    }, Logger, "Updating the database maintenance notice");
+
+    public void Dispose() => MaintenanceGate.ExclusiveChanged -= OnExclusiveChanged;
+}

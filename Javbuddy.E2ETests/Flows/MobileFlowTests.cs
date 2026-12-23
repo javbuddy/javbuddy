@@ -1,6 +1,7 @@
 using Javbuddy.E2ETests.Fixtures;
 using Javbuddy.E2ETests.Support;
 using Javbuddy.Models;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.Scenes;
 using Microsoft.EntityFrameworkCore;
@@ -102,6 +103,30 @@ public class MobileFlowTests(E2EFixture fixture)
         var box = (await menu.BoundingBoxAsync())!;
         Assert.InRange(box.Y, header.Y + header.Height - 1, header.Y + header.Height + 1);
         await Expect(page.Locator(".nav-label", new() { HasText = "Movies" }).First).ToBeVisibleAsync();
+    }
+
+    [Fact]
+    public async Task DatabaseMaintenanceNotice_OnAPhone_LeavesAMenuDockedAtTheBottomReadable()
+    {
+        await DbSeeding.SeedMovieAsync(fixture.DbFactory, "E2E-MOBILE-VACUUM-1");
+        var page = await fixture.NewPhonePageAsync(360, 740);
+        await page.GotoInteractiveAsync("/");
+        var notice = page.Locator(".database-maintenance-notice");
+        await Expect(notice).ToHaveCountAsync(0);
+
+        using (await fixture.App.Services.GetRequiredService<DatabaseMaintenanceGate>().EnterExclusiveAsync().WaitAsync(TimeSpan.FromSeconds(30)))
+        {
+            await Expect(notice).ToBeVisibleAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Sort" }).First.ClickAsync();
+            var menu = page.Locator(".sort-dropdown-menu");
+            await Expect(menu).ToBeVisibleAsync();
+
+            var menuBox = (await menu.BoundingBoxAsync())!;
+            var noticeBox = (await notice.BoundingBoxAsync())!;
+            Assert.True(menuBox.Y + menuBox.Height <= noticeBox.Y, $"The menu ends at {menuBox.Y + menuBox.Height}px, under the notice at {noticeBox.Y}px.");
+        }
+
+        await Expect(notice).ToHaveCountAsync(0);
     }
 
     [Fact]

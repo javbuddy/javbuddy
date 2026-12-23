@@ -1,0 +1,63 @@
+/* In the header's free space, so nothing on the page moves when it appears. The header looks the same in both themes, so
+   this does too. */
+.database-maintenance {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    justify-content: flex-end;
+    margin-left: 1rem;
+}
+
+.database-maintenance-notice {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.25rem 0.75rem;
+    border-radius: 4px;
+    background-color: var(--jb-dark-surface);
+    color: var(--jb-dark-text);
+    font-size: 0.8rem;
+    line-height: 1.3;
+}
+
+.database-maintenance-spinner {
+    flex-shrink: 0;
+    width: 0.8rem;
+    height: 0.8rem;
+    border: 2px solid rgba(255, 255, 255, 0.25);
+    border-top-color: var(--jb-status-downloading);
+    border-radius: 50%;
+    animation: database-maintenance-spin 0.8s linear infinite;
+}
+
+@keyframes database-maintenance-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .database-maintenance-spinner {
+        animation: none;
+    }
+}
+
+/* No room in the header: over the bottom right corner of the window (the whole width of a phone). Clicks go through to
+   what it covers, and MainLayout.razor.css lets the end of the page scroll clear of it. */
+@media (max-width: 767.98px) {
+    .database-maintenance {
+        position: fixed;
+        right: 0;
+        bottom: 0;
+        max-width: 100%;
+        margin-left: 0;
+        pointer-events: none;
+    }
+
+    .database-maintenance-notice {
+        padding: 0.4rem 0.75rem;
+        border: 1px solid var(--jb-dark-border-strong);
+        border-width: 1px 0 0 1px;
+        border-radius: 4px 0 0 0;
+    }
+}
