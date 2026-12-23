@@ -82,8 +82,37 @@ Create Javbuddy's three folders first (`mkdir -p javbuddy/data javbuddy/cache ja
 ### javinizer-go
 
 1. Open javinizer-go's web UI (`http://localhost:8765`) and create the admin login it asks for on first start.
-2. Set its output folder format to the bare release code, so every movie folder is named `ABCD-123` (see [folder layout](library-guide.md#folder-layout)). In javinizer-go's `config.yaml`, under `output:`, set `folder_format: <ID>` (and `file_format: <ID>` for the video file name).
+2. Change the [settings](#javinizer-go-settings) below, so that it can reach your downloads and Javbuddy can read what it sorts.
 3. Create an API token for Javbuddy with `javinizer token create`, run inside the javinizer-go container (`docker compose exec javinizer javinizer token create`). Keep the token for step 4 below.
+
+#### javinizer-go settings
+
+With its defaults, javinizer-go can't open `/downloads`, and Javbuddy can't read what it sorts. Edit its `config.yaml` (in the folder mounted at `/javinizer`): add these to the sections that are already there, then run `docker compose restart javinizer`.
+
+```yaml
+api:
+  security:
+    allowed_directories:
+      - /media
+      - /downloads
+output:
+  folder_format: <ID>
+  subfolder_format: []
+  poster_format: poster.jpg
+  fanart_format: fanart.jpg
+```
+
+| Setting | Default | What goes wrong with the default |
+|---|---|---|
+| `allowed_directories` | `/media` | Torrent sort's Scan step fails with "path outside allowed directories". List every folder javinizer-go reads from or sorts into. |
+| `folder_format` | `<ID> [<STUDIO>] - <TITLE> (<YEAR>)` | Javbuddy takes a movie's code from its folder name. A library rescan adds the movie a second time, with the whole folder name as its code. |
+| `subfolder_format` | `["<ID>"]` | The movie is nested in a second folder, `ABCD-123/ABCD-123/`. Javbuddy reads only the outer one, so the movie shows up without a video, metadata or artwork. |
+| `poster_format` | `<ID>-poster.jpg` | Javbuddy only reads `poster.*` or `folder.*`, so it ignores the downloaded poster. |
+| `fanart_format` | `<ID>-fanart.jpg` | Javbuddy only reads `fanart.*`, so it ignores the downloaded fanart. |
+
+Leave javinizer-go's other output names at their defaults, or remove your own values for them: `file_format`, `trailer_format`, `screenshot_folder`, `screenshot_format` and `actress_folder` already fit. In particular, don't set `file_format: <ID>`: every part of a multi-part movie would get the same file name, and javinizer-go refuses to sort that. The default adds `-pt1`, `-pt2` and so on.
+
+The `output:` settings exist in every javinizer-go 1.x release. Torrent sort's Preview step warns when a planned sort doesn't fit. Changing them doesn't rename what is already sorted.
 
 ### qBittorrent
 

@@ -6,10 +6,23 @@
 <h2 class="h4 mb-3">Organize Preview</h2>
 <p class="text-muted">Review the target destination paths and file names before applying changes.</p>
 
+@if (SortLayoutCheck.Check(Step.Previews.Select(p => (p.Value, MovieFor(p.Key)?.Id))) is { Count: > 0 } layoutProblems)
+{
+    <div class="alert alert-warning sort-layout-warning">
+        <p class="mb-2">Javbuddy won't read everything in this layout. You can still organize, or first change these settings under <code>output:</code> in javinizer-go's <code>config.yaml</code>, restart javinizer-go and sort again:</p>
+        <ul class="mb-2">
+            @foreach (var problem in layoutProblems)
+            {
+                <li @key="problem.Setting"><code>@problem.Setting: @problem.Value</code> – <code>@problem.Planned</code> @problem.Effect</li>
+            }
+        </ul>
+        <a href="@SortLayoutCheck.DocsUrl" target="_blank" rel="noopener noreferrer">The javinizer-go settings Javbuddy needs</a>
+    </div>
+}
+
 @foreach (var (resultId, preview) in Step.Previews)
 {
-    var result = Job?.Results?.Values.FirstOrDefault(r => r.ResultId == resultId);
-    var movie = result?.Movie;
+    var movie = MovieFor(resultId);
 
     <div class="sort-preview-card mb-3" @key="resultId">
         <div class="d-flex gap-3 align-items-start">
@@ -42,13 +55,6 @@
                         }
                     }
                 </div>
-
-                @if (movie?.Id is { } matchedCode && !string.Equals(preview.FolderName, matchedCode, StringComparison.OrdinalIgnoreCase))
-                {
-                    <div class="alert alert-warning mt-2 mb-0 py-2">
-                        This won't match your local library's expected <code>@matchedCode</code> folder naming — check javinizer-go's <code>output.folder_format</code> setting.
-                    </div>
-                }
             </div>
         </div>
     </div>
@@ -94,4 +100,7 @@
     [Parameter] public BatchJobResponseDto? Job { get; set; }
 
     [Parameter] public EventCallback OnBack { get; set; }
+
+    private MovieViewDto? MovieFor(string resultId) =>
+        Job?.Results?.Values.FirstOrDefault(r => r.ResultId == resultId)?.Movie;
 }

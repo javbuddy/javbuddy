@@ -15,6 +15,14 @@ Conventions:
 
 - **A warning at startup when the image cache folder also holds files you want to keep (#317).** Javbuddy logs one when `DataProtection__KeysPath` is inside `ImageCache__Path`, or when a symbolic link puts the data, object store, backup or app folder in it. Cache cleanup leaves those files alone, but emptying the cache folder by hand would delete them. Nothing stops working; to get rid of the warning, give `ImageCache__Path` a folder of its own.
 
+### Changed
+
+- **Torrent sort's Preview step warns when Javbuddy won't be able to read the planned layout (#226).** It names the javinizer-go settings to change, for a movie nested one folder too deep, a folder not named after the code, and poster, fanart, screenshot or trailer names Javbuddy doesn't pick up. Before, only the folder name was checked. You can still organize.
+
+### Fixed
+
+- **The docs now list all the javinizer-go settings Javbuddy needs (#226).** The setup guide only mentioned `folder_format` and `file_format`. With just those, javinizer-go couldn't open `/downloads`, sorted movies showed up without a video, metadata or artwork, and multi-part movies couldn't be sorted at all. If you followed it, copy the [new settings](docs/getting-started.md#javinizer-go-settings) and remove `file_format: <ID>`.
+
 ## [0.17.0] - 2026-12-23
 
 **Before you update from 0.16.1 or earlier**
