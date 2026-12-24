@@ -128,6 +128,15 @@ public sealed partial class OpenApiRequiredFieldsTests(ApiAppFactory factory) : 
         var movie = await SeedAsync(new Movie { Code = "APIREQ-9", MovieFiles = { new MovieFile { FileName = "APIREQ-9.mp4", IsPrimary = true } } });
         var actor = await SeedAsync(new Actor { FirstName = "Apireq", LastName = "Field" });
         var tag = await SeedAsync(new Tag { Name = "Apireq Field" });
+        var actorTag = await SeedAsync(new Tag { Name = "Apireq Actor Field", IsActorTag = true });
+        // A filter refuses an id that names nothing, so its lists get one that does.
+        string FilterId(string list) => list.ToLowerInvariant() switch
+        {
+            var name when name.EndsWith("actortagids") => $"{actorTag.Id}",
+            var name when name.EndsWith("actorids") => $"{actor.Id}",
+            var name when name.EndsWith("tagids") => $"{tag.Id}",
+            _ => "160",
+        };
         string Url(string path) => RouteParameter().Replace(path, match => (match.Groups["name"].Value, path.Split('/')[3]) switch
         {
             ("id", "movies") => $"{movie.Id}",
@@ -200,7 +209,7 @@ public sealed partial class OpenApiRequiredFieldsTests(ApiAppFactory factory) : 
                 if (HasType(number, "integer") || HasType(number, "number"))
                 {
                     var allowed = HasType(number, "string");
-                    JsonNode value = schema["items"] is null ? "160" : new JsonArray("160");
+                    JsonNode value = schema["items"] is null ? "160" : new JsonArray(fields[0] == "filter" ? FilterId(fields[^1]) : "160");
                     var body = bodies.Find(b => b.ContainsKey(fields[0])) ?? bodies[0];
                     await CheckAsync(client, method, url, With(body, fields, value).ToJsonString(), !allowed, string.Join('.', fields),
                         $"{string.Join('.', fields)} {(allowed ? "may" : "can't")} be a number as a string");
