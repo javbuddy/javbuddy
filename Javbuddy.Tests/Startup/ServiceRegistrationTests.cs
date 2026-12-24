@@ -161,6 +161,41 @@ public sealed class ServiceRegistrationTests : IDisposable
         return directory?.FullName ?? throw new DirectoryNotFoundException("Javbuddy.slnx not found above the test output.");
     }
 
+    /// <summary>Task slugs are addresses scripts and assistant setups save, so they're pinned: every registered task,
+    /// and only those System &gt; Tasks shows are reachable.</summary>
+    [Fact]
+    public async Task TaskSlugs_AreThePinnedApiContract()
+    {
+        var (app, _) = Build();
+        await using var __ = app;
+        await using var scope = app.Services.CreateAsyncScope();
+
+        var actual = scope.ServiceProvider.GetServices<IScheduledTask>()
+            .Select(t => $"{t.Slug} ({t.GetType().Name}{(t.ShowInTasksUi ? "" : ", not in the API")})")
+            .Order(StringComparer.Ordinal)
+            .ToList();
+        string[] pinned =
+        [
+            "database-backup (DatabaseBackupTask)",
+            "database-maintenance (DatabaseMaintenanceTask)",
+            "image-cache (ImageCacheTask)",
+            "jellyfin-link-sync (JellyfinLinkSyncTask)",
+            "library-maintenance (LibraryMaintenanceTask)",
+            "library-rescan (LibraryRescanTask)",
+            "movie-discovery-scan (MovieDiscoveryScanTask)",
+            "qbittorrent-sync (QBittorrentSyncTask, not in the API)",
+            "r18dev-dump-import (R18DevImportTask)",
+            "trickplay-backfill (TrickplayBackfillTask)",
+        ];
+
+        Assert.True(pinned.SequenceEqual(actual),
+            "Task slugs are part of the API contract (docs/compatibility.md): /api/v1/system/tasks/{slug} and the MCP run_task tool. " +
+            "Removing or changing one breaks users' scripts; only add a new task's slug to this list." +
+            $"{Environment.NewLine}Expected: {string.Join(", ", pinned)}{Environment.NewLine}Actual:   {string.Join(", ", actual)}");
+        // Resolving the set runs its duplicate check against the real tasks.
+        scope.ServiceProvider.GetRequiredService<ApiTaskSlugs>();
+    }
+
     /// <summary>Classes only looked up by type (from a job's scope or as an endpoint's parameter), so no constructor or
     /// component above misses them.</summary>
     [Theory]

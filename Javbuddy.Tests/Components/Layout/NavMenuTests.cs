@@ -27,6 +27,7 @@ public class NavMenuTests : BunitContext
     private sealed class FakeTask(string name, bool showInTasksUi = true) : IScheduledTask
     {
         public string Name { get; } = name;
+        public string Slug => Name.ToLowerInvariant().Replace(' ', '-');
         public string Description => "";
         public bool ShowInTasksUi => showInTasksUi;
         public TimeSpan GetInterval() => TimeSpan.FromMinutes(5);

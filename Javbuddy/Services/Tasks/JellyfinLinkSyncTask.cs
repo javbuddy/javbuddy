@@ -31,6 +31,8 @@ public class JellyfinLinkSyncTask(
 
     public string Name => "Jellyfin Link Sync";
 
+    public string Slug => "jellyfin-link-sync";
+
     public string Description =>
         "Links movies and actors not yet matched to Jellyfin items so \"Open in Jellyfin\" works.";
 

@@ -28,6 +28,8 @@ public class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContex
 
     public string Name => TaskName;
 
+    public string Slug => "qbittorrent-sync";
+
     public string Description =>
         "Reconciles tracked torrent downloads against qBittorrent's live torrent list — fills in hashes, " +
         "progress, and removal status for Activity > Queue.";

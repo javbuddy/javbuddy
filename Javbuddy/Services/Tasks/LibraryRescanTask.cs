@@ -74,6 +74,8 @@ public class LibraryRescanTask(
 
     public string Name => "Library Rescan";
 
+    public string Slug => "library-rescan";
+
     public string Description =>
         "Syncs the tracked Movies against your local library folders: marks Wanted movies whose files " +
         "have arrived as Got, discovers new movies, reverts deleted ones to Wanted, and detects video/subtitle/trailer/.nfo/image changes on existing ones.";

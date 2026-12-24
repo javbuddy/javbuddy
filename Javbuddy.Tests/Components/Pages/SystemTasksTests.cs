@@ -18,6 +18,7 @@ public class SystemTasksTests : InteractiveBunitContext
     private sealed class FakeScheduledTask(string name, string description, TimeSpan interval, bool showInTasksUi = true) : IScheduledTask
     {
         public string Name { get; } = name;
+        public string Slug => Name.ToLowerInvariant().Replace(' ', '-');
         public string Description { get; } = description;
         public bool ShowInTasksUi { get; } = showInTasksUi;
         public TimeSpan GetInterval() => interval;
@@ -416,6 +417,7 @@ public class SystemTasksTests : InteractiveBunitContext
     private sealed class FakeMaintenance(Func<string?> run) : IScheduledTask
     {
         public string Name => DatabaseMaintenanceTask.TaskName;
+        public string Slug => Name.ToLowerInvariant().Replace(' ', '-');
         public string Description => "";
         public TimeSpan GetInterval() => TimeSpan.FromDays(7);
         public Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress) => Task.FromResult(run());

@@ -60,6 +60,8 @@ public class ImageCacheTask(
 
     public string Name => "Image Cache";
 
+    public string Slug => "image-cache";
+
     public string Description =>
         "Caches poster/fanart/extrafanart images for every tracked movie (and its DeoVR thumbnail and timeline preview while DeoVR is enabled), actor portraits, and actor photos, " +
         "then prunes cached files for anything no longer tracked.";

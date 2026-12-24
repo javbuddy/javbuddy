@@ -15,6 +15,7 @@ public class ScheduledTaskLauncherTests
     private sealed class FakeTask(string name, Func<CancellationToken, Task<string?>> run) : IScheduledTask
     {
         public string Name { get; } = name;
+        public string Slug => Name.ToLowerInvariant().Replace(' ', '-');
         public string Description => "";
         public TimeSpan GetInterval() => TimeSpan.FromHours(1);
         public Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress) => run(ct);
@@ -184,6 +185,7 @@ public class ScheduledTaskLauncherTests
     private sealed class NoHistoryTask(Func<CancellationToken, Task<string?>> run) : IScheduledTask
     {
         public string Name => "Quiet";
+        public string Slug => Name.ToLowerInvariant().Replace(' ', '-');
         public string Description => "";
         public bool RecordRunHistory => false;
         public TimeSpan GetInterval() => TimeSpan.FromHours(1);

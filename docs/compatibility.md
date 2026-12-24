@@ -25,6 +25,8 @@ The routes, parameters, request bodies, response shapes and status codes of `/ap
 
 **Authentication**: the key in the `X-Api-Key` header or as `Authorization: Bearer <key>` (see [Public API](configuration.md#public-api)). A key in the query string (`?apikey=`) isn't accepted.
 
+**Task slugs** (the `{slug}` in `/system/tasks/{slug}` and the `slug` of a task or run) are covered: an existing task's slug isn't renamed or removed, and new tasks may be added. A task's `name` is the wording shown in the UI and can change, so address tasks by slug.
+
 The OpenAPI document describes the contract; its formatting (property order, schema names of anonymous types, descriptions, examples) isn't part of it, only what it says about the wire.
 
 ### The MCP server (`/mcp`)
@@ -33,6 +35,7 @@ MCP has no version segment in its address, so its surface is covered directly. S
 
 - **Tool names.** A tool is never renamed or removed within a major version. New tools may be added in a minor release.
 - **Arguments.** Argument names and which ones are required, including a "one of these" rule that only the tool's description states (`move_actor_photo` needs `albumId` or `removeFromAlbum: true`). A new optional argument may be added; a new required one, or making an optional one required, is breaking. Limits (`take` 1-100) are not lowered.
+- **Task slugs.** The values `run_task` takes and `list_tasks` returns, as for [the API](#the-json-api-apiv1).
 - **Argument enum values.** The values an argument lists in its input schema's `enum` (spelled as in the REST API). New values may be added; existing ones are not renamed or removed.
 - **Result shapes.** A successful result's `structuredContent` (and the JSON text block that repeats it) follows the tool's output schema and grows only additively, as `/api/v1` responses do, with the same rule for enum values in results.
 - **Authentication.** The key, sent the same ways as the API key: `Mcp__Key` when it's set (which `/api/v1` then refuses), otherwise `Api__Key` (see [MCP server](configuration.md#mcp-server)).
