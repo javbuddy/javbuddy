@@ -152,8 +152,8 @@ public static class ApiMovieOperations
 
     /// <summary>The grid sort for <paramref name="sort"/> (default <see cref="DefaultSort"/>), adding an error for one
     /// that isn't in <see cref="SortFields"/>. Without <paramref name="desc"/> it goes the field's natural way
-    /// (<see cref="MovieSortOrders.DefaultDescending"/>), whether the field was sent or defaulted. A query parameter or an MCP argument may use any casing;
-    /// <paramref name="exact"/> is for a JSON body, which may not.</summary>
+    /// (<see cref="MovieSortOrders.DefaultDescending"/>), whether the field was sent or defaulted. A query parameter or an
+    /// MCP argument may use any casing; <paramref name="exact"/> is for a JSON body, which may not.</summary>
     public static void ResolveSort(string? sort, bool? desc, Dictionary<string, string[]> errors, out MovieGridSort resolved, bool exact = false)
     {
         var field = string.IsNullOrWhiteSpace(sort) ? DefaultSort : exact ? sort : sort.Trim().ToLowerInvariant();

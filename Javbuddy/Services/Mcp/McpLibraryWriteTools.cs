@@ -51,7 +51,8 @@ public sealed class McpLibraryWriteTools(IHttpContextAccessor http, IActorServic
             ["japaneseNameKanji"] = japaneseNameKanji,
             ["japaneseNameKana"] = japaneseNameKana,
             ["birthDate"] = birthDate,
-            ["cupSize"] = cupSize,
+            // The PATCH body takes a size only as it's spelled; an assistant may use any casing.
+            ["cupSize"] = ActorPhysicalAttributesHelper.NormalizeCupSize(cupSize) ?? cupSize,
         });
         if (heightCm is { } height) body["heightCm"] = height;
         if (bustCm is { } bust) body["bustCm"] = bust;

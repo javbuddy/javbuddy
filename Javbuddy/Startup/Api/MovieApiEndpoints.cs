@@ -29,7 +29,7 @@ public static class MovieApiEndpoints
 
         movies.MapPost("/query", QueryAsync)
             .WithSummary("Movies matching any of the Movies grid's filters, one page at a time")
-            .WithDescription("An id in actorIds or excludedActorIds that no actor has, or in actorTagIds or excludedActorTagIds that no actor tag has, is a 400 naming every such id.")
+            .WithDescription($"sort is one of {string.Join(", ", ApiMovieOperations.SortFields)}, spelled exactly so. An id in actorIds or excludedActorIds that no actor has, or in actorTagIds or excludedActorTagIds that no actor tag has, is a 400 naming every such id.")
             .Produces<Page<MovieSummary>>()
             .ProducesValidationProblem();
 

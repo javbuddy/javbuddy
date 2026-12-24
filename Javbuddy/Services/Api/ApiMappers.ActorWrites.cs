@@ -77,6 +77,7 @@ public static partial class ApiMappers
                     if (ReadText(value, name, errors, out var cupSize))
                     {
                         if (cupSize?.Trim().Length > MaxCupSizeLength) errors[name] = [$"cupSize can be at most {MaxCupSizeLength} characters."];
+                        else if (ActorPhysicalAttributesHelper.NormalizeCupSize(cupSize) is { } spelled && spelled != cupSize) errors[name] = [$"cupSize must be spelled exactly: \"{spelled}\"."];
                         else update.CupSize = cupSize;
                     }
                     break;

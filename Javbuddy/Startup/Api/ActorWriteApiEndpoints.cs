@@ -24,7 +24,7 @@ public static class ActorWriteApiEndpoints
 
         actors.MapPatch("/{id:int}", PatchAsync)
             .WithSummary("Change some of the actor's profile: only the fields sent change, null clears one")
-            .WithDescription("A new name keeps the old one as an alias and updates the cast of the actor's movies in Javbuddy; no .nfo is rewritten. A name another actor has is a 409 whose actorId names that actor.")
+            .WithDescription("cupSize is a capital letter A–K. A new name keeps the old one as an alias and updates the cast of the actor's movies in Javbuddy; no .nfo is rewritten. A name another actor has is a 409 whose actorId names that actor.")
             .Accepts<ActorPatch>("application/json")
             .Produces<ActorDetail>()
             .ProducesValidationProblem()

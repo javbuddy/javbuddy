@@ -14,7 +14,7 @@ public sealed record ActorCreateRequest([ApiNotNull] string? FirstName, string? 
 /// <summary>PATCH /actors/{id} (this record documents the body; the route reads it field by field). Only the fields
 /// sent change. A text field, <c>birthDate</c> or a measurement sent as <c>null</c> (or "") clears it;
 /// <c>firstName</c>, <c>isRetired</c> and <c>isTransgender</c> can't be cleared. Measurements are whole centimeters;
-/// <c>cupSize</c> is a letter A–K. Renaming keeps the old name as an alias and updates the cast of the actor's movies
+/// <c>cupSize</c> is a capital letter A–K. Renaming keeps the old name as an alias and updates the cast of the actor's movies
 /// in Javbuddy (no .nfo is rewritten). An unidentified performer's last name is its movie's code and doesn't change.
 /// An unknown field is a 400.</summary>
 public sealed record ActorPatch(
