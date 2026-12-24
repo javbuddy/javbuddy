@@ -1,6 +1,5 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
-using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Actors;
 
@@ -69,22 +68,6 @@ public static class ActorImportApplier
                 db.ActorAliases.Add(newAlias);
             }
         }
-    }
-
-    /// <summary>The names among <paramref name="aliases"/> that are already an alias of an actor other than
-    /// <paramref name="actorId"/> (null for a new actor). An alias belongs to one actor only, so an import skips these.</summary>
-    public static async Task<IReadOnlySet<string>> GetAliasesTakenByOtherActorsAsync(
-        AppDbContext db, int? actorId, IEnumerable<string> aliases, CancellationToken ct)
-    {
-        var names = aliases.Select(a => a.Trim()).Where(a => a.Length > 0).Distinct().ToList();
-        if (names.Count == 0) return new HashSet<string>();
-
-        // ActorAliases.Name is NOCASE, so a match may differ in ASCII case from the imported name: the set ignores case too.
-        return (await db.ActorAliases
-                .Where(al => al.ActorId != actorId && names.Contains(al.Name))
-                .Select(al => al.Name)
-                .ToListAsync(ct))
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>A new, unsaved actor with the given names and only the ticked fields the source has, skipping

@@ -617,37 +617,15 @@ public class ActorService(
             return ActorOperationResult.Fail($"Alias \"{trimmed}\" matches the actor's current Japanese kana.");
         }
 
-        // 3. Check if alias collides with another actor's primary/canonical names. NOCASE rather than ToUpper(), for the
-        // reason in GetByRouteNameAsync; the name columns are NOCASE already, the concatenations and the rest need it.
-        var otherActorPrimary = await db.Actors
-            .AsNoTracking()
-            .Where(a => a.Id != actorId && a.FirstName != null)
-            .FirstOrDefaultAsync(a =>
-                (a.LastName == null && a.FirstName == trimmed)
-                || (a.LastName != null && DbText.NoCase(a.LastName + " " + a.FirstName) == trimmed)
-                || (a.LastName != null && DbText.NoCase(a.FirstName + " " + a.LastName) == trimmed)
-                || (a.JapaneseNameKanji != null && DbText.NoCase(a.JapaneseNameKanji) == trimmed)
-                || (a.JapaneseNameKana != null && DbText.NoCase(a.JapaneseNameKana) == trimmed)
-                || (a.R18DevName != null && DbText.NoCase(a.R18DevName) == trimmed), ct);
-
-        if (otherActorPrimary is not null)
+        // 3. Check if another actor already has the name, as one of their own names or as an alias
+        if ((await ActorAliasClashes.FindAsync(db, actorId, [trimmed], ct)).TryGetValue(trimmed, out var clash))
         {
-            return ActorOperationResult.Duplicate(otherActorPrimary.Id, $"\"{trimmed}\" is already the primary name of actor \"{otherActorPrimary.DisplayName}\". If these are the same person, use the Merge tool instead.");
+            return ActorOperationResult.Duplicate(clash.ActorId, clash.IsPrimaryName
+                ? $"\"{trimmed}\" is already the primary name of actor \"{clash.ActorName}\". If these are the same person, use the Merge tool instead."
+                : $"Alias \"{trimmed}\" is already assigned to actor \"{clash.ActorName}\". If these are the same person, use the Merge tool instead.");
         }
 
-        // 4. Check if alias is already assigned to another actor
-        var otherAlias = await db.ActorAliases
-            .Include(al => al.Actor)
-            .AsNoTracking()
-            .FirstOrDefaultAsync(al => al.ActorId != actorId && al.Name == trimmed, ct);
-
-        if (otherAlias is not null)
-        {
-            var otherName = otherAlias.Actor?.DisplayName ?? "another actor";
-            return ActorOperationResult.Duplicate(otherAlias.ActorId, $"Alias \"{trimmed}\" is already assigned to actor \"{otherName}\". If these are the same person, use the Merge tool instead.");
-        }
-
-        // 5. Add alias
+        // 4. Add alias
         var newAlias = new ActorAlias
         {
             ActorId = actor.Id,
@@ -658,7 +636,7 @@ public class ActorService(
         db.ActorAliases.Add(newAlias);
         await db.SaveChangesAsync(ct);
 
-        // 6. Synchronize movie associations so movie matching reflects the new alias
+        // 5. Synchronize movie associations so movie matching reflects the new alias
         await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], ct: ct);
 
         return ActorOperationResult.Ok(actor);
