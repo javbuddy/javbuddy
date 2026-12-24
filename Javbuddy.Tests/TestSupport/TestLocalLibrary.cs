@@ -70,6 +70,7 @@ public sealed class TestLocalLibrary : ITestLocalLibrary
     public Task<string?> ResolveFirstExistingLocalFilePathAsync(string code, IReadOnlyList<string> fileNames, CancellationToken ct = default) => client.ResolveFirstExistingLocalFilePathAsync(code, fileNames, ct);
     public Task<List<string>> ListExtraFanartFileNamesAsync(string code, CancellationToken ct = default) => client.ListExtraFanartFileNamesAsync(code, ct);
     public Task<string?> ResolveLiveExtraFanartFilePathAsync(string code, string fileName, CancellationToken ct = default) => client.ResolveLiveExtraFanartFilePathAsync(code, fileName, ct);
+    public Task<string?> ResolveExtraFanartFilePathAsync(string code, int index, CancellationToken ct = default) => client.ResolveExtraFanartFilePathAsync(code, index, ct);
     public Task<string?> ResolveActorImagePathAsync(string code, string actorName, CancellationToken ct = default) => client.ResolveActorImagePathAsync(code, actorName, ct);
     public Task<string?> ResolveActorImagePathAsync(string code, IReadOnlyList<string> candidateNames, CancellationToken ct = default) => client.ResolveActorImagePathAsync(code, candidateNames, ct);
 

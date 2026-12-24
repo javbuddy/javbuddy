@@ -23,7 +23,8 @@ public sealed record MovieRescanResult(
     bool ActorsSynchronized = false,
     bool JellyfinLinked = false,
     bool TrickplayQueued = false,
-    bool JellyfinLinkCleared = false);
+    bool JellyfinLinkCleared = false,
+    bool LibraryUnreachable = false);
 
 public interface IMovieRescanService
 {
@@ -75,6 +76,8 @@ public class MovieRescanService(
             var jellyfinLinked = false;
             var jellyfinLinkCleared = false;
             var trickplayQueued = false;
+            // The movie is Got, but its files couldn't be looked for, so it was left as it is.
+            var libraryUnreachable = false;
 
             // Raw genre-name list captured alongside whichever of steps 1/2 actually applies fresh
             // metadata this run, so step 3's TagNormalization call can resolve Tags directly from it
@@ -154,26 +157,32 @@ public class MovieRescanService(
             }
             else
             {
-                if (await folderResolver.AnyRootReachableAsync(ct))
+                var anyRootReachable = await folderResolver.AnyRootReachableAsync(ct);
+                await MovieConcurrency.RetryAsync(async () =>
                 {
-                    await MovieConcurrency.RetryAsync(async () =>
+                    await using var db = await dbFactory.CreateDbContextAsync(ct);
+                    var movie = await db.Movies.Include(m => m.MovieFiles).FirstOrDefaultAsync(m => m.Id == movieId, ct);
+                    if (movie is null) return;
+
+                    // A movie that may sit on an offline root isn't known to be gone — leave it alone.
+                    var unreachableRoots = new UnreachableRoots(await folderResolver.GetUnreachableRootPathsAsync(ct));
+                    if (!anyRootReachable || unreachableRoots.MayHide(movie.LocalRootPath))
                     {
-                        await using var db = await dbFactory.CreateDbContextAsync(ct);
-                        var movie = await db.Movies.Include(m => m.MovieFiles).FirstOrDefaultAsync(m => m.Id == movieId, ct);
-                        // A movie that may sit on an offline root isn't known to be gone — leave it alone.
-                        var unreachableRoots = new UnreachableRoots(await folderResolver.GetUnreachableRootPathsAsync(ct));
-                        if (movie is not null && !unreachableRoots.MayHide(movie.LocalRootPath))
-                        {
-                            if (movie.Status == MovieStatus.Got)
-                            {
-                                movie.Status = MovieStatus.Missing;
-                            }
-                            LocalLibraryMetadataMapper.ClearLocalFileData(movie);
-                            db.MovieFiles.RemoveRange(movie.MovieFiles);
-                            await db.SaveChangesAsync(ct);
-                        }
-                    });
-                }
+                        libraryUnreachable = movie.Status == MovieStatus.Got && unreachableRoots.Any;
+                        return;
+                    }
+
+                    // Its drive may have come back between the lookup above and the check, which then says nothing about it.
+                    if (!string.IsNullOrWhiteSpace(await folderResolver.ResolveMovieFolderPathAsync(code, ct))) return;
+
+                    if (movie.Status == MovieStatus.Got)
+                    {
+                        movie.Status = MovieStatus.Missing;
+                    }
+                    LocalLibraryMetadataMapper.ClearLocalFileData(movie);
+                    db.MovieFiles.RemoveRange(movie.MovieFiles);
+                    await db.SaveChangesAsync(ct);
+                });
             }
 
             // 2. Query external metadata providers (javinizer-go) if configured and applicable under unified precedence rules
@@ -265,9 +274,15 @@ public class MovieRescanService(
 
             movieChangeNotifier.NotifyChanged();
 
-            var message = jellyfinLinkCleared
-                ? $"Rescan completed. Removed the Jellyfin link: it opened another movie, or one Jellyfin no longer has, and no match for {code} was found."
-                : "Rescan completed.";
+            var message = "Rescan completed.";
+            if (libraryUnreachable)
+            {
+                message += $" The movie stays Got, although its files weren't found: a library folder isn't reachable ({UnreachableRoots.Reason}). If you deleted the files, use Mark as Wanted.";
+            }
+            if (jellyfinLinkCleared)
+            {
+                message += $" Removed the Jellyfin link: it opened another movie, or one Jellyfin no longer has, and no match for {code} was found.";
+            }
             activities.Complete(activityId, message);
             isCompleted = true;
 
@@ -281,7 +296,8 @@ public class MovieRescanService(
                 ActorsSynchronized: true,
                 JellyfinLinked: jellyfinLinked,
                 TrickplayQueued: trickplayQueued,
-                JellyfinLinkCleared: jellyfinLinkCleared);
+                JellyfinLinkCleared: jellyfinLinkCleared,
+                LibraryUnreachable: libraryUnreachable);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

@@ -88,7 +88,8 @@ public static class TestServices
         IActorImageDataStore? dataStore = null,
         ImageUploadSettings? uploadSettings = null,
         InFlightImageConversions? inFlightConversions = null,
-        DatabaseMaintenanceGate? maintenanceGate = null) =>
+        DatabaseMaintenanceGate? maintenanceGate = null,
+        MissingActorPortraits? missingPortraits = null) =>
         new(
             localLibraryClient,
             imageCache,
@@ -99,6 +100,7 @@ public static class TestServices
             dataStore ?? ActorImageDataStore(),
             uploadSettings ?? ImageUploadSettings.Default,
             inFlightConversions ?? new InFlightImageConversions(),
+            missingPortraits ?? new MissingActorPortraits(TimeProvider.System),
             maintenanceGate ?? new DatabaseMaintenanceGate());
 
     public static ActorImportService ActorImportService(IDbContextFactory<AppDbContext> dbFactory, IActorImageCacheService? imageCacheService = null) =>

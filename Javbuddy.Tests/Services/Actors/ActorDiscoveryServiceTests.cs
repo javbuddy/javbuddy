@@ -627,4 +627,94 @@ public class ActorDiscoveryServiceTests
         Assert.Single(actors);
         Assert.Equal("First Actor", actors[0].DisplayName);
     }
+
+    /// <summary>One case per rule that links a candidate to a tracked actor: the scan and the import look actors up by name
+    /// keys, so a rule without a key would add the actor a second time.</summary>
+    public static TheoryData<string, Actor, string, string?> TrackedActorMatches => new()
+    {
+        { "display name, other case", new Actor { FirstName = "Noa", LastName = "Araki" }, "ARAKI noa", null },
+        { "reversed name", new Actor { FirstName = "Noa", LastName = "Araki" }, "Noa Araki", null },
+        { "actor stored as one name", new Actor { FirstName = "Noa Araki" }, "Araki Noa", null },
+        { "alias", new Actor { FirstName = "Yua", LastName = "Mikami", Aliases = { new ActorAlias { Name = "stage name" } } }, "Stage Name", null },
+        { "Japanese alias, spaced differently", new Actor { FirstName = "Yua", LastName = "Mikami", Aliases = { new ActorAlias { Name = "新木 希空" } } }, "新木希空", null },
+        { "raw name as alias", new Actor { FirstName = "Yua", LastName = "Mikami", Aliases = { new ActorAlias { Name = "新木 希空" } } }, "新木 希空", "Someone Else" },
+        { "kanji, spaced differently", new Actor { FirstName = "Noa", LastName = "Araki", JapaneseNameKanji = "新木\u3000希空" }, "新木希空", null },
+        { "kana, spaced differently", new Actor { FirstName = "Noa", LastName = "Araki", JapaneseNameKana = "あらき のあ" }, "あらきのあ", null },
+        { "R18.dev name", new Actor { FirstName = "希空", R18DevName = "Araki Noa" }, "araki noa", null },
+    };
+
+    [Theory]
+    [MemberData(nameof(TrackedActorMatches))]
+    public async Task ACandidateMatchingATrackedActor_IsNeitherOfferedNorImported(string rule, Actor actor, string name, string? altName)
+    {
+        // Without another actor before it, position 0 would do for any match.
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Actors.Add(new Actor { FirstName = "Unrelated", LastName = "Person" });
+            await db.SaveChangesAsync();
+            db.Actors.Add(actor);
+            db.Movies.Add(new Movie { Code = "ABC-123" });
+            await db.SaveChangesAsync();
+        }
+        var metadata = new LocalActorMetadata { Name = name, AltName = altName };
+        var library = Substitute.For<ITestLocalLibrary>();
+        library.GetMovieActorsAsync("ABC-123", Arg.Any<CancellationToken>()).Returns([metadata]);
+        var service = TestServices.ActorDiscoveryService(factory, library, library, Substitute.For<IActorImageCacheService>());
+
+        var imported = await service.ImportCandidatesAsync([DiscoveredActorCandidate.FromMetadata(metadata, "ABC-123")]);
+        var scan = await service.ScanFromMoviesAsync();
+
+        Assert.True(imported.ImportedCount == 0, rule);
+        Assert.True(scan.AlreadyTracked == 1, rule);
+        Assert.Empty(scan.Candidates);
+    }
+
+    [Fact]
+    public async Task ScanFromMoviesAsync_WhenSeveralTrackedActorsMatch_TheFirstOneGetsTheNewName()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            // The first matches by alias only, the second by its display name, which is looked up earlier.
+            db.Actors.Add(new Actor { FirstName = "First", Aliases = { new ActorAlias { Name = "Araki Noa" } } });
+            await db.SaveChangesAsync();
+            db.Actors.Add(new Actor { FirstName = "Noa", LastName = "Araki" });
+            db.Movies.Add(new Movie { Code = "ABC-123" });
+            await db.SaveChangesAsync();
+        }
+        var library = Substitute.For<ITestLocalLibrary>();
+        library.GetMovieActorsAsync("ABC-123", Arg.Any<CancellationToken>())
+            .Returns([new LocalActorMetadata { Name = "Araki Noa", AltName = "新木希空" }]);
+        var service = TestServices.ActorDiscoveryService(factory, library, library, Substitute.For<IActorImageCacheService>());
+
+        await service.ScanFromMoviesAsync();
+
+        await using var verify = await factory.CreateDbContextAsync();
+        Assert.Equal(["新木希空", null], await verify.Actors.OrderBy(a => a.Id).Select(a => a.JapaneseNameKanji).ToListAsync());
+    }
+
+    [Fact]
+    public async Task ScanFromMoviesAsync_AnActorGivenANewNameByOneCandidate_IsFoundByItForTheNext()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Actors.Add(new Actor { FirstName = "のあ", Aliases = { new ActorAlias { Name = "Araki Noa" } } });
+            db.Movies.Add(new Movie { Code = "ABC-123" });
+            await db.SaveChangesAsync();
+        }
+        var library = Substitute.For<ITestLocalLibrary>();
+        library.GetMovieActorsAsync("ABC-123", Arg.Any<CancellationToken>()).Returns([
+            new LocalActorMetadata { Name = "Araki Noa", AltName = "新木希空" },
+            // Another Latin name, so the two stay separate candidates; only the kanji links it to the actor.
+            new LocalActorMetadata { Name = "Different Romaji", AltName = "新木希空" }
+        ]);
+        var service = TestServices.ActorDiscoveryService(factory, library, library, Substitute.For<IActorImageCacheService>());
+
+        var scan = await service.ScanFromMoviesAsync();
+
+        Assert.Equal(2, scan.AlreadyTracked);
+        Assert.Empty(scan.Candidates);
+    }
 }
