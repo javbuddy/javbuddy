@@ -3,6 +3,7 @@ using Javbuddy.Data;
 using Javbuddy.Services.Backups;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Metrics;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Startup;
@@ -60,9 +61,13 @@ using (var scope = app.Services.CreateScope())
         return 1;
     }
 
-    // OpenTelemetry would otherwise start listening only with the host, and the interrupted runs counted by the
-    // cleanup below would be lost.
+    // OpenTelemetry would otherwise start listening only with the host, and what is recorded below would be lost.
     scope.ServiceProvider.GetRequiredService<MeterProvider>();
+    var metrics = scope.ServiceProvider.GetRequiredService<JavbuddyMetrics>();
+    foreach (var task in scope.ServiceProvider.GetServices<IScheduledTask>())
+    {
+        metrics.ExposeScheduledTaskOutcomes(task.Name);
+    }
     var runner = scope.ServiceProvider.GetRequiredService<ScheduledTaskRunner>();
     await runner.CleanUpOrphanedRunsAsync();
 
