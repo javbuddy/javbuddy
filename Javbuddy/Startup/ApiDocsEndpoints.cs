@@ -26,6 +26,7 @@ public static class ApiDocsEndpoints
             options.ShouldInclude = description => description.RelativePath?.StartsWith(ApiEndpoints.Root[1..] + "/", StringComparison.Ordinal) == true;
             options.AddDocumentTransformer<ApiKeySecurityTransformer>();
             options.AddDocumentTransformer<ServerUrlTransformer>();
+            options.AddDocumentTransformer<OpenResponseSchemasTransformer>();
             options.AddSchemaTransformer<ApiEnumSchemaTransformer>();
         });
 
@@ -70,6 +71,7 @@ public static class ApiDocsEndpoints
         public Task TransformAsync(OpenApiDocument document, OpenApiDocumentTransformerContext context, CancellationToken cancellationToken)
         {
             document.Info.Title = "Javbuddy API";
+            document.Info.Description = "A JSON body may hold only the fields its schema lists: any other field, at any depth, is a 400 naming it, and nothing is changed. A response can gain fields in a later version, so ignore the ones you don't know.";
 
             document.Components ??= new OpenApiComponents();
             document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
@@ -94,6 +96,47 @@ public static class ApiDocsEndpoints
                 operation.Security.Add(new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference(BearerSecurityScheme, document)] = [] });
             }
             return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>Leaves only the request bodies' schemas closed (<c>additionalProperties: false</c>). The generator closes
+    /// every schema, because the API's JSON options refuse an unknown field, but only a body is read with them: a
+    /// response may gain a field within /api/v1, and a client generated from a closed schema would refuse it.</summary>
+    private sealed class OpenResponseSchemasTransformer : IOpenApiDocumentTransformer
+    {
+        public Task TransformAsync(OpenApiDocument document, OpenApiDocumentTransformerContext context, CancellationToken cancellationToken)
+        {
+            var opened = new HashSet<string>();
+            foreach (var content in document.Paths.Values
+                .SelectMany(path => path.Operations?.Values ?? Enumerable.Empty<OpenApiOperation>())
+                .SelectMany(operation => operation.Responses?.Values ?? Enumerable.Empty<IOpenApiResponse>())
+                .SelectMany(response => response.Content?.Values ?? Enumerable.Empty<IOpenApiMediaType>()))
+            {
+                Open(content.Schema);
+            }
+            return Task.CompletedTask;
+
+            void Open(IOpenApiSchema? schema)
+            {
+                if (schema is OpenApiSchemaReference { Reference.Id: { } id })
+                {
+                    if (opened.Add(id) && document.Components?.Schemas?.TryGetValue(id, out var component) == true)
+                    {
+                        Open(component);
+                    }
+                    return;
+                }
+                if (schema is not OpenApiSchema own)
+                {
+                    return;
+                }
+                own.AdditionalPropertiesAllowed = true;
+                IEnumerable<IOpenApiSchema?> parts = [.. own.Properties?.Values ?? [], .. own.OneOf ?? [], .. own.AnyOf ?? [], .. own.AllOf ?? [], own.Items, own.AdditionalProperties];
+                foreach (var part in parts)
+                {
+                    Open(part);
+                }
+            }
         }
     }
 

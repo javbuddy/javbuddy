@@ -183,7 +183,7 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
         var problem = await ProblemAsync(await client.PutAsync($"/api/v1/{area}/{id}{path}", Body("""{"isFavorite":false}""")), HttpStatusCode.BadRequest);
 
         Assert.True(set.GetProperty(property).GetBoolean());
-        Assert.True(problem.GetProperty("errors").TryGetProperty("value", out _));
+        Assert.True(problem.GetProperty("errors").TryGetProperty("isFavorite", out _));
     }
 
     [Theory]
