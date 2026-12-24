@@ -1,5 +1,7 @@
 @using Javbuddy.Models
+@using Javbuddy.Services.Common
 @using Javbuddy.Services.Javinizer
+@using Javbuddy.Services.Torrents
 @using Javbuddy.Services.Torrents.SortWizard
 
 @* Step 7: done; offers to delete the torrent and its files. *@
@@ -50,11 +52,11 @@
             <p class="text-muted mb-1">
                 @if (string.IsNullOrWhiteSpace(Step.CleanupPreviewResolvedPath))
                 {
-                    <text>This will permanently delete the torrent and its @Step.CleanupPreviewEntries!.Count file(s):</text>
+                    <text>This will permanently delete the torrent and its @FileCount(Step.CleanupPreviewEntries!.Count):</text>
                 }
                 else
                 {
-                    <text>This will permanently delete the torrent and its @Step.CleanupPreviewEntries!.Count file(s) in
+                    <text>This will permanently delete the torrent and its @FileCount(Step.CleanupPreviewEntries!.Count) in
                     <code>@Step.CleanupPreviewResolvedPath</code> (as qBittorrent sees it):</text>
                 }
             </p>
@@ -67,6 +69,58 @@
             @if (Step.CleanupError is not null)
             {
                 <div class="alert alert-danger">@Step.CleanupError</div>
+            }
+            @if (Step.CleanupWarning is { } warning)
+            {
+                var single = warning.UnmatchedFiles.Count == 1;
+                <div class="alert alert-warning cleanup-warning">
+                    @if (warning.MergedVideo is { } merged)
+                    {
+                        <p class="mb-1">
+                            <strong>These files look like the parts of a merged video.</strong>
+                            Together they are about as large as <code>@merged.Name</code> in your library. Javbuddy only compared
+                            the sizes, so check that the merged video plays to the end before you delete the parts.
+                        </p>
+                    }
+                    else
+                    {
+                        <p class="mb-1">
+                            <strong>@(single ? "This file" : "These files") may be the only copy.</strong>
+                            Your library folder for @warning.Code has no video of the same size. That is normal if you merged VR
+                            parts before sorting. If not, javinizer-go may have skipped @(single ? "it" : "them") because the
+                            library already had a copy.
+                        </p>
+                    }
+                    @if (warning.LeftoverMerge is { } leftover)
+                    {
+                        <p class="mb-1 cleanup-leftover">
+                            <strong>There is also a video in the torrent's folder that looks like a merged one:</strong>
+                            <code>@leftover.Name</code>@(leftover.Size > 0 ? $" ({ByteSizeFormatter.Format(leftover.Size)})" : "").
+                            @(leftover.Size > 0
+                                ? "No video in your library has its size, so it may not be sorted yet."
+                                : "Javbuddy can't read its size, so it can't tell whether it is in your library.")
+                            It isn't one of the torrent's files, so qBittorrent leaves it there.
+                        </p>
+                    }
+                    <div>In the torrent (@ByteSizeFormatter.Format(warning.UnmatchedFiles.Sum(f => f.Size))):</div>
+                    <ul class="cleanup-warning-files">
+                        @foreach (var file in warning.UnmatchedFiles)
+                        {
+                            <li><code>@file.Name</code> <span>@ByteSizeFormatter.Format(file.Size)</span></li>
+                        }
+                    </ul>
+                    <div>In your library, in <code>@warning.LibraryFolder</code>:</div>
+                    <ul class="cleanup-warning-files">
+                        @foreach (var video in warning.LibraryVideos)
+                        {
+                            <li><code>@video.Name</code> <span>@(video.IsLink ? "link, not a file of its own" : ByteSizeFormatter.Format(video.Size))</span></li>
+                        }
+                    </ul>
+                    <label class="form-check mt-2 mb-0">
+                        <input class="form-check-input" type="checkbox" @bind="Step.WarningAcknowledged" />
+                        <span class="form-check-label">I've checked the video in my library. Delete @(single ? "this file" : $"these {warning.UnmatchedFiles.Count} files") anyway</span>
+                    </label>
+                </div>
             }
             @if (Step.RequiresExternalAcknowledgement)
             {
@@ -105,4 +159,6 @@
     [Parameter, EditorRequired] public string BackHref { get; set; } = "";
 
     [Parameter, EditorRequired] public string BackLabel { get; set; } = "";
+
+    private static string FileCount(int count) => $"{count} file{(count == 1 ? "" : "s")}";
 }

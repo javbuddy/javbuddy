@@ -59,7 +59,7 @@ If a movie lacks metadata (no `.nfo`), open it and fetch it through javinizer-go
 4. **Scrape**: javinizer-go fetches the metadata for each match.
 5. **Review**: check the matches, posters and screenshots, and fix wrong ones.
 6. **Preview**: shows the final folder and file names before anything moves, and warns when Javbuddy won't be able to read them, with the [javinizer-go setting](getting-started.md#javinizer-go-settings) to change.
-7. **Organize**: javinizer-go renames and moves the files into the destination, and the movie becomes **Got**. If Javbuddy restarts or loses contact with javinizer-go meanwhile, it catches up within a minute or so once both are running again. You can then remove the download from qBittorrent, together with its files. Javbuddy refuses that when they could be your library's only copy, for example when the torrent downloads straight into a library folder.
+7. **Organize**: javinizer-go renames and moves the files into the destination, and the movie becomes **Got**. If Javbuddy restarts or loses contact with javinizer-go meanwhile, it catches up within a minute or so once both are running again. You can then remove the download from qBittorrent, together with its files. Javbuddy refuses that when they could be your library's only copy, for example when the torrent downloads straight into a library folder. If no video in the library has the same size as the torrent's files, which is normal after merging VR parts, Javbuddy lists both sides with their sizes and deletes the files only after you confirm that separately. Check first that the video in your library is complete.
 
 Destination aliases are set with environment variables on Javbuddy, one `Name`/`Path` pair per destination:
 

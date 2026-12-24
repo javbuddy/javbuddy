@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Backups;
 
@@ -38,6 +39,35 @@ public sealed class PostgresBackupTests : IDisposable
         // The identity sequence moved past the restored keys.
         db.Tags.Add(new Tag { Name = "After restore" });
         await db.SaveChangesAsync();
+    }
+
+    [PostgresFact]
+    public async Task Restore_WithoutRoomForItsWorkingCopy_IsRefused_AndAtStartupLeavesTheData()
+    {
+        var (location, service, factory) = CreatePostgres();
+        await AddTagsAsync(factory, "Kept", 3);
+        var backup = await service.CreateAsync(BackupKind.Manual);
+        await AddTagsAsync(factory, "Later", 2);
+        var size = BackupArchive.ReadDatabaseSize(Path.Combine(location.Folder, backup.FileName));
+        BackupService WithRoom(long available) => TestServices.BackupService(location, Substitute.For<IBackupSettingsService>(), time,
+            NullLogger<BackupService>.Instance, maxImportBytes: 1000, volumeOf: _ => ("/data", available));
+
+        Assert.Contains("Not enough free disk space", (await WithRoom(2 * size - 1).StageRestoreAsync(backup.FileName)).ErrorMessage);
+        Assert.False(service.RestorePending);
+        // Over the import limit too, which is only for imports.
+        Assert.True((await WithRoom(2 * size).StageRestoreAsync(backup.FileName)).Success);
+
+        Assert.False(await BackupRestoreApplier.ApplyPendingToPostgresAsync(location, time, NullLogger.Instance, volumeOf: _ => ("/data", size - 1)));
+        await using (var db = factory.CreateDbContext())
+        {
+            Assert.Equal(5, await db.Tags.CountAsync());
+        }
+        Assert.Single(await service.ListAsync());
+        Assert.Empty(Directory.GetDirectories(location.Folder, ".tmp-*"));
+
+        Assert.True(await BackupRestoreApplier.ApplyPendingToPostgresAsync(location, time, NullLogger.Instance));
+        await using var restored = factory.CreateDbContext();
+        Assert.Equal(3, await restored.Tags.CountAsync());
     }
 
     [PostgresFact]

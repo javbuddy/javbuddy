@@ -12,6 +12,8 @@ This guide takes you from nothing to a working Javbuddy with metadata, downloads
 | [qBittorrent](https://www.qbittorrent.org/) 5.2.0 or later | Downloading | Only for downloading |
 | [Jellyfin](https://jellyfin.org/) | "Open in Jellyfin" links | No |
 
+For the minimum and tested version of each service, see [Supported versions](configuration.md#supported-versions).
+
 Javbuddy has no login of its own, so run it on a trusted network or behind an authenticating reverse proxy (see [Reverse proxy](reverse-proxy.md); it must be served at the root of a host, not a sub-path). For logs, health checks, resources and where the data lives, see [Operations](operations.md).
 
 You also need a folder for your library (even an empty one) and, if you download, a folder for finished downloads.
@@ -287,6 +289,16 @@ Upgrades only go forward:
 - **Downgrading isn't supported.** An older version refuses to start on a database a newer one has migrated, and its log says so: `The database was made by a newer version of Javbuddy than this one`. This also happens when you roll the image tag back after an upgrade, or when you ran `:edge` (or a newer release's `:latest`) and then pinned an older tag. Version 0.16.1 and earlier don't have this check: they start on the newer database anyway, and can then fail or write incomplete data, so don't start one of them on that database: [restore by hand](#restoring-by-hand-when-javbuddy-wont-start) first.
 - **Your backup is your rollback.** To go back to an older version, restore a backup made by that version (or an older one). A backup made by a newer version can't be restored into an older one.
 
+### Restoring a backup over 4 GB on another server
+
+*Import* on System → Backups takes backups up to 4 GB, counting both the zip and the database in it; the zip is often much smaller than its database. The limit is only for imports: *Restore* takes a listed backup of any size. To bring a larger one to a new server, for example when you move:
+
+1. Download it on the old server (*Export*), or copy it from `/data/backups` there.
+2. Copy it into `/data/backups` (or `Backup__Path`) on the new server, readable by the user Javbuddy runs as. The name must start with `javbuddy-manual-` and end in `.zip`, like `javbuddy-manual-20261101-040000.zip`. Rename an automatic backup (`javbuddy-auto-…`), or Javbuddy deletes it once it is older than the retention period.
+3. Reload **System → Backups**, select the backup, *Restore* it and restart.
+
+A restore needs free space for the unpacked database twice, or for it and a copy of the current one if that is larger, and a little more for the pre-restore backup. If the disk has too little, Javbuddy says how much it needs where, and changes nothing.
+
 ### Restoring by hand when Javbuddy won't start
 
 When Javbuddy refuses to start, *Restore* on System → Backups isn't reachable. Backups are zip files in `/data/backups` (or `Backup__Path`), each holding the database as `Javbuddy.db` and a `backup.json` that names the version that made it (`AppVersion`).
@@ -300,4 +312,4 @@ When Javbuddy refuses to start, *Restore* on System → Backups isn't reachable.
 
 If the log says `Could not put the database back after a failed restore`, you don't need a backup: a restore was interrupted, and your database is still in `/data` as `Javbuddy.db.replaced`. Fix the cause the log names and start again, or stop Javbuddy, rename `Javbuddy.db.replaced-wal` (if it exists) to `Javbuddy.db-wal` and then `Javbuddy.db.replaced` to `Javbuddy.db`.
 
-**PostgreSQL:** stop Javbuddy, then drop and recreate its database (keep a dump of the old one until the restore works). Start the version you want to run; it creates the schema in the empty database. Then select the backup on **System → Backups** (the backup folder is still listed; use *Import* for a downloaded copy), *Restore* it and restart.
+**PostgreSQL:** stop Javbuddy, then drop and recreate its database (keep a dump of the old one until the restore works). Start the version you want to run; it creates the schema in the empty database. Then select the backup on **System → Backups** (the backup folder is still listed; use *Import* for a downloaded copy, or [copy it there](#restoring-a-backup-over-4-gb-on-another-server) if it is over 4 GB), *Restore* it and restart.
