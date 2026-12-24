@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Javbuddy.Models;
 using Javbuddy.Services.Metrics;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
@@ -83,7 +84,7 @@ public sealed partial class PrometheusMetricsEndpointTests(ApiAppFactory factory
     private static void Record(JavbuddyMetrics metrics)
     {
         static KeyValuePair<string, object?> Tag(string key, string value) => new(key, value);
-        metrics.ScheduledTaskRuns.Add(1, Tag("task", "test"), Tag("outcome", "success"));
+        metrics.RecordScheduledTaskRuns("test", ScheduledTaskOutcome.Succeeded);
         metrics.ScheduledTaskDurationSeconds.Record(1, Tag("task", "test"));
         metrics.ImageCacheConversions.Add(1);
         metrics.TorrentGrabs.Add(1, Tag("outcome", "success"));

@@ -129,8 +129,7 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
             activity.SetOutcome(success ? "success" : cancelled ? "cancelled" : "failure", failure);
             try
             {
-                var outcomeTag = new KeyValuePair<string, object?>("outcome", success ? "success" : "failure");
-                metrics.ScheduledTaskRuns.Add(1, new KeyValuePair<string, object?>("task", task.Name), outcomeTag);
+                metrics.RecordScheduledTaskRuns(task.Name, outcome);
                 metrics.ScheduledTaskDurationSeconds.Record(stopwatch.Elapsed.TotalSeconds, new KeyValuePair<string, object?>("task", task.Name));
                 if (success) metrics.RecordScheduledTaskSuccess(task.Name, DateTime.UtcNow);
             }
@@ -213,8 +212,7 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
             stopwatch.Stop();
             try
             {
-                var outcomeTag = new KeyValuePair<string, object?>("outcome", success ? "success" : "failure");
-                metrics.ScheduledTaskRuns.Add(1, new KeyValuePair<string, object?>("task", task.Name), outcomeTag);
+                metrics.RecordScheduledTaskRuns(task.Name, outcome);
                 metrics.ScheduledTaskDurationSeconds.Record(stopwatch.Elapsed.TotalSeconds, new KeyValuePair<string, object?>("task", task.Name));
                 if (success) metrics.RecordScheduledTaskSuccess(task.Name, DateTime.UtcNow);
             }
@@ -228,17 +226,27 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
     }
 
     /// <summary>Marks any ScheduledTaskRun rows that were left running (EndedAt == null) across
-    /// an application crash or restart as interrupted.</summary>
+    /// an application crash or restart as interrupted, and counts them as such in the metrics. The update is what
+    /// claims a row, so a later start doesn't count it again. Their duration is unknown, so none is recorded.</summary>
     public async Task<int> CleanUpOrphanedRunsAsync(CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var updatedCount = await db.ScheduledTaskRuns
-            .Where(r => r.EndedAt == null)
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(r => r.EndedAt, DateTime.UtcNow)
-                .SetProperty(r => r.Success, false)
-                .SetProperty(r => r.Outcome, ScheduledTaskOutcome.Interrupted)
-                .SetProperty(r => r.ErrorMessage, ScheduledTaskOutcomes.InterruptedMessage), ct);
+        var unfinished = db.ScheduledTaskRuns.Where(r => r.EndedAt == null);
+        var taskNames = await unfinished.Select(r => r.TaskName).Distinct().ToListAsync(ct);
+
+        var updatedCount = 0;
+        foreach (var taskName in taskNames)
+        {
+            var updated = await unfinished
+                .Where(r => r.TaskName == taskName)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(r => r.EndedAt, DateTime.UtcNow)
+                    .SetProperty(r => r.Success, false)
+                    .SetProperty(r => r.Outcome, ScheduledTaskOutcome.Interrupted)
+                    .SetProperty(r => r.ErrorMessage, ScheduledTaskOutcomes.InterruptedMessage), ct);
+            if (updated > 0) metrics.RecordScheduledTaskRuns(taskName, ScheduledTaskOutcome.Interrupted, updated);
+            updatedCount += updated;
+        }
 
         if (updatedCount > 0)
         {

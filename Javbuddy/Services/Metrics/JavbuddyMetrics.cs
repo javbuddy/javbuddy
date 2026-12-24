@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using Javbuddy.Models;
 using Javbuddy.Services.Ffmpeg;
 
 namespace Javbuddy.Services.Metrics;
@@ -183,6 +184,30 @@ public class JavbuddyMetrics : IDisposable
     /// at scrape time from this, so the gauge stays current between MetricsGaugeRefreshService passes.</summary>
     public void UpdateLastBackup(DateTime? createdUtc) =>
         Interlocked.Exchange(ref lastBackupUtcTicks, createdUtc is { } c ? DateTime.SpecifyKind(c, DateTimeKind.Utc).Ticks : 0);
+
+    /// <summary>Counts scheduled task runs that ended with <paramref name="outcome"/>. The label values are part of the
+    /// metrics contract, so they are spelled out here rather than derived from the enum's member names.</summary>
+    public void RecordScheduledTaskRuns(string task, ScheduledTaskOutcome outcome, long count = 1)
+    {
+        var label = outcome switch
+        {
+            ScheduledTaskOutcome.Succeeded => "succeeded",
+            ScheduledTaskOutcome.Cancelled => "cancelled",
+            ScheduledTaskOutcome.Interrupted => "interrupted",
+            _ => "failed",
+        };
+        ScheduledTaskRuns.Add(count, new KeyValuePair<string, object?>("task", task), new KeyValuePair<string, object?>("outcome", label));
+    }
+
+    /// <summary>Exposes <paramref name="task"/>'s run counter at 0 for every outcome. Prometheus' <c>increase()</c>
+    /// can't see a series that first appears at 1, so a task's first failure after a start would go unnoticed.</summary>
+    public void ExposeScheduledTaskOutcomes(string task)
+    {
+        foreach (var outcome in Enum.GetValues<ScheduledTaskOutcome>())
+        {
+            RecordScheduledTaskRuns(task, outcome, 0);
+        }
+    }
 
     /// <summary>Notes a successful scheduled task run. Keeps the later of the recorded and given times, so seeding
     /// from persisted history can never move a task's timestamp backwards.</summary>
