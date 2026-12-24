@@ -11,6 +11,18 @@ Conventions:
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-24
+
+**Updating from 0.17.x** takes one step for everyone who uses javinizer-go, and more if scripts, assistants or dashboards talk to Javbuddy. Coming from 0.16.1 or earlier, read the [0.17.0 list](#0170---2026-12-23) as well. The database is upgraded at the first start, after Javbuddy has written a pre-upgrade backup.
+
+1. **Update javinizer-go to 1.7.0 or later first.** Javbuddy now needs it.
+2. **Do you use the API?** Unknown fields in request bodies and uploads, filter ids that name nothing and differently spelled fixed values are now refused, and some sort values and response fields have new names.
+3. **Do you use MCP?** The same names changed, and an unknown filter id is an error.
+4. **Do you have dashboards or alerts on Javbuddy's metrics?** The `outcome` and `task` label values changed.
+5. **Did you copy the Kubernetes example?** Add `strategy: { type: Recreate }` to your Deployment.
+
+Each is a bullet below, under **Breaking** or, for Kubernetes, under Fixed.
+
 ### Added
 
 - **Javbuddy sets up javinizer-go's sorting layout and folder access for you (#226).** New setups no longer need to edit javinizer-go's `config.yaml`. After a successful connection test, **Set up sorting layout** creates a javinizer-go profile named `javbuddy` with the folder and file names Javbuddy can read, and Torrent sort uses it while it exists. When a planned sort doesn't fit, **Fix this** in the Preview step corrects it without scraping again. When javinizer-go isn't allowed to open a download, the Scan step offers to allow the folder.
@@ -1208,7 +1220,8 @@ First release.
 - System pages: status and health checks, scheduled background tasks, and library statistics.
 - Docker image with FFmpeg and MediaInfo bundled, configured through the UI or environment variables.
 
-[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.17.1...HEAD
+[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/javbuddy/javbuddy/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/javbuddy/javbuddy/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/javbuddy/javbuddy/compare/v0.16.1...v0.17.0
 [0.16.1]: https://github.com/javbuddy/javbuddy/compare/v0.16.0...v0.16.1
