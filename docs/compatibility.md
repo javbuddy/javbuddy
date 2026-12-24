@@ -25,7 +25,7 @@ The routes, parameters, request bodies, response shapes and status codes of `/ap
 
 **Authentication**: the key in the `X-Api-Key` header or as `Authorization: Bearer <key>` (see [Public API](configuration.md#public-api)). A key in the query string (`?apikey=`) isn't accepted.
 
-**Task slugs** (the `{slug}` in `/system/tasks/{slug}` and the `slug` of a task or run) are covered: an existing task's slug isn't renamed or removed, and new tasks may be added. A task's `name` is the wording shown in the UI and can change, so address tasks by slug.
+**Task slugs** (the `{slug}` in `/system/tasks/{slug}` and the `slug` of a task or run) are covered: an existing task's slug isn't renamed or removed, and new tasks may be added. A task's `name` (`taskName` on a run) is the wording shown in the UI and can change, so address tasks by slug.
 
 The OpenAPI document describes the contract; its formatting (property order, schema names of anonymous types, descriptions, examples) isn't part of it, only what it says about the wire.
 

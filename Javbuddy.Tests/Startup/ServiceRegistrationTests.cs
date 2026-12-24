@@ -190,7 +190,7 @@ public sealed class ServiceRegistrationTests : IDisposable
 
         Assert.True(pinned.SequenceEqual(actual),
             "Task slugs are part of the API contract (docs/compatibility.md): /api/v1/system/tasks/{slug} and the MCP run_task tool. " +
-            "Removing or changing one breaks users' scripts; only add a new task's slug to this list." +
+            "Added a task? Add its line to this list. An existing line must stay as it is: renaming, removing or hiding a task's slug breaks users' scripts." +
             $"{Environment.NewLine}Expected: {string.Join(", ", pinned)}{Environment.NewLine}Actual:   {string.Join(", ", actual)}");
         // Resolving the set runs its duplicate check against the real tasks.
         scope.ServiceProvider.GetRequiredService<ApiTaskSlugs>();
