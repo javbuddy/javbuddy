@@ -36,9 +36,13 @@ public sealed class TorrentSortServiceTests : IDisposable
         IQBittorrentClient? qBittorrentClient = null,
         MovieChangeNotifier? movieChangeNotifier = null,
         DatabaseMaintenanceGate? maintenanceGate = null,
+        IJavinizerLayoutProfileService? layoutProfile = null,
+        IJavinizerDestinationAccessService? destinationAccess = null,
         params (string Key, string Value)[] pathMapping) =>
         new(
             javinizerClient,
+            layoutProfile ?? Substitute.For<IJavinizerLayoutProfileService>(),
+            destinationAccess ?? Substitute.For<IJavinizerDestinationAccessService>(),
             localLibraryClient ??= Substitute.For<ITestLocalLibrary>(),
             localLibraryClient,
             localLibraryClient,
@@ -1675,5 +1679,75 @@ public sealed class TorrentSortServiceTests : IDisposable
 
         Assert.Empty(javinizer.ReceivedCalls());
         Assert.Empty(qBittorrent.ReceivedCalls());
+    }
+
+    [Theory]
+    [InlineData(true, "javbuddy")]
+    [InlineData(false, null)]
+    public async Task StartBatchScrapeAsync_UsesTheLayoutProfileOnlyWhenItExists(bool isSetUp, string? expectedProfile)
+    {
+        using var factory = new TestDbContextFactory();
+        var client = Substitute.For<IJavinizerClient>();
+        client.BatchScrapeAsync(Arg.Any<BatchScrapeRequestDto>(), Arg.Any<CancellationToken>())
+            .Returns(new JavinizerBatchScrapeResult(true, new BatchScrapeResponseDto { JobId = "job-1" }, null));
+        var profile = Substitute.For<IJavinizerLayoutProfileService>();
+        profile.GetStatusAsync(Arg.Any<CancellationToken>()).Returns(new LayoutProfileStatus(isSetUp));
+
+        var result = await CreateService(factory, client, layoutProfile: profile).StartBatchScrapeAsync(1, ["/downloads/a.mp4"], "/media");
+
+        Assert.True(result.Success);
+        await client.Received(1).BatchScrapeAsync(Arg.Is<BatchScrapeRequestDto>(r => r.ProfileId == expectedProfile), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task StartBatchScrapeAsync_ProfileCheckFails_DoesNotStart()
+    {
+        using var factory = new TestDbContextFactory();
+        var client = Substitute.For<IJavinizerClient>();
+        var profile = Substitute.For<IJavinizerLayoutProfileService>();
+        profile.GetStatusAsync(Arg.Any<CancellationToken>()).Returns(new LayoutProfileStatus(false, "timed out"));
+
+        var result = await CreateService(factory, client, layoutProfile: profile).StartBatchScrapeAsync(1, ["/downloads/a.mp4"], "/media");
+
+        Assert.False(result.Success);
+        Assert.Contains("timed out", result.ErrorMessage);
+        await client.DidNotReceive().BatchScrapeAsync(Arg.Any<BatchScrapeRequestDto>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ScanAsync_Denied_ChecksTheTranslatedSavePath_AndReportsTheIssue()
+    {
+        using var factory = new TestDbContextFactory();
+        int id;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var torrent = new TorrentDownload { Movie = new Movie { Code = "ABC-123" }, MovieCode = "ABC-123", SavePath = "/qb/jav", ContentPath = "/qb/jav/ABC-123" };
+            db.TorrentDownloads.Add(torrent);
+            await db.SaveChangesAsync();
+            id = torrent.Id;
+        }
+        var client = Substitute.For<IJavinizerClient>();
+        client.ScanAsync("/downloads/jav/ABC-123", true, Arg.Any<CancellationToken>()).Returns(new JavinizerScanResult(false, null, "403"));
+        var issue = new DestinationAccessIssue(new DestinationAccessPath(DestinationAccessPathKind.DownloadFolder, "", "/downloads/jav"), DestinationAccessProblem.NotAllowed);
+        var access = Substitute.For<IJavinizerDestinationAccessService>();
+        access.CheckScanPathAsync("/downloads/jav/ABC-123", "/downloads/jav", Arg.Any<CancellationToken>()).Returns(issue);
+        var service = CreateService(factory, client, destinationAccess: access,
+            pathMapping: [("PathMapping:QBittorrentPrefix", "/qb"), ("PathMapping:JavinizerPrefix", "/downloads")]);
+
+        var result = await service.ScanAsync(id, "/downloads/jav/ABC-123");
+
+        Assert.Equal((false, "403", issue), (result.Success, result.ErrorMessage, result.AccessIssue));
+    }
+
+    [Fact]
+    public async Task FixLayoutAsync_WithoutAJob_Fails()
+    {
+        using var factory = new TestDbContextFactory();
+        var profile = Substitute.For<IJavinizerLayoutProfileService>();
+
+        var result = await CreateService(factory, Substitute.For<IJavinizerClient>(), layoutProfile: profile).FixLayoutAsync(1, ["poster_format"]);
+
+        Assert.False(result.Success);
+        await profile.DidNotReceive().FixAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>());
     }
 }

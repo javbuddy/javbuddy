@@ -84,37 +84,30 @@ Create Javbuddy's three folders first (`mkdir -p javbuddy/data javbuddy/cache ja
 ### javinizer-go
 
 1. Open javinizer-go's web UI (`http://localhost:8765`) and create the admin login it asks for on first start.
-2. Change the [settings](#javinizer-go-settings) below, so that it can reach your downloads and Javbuddy can read what it sorts.
-3. Create an API token for Javbuddy with `javinizer token create`, run inside the javinizer-go container (`docker compose exec javinizer javinizer token create`). Keep the token for step 4 below.
+2. Create an API token for Javbuddy with `javinizer token create`, run inside the javinizer-go container (`docker compose exec javinizer javinizer token create`). Keep the token for step 3 of this guide.
+
+You don't need to edit javinizer-go's `config.yaml`. Javbuddy sets up what it needs, each with one click:
+
+- **The sorting layout**, when you connect javinizer-go in [step 3](#3-first-run-in-javbuddy).
+- **Access to your downloads**, the first time you [sort one](#4-get-your-first-movie). javinizer-go's Docker image may only open `/media` at first, so the scan of `/downloads` is refused, and Javbuddy offers to allow the folder.
 
 #### javinizer-go settings
 
-With its defaults, javinizer-go can't open `/downloads`, and Javbuddy can't read what it sorts. Edit its `config.yaml` (in the folder mounted at `/javinizer`): set these values, then run `docker compose restart javinizer`. Where a section or setting is already in the file (`allowed_directories` usually is), change it there; javinizer-go can't load a file that has the same one twice.
+javinizer-go's default folder and file names don't fit Javbuddy: a movie sorted with them shows up without its video, metadata or artwork. **Set up sorting layout** creates a [profile](https://github.com/javinizer/javinizer-go/pull/741) named `javbuddy` in javinizer-go with names that do. javinizer-go's own settings stay as they are.
 
-```yaml
-api:
-  security:
-    allowed_directories:
-      - /media
-      - /downloads
-output:
-  folder_format: <ID>
-  subfolder_format: []
-  poster_format: poster.jpg
-  fanart_format: fanart.jpg
-```
-
-| Setting | Default | What goes wrong with the default |
+| Setting | In the profile | What goes wrong with the default |
 |---|---|---|
-| `allowed_directories` | `/media` | Torrent sort's Scan step fails with "path outside allowed directories". List every folder javinizer-go reads from or sorts into. |
-| `folder_format` | `<ID> [<STUDIO>] - <TITLE> (<YEAR>)` | Javbuddy takes a movie's code from its folder name. It finds `ABCD-123` in the default name, but reads a longer code such as `ABCD-123-F` as `ABCD-123` there, so a library rescan adds that movie under the wrong code. |
-| `subfolder_format` | `["<ID>"]` | The movie is nested in a second folder, `ABCD-123/ABCD-123/`. Javbuddy reads only the outer one, so the movie shows up without a video, metadata or artwork. |
-| `poster_format` | `<ID>-poster.jpg` | Javbuddy only reads `poster.*` or `folder.*`, so it ignores the downloaded poster. |
-| `fanart_format` | `<ID>-fanart.jpg` | Javbuddy only reads `fanart.*`, so it ignores the downloaded fanart. |
+| `folder_format` | `<ID>` | Javbuddy takes a movie's code from its folder name. It finds `ABCD-123` in the default name, but reads a longer code such as `ABCD-123-F` as `ABCD-123` there, so a library rescan adds that movie under the wrong code. |
+| `subfolder_format` | none | The movie is nested in a second folder. Javbuddy reads only the outer one, so the movie shows up without a video, metadata or artwork. |
+| `poster_format` | `poster.jpg` | Javbuddy only reads `poster.*` or `folder.*`, so it ignores the downloaded poster. |
+| `fanart_format` | `fanart.jpg` | Javbuddy only reads `fanart.*`, so it ignores the downloaded fanart. |
 
-Leave javinizer-go's other output names at their defaults, or remove your own values for them: `file_format`, `trailer_format`, `screenshot_folder`, `screenshot_format` and `actress_folder` already fit. In particular, don't set `file_format: <ID>`: every part of a multi-part movie would get the same file name, and javinizer-go refuses to sort that. The default adds `-pt1`, `-pt2` and so on.
+The profile also sets the names of videos, trailers, screenshots, cast images and `.nfo` files, and turns `.nfo` files on. Those are javinizer-go's defaults, so that changing them there doesn't affect Torrent sort.
 
-The `output:` settings exist in every javinizer-go 1.x release and only apply to new sorts. Torrent sort's Preview step warns when a planned sort doesn't fit.
+- **Torrent sort uses the profile while it exists.** Without it, javinizer-go's own settings apply. Delete the profile in javinizer-go to go back to them.
+- **You can edit the profile** in javinizer-go's settings, for example to group movies by studio. Torrent sort's Preview step warns when a planned sort doesn't fit, and **Fix this** resets only the settings that don't.
+- **Sorts you start in javinizer-go itself** use the profile only if you pick it there.
+- If you already changed javinizer-go's own settings to fit, you don't need the profile.
 
 Movies already sorted into `ABCD-123/ABCD-123/` stay that way until you fix them by hand: move everything in the inner folder up into the outer one, rename `ABCD-123-poster.jpg` and `ABCD-123-fanart.jpg` to `poster.jpg` and `fanart.jpg`, then run **System → Tasks → Library Rescan**.
 
@@ -242,7 +235,7 @@ Pick one. Don't use `chmod 777`, which lets every user and process on the host c
 Open <http://localhost:8080>.
 
 1. **Settings → Connections** (`/settings/connections`). Enter each service and press its test button:
-   - **javinizer-go**: URL `http://javinizer:8765` and the API token from above. This is required.
+   - **javinizer-go**: URL `http://javinizer:8765` and the API token from above. This is required. When the test succeeds, press **Set up sorting layout** (see [javinizer-go settings](#javinizer-go-settings)).
    - **Prowlarr**: URL `http://prowlarr:9696` and its API key.
    - **qBittorrent**: URL `http://qbittorrent:8080` (the port *inside* the compose network), the API key from above, and optionally the category.
    - **Jellyfin** (optional): URL and an API key from Jellyfin's **Dashboard → Advanced → API Keys**. See the [Jellyfin guide](jellyfin-integration.md).
@@ -258,7 +251,7 @@ Open <http://localhost:8080>.
 
 1. Add a movie by code with **Add New**. Javbuddy fetches its metadata through javinizer-go and tracks it as **Wanted**.
 2. Open it and search Prowlarr from the movie page. Sending a result to qBittorrent marks the movie **Downloading**.
-3. When the download finishes, open it in **Activity** and use **Sort**. This runs the [Torrent sort wizard](library-guide.md#sorting-a-finished-download), which moves the files into your library. The movie becomes **Got**.
+3. When the download finishes, open it in **Activity** and use **Sort**. This runs the [Torrent sort wizard](library-guide.md#sorting-a-finished-download), which moves the files into your library. The first time, press **Allow and scan again** when javinizer-go isn't allowed to open your downloads folder. The movie becomes **Got**.
 
 ## Upgrading
 

@@ -11,6 +11,12 @@ public sealed class ScanStep(WizardSession session, ITorrentSortService torrentS
     public bool ScanPathMapped { get; private set; }
     public bool Scanning { get; private set; }
     public string? ScanError { get; private set; }
+
+    /// <summary>Set when the scan failed because javinizer-go isn't allowed to open the folder.</summary>
+    public DestinationAccessIssue? AccessIssue { get; private set; }
+    public bool AllowingFolder { get; private set; }
+    public string? AllowError { get; private set; }
+
     public string ScanFileFilter { get; set; } = "";
     public List<FileInfoDto>? ScannedFiles { get; private set; }
     public HashSet<string> SelectedFilePaths { get; } = new();
@@ -25,6 +31,8 @@ public sealed class ScanStep(WizardSession session, ITorrentSortService torrentS
     {
         Scanning = true;
         ScanError = null;
+        AccessIssue = null;
+        AllowError = null;
         ScannedFiles = null;
         SelectedFilePaths.Clear();
         session.NotifyStateChanged();
@@ -43,6 +51,7 @@ public sealed class ScanStep(WizardSession session, ITorrentSortService torrentS
         if (!result.Success)
         {
             ScanError = result.ErrorMessage ?? "Scan failed.";
+            AccessIssue = result.AccessIssue;
             Scanning = false;
             session.NotifyStateChanged();
             return;
@@ -74,6 +83,27 @@ public sealed class ScanStep(WizardSession session, ITorrentSortService torrentS
 
         Scanning = false;
         session.NotifyStateChanged();
+    }
+
+    /// <summary>Lets javinizer-go open the folder of <see cref="AccessIssue"/>, then scans again.</summary>
+    public async Task AllowFolderAsync(CancellationToken ct = default)
+    {
+        if (AccessIssue is not { Problem: DestinationAccessProblem.NotAllowed } issue || AllowingFolder) return;
+
+        AllowingFolder = true;
+        AllowError = null;
+        session.NotifyStateChanged();
+
+        var result = await torrentSortService.AllowScanFolderAsync(issue.Path.Path, ct);
+        AllowingFolder = false;
+        if (!result.Success)
+        {
+            AllowError = result.ErrorMessage ?? "javinizer-go rejected the change.";
+            session.NotifyStateChanged();
+            return;
+        }
+
+        await ScanAsync(ct);
     }
 
     public void ToggleFileSelection(string path, bool isSelected)

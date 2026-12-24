@@ -1,3 +1,4 @@
+@using Javbuddy.Services.Javinizer
 @using Javbuddy.Services.Torrents.SortWizard
 
 @* Step 2: scanning the download folder and picking the files to sort. *@
@@ -27,6 +28,27 @@ else
 @if (Step.ScanError is not null)
 {
     <div class="alert alert-danger mt-3" style="max-width: 640px;">@Step.ScanError</div>
+}
+
+@if (Step.AccessIssue is { } issue)
+{
+    <div class="alert alert-warning mt-3 sort-scan-access" style="max-width: 640px;">
+        @if (issue.Problem == DestinationAccessProblem.NotAllowed)
+        {
+            <p class="mb-2">javinizer-go isn't allowed to open this folder. Allow <code>@issue.Path.Path</code> and everything in it?</p>
+            <button type="button" class="btn btn-warning btn-sm" disabled="@Step.AllowingFolder" @onclick="() => Step.AllowFolderAsync()">
+                @(Step.AllowingFolder ? "Allowing…" : "Allow and scan again")
+            </button>
+        }
+        else
+        {
+            <span><code>@issue.Path.Path</code> is inside one of javinizer-go's denied directories. Remove it from <code>api.security.denied_directories</code> in javinizer-go to scan it.</span>
+        }
+        @if (Step.AllowError is not null)
+        {
+            <div class="text-danger mt-2" role="alert">Couldn't update javinizer-go: @Step.AllowError</div>
+        }
+    </div>
 }
 
 @if (Step.ScannedFiles is not null)

@@ -13,6 +13,8 @@ namespace Javbuddy.Tests.Components.Pages.SettingsConnectionSections;
 
 public class JavinizerConnectionSectionConnectionTests : BunitContext
 {
+    private readonly IJavinizerLayoutProfileService layoutProfile = Substitute.For<IJavinizerLayoutProfileService>();
+
     private IJavinizerClient SetUpServices(IConfiguration? configuration = null)
     {
         var dbFactory = TestDbContextFactory.ForComponents();
@@ -25,6 +27,8 @@ public class JavinizerConnectionSectionConnectionTests : BunitContext
         var destinationAccess = Substitute.For<IJavinizerDestinationAccessService>();
         destinationAccess.CheckAsync(Arg.Any<CancellationToken>()).Returns(DestinationAccessReport.None);
         Services.AddSingleton(destinationAccess);
+        layoutProfile.GetStatusAsync(Arg.Any<CancellationToken>()).Returns(new LayoutProfileStatus(true));
+        Services.AddSingleton(layoutProfile);
         return javinizerClient;
     }
 

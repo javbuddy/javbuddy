@@ -155,4 +155,23 @@ public class SortLayoutCheckTests : IDisposable
         Assert.Equal(readable, await resolver.ResolveMovieFolderPathAsync(code) == dir);
         Assert.Equal(readable, !Settings(Preview(root, subfolder, folder, [code + ".mp4"]), code).Contains("subfolder_format"));
     }
+
+    [Fact]
+    public void EveryReportedSetting_IsOneTheLayoutProfileSets()
+    {
+        var problems = SortLayoutCheck.Check(new OrganizePreviewResponseDto
+        {
+            SubfolderPath = "ZZQA-101",
+            FolderName = "Some Title",
+            VideoFiles = ["/m/ZZQA-101/Some Title/a.mp4"],
+            PosterPath = "/m/a-poster.jpg",
+            FanartPath = "/m/a-fanart.jpg",
+            ExtraFanartPath = "/m/shots",
+            Screenshots = ["1.jpg"],
+            TrailerPath = "/m/clip.mp4"
+        }, "ZZQA-101");
+
+        Assert.Equal(6, problems.Count);
+        Assert.All(problems, p => Assert.Contains(p.Setting, JavinizerLayout.OutputSettings));
+    }
 }

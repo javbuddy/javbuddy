@@ -26,6 +26,8 @@ public record JavinizerFieldOverrideResult(bool Success, FieldOverrideResponseDt
 public record JavinizerScrapersResult(bool Success, List<ScraperInfoDto>? Scrapers, string? ErrorMessage);
 public record JavinizerPosterCropResult(bool Success, PosterCropResponseDto? Data, string? ErrorMessage);
 public record JavinizerSecurityConfigResult(bool Success, JavinizerSecurityConfigDto? Security, string? ErrorMessage);
+/// <summary><paramref name="Status"/>: what javinizer-go answered; null when it didn't.</summary>
+public record JavinizerProfileResult(bool Success, JavinizerProfileDto? Profile, string? ErrorMessage, HttpStatusCode? Status = null);
 public record JavinizerBytesResult(bool Success, byte[]? Bytes, string? ContentType, string? ErrorMessage, bool NotFound = false);
 
 /// <summary>A named organize destination offered to the user in TorrentSort's Destination step,
@@ -89,6 +91,15 @@ public interface IJavinizerClient
     /// <summary>Replaces javinizer-go's allowed/denied directories and UNC settings
     /// (<c>PUT /api/v1/config/security</c>, which hot-reloads) and returns what it persisted.</summary>
     Task<JavinizerSecurityConfigResult> UpdateSecurityConfigAsync(JavinizerSecurityConfigDto security, CancellationToken ct = default);
+    /// <summary>A profile by its id or slug; status 404 when there is none.</summary>
+    Task<JavinizerProfileResult> GetProfileAsync(string idOrSlug, CancellationToken ct = default);
+    /// <summary>Creates a profile; status 409 when its slug is taken.</summary>
+    Task<JavinizerProfileResult> CreateProfileAsync(JavinizerProfileDto profile, CancellationToken ct = default);
+    /// <summary>Replaces the whole profile with this <see cref="JavinizerProfileDto.Id"/>.</summary>
+    Task<JavinizerProfileResult> UpdateProfileAsync(JavinizerProfileDto profile, CancellationToken ct = default);
+    /// <summary>Moves a job that isn't running or organized to another profile (id or slug). Its metadata edits and poster
+    /// crops stay.</summary>
+    Task<OperationResult> SetJobProfileAsync(string jobId, string idOrSlug, CancellationToken ct = default);
 }
 
 public class JavinizerClient(IHttpClientFactory httpClientFactory, IDbContextFactory<AppDbContext> dbFactory, IConfiguration configuration)
@@ -335,6 +346,29 @@ public class JavinizerClient(IHttpClientFactory httpClientFactory, IDbContextFac
     {
         var (success, body, error) = await SendAsync<JavinizerSecurityResponseDto>(HttpMethod.Put, "/api/v1/config/security", security, ct);
         return new JavinizerSecurityConfigResult(success, body?.Security?.WithoutNulls(), error);
+    }
+
+    public Task<JavinizerProfileResult> GetProfileAsync(string idOrSlug, CancellationToken ct = default) =>
+        SendProfileAsync(HttpMethod.Get, $"/api/v1/profiles/{Uri.EscapeDataString(idOrSlug)}", null, ct);
+
+    public Task<JavinizerProfileResult> CreateProfileAsync(JavinizerProfileDto profile, CancellationToken ct = default) =>
+        SendProfileAsync(HttpMethod.Post, "/api/v1/profiles", profile, ct);
+
+    // Unlike GET, PUT only finds a profile by its id, not by its slug.
+    public Task<JavinizerProfileResult> UpdateProfileAsync(JavinizerProfileDto profile, CancellationToken ct = default) =>
+        SendProfileAsync(HttpMethod.Put, $"/api/v1/profiles/{Uri.EscapeDataString(profile.Id ?? "")}", profile, ct);
+
+    private async Task<JavinizerProfileResult> SendProfileAsync(HttpMethod method, string path, JavinizerProfileDto? profile, CancellationToken ct)
+    {
+        var (success, body, error, status) = await SendWithStatusAsync<JavinizerProfileDto>(method, path, profile, ct);
+        return new JavinizerProfileResult(success, body, error, status);
+    }
+
+    public async Task<OperationResult> SetJobProfileAsync(string jobId, string idOrSlug, CancellationToken ct = default)
+    {
+        var path = $"/api/v1/batch/{Uri.EscapeDataString(jobId)}/profile";
+        var (success, _, error) = await SendAsync<JsonElement>(HttpMethod.Patch, path, new UpdateJobProfileRequestDto { ProfileId = idOrSlug }, ct);
+        return new OperationResult(success, error);
     }
 
     /// <summary>Shared plumbing for the batch-job endpoints above: settings lookup, Bearer auth,

@@ -91,4 +91,28 @@ public class SortWizardStepTests
         Assert.Equal(WizardStep.Review, session.Step);
         await scrape.DisposeAsync();
     }
+
+    [Fact]
+    public async Task ScanStep_AllowFolder_AllowsTheOfferedFolderAndScansAgain()
+    {
+        var sortService = Substitute.For<ITorrentSortService>();
+        var issue = new DestinationAccessIssue(new DestinationAccessPath(DestinationAccessPathKind.DownloadFolder, "", "/dl"), DestinationAccessProblem.NotAllowed);
+        sortService.ScanAsync(Arg.Any<int>(), "/dl/x", Arg.Any<CancellationToken>()).Returns(
+            new TorrentScanResult(false, null, "403", issue), new TorrentScanResult(true, [], null));
+        sortService.AllowScanFolderAsync("/dl", Arg.Any<CancellationToken>()).Returns(OperationResult.Fail("no"), OperationResult.Ok());
+        var scan = new ScanStep(new WizardSession(TestServices.TaskActivityTracker()), sortService);
+        scan.SetSourcePath("/dl/x", mapped: false);
+
+        await scan.ScanAsync();
+        Assert.Equal(issue, scan.AccessIssue);
+
+        await scan.AllowFolderAsync();
+        Assert.Equal(("no", issue), (scan.AllowError, scan.AccessIssue));
+
+        await scan.AllowFolderAsync();
+        Assert.Null(scan.AccessIssue);
+        Assert.Null(scan.AllowError);
+        Assert.Null(scan.ScanError);
+        Assert.NotNull(scan.ScannedFiles);
+    }
 }

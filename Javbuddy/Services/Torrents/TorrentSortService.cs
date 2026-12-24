@@ -12,7 +12,8 @@ using SkiaSharp;
 
 namespace Javbuddy.Services.Torrents;
 
-public record TorrentScanResult(bool Success, List<FileInfoDto>? Files, string? ErrorMessage);
+/// <summary><paramref name="AccessIssue"/>: the scan failed because javinizer-go isn't allowed to open the folder.</summary>
+public record TorrentScanResult(bool Success, List<FileInfoDto>? Files, string? ErrorMessage, DestinationAccessIssue? AccessIssue = null);
 public record TorrentBatchScrapeStartResult(bool Success, string? JobId, string? ErrorMessage);
 
 /// <summary>The poster to crop, with its pixel size (crop bounds are measured on it). Normally
@@ -35,12 +36,21 @@ public record TorrentCleanupResult(bool Success, string? ErrorMessage = null, bo
 public interface ITorrentSortService
 {
     Task<TorrentScanResult> ScanAsync(int torrentDownloadId, string path, CancellationToken ct = default);
+
+    /// <summary>Lets javinizer-go open the folder of a <see cref="TorrentScanResult.AccessIssue"/>.</summary>
+    Task<OperationResult> AllowScanFolderAsync(string folder, CancellationToken ct = default);
+
+    /// <summary>Starts the scrape, with Javbuddy's layout profile when javinizer-go has it.</summary>
     Task<TorrentBatchScrapeStartResult> StartBatchScrapeAsync(int torrentDownloadId, List<string> filePaths, string destination, CancellationToken ct = default);
 
     /// <summary>The torrent's javinizer-go job. Also marks the torrent as sorted when the job turns out to be organized
     /// and that was missed, e.g. because Javbuddy restarted meanwhile.</summary>
     Task<JavinizerBatchJobResult> PollJobAsync(int torrentDownloadId, bool includeData = false, CancellationToken ct = default);
     Task<JavinizerOrganizePreviewResult> PreviewAsync(int torrentDownloadId, string resultId, string destination, CancellationToken ct = default);
+
+    /// <summary>Sets these <c>output:</c> settings in Javbuddy's layout profile and has the torrent's job use it, keeping the
+    /// reviewed metadata. The previews have to be fetched again afterwards.</summary>
+    Task<OperationResult> FixLayoutAsync(int torrentDownloadId, IReadOnlyCollection<string> settings, CancellationToken ct = default);
 
     /// <summary>Organize preview of unsaved edits: the metadata editor's live rename preview.</summary>
     Task<JavinizerOrganizePreviewResult> PreviewWithEditsAsync(int torrentDownloadId, string resultId, string destination, MovieViewDto movie, CancellationToken ct = default);
@@ -109,6 +119,8 @@ public interface ITorrentSortService
 /// shape TorrentGrabService already uses for grabbing.</summary>
 public class TorrentSortService(
     IJavinizerClient javinizerClient,
+    IJavinizerLayoutProfileService layoutProfile,
+    IJavinizerDestinationAccessService destinationAccess,
     ILocalLibraryClient localLibraryClient,
     ILibraryFolderResolver folderResolver,
     IMovieLocalRefreshService localRefresh,
@@ -141,13 +153,34 @@ public class TorrentSortService(
     public async Task<TorrentScanResult> ScanAsync(int torrentDownloadId, string path, CancellationToken ct = default)
     {
         var result = await javinizerClient.ScanAsync(path, recursive: true, ct);
-        return new TorrentScanResult(result.Success, result.Data?.Files, result.ErrorMessage);
+        if (result.Success) return new TorrentScanResult(true, result.Data?.Files, null);
+
+        string? savePath;
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        {
+            savePath = await db.TorrentDownloads.Where(d => d.Id == torrentDownloadId).Select(d => d.SavePath).FirstOrDefaultAsync(ct);
+        }
+        if (!string.IsNullOrWhiteSpace(savePath)) savePath = await pathMappingService.TranslateAsync(savePath, ct);
+
+        var issue = await destinationAccess.CheckScanPathAsync(path, savePath, ct);
+        return new TorrentScanResult(false, null, result.ErrorMessage, issue);
     }
+
+    public Task<OperationResult> AllowScanFolderAsync(string folder, CancellationToken ct = default) =>
+        destinationAccess.AllowDirectoryAsync(folder, ct);
 
     public async Task<TorrentBatchScrapeStartResult> StartBatchScrapeAsync(int torrentDownloadId, List<string> filePaths, string destination, CancellationToken ct = default)
     {
+        var profile = await layoutProfile.GetStatusAsync(ct);
+        if (profile.Error is not null)
+        {
+            // Going on without knowing could sort into a layout Javbuddy can't read.
+            return new TorrentBatchScrapeStartResult(false, null, $"Couldn't check javinizer-go's sorting layout: {profile.Error}");
+        }
+
         var request = new BatchScrapeRequestDto
         {
+            ProfileId = profile.IsSetUp ? JavinizerLayoutProfileService.Slug : null,
             Files = filePaths,
             Destination = destination,
             Update = true
@@ -263,6 +296,14 @@ public class TorrentSortService(
 
         var request = NewOrganizeRequest(destination);
         return await javinizerClient.PreviewOrganizeAsync(jobId, resultId, request, ct);
+    }
+
+    public async Task<OperationResult> FixLayoutAsync(int torrentDownloadId, IReadOnlyCollection<string> settings, CancellationToken ct = default)
+    {
+        var jobId = await GetJobIdAsync(torrentDownloadId, ct);
+        return jobId is null
+            ? new OperationResult(false, "This torrent has no active sorting job.")
+            : await layoutProfile.FixAsync(jobId, settings, ct);
     }
 
     public async Task<JavinizerOrganizePreviewResult> PreviewWithEditsAsync(int torrentDownloadId, string resultId, string destination, MovieViewDto movie, CancellationToken ct = default)

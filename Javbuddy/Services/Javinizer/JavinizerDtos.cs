@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace Javbuddy.Services.Javinizer;
@@ -379,6 +380,11 @@ public class BatchScrapeRequestDto
 
     [JsonPropertyName("manual_inputs")]
     public Dictionary<string, string>? ManualInputs { get; set; }
+
+    /// <summary>A profile's id or slug. javinizer-go answers 404 when it has no such profile.</summary>
+    [JsonPropertyName("profile_id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ProfileId { get; set; }
 }
 
 public class BatchScrapeResponseDto
@@ -436,6 +442,10 @@ public class BatchJobResponseDto
 
     [JsonPropertyName("persist_error")]
     public string? PersistError { get; set; }
+
+    /// <summary>The job's profile was deleted, so javinizer-go applies its own settings to the job.</summary>
+    [JsonPropertyName("profile_missing")]
+    public bool ProfileMissing { get; set; }
 }
 
 /// <summary>javinizer-go's OperationListResponse (<c>GET /api/v1/jobs/{id}/operations</c>). Can be
@@ -831,4 +841,46 @@ public class JavinizerSecurityResponseDto
 {
     [JsonPropertyName("security")]
     public JavinizerSecurityConfigDto? Security { get; set; }
+}
+
+// Profiles (internal/api/profile): named config overrides a batch job can use instead of the plain config.
+
+/// <summary>A profile, both as javinizer-go returns it and as it takes it. Updating one (<c>PUT</c>) replaces all of it, so
+/// everything it can hold is here, with <see cref="Overrides"/> as raw JSON to send back settings Javbuddy doesn't know.</summary>
+public class JavinizerProfileDto
+{
+    [JsonPropertyName("id")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Id { get; set; }
+
+    [JsonPropertyName("slug")]
+    public string Slug { get; set; } = string.Empty;
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("description")]
+    public string Description { get; set; } = string.Empty;
+
+    [JsonPropertyName("source_dir")]
+    public string SourceDir { get; set; } = string.Empty;
+
+    [JsonPropertyName("destination_dir")]
+    public string DestinationDir { get; set; } = string.Empty;
+
+    [JsonPropertyName("default_apply_plan")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonNode? DefaultApplyPlan { get; set; }
+
+    [JsonPropertyName("selected_scrapers")]
+    public List<string>? SelectedScrapers { get; set; }
+
+    [JsonPropertyName("overrides")]
+    public JsonObject? Overrides { get; set; }
+}
+
+public class UpdateJobProfileRequestDto
+{
+    [JsonPropertyName("profile_id")]
+    public string ProfileId { get; set; } = string.Empty;
 }
