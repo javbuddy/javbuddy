@@ -19,6 +19,7 @@ public class LibraryImportTests : BunitContext
     private sealed class GatedRescanTask(Task gate) : IScheduledTask
     {
         public string Name => TaskName;
+        public string Slug => Name.ToLowerInvariant().Replace(' ', '-');
         public string Description => "";
         public TimeSpan GetInterval() => TimeSpan.FromHours(1);
 

@@ -49,7 +49,7 @@ public class ApiMappersTests
         var lastRun = new DateTime(2026, 12, 15, 10, 0, 0);
         var row = new ScheduledTaskRow("Library Rescan", "Syncs.", TimeSpan.FromHours(24), lastRun, TimeSpan.FromSeconds(90), lastRun.AddHours(24));
 
-        var item = ApiMappers.ToTaskItem(row);
+        var item = ApiMappers.ToTaskItem(row, "library-rescan");
 
         Assert.Equal("library-rescan", item.Slug);
         Assert.Equal(86400, item.IntervalSeconds);
@@ -68,7 +68,7 @@ public class ApiMappersTests
             QueuedAt = DateTime.UtcNow,
             ErrorMessage = "boom",
             EndedAt = DateTime.UtcNow,
-        });
+        }, "r18dev-dump-import");
 
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(run, WebJson));
 
@@ -81,10 +81,10 @@ public class ApiMappersTests
     public void ToTaskRun_GivesHowAFinishedRunEnded_AsAnOutcomeName()
     {
         var now = DateTime.UtcNow;
-        var interrupted = ApiMappers.ToTaskRun(new ScheduledTaskRun { TaskName = "Library Rescan", QueuedAt = now, StartedAt = now, EndedAt = now, Outcome = ScheduledTaskOutcome.Interrupted });
-        var running = ApiMappers.ToTaskRun(new ScheduledTaskRun { TaskName = "Library Rescan", QueuedAt = now, StartedAt = now });
+        var interrupted = ApiMappers.ToTaskRun(new ScheduledTaskRun { TaskName = "Library Rescan", QueuedAt = now, StartedAt = now, EndedAt = now, Outcome = ScheduledTaskOutcome.Interrupted }, "library-rescan");
+        var running = ApiMappers.ToTaskRun(new ScheduledTaskRun { TaskName = "Library Rescan", QueuedAt = now, StartedAt = now }, "library-rescan");
         // A row restored without an outcome is read from its error message.
-        var restored = ApiMappers.ToTaskRun(new ScheduledTaskRun { TaskName = "Library Rescan", QueuedAt = now, EndedAt = now, ErrorMessage = ScheduledTaskOutcomes.InterruptedMessage });
+        var restored = ApiMappers.ToTaskRun(new ScheduledTaskRun { TaskName = "Library Rescan", QueuedAt = now, EndedAt = now, ErrorMessage = ScheduledTaskOutcomes.InterruptedMessage }, "library-rescan");
 
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(interrupted, WebJson));
 
@@ -103,7 +103,7 @@ public class ApiMappersTests
         var lastRun = new DateTime(2026, 12, 15, 10, 0, 0, DateTimeKind.Utc);
         var row = new ScheduledTaskRow("Library Rescan", "Syncs.", TimeSpan.FromHours(24), lastRun, null, lastRun, ScheduledTaskOutcome.Interrupted);
 
-        using var json = JsonDocument.Parse(JsonSerializer.Serialize(ApiMappers.ToTaskItem(row), WebJson));
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(ApiMappers.ToTaskItem(row, "library-rescan"), WebJson));
 
         Assert.Equal("interrupted", json.RootElement.GetProperty("lastOutcome").GetString());
     }
@@ -119,7 +119,7 @@ public class ApiMappersTests
             EndedAt = DateTime.UtcNow,
             ErrorMessage = "Access to the path '/media/jav/ABP-001/a.mkv' is denied.",
             ResultSummary = "Skipped /media/jav/ABP-002 (3 files)",
-        });
+        }, "library-rescan");
 
         Assert.DoesNotContain("/media", run.Error);
         Assert.DoesNotContain("/media", run.Summary);
@@ -131,7 +131,7 @@ public class ApiMappersTests
     {
         var failed = new ScheduledTaskRun { Id = 1, TaskName = "Library Rescan", QueuedAt = DateTime.UtcNow, EndedAt = DateTime.UtcNow, ErrorMessage = "no access to /media/jav/x" };
 
-        var detail = ApiMappers.ToTaskDetail("Library Rescan", new ScheduledTaskRunState(failed, failed));
+        var detail = ApiMappers.ToTaskDetail("library-rescan", "Library Rescan", new ScheduledTaskRunState(failed, failed));
 
         Assert.DoesNotContain("/media", detail.Latest!.Error);
         Assert.DoesNotContain("/media", detail.LastCompleted!.Error);

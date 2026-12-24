@@ -17,6 +17,7 @@ public class TorrentQueueServiceTests
     private sealed class FakeSyncTask(Func<Task<string?>> run) : IScheduledTask
     {
         public string Name => QBittorrentSyncTask.TaskName;
+        public string Slug => Name.ToLowerInvariant().Replace(' ', '-');
         public string Description => "";
         public TimeSpan GetInterval() => TimeSpan.FromSeconds(30);
         public Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress) => run();

@@ -40,8 +40,8 @@ public static class SystemApiEndpoints
     public static async Task<IResult> GetStatusAsync(SystemStatusCache statusCache, CancellationToken ct) =>
         TypedResults.Ok(await ApiSystemOperations.GetStatusAsync(statusCache, ct));
 
-    public static async Task<IResult> GetTasksAsync(IScheduledTaskOverviewService overview, CancellationToken ct) =>
-        TypedResults.Ok(ApiMappers.ToTaskList(await overview.GetOverviewAsync(ct)));
+    public static async Task<IResult> GetTasksAsync(ApiTaskSlugs slugs, IScheduledTaskOverviewService overview, CancellationToken ct) =>
+        TypedResults.Ok(ApiMappers.ToTaskList(await overview.GetOverviewAsync(ct), slugs));
 
     public static Task<IResult> GetTaskAsync(string slug, ApiTaskSlugs slugs, IScheduledTaskOverviewService overview, CancellationToken ct) =>
         ApiSystemOperations.GetTaskAsync(slug, slugs, overview, ct).ToResultAsync(TypedResults.Ok);

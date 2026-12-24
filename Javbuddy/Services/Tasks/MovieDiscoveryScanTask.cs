@@ -8,6 +8,8 @@ public class MovieDiscoveryScanTask(IMovieDiscoveryService discoveryService, IDi
 
     public string Name => "Movie Discovery Scan";
 
+    public string Slug => "movie-discovery-scan";
+
     public string Description =>
         "Scans the studio sites enabled in Settings > Metadata for new and upcoming releases not yet tracked, " +
         "surfacing them on Movies > Discover. Does nothing until one is enabled.";
