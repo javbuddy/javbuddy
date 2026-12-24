@@ -413,6 +413,50 @@ public sealed class BackupServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task StageRestoreAsync_OverAnEarlierStagedRestore_CountsTheSpaceThatFrees()
+    {
+        var backup = await env.Service.CreateAsync(BackupKind.Manual);
+        var size = DatabaseSizeOf(backup);
+        Assert.True((await env.Service.StageRestoreAsync(backup.FileName)).Success);
+        var current = new[] { "", "-wal" }.Select(suffix => new FileInfo(env.Location.DatabasePath + suffix))
+            .Where(file => file.Exists).Sum(file => file.Length);
+
+        // The new one is unpacked before it replaces the staged one, whose space the start can then use.
+        var needed = size + Math.Max(size, current) - size;
+        Assert.False((await ServiceWith(volumeOf: _ => ("/data", needed - 1)).StageRestoreAsync(backup.FileName)).Success);
+        var staged = await ServiceWith(volumeOf: _ => ("/data", needed)).StageRestoreAsync(backup.FileName);
+        Assert.True(staged.Success, staged.ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // the first backup makes the folder
+    public void TheSpaceCheck_MeasuresTheDiskAFolderAboveIsLinkedTo(bool exists)
+    {
+        if (OperatingSystem.IsWindows()) return; // Making a link takes a privilege there.
+
+        var root = Directory.CreateTempSubdirectory("javbuddy-links-");
+        try
+        {
+            var disk = root.CreateSubdirectory("disk");
+            if (exists) disk.CreateSubdirectory("backups");
+            var link = Path.Combine(root.FullName, "data");
+            Directory.CreateSymbolicLink(link, disk.FullName);
+
+            var measured = "";
+            BackupRestoreApplier.ThrowIfNoRoomForSqliteBackup(
+                env.Location with { Folder = Path.Combine(link, "backups") }, path => (measured = path, long.MaxValue));
+
+            // EndsWith: the temp folder itself is behind a link on macOS.
+            Assert.EndsWith(Path.Combine(root.Name, "disk", "backups"), measured);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task ImportAsync_WithoutRoomToUnpackTheDatabase_IsRefused()
     {
         var exported = await env.Service.CreateAsync(BackupKind.Manual);

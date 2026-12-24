@@ -208,22 +208,26 @@ public static class BackupRestoreApplier
     /// everything up to the end of the restore at the next start, where running out would only show in the log: the staged
     /// database (unless it is <paramref name="staged"/> already), then on SQLite the snapshot of the current database for the
     /// pre-restore backup, and after it the copy next to the database; on Postgres the working copy. It is the least a restore
-    /// needs: how far the pre-restore backup compresses, and the size of a Postgres database's snapshot, aren't known.</summary>
+    /// needs: how far the pre-restore backup compresses, and the size of a Postgres database's snapshot, aren't known.
+    /// Staging over an earlier restore frees that one's space, but only once the new one is unpacked.</summary>
     internal static string? FindRestoreSpaceShortfall(
         BackupLocation location, long databaseBytes, bool staged, Func<string, (string Root, long Available)> volumeOf)
     {
         const string purpose = "to restore this backup";
-        var toStage = staged ? 0 : databaseBytes;
+        var replaced = new FileInfo(location.PendingDatabasePath) is { Exists: true } earlier ? earlier.Length : 0;
+        long InBackupFolder(long atStartup) =>
+            staged ? atStartup : databaseBytes + Math.Max(0, atStartup - replaced);
+
         if (location.Provider != DatabaseProvider.Sqlite)
         {
-            return FindShortfall(location.Folder, toStage + databaseBytes, purpose, volumeOf);
+            return FindShortfall(location.Folder, InBackupFolder(databaseBytes), purpose, volumeOf);
         }
 
         var snapshot = SqliteFilesSize(location);
         var databaseFolder = Path.GetDirectoryName(Path.GetFullPath(location.DatabasePath))!;
         return volumeOf(RealPath(location.Folder)).Root == volumeOf(RealPath(databaseFolder)).Root
-            ? FindShortfall(location.Folder, toStage + Math.Max(snapshot, databaseBytes), purpose, volumeOf)
-            : FindShortfall(location.Folder, toStage + snapshot, purpose, volumeOf)
+            ? FindShortfall(location.Folder, InBackupFolder(Math.Max(snapshot, databaseBytes)), purpose, volumeOf)
+            : FindShortfall(location.Folder, InBackupFolder(snapshot), purpose, volumeOf)
                 ?? FindShortfall(databaseFolder, databaseBytes, purpose, volumeOf);
     }
 
@@ -238,11 +242,26 @@ public static class BackupRestoreApplier
                 + $"(the volume holding {folder}), which has {ByteSizeFormatter.Format(available)}.";
     }
 
-    /// <summary>The folder a link stands for, such as a backup folder linked to another disk, so that disk is measured.</summary>
+    /// <summary>The folder with the links in its path followed, such as a data folder linked to another disk, so that disk is
+    /// measured. The folder itself needn't exist yet. Best effort: the path as given when a link can't be read.</summary>
     private static string RealPath(string folder)
     {
         var path = Path.GetFullPath(folder);
-        return Directory.Exists(path) && Directory.ResolveLinkTarget(path, returnFinalTarget: true) is { } target ? target.FullName : path;
+        try
+        {
+            for (var part = path; part is not null; part = Path.GetDirectoryName(part))
+            {
+                if (Directory.Exists(part) && Directory.ResolveLinkTarget(part, returnFinalTarget: true) is { } target)
+                {
+                    // The target's own path can go through links too.
+                    return RealPath(Path.Combine(target.FullName, Path.GetRelativePath(part, path)));
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+        return path;
     }
 
     private static long SqliteFilesSize(BackupLocation location) =>
