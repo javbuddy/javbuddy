@@ -17,7 +17,9 @@ public static class BackupRestoreApplier
     /// so it is retried at the next start instead of silently vanishing; one that succeeds is consumed. Throws only when
     /// the current database was moved aside and can't be put back (<see cref="DatabaseSetAsideException"/>, already logged),
     /// and then the app must not start: it would create an empty one in its place.</summary>
-    public static async Task<bool> ApplyPendingAsync(BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct = default)
+    public static async Task<bool> ApplyPendingAsync(
+        BackupLocation location, TimeProvider time, ILogger logger,
+        Func<string, (string Root, long Available)>? volumeOf = null, CancellationToken ct = default)
     {
         // Before anything else, so a start after an interrupted restore finds the database where it belongs.
         var leftoversGone = RecoverInterruptedSwap(location.DatabasePath, logger);
@@ -34,6 +36,11 @@ public static class BackupRestoreApplier
             {
                 throw new IOException($"The files an earlier restore set aside ({location.DatabasePath}{AsideSuffix}*) are in the way.");
             }
+            // What a start killed partway through a restore left is as large as the database, and would count against the
+            // room this attempt needs.
+            BackupArchive.RemoveLeftoverWorkFolders(location.Folder, logger);
+            TryDelete(swapPath, logger);
+            ThrowIfNoRoomToApply(location, volumeOf);
             SqliteConnection.ClearAllPools();
             if (File.Exists(location.DatabasePath))
             {
@@ -142,7 +149,8 @@ public static class BackupRestoreApplier
     /// <paramref name="keptBeforeUpgrade"/> says a pre-upgrade backup of the current data was written at this start (just
     /// before the migrations): that one is the safety net then, so no second snapshot of the same data is taken.</summary>
     public static async Task<bool> ApplyPendingToPostgresAsync(
-        BackupLocation location, TimeProvider time, ILogger logger, bool keptBeforeUpgrade = false, CancellationToken ct = default)
+        BackupLocation location, TimeProvider time, ILogger logger, bool keptBeforeUpgrade = false,
+        Func<string, (string Root, long Available)>? volumeOf = null, CancellationToken ct = default)
     {
         if (!File.Exists(location.PendingDatabasePath))
         {
@@ -150,9 +158,12 @@ public static class BackupRestoreApplier
         }
 
         Directory.CreateDirectory(location.Folder);
+        // What a start killed partway through a restore left would count against the room this attempt needs.
+        BackupArchive.RemoveLeftoverWorkFolders(location.Folder, logger);
         var work = BackupArchive.CreateWorkFolder(location.Folder);
         try
         {
+            ThrowIfNoRoomToApply(location, volumeOf);
             // A working copy, since migrating the backup to the current schema writes to it.
             var copy = Path.Combine(work.FullName, BackupArchive.DatabaseEntryName);
             File.Copy(location.PendingDatabasePath, copy);
@@ -181,6 +192,64 @@ public static class BackupRestoreApplier
         RemovePendingFolder(location, logger);
         return true;
     }
+
+    /// <summary>Before the pre-restore backup, so a restore that can't fit doesn't leave another backup behind at every start
+    /// while it stays staged.</summary>
+    private static void ThrowIfNoRoomToApply(BackupLocation location, Func<string, (string Root, long Available)>? volumeOf)
+    {
+        var size = new FileInfo(location.PendingDatabasePath).Length;
+        if (FindRestoreSpaceShortfall(location, size, staged: true, volumeOf ?? DiskSpaceGuard.VolumeOf) is { } shortfall)
+        {
+            throw new IOException(shortfall);
+        }
+    }
+
+    /// <summary>Why the disk has too little room to restore a database of <paramref name="databaseBytes"/>, or null. Counts
+    /// everything up to the end of the restore at the next start, where running out would only show in the log: the staged
+    /// database (unless it is <paramref name="staged"/> already), then on SQLite the snapshot of the current database for the
+    /// pre-restore backup, and after it the copy next to the database; on Postgres the working copy. It is the least a restore
+    /// needs: how far the pre-restore backup compresses, and the size of a Postgres database's snapshot, aren't known.</summary>
+    internal static string? FindRestoreSpaceShortfall(
+        BackupLocation location, long databaseBytes, bool staged, Func<string, (string Root, long Available)> volumeOf)
+    {
+        const string purpose = "to restore this backup";
+        var toStage = staged ? 0 : databaseBytes;
+        if (location.Provider != DatabaseProvider.Sqlite)
+        {
+            return FindShortfall(location.Folder, toStage + databaseBytes, purpose, volumeOf);
+        }
+
+        var snapshot = SqliteFilesSize(location);
+        var databaseFolder = Path.GetDirectoryName(Path.GetFullPath(location.DatabasePath))!;
+        return volumeOf(RealPath(location.Folder)).Root == volumeOf(RealPath(databaseFolder)).Root
+            ? FindShortfall(location.Folder, toStage + Math.Max(snapshot, databaseBytes), purpose, volumeOf)
+            : FindShortfall(location.Folder, toStage + snapshot, purpose, volumeOf)
+                ?? FindShortfall(databaseFolder, databaseBytes, purpose, volumeOf);
+    }
+
+    /// <summary>Says how much is needed where when the volume of <paramref name="folder"/> has less than
+    /// <paramref name="needed"/> bytes free, else null.</summary>
+    internal static string? FindShortfall(
+        string folder, long needed, string purpose, Func<string, (string Root, long Available)> volumeOf)
+    {
+        var (root, available) = volumeOf(RealPath(folder));
+        return available >= needed ? null
+            : $"Not enough free disk space {purpose}: it needs at least {ByteSizeFormatter.Format(needed)} free on {root} "
+                + $"(the volume holding {folder}), which has {ByteSizeFormatter.Format(available)}.";
+    }
+
+    /// <summary>The folder a link stands for, such as a backup folder linked to another disk, so that disk is measured.</summary>
+    private static string RealPath(string folder)
+    {
+        var path = Path.GetFullPath(folder);
+        return Directory.Exists(path) && Directory.ResolveLinkTarget(path, returnFinalTarget: true) is { } target ? target.FullName : path;
+    }
+
+    private static long SqliteFilesSize(BackupLocation location) =>
+        new[] { "", "-wal" }
+            .Select(suffix => new FileInfo(location.DatabasePath + suffix))
+            .Where(file => file.Exists)
+            .Sum(file => file.Length);
 
     private static void RemovePendingFolder(BackupLocation location, ILogger logger)
     {
@@ -223,16 +292,9 @@ public static class BackupRestoreApplier
         {
             return;
         }
-        var needed = new[] { "", "-wal" }
-            .Select(suffix => new FileInfo(location.DatabasePath + suffix))
-            .Where(file => file.Exists)
-            .Sum(file => file.Length);
-        var (root, available) = volumeOf(Path.GetFullPath(location.Folder));
-        if (available < needed)
+        if (FindShortfall(location.Folder, SqliteFilesSize(location), "for the backup", volumeOf) is { } shortfall)
         {
-            throw new IOException(
-                $"Not enough free disk space for the backup: it needs at least {ByteSizeFormatter.Format(needed)} free on {root} "
-                + $"(the volume holding {location.Folder}), which has {ByteSizeFormatter.Format(available)}.");
+            throw new IOException(shortfall);
         }
     }
 

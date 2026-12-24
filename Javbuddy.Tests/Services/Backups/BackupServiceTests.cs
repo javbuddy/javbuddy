@@ -1,5 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Backups;
+using Javbuddy.Services.Common;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -276,6 +277,176 @@ public sealed class BackupServiceTests : IDisposable
         Assert.False(result.Success);
         Assert.Contains("newer backup format", result.ErrorMessage);
         Assert.False(env.Service.RestorePending);
+    }
+
+    private BackupService ServiceWith(long? maxImportBytes = null, Func<string, (string Root, long Available)>? volumeOf = null) =>
+        TestServices.BackupService(env.Location, env.Settings, env.Time, NullLogger<BackupService>.Instance,
+            maxImportBytes: maxImportBytes, volumeOf: volumeOf);
+
+    private long DatabaseSizeOf(BackupEntry entry) => BackupArchive.ReadDatabaseSize(Path.Combine(env.Location.Folder, entry.FileName));
+
+    [Fact]
+    public async Task ABackupOverTheImportLimit_IsStillCreatedListedAndRestored()
+    {
+        await env.AddTagsAsync(2);
+        var service = ServiceWith(maxImportBytes: 1000);
+
+        var backup = await service.CreateAsync(BackupKind.Manual);
+        await env.AddTagsAsync(3);
+        Assert.True(DatabaseSizeOf(backup) > 1000);
+        Assert.Single(await service.ListAsync());
+
+        var staged = await service.StageRestoreAsync(backup.FileName);
+
+        Assert.True(staged.Success, staged.ErrorMessage);
+        Assert.True(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance));
+        Assert.Equal(2, await env.TagCountAsync());
+    }
+
+    [Theory]
+    [InlineData(false)] // the zip fits, the database in it doesn't
+    [InlineData(true)] // the zip itself doesn't fit
+    public async Task ImportAsync_OverTheLimit_IsRefused_AndSaysToCopyTheFile_WhichThenRestores(bool zipTooLarge)
+    {
+        await env.AddTagsAsync(4);
+        var exported = await env.Service.CreateAsync(BackupKind.Manual);
+        var exportedPath = Path.Combine(env.Location.Folder, exported.FileName);
+        using var other = new BackupTestEnvironment();
+        var service = TestServices.BackupService(other.Location, other.Settings, other.Time, NullLogger<BackupService>.Instance,
+            maxImportBytes: zipTooLarge ? exported.SizeBytes - 1 : DatabaseSizeOf(exported) - 1);
+
+        OperationResult result;
+        await using (var stream = File.OpenRead(exportedPath))
+        {
+            result = await service.ImportAsync(stream);
+        }
+
+        Assert.False(result.Success);
+        Assert.Contains("Imports are limited to", result.ErrorMessage);
+        Assert.Contains(other.Location.Folder, result.ErrorMessage);
+        Assert.Empty(await service.ListAsync());
+        Assert.Empty(Directory.GetDirectories(other.Location.Folder));
+
+        // The route the message names, under the name it gives.
+        var name = System.Text.RegularExpressions.Regex.Match(result.ErrorMessage!, @"javbuddy-\S+\.zip").Value;
+        File.Copy(exportedPath, Path.Combine(other.Location.Folder, name));
+        Assert.Equal(BackupKind.Manual, Assert.Single(await service.ListAsync()).Kind);
+        var staged = await service.StageRestoreAsync(name);
+        Assert.True(staged.Success, staged.ErrorMessage);
+        Assert.True(await BackupRestoreApplier.ApplyPendingAsync(other.Location, other.Time, NullLogger.Instance));
+        Assert.Equal(4, await other.TagCountAsync());
+    }
+
+    [Fact]
+    public async Task ImportAsync_AtTheLimit_IsAccepted()
+    {
+        var exported = await env.Service.CreateAsync(BackupKind.Manual);
+        var service = ServiceWith(maxImportBytes: DatabaseSizeOf(exported));
+
+        await using var stream = File.OpenRead(Path.Combine(env.Location.Folder, exported.FileName));
+        var result = await service.ImportAsync(stream);
+
+        Assert.True(result.Success, result.ErrorMessage);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnArchiveThatUnpacksToMoreThanItDeclares_IsRefused(bool import)
+    {
+        var backup = await env.Service.CreateAsync(BackupKind.Manual);
+        var path = Path.Combine(env.Location.Folder, backup.FileName);
+        DeclareDatabaseSize(path, 1000);
+        Assert.Equal(1000, DatabaseSizeOf(backup));
+
+        OperationResult result;
+        if (import)
+        {
+            await using var stream = File.OpenRead(path);
+            result = await ServiceWith(maxImportBytes: 500_000).ImportAsync(stream);
+        }
+        else
+        {
+            result = await env.Service.StageRestoreAsync(backup.FileName);
+        }
+
+        Assert.False(result.Success);
+        Assert.False(env.Service.RestorePending);
+        Assert.Single(await env.Service.ListAsync());
+        Assert.Empty(Directory.GetDirectories(env.Location.Folder, ".tmp-*"));
+    }
+
+    /// <summary>Overwrites the uncompressed size in the zip's central directory entry of the database.</summary>
+    private static void DeclareDatabaseSize(string zipPath, uint size)
+    {
+        var bytes = File.ReadAllBytes(zipPath);
+        var entry = bytes.AsSpan().IndexOf("PK\u0001\u0002"u8);
+        Assert.Equal(BackupArchive.DatabaseEntryName, System.Text.Encoding.ASCII.GetString(bytes, entry + 46, BackupArchive.DatabaseEntryName.Length));
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(entry + 24), size);
+        File.WriteAllBytes(zipPath, bytes);
+    }
+
+    [Fact]
+    public async Task StageRestoreAsync_WithoutRoomForTheWholeRestore_IsRefusedBeforeWritingAnything()
+    {
+        var backup = await env.Service.CreateAsync(BackupKind.Manual);
+        var size = DatabaseSizeOf(backup);
+        var current = new[] { "", "-wal" }.Select(suffix => new FileInfo(env.Location.DatabasePath + suffix))
+            .Where(file => file.Exists).Sum(file => file.Length);
+
+        // One volume: the staged database, then the larger of the pre-restore snapshot and the copy next to the database.
+        var needed = size + Math.Max(size, current);
+        var refused = await ServiceWith(volumeOf: _ => ("/data", needed - 1)).StageRestoreAsync(backup.FileName);
+        Assert.False(refused.Success);
+        Assert.Contains("Not enough free disk space", refused.ErrorMessage);
+        Assert.False(env.Service.RestorePending);
+        Assert.Empty(Directory.GetDirectories(env.Location.Folder));
+
+        // Two volumes: each is checked for its own part.
+        Func<string, (string, long)> Volumes(long backups, long database) =>
+            path => path == env.Location.Folder ? ("/backups", backups) : ("/data", database);
+        Assert.Contains("/backups", (await ServiceWith(volumeOf: Volumes(size + current - 1, size)).StageRestoreAsync(backup.FileName)).ErrorMessage);
+        Assert.Contains("/data", (await ServiceWith(volumeOf: Volumes(size + current, size - 1)).StageRestoreAsync(backup.FileName)).ErrorMessage);
+        Assert.True((await ServiceWith(volumeOf: Volumes(size + current, size)).StageRestoreAsync(backup.FileName)).Success);
+
+        Assert.True((await ServiceWith(volumeOf: _ => ("/data", needed)).StageRestoreAsync(backup.FileName)).Success);
+    }
+
+    [Fact]
+    public async Task ImportAsync_WithoutRoomToUnpackTheDatabase_IsRefused()
+    {
+        var exported = await env.Service.CreateAsync(BackupKind.Manual);
+        var size = DatabaseSizeOf(exported);
+
+        await using var stream = File.OpenRead(Path.Combine(env.Location.Folder, exported.FileName));
+        var result = await ServiceWith(volumeOf: _ => ("/data", size - 1)).ImportAsync(stream);
+
+        Assert.False(result.Success);
+        Assert.Contains("Not enough free disk space", result.ErrorMessage);
+        Assert.Single(await env.Service.ListAsync());
+    }
+
+    [Fact]
+    public async Task ApplyPendingAsync_WithoutRoom_KeepsTheDatabaseAndTheStagedRestore_WithoutAnotherBackup()
+    {
+        await env.AddTagsAsync(2);
+        var backup = await env.Service.CreateAsync(BackupKind.Manual);
+        await env.AddTagsAsync(3);
+        Assert.True((await env.Service.StageRestoreAsync(backup.FileName)).Success);
+        // What a start killed partway left behind mustn't use up the room for good.
+        var leftover = Directory.CreateDirectory(Path.Combine(env.Location.Folder, ".tmp-killed"));
+        await File.WriteAllTextAsync(env.Location.DatabasePath + ".restoring", "half a copy");
+
+        Assert.False(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance, _ => ("/data", 1000)));
+
+        Assert.True(env.Service.RestorePending);
+        Assert.Equal(5, await env.TagCountAsync());
+        Assert.Single(await env.Service.ListAsync());
+        Assert.False(leftover.Exists && Directory.Exists(leftover.FullName));
+        Assert.False(File.Exists(env.Location.DatabasePath + ".restoring"));
+
+        Assert.True(await BackupRestoreApplier.ApplyPendingAsync(env.Location, env.Time, NullLogger.Instance));
+        Assert.Equal(2, await env.TagCountAsync());
     }
 
     [Fact]

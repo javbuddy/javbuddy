@@ -4,6 +4,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.Backups;
 using Javbuddy.Services.Common;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using NSubstitute;
@@ -53,6 +54,18 @@ public class SystemBackupsTests : InteractiveBunitContext
         cut.WaitForAssertion(() => Assert.Contains("No backups yet.", cut.Markup));
         Assert.Empty(cut.FindAll(".skeleton"));
         Assert.False(cut.Find("#backup-now").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public void Import_OfAFileOverTheLimit_IsRefusedBeforeUploadingIt()
+    {
+        backups.CheckImportSize(5).Returns("Too large to import.");
+        var cut = Render<SystemBackups>();
+
+        cut.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText("12345", "big.zip"));
+
+        cut.WaitForAssertion(() => Assert.Contains("Too large to import.", cut.Find(".alert-danger").TextContent));
+        backups.DidNotReceiveWithAnyArgs().ImportAsync(default!, default);
     }
 
     [Fact]

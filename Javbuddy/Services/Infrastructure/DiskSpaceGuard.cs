@@ -43,13 +43,15 @@ public static class DiskSpaceGuard
 
     /// <summary>The mounted volume holding <paramref name="path"/> (the drive whose root is the longest prefix of it,
     /// so a Docker volume mounted below <c>/</c> counts as its own) and its free bytes; the path itself and
-    /// <see cref="long.MaxValue"/> when no drive matches.</summary>
+    /// <see cref="long.MaxValue"/> when no drive matches. Also <see cref="long.MaxValue"/> free for a file system that
+    /// doesn't report its size (some network and FUSE ones), which doesn't mean it's full.</summary>
     public static (string Root, long Available) VolumeOf(string path)
     {
         var drive = DriveInfo.GetDrives()
             .Where(d => d.IsReady && IsOnVolume(path, d.RootDirectory.FullName))
             .MaxBy(d => d.RootDirectory.FullName.Length);
-        return drive is null ? (path, long.MaxValue) : (drive.RootDirectory.FullName, drive.AvailableFreeSpace);
+        return drive is null ? (path, long.MaxValue)
+            : (drive.RootDirectory.FullName, drive.TotalSize > 0 ? drive.AvailableFreeSpace : long.MaxValue);
     }
 
     /// <summary>Whether <paramref name="path"/> is a volume's root or below it: a volume mounted at <c>/data</c> doesn't
