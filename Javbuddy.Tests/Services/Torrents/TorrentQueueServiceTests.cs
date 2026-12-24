@@ -213,6 +213,64 @@ public class TorrentQueueServiceTests
     }
 
     [Fact]
+    public async Task RemoveAsync_OnceTheClientIsUnreachable_TriesNoFurtherTorrent_AndStillUntracksTheOthers()
+    {
+        using var factory = new TestDbContextFactory();
+        var gone = await SeedAsync(factory, "gone", hash: "one");
+        var down = await SeedAsync(factory, "down", hash: "two");
+        var untried = await SeedAsync(factory, "untried", hash: "three");
+        var unhashed = await SeedAsync(factory, "unhashed");
+        var client = Substitute.For<IQBittorrentClient>();
+        client.DeleteTorrentAsync("one", Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentDeleteResult(true));
+        client.DeleteTorrentAsync("two", Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(new QBittorrentDeleteResult(false, "Could not reach qBittorrent.", Unreachable: true));
+        var service = new TorrentQueueService(factory, client, NoTasksLauncher(), TestServices.TorrentChangeNotifier(), new DatabaseMaintenanceGate());
+
+        var result = await service.RemoveAsync([gone, down, untried, unhashed]);
+
+        Assert.Equal([gone, unhashed], result.Removed);
+        Assert.Equal(
+            [
+                new TorrentQueueRemovalFailure(down, "Could not reach qBittorrent."),
+                new TorrentQueueRemovalFailure(untried, "Not tried after an earlier failure: Could not reach qBittorrent.")
+            ],
+            result.Failed);
+        await client.DidNotReceive().DeleteTorrentAsync("three", Arg.Any<bool>(), Arg.Any<CancellationToken>());
+        Assert.Equal([untried, down], (await service.GetActiveAsync()).Select(r => r.Id).OrderDescending());
+    }
+
+    [Fact]
+    public async Task RemoveAsync_CancelledMidway_RecordsWhatWasRemoved_AndTouchesNoFurtherTorrent()
+    {
+        using var factory = new TestDbContextFactory();
+        var first = await SeedAsync(factory, "first", hash: "one");
+        var second = await SeedAsync(factory, "second", hash: "two");
+        using var cts = new CancellationTokenSource();
+        var client = Substitute.For<IQBittorrentClient>();
+        client.DeleteTorrentAsync("one", Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            // The caller goes away while qBittorrent is deleting: the request itself must not be abandoned.
+            cts.Cancel();
+            call.Arg<CancellationToken>().ThrowIfCancellationRequested();
+            return new QBittorrentDeleteResult(true);
+        });
+        var notifier = TestServices.TorrentChangeNotifier();
+        var notified = 0;
+        notifier.Changed += () => notified++;
+        var service = new TorrentQueueService(factory, client, NoTasksLauncher(), notifier, new DatabaseMaintenanceGate());
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.RemoveAsync([first, second], cts.Token));
+
+        await client.DidNotReceive().DeleteTorrentAsync("two", Arg.Any<bool>(), Arg.Any<CancellationToken>());
+        await using var db = await factory.CreateDbContextAsync();
+        var byId = await db.TorrentDownloads.ToDictionaryAsync(d => d.Id);
+        Assert.Equal(TorrentDownloadStatus.Removed, byId[first].Status);
+        Assert.NotNull(byId[first].RemovedFromClientAt);
+        Assert.Null(byId[second].RemovedFromClientAt);
+        Assert.Equal(1, notified);
+    }
+
+    [Fact]
     public async Task RemoveAsync_TorrentAddedOutsideJavbuddy_OnlyUntracksIt()
     {
         using var factory = new TestDbContextFactory();

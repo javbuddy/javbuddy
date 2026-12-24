@@ -10,8 +10,10 @@ namespace Javbuddy.Services.QBittorrent;
 public record QBittorrentTestResult(bool Success, string Message, string? Version = null);
 public record QBittorrentAddResult(bool Success, string? ErrorMessage);
 
-/// <summary>Outcome of deleting a torrent; <see cref="ErrorMessage"/> says why it wasn't.</summary>
-public record QBittorrentDeleteResult(bool Success, string? ErrorMessage = null);
+/// <summary>Outcome of deleting a torrent; <see cref="ErrorMessage"/> says why it wasn't, without qBittorrent's address
+/// (the API passes it on). <see cref="Unreachable"/>: qBittorrent gave no answer at all, so asking for another torrent
+/// would most likely fail the same way.</summary>
+public record QBittorrentDeleteResult(bool Success, string? ErrorMessage = null, bool Unreachable = false);
 
 /// <summary>Outcome of listing one torrent's files; <see cref="Success"/> false means qBittorrent couldn't be queried
 /// or doesn't have the torrent.</summary>
@@ -358,13 +360,21 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
                         ["hashes"] = hash,
                         ["deleteFiles"] = deleteFiles ? "true" : "false"
                     }));
-                using var response = await client.SendAsync(request, token);
-                if (IsRejected(response)) return new QBittorrentDeleteResult(false, ApiKeyRejectedMessage);
-                return response.IsSuccessStatusCode
-                    ? new QBittorrentDeleteResult(true)
-                    : new QBittorrentDeleteResult(false, $"qBittorrent answered {(int)response.StatusCode} {response.ReasonPhrase}.");
+                try
+                {
+                    using var response = await client.SendAsync(request, token);
+                    if (IsRejected(response)) return new QBittorrentDeleteResult(false, ApiKeyRejectedMessage);
+                    return response.IsSuccessStatusCode
+                        ? new QBittorrentDeleteResult(true)
+                        : new QBittorrentDeleteResult(false, $"qBittorrent answered {(int)response.StatusCode}.");
+                }
+                catch (HttpRequestException)
+                {
+                    // The exception's own message names the host and port.
+                    return new QBittorrentDeleteResult(false, "Could not reach qBittorrent.", Unreachable: true);
+                }
             },
-            message => new QBittorrentDeleteResult(false, message));
+            message => new QBittorrentDeleteResult(false, message, Unreachable: true));
     }
 
     private static HttpRequestMessage BuildRequest(HttpMethod method, QBittorrentSettings settings, string pathAndQuery, HttpContent? content = null)

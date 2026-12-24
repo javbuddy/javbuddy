@@ -33,9 +33,11 @@ public interface ITorrentQueueService
     /// <summary>The queue's size and its per-status counts, in one query.</summary>
     Task<TorrentQueueStatus> GetStatusAsync(CancellationToken ct = default);
 
-    /// <summary>Removes the downloads from qBittorrent (torrent only, files kept) and marks them Removed. Every one is
-    /// tried: a torrent qBittorrent didn't remove stays in the queue, still tracked, and is listed as failed; the others
-    /// are removed regardless.</summary>
+    /// <summary>Removes the downloads from qBittorrent (torrent only, files kept) and marks them Removed, one by
+    /// one. A torrent qBittorrent didn't remove stays in the queue, still tracked, and is listed as failed; the others are
+    /// removed regardless. Once qBittorrent can't be reached or doesn't answer in time, the remaining torrents are listed
+    /// as failed without being tried. Cancelling stops before the next torrent; what was removed until then is
+    /// recorded.</summary>
     Task<TorrentQueueRemovalResult> RemoveAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default);
 
     /// <summary>Runs the qBittorrent sync now, through the scheduled-task launcher, and returns once it has ended
@@ -104,27 +106,55 @@ public class TorrentQueueService(
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var rows = await db.TorrentDownloads.Where(d => ids.Contains(d.Id)).ToListAsync(ct);
 
-        // A torrent taken over from Activity > Torrents is the user's own: removing it only stops tracking it.
-        // A torrent qBittorrent didn't delete (unreachable, refused) stays tracked, so it can be removed again.
         var kept = new Dictionary<int, string>();
-        foreach (var row in rows.Where(r => r.Hash is not null && !r.AddedOutsideJavbuddy))
+        var changed = false;
+        async Task MarkRemovedAsync(IEnumerable<TorrentDownload> removed, CancellationToken saveCt)
         {
-            var deletion = await qBittorrentClient.DeleteTorrentAsync(row.Hash!, deleteFiles: false, ct);
-            if (!deletion.Success)
+            foreach (var row in removed)
             {
-                kept[row.Id] = deletion.ErrorMessage ?? "qBittorrent didn't remove the torrent.";
+                row.RemovedFromClientAt = DateTime.UtcNow;
+                row.Status = TorrentDownloadStatus.Removed;
+            }
+            changed |= await db.SaveChangesAsync(saveCt) > 0;
+        }
+
+        try
+        {
+            // A torrent taken over from Activity > Torrents is the user's own: removing it only stops tracking it.
+            var inClient = rows.Where(r => r.Hash is not null && !r.AddedOutsideJavbuddy).ToList();
+            await MarkRemovedAsync(rows.Except(inClient), ct);
+
+            // A torrent qBittorrent didn't delete stays tracked, so it can be removed again. Each deletion is recorded
+            // before the next one, and a cancellation (an API client that disconnects) only takes effect between two
+            // torrents: otherwise a deleted torrent would stay in the queue.
+            string? unreachable = null;
+            foreach (var row in inClient)
+            {
+                if (unreachable is not null)
+                {
+                    // Waiting for the timeout again for each of up to 500 torrents would take hours.
+                    kept[row.Id] = unreachable;
+                    continue;
+                }
+
+                ct.ThrowIfCancellationRequested();
+                var deletion = await qBittorrentClient.DeleteTorrentAsync(row.Hash!, deleteFiles: false, CancellationToken.None);
+                if (deletion.Success)
+                {
+                    await MarkRemovedAsync([row], CancellationToken.None);
+                    continue;
+                }
+
+                var reason = deletion.ErrorMessage ?? "qBittorrent didn't remove the torrent.";
+                kept[row.Id] = reason;
+                if (deletion.Unreachable) unreachable = $"Not tried after an earlier failure: {reason}";
             }
         }
-
-        var removedAt = DateTime.UtcNow;
-        foreach (var row in rows.Where(r => !kept.ContainsKey(r.Id)))
+        finally
         {
-            row.RemovedFromClientAt = removedAt;
-            row.Status = TorrentDownloadStatus.Removed;
+            if (changed) changeNotifier.NotifyChanged();
         }
-        await db.SaveChangesAsync(ct);
 
-        changeNotifier.NotifyChanged();
         return new TorrentQueueRemovalResult(
             [.. ids.Where(id => !kept.ContainsKey(id))],
             [.. ids.Where(kept.ContainsKey).Select(id => new TorrentQueueRemovalFailure(id, kept[id]))]);

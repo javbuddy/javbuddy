@@ -9,7 +9,8 @@ namespace Javbuddy.Startup.Api;
 /// <summary>The Activity pages over the API: the download queue (with qBittorrent's live progress), its per-status
 /// counts, removing downloads and syncing now; the history of finished downloads and of deleted movies; and every
 /// torrent in qBittorrent, with taking one over. Removing a download takes the torrent out of qBittorrent and keeps its
-/// downloaded data. qBittorrent not configured is a 503 where it's needed; unreachable, a 502 (which, for a removal, lists what was and wasn't removed).</summary>
+/// downloaded data. qBittorrent not configured is a 503 where it's needed; unreachable, a 502 (which, for a removal, lists what was
+/// and wasn't removed).</summary>
 public static class ActivityApiEndpoints
 {
     private const string ProblemContentType = "application/problem+json";
@@ -37,7 +38,7 @@ public static class ActivityApiEndpoints
 
         queue.MapPost("/remove", RemoveManyAsync)
             .WithSummary("Remove up to 500 downloads from the queue and from qBittorrent, keeping their downloaded files")
-            .WithDescription("Every id must be in the queue, or nothing is removed (404 naming the others). Each torrent is tried: when qBittorrent doesn't remove some, the others are still removed and the answer is a 502 listing removed and failed (each with its error). Retry with the failed ids only: a removed one is no longer in the queue, so sending it again is the 404 and changes nothing.")
+            .WithDescription("Every id must be in the queue, or nothing is removed (404 naming the others). When qBittorrent doesn't remove some, the others are still removed and the answer is a 502 listing removed and failed (each with its error). Once qBittorrent can't be reached or doesn't answer in time, the remaining torrents aren't tried and are listed in failed too. Retry with the failed ids only: a removed one is no longer in the queue, so sending it again is the 404 and changes nothing.")
             .Produces<QueueRemoval>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)

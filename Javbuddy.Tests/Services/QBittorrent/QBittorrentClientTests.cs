@@ -170,6 +170,16 @@ public class QBittorrentClientTests
     }
 
     [Fact]
+    public async Task DeleteTorrentAsync_WhenUnreachable_SaysSoWithoutTheAddress()
+    {
+        using var factory = await SeededFactoryAsync();
+        var handler = new FakeHttpMessageHandler((_, _) => throw new HttpRequestException("Connection refused (localhost:8080)"));
+        var client = new QBittorrentClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+
+        Assert.Equal(new QBittorrentDeleteResult(false, "Could not reach qBittorrent.", Unreachable: true), await client.DeleteTorrentAsync("abc"));
+    }
+
+    [Fact]
     public async Task ApiKeyWithSurroundingWhitespace_IsTrimmed()
     {
         // A key read from a secrets file often ends with a newline, which a header value can't contain.
