@@ -12,10 +12,11 @@ namespace Javbuddy.Services.Tasks;
 /// progress/speed/ETA/status for already-matched rows, and marks a row RemovedFromClientAt once qBittorrent no longer
 /// reports it (in the configured category or, for a torrent taken over from Activity &gt; Torrents, looked up by hash
 /// outside it) — which is what keeps Activity &gt; History accurate even after a torrent is removed or the app restarts.
-/// A grabbed row still without a torrent after <see cref="CorrelationTimeout"/> is given up on. Runs once a minute, on
+/// A grabbed row still without a torrent after <see cref="CorrelationTimeout"/> is given up on. Also marks torrents as sorted whose
+/// javinizer-go job was organized unnoticed (<see cref="ITorrentSortService.MarkOrganizedTorrentsSortedAsync"/>). Runs once a minute, on
 /// the shared ScheduledTaskHostedService loop; the Activity &gt; Queue page also triggers it on demand via its Refresh
 /// button, and separately live-polls qBittorrent directly for sub-minute progress while it's open.</summary>
-public class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContextFactory<AppDbContext> dbFactory, TorrentChangeNotifier changeNotifier, TimeProvider time) : IScheduledTask
+public class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContextFactory<AppDbContext> dbFactory, TorrentChangeNotifier changeNotifier, ITorrentSortService torrentSortService, TimeProvider time, ILogger<QBittorrentSyncTask> logger) : IScheduledTask
 {
     /// <summary>Shorter than the scheduler's 1-minute tick, so the task is due on every tick.</summary>
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
@@ -42,6 +43,33 @@ public class QBittorrentSyncTask(IQBittorrentClient qBittorrentClient, IDbContex
     public TimeSpan GetInterval() => Interval;
 
     public async Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress)
+    {
+        // Beside the sync, so that a slow javinizer-go doesn't delay it, and also when qBittorrent is unreachable. Started
+        // first, since the sync may find a torrent gone from qBittorrent, and those aren't looked at any more.
+        var markSorted = MarkOrganizedTorrentsSortedAsync(ct);
+        try
+        {
+            return await SyncAsync(ct);
+        }
+        finally
+        {
+            await markSorted;
+        }
+    }
+
+    private async Task MarkOrganizedTorrentsSortedAsync(CancellationToken ct)
+    {
+        try
+        {
+            await torrentSortService.MarkOrganizedTorrentsSortedAsync(ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Could not check which torrents javinizer-go has organized");
+        }
+    }
+
+    private async Task<string?> SyncAsync(CancellationToken ct)
     {
         var listedAt = time.GetUtcNow().UtcDateTime;
         var liveResult = await qBittorrentClient.GetTorrentsAsync(ct);

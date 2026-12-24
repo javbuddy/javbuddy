@@ -510,4 +510,53 @@ public class JavinizerClientTests
         Assert.Equal("en", sent.GetProperty("actresses")[0].GetProperty("translations")[0].GetProperty("language").GetString());
         Assert.Equal(5, sent.GetProperty("genres")[0].GetProperty("id").GetInt32());
     }
+
+    [Fact]
+    public async Task GetJobOperationsAsync_ReadsTheJobStatusAndEachRevertStatus()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
+            await db.SaveChangesAsync();
+        }
+        string? path = null;
+        var handler = new FakeHttpMessageHandler((req, _) =>
+        {
+            path = req.RequestUri!.AbsolutePath;
+            return Task.FromResult(Json("""
+                {"job_id":"job-1","job_status":"organized","operations":[{"id":7,"movie_id":"ABC-123","original_path":"/dl/ABC-123.mp4",
+                "new_path":"/media/ABC-123/ABC-123.mp4","operation_type":"move","revert_status":"reverted","in_place_renamed":false,"created_at":"2026-04-12T10:05:00Z"}],"total":1}
+                """));
+        });
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+
+        var result = await client.GetJobOperationsAsync("job-1");
+
+        Assert.Equal("/api/v1/jobs/job-1/operations", path);
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal(JavinizerJobStatus.Organized, result.Data!.JobStatus);
+        var operation = Assert.Single(result.Data.Operations!);
+        Assert.Equal((7, "/dl/ABC-123.mp4", JavinizerRevertStatus.Reverted), (operation.Id, operation.OriginalPath, operation.RevertStatus));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, true)]
+    [InlineData(HttpStatusCode.InternalServerError, false)]
+    public async Task GetBatchJobAsync_TellsADeletedJobFromOtherErrors(HttpStatusCode status, bool notFound)
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.JavinizerSettings.Add(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
+            await db.SaveChangesAsync();
+        }
+        var handler = FakeHttpMessageHandler.ReturningStatus(status, """{"error":"Job not found","code":"JOB_NOT_FOUND"}""");
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+
+        var result = await client.GetBatchJobAsync("job-1", includeData: false);
+
+        Assert.False(result.Success);
+        Assert.Equal(notFound, result.NotFound);
+    }
 }
