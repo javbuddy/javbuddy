@@ -51,6 +51,46 @@ public class FfmpegClientTests
     }
 
     [Fact]
+    public void BuildPacketTimesArguments_ReadsOneWindowBeforeEachPosition()
+    {
+        var arguments = FfmpegClient.BuildPacketTimesArguments("/v/a.mp4", [0.5, 2400.0215], 1);
+
+        Assert.Equal("0%0.5,2399.022%2400.022", arguments[arguments.IndexOf("-read_intervals") + 1]);
+        Assert.Equal("/v/a.mp4", arguments[^1]);
+    }
+
+    [Fact]
+    public void ParsePacketTimes_KeepsVideoAndAudioPacketsWithATime()
+    {
+        var times = FfmpegClient.ParsePacketTimes("""
+            {"packets": [
+                {"codec_type": "video", "pts_time": "1.500000"},
+                {"codec_type": "audio", "pts_time": "1.520000"},
+                {"codec_type": "data", "pts_time": "9.000000"},
+                {"codec_type": "video"}
+            ]}
+            """);
+
+        Assert.Equal([1.5, 1.52], times);
+        Assert.Empty(FfmpegClient.ParsePacketTimes("{}")!);
+        Assert.Null(FfmpegClient.ParsePacketTimes("not json"));
+    }
+
+    [Theory]
+    // MKV: only a DURATION tag, holding the end timestamp. A subtitle and a cover don't count, a start offset is taken off.
+    [InlineData("""{"format": {"start_time": "0.0", "duration": "14.0"}, "streams": [{"codec_type": "video", "tags": {"DURATION": "00:00:08.023000000"}}, {"codec_type": "subtitle", "duration": "14.0"}, {"codec_type": "video", "duration": "14.0", "disposition": {"attached_pic": 1}}]}""", 8.023)]
+    [InlineData("""{"format": {"start_time": "5.0", "duration": "3725.5"}, "streams": [{"codec_type": "video", "tags": {"DURATION": "01:02:05.500000000"}}]}""", 3720.5)]
+    [InlineData("""{"format": {"start_time": "5.0", "duration": "8.0"}, "streams": [{"codec_type": "video", "start_time": "5.0", "duration": "8.0"}, {"codec_type": "audio", "start_time": "5.0", "duration": "3.0"}]}""", 8.0)]
+    [InlineData("""{"format": {"duration": "8.0"}, "streams": [{"codec_type": "video"}, {"codec_type": "audio", "duration": "3.0"}]}""", null)]
+    public void ParseProbeOutput_ReadsWhereVideoAndAudioEnd(string json, double? expected)
+    {
+        var actual = FfmpegClient.ParseProbeOutput(json)!.MediaSeconds;
+
+        Assert.Equal(expected is null, actual is null);
+        if (expected is { } seconds) Assert.Equal(seconds, actual!.Value, 3);
+    }
+
+    [Fact]
     public void ParseProbeOutput_MapsChaptersWithTitles()
     {
         // Shape as printed by ffprobe (checked against a real run) for a file muxed from an FFMETADATA chapter file (the VR
