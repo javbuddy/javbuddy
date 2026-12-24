@@ -94,13 +94,19 @@ public sealed class ScanStep(WizardSession session, ITorrentSortService torrentS
         AllowError = null;
         session.NotifyStateChanged();
 
-        var result = await torrentSortService.AllowScanFolderAsync(issue.Path.Path, ct);
-        AllowingFolder = false;
-        if (!result.Success)
+        try
         {
-            AllowError = result.ErrorMessage ?? "javinizer-go rejected the change.";
+            var result = await torrentSortService.AllowScanFolderAsync(issue.Path.Path, ct);
+            if (!result.Success)
+            {
+                AllowError = result.ErrorMessage ?? "javinizer-go rejected the change.";
+                return;
+            }
+        }
+        finally
+        {
+            AllowingFolder = false;
             session.NotifyStateChanged();
-            return;
         }
 
         await ScanAsync(ct);

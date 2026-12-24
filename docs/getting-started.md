@@ -105,7 +105,7 @@ javinizer-go's default folder and file names don't fit Javbuddy: a movie sorted 
 The profile also sets the names of videos, trailers, screenshots, cast images and `.nfo` files, and turns `.nfo` files on. Those are javinizer-go's defaults, so that changing them there doesn't affect Torrent sort.
 
 - **Torrent sort uses the profile while it exists.** Without it, javinizer-go's own settings apply. Delete the profile in javinizer-go to go back to them.
-- **You can edit the profile** in javinizer-go's settings, for example to group movies by studio. Torrent sort's Preview step warns when a planned sort doesn't fit, and **Fix this** resets only the settings that don't.
+- **You can edit the profile** in javinizer-go's settings, for example to group movies by studio. Torrent sort's Preview step warns when a planned sort doesn't fit, and **Fix this** resets only the settings that don't. Without a profile, it creates one with just those settings.
 - **Sorts you start in javinizer-go itself** use the profile only if you pick it there.
 - If you already changed javinizer-go's own settings to fit, you don't need the profile.
 

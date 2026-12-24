@@ -1715,7 +1715,7 @@ public sealed class TorrentSortServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task ScanAsync_Denied_ChecksTheTranslatedSavePath_AndReportsTheIssue()
+    public async Task ScanAsync_FolderNotAllowed_ChecksTheTranslatedSavePath_AndReportsTheIssue()
     {
         using var factory = new TestDbContextFactory();
         int id;

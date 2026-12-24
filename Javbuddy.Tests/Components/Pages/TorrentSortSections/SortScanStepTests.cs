@@ -29,6 +29,7 @@ public class SortScanStepTests : BunitContext
         Assert.Equal("/downloads", cut.Find(".sort-scan-access code").TextContent);
         var buttons = cut.FindAll(".sort-scan-access button");
         Assert.Equal(hasButton, buttons.Count == 1);
+        Assert.Equal(hasButton, cut.FindAll(".sort-scan-access a[href='/settings/connections']").Count == 1);
         if (!hasButton) return;
         buttons[0].Click();
         await service.Received(1).AllowScanFolderAsync("/downloads", Arg.Any<CancellationToken>());

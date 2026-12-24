@@ -46,14 +46,16 @@ public class JavinizerLayoutProfileServiceTests
     }
 
     [Fact]
-    public async Task Fix_WithoutProfile_CreatesItAndMovesTheJob()
+    public async Task Fix_WithoutProfile_CreatesItWithOnlyTheGivenSettings_AndMovesTheJob()
     {
         var (service, client) = Create(NotFound);
+        JavinizerProfileDto? sent = null;
+        await client.CreateProfileAsync(Arg.Do<JavinizerProfileDto>(p => sent = p), Arg.Any<CancellationToken>());
 
-        Assert.True((await service.FixAsync("job-1", ["poster_format"])).Success);
+        Assert.True((await service.FixAsync("job-1", ["poster_format", "subfolder_format"])).Success);
 
-        await client.Received(1).CreateProfileAsync(Arg.Is<JavinizerProfileDto>(p =>
-            p.Slug == "javbuddy" && p.Overrides!["output"]!["subfolder_format"]!.AsArray().Count == 0), Arg.Any<CancellationToken>());
+        Assert.Equal("javbuddy", sent!.Slug);
+        Assert.True(JsonNode.DeepEquals(sent.Overrides, JsonNode.Parse("""{"output":{"poster_format":"poster.jpg","subfolder_format":[]}}""")));
         await client.Received(1).SetJobProfileAsync("job-1", "javbuddy", Arg.Any<CancellationToken>());
     }
 
@@ -121,5 +123,52 @@ public class JavinizerLayoutProfileServiceTests
 
         Assert.Equal(["GET /api/v1/profiles/javbuddy", "PUT /api/v1/profiles/id-1", "POST /api/v1/profiles", "PATCH /api/v1/batch/job-1/profile"], requests);
         Assert.Equal(1, (int)putBody!["overrides"]!["output"]!["new_setting"]!["a"]!);
+    }
+
+    [Fact]
+    public async Task SetUp_CreatesTheWholeLayout()
+    {
+        var (service, client) = Create(NotFound);
+        JavinizerProfileDto? sent = null;
+        await client.CreateProfileAsync(Arg.Do<JavinizerProfileDto>(p => sent = p), Arg.Any<CancellationToken>());
+
+        Assert.True((await service.SetUpAsync()).Success);
+
+        Assert.Equal(JavinizerLayout.OutputSettings, sent!.Overrides!["output"]!.AsObject().Select(p => p.Key));
+        Assert.True((bool)sent.Overrides["metadata"]!["nfo"]!["enabled"]!);
+    }
+
+    [Fact]
+    public async Task ProfileFoundOnlyByItsName_IsNotJavbuddys()
+    {
+        var other = Existing("{}");
+        other.Profile!.Slug = "my-own";
+        var (service, client) = Create(other);
+
+        Assert.Equal(new LayoutProfileStatus(false), await service.GetStatusAsync());
+        Assert.True((await service.FixAsync("job-1", ["poster_format"])).Success);
+
+        await client.DidNotReceive().UpdateProfileAsync(Arg.Any<JavinizerProfileDto>(), Arg.Any<CancellationToken>());
+        await client.Received(1).CreateProfileAsync(Arg.Any<JavinizerProfileDto>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Fix_ProfileUnreadable_ChangesNothing()
+    {
+        var (service, client) = Create(new(false, null, "timed out"));
+
+        Assert.Equal("timed out", (await service.FixAsync("job-1", ["poster_format"])).ErrorMessage);
+
+        await client.DidNotReceive().CreateProfileAsync(Arg.Any<JavinizerProfileDto>(), Arg.Any<CancellationToken>());
+        await client.DidNotReceive().SetJobProfileAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Fix_JobCannotBeMoved_ReturnsTheError()
+    {
+        var (service, client) = Create(Existing("{}"));
+        client.SetJobProfileAsync("job-1", "javbuddy", Arg.Any<CancellationToken>()).Returns(OperationResult.Fail("409"));
+
+        Assert.Equal("409", (await service.FixAsync("job-1", ["poster_format"])).ErrorMessage);
     }
 }

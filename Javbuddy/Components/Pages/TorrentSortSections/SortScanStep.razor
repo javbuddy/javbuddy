@@ -36,6 +36,10 @@ else
         @if (issue.Problem == DestinationAccessProblem.NotAllowed)
         {
             <p class="mb-2">javinizer-go isn't allowed to open this folder. Allow <code>@issue.Path.Path</code> and everything in it?</p>
+            @if (!Step.ScanPathMapped)
+            {
+                <p class="mb-2 small">This is the path qBittorrent reports. If javinizer-go sees your downloads under another path, allowing it won't help: add a <a href="/settings/connections">path mapping</a> instead.</p>
+            }
             <button type="button" class="btn btn-warning btn-sm" disabled="@Step.AllowingFolder" @onclick="() => Step.AllowFolderAsync()">
                 @(Step.AllowingFolder ? "Allowing…" : "Allow and scan again")
             </button>

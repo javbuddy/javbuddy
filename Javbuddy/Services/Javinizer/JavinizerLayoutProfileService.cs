@@ -34,10 +34,14 @@ public static class JavinizerLayout
     /// <summary>What a setting under <c>output:</c> has to be, as JSON.</summary>
     public static JsonNode ToJson(string setting) => Output[setting] is { } value ? JsonValue.Create(value) : new JsonArray();
 
-    /// <summary>The overrides of a new profile.</summary>
+    /// <summary>These settings under <c>output:</c>, as JSON.</summary>
+    public static JsonObject ToOutput(IEnumerable<string> settings) =>
+        new(settings.Select(s => KeyValuePair.Create(s, (JsonNode?)ToJson(s))));
+
+    /// <summary>The overrides of a profile with the whole layout.</summary>
     public static JsonObject ToOverrides() => new()
     {
-        ["output"] = new JsonObject(Output.Keys.Select(s => KeyValuePair.Create(s, (JsonNode?)ToJson(s)))),
+        ["output"] = ToOutput(Output.Keys),
         ["metadata"] = new JsonObject
         {
             ["nfo"] = new JsonObject { ["enabled"] = true, ["filename_template"] = "<ID>.nfo" }
@@ -56,8 +60,8 @@ public interface IJavinizerLayoutProfileService
     Task<OperationResult> SetUpAsync(CancellationToken ct = default);
 
     /// <summary>Sets <paramref name="settings"/> (names under <c>output:</c>) in the profile to what Javbuddy needs, leaving
-    /// the user's other changes alone, and moves the job to the profile. Creates the profile when there is none. Only ever
-    /// called on an explicit user action.</summary>
+    /// the user's other changes alone, and moves the job to the profile. When there is none, creates it with just these
+    /// settings, so that the rest of the user's own config still applies. Only ever called on an explicit user action.</summary>
     Task<OperationResult> FixAsync(string jobId, IReadOnlyCollection<string> settings, CancellationToken ct = default);
 }
 
@@ -69,7 +73,7 @@ public class JavinizerLayoutProfileService(IJavinizerClient javinizerClient) : I
 
     public async Task<LayoutProfileStatus> GetStatusAsync(CancellationToken ct = default)
     {
-        var result = await javinizerClient.GetProfileAsync(Slug, ct);
+        var result = await FindAsync(ct);
         return result switch
         {
             { Success: true } => new LayoutProfileStatus(true),
@@ -78,14 +82,26 @@ public class JavinizerLayoutProfileService(IJavinizerClient javinizerClient) : I
         };
     }
 
-    public async Task<OperationResult> SetUpAsync(CancellationToken ct = default)
+    public Task<OperationResult> SetUpAsync(CancellationToken ct = default) => CreateAsync(JavinizerLayout.ToOverrides(), ct);
+
+    /// <summary>The profile, or status 404. javinizer-go also looks a profile up by its name, so a profile of the user's own
+    /// that happens to be called "Javbuddy" doesn't count.</summary>
+    private async Task<JavinizerProfileResult> FindAsync(CancellationToken ct)
+    {
+        var result = await javinizerClient.GetProfileAsync(Slug, ct);
+        return result is { Success: true, Profile: { } profile } && profile.Slug != Slug
+            ? new JavinizerProfileResult(false, null, null, HttpStatusCode.NotFound)
+            : result;
+    }
+
+    private async Task<OperationResult> CreateAsync(JsonObject overrides, CancellationToken ct)
     {
         var result = await javinizerClient.CreateProfileAsync(new JavinizerProfileDto
         {
             Slug = Slug,
             Name = "Javbuddy",
             Description = "The folder and file names Javbuddy can read. Javbuddy's Torrent sort uses this profile while it exists.",
-            Overrides = JavinizerLayout.ToOverrides()
+            Overrides = overrides
         }, ct);
         return result.Success || result.Status == HttpStatusCode.Conflict
             ? OperationResult.Ok()
@@ -94,7 +110,7 @@ public class JavinizerLayoutProfileService(IJavinizerClient javinizerClient) : I
 
     public async Task<OperationResult> FixAsync(string jobId, IReadOnlyCollection<string> settings, CancellationToken ct = default)
     {
-        var current = await javinizerClient.GetProfileAsync(Slug, ct);
+        var current = await FindAsync(ct);
         OperationResult saved;
         if (current is { Success: true, Profile: { } profile })
         {
@@ -102,7 +118,7 @@ public class JavinizerLayoutProfileService(IJavinizerClient javinizerClient) : I
         }
         else if (current.Status == HttpStatusCode.NotFound)
         {
-            saved = await SetUpAsync(ct);
+            saved = await CreateAsync(new JsonObject { ["output"] = JavinizerLayout.ToOutput(settings) }, ct);
         }
         else
         {

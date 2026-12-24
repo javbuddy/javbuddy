@@ -25,12 +25,12 @@
                     <li @key="problem.Setting"><code>@problem.Setting: @problem.Value</code> – <code>@problem.Planned</code> @problem.Effect</li>
                 }
             </ul>
+            <p class="mb-2">Javbuddy can set them in its own javinizer-go profile, <code>@JavinizerLayoutProfileService.Slug</code>, which this and later sorts then use. Your edits stay, and so do javinizer-go's own settings. You can also organize as it is.</p>
+            <button type="button" class="btn btn-warning btn-sm me-2" disabled="@(Busy || Organize.Organizing)" @onclick="() => Step.FixLayoutAsync(layoutProblems.Select(p => p.Setting).ToList())">
+                @(Step.FixingLayout ? "Fixing…" : "Fix this")
+            </button>
         }
-        <p class="mb-2">Javbuddy can set them in its own javinizer-go profile, <code>@JavinizerLayoutProfileService.Slug</code>, which this and later sorts then use. Your edits stay, and so do javinizer-go's own settings. You can also organize as it is.</p>
-        <button type="button" class="btn btn-warning btn-sm" disabled="@(Busy || Organize.Organizing)" @onclick="() => Step.FixLayoutAsync(layoutProblems.Select(p => p.Setting).ToList())">
-            @(Step.FixingLayout ? "Fixing…" : "Fix this")
-        </button>
-        <a class="ms-2" href="@SortLayoutCheck.DocsUrl" target="_blank" rel="noopener noreferrer">About the sorting layout</a>
+        <a href="@SortLayoutCheck.DocsUrl" target="_blank" rel="noopener noreferrer">About the sorting layout</a>
     </div>
 }
 @if (Step.FixLayoutError is not null)

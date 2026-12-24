@@ -26,18 +26,23 @@ public sealed class PreviewStep(WizardSession session, ITorrentSortService torre
         FixLayoutError = null;
         session.NotifyStateChanged();
 
-        var result = await torrentSortService.FixLayoutAsync(session.TorrentDownloadId, settings, ct);
-        if (result.Success)
+        try
         {
-            await GoToPreviewAsync(ct);
+            var result = await torrentSortService.FixLayoutAsync(session.TorrentDownloadId, settings, ct);
+            if (result.Success)
+            {
+                await GoToPreviewAsync(ct);
+            }
+            else
+            {
+                FixLayoutError = result.ErrorMessage ?? "javinizer-go rejected the change.";
+            }
         }
-        else
+        finally
         {
-            FixLayoutError = result.ErrorMessage ?? "javinizer-go rejected the change.";
+            FixingLayout = false;
+            session.NotifyStateChanged();
         }
-
-        FixingLayout = false;
-        session.NotifyStateChanged();
     }
 
     public async Task GoToPreviewAsync(CancellationToken ct = default)
