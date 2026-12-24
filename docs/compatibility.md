@@ -88,7 +88,7 @@ Javbuddy is served at a host's root (its own port or subdomain). Sub-path hostin
 - **Log messages**, their wording and levels, and the text of error messages anywhere.
 - **Internal code**: the services, components and classes inside the app. Javbuddy isn't a library.
 - **The OpenAPI document's formatting** beyond what it says about the wire (see above).
-- **Integrations' own contracts** (javinizer-go, Prowlarr, qBittorrent, Jellyfin, FlareSolverr/Trawl): Javbuddy supports the versions its docs name and may raise the minimum in a minor release when an integration requires it, listed in the CHANGELOG.
+- **Integrations' own contracts** (javinizer-go, Prowlarr, qBittorrent, Jellyfin, FlareSolverr/Trawl): Javbuddy supports the versions named under [Supported versions](configuration.md#supported-versions) and may raise the minimum in a minor release when an integration requires it, listed in the CHANGELOG.
 - **Unreleased builds**: anything only on `:edge` or a `:sha-…` image can change or disappear before it's released.
 
 ## Deprecations and the CHANGELOG

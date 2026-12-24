@@ -149,6 +149,21 @@ Set on **System → Backups**; each setting here overrides its field there and l
 
 ### Integrations
 
+#### Supported versions
+
+| Integration | Needs at least | Tested with |
+|---|---|---|
+| [javinizer-go](https://github.com/javinizer/javinizer-go) | 1.1.0, the first release with every API route Javbuddy calls | 1.8.6 |
+| [Prowlarr](https://prowlarr.com/) | No minimum established | 3.2.1.5871 (connection and API routes, with no indexers set up) |
+| [qBittorrent](https://www.qbittorrent.org/) | 5.2.0, the first release with API keys | 5.2.0, 5.2.1 and 5.3.1 |
+| [Jellyfin](https://jellyfin.org/) | No minimum established | 10.11.11 and 12.4.0 |
+| [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) | No minimum established | 3.5.2 |
+| [Trawl](https://github.com/germondai/trawl) | No minimum established | 1.10.0 and 2.0.0 |
+
+An older version than one tested isn't necessarily broken; it just hasn't been tried. A newer one is expected to work, but the same applies.
+
+Javbuddy doesn't check these versions; the **Status** page shows the ones it's connected to. With a javinizer-go older than 1.1.0, the actions that need a missing route fail, such as comparing sources in Torrent sort. With a qBittorrent older than 5.2.0, the connection test reports that the API key was rejected.
+
 #### Javinizer (Metadata Scraper)
 
 | Key | Environment Variable | Default | Description |
@@ -485,7 +500,7 @@ The `task` label is the task's fixed slug, the same one the [API](#public-api) u
 
 A run is `succeeded`, `failed` (the task threw an error), `cancelled` (stopped from System > Tasks) or `interrupted` (cut off by Javbuddy stopping), as in the task history. To alert on errors, match `outcome="failed"` rather than everything but `succeeded`.
 
-A run is counted when it ends, so like any counter the counts start again from zero when Javbuddy restarts. A run left unfinished by a crash, a kill or a power cut is counted as `interrupted` once, at the next start, and adds nothing to the duration histogram. Two kinds of run cut off that way aren't counted: one of a task that no longer exists in the version that starts, and one of qBittorrent Sync, which keeps no history. That count is already there at the first scrape after the start, so `increase()` can miss it; `javbuddy_scheduled_task_runs_total{outcome="interrupted"} > 0` finds it until the next restart. A run cut off by a normal shutdown is counted by the process that is stopping, so a scrape will rarely see it; the task history still lists it. Marking a stuck run as failed on System > Tasks isn't counted.
+A run is counted when it ends, so like any counter the counts start again from zero when Javbuddy restarts. A run left unfinished by a crash, a kill or a power cut is counted as `interrupted` once, at the next start, and adds nothing to the duration histogram. That count is already there at the first scrape after the start, so `increase()` can miss it; `javbuddy_scheduled_task_runs_total{outcome="interrupted"} > 0` finds it until the next restart. Two kinds of run cut off by a crash aren't counted: one of a task that no longer exists in the version that starts, and one of qBittorrent Sync, which keeps no history. A run cut off by a normal shutdown is counted by the process that is stopping, so a scrape will rarely see it; the task history still lists it. Marking a stuck run as failed on System > Tasks isn't counted.
 
 ---
 
