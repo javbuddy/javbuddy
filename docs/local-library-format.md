@@ -4,14 +4,16 @@ Local directories are the metadata source: the app scans configured root paths (
 
 ## Root paths
 
-Configured via `LocalLibrary:RootPaths`, one path per JAV "channel" the user wants scanned, e.g.:
+Configured via `LocalLibrary:RootPaths`, one path per folder to scan, e.g.:
 
 - `/media/jav`
 - `/media/vr`
 
+The order can decide which folder is used when two roots hold one for the same movie (see [Two folders for one movie](#two-folders-for-one-movie)). A root that is missing, or that is empty although Javbuddy has Got movies recorded under it, counts as offline, and its movies are left as they are. If a folder *inside* a root is a mount of its own, make that folder a root instead of the one above it: how Javbuddy treats a drive missing further down isn't guaranteed. Don't put one root inside another.
+
 ## Folder layout
 
-Image files can be `.jpg`, `.png` or `.webp` (Javbuddy's own generated artwork is `.webp`).
+This section, with [Actor images](#actor-images-actors) and [Video, trailer, and subtitle files](#video-trailer-and-subtitle-files), is the layout the [compatibility contract](compatibility.md#files-javbuddy-writes) covers. What it calls *not guaranteed* can change in any release.
 
 ```
 /media/vr/ABCD-123
@@ -31,11 +33,82 @@ Image files can be `.jpg`, `.png` or `.webp` (Javbuddy's own generated artwork i
         fanart3.jpg
 ```
 
-`poster`/`folder`/`fanart` are also matched with `.jpeg`, `.png`, or `.webp` instead of `.jpg` (checked in that extension order); `poster.*` is preferred over `folder.*` when both exist.
+Each movie has a folder of its own, named after its code. Everything in it is optional, but a movie you track as Wanted only becomes Got once the folder holds a video. Write the fixed names (`poster`, `folder`, `fanart`, `extrafanart`, `.actors`) and the extensions of images and the `.nfo` in lower case. Other spellings, such as `Poster.JPG` or `ABCD-123.NFO`, aren't guaranteed to be read.
+
+### Where movie folders can be
+
+A movie's folder sits directly in a root, or inside one or two group folders, for example one per studio:
+
+```
+/media/jav/                              ← a root
+├── ABCD-123/                            ← a movie
+├── Example Studio/                      ← a group folder
+│   ├── ABCD-124/                        ← a movie
+│   └── Example Series/                  ← a group folder in a group folder
+│       └── ABCD-125/                    ← a movie
+└── EFGH-456/                            ← a movie
+```
+
+- **A folder is a movie's** when its whole name is the movie's code, or when a video sits directly in it.
+- **Any other folder is a group folder.** Its own name isn't used, and the movies are looked for inside it. Keep `.nfo` files and videos out of it (images are fine), and don't give it a name that looks like a code: `Example2020` and `2024-01` do, `Example Studio`, `Example (2020)` and `2024` don't. Otherwise it can be taken for one movie, and the movies in it aren't found.
+- **Nothing is looked for inside a movie's folder** except `extrafanart/` and `.actors/`. Videos in `ABCD-123/ABCD-123/` or `ABCD-123/CD1/` aren't found.
+- **A file directly in a root** isn't picked up.
+- **Ignored**, with everything in them: folders whose name starts with a dot, and those named `extrafanart`, `extrathumbs`, `sample`, `samples`, `proof`, `subs`, `subtitles`, `featurettes`, `actors` or `actor`, in any case. More names may be added in a minor release.
+- **Symbolic links** to a folder or a video are followed, as if it were there itself.
+
+Not guaranteed:
+
+- what happens to folders nested deeper than that;
+- whether a folder without a video is added as a movie;
+- whether a group folder is recognized when its name looks like a code or it holds an `.nfo`;
+- what happens to system folders that don't start with a dot, such as a NAS's `#recycle` or `@eaDir`. Keep recycle bins outside the roots: a movie in one can be taken for part of your library.
+
+Javbuddy currently deletes a movie's files only when its folder sits directly in a root and isn't a symbolic link. Delete the others by hand.
+
+### How a folder name is matched to a code
+
+A code is two to ten letters, a hyphen and a number of two to six digits, like `ABCD-123`. The letters can include digits (`T28-123`), and FC2 (`FC2-PPV-1234567`) and the date codes of uncensored studios (`carib-010120-001`) are recognized too. Name the folder exactly that and it is always found. These also work:
+
+| Folder name | Read as | Rule |
+|---|---|---|
+| `abcd-123` | `ABCD-123` | Case is ignored. |
+| `ABCD-00123` | `ABCD-123` | Leading zeros in the number are ignored. |
+| `ABCD123` | `ABCD-123` | The hyphen may be missing. |
+| `[Studio] ABCD-123 Title (2024)` | `ABCD-123` | Other text around the code is ignored, in brackets or not. |
+| `2024-01-05 ABCD-123` | `ABCD-123` | A release date in front isn't taken for the code. |
+| `ABCD-123-F`, `ABCD-123 [4K]` | `ABCD-123` | A suffix or version isn't part of the code, unless you track a movie with the whole name as its code. |
+| `ABCD-123 + ABCD-124` | `ABCD-123` | With several codes, the first one counts. |
+
+The first three rows are about finding the folder of a movie you already track. A new movie gets its code as the folder spells it, so `abcd-123` is added as `abcd-123`.
+
+A folder that holds a video but has no code in its name is a movie too, with the whole folder name as its code.
+
+Not guaranteed: other separators, such as `ABCD_123` or `ABCD 123` for `ABCD-123`; and extra zeros or a missing hyphen in a code that isn't just letters and a number, such as `T28-123`. Write those as the code is written.
+
+### Two folders for one movie
+
+A movie reads one folder. Files from two folders are never combined, so to keep several versions of a movie, put them in the same folder. When more than one folder fits, this one is used:
+
+1. the folder whose whole name is the code, in any root;
+2. else one with the code within a longer name;
+3. else one that only fits when leading zeros or a missing hyphen are ignored.
+
+If that leaves one in each of several roots, the one in the root listed first is used, as long as they all sit directly in their root and are spelled the same.
+
+Not guaranteed: which one is used in any other case, such as two in the same root, or while a root is offline; and what happens to the folder that isn't used. Currently one with the same name is skipped, and one with a longer name, such as `ABCD-123 [4K]` next to `ABCD-123`, is added as a separate movie with the whole folder name as its code.
+
+### Metadata and artwork
+
+- **`.nfo`**: `{code}.nfo` is read first, else another `.nfo` in the folder. With several others, which one isn't guaranteed. An `.nfo` that can't be read never replaces the metadata Javbuddy has.
+- **Poster**: `poster.*`, else `folder.*`.
+- **Fanart**: `fanart.*`.
+- **Extra images**: every image in `extrafanart/`, whatever its name, ordered by name with numbers in numeric order (`fanart2` before `fanart10`).
+
+Images can be `.jpg`, `.jpeg`, `.png`, `.webp` or `.jfif`, tried in that order (Javbuddy's own generated artwork is `.webp`).
 
 ## Actor images (`.actors/`)
 
-A movie folder can have its own `.actors` subfolder holding cast headshots, named after the actor; the scan (`ResolveActorImagePathAsync` in `LocalLibraryClient.cs`) looks there. Matching is an **exact, case-insensitive filename match against the actor's `Name` in Javbuddy's own database** (e.g. `.actors/Jane Example.jpg` only resolves for an actor whose `Name` is literally `Jane Example`) — not fuzzy, and not tried against any alternate spelling.
+A movie folder can have its own `.actors` subfolder holding cast headshots, one per actor and named after them, such as `.actors/Jane Example.jpg`. A subfolder with the actor's name (`.actors/Jane Example/photo.jpg`) works too, and the folder can also be called `actors`. The file is matched against the names Javbuddy knows the actor by, ignoring case, separators (`Jane_Example`, `Jane-Example`, `JaneExample`) and the order of first and last name (`Example Jane`). A file with exactly one of those names is preferred over these variants. Which file is used when several match equally well isn't guaranteed.
 
 Example of a messy `.actors` folder:
 
@@ -48,21 +121,18 @@ Mary_Roe.jpg
 Thumbs.db
 ```
 
-
-This shows what that exact-match rule looks like in practice on a messy library:
-
-- The same two actresses each have **two filename variants with the name order swapped and a space replaced by an underscore** (`Doe_Jane.jpg` / `Jane_Doe.jpg`, `Roe_Mary.jpg` / `Mary_Roe.jpg`) — whatever tool populated this folder hedged against not knowing which order/spelling Javbuddy's `Actor.Name` would end up in. At most one of each pair will ever actually match; the other sits there unused.
-- `Mei.jpg` is a single stage name with no surname — matching still works the same way, exact-match against whatever `Actor.Name` is.
-- `Thumbs.db` (a Windows Explorer thumbnail cache file, not an actor photo) is harmless here — only `.jpg`/`.jpeg`/`.png`/`.webp` files are even considered, so it's silently skipped.
+- `Doe_Jane.jpg` and `Jane_Doe.jpg` both match the actor `Jane Doe`. One of them is used; which one isn't guaranteed.
+- `Mei.jpg` is a single stage name and matches the actor `Mei`.
+- `Thumbs.db` (a Windows Explorer thumbnail cache) isn't an image, so it's skipped.
 
 `ActorImageCacheService` is what actually calls this: for a given actor, it searches every movie already linked to them in the DB (via `Movie.MetaActresses`, newest movie first — **not** a library-wide folder scan) and caches the first `.actors/` match it finds as WebP (thumb + full), keyed by source file size/mtime so a changed or added image gets picked up rather than serving a stale cache forever. That search runs when an actor has no cached portrait yet and once a day in the Image Cache task (System → Tasks runs it on demand); a request for a portrait that is already cached serves it as it is.
 
 ## Video, trailer, and subtitle files
 
-- **Movie video**: recognized extensions are `.mp4`, `.mkv`, `.avi`, `.m4v`, `.wmv`, `.mov`, `.ts`, `.webm` (`MovieVersionParser.VideoExtensions`). A different, shorter list applies to a finished *download* that Torrent sort looks at (`MediaFileTypes.ReleaseVideoExtensions`: `.mp4`, `.mkv`, `.avi`, `.wmv`, `.iso`, `.ts`, `.m2ts`, `.mov`, `.flv`), which includes disc and transport containers a library folder doesn't hold and has no `.m4v` or `.webm`. The file named exactly `{code}.{ext}` is preferred; if that's not found, the first remaining video file in the folder is used instead — but see the trailer exclusion below.
+- **Movie video**: recognized extensions are `.mp4`, `.mkv`, `.avi`, `.m4v`, `.wmv`, `.mov`, `.ts`, `.webm` (`MovieVersionParser.VideoExtensions`). A different, shorter list applies to a finished *download* that Torrent sort looks at (`MediaFileTypes.ReleaseVideoExtensions`: `.mp4`, `.mkv`, `.avi`, `.wmv`, `.iso`, `.ts`, `.m2ts`, `.mov`, `.flv`), which includes disc and transport containers a library folder doesn't hold and has no `.m4v` or `.webm`. Every video directly in the folder belongs to the movie, whatever its name, except a trailer (below) and Javbuddy's own unfinished repair and merge files (`.repairing.` or `.merging.` in the name). With more than one, each is a **version** of the movie, labelled with what its name has after the code (`ABCD-123-4K.mp4` is version `4K`). The main one is the version you picked, else the file named exactly `{code}.{ext}`; which one is used without either isn't guaranteed. The parts of a multi-part movie (`-pt1`, `-pt2`, `-cd1`) and a `sample.mp4` currently count as versions as well, which isn't guaranteed. Torrent sort can merge the parts of a VR video before it sorts them.
 - **VR / 3D format**: read from each video file's name, never written to it. Tokens are split on Jellyfin's flag delimiters (`( ) - . _ [ ]` and spaces) after the movie's code, so a code's own number (`ABCD-180`) doesn't count. Jellyfin's 3D layouts (`3d.hsbs`, `hsbs`, `sbs`, `fsbs`, `htab`, `tab`, `ftab`, `sbs3d`, `mvc`, plus `ou`/`hou`) give `3D HSBS`, `3D SBS`, …; a VR projection (`180`/`VR180`, `360`/`VR360`, `fisheye`/`fisheye190`) wins over them, with `SBS` or `TB` when a layout is also tagged (`sbs`, `lr`, `tb`, `tab`, …; `WXYZ-059_180_sbs.mp4` → `VR180 SBS`, `WXYZ-059_fisheye_lr.mp4` → `Fisheye SBS`); a bare `VR` token gives `VR`. A bare `180` or `fisheye` tag on a 2:1 frame is `VR180 SBS` / `Fisheye SBS`. With no tag, a 2:1 (side-by-side) frame is `VR180 SBS`, else a `VR` genre gives `VR`. The format's tokens are left out of the version tag (`WXYZ-059-4K.3d.htab.mp4` is version `4K`, format `3D HTAB`). A format set by hand in Edit Metadata is kept across refreshes.
 - **Trailer**: a video file whose name ends in `-trailer` (e.g. `ABCD-123-trailer.mp4` sitting alongside the real `ABCD-123.webm`) is recognized as a trailer, not a candidate for the movie's own video file — the video-file search (`MovieVersionParser.FindVideoFiles`) excludes it, and `HasTrailerFile` looks for exactly this suffix. This only sets a `HasTrailerFile` flag on the movie; the trailer file itself isn't otherwise processed.
-- **Subtitles**: any file with a `.srt`, `.ass`, `.ssa`, `.vtt`, or `.sub` extension anywhere in the folder counts as a subtitle sidecar and sets `HasSubtitleFile`. In practice every subtitle file seen in the real library is `.srt`, and it's rarely named `{code}.srt` — usually it's named after whatever transcription tool produced it (e.g. `ABCD-123.whisper large v3.en.srt`, the naming pattern for Whisper-generated subtitles). The other extensions are supported defensively, not because they've been seen in practice.
+- **Subtitles**: any file with a `.srt`, `.ass`, `.ssa`, `.vtt`, or `.sub` extension directly in the movie's folder (not in a subfolder such as `subs/`) counts as a subtitle sidecar and sets `HasSubtitleFile`. In practice every subtitle file seen in the real library is `.srt`, and it's rarely named `{code}.srt` — usually it's named after whatever transcription tool produced it (e.g. `ABCD-123.whisper large v3.en.srt`, the naming pattern for Whisper-generated subtitles). The other extensions are supported defensively, not because they've been seen in practice.
 - The built-in player offers the `.srt` and `.vtt` sidecars whose name is the video's name plus an optional suffix (`ABCD-123.srt`, `ABCD-123.en.srt`) as subtitle tracks, the first on by default. The suffix is the track's label, or the language's name when it is a language code. `.ass`, `.ssa` and `.sub` are not shown in the player.
 - Both `HasTrailerFile` and `HasSubtitleFile` are recomputed independently of the movie's own video file resolving successfully — a subtitle or trailer can be dropped into an already-scanned movie's folder at any time and gets picked up by a targeted refresh (`RefreshSubtitleFlagOnlyAsync`/`RefreshTrailerFlagOnlyAsync`) without a full rescan.
 
