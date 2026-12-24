@@ -40,8 +40,7 @@ public class MovieRescanServiceTests
                 .Returns(new OperationResult(true, null));
             localLibraryClient.AnyRootReachableAsync(Arg.Any<CancellationToken>())
                 .Returns(true);
-            localLibraryClient.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>())
-                .Returns([]);
+            localLibraryClient.SetUnreachableFolders();
         }
 
         if (javinizerClient is null)
@@ -403,8 +402,7 @@ public class MovieRescanServiceTests
             .Returns(new LocalLookupResult(false, null, null, null));
         localLibraryClient.AnyRootReachableAsync(Arg.Any<CancellationToken>())
             .Returns(true);
-        localLibraryClient.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>())
-            .Returns([]);
+        localLibraryClient.SetUnreachableFolders();
 
         var service = CreateService(factory, localLibraryClient: localLibraryClient);
         var result = await service.RescanAsync(movieId);
@@ -444,8 +442,7 @@ public class MovieRescanServiceTests
             .Returns(new LocalLookupResult(false, null, null, null));
         localLibraryClient.AnyRootReachableAsync(Arg.Any<CancellationToken>())
             .Returns(true);
-        localLibraryClient.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>())
-            .Returns([]);
+        localLibraryClient.SetUnreachableFolders();
 
         var service = CreateService(factory, localLibraryClient: localLibraryClient);
         var result = await service.RescanAsync(movieId);
@@ -484,7 +481,7 @@ public class MovieRescanServiceTests
         localLibraryClient.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false)
             .Returns(new LocalLookupResult(false, null, null, null));
         localLibraryClient.AnyRootReachableAsync(Arg.Any<CancellationToken>()).Returns(true);
-        localLibraryClient.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns(["/offline"]);
+        localLibraryClient.SetUnreachableFolders("/offline");
 
         var result = await CreateService(factory, localLibraryClient: localLibraryClient).RescanAsync(movieId);
 
@@ -511,7 +508,7 @@ public class MovieRescanServiceTests
         var library = Substitute.For<ITestLocalLibrary>();
         library.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false).Returns(new LocalLookupResult(false, null, null, null));
         library.AnyRootReachableAsync(Arg.Any<CancellationToken>()).Returns(true);
-        library.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns([]);
+        library.SetUnreachableFolders();
         library.ResolveMovieFolderPathAsync("ABC-123", Arg.Any<CancellationToken>()).Returns("/media/ABC-123");
 
         await CreateService(factory, localLibraryClient: library).RescanAsync(movieId);
@@ -546,6 +543,92 @@ public class MovieRescanServiceTests
         await using var verifyDb = await factory.CreateDbContextAsync();
         var kept = await verifyDb.Movies.SingleAsync(m => m.Id == movieId);
         Assert.Equal((MovieStatus.Got, 9999L, root), (kept.Status, kept.LocalFileSizeBytes, kept.LocalRootPath));
+    }
+
+    // MOVIES-1: the drive is mounted at "vr" inside the root, where another movie is still found.
+    [Theory]
+    [InlineData("vr", "vr", MovieStatus.Got)]
+    [InlineData(null, "vr", MovieStatus.Got)]                  // not rescanned since the group folder is recorded
+    [InlineData("vr", "vr/XYZ-001", MovieStatus.Missing)]      // the drive is there, the movie isn't
+    [InlineData("vr", "other/XYZ-001", MovieStatus.Missing)]   // the whole group folder was deleted
+    public async Task RescanAsync_MovieGoneFromAGroupFolder_StaysGotOnlyWhenTheFolderIsEmpty(string? recorded, string onDisk, MovieStatus expected)
+    {
+        using var factory = new TestDbContextFactory();
+        var root = Directory.CreateTempSubdirectory("javbuddy-rescan-").FullName;
+        Directory.CreateDirectory(Path.Combine(root, "flat", "ABC-999"));
+        Directory.CreateDirectory(Path.Combine(root, onDisk));
+        int movieId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 9999, LocalRootPath = root, LocalGroupFolder = recorded };
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+            movieId = movie.Id;
+        }
+        var config = new ConfigurationBuilder().AddInMemoryCollection([new("LocalLibrary:RootPaths:0", root)]).Build();
+        var library = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
+
+        var result = await CreateService(factory, localLibraryClient: library).RescanAsync(movieId);
+        Directory.Delete(root, recursive: true);
+
+        Assert.Equal(expected == MovieStatus.Got, result.LibraryUnreachable);
+        Assert.Equal(expected == MovieStatus.Got, result.Message!.Contains("a library folder isn't reachable"));
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        var movieNow = await verifyDb.Movies.SingleAsync(m => m.Id == movieId);
+        Assert.Equal((expected, expected == MovieStatus.Got ? recorded : null), (movieNow.Status, movieNow.LocalGroupFolder));
+    }
+
+    // Rescanning the Wanted movies one by one would otherwise walk the whole library for each.
+    [Fact]
+    public async Task RescanAsync_WantedMovieWithoutFiles_DoesNotLookThroughTheLibraryAgain()
+    {
+        using var factory = new TestDbContextFactory();
+        int movieId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Missing };
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+            movieId = movie.Id;
+        }
+        var library = Substitute.For<ITestLocalLibrary>();
+        library.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false).Returns(new LocalLookupResult(false, null, null, null));
+        library.AnyRootReachableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        library.SetUnreachableFolders();
+
+        await CreateService(factory, localLibraryClient: library).RescanAsync(movieId);
+
+        library.DidNotReceive().ForgetFolderIndexes();
+        await library.DidNotReceive().GetUnreachableFoldersAsync(Arg.Any<IReadOnlyCollection<MovieLocation>>(), Arg.Any<CancellationToken>());
+    }
+
+    // Another movie's folder keeps the listing from before the mount in use.
+    [Fact]
+    public async Task RescanAsync_DriveMountedInAGroupFolderSinceTheFolderListing_LeavesTheMovieAlone()
+    {
+        using var factory = new TestDbContextFactory();
+        var root = Directory.CreateTempSubdirectory("javbuddy-rescan-").FullName;
+        Directory.CreateDirectory(Path.Combine(root, "flat", "ABC-999"));
+        Directory.CreateDirectory(Path.Combine(root, "vr"));
+        int movieId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 9999, LocalRootPath = root, LocalGroupFolder = "vr" };
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+            movieId = movie.Id;
+        }
+        var config = new ConfigurationBuilder().AddInMemoryCollection([new("LocalLibrary:RootPaths:0", root)]).Build();
+        var library = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
+        Assert.Null(await library.ResolveMovieFolderPathAsync("ABC-123"));
+        Directory.CreateDirectory(Path.Combine(root, "vr", "ABC-123"));
+
+        await CreateService(factory, localLibraryClient: library).RescanAsync(movieId);
+        Directory.Delete(root, recursive: true);
+
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        var kept = await verifyDb.Movies.SingleAsync(m => m.Id == movieId);
+        Assert.Equal((MovieStatus.Got, 9999L), (kept.Status, kept.LocalFileSizeBytes));
     }
 
     // The folder listing is kept for a while, so it can still name the folders of a drive that was unmounted just now.

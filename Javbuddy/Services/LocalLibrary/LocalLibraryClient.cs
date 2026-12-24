@@ -91,6 +91,7 @@ public class LocalLibraryClient(
             }
         }
         metadata.LocalRootPath = root;
+        metadata.LocalGroupFolder = LibraryFolderResolver.GetGroupFolder(root, folder);
 
         metadata.LocalPosterFileName = MovieFolderFiles.PosterFileNames.FirstOrDefault(name => File.Exists(Path.Combine(folder, name)));
         metadata.HasLocalFanart = MovieFolderFiles.FanartFileNames.Any(name => File.Exists(Path.Combine(folder, name)));

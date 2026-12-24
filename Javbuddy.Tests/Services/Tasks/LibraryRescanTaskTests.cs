@@ -25,7 +25,7 @@ public class LibraryRescanTaskTests
     {
         var client = Substitute.For<ITestLocalLibrary>();
         client.AnyRootReachableAsync(Arg.Any<CancellationToken>()).Returns(anyRootReachable);
-        client.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns([]);
+        client.SetUnreachableFolders();
         client.ListMovieFoldersAsync(Arg.Any<CancellationToken>()).Returns((folderCodes ?? []).Select(c => new LibraryMovieFolder(c, null)).ToList());
         client.TryGetMetadataAsync(Arg.Any<string>(), Arg.Any<CancellationToken>(), Arg.Any<bool>())
             .Returns(ci => metadataLookup?.Invoke(ci.ArgAt<string>(0)) ?? new LocalLookupResult(false, null, null, null));
@@ -709,7 +709,7 @@ public class LibraryRescanTaskTests
         }
 
         var client = CreateLocalLibraryClient(folderCodes: []);
-        client.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns(["/offline"]);
+        client.SetUnreachableFolders("/offline");
         await TestServices.LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
 
         await using var verifyDb = await factory.CreateDbContextAsync();
@@ -724,7 +724,7 @@ public class LibraryRescanTaskTests
         var away = await AddMovieAsync(factory, new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = "/offline" });
         var deleted = await AddMovieAsync(factory, new Movie { Code = "ABC-456", Status = MovieStatus.Got, LocalRootPath = "/online" });
         var client = CreateLocalLibraryClient(folderCodes: []);
-        client.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns([], ["/offline"]);
+        client.GetUnreachableFoldersAsync(Arg.Any<IReadOnlyCollection<MovieLocation>>(), Arg.Any<CancellationToken>()).Returns(["/offline"]);
 
         await TestServices.LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
 
@@ -781,8 +781,84 @@ public class LibraryRescanTaskTests
         Assert.Equal(MovieStatus.Got, (await db.Movies.SingleAsync(m => m.Id == away)).Status);
         Assert.Equal(MovieStatus.Missing, (await db.Movies.SingleAsync(m => m.Id == deleted)).Status);
         Assert.Equal(MovieStatus.Got, (await db.Movies.SingleAsync(m => m.Code == "ABC-001")).Status);
-        Assert.Contains($"movies on an unreachable library root left as they are (\"{unmounted.Root}\" is", summary);
+        Assert.Contains($"movies in an unreachable library folder left as they are (\"{unmounted.Root}\" is", summary);
         Assert.DoesNotContain(mounted.Root, summary);
+    }
+
+    // MOVIES-1: one root, with a drive mounted at "vr". recorded: whether a rescan ran since the group folder is stored.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunAsync_DriveMountedInAGroupFolder_KeepsItsMoviesWhileItIsAway(bool recorded)
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempLibrary();
+        library.AddFolder("flat/ABC-001", "ABC-001.mp4");
+        var deletedFolder = library.AddFolder("flat/ABC-002", "ABC-002.mp4");
+        library.AddFolder("vr/ABC-003", "ABC-003.mp4");
+        library.AddFolder("vr/Studio/ABC-004 [Studio]", "ABC-004.mp4", "ABC-004.nfo");
+        var client = CreateRealClient(factory, library);
+        var task = TestServices.LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance);
+        await task.RunAsync(CancellationToken.None, NoopProgress);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            foreach (var movie in await db.Movies.ToListAsync())
+            {
+                movie.MetaTitle = "Edited in Javbuddy";
+                if (!recorded) movie.LocalGroupFolder = null;
+            }
+            await db.SaveChangesAsync();
+        }
+        var drive = Path.Combine(library.Root, "vr");
+        var elsewhere = library.Root + "-drive";
+        Directory.Move(drive, elsewhere);
+        Directory.CreateDirectory(drive);
+        try
+        {
+            if (recorded) Directory.Delete(deletedFolder, recursive: true);
+            client.ForgetFolderIndexes();
+
+            var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
+
+            Assert.Contains($"\"{drive}\" is missing, or empty although Javbuddy has movies in it", summary);
+            Assert.Equal(["ABC-001 Got 1", recorded ? "ABC-002 Missing 0" : "ABC-002 Got 1", "ABC-003 Got 1", "ABC-004 Got 1"], await StatesAsync());
+        }
+        finally
+        {
+            Directory.Delete(drive);
+            Directory.Move(elsewhere, drive);
+        }
+
+        // At once: the folder listing kept from the run above doesn't have the drive's movies.
+        var back = await task.RunAsync(CancellationToken.None, NoopProgress);
+
+        Assert.DoesNotContain("unreachable", back);
+        Assert.Equal(["ABC-001 Got 1", recorded ? "ABC-002 Missing 0" : "ABC-002 Got 1", "ABC-003 Got 1", "ABC-004 Got 1"], await StatesAsync());
+
+        async Task<List<string>> StatesAsync()
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            var movies = await db.Movies.Include(m => m.MovieFiles).OrderBy(m => m.Code).ToListAsync();
+            Assert.All(movies, m => Assert.Equal("Edited in Javbuddy", m.MetaTitle));
+            return movies.Select(m => $"{m.Code} {m.Status} {m.MovieFiles.Count}").ToList();
+        }
+    }
+
+    [Fact]
+    public async Task RunAsync_MovieMovedFromAnEmptiedGroupFolder_IsFoundInItsNewOne()
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempLibrary();
+        var folder = library.AddFolder("old/ABC-001", "ABC-001.mp4");
+        await RescanTwiceAsync(factory, library);
+        Directory.CreateDirectory(Path.Combine(library.Root, "new"));
+        Directory.Move(folder, Path.Combine(library.Root, "new", "ABC-001"));
+
+        Assert.Equal(["ABC-001 Got"], await RescanTwiceAsync(factory, library));
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal("new", (await db.Movies.SingleAsync()).LocalGroupFolder);
+        Assert.Empty(await CreateRealClient(factory, library).GetUnreachableFoldersAsync());
     }
 
     [Theory]
@@ -800,7 +876,7 @@ public class LibraryRescanTaskTests
         }
 
         var client = CreateLocalLibraryClient(folderCodes: []);
-        client.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns(anyRootOffline ? ["/offline"] : []);
+        client.SetUnreachableFolders(anyRootOffline ? ["/offline"] : []);
         await TestServices.LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
 
         await using var verifyDb = await factory.CreateDbContextAsync();

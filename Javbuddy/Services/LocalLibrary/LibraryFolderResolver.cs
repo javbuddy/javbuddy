@@ -23,19 +23,29 @@ public interface ILibraryFolderResolver
     Task<List<string>> GetRootPathsAsync(CancellationToken ct = default);
 
     /// <summary>True if at least one configured local-library root directory is currently reachable, i.e. not one
-    /// <see cref="GetUnreachableRootPathsAsync"/> lists. Used to guard automatic actions that treat an already-tracked movie's folder
+    /// <see cref="GetUnreachableFoldersAsync(CancellationToken)"/> lists. Used to guard automatic actions that treat an already-tracked movie's folder
     /// as gone (see LibraryRescanTask) against a false read caused by a temporarily unmounted
     /// network share rather than an actual on-disk deletion — if every configured root is
     /// unreachable, ListMovieFoldersAsync would otherwise return an empty list indistinguishable from
     /// "the whole library was deleted".</summary>
     Task<bool> AnyRootReachableAsync(CancellationToken ct = default);
 
-    /// <summary>Configured root paths (exactly as <see cref="Movie.LocalRootPath"/> stores them) whose
-    /// folder doesn't currently exist, or has no folders in it (or can't be listed) while a Got movie is recorded under
-    /// it — e.g. an unmounted share, whose mount folder can stay behind empty. Movies under these can't be judged
-    /// missing from a scan that never looked inside them. An empty root without such movies is reachable: a new library,
-    /// or a root just pointed at another folder.</summary>
-    Task<List<string>> GetUnreachableRootPathsAsync(CancellationToken ct = default);
+    /// <summary>The library folders that can't be looked into now, whose movies therefore can't be judged missing:
+    /// <list type="bullet">
+    /// <item>Configured roots (as <see cref="Movie.LocalRootPath"/> stores them) that don't exist, or have no folders in
+    /// them (or can't be listed) while a Got movie is recorded under them, e.g. an unmounted share, whose mount folder can
+    /// stay behind empty. An empty root without such movies is reachable: a new library, or a root just pointed at another
+    /// folder.</item>
+    /// <item>Folders inside a reachable root that a Got movie is recorded in (<see cref="Movie.LocalGroupFolder"/>) and
+    /// that have no folders in them or can't be listed: a drive mounted there. One that no longer exists was deleted or
+    /// renamed, unless the folder above it is empty in turn.</item>
+    /// </list>
+    /// Lists each folder that Got movies are recorded in, so not for use per movie: see the other overload.</summary>
+    Task<List<string>> GetUnreachableFoldersAsync(CancellationToken ct = default);
+
+    /// <summary>As <see cref="GetUnreachableFoldersAsync(CancellationToken)"/>, but inside the roots only looks at the
+    /// folders <paramref name="movies"/> are recorded in.</summary>
+    Task<List<string>> GetUnreachableFoldersAsync(IReadOnlyCollection<MovieLocation> movies, CancellationToken ct = default);
 
     /// <summary>Lists every movie folder across all configured root directories, once each. Of folders with the same
     /// name (ignoring case) only the first is listed, the one a lookup finds. Used by the Library Rescan task.</summary>
@@ -65,6 +75,10 @@ public interface ILibraryFolderResolver
     /// which always go to the index. A folder named exactly after its code is still found the moment it appears; one
     /// with a longer name that appears during the run is found by the next run.</summary>
     IDisposable HoldFolderIndexes();
+
+    /// <summary>Makes the next lookup walk the roots again, for a caller about to act on a folder's absence: the kept
+    /// index can be older than a drive's mount.</summary>
+    void ForgetFolderIndexes();
 }
 
 /// <summary>Reads local library root paths from environment variables / appsettings.
@@ -135,19 +149,68 @@ public class LibraryFolderResolver(
     public async Task<bool> AnyRootReachableAsync(CancellationToken ct = default)
     {
         var roots = await GetRootPathsAsync(ct);
-        var unreachable = await FindUnreachableAsync(roots, ct);
+        var unreachable = await FindUnreachableRootsAsync(roots, ct);
         return roots.Any(root => !string.IsNullOrWhiteSpace(root) && !unreachable.Contains(root));
     }
 
-    public async Task<List<string>> GetUnreachableRootPathsAsync(CancellationToken ct = default)
+    public async Task<List<string>> GetUnreachableFoldersAsync(CancellationToken ct = default)
     {
-        var roots = await GetRootPathsAsync(ct);
-        return await FindUnreachableAsync(roots, ct);
+        List<MovieLocation> movies;
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        {
+            var got = db.Movies.Where(m => m.Status == MovieStatus.Got && m.Code != null && m.LocalRootPath != null);
+            var folders = await got.Where(m => m.LocalGroupFolder != null)
+                .Select(m => new { m.LocalRootPath, m.LocalGroupFolder })
+                .Distinct()
+                .ToListAsync(ct);
+            // Not rescanned since the column was added, so these are looked for by code.
+            var unrecorded = await got.Where(m => m.LocalGroupFolder == null).Select(m => new { m.Code, m.LocalRootPath }).ToListAsync(ct);
+            movies =
+            [
+                .. folders.Select(f => new MovieLocation("", f.LocalRootPath, f.LocalGroupFolder)),
+                .. unrecorded.Select(m => new MovieLocation(m.Code!, m.LocalRootPath, null)),
+            ];
+        }
+        return await FindUnreachableAsync(movies, ct);
     }
 
-    private async Task<List<string>> FindUnreachableAsync(List<string> roots, CancellationToken ct)
+    public Task<List<string>> GetUnreachableFoldersAsync(IReadOnlyCollection<MovieLocation> movies, CancellationToken ct = default) =>
+        // One without a recorded root could be in any folder.
+        movies.Any(m => m.Root is null) ? GetUnreachableFoldersAsync(ct) : FindUnreachableAsync(movies, ct);
+
+    private async Task<List<string>> FindUnreachableAsync(IReadOnlyCollection<MovieLocation> movies, CancellationToken ct)
     {
-        var suspects = roots.Where(root => !string.IsNullOrWhiteSpace(root) && !HoldsFolders(root)).ToList();
+        var roots = await GetRootPathsAsync(ct);
+        var unreachable = await FindUnreachableRootsAsync(roots, ct);
+        var contents = new Dictionary<string, FolderContents>(StringComparer.Ordinal);
+        foreach (var root in roots.Where(root => !string.IsNullOrWhiteSpace(root)).Except(unreachable).ToList())
+        {
+            var groups = new SortedSet<string>(StringComparer.Ordinal);
+            LibraryFolderIndex? index = null;
+            var anyNotFound = false;
+            foreach (var movie in movies.Where(m => UnreachableFolders.IsSameFolder(m.Root!, root)))
+            {
+                if (movie.GroupFolder is { } recorded)
+                {
+                    groups.Add(recorded);
+                    continue;
+                }
+
+                // The index can be older than an unmount, but then it still has the movie, and the folder is looked at below.
+                index ??= await GetRootFolderIndexAsync(root, ct);
+                if (index.Find(movie.Code) is { } folder) groups.Add(GetGroupFolder(root, folder)!);
+                else anyNotFound = true;
+            }
+            if (anyNotFound) groups.UnionWith(index!.GroupFolders.Where(folder => !LibraryFolderRules.IsInSystemFolder(folder)));
+
+            unreachable.AddRange(groups.Select(group => FindUnreachableGroup(root, group, contents)).OfType<string>().Distinct().Except(unreachable).ToList());
+        }
+        return unreachable;
+    }
+
+    private async Task<List<string>> FindUnreachableRootsAsync(List<string> roots, CancellationToken ct)
+    {
+        var suspects = roots.Where(root => !string.IsNullOrWhiteSpace(root) && ReadContents(root) != FolderContents.Folders).ToList();
         if (!suspects.Any(Directory.Exists)) return suspects;
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
@@ -157,28 +220,63 @@ public class LibraryFolderResolver(
             .Select(m => m.LocalRootPath!)
             .Distinct()
             .ToListAsync(ct);
-        var withMovies = new UnreachableRoots(recorded);
-        return suspects.Where(root => !Directory.Exists(root) || withMovies.MayHide(root)).ToList();
+        return suspects.Where(root => !Directory.Exists(root) || recorded.Any(r => UnreachableFolders.IsSameFolder(r, root))).ToList();
     }
 
-    /// <summary>Whether the root has any folder the scan would look at. Always read from disk, never from the folder index,
-    /// which can be older than the mount.</summary>
-    private static bool HoldsFolders(string root)
+    /// <summary>The folder that hides what was in <paramref name="group"/>, or null when nothing does. A drive takes the
+    /// folders on it along, so for a group folder that is gone the one above it decides: "vr/Studio" on a drive mounted at
+    /// "vr". The root itself was judged before.</summary>
+    private static string? FindUnreachableGroup(string root, string group, Dictionary<string, FolderContents> known)
+    {
+        for (var folder = group; !string.IsNullOrEmpty(folder); folder = Path.GetDirectoryName(folder))
+        {
+            var path = Path.Combine(root, folder);
+            if (!known.TryGetValue(path, out var contents)) known[path] = contents = ReadContents(path);
+            if (contents != FolderContents.Missing) return contents == FolderContents.Nothing ? path : null;
+        }
+        return null;
+    }
+
+    private enum FolderContents
+    {
+        Missing,
+
+        /// <summary>No folder the scan would look at, or it can't be listed.</summary>
+        Nothing,
+
+        Folders
+    }
+
+    /// <summary>Always read from disk, never from the folder index, which can be older than the mount.</summary>
+    private static FolderContents ReadContents(string folder)
     {
         try
         {
-            return Directory.EnumerateDirectories(root)
-                .Any(dir => LibraryFolderRules.Classify(Path.GetFileName(dir), 0, () => true) != LibraryFolderKind.Ignored);
+            return Directory.EnumerateDirectories(folder)
+                .Any(dir => LibraryFolderRules.Classify(Path.GetFileName(dir), 0, () => true) != LibraryFolderKind.Ignored)
+                ? FolderContents.Folders
+                : FolderContents.Nothing;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return FolderContents.Missing;
         }
         catch (IOException)
         {
-            return false;
+            return FolderContents.Nothing;
         }
         catch (UnauthorizedAccessException)
         {
-            return false;
+            return FolderContents.Nothing;
         }
     }
+
+    /// <summary>What <see cref="Movie.LocalGroupFolder"/> stores for a movie's folder found under a root.</summary>
+    public static string? GetGroupFolder(string? root, string movieFolder) =>
+        root is null || Path.GetDirectoryName(movieFolder) is not { } parent ? null : GetRelativeFolder(root, parent);
+
+    private static string GetRelativeFolder(string root, string folder) =>
+        Path.GetRelativePath(root, folder) is var relative && relative == "." ? "" : relative.Replace(Path.DirectorySeparatorChar, '/');
 
     public async Task<List<LibraryMovieFolder>> ListMovieFoldersAsync(CancellationToken ct = default)
     {
@@ -310,14 +408,20 @@ public class LibraryFolderResolver(
         return new HeldIndexes(this);
     }
 
+    public void ForgetFolderIndexes() => folderIndexes.Invalidate();
+
     private sealed class HeldIndexes(LibraryFolderResolver resolver) : IDisposable
     {
         public void Dispose() => resolver.heldIndexes = null;
     }
 
-    private static LibraryFolderIndex BuildRootFolderIndex(string root) => new(ListRootFolders(root));
+    private static LibraryFolderIndex BuildRootFolderIndex(string root)
+    {
+        var groupFolders = new List<string>();
+        return new LibraryFolderIndex(ListRootFolders(root, groupFolders), groupFolders);
+    }
 
-    private static Dictionary<string, string> ListRootFolders(string root)
+    private static Dictionary<string, string> ListRootFolders(string root, List<string> groupFolders)
     {
         var index = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (!Directory.Exists(root)) return index;
@@ -358,6 +462,7 @@ public class LibraryFolderResolver(
                         break;
                     case LibraryFolderKind.Group:
                         queue.Enqueue((dir, depth + 1));
+                        groupFolders.Add(GetRelativeFolder(root, dir));
                         break;
                     case LibraryFolderKind.DepthLimit:
                         index.TryAdd(name, dir);

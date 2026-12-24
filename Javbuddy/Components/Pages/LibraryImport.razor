@@ -46,14 +46,14 @@ else
     </div>
 }
 
-@if (unreachableRoots.Count > 0)
+@if (unreachableFolders.Count > 0)
 {
     <div class="alert alert-warning import-unreachable" role="status">
-        A rescan leaves the movies in these library folders as they are, because each folder is @UnreachableRoots.Reason:
+        A rescan leaves the movies in these library folders as they are, because each folder is @UnreachableFolders.Reason:
         <ul>
-            @foreach (var root in unreachableRoots)
+            @foreach (var folder in unreachableFolders)
             {
-                <li><code>@root</code></li>
+                <li><code>@folder</code></li>
             }
         </ul>
         Check that the drive or share is mounted. If you deleted the files yourself, use <strong>Mark as Wanted</strong> on the movies.
@@ -83,7 +83,7 @@ else
     private ScheduledTaskRun? runningRun;
     private ScheduledTaskRun? lastCompletedRun;
     private bool isRunning;
-    private List<string> unreachableRoots = [];
+    private List<string> unreachableFolders = [];
     private CancellationTokenSource? pollCts;
 
     // Set when Start() fires the background run, cleared once LoadAsync observes that run's own
@@ -138,7 +138,7 @@ else
         lastCompletedRun = lastCompleted;
 
         // Not on every poll of a run: it reads the library folders.
-        if (!isRunning) unreachableRoots = await FolderResolver.GetUnreachableRootPathsAsync();
+        if (!isRunning) unreachableFolders = await FolderResolver.GetUnreachableFoldersAsync();
     }
 
     // Library Rescan's own ResultSummary spells out every phase (imported/reverted/subtitles/

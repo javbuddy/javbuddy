@@ -91,7 +91,7 @@ public sealed class MovieRescanJellyfinLinkTests : IDisposable
         var library = Substitute.For<ITestLocalLibrary>();
         library.TryGetMetadataAsync(Arg.Any<string>(), Arg.Any<CancellationToken>(), false).Returns(new LocalLookupResult(false, null, null, null));
         library.AnyRootReachableAsync(Arg.Any<CancellationToken>()).Returns(false);
-        library.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns(_ => offlineRoots);
+        library.SetUnreachableFolders(offlineRoots);
         var jellyfin = new JellyfinClient(new FakeHttpClientFactory(new FakeHttpMessageHandler(server.RespondAsync)), factory, new ConfigurationBuilder().Build());
         var service = new MovieRescanService(factory, library, library, library, library, Substitute.For<IJavinizerClient>(), jellyfin,
             Substitute.For<INfoSyncService>(), Substitute.For<ITrickplayTrigger>(), TestServices.MovieChangeNotifier(),

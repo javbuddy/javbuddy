@@ -9,7 +9,12 @@ Configured via `LocalLibrary:RootPaths`, one path per folder to scan, e.g.:
 - `/media/jav`
 - `/media/vr`
 
-The order can decide which folder is used when two roots hold one for the same movie (see [Two folders for one movie](#two-folders-for-one-movie)). A root that is missing, or that is empty although Javbuddy has Got movies recorded under it, counts as offline, and its movies are left as they are. If a folder *inside* a root is a mount of its own, make that folder a root instead of the one above it: how Javbuddy treats a drive missing further down isn't guaranteed. Don't put one root inside another.
+The order can decide which folder is used when two roots hold one for the same movie (see [Two folders for one movie](#two-folders-for-one-movie)). A root that is missing, or that is empty although Javbuddy has Got movies recorded under it, counts as offline, and its movies are left as they are. The same goes for a [group folder](#where-movie-folders-can-be) that a drive is mounted on, such as `/media/vr` in the root `/media`: while it is empty or can't be read, the movies last found in it, or in a group folder inside it, are left as they are. Two limits:
+
+- If unmounting removes the mount folder itself while other folders are left beside it, that looks the same as deleting it, and its movies go back to Wanted at the next rescan. Make such a folder a root of its own instead of the one above it.
+- Which group folder a movie is in is recorded when a rescan finds it. A movie not found since the update that added this could be in any group folder of its root, so it's left as it is while one of them is empty (system folders such as `lost+found` don't count).
+
+Don't put one root inside another.
 
 ## Folder layout
 

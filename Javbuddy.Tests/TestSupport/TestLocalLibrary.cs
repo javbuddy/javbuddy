@@ -18,6 +18,13 @@ public interface ITestLocalLibrary : ILibraryFolderResolver, ILocalNfoStore, ILo
 
 public static class TestLocalLibraryRegistration
 {
+    /// <summary>Makes a substitute report these folders as unreachable, whichever movies it is asked for.</summary>
+    public static void SetUnreachableFolders(this ILibraryFolderResolver library, params List<string> folders)
+    {
+        library.GetUnreachableFoldersAsync(Arg.Any<CancellationToken>()).Returns(folders);
+        library.GetUnreachableFoldersAsync(Arg.Any<IReadOnlyCollection<MovieLocation>>(), Arg.Any<CancellationToken>()).Returns(folders);
+    }
+
     public static IServiceCollection AddLocalLibrary(this IServiceCollection services, ITestLocalLibrary library) => services
         .AddSingleton<ILibraryFolderResolver>(library)
         .AddSingleton<ILocalNfoStore>(library)
@@ -52,12 +59,14 @@ public sealed class TestLocalLibrary : ITestLocalLibrary
 
     public Task<List<string>> GetRootPathsAsync(CancellationToken ct = default) => folders.GetRootPathsAsync(ct);
     public Task<bool> AnyRootReachableAsync(CancellationToken ct = default) => folders.AnyRootReachableAsync(ct);
-    public Task<List<string>> GetUnreachableRootPathsAsync(CancellationToken ct = default) => folders.GetUnreachableRootPathsAsync(ct);
+    public Task<List<string>> GetUnreachableFoldersAsync(CancellationToken ct = default) => folders.GetUnreachableFoldersAsync(ct);
+    public Task<List<string>> GetUnreachableFoldersAsync(IReadOnlyCollection<MovieLocation> movies, CancellationToken ct = default) => folders.GetUnreachableFoldersAsync(movies, ct);
     public Task<List<LibraryMovieFolder>> ListMovieFoldersAsync(CancellationToken ct = default) => folders.ListMovieFoldersAsync(ct);
     public Task<string?> ResolveRootForCodeAsync(string code, CancellationToken ct = default) => folders.ResolveRootForCodeAsync(code, ct);
     public Task<string?> ResolveMovieFolderPathAsync(string code, CancellationToken ct = default) => folders.ResolveMovieFolderPathAsync(code, ct);
     public Task<(string? Root, string? Folder)> ResolveMovieFolderWithRootAsync(string code, CancellationToken ct = default) => folders.ResolveMovieFolderWithRootAsync(code, ct);
     public IDisposable HoldFolderIndexes() => folders.HoldFolderIndexes();
+    public void ForgetFolderIndexes() => folders.ForgetFolderIndexes();
 
     public Task<string?> GetRawNfoAsync(string code, CancellationToken ct = default) => nfo.GetRawNfoAsync(code, ct);
     public Task<bool> CreateNfoAsync(string code, string content, CancellationToken ct = default) => nfo.CreateNfoAsync(code, content, ct);
