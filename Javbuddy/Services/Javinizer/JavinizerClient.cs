@@ -14,7 +14,9 @@ public record JavinizerTestResult(bool Success, string Message, string? Version 
 
 public record JavinizerScanResult(bool Success, ScanResponseDto? Data, string? ErrorMessage);
 public record JavinizerBatchScrapeResult(bool Success, BatchScrapeResponseDto? Data, string? ErrorMessage);
-public record JavinizerBatchJobResult(bool Success, BatchJobResponseDto? Data, string? ErrorMessage);
+/// <summary><paramref name="NotFound"/>: javinizer-go answered, but no longer has the job (deleted or pruned).</summary>
+public record JavinizerBatchJobResult(bool Success, BatchJobResponseDto? Data, string? ErrorMessage, bool NotFound = false);
+public record JavinizerJobOperationsResult(bool Success, JobOperationsResponseDto? Data, string? ErrorMessage);
 public record JavinizerOrganizePreviewResult(bool Success, OrganizePreviewResponseDto? Data, string? ErrorMessage);
 public record JavinizerExcludeResult(bool Success, string? ErrorMessage);
 public record JavinizerUpdateResult(bool Success, string? ErrorMessage);
@@ -66,6 +68,9 @@ public interface IJavinizerClient
     Task<JavinizerScanResult> ScanAsync(string path, bool recursive, CancellationToken ct = default);
     Task<JavinizerBatchScrapeResult> BatchScrapeAsync(BatchScrapeRequestDto request, CancellationToken ct = default);
     Task<JavinizerBatchJobResult> GetBatchJobAsync(string jobId, bool includeData, CancellationToken ct = default);
+    /// <summary>What a job did to each file, and whether that was reverted since. The batch endpoint doesn't tell: it
+    /// leaves <c>reverted_count</c> at 0, and a job of which only some movies were reverted stays "organized".</summary>
+    Task<JavinizerJobOperationsResult> GetJobOperationsAsync(string jobId, CancellationToken ct = default);
     Task<JavinizerOrganizePreviewResult> PreviewOrganizeAsync(string jobId, string resultId, OrganizePreviewRequestDto request, CancellationToken ct = default);
     Task<OperationResult> OrganizeAsync(string jobId, OrganizePreviewRequestDto request, CancellationToken ct = default);
     Task<OperationResult> RescrapeAsync(string jobId, string resultId, BatchRescrapeRequestDto request, CancellationToken ct = default);
@@ -202,8 +207,15 @@ public class JavinizerClient(IHttpClientFactory httpClientFactory, IDbContextFac
     public async Task<JavinizerBatchJobResult> GetBatchJobAsync(string jobId, bool includeData, CancellationToken ct = default)
     {
         var path = $"/api/v1/batch/{Uri.EscapeDataString(jobId)}" + (includeData ? "?include_data=true" : "");
-        var (success, body, error) = await SendAsync<BatchJobResponseDto>(HttpMethod.Get, path, null, ct);
-        return new JavinizerBatchJobResult(success, body, error);
+        var (success, body, error, status) = await SendWithStatusAsync<BatchJobResponseDto>(HttpMethod.Get, path, null, ct);
+        return new JavinizerBatchJobResult(success, body, error, status == HttpStatusCode.NotFound);
+    }
+
+    public async Task<JavinizerJobOperationsResult> GetJobOperationsAsync(string jobId, CancellationToken ct = default)
+    {
+        var path = $"/api/v1/jobs/{Uri.EscapeDataString(jobId)}/operations";
+        var (success, body, error) = await SendAsync<JobOperationsResponseDto>(HttpMethod.Get, path, null, ct);
+        return new JavinizerJobOperationsResult(success, body, error);
     }
 
     public async Task<JavinizerOrganizePreviewResult> PreviewOrganizeAsync(string jobId, string resultId, OrganizePreviewRequestDto request, CancellationToken ct = default)
@@ -330,13 +342,20 @@ public class JavinizerClient(IHttpClientFactory httpClientFactory, IDbContextFac
     /// use, factored out because every batch-job call shares it.</summary>
     private async Task<(bool Success, T? Body, string? ErrorMessage)> SendAsync<T>(HttpMethod method, string path, object? requestBody, CancellationToken ct)
     {
+        var (success, body, error, _) = await SendWithStatusAsync<T>(method, path, requestBody, ct);
+        return (success, body, error);
+    }
+
+    /// <summary><see cref="SendAsync"/>, plus the response's status code; null when there was no response.</summary>
+    private async Task<(bool Success, T? Body, string? ErrorMessage, HttpStatusCode? Status)> SendWithStatusAsync<T>(HttpMethod method, string path, object? requestBody, CancellationToken ct)
+    {
         var settings = await GetSettingsAsync(ct);
         if (settings is null)
         {
-            return (false, default, "javinizer-go is not configured. Set a base URL and API token in Settings.");
+            return (false, default, "javinizer-go is not configured. Set a base URL and API token in Settings.", null);
         }
 
-        return await ExecuteAsync<(bool Success, T? Body, string? ErrorMessage)>(RequestTimeout, ct,
+        return await ExecuteAsync<(bool Success, T? Body, string? ErrorMessage, HttpStatusCode? Status)>(RequestTimeout, ct,
             async (client, token) =>
             {
                 using var request = new HttpRequestMessage(method, CombineUrl(settings.BaseUrl!, path));
@@ -351,13 +370,13 @@ public class JavinizerClient(IHttpClientFactory httpClientFactory, IDbContextFac
                 if (!response.IsSuccessStatusCode)
                 {
                     var errorMessage = await ReadErrorAsync(response, token);
-                    return (false, default(T), $"javinizer-go returned {(int)response.StatusCode}: {errorMessage}");
+                    return (false, default(T), $"javinizer-go returned {(int)response.StatusCode}: {errorMessage}", response.StatusCode);
                 }
 
                 var body = await response.Content.ReadFromJsonAsync<T>(cancellationToken: token);
-                return (true, body, (string?)null);
+                return (true, body, (string?)null, response.StatusCode);
             },
-            message => (false, default(T), message));
+            message => (false, default(T), message, null));
     }
 
     private static Task<string> ReadErrorAsync(HttpResponseMessage response, CancellationToken ct) =>
