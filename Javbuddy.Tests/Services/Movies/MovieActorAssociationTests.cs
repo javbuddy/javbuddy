@@ -107,6 +107,45 @@ public class MovieActorAssociationTests
     }
 
     [Fact]
+    public async Task SynchronizeAllAsync_TracksOnlyTheLinksItChanges()
+    {
+        using var factory = new TestDbContextFactory();
+        int staleMovieId, otherActorId;
+        await using (var seed = await factory.CreateDbContextAsync())
+        {
+            var yui = new Actor { FirstName = "Yui", LastName = "Hatano" };
+            var noa = new Actor { FirstName = "Noa", LastName = "Araki" };
+            var right = new Movie { Code = "ABC-123", MetaActresses = "Hatano Yui" };
+            var alsoRight = new Movie { Code = "DEF-456", MetaActresses = "Hatano Yui, Araki Noa" };
+            var stale = new Movie { Code = "GHI-789", MetaActresses = "Hatano Yui" };
+            seed.AddRange(yui, noa, right, alsoRight, stale);
+            await seed.SaveChangesAsync();
+            seed.MovieActors.AddRange(
+                new MovieActor { MovieId = right.Id, ActorId = yui.Id },
+                new MovieActor { MovieId = alsoRight.Id, ActorId = yui.Id },
+                new MovieActor { MovieId = alsoRight.Id, ActorId = noa.Id },
+                new MovieActor { MovieId = stale.Id, ActorId = yui.Id },
+                // No longer in its cast text.
+                new MovieActor { MovieId = stale.Id, ActorId = noa.Id });
+            await seed.SaveChangesAsync();
+            (staleMovieId, otherActorId) = (stale.Id, noa.Id);
+        }
+
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            await MovieActorAssociation.SynchronizeAllAsync(db);
+
+            // Not every link of the library: only the links of the actor one was removed for are looked at again.
+            Assert.All(db.ChangeTracker.Entries<MovieActor>(), entry => Assert.Equal(otherActorId, entry.Entity.ActorId));
+            Assert.Equal([staleMovieId], db.ChangeTracker.Entries<Movie>().Select(entry => entry.Entity.Id));
+        }
+
+        await using var verify = await factory.CreateDbContextAsync();
+        Assert.Equal(4, await verify.MovieActors.CountAsync());
+        Assert.False(await verify.MovieActors.AnyAsync(link => link.MovieId == staleMovieId && link.ActorId == otherActorId));
+    }
+
+    [Fact]
     public async Task SynchronizeAllAsync_UpdatesUnmatchedFlagsOnMoviesTheContextDoesNotTrack()
     {
         using var factory = new TestDbContextFactory();

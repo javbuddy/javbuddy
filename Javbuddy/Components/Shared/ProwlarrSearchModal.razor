@@ -1,8 +1,10 @@
 @using Javbuddy.Models
+@using Javbuddy.Services.Common
 @using Javbuddy.Services.Prowlarr
 @inject IProwlarrClient ProwlarrClient
 @inject ITorrentGrabService TorrentGrabService
 @inject IMovieAddService MovieAddService
+@implements IDisposable
 
 @if (Show && !string.IsNullOrWhiteSpace(SearchCode))
 {
@@ -38,6 +40,9 @@
                         </tr>
                     </thead>
                     <tbody>
+                        @* Each button keeps the movie or code its row was rendered for: a click can arrive
+                           after the dialog was switched to another one. *@
+                        @{ var movie = Movie; var code = Code; }
                         @foreach (var release in results)
                         {
                             <tr>
@@ -47,15 +52,15 @@
                                 <td><span class="seeds-badge @SeedsBadgeClass(release.Seeders)">@(release.Seeders?.ToString() ?? "—") / @(release.Leechers?.ToString() ?? "—")</span></td>
                                 <td>@(release.Age)d</td>
                                 <td class="text-end">
-                                    @if (Movie is not null)
+                                    @if (movie is not null)
                                     {
-                                        <button class="btn btn-sm btn-primary" @onclick="() => Grab(release)" disabled="@IsGrabbing(release)">
+                                        <button class="btn btn-sm btn-primary" @onclick="() => Grab(movie, release)" disabled="@IsGrabbing(release)">
                                             @(IsGrabbing(release) ? "Grabbing…" : "Grab")
                                         </button>
                                     }
                                     else
                                     {
-                                        <button class="btn btn-sm btn-primary" @onclick="() => AddAndGrab(release)" disabled="@IsGrabbing(release)">
+                                        <button class="btn btn-sm btn-primary" @onclick="() => AddAndGrab(code!, release)" disabled="@IsGrabbing(release)">
                                             @(IsGrabbing(release) ? "Adding…" : "Add & Download")
                                         </button>
                                     }
@@ -74,8 +79,16 @@
             {
                 <div class="alert alert-success mt-3 mb-0">@grabSuccessMessage</div>
             }
+            @if (leftGrabError is not null)
+            {
+                <div class="alert alert-danger mt-3 mb-0">@leftGrabError</div>
+            }
         </ChildContent>
     </ModalShell>
+}
+else
+{
+    <ActionErrorNotice @bind-Message="leftGrabError" />
 }
 
 @code {
@@ -91,12 +104,18 @@
     [Parameter] public EventCallback<Movie> OnMovieAdded { get; set; }
 
     private string? searchedCode;
+    // Belongs to the current search: cancelled and replaced by the next one, and when the dialog is
+    // closed or disposed. A search that finishes under a cancelled token is outdated and isn't shown.
+    private CancellationTokenSource? searchCts;
     private bool searching;
     private string? searchError;
     private List<ReleaseResourceDto>? results;
-    private readonly HashSet<string> grabbingKeys = new();
+    private readonly HashSet<string> grabbingKeys = new(StringComparer.OrdinalIgnoreCase);
     private string? grabError;
     private string? grabSuccessMessage;
+    // A grab that failed after the dialog was closed or switched to another movie. Names its movie, and
+    // outlives the searches in between: nothing else would tell the user the download never started.
+    private string? leftGrabError;
     private IReadOnlyList<ProwlarrDisabledIndexer> disabledIndexers = [];
 
     private string? SearchCode => Movie?.Code ?? Code;
@@ -119,6 +138,7 @@
         }
         else if (!Show)
         {
+            CancelSearch();
             // Reset so reopening the same movie searches again rather than showing stale results.
             searchedCode = null;
         }
@@ -128,7 +148,11 @@
     {
         if (string.IsNullOrWhiteSpace(SearchCode)) return;
 
-        searchedCode = SearchCode;
+        CancelSearch();
+        searchCts = new CancellationTokenSource();
+        var token = searchCts.Token;
+        var code = SearchCode;
+        searchedCode = code;
         searching = true;
         searchError = null;
         results = null;
@@ -139,9 +163,12 @@
 
         try
         {
-            var disabledTask = ProwlarrClient.GetDisabledIndexersAsync();
-            var result = await ProwlarrClient.SearchAsync(SearchCode);
-            disabledIndexers = await disabledTask;
+            var disabledTask = ProwlarrClient.GetDisabledIndexersAsync(token);
+            var result = await ProwlarrClient.SearchAsync(code, token);
+            var disabled = await disabledTask;
+            if (token.IsCancellationRequested) return;
+
+            disabledIndexers = disabled;
             if (!result.Success || result.Releases is null)
             {
                 searchError = result.ErrorMessage ?? "Search failed.";
@@ -151,15 +178,28 @@
                 results = result.Releases.OrderByDescending(r => r.Seeders ?? 0).ToList();
             }
         }
+        catch (Exception) when (token.IsCancellationRequested)
+        {
+            // An outdated search's failure, including the cancellation itself.
+        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             searchError = ex.Message;
         }
         finally
         {
-            searching = false;
+            if (!token.IsCancellationRequested) searching = false;
         }
     }
+
+    private void CancelSearch()
+    {
+        searchCts?.Cancel();
+        searchCts?.Dispose();
+        searchCts = null;
+    }
+
+    public void Dispose() => CancelSearch();
 
     private static string SeedsBadgeClass(int? seeders) => seeders switch
     {
@@ -168,37 +208,53 @@
         _ => "seeds-badge-good"
     };
 
-    private static string GrabKey(ReleaseResourceDto release) => release.Guid ?? release.Title ?? release.GetHashCode().ToString();
+    // Keyed by movie as well: the same release can be listed for two movies.
+    private static string GrabKey(string? code, ReleaseResourceDto release) =>
+        $"{code}|{release.Guid ?? release.Title ?? release.GetHashCode().ToString()}";
 
-    private bool IsGrabbing(ReleaseResourceDto release) => grabbingKeys.Contains(GrabKey(release));
+    private bool IsGrabbing(ReleaseResourceDto release) => grabbingKeys.Contains(GrabKey(SearchCode, release));
 
-    private async Task Grab(ReleaseResourceDto release)
+    private bool IsShowing(string? code) => Show && string.Equals(SearchCode, code, StringComparison.OrdinalIgnoreCase);
+
+    // A grab is never cancelled: it was asked for, and runs for its own movie even if the dialog has moved on.
+    private Task Grab(Movie movie, ReleaseResourceDto release) => RunGrabAsync(movie.Code, release, async () =>
     {
-        if (string.IsNullOrWhiteSpace(SearchCode)) return;
+        var result = await TorrentGrabService.GrabAsync(movie, release);
+        return (result, $"Grabbed \"{release.Title}\".");
+    });
 
-        var key = GrabKey(release);
+    private Task AddAndGrab(string code, ReleaseResourceDto release) => RunGrabAsync(code, release, async () =>
+    {
+        var added = (await MovieAddService.AddAsync(code)).Movie;
+        // Only while the dialog is still on this code; otherwise its Grab buttons would file under this movie.
+        if (string.Equals(Code, code, StringComparison.OrdinalIgnoreCase)) Movie = added;
+        await OnMovieAdded.InvokeAsync(added);
+
+        var result = await TorrentGrabService.GrabAsync(added, release);
+        return (result, $"Added {code} to library and grabbed \"{release.Title}\".");
+    });
+
+    private async Task RunGrabAsync(string? code, ReleaseResourceDto release, Func<Task<(OperationResult Result, string SuccessMessage)>> grab)
+    {
+        var key = GrabKey(code, release);
         grabbingKeys.Add(key);
-        grabError = null;
-        grabSuccessMessage = null;
+        leftGrabError = null;
+        if (IsShowing(code))
+        {
+            grabError = null;
+            grabSuccessMessage = null;
+        }
         StateHasChanged();
 
         try
         {
-            if (Movie is null) return;
-
-            var result = await TorrentGrabService.GrabAsync(Movie, release);
-            if (result.Success)
-            {
-                grabSuccessMessage = $"Grabbed \"{release.Title}\".";
-            }
-            else
-            {
-                grabError = result.ErrorMessage;
-            }
+            var (result, successMessage) = await grab();
+            if (!result.Success) ShowGrabError(code, release, result.ErrorMessage);
+            else if (IsShowing(code)) grabSuccessMessage = successMessage;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
-            grabError = ex.Message;
+            ShowGrabError(code, release, ex.Message);
         }
         finally
         {
@@ -206,37 +262,9 @@
         }
     }
 
-    private async Task AddAndGrab(ReleaseResourceDto release)
+    private void ShowGrabError(string? code, ReleaseResourceDto release, string? message)
     {
-        if (string.IsNullOrWhiteSpace(Code)) return;
-
-        var key = GrabKey(release);
-        grabbingKeys.Add(key);
-        grabError = null;
-        grabSuccessMessage = null;
-        StateHasChanged();
-
-        try
-        {
-            var addResult = await MovieAddService.AddAsync(Code);
-            Movie = addResult.Movie;
-            await OnMovieAdded.InvokeAsync(Movie);
-
-            var grabResult = await TorrentGrabService.GrabAsync(Movie, release);
-            if (grabResult.Success)
-            {
-                grabSuccessMessage = $"Added {Code} to library and grabbed \"{release.Title}\".";
-            }
-            else
-            {
-                grabError = grabResult.ErrorMessage;
-            }
-        }
-        catch (Exception ex)
-        {
-            grabError = ex.Message;
-        }
-
-        grabbingKeys.Remove(key);
+        if (IsShowing(code)) grabError = message;
+        else leftGrabError = $"Couldn't grab \"{release.Title}\" for {code}: {message}";
     }
 }

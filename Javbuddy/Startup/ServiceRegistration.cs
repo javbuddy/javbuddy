@@ -356,6 +356,8 @@ public static class ServiceRegistration
         AddUpTimelyStudio("https://rookie-av.jp", "Rookie", new StudioLogo("/studio-logos/rookie.png", 345, 235), "ROOKIE");
         AddUpTimelyStudio("https://tameikegoro.jp", "TameikeGoro", new StudioLogo("/studio-logos/tameikegoro.png", 400, 99), "Tameike Goro");
         AddUpTimelyStudio("https://wanz-factory.com", "Wanz", new StudioLogo("/studio-logos/wanz.png", 197, 50), "WANZ FACTORY");
+        services.AddScoped<IStudioDiscoverySource, SodDiscoverySource>();
+        services.AddScoped<IStudioDiscoverySource, DeepsDiscoverySource>();
 
         void AddUpTimelyStudio(string baseUrl, string sourceName, StudioLogo logo, string studio) =>
             services.AddScoped<IStudioDiscoverySource>(sp => new UpTimelyDiscoverySource(
