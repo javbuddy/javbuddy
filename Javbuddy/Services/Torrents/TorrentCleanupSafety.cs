@@ -3,8 +3,8 @@ using Javbuddy.Services.VrMerge;
 
 namespace Javbuddy.Services.Torrents;
 
-/// <summary>A file named in a <see cref="TorrentCleanupWarning"/>. <paramref name="LastWriteUtc"/> is only known for the
-/// library's files; it tells a replaced file of the same size apart.</summary>
+/// <summary>A file named in a <see cref="TorrentCleanupWarning"/>. <paramref name="LastWriteUtc"/> is only known for files
+/// Javbuddy can see itself, not for the torrent's; it tells a replaced file of the same size apart.</summary>
 public record TorrentCleanupFile(string Name, long Size, bool IsLink = false, DateTime? LastWriteUtc = null);
 
 /// <summary>Files that deleting the torrent removes although no library video has their size, so they may be the only copy.
@@ -17,17 +17,22 @@ public record TorrentCleanupFile(string Name, long Size, bool IsLink = false, Da
 /// <param name="MergedVideo">The library video that is about as large as the unmatched files together, when those are parts
 /// of one release: they were probably merged into it. Only the sizes were compared, so this doesn't say that the merge is
 /// complete.</param>
+/// <param name="LeftoverMerge">A video that the merge step seems to have written into the torrent's folder and that Javbuddy
+/// couldn't match to a library video by size, with its path as qBittorrent sees it: the merged movie may not be sorted yet.
+/// Its size is 0 when Javbuddy can't see it. qBittorrent leaves it in place, as it isn't one of the torrent's files.</param>
 public record TorrentCleanupWarning(
     string Code,
     IReadOnlyList<TorrentCleanupFile> UnmatchedFiles,
     string LibraryFolder,
     IReadOnlyList<TorrentCleanupFile> LibraryVideos,
-    TorrentCleanupFile? MergedVideo = null)
+    TorrentCleanupFile? MergedVideo = null,
+    TorrentCleanupFile? LeftoverMerge = null)
 {
     /// <summary>Whether both name the same files, so that acknowledging one covers the other.</summary>
     public bool NamesSameFilesAs(TorrentCleanupWarning? other) =>
         other is not null
         && LibraryFolder == other.LibraryFolder
+        && LeftoverMerge == other.LeftoverMerge
         && UnmatchedFiles.SequenceEqual(other.UnmatchedFiles)
         && LibraryVideos.SequenceEqual(other.LibraryVideos);
 }

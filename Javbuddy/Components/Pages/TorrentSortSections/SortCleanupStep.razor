@@ -91,6 +91,17 @@
                             library already had a copy.
                         </p>
                     }
+                    @if (warning.LeftoverMerge is { } leftover)
+                    {
+                        <p class="mb-1 cleanup-leftover">
+                            <strong>There is also a video in the torrent's folder that looks like a merged one:</strong>
+                            <code>@leftover.Name</code>@(leftover.Size > 0 ? $" ({ByteSizeFormatter.Format(leftover.Size)})" : "").
+                            @(leftover.Size > 0
+                                ? "No video in your library has its size, so it may not be sorted yet."
+                                : "Javbuddy can't read its size, so it can't tell whether it is in your library.")
+                            It isn't one of the torrent's files, so qBittorrent leaves it there.
+                        </p>
+                    }
                     <div>In the torrent (@ByteSizeFormatter.Format(warning.UnmatchedFiles.Sum(f => f.Size))):</div>
                     <ul class="cleanup-warning-files">
                         @foreach (var file in warning.UnmatchedFiles)

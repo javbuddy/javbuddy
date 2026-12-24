@@ -739,20 +739,16 @@ public class TorrentSortService(
         var unmatched = TorrentCleanupSafety.FindFilesMissingFromLibrary(torrentFiles.Files, storedVideos.Select(v => v.Size));
         if (unmatched.Count == 0) return (new OperationResult(true, null), torrentFiles.Files, savePath, null);
 
-        if (FindUnsortedMergedFile(listings, savePath, fileNames, storedVideos) is { } leftBehind)
-        {
-            return (new OperationResult(false, $"The merged video {leftBehind} is still in the torrent's folder, and your library folder for {code} has no video of the same size, so it doesn't seem to be sorted yet. Sort it, or move or delete it yourself if you don't need it, then check again."), null, savePath, null);
-        }
-
         var merge = TorrentCleanupSafety.FindMergedVideo(torrentFiles.Files, unmatched, storedVideos);
-        var warning = new TorrentCleanupWarning(code, merge?.Parts ?? unmatched, lookup.FolderPath, libraryVideos, merge?.MergedVideo);
+        var leftover = FindLeftoverMerge(listings, savePath, fileNames, storedVideos);
+        var warning = new TorrentCleanupWarning(code, merge?.Parts ?? unmatched, lookup.FolderPath, libraryVideos, merge?.MergedVideo, leftover);
         return (new OperationResult(true, null), torrentFiles.Files, savePath, warning);
     }
 
-    /// <summary>A video that the merge step wrote into one of the torrent's folders (named after the folder) and that isn't in
-    /// the library, or null. qBittorrent wouldn't delete it, as it isn't one of the torrent's files, but while it is there the
-    /// library lacks the movie the parts were merged into.</summary>
-    private static string? FindUnsortedMergedFile(List<FolderListing> listings, string savePath, List<string> torrentFileNames, List<TorrentCleanupFile> storedVideos)
+    /// <summary>A video that the merge step wrote into one of the torrent's folders (named after the folder) and that has no
+    /// library video of its size, or null. This only informs: the library's file may have been changed since it was sorted, or
+    /// Javbuddy may not see the torrent's folder, and qBittorrent doesn't delete a file that isn't the torrent's.</summary>
+    private static TorrentCleanupFile? FindLeftoverMerge(List<FolderListing> listings, string savePath, List<string> torrentFileNames, List<TorrentCleanupFile> storedVideos)
     {
         var own = torrentFileNames.Select(name => $"{savePath.TrimEnd('/', '\\')}/{name}").ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var listing in listings)
@@ -761,10 +757,11 @@ public class TorrentSortService(
             string[] mergedNames = [$"{FolderName(listing.Folder)}.mp4", $"{FolderName(listing.AppFolder)}.mp4"];
             foreach (var name in listing.FileNames.Where(f => mergedNames.Contains(f, StringComparer.OrdinalIgnoreCase)))
             {
-                if (own.Contains($"{listing.Folder.TrimEnd('/', '\\')}/{name}")) continue;
+                var path = $"{listing.Folder.TrimEnd('/', '\\')}/{name}";
+                if (own.Contains(path)) continue;
+                var file = DescribeFile(path, Path.Combine(listing.AppFolder, name));
                 // Sorting by copy or hard link leaves the merged file here as well.
-                if (TryGetFileSize(Path.Combine(listing.AppFolder, name)) is { } size && storedVideos.Any(v => v.Size == size)) continue;
-                return $"{listing.Folder.TrimEnd('/', '\\')}/{name}";
+                if (file.Size == 0 || storedVideos.All(v => v.Size != file.Size)) return file;
             }
         }
 
@@ -773,17 +770,21 @@ public class TorrentSortService(
 
     private static string FolderName(string path) => path.TrimEnd('/', '\\').Split('/', '\\')[^1];
 
-    private static long? TryGetFileSize(string path)
+    /// <summary>The file under the given name, with the size and time Javbuddy reads at <paramref name="appPath"/>, or size 0
+    /// when it can't.</summary>
+    private static TorrentCleanupFile DescribeFile(string name, string appPath)
     {
         try
         {
-            var file = new FileInfo(path);
-            return file.Exists ? file.Length : null;
+            var file = new FileInfo(appPath);
+            if (file.Exists) return new TorrentCleanupFile(name, file.Length, LastWriteUtc: file.LastWriteTimeUtc);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return null;
+            // Described without a size.
         }
+
+        return new TorrentCleanupFile(name, 0);
     }
 
     /// <summary>What qBittorrent finds in one of the torrent's folders, with the folder as qBittorrent and as Javbuddy see it.</summary>

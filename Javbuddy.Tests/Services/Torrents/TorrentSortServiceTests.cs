@@ -1098,7 +1098,6 @@ public sealed class TorrentSortServiceTests : IDisposable
     [InlineData("files not listed", "unreachable")]
     [InlineData("torrent not found", "didn't say where")]
     [InlineData("folder not listed", "unreachable")]
-    [InlineData("merged file left behind", "/downloads/ABC-123/ABC-123.mp4 is still in the torrent's folder")]
     public async Task CleanupSourceAsync_HardBlock_StaysOneWithAnAcknowledgement(string block, string expectedMessage)
     {
         using var factory = new TestDbContextFactory();
@@ -1139,12 +1138,6 @@ public sealed class TorrentSortServiceTests : IDisposable
             case "folder not listed":
                 qBittorrent.GetFolderFilesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(QBittorrentFolderResult.Failure("qBittorrent is unreachable."));
                 break;
-            case "merged file left behind":
-                // With an .nfo in the library, so that the torrent's folder isn't taken for the library's.
-                await File.WriteAllTextAsync(Path.ChangeExtension(libraryFile, ".nfo"), "<movie />");
-                qBittorrent.GetFolderFilesAsync("/downloads/ABC-123", Arg.Any<CancellationToken>())
-                    .Returns(new QBittorrentFolderResult(true, ["ABC-123.PART1_8K.mp4", "ABC-123.PART2_8K.mp4", "ABC-123.mp4"]));
-                break;
         }
 
         var result = await service.CleanupSourceAsync(torrentId, acknowledged);
@@ -1156,15 +1149,26 @@ public sealed class TorrentSortServiceTests : IDisposable
         await qBittorrent.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
     }
 
-    /// <summary>Sorting by copy or hard link leaves the merged file in the torrent's folder, with the library's size.</summary>
-    [Fact]
-    public async Task PreviewCleanupAsync_MergedFileWasCopiedIntoTheLibrary_IsOnlyAWarning()
+    /// <summary>Sorting by copy or hard link leaves the merged file in the torrent's folder. qBittorrent doesn't delete it, so
+    /// one that can't be matched to the library (not sorted, the library's file repaired since, or a folder Javbuddy can't
+    /// see) is named in the warning and never blocks.</summary>
+    [Theory]
+    [InlineData(7000, false, null)]
+    [InlineData(6990, true, 6990L)]
+    [InlineData(null, true, 0L)]
+    public async Task CleanupSourceAsync_MergedFileStillInTheTorrentFolder_NeverBlocks(int? sizeOnDisk, bool named, long? namedSize)
     {
         using var factory = new TestDbContextFactory();
         var downloads = Directory.CreateTempSubdirectory("javbuddy-downloads-");
         try
         {
-            await File.WriteAllBytesAsync(Path.Combine(downloads.CreateSubdirectory("ABC-123").FullName, "ABC-123.mp4"), new byte[7000]);
+            var leftover = Path.Combine(downloads.FullName, "ABC-123", "ABC-123.mp4");
+            if (sizeOnDisk is { } size)
+            {
+                downloads.CreateSubdirectory("ABC-123");
+                await File.WriteAllBytesAsync(leftover, new byte[size]);
+            }
+
             var (service, torrentId, qBittorrent, _) = await SetUpUnmatchedAsync(factory, savePath: downloads.FullName);
             await File.WriteAllTextAsync(Path.Combine(library.FullName, "ABC-123", "ABC-123.nfo"), "<movie />");
             qBittorrent.GetFolderFilesAsync(Path.Combine(downloads.FullName, "ABC-123"), Arg.Any<CancellationToken>())
@@ -1174,6 +1178,18 @@ public sealed class TorrentSortServiceTests : IDisposable
 
             Assert.True(preview.Success, preview.ErrorMessage);
             Assert.NotNull(preview.Warning);
+            Assert.Equal(named ? leftover : null, preview.Warning.LeftoverMerge?.Name);
+            Assert.Equal(namedSize, preview.Warning.LeftoverMerge?.Size);
+
+            if (named)
+            {
+                // Agreeing to a warning that didn't name the file doesn't cover it.
+                Assert.True((await service.CleanupSourceAsync(torrentId, preview.Warning with { LeftoverMerge = null })).NeedsAcknowledgement);
+            }
+
+            await qBittorrent.DidNotReceiveWithAnyArgs().DeleteTorrentAsync(default!, default, default);
+            var result = await service.CleanupSourceAsync(torrentId, preview.Warning);
+            Assert.True(result.Success, result.ErrorMessage);
         }
         finally
         {

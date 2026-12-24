@@ -258,6 +258,23 @@ public class TorrentSortDoneStepTests : BunitContext
         await sortService.Received(1).CleanupSourceAsync(torrentDownloadId, warning, Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData(5L << 30, "ABCD-123.mp4 (5 GB). No video in your library has its size, so it may not be sorted yet.")]
+    [InlineData(0, "ABCD-123.mp4. Javbuddy can't read its size, so it can't tell whether it is in your library.")]
+    public async Task CleanupWarning_NamesAMergedVideoStillInTheTorrentFolder(long size, string expected)
+    {
+        var (factory, torrentDownloadId, sortService) = SetUpServices(hash: "abc123", contentPath: "/downloads/ABCD-123");
+        using var f = factory;
+        var warning = Warning(merged: false) with { LeftoverMerge = new TorrentCleanupFile("/downloads/ABCD-123/ABCD-123.mp4", size) };
+        sortService.PreviewCleanupAsync(torrentDownloadId, Arg.Any<CancellationToken>())
+            .Returns(new TorrentCleanupPreviewResult(true, "/downloads", ["x.mp4"], null, warning));
+
+        var cut = await RenderAtDoneStepAsync(torrentDownloadId);
+        cut.Find("button:contains('Delete via qBittorrent')").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains($"looks like a merged one: /downloads/ABCD-123/{expected}", Text(cut.Find(".cleanup-leftover"))));
+    }
+
     [Fact]
     public async Task CleanupWarning_ChangedMeanwhile_ShowsTheNewOneAndAsksAgain()
     {
