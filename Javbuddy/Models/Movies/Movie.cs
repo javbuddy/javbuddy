@@ -106,6 +106,12 @@ public class Movie : IMediaTechnicalInfo
     [StringLength(1000)]
     public string? LocalRootPath { get; set; }
 
+    /// <summary>The folders between <see cref="LocalRootPath"/> and this movie's folder, joined by "/" ("vr/Studio"); empty
+    /// when it's directly in the root. A drive can be mounted on one of them, so a scan needs it to tell a movie on an
+    /// unmounted drive from a deleted one. Set along with the root; null when that is, or not yet rescanned since this was added.</summary>
+    [StringLength(1000)]
+    public string? LocalGroupFolder { get; set; }
+
     // Local file-based metadata source (Stage 7): file size of the video found in the
     // movie's local folder, if one was resolved. No codec/resolution probing — just size.
     public long? LocalFileSizeBytes { get; set; }
