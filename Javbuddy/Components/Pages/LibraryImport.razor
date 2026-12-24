@@ -1,8 +1,10 @@
 @page "/add/import"
 @using Javbuddy.Models
+@using Javbuddy.Services.LocalLibrary
 @using Javbuddy.Services.Tasks
 @inject IScheduledTaskOverviewService TaskOverview
 @inject ScheduledTaskLauncher TaskLauncher
+@inject ILibraryFolderResolver FolderResolver
 @inject ILogger<LibraryImport> Logger
 @rendermode InteractiveServer
 @implements IDisposable
@@ -44,6 +46,20 @@ else
     </div>
 }
 
+@if (unreachableRoots.Count > 0)
+{
+    <div class="alert alert-warning import-unreachable" role="status">
+        A rescan leaves the movies in these library folders as they are, because each folder is @UnreachableRoots.Reason:
+        <ul>
+            @foreach (var root in unreachableRoots)
+            {
+                <li><code>@root</code></li>
+            }
+        </ul>
+        Check that the drive or share is mounted. If you deleted the files yourself, use <strong>Mark as Wanted</strong> on the movies.
+    </div>
+}
+
 <button class="btn btn-primary import-btn" @onclick="Start" disabled="@isRunning">
     <svg class="import-btn-icon" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
         <path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z" />
@@ -67,6 +83,7 @@ else
     private ScheduledTaskRun? runningRun;
     private ScheduledTaskRun? lastCompletedRun;
     private bool isRunning;
+    private List<string> unreachableRoots = [];
     private CancellationTokenSource? pollCts;
 
     // Set when Start() fires the background run, cleared once LoadAsync observes that run's own
@@ -119,6 +136,9 @@ else
         }
 
         lastCompletedRun = lastCompleted;
+
+        // Not on every poll of a run: it reads the library folders.
+        if (!isRunning) unreachableRoots = await FolderResolver.GetUnreachableRootPathsAsync();
     }
 
     // Library Rescan's own ResultSummary spells out every phase (imported/reverted/subtitles/

@@ -44,7 +44,8 @@ public sealed class LibraryFolderIndexCache(TimeProvider time)
 
     /// <summary>The root's index, built by <paramref name="build"/> on the thread pool when there's no current one.
     /// Cancelling <paramref name="ct"/> only stops this caller waiting: the build goes on for the others. One that fails
-    /// fails its waiters and isn't kept.</summary>
+    /// fails its waiters and isn't kept. Nor is an empty one: the root may be a drive about to be mounted, whose movies would
+    /// be taken for gone, and walking it again costs next to nothing.</summary>
     public Task<LibraryFolderIndex> GetAsync(string root, Func<string, LibraryFolderIndex> build, CancellationToken ct)
     {
         lock (gate)
@@ -73,7 +74,11 @@ public sealed class LibraryFolderIndexCache(TimeProvider time)
         {
             var index = build(root);
             // From the end of the walk, which can itself take longer than the index is kept.
-            lock (gate) entry.BuiltAt = time.GetTimestamp();
+            lock (gate)
+            {
+                entry.BuiltAt = time.GetTimestamp();
+                if (index.Folders.Count == 0 && entries.GetValueOrDefault(root) == entry) entries.Remove(root);
+            }
             return index;
         }
         catch

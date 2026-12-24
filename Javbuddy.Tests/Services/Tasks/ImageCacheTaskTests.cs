@@ -916,8 +916,10 @@ public class ImageCacheTaskTests
         Assert.True(File.Exists(cache.GetStoragePath(storageId)), "custom cropped poster file must be preserved");
     }
 
-    [Fact]
-    public async Task RunAsync_WhenAllConfiguredRootsAreOffline_SkipsSourcelessPruning()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]  // an unmounted drive's empty mount folder is still there
+    public async Task RunAsync_WhenAllConfiguredRootsAreOffline_SkipsSourcelessPruning(bool mountFolderExists)
     {
         // When configured media library roots are unmounted/offline, sourceless images must not be wiped.
         using var factory = new TestDbContextFactory();
@@ -939,7 +941,8 @@ public class ImageCacheTaskTests
 
         var localLibraryClient = CreateLocalLibraryClient();
         localLibraryClient.GetRootPathsAsync(Arg.Any<CancellationToken>())
-            .Returns(new List<string> { "/nonexistent/unmounted/share/path" });
+            .Returns(new List<string> { mountFolderExists ? Path.GetTempPath() : "/nonexistent/unmounted/share/path" });
+        localLibraryClient.AnyRootReachableAsync(Arg.Any<CancellationToken>()).Returns(false);
 
         var movieImageCacheService = Substitute.For<ILocalImageCacheService>();
         movieImageCacheService.GetOrCreateBothAsync("ABC-123", LocalImageCacheService.RolePoster, 0, Arg.Any<CancellationToken>())

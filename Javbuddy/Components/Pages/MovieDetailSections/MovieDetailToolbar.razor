@@ -146,7 +146,7 @@
         {
             var result = await MovieRescanService.RescanAsync(Movie.Id);
             await OnReload.InvokeAsync(MovieParts.All);
-            if (result is { JellyfinLinkCleared: true }) await OnNotice.InvokeAsync(new MovieNotice(result.Message, false));
+            if (result is { JellyfinLinkCleared: true } or { LibraryUnreachable: true }) await OnNotice.InvokeAsync(new MovieNotice(result.Message, result.LibraryUnreachable));
         }, "Could not rescan the movie");
         rescanning = false;
     }

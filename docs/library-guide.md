@@ -35,6 +35,8 @@ Every folder found is added as **Got**, with its `.nfo`, poster and fanart read 
 
 A scheduled rescan (once a day) keeps picking up folders you add later, including the files of a movie you track as Wanted, so after the first import you rarely need to run it by hand.
 
+A **Got** movie whose folder is gone goes back to **Wanted** at the next rescan. That doesn't happen while its library folder can't be read: when the folder is missing, or when it is empty although Javbuddy has movies in it, as the mount folder of an unmounted drive is. The movies are then left as they are, and **Library Import** and a movie's **Refresh → Rescan** say so. The same goes for a library folder you emptied on purpose, so use **Mark as Wanted** on its movies, or delete them in Javbuddy.
+
 Up to 0.17.0 a rescan added such a folder twice: as `ABCD-123`, and as a second movie with the whole folder name as its code. Javbuddy doesn't remove those second movies. To clean up, open the one you don't want and delete it with **Delete files from disk** left unchecked, because both use the same folder. It isn't added again.
 
 If a movie lacks metadata (no `.nfo`), open it and fetch it through javinizer-go, or use **Edit Metadata**.

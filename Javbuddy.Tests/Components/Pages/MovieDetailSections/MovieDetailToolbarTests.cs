@@ -192,6 +192,18 @@ public class MovieDetailToolbarTests : BunitContext
     }
 
     [Fact]
+    public async Task Rescan_WarnsWhenTheMoviesLibraryFolderIsUnreachable()
+    {
+        rescanService.RescanAsync(7, Arg.Any<CancellationToken>()).Returns(new MovieRescanResult(true, "Not reachable.", LibraryUnreachable: true));
+        var cut = RenderToolbar();
+        OpenMenu(cut, "Refresh");
+
+        await cut.InvokeAsync(() => MenuItem(cut, "Rescan").Click());
+
+        cut.WaitForAssertion(() => Assert.Equal([new MovieNotice("Not reachable.", true)], notices));
+    }
+
+    [Fact]
     public async Task GeneratePosterAndFanart_ClearsTheNotice_ReportsTheOutcome_AndReloadsThePosterOnSuccess()
     {
         posterGeneration.GenerateAsync(7, Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());

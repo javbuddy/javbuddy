@@ -63,6 +63,8 @@ public class LocalLibraryRootPathsCacheTests
             await settings.SaveLocalLibraryAsync(saved);
             var client = Client(factory, roots, folderIndexes: indexes);
 
+            // An empty listing isn't kept, so the root holds another movie.
+            root.CreateSubdirectory("XYZ-999");
             // Found through the listing: the exact-name lookup is case-sensitive on Linux.
             Assert.Null(await client.ResolveMovieFolderPathAsync("ABC-1"));
             var folder = root.CreateSubdirectory("[x] ABC-001").FullName;

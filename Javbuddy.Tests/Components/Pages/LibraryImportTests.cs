@@ -33,6 +33,7 @@ public class LibraryImportTests : BunitContext
     private readonly TestDbContextFactory factory = TestDbContextFactory.ForComponentsWithConnectionPerContext();
     private readonly TaskCompletionSource releaseRescan = new();
     private readonly ScheduledTaskRunTracker tracker = new();
+    private readonly ITestLocalLibrary library = StandIns.NoLocalLibrary();
 
     public LibraryImportTests()
     {
@@ -42,6 +43,7 @@ public class LibraryImportTests : BunitContext
         Services.AddSingleton(Substitute.For<ILogger<ScheduledTaskRunner>>());
         Services.AddSingleton(new ScheduledTaskCancellationRegistry());
         Services.AddSingleton(tracker);
+        Services.AddLocalLibrary(library);
         Services.AddScoped<ScheduledTaskRunner>();
         Services.AddScoped<IScheduledTaskOverviewService, ScheduledTaskOverviewService>();
         Services.AddSingleton(Substitute.For<ILogger<BackgroundJobRunner>>());
@@ -97,6 +99,18 @@ public class LibraryImportTests : BunitContext
         var result = cut.Find(".import-stats-highlight");
         Assert.Equal(expected, result.TextContent.Trim());
         Assert.Empty(cut.FindAll(".import-stats-error"));
+    }
+
+    [Fact]
+    public void AnUnreachableLibraryFolder_IsNamedWithTheReason()
+    {
+        Assert.Empty(Render<LibraryImport>().FindAll(".import-unreachable"));
+
+        library.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns(["/media/jav"]);
+        var warning = Render<LibraryImport>().Find(".import-unreachable");
+
+        Assert.Equal("/media/jav", warning.QuerySelector("code")!.TextContent);
+        Assert.Contains("missing, or empty although Javbuddy has movies in it", warning.TextContent);
     }
 
     [Fact]
