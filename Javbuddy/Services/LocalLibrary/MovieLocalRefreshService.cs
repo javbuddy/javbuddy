@@ -144,6 +144,7 @@ public class MovieLocalRefreshService(
         }
 
         movie.LocalRootPath = root;
+        movie.LocalGroupFolder = LibraryFolderResolver.GetGroupFolder(root, folder);
         // Read before any file row is changed.
         var previousMain = ClipMediaSource.From(movie.MovieFiles);
 
@@ -236,7 +237,7 @@ public class MovieLocalRefreshService(
         {
             // Still re-derived without a probe: it depends on the file names (and the genres, which
             // a metadata refresh can change), and rows scanned before don't have it yet.
-            // Also saves LocalRootPath, set above, for a movie scanned before that column existed.
+            // Also saves LocalRootPath and LocalGroupFolder, set above, for a movie moved, or scanned before those columns existed.
             var vrChanged = LocalLibraryMetadataMapper.ApplyVrFormats(movie);
             if (vrChanged || db.ChangeTracker.HasChanges())
             {
