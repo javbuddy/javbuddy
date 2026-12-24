@@ -269,6 +269,7 @@ public class VideoPlayerModalTests : BunitContext
     [Fact]
     public void WhenVrToggleClicked_ActivatesVrModeAndRendersVrViewer()
     {
+        streamService.GetVrTypeAsync(1, Arg.Any<int?>()).Returns("VR");
 
         var cut = Render<VideoPlayerModal>(p => p
             .Add(x => x.Show, true)

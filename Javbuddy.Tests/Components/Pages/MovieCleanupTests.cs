@@ -780,7 +780,7 @@ public class MovieCleanupTests : BunitContext
         var cleanupService = Substitute.For<IMovieCleanupService>();
         cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
         Queued([
-            new Movie { Id = 1, Code = "JF-1", Status = MovieStatus.Got, LocalFileSizeBytes = 1_000_000 },
+            new Movie { Id = 1, Code = "JF-1", Status = MovieStatus.Got, LocalFileSizeBytes = 1_000_000, VrType = VrFormat.Vr },
         ]));
         using var factory = SetUpServices(cleanupService);
 
@@ -826,8 +826,8 @@ public class MovieCleanupTests : BunitContext
         var cleanupService = Substitute.For<IMovieCleanupService>();
         cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
         Queued([
-            new Movie { Id = 1, Code = "JF-1", Status = MovieStatus.Got, LocalFileSizeBytes = 1_000_000 },
-            new Movie { Id = 2, Code = "JF-2", Status = MovieStatus.Got, LocalFileSizeBytes = 1_000_000 },
+            new Movie { Id = 1, Code = "JF-1", Status = MovieStatus.Got, LocalFileSizeBytes = 1_000_000, VrType = VrFormat.Vr },
+            new Movie { Id = 2, Code = "JF-2", Status = MovieStatus.Got, LocalFileSizeBytes = 1_000_000, VrType = VrFormat.Vr },
         ]));
         using var factory = SetUpServices(cleanupService);
 
@@ -837,10 +837,28 @@ public class MovieCleanupTests : BunitContext
 
         cut.Find(".cleanup-skip-btn").Click();
 
-        // A flat movie must not inherit the previous VR movie's unwarping.
+        // The next movie must not inherit the previous one's unwarping.
         Assert.Equal("/stream/movies/2", cut.Find("video.cleanup-video").GetAttribute("src"));
         Assert.Empty(cut.FindAll(".vr-viewer"));
         Assert.Equal("false", cut.Find(".cleanup-vr-toggle").GetAttribute("aria-pressed"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(VrFormat.ThreeDSbs)]
+    public void AMovieThatIsNotVr_HasNoVrToggle(string? vrType)
+    {
+        var cleanupService = Substitute.For<IMovieCleanupService>();
+        cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
+        Queued([
+            new Movie { Id = 1, Code = "JF-1", Status = MovieStatus.Got, LocalFileSizeBytes = 1_000_000, VrType = vrType },
+        ]));
+        using var factory = SetUpServices(cleanupService);
+
+        var cut = Render<MovieCleanup>();
+
+        Assert.Single(cut.FindAll("video.cleanup-video"));
+        Assert.Empty(cut.FindAll(".cleanup-vr-toggle"));
     }
 
     [Fact]
@@ -849,7 +867,7 @@ public class MovieCleanupTests : BunitContext
         var cleanupService = Substitute.For<IMovieCleanupService>();
         cleanupService.BuildQueueAsync(CleanupOrder.Random, Arg.Any<int?>(), Arg.Any<CleanupMode>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(
         Queued([
-            new Movie { Id = 1, Code = "NL-1", Status = MovieStatus.Got },
+            new Movie { Id = 1, Code = "NL-1", Status = MovieStatus.Got, VrType = VrFormat.Vr180Sbs },
         ]));
         using var factory = SetUpServices(cleanupService);
 

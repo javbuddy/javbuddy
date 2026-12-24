@@ -122,6 +122,9 @@ public static partial class VrFormat
     public static string? BadgeText(string? vrType) =>
         string.IsNullOrWhiteSpace(vrType) ? null : vrType.StartsWith("3D", StringComparison.Ordinal) ? ThreeD : Vr;
 
+    /// <summary>Whether the format is a VR one, which is when the players offer VR 2D. The 3D layouts aren't.</summary>
+    public static bool IsVr(string? vrType) => BadgeText(vrType) == Vr;
+
     /// <summary>A version tag without the format tokens the badge already shows: "RIFE-3.1.3d.hsbs" →
     /// "RIFE-3.1", "4K_180_sbs" → "4K". Null when only format tokens were left.</summary>
     public static string? StripFormatTokens(string versionTag)

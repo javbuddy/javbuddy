@@ -64,7 +64,7 @@ A movie's scenes, highlights and apexes as one tree next to the player, with tag
 
 ## VR 2D view
 
-Side-by-side VR videos open in a flat 2D view that you drag to look around, with a choice between equirectangular and fisheye projection. The VR 2D button switches it on and off; it works in the full-window player, as here, and in Review and Cleanup.
+Side-by-side VR videos open in a flat 2D view that you drag to look around, with a choice between equirectangular and fisheye projection. The VR 2D button, offered for VR videos only, switches it on and off; it works in the full-window player, as here, and in Review and Cleanup.
 
 ![VR 2D view of a side-by-side video](assets/vr-player.png)
 

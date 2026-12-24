@@ -132,7 +132,10 @@
                                ScrubBarShownChanged="shown => scrubBarShown = shown">
                 @if (showPlayer && streamUrl is not null)
                 {
-                    <button type="button" class="cleanup-vr-toggle @(vrMode ? "cleanup-vr-toggle-on" : null)" aria-pressed="@(vrMode ? "true" : "false")" title="Unwarp a side-by-side VR video into a draggable 2D view" @onclick="ToggleVrMode">VR 2D</button>
+                    @if (VrFormat.IsVr(currentMovie.VrType))
+                    {
+                        <button type="button" class="cleanup-vr-toggle @(vrMode ? "cleanup-vr-toggle-on" : null)" aria-pressed="@(vrMode ? "true" : "false")" title="Unwarp a side-by-side VR video into a draggable 2D view" @onclick="ToggleVrMode">VR 2D</button>
+                    }
                 }
                 else
                 {

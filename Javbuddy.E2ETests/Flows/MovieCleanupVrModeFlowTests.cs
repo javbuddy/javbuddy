@@ -304,6 +304,11 @@ public class MovieCleanupVrModeFlowTests
             await db.SaveChangesAsync();
         }
         await DbSeeding.SeedPlayableVideoAsync(fixture.App.Services, dbFactory, movie);
+        // A VR format the viewer doesn't open by itself, so each test starts it with the toggle.
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            await db.Movies.Where(m => m.Id == movie.Id).ExecuteUpdateAsync(u => u.SetProperty(m => m.VrType, VrFormat.Vr));
+        }
         fixture.App.Services.GetRequiredService<IMovieCleanupSessionTracker>().ClearSession();
 
         var page = await fixture.NewPageAsync();

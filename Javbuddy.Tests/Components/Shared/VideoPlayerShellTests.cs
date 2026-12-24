@@ -285,6 +285,8 @@ public class VideoPlayerShellTests : BunitContext
     [Fact]
     public void ShortcutsIcon_ListsTheHostsShortcutsFirst_ThenSeekFrameStepAndEsc()
     {
+        streamService.GetVrTypeAsync(1, Arg.Any<int?>()).Returns("VR");
+
         var cut = Render<VideoPlayerShell>(p => p
             .Add(x => x.Show, true)
             .Add(x => x.MovieId, 1)
@@ -301,6 +303,8 @@ public class VideoPlayerShellTests : BunitContext
     [Fact]
     public void ShortcutsIcon_ListsSpaceInVrModeToo_WhenTheScrubBarHasThePlayerControls()
     {
+        streamService.GetVrTypeAsync(1, Arg.Any<int?>()).Returns("VR");
+
         var cut = Render<VideoPlayerShell>(p => p
             .Add(x => x.Show, true)
             .Add(x => x.MovieId, 1)
@@ -328,14 +332,28 @@ public class VideoPlayerShellTests : BunitContext
     [Theory]
     [InlineData("VR180 TB")]
     [InlineData("VR360 SBS")]
-    [InlineData(null)]
-    public void AnyOtherVideo_PlaysFlat(string? vrType)
+    [InlineData("VR")]
+    public void AVrVideoTheViewerDoesNotOpenItself_PlaysFlat_WithTheToggleOff(string? vrType)
     {
         streamService.GetVrTypeAsync(1, Arg.Any<int?>()).Returns(vrType);
 
         var cut = Render<VideoPlayerShell>(p => p.Add(x => x.Show, true).Add(x => x.MovieId, 1));
 
         Assert.Equal("false", cut.Find(".video-player-vr-toggle").GetAttribute("aria-pressed"));
+        Assert.Empty(cut.FindAll(".vr-viewer"));
+    }
+
+    [Theory]
+    [InlineData("3D SBS")]
+    [InlineData(null)]
+    public void AVideoThatIsNotVr_HasNoVr2dToggle(string? vrType)
+    {
+        streamService.GetVrTypeAsync(1, Arg.Any<int?>()).Returns(vrType);
+
+        var cut = Render<VideoPlayerShell>(p => p.Add(x => x.Show, true).Add(x => x.MovieId, 1));
+
+        Assert.Single(cut.FindAll("video.video-player-video"));
+        Assert.Empty(cut.FindAll(".video-player-vr-toggle"));
         Assert.Empty(cut.FindAll(".vr-viewer"));
     }
 
