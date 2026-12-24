@@ -30,6 +30,16 @@ public static class LibraryFolderRules
         MovieFolderFiles.ExtraFanartFolderName, "extrathumbs", "sample", "samples", "proof", "subs", "subtitles", "featurettes", ".actors", "actors", ".actor", "actor"
     };
 
+    // Made by the file system, Windows or a NAS, often empty or unreadable, and never where a drive is mounted.
+    private static readonly HashSet<string> SystemFolderNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "lost+found", "$RECYCLE.BIN", "System Volume Information", "#recycle", "@eaDir"
+    };
+
+    /// <summary>Whether a group folder (as <see cref="Models.Movie.LocalGroupFolder"/> stores it) is a system folder or in
+    /// one, so that finding it empty doesn't suggest a drive that isn't mounted.</summary>
+    public static bool IsInSystemFolder(string groupFolder) => groupFolder.Split('/').Any(SystemFolderNames.Contains);
+
     /// <summary>Classifies one folder. <paramref name="depth"/> is 0 directly below the root;
     /// <paramref name="holdsMovieFiles"/> is only asked when the name doesn't settle it.</summary>
     public static LibraryFolderKind Classify(string name, int depth, Func<bool> holdsMovieFiles)

@@ -32,6 +32,12 @@ public sealed class LibraryFolderIndex
     /// walk: a movie without a folder ends up here on every lookup.</summary>
     public IReadOnlyDictionary<string, KeyValuePair<string, string>> ByPaddingKey { get; }
 
+    /// <summary>The path of the folder a code finds in this root, or null.</summary>
+    public string? Find(string code) =>
+        Folders.TryGetValue(code, out var folder) ? folder
+        : CodeNormalization.GetZeroPaddingToleranceKey(code) is { } key && ByPaddingKey.TryGetValue(key, out var entry) ? entry.Value
+        : null;
+
     /// <summary>Whether an entry of <see cref="Folders"/> is a folder's whole name, rather than the code within it.</summary>
     public static bool IsFolderName(KeyValuePair<string, string> entry) =>
         string.Equals(Path.GetFileName(entry.Value), entry.Key, StringComparison.OrdinalIgnoreCase);

@@ -206,13 +206,31 @@ public class LocalLibraryClientTests
         Assert.True(await client.AnyRootReachableAsync());
     }
 
-    // An emptied studio folder left behind isn't reported for movies that are found elsewhere, before the first rescan either.
-    [Fact]
-    public async Task AnEmptyGroupFolder_IsIgnored_WhileEveryMovieWithoutARecordedOneIsFound()
+    // Every ext4 drive has a lost+found, which would keep a deleted movie without a recorded folder Got for good.
+    [Theory]
+    [InlineData("lost+found")]
+    [InlineData("$RECYCLE.BIN")]
+    [InlineData("#recycle/Emptied")]
+    [InlineData("other/@eaDir")]
+    public async Task AnEmptySystemFolder_IsNoMountFolderOfAMovieWithoutARecordedOne(string folder)
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
-        root.AddMovieFolder("Studio/ABC-123");
+        root.AddMovieFolder("other/ABC-999");
+        root.AddMovieFolder(folder);
+
+        Assert.Empty(await CreateClientFor(factory, root).GetUnreachableFoldersAsync([new MovieLocation("ABC-123", root.Path, null)]));
+    }
+
+    // An emptied studio folder left behind isn't reported for movies that are found elsewhere, before the first rescan either.
+    [Theory]
+    [InlineData("ABC-123")]
+    [InlineData("ABC-00123")]
+    public async Task AnEmptyGroupFolder_IsIgnored_WhileEveryMovieWithoutARecordedOneIsFound(string folder)
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        root.AddMovieFolder($"Studio/{folder}");
         root.AddMovieFolder("Emptied");
         await using (var db = await factory.CreateDbContextAsync())
         {

@@ -172,6 +172,9 @@ public class MovieRescanService(
                     var movie = await db.Movies.Include(m => m.MovieFiles).FirstOrDefaultAsync(m => m.Id == movieId, ct);
                     if (movie is null) return;
 
+                    // A Wanted movie without files, the usual case here: nothing to take back, so the library isn't looked through.
+                    if (movie is { Status: MovieStatus.Missing, LocalRootPath: null, LocalFileSizeBytes: null, MediaVideoFileName: null, MovieFiles.Count: 0 }) return;
+
                     // A movie that may sit in an offline folder isn't known to be gone — leave it alone.
                     var unreachableFolders = new UnreachableFolders(await folderResolver.GetUnreachableFoldersAsync([new MovieLocation(code, movie.LocalRootPath, movie.LocalGroupFolder)], ct));
                     if (!anyRootReachable || unreachableFolders.MayHide(movie.LocalRootPath, movie.LocalGroupFolder))

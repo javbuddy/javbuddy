@@ -578,6 +578,30 @@ public class MovieRescanServiceTests
         Assert.Equal((expected, expected == MovieStatus.Got ? recorded : null), (movieNow.Status, movieNow.LocalGroupFolder));
     }
 
+    // Rescanning the Wanted movies one by one would otherwise walk the whole library for each.
+    [Fact]
+    public async Task RescanAsync_WantedMovieWithoutFiles_DoesNotLookThroughTheLibraryAgain()
+    {
+        using var factory = new TestDbContextFactory();
+        int movieId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Missing };
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+            movieId = movie.Id;
+        }
+        var library = Substitute.For<ITestLocalLibrary>();
+        library.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false).Returns(new LocalLookupResult(false, null, null, null));
+        library.AnyRootReachableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        library.SetUnreachableFolders();
+
+        await CreateService(factory, localLibraryClient: library).RescanAsync(movieId);
+
+        library.DidNotReceive().ForgetFolderIndexes();
+        await library.DidNotReceive().GetUnreachableFoldersAsync(Arg.Any<IReadOnlyCollection<MovieLocation>>(), Arg.Any<CancellationToken>());
+    }
+
     // Another movie's folder keeps the listing from before the mount in use.
     [Fact]
     public async Task RescanAsync_DriveMountedInAGroupFolderSinceTheFolderListing_LeavesTheMovieAlone()

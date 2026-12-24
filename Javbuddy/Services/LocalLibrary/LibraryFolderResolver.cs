@@ -187,6 +187,7 @@ public class LibraryFolderResolver(
         {
             var groups = new SortedSet<string>(StringComparer.Ordinal);
             LibraryFolderIndex? index = null;
+            var anyNotFound = false;
             foreach (var movie in movies.Where(m => UnreachableFolders.IsSameFolder(m.Root!, root)))
             {
                 if (movie.GroupFolder is { } recorded)
@@ -197,9 +198,10 @@ public class LibraryFolderResolver(
 
                 // The index can be older than an unmount, but then it still has the movie, and the folder is looked at below.
                 index ??= await GetRootFolderIndexAsync(root, ct);
-                if (index.Folders.TryGetValue(movie.Code, out var folder)) groups.Add(GetGroupFolder(root, folder)!);
-                else groups.UnionWith(index.GroupFolders);
+                if (index.Find(movie.Code) is { } folder) groups.Add(GetGroupFolder(root, folder)!);
+                else anyNotFound = true;
             }
+            if (anyNotFound) groups.UnionWith(index!.GroupFolders.Where(folder => !LibraryFolderRules.IsInSystemFolder(folder)));
 
             unreachable.AddRange(groups.Select(group => FindUnreachableGroup(root, group, contents)).OfType<string>().Distinct().Except(unreachable).ToList());
         }
