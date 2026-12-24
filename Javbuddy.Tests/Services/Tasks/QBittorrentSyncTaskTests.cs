@@ -74,6 +74,23 @@ public class QBittorrentSyncTaskTests
         public void Dispose() => Factory.Dispose();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunAsync_MarksOrganizedTorrentsSorted_WithoutDependingOnIt(bool fails)
+    {
+        using var f = new Fixture();
+        var sortService = Substitute.For<ITorrentSortService>();
+        if (fails) sortService.MarkOrganizedTorrentsSortedAsync(Arg.Any<CancellationToken>()).Returns(Task.FromException(new IOException("unreadable")));
+        f.Client.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(QBittorrentTorrentsResult.Failure("down"));
+
+        var result = await TestServices.QBittorrentSyncTask(f.Client, f.Factory, f.Notifier, torrentSortService: sortService)
+            .RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+
+        Assert.Equal("skipped: down", result);
+        await sortService.Received(1).MarkOrganizedTorrentsSortedAsync(Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task RunAsync_ClientFailure_SkipsReconciliation()
     {

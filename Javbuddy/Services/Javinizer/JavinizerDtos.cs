@@ -438,6 +438,37 @@ public class BatchJobResponseDto
     public string? PersistError { get; set; }
 }
 
+/// <summary>javinizer-go's OperationListResponse (<c>GET /api/v1/jobs/{id}/operations</c>). Can be
+/// empty for an organized job: javinizer-go doesn't always record what it did.</summary>
+public class JobOperationsResponseDto
+{
+    [JsonPropertyName("job_status")]
+    public string JobStatus { get; set; } = string.Empty;
+
+    [JsonPropertyName("operations")]
+    public List<JobOperationDto>? Operations { get; set; }
+}
+
+public class JobOperationDto
+{
+    [JsonPropertyName("id")]
+    public long Id { get; set; }
+
+    [JsonPropertyName("original_path")]
+    public string OriginalPath { get; set; } = string.Empty;
+
+    /// <summary>One of <see cref="JavinizerRevertStatus"/>, or "applied" / "noop" for a file left as it was organized.</summary>
+    [JsonPropertyName("revert_status")]
+    public string RevertStatus { get; set; } = string.Empty;
+}
+
+/// <summary>The javinizer-go <c>RevertStatusEnum</c> values of a file that isn't (surely) where organizing put it.</summary>
+public static class JavinizerRevertStatus
+{
+    public const string Reverted = "reverted";
+    public const string Failed = "failed";
+}
+
 public class BatchFileResultDto
 {
     [JsonPropertyName("result_id")]
