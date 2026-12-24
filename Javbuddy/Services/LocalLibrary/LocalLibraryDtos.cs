@@ -15,6 +15,13 @@ public class LocalMovieMetadata
     /// tracked with only what the files themselves provide (see LocalLibraryMetadataMapper.GeneratedSourceName).</summary>
     public bool IsGenerated { get; set; }
 
+    /// <summary>Why the folder's .nfo couldn't be read, or null when it was read or there is none. The descriptive fields
+    /// below are then empty because they're unknown, so they must not replace anything stored.</summary>
+    public string? NfoReadError { get; set; }
+
+    /// <summary>Whether the descriptive fields below come from an .nfo that was read.</summary>
+    public bool HasNfoMetadata => !IsGenerated && NfoReadError is null;
+
     public string? OriginalTitle { get; set; }
     public string? Plot { get; set; }
     public DateTime? ReleaseDate { get; set; }

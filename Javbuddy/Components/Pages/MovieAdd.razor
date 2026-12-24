@@ -128,7 +128,9 @@
 
         if (!result!.MetadataFound)
         {
-            addError = $"Movie added, but no metadata found locally or via javinizer-go: {result.MetadataError}. You can retry from the movie's page.";
+            addError = result.NfoUnreadable
+                ? $"Movie added without metadata, because the .nfo in its folder couldn't be read ({result.MetadataError}). Fix the file, then rescan the movie from its page."
+                : $"Movie added, but no metadata found locally or via javinizer-go: {result.MetadataError}. You can retry from the movie's page.";
             adding = false;
             return;
         }

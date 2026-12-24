@@ -1,15 +1,21 @@
 using System.Globalization;
+using System.Xml;
 using System.Xml.Linq;
 using Javbuddy.Services.Images;
 
 namespace Javbuddy.Services.LocalLibrary;
 
+/// <summary>What reading an .nfo gave: its metadata (every field empty for an .nfo that holds none of them), or why it
+/// couldn't be read. An unreadable .nfo says nothing about the movie, so it must never be taken for an empty one.</summary>
+public sealed record LocalNfoReadResult(LocalMovieMetadata? Metadata, string? Error);
+
 /// <summary>Reads a Kodi/Jellyfin-style movie .nfo into <see cref="LocalMovieMetadata"/>.</summary>
 public static class LocalNfoParser
 {
-    public static async Task<LocalMovieMetadata?> ParseAsync(string nfoPath, CancellationToken ct)
+    /// <summary>Reads the .nfo at <paramref name="nfoPath"/>. A file that is empty, cut off, not well-formed or can't be
+    /// opened gives an error, worded without its path.</summary>
+    public static async Task<LocalNfoReadResult> ParseAsync(string nfoPath, CancellationToken ct)
     {
-        XDocument doc;
         try
         {
             // XDocument.Load(path) reads the whole file synchronously, blocking a thread-pool
@@ -19,15 +25,21 @@ public static class LocalNfoParser
             // useAsync: true on the FileStream plus XDocument.LoadAsync keeps the read off a
             // thread-pool thread instead.
             await using var stream = new FileStream(nfoPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, useAsync: true);
-            doc = await XDocument.LoadAsync(stream, LoadOptions.None, ct);
+            var doc = await XDocument.LoadAsync(stream, LoadOptions.None, ct);
+            return new LocalNfoReadResult(Parse(doc.Root!), null);
         }
-        catch (Exception ex) when (ex is IOException or System.Xml.XmlException)
+        catch (XmlException ex)
         {
-            return null;
+            return new LocalNfoReadResult(null, $"it isn't valid XML: {ex.Message.TrimEnd('.')}");
         }
-
-        var root = doc.Root;
-        return root is null ? null : Parse(root);
+        catch (UnauthorizedAccessException)
+        {
+            return new LocalNfoReadResult(null, "Javbuddy isn't allowed to read it");
+        }
+        catch (IOException)
+        {
+            return new LocalNfoReadResult(null, "it couldn't be opened or read");
+        }
     }
 
     /// <summary>Maps an already-loaded movie .nfo document root — split out of ParseAsync so

@@ -68,7 +68,8 @@ public sealed record ActorNfoConflictCheckResult(
     int MovieId,
     string MovieCode,
     bool HasConflict,
-    string? ConflictDetails);
+    string? ConflictDetails,
+    bool Unreadable = false);
 
 public sealed record ActorNfoConflictBatchResult(
     int TotalMoviesChecked,
@@ -141,7 +142,7 @@ public interface INfoSyncService
     /// DB-only precedent, since the spec explicitly asks for a direct .nfo write on
     /// confirm. Re-checks remaining .nfo drift afterward, since an unselected field can still leave
     /// real drift. No-ops (returns false)
-    /// when the movie has no local .nfo file or it's read-only. Returns whether anything was
+    /// when the movie has no local .nfo file, it's read-only or it can't be read (recorded as Unreadable drift). Returns whether anything was
     /// actually written.</summary>
     Task<bool> SyncMovieMetadataToNfoAsync(int movieId, CancellationToken ct = default);
 
@@ -437,7 +438,7 @@ public class NfoSyncService(
 
     public async Task<ActorNfoConflictCheckResult> CheckMovieNfoConflictAsync(int movieId, CancellationToken ct = default) =>
         await CheckMovieNfoDriftAsync(movieId, record: true, ct) is { } drift
-            ? new ActorNfoConflictCheckResult(movieId, drift.Code, drift.HasConflict, drift.Details)
+            ? new ActorNfoConflictCheckResult(movieId, drift.Code, drift.HasConflict, drift.Details, drift.Kind == NfoDriftKind.Unreadable)
             : new ActorNfoConflictCheckResult(movieId, "", false, null);
 
     public async Task<MovieNfoDrift?> CheckMovieNfoDriftAsync(int movieId, bool record, CancellationToken ct = default)
@@ -594,7 +595,7 @@ public class NfoSyncService(
             bool changed = m.NfoDriftKind != NfoDriftKind.Unreadable || m.NfoConflictDetails != detail;
             m.NfoDriftKind = NfoDriftKind.Unreadable;
             m.NfoConflictDetails = detail;
-            return (new ActorNfoConflictCheckResult(m.Id, m.Code!, true, detail), changed);
+            return (new ActorNfoConflictCheckResult(m.Id, m.Code!, true, detail, Unreadable: true), changed);
         }
     }
 
@@ -724,7 +725,17 @@ public class NfoSyncService(
             return false;
         }
 
-        var doc = await LoadNfoXmlAsync(nfoPath, LoadOptions.PreserveWhitespace, ct);
+        XDocument doc;
+        try
+        {
+            doc = await LoadNfoXmlAsync(nfoPath, LoadOptions.PreserveWhitespace, ct);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or XmlException)
+        {
+            logger.LogWarning(ex, "Did not write Javbuddy's metadata to the .nfo of {Code}: the file couldn't be read", movie.Code);
+            await CheckMovieNfoConflictAsync(movieId, ct);
+            return false;
+        }
 
         var root = doc.Root;
         if (root is null)
@@ -792,10 +803,10 @@ public class NfoSyncService(
         {
             doc = await LoadNfoXmlAsync(nfoPath, LoadOptions.None, ct);
         }
-        catch (XmlException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or XmlException)
         {
-            // The editor can offer the raw content for manual repair; malformed XML must not
-            // terminate the Blazor circuit when the conflict review is opened.
+            // The editor can offer the raw content for manual repair; malformed XML (or a file that
+            // can't be opened) must not terminate the Blazor circuit when the conflict review is opened.
             return null;
         }
 

@@ -68,12 +68,14 @@ public sealed record MovieFilePatch(
     bool? DetectVr = null,
     ApiContentType? ContentType = null);
 
-/// <summary>POST /movies/{id}/rescan: what the single-movie rescan did.</summary>
+/// <summary>POST /movies/{id}/rescan: what the single-movie rescan did. <c>nfoUnreadable</c>: the movie's .nfo couldn't be
+/// read, so its stored metadata was kept and <c>message</c> says why.</summary>
 public sealed record MovieRescan(
     int MovieId,
     bool LocalFound,
     bool MediaInfoProbed,
     bool NfoApplied,
+    bool NfoUnreadable,
     bool ExternalMetadataApplied,
     bool ActorsSynchronized,
     bool JellyfinLinked,
