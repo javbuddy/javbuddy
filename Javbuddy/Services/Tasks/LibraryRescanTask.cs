@@ -433,7 +433,7 @@ public class LibraryRescanTask(
             .Select(m => new { m.Id, m.Code, m.LocalRootPath })
             .ToListAsync(ct);
 
-        var candidates = new List<(int Id, string Code)>();
+        var candidates = new List<(int Id, string Code, string? Root)>();
         foreach (var movie in gotMovies)
         {
             if (folders.Matches(movie.Code!)) continue;
@@ -442,13 +442,13 @@ public class LibraryRescanTask(
             // with no recorded root could be on any root, so it's only judged when all are reachable.
             if (unreachableRoots.MayHide(movie.LocalRootPath)) continue;
 
-            candidates.Add((movie.Id, movie.Code!));
+            candidates.Add((movie.Id, movie.Code!, movie.LocalRootPath));
         }
 
         // The listing was taken before the promote and import phases, which can take minutes, so a folder that
         // appeared since (the torrent sorter organizing a movie, a manual Rescan) is missing from it. Look each
         // candidate's folder up afresh: only a folder that is really gone reverts the movie.
-        var gone = new List<(int Id, string Code)>();
+        var gone = new List<(int Id, string Code, string? Root)>();
         foreach (var candidate in candidates)
         {
             ct.ThrowIfCancellationRequested();
@@ -471,7 +471,11 @@ public class LibraryRescanTask(
         var reverted = 0;
         foreach (var chunk in gone.Chunk(ApplyChunkSize))
         {
-            var ids = chunk.Select(c => c.Id).ToList();
+            // Asked again after the lookups: a root that went offline since the run started hides its movies from them too.
+            var offlineNow = new UnreachableRoots(await folderResolver.GetUnreachableRootPathsAsync(ct));
+            var ids = chunk.Where(c => !offlineNow.MayHide(c.Root)).Select(c => c.Id).ToList();
+            if (ids.Count == 0) continue;
+
             // Only the movies to revert are tracked. Status is checked again on the loaded row, so one that left
             // Got since the projection above isn't touched.
             var movies = await db.Movies.Include(m => m.MovieFiles)

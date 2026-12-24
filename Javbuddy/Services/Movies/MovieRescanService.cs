@@ -172,6 +172,9 @@ public class MovieRescanService(
                         return;
                     }
 
+                    // Its drive may have come back between the lookup above and the check, which then says nothing about it.
+                    if (!string.IsNullOrWhiteSpace(await folderResolver.ResolveMovieFolderPathAsync(code, ct))) return;
+
                     if (movie.Status == MovieStatus.Got)
                     {
                         movie.Status = MovieStatus.Missing;

@@ -496,6 +496,31 @@ public class MovieRescanServiceTests
         Assert.Equal(expected == MovieStatus.Got, result.Message!.Contains("missing, or empty although Javbuddy has movies in it"));
     }
 
+    [Fact]
+    public async Task RescanAsync_DriveMountedBetweenTheLookupAndTheCheck_LeavesTheMovieAlone()
+    {
+        using var factory = new TestDbContextFactory();
+        int movieId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 9999, LocalRootPath = "/media" };
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+            movieId = movie.Id;
+        }
+        var library = Substitute.For<ITestLocalLibrary>();
+        library.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false).Returns(new LocalLookupResult(false, null, null, null));
+        library.AnyRootReachableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        library.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns([]);
+        library.ResolveMovieFolderPathAsync("ABC-123", Arg.Any<CancellationToken>()).Returns("/media/ABC-123");
+
+        await CreateService(factory, localLibraryClient: library).RescanAsync(movieId);
+
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        var kept = await verifyDb.Movies.SingleAsync(m => m.Id == movieId);
+        Assert.Equal((MovieStatus.Got, 9999L), (kept.Status, kept.LocalFileSizeBytes));
+    }
+
     // MOVIES-1: the movie's only library root is the empty mount folder of an unmounted drive.
     [Fact]
     public async Task RescanAsync_OnlyRootIsAnEmptyMountFolder_LeavesTheMovieAlone_AndSaysWhy()

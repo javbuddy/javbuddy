@@ -716,6 +716,23 @@ public class LibraryRescanTaskTests
         Assert.Equal(expected, (await verifyDb.Movies.SingleAsync()).Status);
     }
 
+    // The drive is there when the run starts, and gone by the time its folders are listed and looked up.
+    [Fact]
+    public async Task RunAsync_RootGoesOfflineDuringTheRun_LeavesItsMoviesAlone()
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        var away = await AddMovieAsync(factory, new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = "/offline" });
+        var deleted = await AddMovieAsync(factory, new Movie { Code = "ABC-456", Status = MovieStatus.Got, LocalRootPath = "/online" });
+        var client = CreateLocalLibraryClient(folderCodes: []);
+        client.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns([], ["/offline"]);
+
+        await TestServices.LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(MovieStatus.Got, (await db.Movies.SingleAsync(m => m.Id == away)).Status);
+        Assert.Equal(MovieStatus.Missing, (await db.Movies.SingleAsync(m => m.Id == deleted)).Status);
+    }
+
     // MOVIES-1: an unmounted drive's mount folder usually stays behind, empty.
     [Fact]
     public async Task RunAsync_OnlyRootIsAnEmptyMountFolder_LeavesItsMoviesAlone_AndFindsThemWhenTheDriveIsBack()

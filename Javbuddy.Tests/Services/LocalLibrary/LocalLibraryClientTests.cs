@@ -1,9 +1,12 @@
 using Javbuddy.Models;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.MediaInfo;
+using Javbuddy.Services.SceneMedia;
+using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.LocalLibrary;
@@ -574,6 +577,32 @@ public class LocalLibraryClientTests
         await prober.DidNotReceive().ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
         using var check = factory.CreateDbContext();
         Assert.Equal(root.Path, check.Movies.Single(m => m.Id == movieId).LocalRootPath);
+    }
+
+    [Fact]
+    public async Task RefreshMediaInfoOnlyAsync_DriveUnmountedOnceTheFolderWasFound_KeepsTheVersionRows()
+    {
+        using var factory = new TestDbContextFactory();
+        int movieId;
+        using (var db = factory.CreateDbContext())
+        {
+            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 5 };
+            movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mkv", IsPrimary = true });
+            db.Movies.Add(movie);
+            db.SaveChanges();
+            movieId = movie.Id;
+        }
+        var folders = Substitute.For<ILibraryFolderResolver>();
+        folders.ResolveMovieFolderWithRootAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(("/unmounted", "/unmounted/ABC-123"));
+        var refresh = new MovieLocalRefreshService(factory, folders, Substitute.For<ILocalLibraryClient>(), Substitute.For<IMediaInfoProber>(),
+            NullLogger<MovieLocalRefreshService>.Instance, Substitute.For<ITrickplayTrigger>(), Substitute.For<IMainVideoChangeHandler>());
+
+        Assert.False((await refresh.RefreshMediaInfoOnlyAsync(movieId)).Success);
+
+        using var check = factory.CreateDbContext();
+        var kept = check.Movies.Include(m => m.MovieFiles).Single(m => m.Id == movieId);
+        Assert.Equal(5, kept.LocalFileSizeBytes);
+        Assert.Single(kept.MovieFiles);
     }
 
     [Fact]
