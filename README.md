@@ -64,6 +64,8 @@ Javbuddy is a self-hosted manager for JAV collections, modeled on Sonarr/Radarr:
 | r18.dev dump | Release catalog, actor filmographies (imported locally) | No |
 | FFmpeg / MediaInfo | Media probing, trickplay, clip previews, VR merge (bundled in the Docker image) | Bundled |
 
+For the minimum and tested version of each service, see [Supported versions](docs/configuration.md#supported-versions).
+
 ## Getting started
 
 ### Docker Compose
