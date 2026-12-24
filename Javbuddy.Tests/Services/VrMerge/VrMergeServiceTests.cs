@@ -239,7 +239,7 @@ public class VrMergeServiceTests : IDisposable
             });
         ffmpegClient.ProbeAsync(Arg.Is<string>(p => p.Contains(MovieVersionParser.MergeStagingMarker)), Arg.Any<CancellationToken>())
             .Returns(new FfprobeMediaInfo { ChapterCount = 2, DurationSeconds = 20 });
-        ffmpegClient.ProbePacketTimesAsync(default!, default!, default).ReturnsForAnyArgs([9.98, 19.98]);
+        ffmpegClient.ProbePacketTimesAsync(default!, default!, default).ReturnsForAnyArgs([9.5, 9.98, 19.5, 19.98]);
 
         var service = TestServices.VrMergeService(ffmpegClient);
         var request = new VrMergeRequest
@@ -333,10 +333,11 @@ public class VrMergeServiceTests : IDisposable
 
     [Theory]
     [InlineData(5, new[] { 4.9 }, "it is 5.0 s long but the parts add up to 20.0 s. It stops in \"release_1.mp4\"")]
-    [InlineData(15, new[] { 9.98, 14.9 }, "It stops in \"release_2.mp4\"")]
+    [InlineData(15, new[] { 9.5, 14.9 }, "It stops in \"release_2.mp4\"")]
     [InlineData(20, new[] { 4.0, 10.0, 19.98 }, "the last 6.0 s of \"release_1.mp4\" are missing")]
-    [InlineData(20, new[] { 9.98, 14.0 }, "the last 6.0 s of \"release_2.mp4\" are missing")]
-    [InlineData(20, new[] { 9.98 }, "the last 10.0 s of \"release_2.mp4\" are missing")]
+    [InlineData(20, new[] { 9.5, 14.0 }, "the last 6.0 s of \"release_2.mp4\" are missing")]
+    [InlineData(20, new[] { 9.5 }, "the last 10.0 s of \"release_2.mp4\" are missing")]
+    [InlineData(20, new[] { 4.0, 9.99, 19.5 }, "the last 6.0 s of \"release_1.mp4\" are missing")] // 9.99 is the next part's first packet
     [InlineData(20, null, "ffprobe couldn't read it")]
     public async Task MergeAsync_MergedFileLacksPartOfTheVideo_FailsAndKeepsOnlyTheParts(double mergedSeconds, double[]? packetTimes, string expectedError)
     {
@@ -356,6 +357,18 @@ public class VrMergeServiceTests : IDisposable
     public async Task MergeAsync_LengthDiffersAsInAHealthyMerge_Succeeds(double mergedSeconds)
     {
         var result = await TestServices.VrMergeService(FfmpegReportingSuccess(mergedSeconds, [9.4, 10.0, 19.4])).MergeAsync(TwoPartRequest(), progress: null);
+
+        Assert.True(result.Success, result.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task MergeAsync_PartsWhoseVideoEndsBeforeTheirDuration_Succeeds()
+    {
+        // E.g. an MKV with a subtitle that outlasts the video: each part's video ends 4 s early, also in the merged file.
+        var request = TwoPartRequest();
+        request = request with { OrderedParts = [.. request.OrderedParts.Select(p => p with { MediaSeconds = 6 })] };
+
+        var result = await TestServices.VrMergeService(FfmpegReportingSuccess(16, [5.5, 10.0, 15.5])).MergeAsync(request, progress: null);
 
         Assert.True(result.Success, result.ErrorMessage);
     }

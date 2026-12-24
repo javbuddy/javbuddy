@@ -85,6 +85,23 @@ public sealed class VrMergeTruncatedPartTests : IDisposable
         Assert.True(result.Success, result.ErrorMessage);
     }
 
+    [Fact]
+    public async Task Merge_OfMkvPartsWithASubtitleThatOutlastsTheVideo_Succeeds()
+    {
+        // The subtitle sets the part's length, so ffmpeg leaves a gap before the next part. Nothing is missing.
+        await CreatePartAsync("source.mkv", "libx264", videoSeconds: 4, audioSeconds: 4);
+        var subtitles = Path.Combine(folder, "subtitles.srt");
+        await File.WriteAllTextAsync(subtitles, "1\n00:00:01,000 --> 00:00:09,000\nHello\n");
+        await RunFfmpegAsync("-i", Path.Combine(folder, "source.mkv"), "-i", subtitles, "-map", "0", "-map", "1", "-c", "copy", Path.Combine(folder, "part_1.mkv"));
+        File.Delete(Path.Combine(folder, "source.mkv"));
+        File.Copy(Path.Combine(folder, "part_1.mkv"), Path.Combine(folder, "part_2.mkv"));
+
+        var (candidate, result) = await MergeAsync();
+
+        Assert.All(candidate.Parts, p => Assert.InRange(p.DurationSeconds, 8.9, 9.2));
+        Assert.True(result.Success, result.ErrorMessage);
+    }
+
     private async Task<(VrMergeCandidate Candidate, VrMergeResult Result)> MergeAsync()
     {
         var resolver = new FfmpegBinaryResolver(new ConfigurationBuilder().AddEnvironmentVariables().Build());

@@ -28,6 +28,10 @@ public class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJournal st
     /// VideoFileReplacer's 0.5 % for long files: that would let half a minute of a two-hour merge go missing.</summary>
     private const double ToleranceSeconds = VideoFileReplacer.DurationToleranceSeconds;
 
+    /// <summary>The next part's first packets can start slightly before the boundary (rounding, B-frames, audio priming), so
+    /// packets this close to a part's end don't show that the part itself is complete.</summary>
+    private const double BoundarySeconds = 0.25;
+
     public async Task<VrMergeCandidate?> DetectAsync(string folderPath, CancellationToken ct = default)
     {
         if (!Directory.Exists(folderPath)) return null;
@@ -80,6 +84,7 @@ public class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJournal st
                 Name = file.Name,
                 SizeBytes = file.SizeBytes,
                 DurationSeconds = info.DurationSeconds,
+                MediaSeconds = info.MediaSeconds,
                 VideoCodec = info.VideoCodec,
                 Width = info.Width,
                 Height = info.Height,
@@ -212,10 +217,15 @@ public class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJournal st
     /// without re-encoding bring a few hidden seconds along.</summary>
     private async Task<string?> FindMissingVideoAsync(string mergedPath, double mergedSeconds, IReadOnlyList<VrMergeCandidatePart> parts, CancellationToken ct)
     {
+        // ffmpeg places the parts by their full duration, but a part's video and audio may rightly end before that.
+        var starts = new List<double>();
         var ends = new List<double>();
+        var start = 0d;
         foreach (var part in parts)
         {
-            ends.Add(ends.LastOrDefault() + part.DurationSeconds);
+            starts.Add(start);
+            ends.Add(start + (part.MediaSeconds ?? part.DurationSeconds));
+            start += part.DurationSeconds;
         }
 
         if (mergedSeconds < ends[^1] - ToleranceSeconds)
@@ -235,12 +245,12 @@ public class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJournal st
         for (var i = 0; i < parts.Count; i++)
         {
             var end = ends[i];
-            var last = times.Where(t => t < end).DefaultIfEmpty(0).Max();
+            var last = times.Where(t => t < end - BoundarySeconds).DefaultIfEmpty(0).Max();
             if (end - last > ToleranceSeconds)
             {
                 return string.Create(
                     CultureInfo.InvariantCulture,
-                    $"the last {end - Math.Max(last, end - parts[i].DurationSeconds):0.0} s of \"{parts[i].Name}\" are missing. That part is probably incomplete or damaged.");
+                    $"the last {end - Math.Max(last, starts[i]):0.0} s of \"{parts[i].Name}\" are missing. That part is probably incomplete or damaged.");
             }
         }
 

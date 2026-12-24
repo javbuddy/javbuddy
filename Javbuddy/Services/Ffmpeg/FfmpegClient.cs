@@ -94,6 +94,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         return await RunInstrumentedAsync("probe", null, TimeSpan.Zero, RunIo.None, ct, scope => ProbeCoreAsync(scope, ffprobePath, path, scope.Token), r => r is not null, timeouts.Probe, path, () => null);
     }
 
+    // Each position costs a seek and up to a keyframe interval of reading (over 100 MB at 100 Mbit/s), so the limit grows with them.
     public async Task<IReadOnlyList<double>?> ProbePacketTimesAsync(string path, IReadOnlyList<double> positions, double windowSeconds, CancellationToken ct = default)
     {
         if (binaryResolver.FfprobePath is not { } ffprobePath) return null;
@@ -102,7 +103,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         {
             var stdout = await RunFfprobeAsync(scope, ffprobePath, BuildPacketTimesArguments(path, positions, windowSeconds), scope.Token);
             return stdout is null ? null : ParsePacketTimes(stdout);
-        }, r => r is not null, timeouts.Probe, path, () => null);
+        }, r => r is not null, timeouts.Probe * Math.Max(1, positions.Count), path, () => null);
     }
 
     public static List<string> BuildPacketTimesArguments(string path, IReadOnlyList<double> positions, double windowSeconds) =>
@@ -202,6 +203,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         return new FfprobeMediaInfo
         {
             DurationSeconds = durationSeconds,
+            MediaSeconds = MediaSeconds(parsed, durationSeconds),
             VideoCodec = videoStream?.CodecName,
             Width = videoStream?.Width,
             Height = videoStream?.Height,
@@ -220,6 +222,35 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
                     ChapterTitle(c.Tags)))
                 .ToList(),
         };
+    }
+
+    private static double? MediaSeconds(FfprobeOutput parsed, double durationSeconds)
+    {
+        var ends = (parsed.Streams ?? [])
+            .Where(s => s.CodecType == "audio" || (s.CodecType == "video" && s.Disposition?.AttachedPic != 1))
+            .Select(StreamEndSeconds)
+            .ToList();
+        if (ends.Count == 0 || ends.Contains(null)) return null;
+
+        var media = ends.Max()!.Value - ParseSeconds(parsed.Format?.StartTime);
+        return media > 0 ? Math.Min(media, durationSeconds) : null;
+    }
+
+    // MKV has no stream duration, only a DURATION tag ("00:00:13.023000000"), which ffmpeg writes as the end timestamp.
+    private static double? StreamEndSeconds(FfprobeStream stream)
+    {
+        if (double.TryParse(stream.Duration, NumberStyles.Float, CultureInfo.InvariantCulture, out var duration))
+        {
+            return ParseSeconds(stream.StartTime) + duration;
+        }
+
+        var parts = stream.Tags?.GetValueOrDefault("DURATION")?.Split(':');
+        return parts is [var h, var m, var s]
+            && int.TryParse(h, NumberStyles.None, CultureInfo.InvariantCulture, out var hours)
+            && int.TryParse(m, NumberStyles.None, CultureInfo.InvariantCulture, out var minutes)
+            && double.TryParse(s, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var seconds)
+            ? (hours * 3600d) + (minutes * 60) + seconds
+            : null;
     }
 
     // Tag keys keep the container's casing (MKV can carry TITLE), so match case-insensitively.
@@ -1042,6 +1073,9 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
 
     private class FfprobeFormat
     {
+        [JsonPropertyName("start_time")]
+        public string? StartTime { get; set; }
+
         public string? Duration { get; set; }
     }
 
@@ -1062,7 +1096,14 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         [JsonPropertyName("channels")]
         public int? Channels { get; set; }
 
+        [JsonPropertyName("start_time")]
+        public string? StartTime { get; set; }
+
+        public string? Duration { get; set; }
+
         public FfprobeDisposition? Disposition { get; set; }
+
+        public Dictionary<string, string>? Tags { get; set; }
     }
 
     private class FfprobeDisposition

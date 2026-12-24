@@ -76,6 +76,20 @@ public class FfmpegClientTests
         Assert.Null(FfmpegClient.ParsePacketTimes("not json"));
     }
 
+    [Theory]
+    // MKV: only a DURATION tag, holding the end timestamp. A subtitle and a cover don't count, a start offset is taken off.
+    [InlineData("""{"format": {"start_time": "0.0", "duration": "14.0"}, "streams": [{"codec_type": "video", "tags": {"DURATION": "00:00:08.023000000"}}, {"codec_type": "subtitle", "duration": "14.0"}, {"codec_type": "video", "duration": "14.0", "disposition": {"attached_pic": 1}}]}""", 8.023)]
+    [InlineData("""{"format": {"start_time": "5.0", "duration": "3725.5"}, "streams": [{"codec_type": "video", "tags": {"DURATION": "01:02:05.500000000"}}]}""", 3720.5)]
+    [InlineData("""{"format": {"start_time": "5.0", "duration": "8.0"}, "streams": [{"codec_type": "video", "start_time": "5.0", "duration": "8.0"}, {"codec_type": "audio", "start_time": "5.0", "duration": "3.0"}]}""", 8.0)]
+    [InlineData("""{"format": {"duration": "8.0"}, "streams": [{"codec_type": "video"}, {"codec_type": "audio", "duration": "3.0"}]}""", null)]
+    public void ParseProbeOutput_ReadsWhereVideoAndAudioEnd(string json, double? expected)
+    {
+        var actual = FfmpegClient.ParseProbeOutput(json)!.MediaSeconds;
+
+        Assert.Equal(expected is null, actual is null);
+        if (expected is { } seconds) Assert.Equal(seconds, actual!.Value, 3);
+    }
+
     [Fact]
     public void ParseProbeOutput_MapsChaptersWithTitles()
     {
