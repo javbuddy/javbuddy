@@ -10,6 +10,11 @@ namespace Javbuddy.Services.QBittorrent;
 public record QBittorrentTestResult(bool Success, string Message, string? Version = null);
 public record QBittorrentAddResult(bool Success, string? ErrorMessage);
 
+/// <summary>Outcome of deleting a torrent; <see cref="ErrorMessage"/> says why it wasn't, without qBittorrent's address
+/// (the API passes it on). <see cref="Unreachable"/>: qBittorrent gave no answer at all, so asking for another torrent
+/// would most likely fail the same way.</summary>
+public record QBittorrentDeleteResult(bool Success, string? ErrorMessage = null, bool Unreachable = false);
+
 /// <summary>Outcome of listing one torrent's files; <see cref="Success"/> false means qBittorrent couldn't be queried
 /// or doesn't have the torrent.</summary>
 public record QBittorrentFilesResult(bool Success, List<QBittorrentFileDto> Files, string? ErrorMessage = null)
@@ -61,7 +66,7 @@ public interface IQBittorrentClient
     /// <summary>The torrents with these hashes (case-insensitive), whatever their category. A hash qBittorrent
     /// doesn't know is simply missing from the result.</summary>
     Task<QBittorrentTorrentsResult> GetTorrentsByHashAsync(IReadOnlyCollection<string> hashes, CancellationToken ct = default);
-    Task<bool> DeleteTorrentAsync(string hash, bool deleteFiles = false, CancellationToken ct = default);
+    Task<QBittorrentDeleteResult> DeleteTorrentAsync(string hash, bool deleteFiles = false, CancellationToken ct = default);
 
     /// <summary>The torrent's files (GET /api/v2/torrents/files), each named relative to its save path and including
     /// the torrent's own folder. Empty while a magnet is still fetching its metadata.</summary>
@@ -341,10 +346,10 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
             QBittorrentFolderResult.Failure);
     }
 
-    public async Task<bool> DeleteTorrentAsync(string hash, bool deleteFiles = false, CancellationToken ct = default)
+    public async Task<QBittorrentDeleteResult> DeleteTorrentAsync(string hash, bool deleteFiles = false, CancellationToken ct = default)
     {
         var settings = await GetSettingsAsync(ct);
-        if (settings is null) return false;
+        if (settings is null) return new QBittorrentDeleteResult(false, "qBittorrent is not configured.");
 
         return await ExecuteAsync(RequestTimeout, ct,
             async (client, token) =>
@@ -355,10 +360,21 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
                         ["hashes"] = hash,
                         ["deleteFiles"] = deleteFiles ? "true" : "false"
                     }));
-                using var response = await client.SendAsync(request, token);
-                return response.IsSuccessStatusCode;
+                try
+                {
+                    using var response = await client.SendAsync(request, token);
+                    if (IsRejected(response)) return new QBittorrentDeleteResult(false, ApiKeyRejectedMessage);
+                    return response.IsSuccessStatusCode
+                        ? new QBittorrentDeleteResult(true)
+                        : new QBittorrentDeleteResult(false, $"qBittorrent answered {(int)response.StatusCode}.");
+                }
+                catch (HttpRequestException)
+                {
+                    // The exception's own message names the host and port.
+                    return new QBittorrentDeleteResult(false, "Could not reach qBittorrent.", Unreachable: true);
+                }
             },
-            _ => false);
+            message => new QBittorrentDeleteResult(false, message, Unreachable: true));
     }
 
     private static HttpRequestMessage BuildRequest(HttpMethod method, QBittorrentSettings settings, string pathAndQuery, HttpContent? content = null)

@@ -78,7 +78,7 @@ public static class ApiDocsEndpoints
         public Task TransformAsync(OpenApiDocument document, OpenApiDocumentTransformerContext context, CancellationToken cancellationToken)
         {
             document.Info.Title = "Javbuddy API";
-            document.Info.Description = "A JSON body may hold only the fields its schema lists: any other field, at any depth, is a 400 naming it, and nothing is changed. A response can gain fields in a later version, so ignore the ones you don't know.";
+            document.Info.Description = "A JSON body may hold only the fields its schema lists: any other field, at any depth, is a 400 naming it, and nothing is changed. The same goes for the text fields of a multipart/form-data upload. A response can gain fields in a later version, so ignore the ones you don't know.";
 
             document.Components ??= new OpenApiComponents();
             document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
