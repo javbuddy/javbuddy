@@ -6,7 +6,6 @@ using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 
 namespace Javbuddy.Startup.Api;
@@ -20,7 +19,6 @@ namespace Javbuddy.Startup.Api;
 /// Javbuddy's own data and image cache.</summary>
 public static class ActorPhotoApiEndpoints
 {
-    private const string Multipart = "multipart/form-data";
     private const string Json = "application/json";
 
     /// <summary>The most a JSON body of POST /photos (a URL and an album id) may hold: the route's own size limit is
@@ -30,6 +28,10 @@ public static class ActorPhotoApiEndpoints
     /// <summary>How many form fields a photo upload may have besides a full batch of files (it uses one, albumId). The
     /// form's count limit covers files and fields together.</summary>
     private const int ExtraFormFields = 10;
+
+    private static readonly ApiFormBody PhotosForm = new("files", ManyFiles: true, new Dictionary<string, JsonSchemaType> { ["albumId"] = JsonSchemaType.Integer });
+
+    private static readonly ApiFormBody PortraitForm = new("file", ManyFiles: false, new Dictionary<string, JsonSchemaType>());
 
     public static void MapActorPhotoApiEndpoints(this RouteGroupBuilder api)
     {
@@ -44,10 +46,10 @@ public static class ActorPhotoApiEndpoints
 
         actors.MapPost("/photos", AddPhotosAsync)
             .WithSummary("Add photos to the actor's gallery: uploaded files, or one image fetched from a URL")
-            .WithDescription($"As multipart/form-data: one or more files (any field name) and an optional albumId field. Images (JPEG, PNG, WebP or GIF; animated GIFs and WebPs stay animated) are held to the upload size limit, {uploadSettings.MaxSizeMb} MB each; MP4 and WebM clips aren't; at most {uploadSettings.MaxBatchFiles} files (ImageUpload__MaxSizeMb and ImageUpload__MaxBatchFiles) and {ApiActorPhotoOperations.PhotosRequestLimit(uploadSettings) / (1024 * 1024)} MB in all a request. A request or an image over its size limit, or a request over the server's free temporary space, is a 413; too many files, or a file that isn't an image or clip, a 422. One refused file refuses them all. As JSON: url, a JPEG, PNG or WebP fetched as the portrait dialog's \"from URL\" does, and an optional albumId (a JSON body over {MaxPhotoJsonBytes / 1024} KB is a 413). Answers the photos added. Another actor's album is a 404; a URL that can't be fetched a 422 with the reason.")
+            .WithDescription($"As multipart/form-data: one or more files (under any field name but albumId) and an optional albumId field; any other text field is a 400 naming it, and nothing is added. Images (JPEG, PNG, WebP or GIF; animated GIFs and WebPs stay animated) are held to the upload size limit, {uploadSettings.MaxSizeMb} MB each; MP4 and WebM clips aren't; at most {uploadSettings.MaxBatchFiles} files (ImageUpload__MaxSizeMb and ImageUpload__MaxBatchFiles) and {ApiActorPhotoOperations.PhotosRequestLimit(uploadSettings) / (1024 * 1024)} MB in all a request. A request or an image over its size limit, or a request over the server's free temporary space, is a 413; too many files, or a file that isn't an image or clip, a 422. One refused file refuses them all. As JSON: url, a JPEG, PNG or WebP fetched as the portrait dialog's \"from URL\" does, and an optional albumId (a JSON body over {MaxPhotoJsonBytes / 1024} KB is a 413). Answers the photos added. Another actor's album is a 404; a URL that can't be fetched a 422 with the reason.")
             // One Accepts for both: routing matches the content type against only the last one.
-            .Accepts<ActorPhotoUrlRequest>(Json, Multipart)
-            .AddOpenApiOperationTransformer(MultipartBody(MultipartPhotosSchema))
+            .Accepts<ActorPhotoUrlRequest>(Json, ApiFormBody.ContentType)
+            .WithFormBody(PhotosForm)
             .Produces<ActorPhotosAdded>(StatusCodes.Status201Created)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -107,9 +109,9 @@ public static class ActorPhotoApiEndpoints
 
         actors.MapPut("/portrait", SetPortraitAsync)
             .WithSummary("Set the actor's portrait from an uploaded file, a URL or one of their gallery photos")
-            .WithDescription($"The whole image, not cropped (cropping stays in the web UI); it replaces any portrait uploaded before. As multipart/form-data: one file, a JPEG, PNG or WebP of at most {uploadSettings.MaxSizeMb} MB (ImageUpload__MaxSizeMb). As JSON: url, fetched as the portrait dialog's \"from URL\" does, or photoId, one of the actor's gallery photos (an animation or a clip gives its still). Answers the actor. A photo of another actor is a 404; a file over the size limit a 413; one that isn't a JPEG, PNG or WebP, or a URL that can't be fetched a 422 with the reason.")
-            .Accepts<ActorPortraitRequest>(Json, Multipart)
-            .AddOpenApiOperationTransformer(MultipartBody(MultipartPortraitSchema))
+            .WithDescription($"The whole image, not cropped (cropping stays in the web UI); it replaces any portrait uploaded before. As multipart/form-data: one file (any field name), a JPEG, PNG or WebP of at most {uploadSettings.MaxSizeMb} MB (ImageUpload__MaxSizeMb); any text field is a 400 naming it, and the portrait stays as it was. As JSON: url, fetched as the portrait dialog's \"from URL\" does, or photoId, one of the actor's gallery photos (an animation or a clip gives its still). Answers the actor. A photo of another actor is a 404; a file over the size limit a 413; one that isn't a JPEG, PNG or WebP, or a URL that can't be fetched a 422 with the reason.")
+            .Accepts<ActorPortraitRequest>(Json, ApiFormBody.ContentType)
+            .WithFormBody(PortraitForm)
             .Produces<ActorDetail>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -129,39 +131,6 @@ public static class ActorPhotoApiEndpoints
 
     /// <summary>The most a portrait upload's request may hold: the image size limit and the form framing around it.</summary>
     public static long PortraitRequestLimit(ImageUploadSettings settings) => settings.MaxSizeBytes + ApiActorPhotoOperations.FormOverheadBytes;
-
-    private static OpenApiSchema MultipartPhotosSchema() => new()
-    {
-        Type = JsonSchemaType.Object,
-        Properties = new Dictionary<string, IOpenApiSchema>
-        {
-            ["files"] = new OpenApiSchema { Type = JsonSchemaType.Array, Items = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" } },
-            ["albumId"] = new OpenApiSchema { Type = JsonSchemaType.Integer, Format = "int32" },
-        },
-        Required = new HashSet<string> { "files" },
-    };
-
-    private static OpenApiSchema MultipartPortraitSchema() => new()
-    {
-        Type = JsonSchemaType.Object,
-        Properties = new Dictionary<string, IOpenApiSchema>
-        {
-            ["file"] = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" },
-        },
-        Required = new HashSet<string> { "file" },
-    };
-
-    /// <summary>Documents the multipart/form-data body as its files and fields: the route reads the form itself, so the
-    /// generator only knows the JSON body's type.</summary>
-    private static Func<OpenApiOperation, OpenApiOperationTransformerContext, CancellationToken, Task> MultipartBody(Func<OpenApiSchema> schema) =>
-        (operation, _, _) =>
-        {
-            if (operation.RequestBody?.Content is { } content && content.ContainsKey(Multipart))
-            {
-                content[Multipart] = new OpenApiMediaType { Schema = schema() };
-            }
-            return Task.CompletedTask;
-        };
 
     private static string GalleryLocation(HttpContext http, int id) => $"{http.ApiPathBase()}{ApiEndpoints.Root}/actors/{id}/photos";
 
@@ -193,28 +162,6 @@ public static class ActorPhotoApiEndpoints
     private static IResult NotFormOrJson() =>
         ApiError.Invalid("", "Send the image as multipart/form-data, or a JSON object.").ToProblem();
 
-    /// <summary>The form, or the problem reading it: a 400 for a malformed form, or <paramref name="tooLarge"/> when the
-    /// body is over the route's size limit.</summary>
-    private static async Task<(IFormCollection? Form, IResult? Problem)> ReadFormAsync(HttpContext http, Func<IResult> tooLarge, CancellationToken ct, Func<IResult>? tooMany = null)
-    {
-        try
-        {
-            return (await http.Request.ReadFormAsync(ct), null);
-        }
-        catch (InvalidDataException ex) when (tooMany is not null && ex.Message.Contains("value count limit", StringComparison.OrdinalIgnoreCase))
-        {
-            return (null, tooMany());
-        }
-        catch (InvalidDataException ex)
-        {
-            return (null, ApiError.Invalid("", $"The form couldn't be read: {ex.Message}").ToProblem());
-        }
-        catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
-        {
-            return (null, tooLarge());
-        }
-    }
-
     /// <summary>Where ASP.NET buffers a form's files while reading it (its own rule: this variable, else the temp
     /// folder).</summary>
     private static string AspNetCoreTempDirectory() =>
@@ -238,7 +185,7 @@ public static class ActorPhotoApiEndpoints
             {
                 unknownLength.MaxRequestBodySize = ApiActorPhotoOperations.UnknownLengthLimit(freeBytes, settings);
             }
-            var (form, problem) = await ReadFormAsync(
+            var (form, problem) = await ApiFormBody.ReadAsync(
                 http,
                 () => ApiActorPhotoOperations.UploadCutOff(http.Request.ContentLength, freeBytes, settings).ToProblem(),
                 ct,
@@ -326,7 +273,7 @@ public static class ActorPhotoApiEndpoints
             {
                 return ApiActorPhotoOperations.PortraitTooLarge(settings).ToProblem();
             }
-            var (form, problem) = await ReadFormAsync(http, () => ApiActorPhotoOperations.PortraitTooLarge(settings).ToProblem(), ct);
+            var (form, problem) = await ApiFormBody.ReadAsync(http, () => ApiActorPhotoOperations.PortraitTooLarge(settings).ToProblem(), ct);
             if (form is null)
             {
                 return problem!;

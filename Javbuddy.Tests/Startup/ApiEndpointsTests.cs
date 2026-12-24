@@ -517,6 +517,8 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("/api/v1/actors/{id}/photos", "post", "413")]
     [InlineData("/api/v1/actors/{id}/portrait", "put", "413")]
     [InlineData("/api/v1/actors/{id}/aliases", "post", "409")]
+    [InlineData("/api/v1/queue/{id}", "delete", "502")]
+    [InlineData("/api/v1/queue/remove", "post", "502")]
     public async Task OpenApiDocument_ListsTheError(string path, string method, string status)
     {
         var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
@@ -524,6 +526,17 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var response = document.GetProperty("paths").GetProperty(path).GetProperty(method).GetProperty("responses").GetProperty(status);
 
         Assert.True(response.GetProperty("content").TryGetProperty("application/problem+json", out _));
+    }
+
+    [Fact]
+    public async Task OpenApiDocument_DocumentsWhatAQueueRemovals502Lists()
+    {
+        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+
+        var properties = document.GetProperty("components").GetProperty("schemas").GetProperty("QueueRemovalProblem").GetProperty("properties");
+
+        Assert.True(properties.TryGetProperty("removed", out _));
+        Assert.True(properties.TryGetProperty("failed", out _));
     }
 
     [Theory]
@@ -553,6 +566,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.Equal($"#/components/schemas/{jsonSchema}", body.GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
         var form = body.GetProperty("multipart/form-data").GetProperty("schema");
         Assert.Equal([fileField], form.GetProperty("required").EnumerateArray().Select(r => r.GetString()));
+        Assert.False(form.GetProperty("additionalProperties").GetBoolean());
         Assert.Contains("binary", form.GetProperty("properties").GetProperty(fileField).GetRawText(), StringComparison.Ordinal);
     }
 
