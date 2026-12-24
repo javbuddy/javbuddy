@@ -204,9 +204,7 @@ public class LocalImageCacheServiceTests : IDisposable
     {
         using var factory = new TestDbContextFactory();
         var libraryClient = Substitute.For<ITestLocalLibrary>();
-        libraryClient.ListExtraFanartFileNamesAsync("ABC-123", Arg.Any<CancellationToken>())
-            .Returns(new List<string> { "01.jpg" });
-        libraryClient.ResolveLiveExtraFanartFilePathAsync("ABC-123", "01.jpg", Arg.Any<CancellationToken>())
+        libraryClient.ResolveExtraFanartFilePathAsync("ABC-123", 0, Arg.Any<CancellationToken>())
             .Returns("/library/ABC-123/extrafanart/01.jpg");
 
         var service = CreateService(factory, cache, libraryClient);

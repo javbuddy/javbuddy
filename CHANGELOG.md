@@ -17,6 +17,9 @@ Conventions:
 - **The browser keeps actor portraits instead of asking for them again on every page.** Where a page knows which version of a portrait it shows (the Actors grid, an actor's page, a movie's cast), the browser no longer checks with Javbuddy each time; a changed portrait still appears at once. A movie poster that comes straight from the remote cover is kept for five minutes, like the other posters.
 - **Posters of Wanted movies and the Image Cache task do less work on large libraries.** A movie without a folder used to be compared with every folder in the library on each poster request, and the Image Cache task also listed the library folders again every 30 seconds while it ran. Both now look the movie up directly, and the task lists the folders once per run.
 - **Library Rescan reads the MediaInfo setting only for movies it has to probe again**, not once for every movie.
+- **Actors without a portrait no longer cause a library search every time they are listed.** The search box, the cast search and the merge dialog looked through the `.actors` folders of all the actor's movies on each request. Javbuddy now remembers for five minutes that there is none, so an image you put into an `.actors` folder yourself can take that long to appear. An upload, a download, a new name or a new movie still counts at once.
+- **Scanning for and importing actors is faster on large libraries.** Each name found is looked up among your actors instead of being compared with every one of them.
+- **A movie's extra images load with half the folder reads.** The `extrafanart` folder was listed twice for every image.
 
 ### Fixed
 

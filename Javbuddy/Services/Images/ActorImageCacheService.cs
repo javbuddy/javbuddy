@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
@@ -17,7 +19,8 @@ public interface IActorImageCacheService
     /// <summary>The cached WebP file for this actor/variant, converting/caching it
     /// first if needed; for the source variant, the stored original bytes when there are any. Not
     /// found if no local image was found in any linked movie's ".actors" subfolder. A portrait already cached is served
-    /// without looking in the library for a newer one: <see cref="GetOrCreateBothAsync"/> does that.</summary>
+    /// without looking in the library for a newer one: <see cref="GetOrCreateBothAsync"/> does that. That an actor has none
+    /// is remembered for a few minutes (<see cref="MissingActorPortraits"/>).</summary>
     Task<ImageServingResult> GetOrCreateAsync(int actorId, string variant, CancellationToken ct = default);
 
     /// <summary>Generates/ensures both Thumb and Full cached WebP files in a single decode pass, from the actor's
@@ -72,6 +75,7 @@ public class ActorImageCacheService(
     IActorImageDataStore dataStore,
     ImageUploadSettings uploadSettings,
     InFlightImageConversions inFlightConversions,
+    MissingActorPortraits missingPortraits,
     DatabaseMaintenanceGate maintenanceGate) : IActorImageCacheService
 {
     public const string VariantThumb = "thumb";
@@ -98,7 +102,11 @@ public class ActorImageCacheService(
 
         if (await FindCachedAsync(actorId, variant, ct) is { } cached) return ImageServingResult.LocalFile(cached);
 
+        var searchKey = await GetSearchKeyAsync(actorId, ct);
+        if (searchKey is not null && missingPortraits.IsMissing(actorId, searchKey)) return ImageServingResult.LocalFileOrNotFound(null);
+
         var (thumbPath, fullPath) = await GetOrCreateBothAsync(actorId, ct);
+        if (searchKey is not null && thumbPath is null && fullPath is null) missingPortraits.Remember(actorId, searchKey);
         if (variant == VariantThumb) return ImageServingResult.LocalFileOrNotFound(thumbPath);
 
         // Building the cache may just have stored the source bytes.
@@ -202,69 +210,8 @@ public class ActorImageCacheService(
         // An unidentified placeholder has no real name to look a portrait up by; only an uploaded one counts.
         if (actor.IsPlaceholder) return (null, null);
 
-        var candidateNames = new List<string> { actor.DisplayName };
-        if (!string.IsNullOrWhiteSpace(actor.LastName))
-        {
-            candidateNames.Add(actor.WesternOrderName);
-        }
-        else if (!string.IsNullOrWhiteSpace(actor.FirstName))
-        {
-            var parts = actor.FirstName.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (parts.Length == 2)
-            {
-                candidateNames.Add($"{parts[1]} {parts[0]}");
-            }
-        }
-
-        if (!string.IsNullOrWhiteSpace(actor.JapaneseNameKanji))
-        {
-            var kanji = actor.JapaneseNameKanji.Trim();
-            candidateNames.Add(kanji);
-            var compactKanji = kanji.CompactName();
-            if (!string.Equals(compactKanji, kanji, StringComparison.OrdinalIgnoreCase))
-            {
-                candidateNames.Add(compactKanji);
-            }
-        }
-        if (!string.IsNullOrWhiteSpace(actor.JapaneseNameKana))
-        {
-            var kana = actor.JapaneseNameKana.Trim();
-            candidateNames.Add(kana);
-            var compactKana = kana.CompactName();
-            if (!string.Equals(compactKana, kana, StringComparison.OrdinalIgnoreCase))
-            {
-                candidateNames.Add(compactKana);
-            }
-        }
-        if (!string.IsNullOrWhiteSpace(actor.R18DevName))
-        {
-            var r18 = actor.R18DevName.Trim();
-            candidateNames.Add(r18);
-            var parts = r18.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (parts.Length == 2)
-            {
-                candidateNames.Add($"{parts[1]} {parts[0]}");
-            }
-        }
-        foreach (var alias in actor.Aliases)
-        {
-            if (!string.IsNullOrWhiteSpace(alias.Name))
-            {
-                var aliasName = alias.Name.Trim();
-                candidateNames.Add(aliasName);
-                var compact = aliasName.CompactName();
-                if (!string.Equals(compact, aliasName, StringComparison.OrdinalIgnoreCase))
-                {
-                    candidateNames.Add(compact);
-                }
-            }
-        }
-
-        var candidateCodes = await db.MovieActors
-            .Where(link => link.ActorId == actorId && link.Movie.Code != null)
-            .OrderByDescending(link => link.Movie.CreatedAt)
-            .Select(link => link.Movie.Code!)
-            .ToListAsync(ct);
+        var candidateNames = CandidateNames(actor);
+        var candidateCodes = await LoadCandidateCodesAsync(db, actorId, ct);
 
         string? srcPath = null;
         string? sourceCode = null;
@@ -413,6 +360,100 @@ public class ActorImageCacheService(
         cacheMaintenance.ReportWritten(addedBytes);
 
         return (destThumbPath, resultFullPath);
+    }
+
+    /// <summary>What the lookup for this actor's portrait goes by, as a key for <see cref="MissingActorPortraits"/>: the
+    /// names, the movies and the images already stored. Null when there is no library search to save.</summary>
+    private async Task<string?> GetSearchKeyAsync(int actorId, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var actor = await db.Actors.AsNoTracking().Include(a => a.Aliases).FirstOrDefaultAsync(a => a.Id == actorId, ct);
+        if (actor is null || actor.IsPlaceholder) return null;
+
+        var codes = await LoadCandidateCodesAsync(db, actorId, ct);
+        if (codes.Count == 0) return null;
+
+        var images = await db.ActorImages.AsNoTracking()
+            .Where(a => a.ActorId == actorId)
+            .OrderBy(a => a.Id)
+            .Select(a => new { a.StorageId, a.UpdatedAt })
+            .ToListAsync(ct);
+        // Hashed, as an actor can have hundreds of movies.
+        var parts = CandidateNames(actor)
+            .Append("|").Concat(codes)
+            .Append("|").Concat(images.Select(i => $"{i.StorageId:N}@{i.UpdatedAt.Ticks}"));
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', parts))));
+    }
+
+    private static Task<List<string>> LoadCandidateCodesAsync(AppDbContext db, int actorId, CancellationToken ct) =>
+        db.MovieActors
+            .Where(link => link.ActorId == actorId && link.Movie.Code != null)
+            .OrderByDescending(link => link.Movie.CreatedAt)
+            .Select(link => link.Movie.Code!)
+            .ToListAsync(ct);
+
+    /// <summary>Every name the actor's file in a ".actors" folder can have.</summary>
+    private static List<string> CandidateNames(Actor actor)
+    {
+        var candidateNames = new List<string> { actor.DisplayName };
+        if (!string.IsNullOrWhiteSpace(actor.LastName))
+        {
+            candidateNames.Add(actor.WesternOrderName);
+        }
+        else if (!string.IsNullOrWhiteSpace(actor.FirstName))
+        {
+            var parts = actor.FirstName.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (parts.Length == 2)
+            {
+                candidateNames.Add($"{parts[1]} {parts[0]}");
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(actor.JapaneseNameKanji))
+        {
+            var kanji = actor.JapaneseNameKanji.Trim();
+            candidateNames.Add(kanji);
+            var compactKanji = kanji.CompactName();
+            if (!string.Equals(compactKanji, kanji, StringComparison.OrdinalIgnoreCase))
+            {
+                candidateNames.Add(compactKanji);
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(actor.JapaneseNameKana))
+        {
+            var kana = actor.JapaneseNameKana.Trim();
+            candidateNames.Add(kana);
+            var compactKana = kana.CompactName();
+            if (!string.Equals(compactKana, kana, StringComparison.OrdinalIgnoreCase))
+            {
+                candidateNames.Add(compactKana);
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(actor.R18DevName))
+        {
+            var r18 = actor.R18DevName.Trim();
+            candidateNames.Add(r18);
+            var parts = r18.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (parts.Length == 2)
+            {
+                candidateNames.Add($"{parts[1]} {parts[0]}");
+            }
+        }
+        foreach (var alias in actor.Aliases)
+        {
+            if (!string.IsNullOrWhiteSpace(alias.Name))
+            {
+                var aliasName = alias.Name.Trim();
+                candidateNames.Add(aliasName);
+                var compact = aliasName.CompactName();
+                if (!string.Equals(compact, aliasName, StringComparison.OrdinalIgnoreCase))
+                {
+                    candidateNames.Add(compact);
+                }
+            }
+        }
+
+        return candidateNames;
     }
 
     public async Task<bool> HasCustomImageAsync(int actorId, CancellationToken ct = default)
