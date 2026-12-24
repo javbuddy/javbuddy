@@ -12,6 +12,8 @@ A fix that makes Javbuddy do what its documentation already says (refusing a val
 
 ## What SemVer protects
 
+For contributors: the routes and schemas of `/api/v1` and the MCP tools are committed as snapshots, and a test fails when one changes; see [Contract snapshots](../CONTRIBUTING.md#contract-snapshots) for how to accept an addition.
+
 ### The JSON API (`/api/v1`)
 
 The routes, parameters, request bodies, response shapes and status codes of `/api/v1`, as documented in its interactive reference at `/api/docs` (the OpenAPI document at `/api/v1/openapi.json`) and the conventions in [Architecture › Public API](architecture.md#public-api-adapter-layer). Within `/api/v1` only additive changes are made:
