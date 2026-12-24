@@ -10,8 +10,8 @@ namespace Javbuddy.Services.Backups;
 /// stands in for the pre-restore one, since both would hold the same data.</summary>
 public static class DatabaseStartup
 {
-    /// <summary>False when the app must not start: the database was migrated by a newer build, the backup before an
-    /// upgrade failed, or a failed restore left the database set aside (all logged, with no data lost).</summary>
+    /// <summary>False when the app must not start: the database was migrated by a newer build, an upgrade or the
+    /// backup before it failed, or a failed restore left the database set aside (all logged, with no data lost).</summary>
     public static async Task<bool> PrepareAsync(
         IDbContextFactory<AppDbContext> factory, BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct = default)
     {
@@ -32,7 +32,14 @@ public static class DatabaseStartup
         {
             var kept = await BackupRestoreApplier.KeepPreUpgradeBackupAsync(location, time, logger, token);
             keptBeforeUpgrade = true;
-            logger.LogWarning("Backed up the database before upgrading it: {Path}.", kept);
+            if (kept.Reused)
+            {
+                logger.LogWarning("The database is unchanged since an earlier start backed it up before upgrading it, so that backup is kept: {Path}.", kept.Path);
+            }
+            else
+            {
+                logger.LogWarning("Backed up the database before upgrading it: {Path}.", kept.Path);
+            }
         };
 
         await using (var db = await factory.CreateDbContextAsync(ct))

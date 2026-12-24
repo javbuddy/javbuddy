@@ -439,7 +439,7 @@ The once-a-minute scheduler check and the `/metrics` gauge refresh aren't traced
 
 ### Metrics (Prometheus)
 
-`/metrics` serves Prometheus metrics (text exposition format), unauthenticated, like the health probes: ASP.NET Core, HttpClient, .NET runtime and EF Core instrumentation from OpenTelemetry, plus Javbuddy's own series below. Its own series' names and labels are a stable contract from 1.0 on; a rename is a breaking change and is listed in the CHANGELOG (see [Compatibility and versioning](compatibility.md#health-and-metrics) for what exactly is covered). Only counters end in `_total`. A counter or histogram appears once it has recorded something, and a gauge marked *absent* has no sample until there is a value. Library counts are refreshed in the background while something scrapes: the movie and actor counts every minute, so they can lag a few minutes behind; library composition, image cache size and last backup at most once an hour, since each reads every file, archive or movie file to work out, so they can lag up to an hour (a backup Javbuddy makes, imports, deletes or prunes still updates the last-backup age at once).
+`/metrics` serves Prometheus metrics (text exposition format), unauthenticated, like the health probes: ASP.NET Core, HttpClient, .NET runtime and EF Core instrumentation from OpenTelemetry, plus Javbuddy's own series below. Its own series' names and labels are a stable contract from 1.0 on; a rename is a breaking change and is listed in the CHANGELOG (see [Compatibility and versioning](compatibility.md#health-and-metrics) for what exactly is covered). Only counters end in `_total`. A counter or histogram appears once it has recorded something (except the scheduled task runs, which start at 0 for every task and outcome), and a gauge marked *absent* has no sample until there is a value. Library counts are refreshed in the background while something scrapes: the movie and actor counts every minute, so they can lag a few minutes behind; library composition, image cache size and last backup at most once an hour, since each reads every file, archive or movie file to work out, so they can lag up to an hour (a backup Javbuddy makes, imports, deletes or prunes still updates the last-backup age at once).
 
 | Series | Type | Labels | Meaning |
 |---|---|---|---|
@@ -452,8 +452,8 @@ The once-a-minute scheduler check and the `/metrics` gauge refresh aren't traced
 | `javbuddy_image_cache_bytes` | gauge | | Total size of the image cache. |
 | `javbuddy_image_cache_conversions_total` | counter | | On-demand image cache conversions. |
 | `javbuddy_last_backup_age_seconds` | gauge | | Seconds since the newest database backup; absent when there is none. |
-| `javbuddy_scheduled_task_runs_total` | counter | `task`, `outcome` | Scheduled task runs. |
-| `javbuddy_scheduled_task_duration_seconds` | histogram | `task` | Scheduled task run time. |
+| `javbuddy_scheduled_task_runs_total` | counter | `task`, `outcome` (`succeeded`, `failed`, `cancelled`, `interrupted`) | Finished scheduled task runs; see [Task run outcomes](#task-run-outcomes). |
+| `javbuddy_scheduled_task_duration_seconds` | histogram | `task` | Scheduled task run time, whatever the outcome. |
 | `javbuddy_scheduled_task_last_success_timestamp_seconds` | gauge | `task` | Unix time of each task's last successful run; absent for a task that never succeeded. |
 | `javbuddy_torrent_grabs_total` | counter | `outcome` | Torrent grab attempts. |
 | `javbuddy_vr_merge_jobs_total` | counter | `outcome` | VR part-merge jobs. |
@@ -474,6 +474,12 @@ The once-a-minute scheduler check and the `/metrics` gauge refresh aren't traced
 | `javbuddy_ffmpeg_binary_info` | gauge | `version` | Constant 1, labelled with the ffmpeg version; absent when it couldn't be read. |
 
 Every series also carries the exporter's `otel_scope_name="Javbuddy"` label, and `target_info` carries the service name (see `OTEL_SERVICE_NAME` above).
+
+#### Task run outcomes
+
+A run is `succeeded`, `failed` (the task threw an error), `cancelled` (stopped from System > Tasks) or `interrupted` (cut off by Javbuddy stopping), as in the task history. To alert on errors, match `outcome="failed"` rather than everything but `succeeded`.
+
+A run is counted when it ends, so like any counter the counts start again from zero when Javbuddy restarts. A run left unfinished by a crash, a kill or a power cut is counted as `interrupted` once, at the next start, and adds nothing to the duration histogram. That count is already there at the first scrape after the start, so `increase()` can miss it; `javbuddy_scheduled_task_runs_total{outcome="interrupted"} > 0` finds it until the next restart. A run cut off by a normal shutdown is counted by the process that is stopping, so a scrape will rarely see it; the task history still lists it. Marking a stuck run as failed on System > Tasks isn't counted.
 
 ---
 

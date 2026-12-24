@@ -21,6 +21,30 @@ public static class BackupArchive
     /// <summary>The path of a scratch folder that doesn't exist yet, for a caller that must know it before it does.</summary>
     public static string NewWorkFolderPath(string parent) => Path.Combine(parent, ".tmp-" + Guid.NewGuid().ToString("N"));
 
+    /// <summary>Deletes the scratch folders a killed process left in <paramref name="parent"/>, apart from those whose name
+    /// <paramref name="inUse"/> knows. Only for a caller that has made none of its own yet.</summary>
+    public static void RemoveLeftoverWorkFolders(string parent, ILogger logger, Func<string, bool>? inUse = null)
+    {
+        if (!Directory.Exists(parent))
+        {
+            return;
+        }
+
+        foreach (var folder in Directory.EnumerateDirectories(parent, ".tmp-*"))
+        {
+            if (inUse?.Invoke(Path.GetFileName(folder)) == true) continue;
+            try
+            {
+                Directory.Delete(folder, recursive: true);
+                logger.LogInformation("Removed leftover backup scratch folder {Folder}.", Path.GetFileName(folder));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(ex, "Could not remove leftover backup scratch folder {Folder}.", folder);
+            }
+        }
+    }
+
     public static string FileName(BackupKind kind, DateTime utc, int duplicate = 0) =>
         $"{FilePrefix}{KindName(kind)}-{utc:yyyyMMdd-HHmmss}{(duplicate > 0 ? $"-{duplicate}" : "")}.zip";
 
@@ -114,6 +138,26 @@ public static class BackupArchive
             }
             await destination.WriteAsync(buffer.AsMemory(0, read), ct);
         }
+    }
+
+    /// <summary>True when the archive is one this build can restore and its database holds the same data as the snapshot at
+    /// <paramref name="snapshotPath"/> (<see cref="SnapshotComparer"/>). Unpacks nothing to disk.</summary>
+    public static async Task<bool> HoldsSameDatabaseAsync(string zipPath, string snapshotPath, CancellationToken ct)
+    {
+        if (ReadManifest(zipPath) is not { FormatVersion: <= BackupManifest.CurrentFormatVersion })
+        {
+            return false;
+        }
+
+        using var zip = ZipFile.OpenRead(zipPath);
+        var entry = zip.GetEntry(DatabaseEntryName)!;
+        await using var snapshot = File.OpenRead(snapshotPath);
+        if (entry.Length != snapshot.Length)
+        {
+            return false;
+        }
+        await using var database = entry.Open();
+        return await SnapshotComparer.HoldSameDataAsync(database, snapshot, ct);
     }
 
     private static bool HasExpectedEntries(ZipArchive zip) =>

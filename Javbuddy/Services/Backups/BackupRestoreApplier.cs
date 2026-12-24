@@ -202,10 +202,13 @@ public static class BackupRestoreApplier
 
     /// <summary>Keeps the database as it is before this build migrates it: a <c>pre-upgrade</c> backup archive (on
     /// SQLite, a plain copy of its files in a <c>pre-upgrade-files-*</c> folder if it can't be snapshotted). Written
-    /// whether or not automatic backups are on. Returns where it was kept; throws when nothing could be kept, and then
-    /// the database must not be migrated.</summary>
-    public static Task<string> KeepPreUpgradeBackupAsync(BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct = default)
+    /// whether or not automatic backups are on. If a <c>pre-upgrade</c> backup already holds exactly what the new one
+    /// would (an upgrade that keeps failing), that one is kept instead. Returns where it was kept; throws when nothing
+    /// could be kept, and then the database must not be migrated.</summary>
+    public static Task<KeptBackup> KeepPreUpgradeBackupAsync(BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct = default)
     {
+        // Nothing else would when every start is killed while it writes the backup: they'd pile up until the disk is full.
+        BackupArchive.RemoveLeftoverWorkFolders(location.Folder, logger);
         ThrowIfNoRoomForSqliteBackup(location, DiskSpaceGuard.VolumeOf);
         return KeepBackupAsync(BackupKind.PreUpgrade, location, time, logger, ct);
     }
@@ -233,7 +236,31 @@ public static class BackupRestoreApplier
         }
     }
 
-    private static async Task<string> KeepBackupAsync(BackupKind kind, BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct)
+    /// <summary>The newest pre-upgrade backup whose database holds the same data as <paramref name="snapshot"/>, or null.
+    /// Each candidate is read to its end and compared page by page, so a damaged or incomplete archive never matches.</summary>
+    private static async Task<string?> FindSamePreUpgradeBackupAsync(string folder, string snapshot, ILogger logger, CancellationToken ct)
+    {
+        var candidates = Directory.EnumerateFiles(folder, "*.zip")
+            .Where(path => BackupArchive.ParseKind(Path.GetFileName(path)) == BackupKind.PreUpgrade)
+            .OrderByDescending(Path.GetFileName, StringComparer.Ordinal);
+        foreach (var path in candidates)
+        {
+            try
+            {
+                if (await BackupArchive.HoldsSameDatabaseAsync(path, snapshot, ct))
+                {
+                    return path;
+                }
+            }
+            catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                logger.LogWarning(ex, "Could not read the earlier backup {Path}; it won't be reused.", path);
+            }
+        }
+        return null;
+    }
+
+    private static async Task<KeptBackup> KeepBackupAsync(BackupKind kind, BackupLocation location, TimeProvider time, ILogger logger, CancellationToken ct)
     {
         Directory.CreateDirectory(location.Folder);
         var work = BackupArchive.CreateWorkFolder(location.Folder);
@@ -241,6 +268,10 @@ public static class BackupRestoreApplier
         {
             var snapshot = Path.Combine(work.FullName, BackupArchive.DatabaseEntryName);
             await BackupDatabase.SnapshotAsync(location, snapshot, ct);
+            if (kind == BackupKind.PreUpgrade && await FindSamePreUpgradeBackupAsync(location.Folder, snapshot, logger, ct) is { } same)
+            {
+                return new KeptBackup(same, Reused: true);
+            }
             var manifest = await BuildManifestAsync(snapshot, time.GetUtcNow().UtcDateTime, ct);
 
             // Built in the scratch folder and moved, so an interrupted write never leaves a half archive in the list.
@@ -248,26 +279,88 @@ public static class BackupRestoreApplier
             await BackupArchive.CreateAsync(zip, snapshot, manifest, ct);
             var target = BackupService.UniquePath(location.Folder, kind, manifest.CreatedUtc);
             File.Move(zip, target);
-            return target;
+            return new KeptBackup(target, Reused: false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException && location.Provider == DatabaseProvider.Sqlite)
         {
             var kindName = BackupArchive.KindName(kind);
             logger.LogWarning(ex, "Could not snapshot the current database; keeping a plain copy of its files as the {Kind} backup.", kindName);
-            var copy = Directory.CreateDirectory(Path.Combine(location.Folder, $"{kindName}-files-{time.GetUtcNow().UtcDateTime:yyyyMMdd-HHmmss}"));
-            foreach (var suffix in new[] { "", "-wal", "-shm" })
+            // Closes this process's connections, so the write-ahead log is in the main file where it can be.
+            SqliteConnection.ClearAllPools();
+            if (kind == BackupKind.PreUpgrade && await FindSamePlainCopyAsync(location, logger, ct) is { } same)
             {
-                if (File.Exists(location.DatabasePath + suffix))
+                return new KeptBackup(same, Reused: true);
+            }
+            var copy = Directory.CreateDirectory(Path.Combine(location.Folder, $"{kindName}-files-{time.GetUtcNow().UtcDateTime:yyyyMMdd-HHmmss}"));
+            try
+            {
+                foreach (var suffix in new[] { "", "-wal", "-shm" })
                 {
-                    File.Copy(location.DatabasePath + suffix, Path.Combine(copy.FullName, Path.GetFileName(location.DatabasePath) + suffix), overwrite: true);
+                    if (File.Exists(location.DatabasePath + suffix))
+                    {
+                        File.Copy(location.DatabasePath + suffix, Path.Combine(copy.FullName, Path.GetFileName(location.DatabasePath) + suffix), overwrite: true);
+                    }
                 }
             }
+            catch (Exception)
+            {
+                // Half a copy (a full disk) is no backup, and each restart would leave another.
+                TryDeleteFolder(copy.FullName, logger);
+                throw;
+            }
             logger.LogWarning("The current database files were copied to {Folder}.", copy.FullName);
-            return copy.FullName;
+            return new KeptBackup(copy.FullName, Reused: false);
         }
         finally
         {
             work.Delete(recursive: true);
+        }
+    }
+
+    /// <summary>The newest plain copy an earlier start kept that holds the same data as the database now, or null. Only
+    /// compares databases without a write-ahead log, whose file is all there is.</summary>
+    private static async Task<string?> FindSamePlainCopyAsync(BackupLocation location, ILogger logger, CancellationToken ct)
+    {
+        static bool HasLog(string path) => new FileInfo(path + "-wal") is { Exists: true, Length: > 0 };
+
+        if (!File.Exists(location.DatabasePath) || HasLog(location.DatabasePath))
+        {
+            return null;
+        }
+        foreach (var folder in Directory.EnumerateDirectories(location.Folder, $"{BackupArchive.KindName(BackupKind.PreUpgrade)}-files-*")
+            .OrderByDescending(Path.GetFileName, StringComparer.Ordinal))
+        {
+            var copy = Path.Combine(folder, Path.GetFileName(location.DatabasePath));
+            if (!File.Exists(copy) || HasLog(copy))
+            {
+                continue;
+            }
+            try
+            {
+                await using var first = File.OpenRead(copy);
+                await using var second = File.OpenRead(location.DatabasePath);
+                if (first.Length == second.Length && await SnapshotComparer.HoldSameDataAsync(first, second, ct))
+                {
+                    return folder;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(ex, "Could not compare the database with the earlier copy in {Path}; it won't be reused.", folder);
+            }
+        }
+        return null;
+    }
+
+    private static void TryDeleteFolder(string path, ILogger logger)
+    {
+        try
+        {
+            Directory.Delete(path, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Could not remove {Path}.", path);
         }
     }
 
@@ -308,3 +401,6 @@ public static class BackupRestoreApplier
         }
     }
 }
+
+/// <summary>Where the database was kept, and whether that is a backup an earlier start made.</summary>
+public sealed record KeptBackup(string Path, bool Reused);

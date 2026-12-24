@@ -281,6 +281,215 @@ public sealed class DatabaseStartupTests : IDisposable
         }
     }
 
+    /// <summary>The last migration that rebuilds a table: SQLite commits it partway, so one killed there can't run again.</summary>
+    private const string RebuildingMigration = "20261222191433_DropTorrentDownloadSourceUrl";
+
+    /// <summary>What a kill between that migration's two halves leaves: the copy it was filling is committed.</summary>
+    private const string HalfOfRebuildingMigration = "CREATE TABLE \"ef_temp_TorrentDownloads\" (\"Id\" INTEGER NOT NULL PRIMARY KEY);";
+
+    /// <summary>Docker restarts an app whose upgrade fails, over and over. The database is the same every time, so the first
+    /// backup is enough, also when the upgrade was killed and left its lock.</summary>
+    [Fact]
+    public async Task Sqlite_UpgradeThatKeepsFailing_IsBackedUpOnce()
+    {
+        using var env = new BackupTestEnvironment(migrateTo: Before(RebuildingMigration));
+        await env.AddTagsAsync(3);
+        await ExecuteAsync(env, HalfOfRebuildingMigration);
+
+        Assert.False(await StartAsync(env));
+        var backup = Assert.Single(await env.Service.ListAsync());
+        Assert.False(await StartAsync(env));
+        await LeaveMigrationLockAsync(env);
+        Assert.False(await StartAsync(env));
+
+        Assert.Equal(backup, Assert.Single(await env.Service.ListAsync()));
+        Assert.Empty(Directory.EnumerateDirectories(env.Location.Folder));
+    }
+
+    /// <summary>A killed upgrade that is simply run again: no second backup, and the upgrade finishes.</summary>
+    [Fact]
+    public async Task Sqlite_UpgradeKilledBeforeItChangedAnything_ReusesItsBackupAndFinishes()
+    {
+        using var env = new BackupTestEnvironment(migrateTo: SqliteMigrations[^2]);
+        await env.AddTagsAsync(3);
+        await BackupRestoreApplier.KeepPreUpgradeBackupAsync(env.Location, env.Time, NullLogger.Instance);
+        await LeaveMigrationLockAsync(env);
+
+        Assert.True(await StartAsync(env));
+
+        Assert.Single(await env.Service.ListAsync());
+        await using var db = env.Factory.CreateDbContext();
+        Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+    }
+
+    /// <summary>The backup from before the first attempt is the one that helps, so a partly upgraded database gets its own
+    /// and never passes for it.</summary>
+    [Fact]
+    public async Task Sqlite_UpgradeKilledPartway_KeepsTheBackupFromBeforeIt_AndThatRestores()
+    {
+        using var env = new BackupTestEnvironment(migrateTo: Before(RebuildingMigration));
+        await env.AddTagsAsync(3);
+        var before = await BackupRestoreApplier.KeepPreUpgradeBackupAsync(env.Location, env.Time, NullLogger.Instance);
+        await ExecuteAsync(env, HalfOfRebuildingMigration);
+        await LeaveMigrationLockAsync(env);
+
+        Assert.False(await StartAsync(env));
+        Assert.False(await StartAsync(env));
+
+        Assert.Equal(2, (await env.Service.ListAsync()).Count);
+        Assert.True(File.Exists(before.Path));
+
+        Assert.True((await env.Service.StageRestoreAsync(Path.GetFileName(before.Path))).Success);
+        Assert.True(await StartAsync(env));
+        Assert.Equal(3, await env.TagCountAsync());
+    }
+
+    /// <summary>Going back to the old version, using it and upgrading again: the first backup lacks what changed since.</summary>
+    [Fact]
+    public async Task Sqlite_DatabaseChangedSinceTheBackup_IsBackedUpAgain()
+    {
+        using var env = new BackupTestEnvironment(migrateTo: SqliteMigrations[^2]);
+        await env.AddTagsAsync(3);
+        var first = await BackupRestoreApplier.KeepPreUpgradeBackupAsync(env.Location, env.Time, NullLogger.Instance);
+        // The same number of rows, and the same size.
+        await ExecuteAsync(env, "UPDATE Tags SET Name = 'Gat 1' WHERE Name = 'Tag 1';");
+
+        var second = await BackupRestoreApplier.KeepPreUpgradeBackupAsync(env.Location, env.Time, NullLogger.Instance);
+
+        Assert.False(second.Reused);
+        Assert.NotEqual(first.Path, second.Path);
+        Assert.Equal(2, (await env.Service.ListAsync()).Count);
+    }
+
+    [Theory]
+    [InlineData("truncated")]
+    [InlineData("damaged")]
+    [InlineData("other kind")]
+    public async Task Sqlite_UnusableEarlierBackup_IsNotReused(string problem)
+    {
+        using var env = new BackupTestEnvironment(migrateTo: SqliteMigrations[^2]);
+        await env.AddTagsAsync(3);
+        var (first, _) = await BackupRestoreApplier.KeepPreUpgradeBackupAsync(env.Location, env.Time, NullLogger.Instance);
+        var bytes = await File.ReadAllBytesAsync(first);
+        switch (problem)
+        {
+            case "truncated":
+                await File.WriteAllBytesAsync(first, bytes[..(bytes.Length / 2)]);
+                break;
+            case "damaged":
+                // Inside the compressed database, which comes first in the archive.
+                bytes.AsSpan(bytes.Length / 2, 16).Fill(0xFF);
+                await File.WriteAllBytesAsync(first, bytes);
+                break;
+            case "other kind":
+                // Retention deletes automatic backups, so one can't stand in for the upgrade's.
+                File.Move(first, first.Replace("pre-upgrade", "auto", StringComparison.Ordinal));
+                break;
+        }
+
+        var second = await BackupRestoreApplier.KeepPreUpgradeBackupAsync(env.Location, env.Time, NullLogger.Instance);
+
+        Assert.False(second.Reused);
+        Assert.Equal(3, BackupArchive.ReadManifest(second.Path)!.Tags);
+    }
+
+    /// <summary>What a process killed while it wrote the backup leaves. Every start may be, so they'd fill the disk.</summary>
+    [Fact]
+    public async Task Sqlite_ScratchFolderOfAKilledStart_IsRemovedBeforeTheBackup()
+    {
+        using var env = new BackupTestEnvironment(migrateTo: SqliteMigrations[^2]);
+        await env.AddTagsAsync(3);
+        var leftover = Directory.CreateDirectory(Path.Combine(env.Location.Folder, ".tmp-deadbeef")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(leftover, "Javbuddy.db"), "partial");
+        var pending = Directory.CreateDirectory(env.Location.PendingFolder).FullName;
+
+        await BackupRestoreApplier.KeepPreUpgradeBackupAsync(env.Location, env.Time, NullLogger.Instance);
+
+        Assert.False(Directory.Exists(leftover));
+        Assert.True(Directory.Exists(pending));
+        Assert.Single(await env.Service.ListAsync());
+    }
+
+    /// <summary>Where SQLite can't write the snapshot (a backup folder on a network share), the plain copy is reused too.</summary>
+    [Fact]
+    public async Task Sqlite_PlainCopyInsteadOfASnapshot_IsMadeAgainOnlyWhenTheDatabaseChanged()
+    {
+        using var env = new BackupTestEnvironment(migrateTo: SqliteMigrations[^2]);
+        await env.AddTagsAsync(3);
+        var location = env.Location with { ConnectionString = $"Data Source={Path.Combine(root.FullName, "missing", "x.db")}" };
+
+        var first = await BackupRestoreApplier.KeepPreUpgradeBackupAsync(location, env.Time, NullLogger.Instance);
+        await LeaveMigrationLockAsync(env);
+        await ExecuteAsync(env, "DELETE FROM __EFMigrationsLock;");
+        env.Time.Advance(TimeSpan.FromMinutes(1));
+        var unchanged = await BackupRestoreApplier.KeepPreUpgradeBackupAsync(location, env.Time, NullLogger.Instance);
+        await ExecuteAsync(env, "UPDATE Tags SET Name = 'Gat 1' WHERE Name = 'Tag 1';");
+        var changed = await BackupRestoreApplier.KeepPreUpgradeBackupAsync(location, env.Time, NullLogger.Instance);
+
+        Assert.False(first.Reused);
+        Assert.Equal(first with { Reused = true }, unchanged);
+        Assert.False(changed.Reused);
+        Assert.Equal(2, Directory.GetDirectories(env.Location.Folder, "pre-upgrade-files-*").Length);
+    }
+
+    [PostgresFact]
+    public async Task Postgres_UnchangedDatabase_ReusesItsBackup_AndAChangedOneDoesNot()
+    {
+        var migrations = MigrationsOf(OpenPostgres(TestPostgres.ServerConnectionString!));
+        var (location, service, factory) = await CreatePostgresAtAsync(migrations[^2]);
+        await AddTagsAsync(factory, "Before upgrade", 300);
+
+        var first = await BackupRestoreApplier.KeepPreUpgradeBackupAsync(location, time, NullLogger.Instance);
+        var unchanged = await BackupRestoreApplier.KeepPreUpgradeBackupAsync(location, time, NullLogger.Instance);
+        await AddTagsAsync(factory, "Added", 1);
+        var changed = await BackupRestoreApplier.KeepPreUpgradeBackupAsync(location, time, NullLogger.Instance);
+
+        Assert.Equal(first with { Reused = true }, unchanged);
+        Assert.False(changed.Reused);
+        Assert.Equal(2, (await service.ListAsync()).Count);
+    }
+
+    /// <summary>A backup an earlier version made after an interrupted upgrade holds that upgrade's lock.</summary>
+    [PostgresFact]
+    public async Task Postgres_RestoreOfABackupHoldingAMigrationLock_DoesNotWaitForIt()
+    {
+        var (location, service, factory) = await CreatePostgresAtAsync(migration: null);
+        using (var sqlite = new BackupTestEnvironment(migrateTo: SqliteMigrations[^2]))
+        {
+            await sqlite.AddTagsAsync(4);
+            await LeaveMigrationLockAsync(sqlite);
+            var backup = await sqlite.Service.CreateAsync(BackupKind.Manual);
+            await using var archive = File.OpenRead(Path.Combine(sqlite.Location.Folder, backup.FileName));
+            Assert.True((await service.ImportAsync(archive)).Success);
+        }
+        Assert.True((await service.StageRestoreAsync((await service.ListAsync()).Single().FileName)).Success);
+
+        Assert.True(await DatabaseStartup.PrepareAsync(factory, location, time, NullLogger.Instance).WaitAsync(TimeSpan.FromMinutes(1)));
+
+        Assert.False(service.RestorePending);
+        await using var db = factory.CreateDbContext();
+        Assert.Equal(4, await db.Tags.CountAsync());
+    }
+
+    private static string Before(string migration) => SqliteMigrations.TakeWhile(m => m != migration).Last();
+
+    /// <summary>With a limit, so that a start waiting for a lock fails the test instead of hanging it.</summary>
+    private static Task<bool> StartAsync(BackupTestEnvironment env) =>
+        DatabaseStartup.PrepareAsync(env.Factory, env.Location, env.Time, NullLogger.Instance).WaitAsync(TimeSpan.FromMinutes(1));
+
+    /// <summary>What EF Core writes before it migrates, and a kill leaves.</summary>
+    private static Task LeaveMigrationLockAsync(BackupTestEnvironment env) =>
+        ExecuteAsync(env, "INSERT INTO __EFMigrationsLock (Id, Timestamp) VALUES (1, '2026-11-01 03:59:00+00:00');");
+
+    private static async Task ExecuteAsync(BackupTestEnvironment env, string sql)
+    {
+        await using var connection = new SqliteConnection(env.Location.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync();
+    }
+
     private static List<string> MigrationsOf(AppDbContext db)
     {
         using (db)
