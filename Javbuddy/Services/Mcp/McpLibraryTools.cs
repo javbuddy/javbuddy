@@ -20,6 +20,7 @@ public sealed class McpLibraryTools(
     ITagService tags,
     IR18DevReleaseBrowseService browse,
     ILibraryCodeMatcher matcher,
+    IMovieGridQueryService grid,
     IMovieDiscoveryService discovery,
     IMovieDetailQueryService details)
 {
@@ -64,7 +65,7 @@ public sealed class McpLibraryTools(
         [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>
         await McpPaging.PageAsync(
-            take, t => ApiCatalogOperations.GetActorMissingReleasesAsync(actorId, skip, t, actors, filmography, PathBase, ct), "missing releases");
+            take, t => ApiCatalogOperations.GetActorMissingReleasesAsync(actorId, skip, t, actors, filmography, grid, PathBase, ct), "missing releases");
 
     [McpServerTool(Name = "list_tags", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<TagItem>))]
@@ -89,7 +90,7 @@ public sealed class McpLibraryTools(
 
     [McpServerTool(Name = "browse_catalog", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<CatalogRelease>))]
-    [Description("Browse the imported r18.dev catalog, newest first, each release with its library status, one page at a time. A deep skip gets slower, and skip is at most 5000.")]
+    [Description("Browse the imported r18.dev catalog, newest first, each release with its library status as check_codes gives it (got, wanted, downloading, deleted or untracked), one page at a time. A deep skip gets slower, and skip is at most 5000.")]
     public async Task<CallToolResult> BrowseCatalog(
         [Description("Text in the code (hyphens and spaces ignored) or either title.")] string? query = null,
         [Description("A code prefix such as MIDE, matched whole.")] string? codePrefix = null,
@@ -97,7 +98,7 @@ public sealed class McpLibraryTools(
         [Description("An r18.dev category name.")] string? genre = null,
         [Description("The earliest release year.")] int? yearFrom = null,
         [Description("The latest release year.")] int? yearTo = null,
-        [Description("all (default), untracked, wanted or got.")] McpCatalogStatus? status = null,
+        [Description("all (default), untracked, wanted (tracked but not owned yet, so its items say wanted or downloading) or got.")] McpCatalogStatus? status = null,
         [Description("VR releases: any (default), only or exclude.")] McpCatalogFlag? vr = null,
         [Description("Compilations: any (default), only or exclude.")] McpCatalogFlag? compilation = null,
         [Description("Also list releases matching a movie that was deleted from the library (default false).")] bool? includeDeleted = null,
@@ -109,18 +110,19 @@ public sealed class McpLibraryTools(
             t => ApiCatalogOperations.BrowseAsync(
                 new CatalogBrowseQuery(query, codePrefix, studio, genre, yearFrom, yearTo, McpResolvers.Name(status), McpResolvers.Name(vr), McpResolvers.Name(compilation), includeDeleted, skip, t),
                 browse,
+                grid,
                 PathBase,
                 ct),
             "releases");
 
     [McpServerTool(Name = "get_catalog_release", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(CatalogReleaseDetail))]
-    [Description("Everything the imported r18.dev catalog has on one release, and whether the library has it.")]
+    [Description("Everything the imported r18.dev catalog has on one release, and its library status as check_codes gives it.")]
     public async Task<CallToolResult> GetCatalogRelease(
         [Description("The release code.")] string code,
         CancellationToken ct = default) =>
         McpToolResults.From(
-            await ApiCatalogOperations.GetReleaseAsync(code, browse, matcher, PathBase, ct),
+            await ApiCatalogOperations.GetReleaseAsync(code, browse, matcher, grid, PathBase, ct),
             r => $"{r.Code}: {r.Title ?? "(no title)"}.");
 
     [McpServerTool(Name = "list_discovery_candidates", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,

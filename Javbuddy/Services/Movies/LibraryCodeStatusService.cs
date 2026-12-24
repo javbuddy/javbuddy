@@ -16,6 +16,25 @@ public enum LibraryCodeState
     Deleted,
 }
 
+/// <summary>The one rule for a code's <see cref="LibraryCodeState"/>, shared by <see cref="LibraryCodeStatusService"/>
+/// and the API's catalog reads so the two can't disagree.</summary>
+public static class LibraryCodeStates
+{
+    /// <summary>The state of a code that matched <paramref name="tracked"/>, or else a deleted movie
+    /// (<paramref name="deleted"/>), or else nothing. <paramref name="downloading"/> is what
+    /// <see cref="GetDownloadingCodesAsync"/> read.</summary>
+    public static LibraryCodeState Of(TrackedMovieRef? tracked, bool deleted, IReadOnlySet<string> downloading) =>
+        tracked is null ? (deleted ? LibraryCodeState.Deleted : LibraryCodeState.Untracked)
+        : tracked.Status == MovieStatus.Got ? LibraryCodeState.Got
+        : tracked.Code is not null && downloading.Contains(tracked.Code) ? LibraryCodeState.Downloading
+        : LibraryCodeState.Wanted;
+
+    /// <summary>The codes with an active torrent, in one query; none, without a query, when no movie in
+    /// <paramref name="tracked"/> is wanted.</summary>
+    public static async Task<IReadOnlySet<string>> GetDownloadingCodesAsync(IEnumerable<TrackedMovieRef?> tracked, IMovieGridQueryService gridQueries, CancellationToken ct = default) =>
+        tracked.Any(m => m?.Status == MovieStatus.Missing) ? await gridQueries.GetDownloadingCodesAsync(ct) : new HashSet<string>();
+}
+
 /// <summary>One input code's status. <see cref="MatchedCode"/> is the tracked movie's code (or the deleted movie's, for
 /// <see cref="LibraryCodeState.Deleted"/>), null when nothing matched. <see cref="PrimaryFile"/> is the movie's primary
 /// version (only its file name, size, dimensions, codec, overall bitrate and VR format are filled in), null when it has
@@ -53,27 +72,21 @@ public sealed class LibraryCodeStatusService(
         var matches = await matcher.MatchAsync(codes, ct);
         var tracked = matches.Select(m => m.Tracked).OfType<TrackedMovieRef>().DistinctBy(m => m.Id).ToList();
 
-        var downloading = tracked.Any(m => m.Status == MovieStatus.Missing)
-            ? await gridQueries.GetDownloadingCodesAsync(ct)
-            : [];
+        var downloading = await LibraryCodeStates.GetDownloadingCodesAsync(tracked, gridQueries, ct);
         var details = tracked.Count > 0 ? await LoadDetailsAsync([.. tracked.Select(m => m.Id)], ct) : [];
         var webBase = details.Values.Any(d => HasJellyfinLink(d)) ? await mediaServer.GetWebBaseUrlAsync(ct) : null;
 
         return [.. codes.Select((code, i) => ToStatus(code, matches[i], downloading, details, webBase))];
     }
 
-    private static LibraryCodeStatus ToStatus(string code, LibraryCodeMatch match, HashSet<string> downloading, Dictionary<int, MovieDetails> details, string? webBase)
+    private static LibraryCodeStatus ToStatus(string code, LibraryCodeMatch match, IReadOnlySet<string> downloading, Dictionary<int, MovieDetails> details, string? webBase)
     {
+        var state = LibraryCodeStates.Of(match.Tracked, match.Deleted is not null, downloading);
         if (match.Tracked is not { } movie)
         {
-            return match.Deleted is { } deleted
-                ? new LibraryCodeStatus(code, deleted.Code, LibraryCodeState.Deleted)
-                : new LibraryCodeStatus(code, null, LibraryCodeState.Untracked);
+            return new LibraryCodeStatus(code, match.Deleted?.Code, state);
         }
 
-        var state = movie.Status == MovieStatus.Got ? LibraryCodeState.Got
-            : movie.Code is not null && downloading.Contains(movie.Code) ? LibraryCodeState.Downloading
-            : LibraryCodeState.Wanted;
         // A movie deleted between the snapshot and the details read keeps its snapshot status, with no details.
         details.TryGetValue(movie.Id, out var detail);
         var jellyfinUrl = webBase is not null && detail is not null && HasJellyfinLink(detail)
