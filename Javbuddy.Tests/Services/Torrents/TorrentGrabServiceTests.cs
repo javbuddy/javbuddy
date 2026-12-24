@@ -38,7 +38,7 @@ public class TorrentGrabServiceTests
 
         Assert.False(result.Success);
         var grab = Assert.Single(recorder.Measurements, m => m.InstrumentName == "javbuddy_torrent_grabs_total");
-        Assert.Equal("failure", grab.Tags["outcome"]);
+        Assert.Equal("failed", grab.Tags["outcome"]);
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public class TorrentGrabServiceTests
 
         Assert.True(result.Success);
         var grab = Assert.Single(recorder.Measurements, m => m.InstrumentName == "javbuddy_torrent_grabs_total");
-        Assert.Equal("success", grab.Tags["outcome"]);
+        Assert.Equal("succeeded", grab.Tags["outcome"]);
     }
 
     [Fact]
