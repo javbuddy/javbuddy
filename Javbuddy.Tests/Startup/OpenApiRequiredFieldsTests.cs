@@ -12,7 +12,8 @@ namespace Javbuddy.Tests.Startup;
 
 /// <summary>What the OpenAPI document says a request must hold is what the routes ask for: leaving out a required
 /// field, query parameter or body, or sending null where the document doesn't allow it, is a 400, and anything else the
-/// document allows isn't. The routes and their fields come from the document, so a new one is checked too.</summary>
+/// document allows isn't. The same goes for a number sent as a string. The routes and their fields come from the
+/// document, so a new one is checked too.</summary>
 public sealed partial class OpenApiRequiredFieldsTests(ApiAppFactory factory) : IClassFixture<ApiAppFactory>
 {
     /// <summary>Bodies each schema's routes accept: the first with every required field, the others only where that one
@@ -85,6 +86,13 @@ public sealed partial class OpenApiRequiredFieldsTests(ApiAppFactory factory) : 
         _ => schema["oneOf"] is JsonArray either && either.Any(s => AllowsNull(s!)),
     };
 
+    private static bool HasType(JsonNode? schema, string name) => schema?["type"] switch
+    {
+        JsonArray types => types.Any(type => (string?)type == name),
+        JsonValue type => (string?)type == name,
+        _ => false,
+    };
+
     private static HashSet<string> RequiredOf(JsonNode schema) =>
         [.. schema["required"]?.AsArray().Select(name => (string)name!) ?? []];
 
@@ -114,7 +122,7 @@ public sealed partial class OpenApiRequiredFieldsTests(ApiAppFactory factory) : 
     private static partial Regex RouteParameter();
 
     [Fact]
-    public async Task RequestBodies_NeedWhatTheDocumentSaysIsRequired_AndTakeNullWhereItSaysSo()
+    public async Task RequestBodies_NeedWhatTheDocumentSaysIsRequired_AndTakeNullOrANumberAsAStringWhereItSaysSo()
     {
         // A route that reads its body itself looks up what its address names first.
         var movie = await SeedAsync(new Movie { Code = "APIREQ-9", MovieFiles = { new MovieFile { FileName = "APIREQ-9.mp4", IsPrimary = true } } });
@@ -166,6 +174,7 @@ public sealed partial class OpenApiRequiredFieldsTests(ApiAppFactory factory) : 
                 }
                 // In a body that's accepted without the field, so that a "send one of these" rule still holds.
                 await CheckNullsAsync(bodies.Find(body => !body.ContainsKey(field)) ?? bodies[0], [field], schema!);
+                await CheckNumbersAsync([field], schema!);
             }
 
             // The field as null in the body, then, for an object, each of that one's fields.
@@ -180,6 +189,27 @@ public sealed partial class OpenApiRequiredFieldsTests(ApiAppFactory factory) : 
                     foreach (var (child, childSchema) in properties)
                     {
                         await CheckNullsAsync(parent, [.. fields, child], childSchema!);
+                    }
+                }
+            }
+
+            // A number, or a list of them, as a string, in a body that's accepted with the field.
+            async Task CheckNumbersAsync(string[] fields, JsonNode schema)
+            {
+                var number = schema["items"] ?? schema;
+                if (HasType(number, "integer") || HasType(number, "number"))
+                {
+                    var allowed = HasType(number, "string");
+                    JsonNode value = schema["items"] is null ? "160" : new JsonArray("160");
+                    var body = bodies.Find(b => b.ContainsKey(fields[0])) ?? bodies[0];
+                    await CheckAsync(client, method, url, With(body, fields, value).ToJsonString(), !allowed, string.Join('.', fields),
+                        $"{string.Join('.', fields)} {(allowed ? "may" : "can't")} be a number as a string");
+                }
+                else if (ComponentOf(schema) is { } nested && schemas[nested]!["properties"] is JsonObject properties)
+                {
+                    foreach (var (child, childSchema) in properties)
+                    {
+                        await CheckNumbersAsync([.. fields, child], childSchema!);
                     }
                 }
             }

@@ -122,15 +122,17 @@ public static class ApiDocsEndpoints
         }
     }
 
-    /// <summary>Shows a number in a response as just that. The generator adds "or a string" (with a pattern) to every
-    /// number, because the API's JSON options read <c>"5"</c> as 5, but they never write one that way. A schema a
-    /// request uses too keeps the string, which is true there.</summary>
+    /// <summary>Shows a number in a response, or in the body of a <c>PATCH</c>, as just that. The generator adds "or a
+    /// string" (with a pattern) to every number, because the API's JSON options read <c>"5"</c> as 5. They never write
+    /// one that way, though, and a <c>PATCH</c> route reads its body field by field, without them, and refuses a string.
+    /// A schema that a bound body uses too keeps the string, which is true there.</summary>
     private sealed class PlainResponseNumbersTransformer : IOpenApiDocumentTransformer
     {
         public Task TransformAsync(OpenApiDocument document, OpenApiDocumentTransformerContext context, CancellationToken cancellationToken)
         {
-            var requests = SchemasWithin(document, RequestSchemas(document));
-            foreach (var schema in SchemasWithin(document, ResponseSchemas(document)).Except(requests))
+            var bound = SchemasWithin(document, BodySchemas(document, method => method != HttpMethod.Patch));
+            var plain = SchemasWithin(document, ResponseSchemas(document).Concat(BodySchemas(document, method => method == HttpMethod.Patch)));
+            foreach (var schema in plain.Except(bound))
             {
                 if (schema.Type is { } type && (type & (JsonSchemaType.Integer | JsonSchemaType.Number)) != 0 && type.HasFlag(JsonSchemaType.String))
                 {
@@ -151,10 +153,11 @@ public static class ApiDocsEndpoints
             .SelectMany(response => response.Content?.Values ?? Enumerable.Empty<IOpenApiMediaType>())
             .Select(content => content.Schema);
 
-    private static IEnumerable<IOpenApiSchema?> RequestSchemas(OpenApiDocument document) =>
-        Operations(document).SelectMany(operation =>
-            (operation.RequestBody?.Content?.Values ?? Enumerable.Empty<IOpenApiMediaType>()).Select(content => content.Schema)
-                .Concat((operation.Parameters ?? []).Select(parameter => parameter.Schema)));
+    private static IEnumerable<IOpenApiSchema?> BodySchemas(OpenApiDocument document, Func<HttpMethod, bool> ofMethod) =>
+        document.Paths.Values.SelectMany(path => path.Operations ?? [])
+            .Where(operation => ofMethod(operation.Key))
+            .SelectMany(operation => operation.Value.RequestBody?.Content?.Values ?? Enumerable.Empty<IOpenApiMediaType>())
+            .Select(content => content.Schema);
 
     /// <summary>The schemas and everything they hold, however deep: fields, items, dictionary values, alternatives, and
     /// the components they refer to.</summary>

@@ -54,7 +54,7 @@ public sealed class OpenApiNumberTests(ApiAppFactory factory) : IClassFixture<Ap
 
         Assert.Contains(numbers, n => n.Where == "MovieDetail.properties.id");
         var wrong = numbers.Where(n => Types(n.Schema).Contains("string") || n.Schema["pattern"] is not null).Select(n => $"{n.Where}: {n.Schema.ToJsonString()}").ToList();
-        Assert.True(wrong.Count == 0, "Shown as a string too (a type that requests use as well keeps it; give the response its own): " + string.Join('\n', wrong));
+        Assert.True(wrong.Count == 0, "Shown as a string too. A type that a request body uses as well keeps the string, so give the response a record of its own: " + string.Join('\n', wrong));
     }
 
     [Fact]
