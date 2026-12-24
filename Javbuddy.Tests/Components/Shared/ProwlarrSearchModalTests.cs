@@ -290,7 +290,7 @@ public class ProwlarrSearchModalTests : BunitContext
     }
 
     [Fact]
-    public async Task GrabInFlight_DialogSwitchedToAnotherMovie_ShowsNothingOfItThere()
+    public async Task GrabFailing_AfterTheDialogSwitchedToAnotherMovie_NamesItsMovie()
     {
         var movieA = new Movie { Id = 1, Code = "ABC-123" };
         var releaseA = Release("ABC-123");
@@ -309,7 +309,8 @@ public class ProwlarrSearchModalTests : BunitContext
         await cut.InvokeAsync(() => grabbing.SetResult(new OperationResult(false, "qbittorrent down")));
 
         Assert.Contains("XYZ-999 release", cut.Markup);
-        Assert.Empty(cut.FindAll(".alert-danger"));
+        const string message = "Couldn't grab \"ABC-123 release\" for ABC-123: qbittorrent down";
+        Assert.Equal(message, Assert.Single(cut.FindAll(".alert-danger")).TextContent);
         await grab.Received(1).GrabAsync(movieA, releaseA, Arg.Any<CancellationToken>());
     }
 
@@ -340,6 +341,60 @@ public class ProwlarrSearchModalTests : BunitContext
         Assert.Contains("XYZ-999 release", cut.Markup);
         Assert.Contains("Add & Download", cut.Find("button.btn-primary").TextContent);
         Assert.Empty(cut.FindAll(".alert-success"));
+    }
+
+    [Fact]
+    public async Task GrabFailing_AfterTheDialogWasClosed_ShowsADismissibleNotice()
+    {
+        var movie = new Movie { Id = 1, Code = "ABC-123" };
+        var (cut, grabbing) = StartGrab(movie, Release("ABC-123"));
+
+        cut.Render(parameters => parameters.Add(x => x.Show, false));
+        await cut.InvokeAsync(() => grabbing.SetResult(new OperationResult(false, "qbittorrent down")));
+
+        cut.WaitForAssertion(() => Assert.Contains(
+            "Couldn't grab \"ABC-123 release\" for ABC-123: qbittorrent down", cut.Find(".action-error-notice").TextContent));
+        cut.Find(".action-error-notice .btn-close").Click();
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".action-error-notice")));
+    }
+
+    [Fact]
+    public async Task GrabInFlight_DialogReopenedForTheSameMovie_ShowsItsResultThere()
+    {
+        var movie = new Movie { Id = 1, Code = "ABC-123" };
+        var (cut, grabbing) = StartGrab(movie, Release("ABC-123"));
+
+        cut.Render(parameters => parameters.Add(x => x.Show, false));
+        cut.Render(parameters => parameters.Add(x => x.Show, true));
+        Assert.True(cut.Find("button.btn-primary").HasAttribute("disabled"));
+        await cut.InvokeAsync(() => grabbing.SetResult(new OperationResult(true, null)));
+
+        cut.WaitForAssertion(() => Assert.Contains("Grabbed", cut.Find(".alert-success").TextContent));
+    }
+
+    [Fact]
+    public void GrabInFlight_SameReleaseListedForAnotherMovie_CanBeGrabbedThere()
+    {
+        var release = Release("ABC-123");
+        var (cut, _) = StartGrab(new Movie { Id = 1, Code = "ABC-123" }, release);
+
+        cut.Render(parameters => parameters.Add(x => x.Movie, new Movie { Id = 2, Code = "XYZ-999" }));
+
+        cut.WaitForAssertion(() => Assert.False(cut.Find("button.btn-primary").HasAttribute("disabled")));
+    }
+
+    // Every movie's search finds the release; the grab stays in flight until the returned source completes.
+    private (IRenderedComponent<ProwlarrSearchModal>, TaskCompletionSource<OperationResult>) StartGrab(Movie movie, ReleaseResourceDto release)
+    {
+        var (prowlarr, grab) = AddServices();
+        prowlarr.SearchAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Found(release));
+        var grabbing = new TaskCompletionSource<OperationResult>();
+        grab.GrabAsync(movie, release, Arg.Any<CancellationToken>()).Returns(grabbing.Task);
+        var cut = Render<ProwlarrSearchModal>(parameters => parameters.Add(x => x.Movie, movie).Add(x => x.Show, true));
+        cut.WaitForAssertion(() => Assert.Contains("Grab", cut.Find("button.btn-primary").TextContent));
+        cut.Find("button.btn-primary").Click();
+        cut.WaitForAssertion(() => Assert.True(cut.Find("button.btn-primary").HasAttribute("disabled")));
+        return (cut, grabbing);
     }
 
     private sealed class Pending
