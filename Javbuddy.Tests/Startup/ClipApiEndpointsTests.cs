@@ -186,6 +186,8 @@ public sealed class ClipApiEndpointsTests(ApiAppFactory factory) : IClassFixture
     [InlineData("/api/v1/clips?kind=clip")]
     [InlineData("/api/v1/clips?kind=scene&sort=random")]
     [InlineData("/api/v1/clips?kind=scene&tagId=987654")]
+    [InlineData("/api/v1/clips?kind=scene&actorId=987654")]
+    [InlineData("/api/v1/clips?kind=apex&movieId=987654")]
     [InlineData("/api/v1/clips?kind=scene&take=0")]
     [InlineData("/api/v1/clips?kind=scene&skip=-1")]
     [InlineData("/api/v1/clips/options")]

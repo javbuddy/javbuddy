@@ -66,6 +66,10 @@ public interface ITagService
     Task<IReadOnlyList<int>> GetTagSubtreeIdsAsync(int tagId, CancellationToken ct = default);
     Task<Tag?> GetByIdAsync(int id, CancellationToken ct = default);
 
+    /// <summary>Those of <paramref name="ids"/> no actor tag has (a plain tag's id among them), once each, in the order
+    /// given.</summary>
+    Task<IReadOnlyList<int>> GetUnknownActorTagIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default);
+
     /// <summary>One tag as <see cref="GetTagsAsync"/> lists it, with its counts; null when there's no such tag or it's
     /// an actor tag (which the list leaves out).</summary>
     Task<TagListItem?> GetTagItemAsync(int id, CancellationToken ct = default);
@@ -113,6 +117,13 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         var projected = await ToListItemsAsync(db, query, ct);
 
         return TagListView.Sort(projected, sort);
+    }
+
+    public async Task<IReadOnlyList<int>> GetUnknownActorTagIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var known = await db.Tags.Where(t => t.IsActorTag && ids.Contains(t.Id)).Select(t => t.Id).ToListAsync(ct);
+        return [.. ids.Except(known)];
     }
 
     public async Task<IReadOnlyList<TagTreeNode>> GetTagTreeAsync(string? search = null, CancellationToken ct = default)

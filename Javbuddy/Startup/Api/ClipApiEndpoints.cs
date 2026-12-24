@@ -1,3 +1,4 @@
+using Javbuddy.Services.Actors;
 using Javbuddy.Services.Api;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Scenes;
@@ -36,10 +37,10 @@ public static class ClipApiEndpoints
         ApiClipOperations.GetMovieClipsAsync(id, details, clips, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="kind">scene, highlight or apex (required).</param>
-    /// <param name="actorId">A tracked actor among the clip's actors (its own, else inherited).</param>
+    /// <param name="actorId">A tracked actor among the clip's actors (its own, else inherited). An id no actor has is a 400.</param>
     /// <param name="tagId">A tag the clip has (a parent tag also matches its subtags): a plain tag it has itself,
-    /// inherits or (scenes and highlights) rolls up; an actor tag one of its actors has.</param>
-    /// <param name="movieId">Only this movie's clips.</param>
+    /// inherits or (scenes and highlights) rolls up; an actor tag one of its actors has. An id no tag has is a 400.</param>
+    /// <param name="movieId">Only this movie's clips. An id no movie has is a 400.</param>
     /// <param name="favorite">true for favorites only, false for the others. Leave it out for all clips.</param>
     /// <param name="sort">release (the movie's release date, newest first; the default) or added (when the movie was added, newest first). Within a movie, clips are in playback order.</param>
     /// <param name="skip">How many to skip (default 0).</param>
@@ -55,9 +56,11 @@ public static class ClipApiEndpoints
         int? skip,
         int? take,
         ISceneWallQueryService wall,
+        IMovieDetailQueryService details,
+        IActorService actors,
         ITagService tags,
         CancellationToken ct) =>
-        ApiClipOperations.ListAsync(new ClipListQuery(kind, actorId, tagId, movieId, favorite, sort, skip, take), wall, tags, http.ApiPathBase(), ct)
+        ApiClipOperations.ListAsync(new ClipListQuery(kind, actorId, tagId, movieId, favorite, sort, skip, take), wall, details, actors, tags, http.ApiPathBase(), ct)
             .ToResultAsync(TypedResults.Ok);
 
     /// <param name="kind">scene, highlight or apex (required).</param>
