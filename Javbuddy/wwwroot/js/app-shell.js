@@ -77,6 +77,20 @@
     })();
 
     (function () {
+        // The width the page's scrollbar takes (0 without one, or with one that floats over the page), which app.css
+        // keeps reserved while an image viewer or the video player hides it. Until that closes, the last width stays.
+        var root = document.documentElement, width = 0;
+        function apply() {
+            if (getComputedStyle(root).overflowY !== 'hidden') width = Math.max(0, window.innerWidth - root.clientWidth);
+            var value = width + 'px';
+            if (root.style.getPropertyValue('--jb-scrollbar-width') !== value) root.style.setProperty('--jb-scrollbar-width', value);
+        }
+        // <html> changes width when the window does and when the scrollbar comes or goes.
+        new ResizeObserver(apply).observe(root);
+        window.lsScrollbarWidth = { apply: apply };
+    })();
+
+    (function () {
         // Seconds before an apex the player starts counting down; 0 = off.
         var DEFAULT = 10, MAX = 60;
         function get() {
@@ -376,6 +390,7 @@
                 window.lsTheme.apply();
                 window.lsSidebar.apply();
                 window.lsMovieBackdrop.apply();
+                window.lsScrollbarWidth.apply();
                 restoreGridScrollEarly();
             });
         }

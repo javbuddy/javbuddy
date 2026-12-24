@@ -18,6 +18,10 @@ Conventions:
 - **Posters of Wanted movies and the Image Cache task do less work on large libraries.** A movie without a folder used to be compared with every folder in the library on each poster request, and the Image Cache task also listed the library folders again every 30 seconds while it ran. Both now look the movie up directly, and the task lists the folders once per run.
 - **Library Rescan reads the MediaInfo setting only for movies it has to probe again**, not once for every movie.
 
+### Fixed
+
+- **Closing an image viewer or the video player leaves the page where it was (#493).** In browsers whose scrollbar takes up space, opening one made the page behind it slightly wider, so the cards moved and, far down a long page such as Discover, you came back to a different place. The page behind now stays as it was.
+
 ## [0.17.1] - 2026-12-23
 
 **Updating from 0.17.0** needs no changes, and the database stays as it is. Coming from 0.16.1 or earlier, read the [0.17.0 list](#0170---2026-12-23) first. Two things are worth a look afterwards:
