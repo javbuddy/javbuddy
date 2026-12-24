@@ -221,7 +221,7 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
             await db.SaveChangesAsync();
         }
         var runner = TestServices.ScheduledTaskRunner(factory, metrics, TestServices.ScheduledTaskChangeNotifier(), new ScheduledTaskCancellationRegistry(), tracker, NullLogger<ScheduledTaskRunner>.Instance);
-        Assert.Equal(1, await runner.CleanUpOrphanedRunsAsync()); // what startup does
+        Assert.Equal(1, await runner.CleanUpOrphanedRunsAsync([])); // what startup does
 
         var rescan = new CountingTask("Rescan", TimeSpan.FromDays(1), runImmediately: false);
         await StartAsync(rescan);
@@ -249,7 +249,7 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
             await db.SaveChangesAsync();
         }
         var runner = TestServices.ScheduledTaskRunner(factory, metrics, TestServices.ScheduledTaskChangeNotifier(), new ScheduledTaskCancellationRegistry(), tracker, NullLogger<ScheduledTaskRunner>.Instance);
-        Assert.Equal(1, await runner.CleanUpOrphanedRunsAsync());
+        Assert.Equal(1, await runner.CleanUpOrphanedRunsAsync([]));
 
         var crashy = new CountingTask("Crashy", TimeSpan.FromDays(1), runImmediately: false);
         var probe = new CountingTask("Probe", Minute);

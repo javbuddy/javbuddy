@@ -18,7 +18,7 @@ public class ScheduledTaskRunnerTests
         private readonly Func<CancellationToken, IProgress<TaskProgress>, Task<string?>> run = run;
 
         public string Name { get; } = name;
-        public string Slug => Name.ToLowerInvariant().Replace(' ', '-');
+        public string Slug => $"{Name}-slug"; // differs from the name, as real ones do
         public string Description => "";
         public bool RecordRunHistory { get; } = recordRunHistory;
         public TimeSpan GetInterval() => TimeSpan.FromMinutes(5);
@@ -112,10 +112,10 @@ public class ScheduledTaskRunnerTests
         await CreateRunner(factory, metrics).RunAsync(task, CancellationToken.None);
 
         var run = Assert.Single(recorder.Measurements, m => m.InstrumentName == "javbuddy_scheduled_task_runs_total");
-        Assert.Equal("test-task", run.Tags["task"]);
+        Assert.Equal("test-task-slug", run.Tags["task"]);
         Assert.Equal("succeeded", run.Tags["outcome"]);
         var duration = Assert.Single(recorder.Measurements, m => m.InstrumentName == "javbuddy_scheduled_task_duration_seconds");
-        Assert.Equal("test-task", duration.Tags["task"]);
+        Assert.Equal("test-task-slug", duration.Tags["task"]);
     }
 
     [Theory]
@@ -156,7 +156,7 @@ public class ScheduledTaskRunnerTests
         await CreateRunner(factory, metrics, registry: registry).RunAsync(task, appStopping.Token);
 
         var run = Assert.Single(recorder.Measurements, m => m.InstrumentName == "javbuddy_scheduled_task_runs_total");
-        Assert.Equal(task.Name, run.Tags["task"]);
+        Assert.Equal(task.Slug, run.Tags["task"]);
         Assert.Equal(label, run.Tags["outcome"]);
         Assert.Single(recorder.Measurements, m => m.InstrumentName == "javbuddy_scheduled_task_duration_seconds");
     }
@@ -181,7 +181,7 @@ public class ScheduledTaskRunnerTests
         var stamps = recorder.Measurements
             .Where(m => m.InstrumentName == "javbuddy_scheduled_task_last_success_timestamp_seconds")
             .ToDictionary(m => (string)m.Tags["task"]!, m => (double)m.Value!);
-        Assert.Equal(["ok-task", "quiet-task"], stamps.Keys.Order());
+        Assert.Equal(["ok-task-slug", "quiet-task-slug"], stamps.Keys.Order());
         Assert.All(stamps.Values, v => Assert.InRange(v, before, before + 60));
     }
 
@@ -316,7 +316,7 @@ public class ScheduledTaskRunnerTests
             await db.SaveChangesAsync();
         }
 
-        var cleanedCount = await CreateRunner(factory, notifier: notifier).CleanUpOrphanedRunsAsync();
+        var cleanedCount = await CreateRunner(factory, notifier: notifier).CleanUpOrphanedRunsAsync([]);
 
         Assert.Equal(2, cleanedCount);
         Assert.Equal(1, notifications);
@@ -424,19 +424,22 @@ public class ScheduledTaskRunnerTests
                 new ScheduledTaskRun { TaskName = "orphan-twice", QueuedAt = now.AddHours(-2), StartedAt = now.AddHours(-2) },
                 new ScheduledTaskRun { TaskName = "orphan-twice", QueuedAt = now.AddHours(-1) },
                 new ScheduledTaskRun { TaskName = "orphan-once", QueuedAt = now.AddHours(-1) },
+                new ScheduledTaskRun { TaskName = "retired", QueuedAt = now.AddHours(-1) }, // no longer registered: no slug to count it under
                 new ScheduledTaskRun { TaskName = "already-ended", QueuedAt = now.AddHours(-3), EndedAt = now.AddHours(-2), Outcome = ScheduledTaskOutcome.Interrupted });
             await db.SaveChangesAsync();
         }
         var runner = CreateRunner(factory, metrics);
 
-        Assert.Equal(3, await runner.CleanUpOrphanedRunsAsync());
-        Assert.Equal(0, await runner.CleanUpOrphanedRunsAsync());
+        IScheduledTask[] registered = [.. new[] { "orphan-twice", "orphan-once", "already-ended" }.Select(n => new FakeTask(n, (_, _) => Task.FromResult<string?>(null)))];
+
+        Assert.Equal(4, await runner.CleanUpOrphanedRunsAsync(registered));
+        Assert.Equal(0, await runner.CleanUpOrphanedRunsAsync(registered));
 
         var counted = recorder.Measurements
             .Where(m => m.InstrumentName == "javbuddy_scheduled_task_runs_total")
             .Select(m => (Task: (string)m.Tags["task"]!, Outcome: (string)m.Tags["outcome"]!, Count: (long)m.Value!))
             .OrderBy(m => m.Task, StringComparer.Ordinal);
-        Assert.Equal([("orphan-once", "interrupted", 1L), ("orphan-twice", "interrupted", 2L)], counted);
+        Assert.Equal([("orphan-once-slug", "interrupted", 1L), ("orphan-twice-slug", "interrupted", 2L)], counted);
         Assert.DoesNotContain(recorder.Measurements, m => m.InstrumentName == "javbuddy_scheduled_task_duration_seconds");
     }
 
@@ -462,7 +465,7 @@ public class ScheduledTaskRunnerTests
             await db.SaveChangesAsync();
         }
 
-        var cleanedCount = await CreateRunner(factory, notifier: notifier).CleanUpOrphanedRunsAsync();
+        var cleanedCount = await CreateRunner(factory, notifier: notifier).CleanUpOrphanedRunsAsync([]);
 
         Assert.Equal(0, cleanedCount);
         Assert.Equal(0, notifications);

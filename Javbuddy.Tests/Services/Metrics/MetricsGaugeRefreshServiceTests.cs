@@ -70,14 +70,15 @@ public class MetricsGaugeRefreshServiceTests
             .Where(m => m.InstrumentName == "javbuddy_scheduled_task_last_success_timestamp_seconds")
             .GroupBy(m => (string)m.Tags["task"]!)
             .ToDictionary(g => g.Key, g => (double)g.Last().Value!);
-        Assert.Equal(["sync"], stamps.Keys);
-        Assert.Equal(new DateTimeOffset(2026, 11, 12, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds(), stamps["sync"]);
+        Assert.Equal(["sync-slug"], stamps.Keys);
+        Assert.Equal(new DateTimeOffset(2026, 11, 12, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds(), stamps["sync-slug"]);
     }
 
     private static IScheduledTask RegisteredTask(string name)
     {
         var task = Substitute.For<IScheduledTask>();
         task.Name.Returns(name);
+        task.Slug.Returns($"{name}-slug");
         return task;
     }
 
@@ -403,7 +404,7 @@ public class MetricsGaugeRefreshServiceTests
 
         Assert.Equal(3600d, recorder.Measurements.First(m => m.InstrumentName == "javbuddy_last_backup_age_seconds").Value);
         Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_library_video_files_by_codec" && (string)m.Tags["codec"]! == "hevc" && (int)m.Value! == 1);
-        Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_scheduled_task_last_success_timestamp_seconds" && (string)m.Tags["task"]! == "sync");
+        Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_scheduled_task_last_success_timestamp_seconds" && (string)m.Tags["task"]! == "sync-slug");
         Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_movies" && (string)m.Tags["status"]! == "got" && (int)m.Value! == 1);
         Assert.Contains(recorder.Measurements, m => m.InstrumentName == "javbuddy_movies" && (string)m.Tags["status"]! == "wanted");
     }
