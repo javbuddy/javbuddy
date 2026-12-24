@@ -33,7 +33,7 @@
                     <div class="actor-photo-selected-album-actions">
                         <input class="form-control form-control-sm" @bind="renameAlbumName" maxlength="100" aria-label="Album name" />
                         <button class="btn btn-outline-secondary btn-sm" @onclick="RenameAlbumAsync">Rename</button>
-                        <button class="btn btn-outline-danger btn-sm" @onclick="AskDeleteAlbum">Delete album and photos</button>
+                        <button class="btn btn-outline-danger btn-sm" @onclick="AskDeleteAlbumAsync">Delete album and photos</button>
                     </div>
                 }
             </div>
@@ -282,9 +282,15 @@
         var actorId = ActorId;
         var loaded = await PhotoService.GetGalleryAsync(actorId);
         if (version != reloadVersion) return;
+        var shownPhotoId = ActiveLightboxPhoto?.Id;
         gallery = loaded;
         galleryLoadedFor = actorId;
         ApplyFilter();
+        if (shownPhotoId is not { } photoId) return;
+        // The viewer stays on its photo, wherever that is in the new list (a delete dialog over it says "this photo").
+        // If it's gone, the one that took its place is shown, or the last one; -1 (none left) closes the viewer.
+        var index = filteredPhotos.FindIndex(photo => photo.Id == photoId);
+        activeLightboxIndex = index >= 0 ? index : Math.Min(activeLightboxIndex, filteredPhotos.Count - 1);
     }
 
     // Until the first gallery of this actor is in, the section shows its frame rather than "0" and "no photos".
@@ -407,17 +413,26 @@
         if (result.Success) await ReloadAsync();
     }, Logger, e => errorMessage = e, "Could not rename the album");
 
-    private void AskDeleteAlbum()
+    private Task AskDeleteAlbumAsync() => UiGuard.RunAsync(async () =>
     {
-        if (gallery.Albums.FirstOrDefault(album => album.Id == activeAlbumId) is not { } album) return;
+        if (activeAlbumId is not { } albumId) return;
+        var actorId = ActorId;
+        // Photos may have been added since the page loaded (another tab, the API), and the delete takes those too.
+        await ReloadAsync();
+        if (actorId != ActorId) return;
+        if (gallery.Albums.FirstOrDefault(album => album.Id == albumId) is not { } album)
+        {
+            errorMessage = "Album not found.";
+            return;
+        }
         var message = album.PhotoCount switch
         {
             0 => "The album has no photos.",
             1 => "The album and its 1 photo are permanently deleted, the file included.",
             var count => $"The album and its {count} photos are permanently deleted, files included.",
         };
-        pendingDelete = new(ActorId, album.Id, IsAlbum: true, $"Delete \"{album.Name}\"?", message);
-    }
+        pendingDelete = new(actorId, album.Id, IsAlbum: true, $"Delete \"{album.Name}\"?", message);
+    }, Logger, e => errorMessage = e, "Could not load the album");
 
     private void AskDeletePhoto(int index)
     {
@@ -478,21 +493,7 @@
     {
         var result = await PhotoService.DeletePhotoAsync(actorId, photoId);
         errorMessage = result.Success ? null : result.ErrorMessage;
-        if (result.Success)
-        {
-            await ReloadAsync();
-            if (activeLightboxIndex >= 0)
-            {
-                if (filteredPhotos.Count == 0)
-                {
-                    CloseLightbox();
-                }
-                else
-                {
-                    activeLightboxIndex = Math.Clamp(activeLightboxIndex, 0, filteredPhotos.Count - 1);
-                }
-            }
-        }
+        if (result.Success) await ReloadAsync();
     }, Logger, e => errorMessage = e, "Could not delete the photo");
 
     private async Task OpenPortraitEditorAsync(int photoId)

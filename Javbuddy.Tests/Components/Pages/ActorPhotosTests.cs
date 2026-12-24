@@ -319,6 +319,31 @@ public class ActorPhotosTests : BunitContext
     }
 
     [Fact]
+    public void AFilterApplyingUnderTheDeleteDialog_ClosesItWithTheViewer()
+    {
+        ServePhotos(
+        [
+            new(1, 101, "Mikami Yua", null, null, 1.5, DateTime.UtcNow),
+            new(2, 102, "Fukada Eimi", null, null, 1.33, DateTime.UtcNow),
+        ]);
+        photoService.GetActorsWithPhotosAsync(Arg.Any<CancellationToken>())
+            .Returns(new List<ActorWithPhotoCountSummary>());
+        var time = new FakeTimeProvider();
+        Services.AddSingleton<TimeProvider>(time);
+        var cut = Render<ActorPhotos>();
+
+        cut.Find("input[type='search']").Input("Fukada");
+        cut.Find(".actor-photo-tile").Click();
+        cut.Find(".gallery-topbar-actions button.btn-outline-danger").Click();
+        Assert.Single(cut.FindAll(".delete-confirm-backdrop"));
+        time.Advance(Debouncer.DefaultDelay);
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".actor-photo-tile")));
+        Assert.Empty(cut.FindAll(".gallery-lightbox"));
+        Assert.Empty(cut.FindAll(".delete-confirm-backdrop"));
+    }
+
+    [Fact]
     public void OriginalToggle_IsHidden_WhenPhotoHasNoOriginal()
     {
         var photos = new List<GlobalActorPhotoItem>

@@ -489,6 +489,57 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
         await service.Received(1).DeletePhotoAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
+    private static ActorPhotoGalleryData AlbumOf(params int[] photoIds) => new(
+        [new ActorPhotoAlbumSummary(3, "Photobook", photoIds.Length)],
+        [.. photoIds.Select(id => new ActorPhotoSummary(id, 3, DateTime.UtcNow))]);
+
+    [Fact]
+    public void DeleteAlbum_CountsPhotosAddedSinceThePageLoaded()
+    {
+        var service = Substitute.For<IActorPhotoService>();
+        var cut = RenderWithAlbum(service);
+        service.GetGalleryAsync(7, Arg.Any<CancellationToken>()).Returns(AlbumOf(101, 102, 103));
+
+        ClickDeleteAlbum(cut);
+
+        cut.WaitForAssertion(() => Assert.Contains("its 3 photos", cut.Find(".delete-confirm-message").TextContent));
+    }
+
+    [Fact]
+    public async Task DeletePhoto_WhenTheGalleryReloadsUnderTheDialog_TheViewerStaysOnThatPhoto()
+    {
+        var service = Substitute.For<IActorPhotoService>();
+        var cut = RenderWithAlbum(service);
+        cut.Find(".actor-photo-tile").Click();
+        ClickDeletePhoto(cut);
+
+        service.GetGalleryAsync(7, Arg.Any<CancellationToken>()).Returns(AlbumOf(103, 101, 102));
+        await cut.InvokeAsync(() => cut.Instance.RefreshAsync());
+
+        Assert.StartsWith("/actor-photo/101/", cut.Find(".gallery-image").GetAttribute("src"));
+        service.GetGalleryAsync(7, Arg.Any<CancellationToken>()).Returns(AlbumOf(103, 102));
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
+
+        await service.Received(1).DeletePhotoAsync(7, 101, Arg.Any<CancellationToken>());
+        cut.WaitForAssertion(() => Assert.StartsWith("/actor-photo/102/", cut.Find(".gallery-image").GetAttribute("src")));
+    }
+
+    [Fact]
+    public async Task DeletePhoto_TheLastOne_ShowsTheOneBeforeIt()
+    {
+        var service = Substitute.For<IActorPhotoService>();
+        var cut = RenderWithAlbum(service);
+        cut.FindAll(".actor-photo-tile")[^1].Click();
+        ClickDeletePhoto(cut);
+        service.GetGalleryAsync(7, Arg.Any<CancellationToken>()).Returns(AlbumOf(101));
+
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
+
+        await service.Received(1).DeletePhotoAsync(7, 102, Arg.Any<CancellationToken>());
+        cut.WaitForAssertion(() => Assert.Equal("1 / 1", cut.Find(".gallery-index").TextContent));
+        Assert.StartsWith("/actor-photo/101/", cut.Find(".gallery-image").GetAttribute("src"));
+    }
+
     [Fact]
     public async Task DeletePhoto_EscapeInTheDialog_ClosesOnlyTheDialog()
     {

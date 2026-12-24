@@ -380,8 +380,10 @@ else
         FilteredPhotos = photos;
         if (resetPosition)
         {
-            // A new query result can reorder or drop the open photo, so the lightbox closes with it.
+            // A new query result can reorder or drop the open photo, so the lightbox closes with it, and so does the
+            // dialog asking about "this photo".
             activeLightboxIndex = -1;
+            photoPendingDelete = null;
             viewportTop = 0;
         }
         keptAnchor = null;
