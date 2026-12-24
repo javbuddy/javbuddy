@@ -30,9 +30,17 @@ public class SceneRemovalPlanTests
     [Fact]
     public void Ranges_JoinNeighbours_AndTakeSliversAlong()
     {
-        SceneRemovalPart[] selected = [new(1, "a", 5, 30), new(2, "b", 34, 50), new(3, "c", 70, 95)];
+        SceneRemovalPart[] parts = [new(1, "a", 5, 30), new(2, "b", 34, 50), new(null, "No scene", 50, 70), new(3, "c", 70, 95)];
 
-        Assert.Equal([new RemovalRange(0, 50), new RemovalRange(70, 100)], SceneRemovalPlan.Ranges(selected, 100));
+        Assert.Equal([new RemovalRange(0, 50), new RemovalRange(70, 100)], SceneRemovalPlan.Ranges(parts, [parts[0], parts[1], parts[3]], 100));
+    }
+
+    [Fact]
+    public void Ranges_NeverTakeAnUnselectedShortSceneAlong()
+    {
+        SceneRemovalPart[] parts = [new(1, "short", 0, 8), new(2, "a", 8, 40), new(3, "short", 40, 45), new(4, "b", 45, 95), new(5, "short", 95, 100)];
+
+        Assert.Equal([new RemovalRange(8, 40), new RemovalRange(45, 95)], SceneRemovalPlan.Ranges(parts, [parts[1], parts[3]], 100));
     }
 
     [Fact]

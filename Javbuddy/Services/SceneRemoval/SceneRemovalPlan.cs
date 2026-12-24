@@ -62,35 +62,38 @@ public static class SceneRemovalPlan
         if (end - start >= MinGapSeconds) parts.Add(new SceneRemovalPart(null, "No scene", start, end));
     }
 
-    /// <summary>The selected parts as ranges to remove: neighbours joined, and slivers too short to be
-    /// offered (between two selected parts, or at either end of the file) taken along.</summary>
-    public static IReadOnlyList<RemovalRange> Ranges(IEnumerable<SceneRemovalPart> selected, double durationSeconds)
+    /// <summary>The selected parts as ranges to remove. Selected neighbours are joined, and footage too short to be a part
+    /// (between two of them, or at either end of the file) is taken along; a part that wasn't selected never is, however
+    /// short.</summary>
+    /// <param name="parts">All of the movie's parts, in order.</param>
+    public static IReadOnlyList<RemovalRange> Ranges(IReadOnlyList<SceneRemovalPart> parts, IReadOnlyCollection<SceneRemovalPart> selected, double durationSeconds)
     {
         var ranges = new List<RemovalRange>();
-        foreach (var part in selected.OrderBy(p => p.StartSeconds))
+        var previousSelected = false;
+        for (var i = 0; i < parts.Count; i++)
         {
-            var start = part.StartSeconds < MinGapSeconds && ranges.Count == 0 ? 0 : part.StartSeconds;
-            if (ranges.Count > 0 && start - ranges[^1].EndSeconds < MinGapSeconds)
+            var isSelected = selected.Any(s => Same(s, parts[i]));
+            if (isSelected)
             {
-                ranges[^1] = ranges[^1] with { EndSeconds = part.EndSeconds };
+                // Anything longer than a sliver would be a part of its own, so there is none before the first or after the last.
+                var start = i == 0 ? 0 : parts[i].StartSeconds;
+                var end = i == parts.Count - 1 ? durationSeconds : parts[i].EndSeconds;
+                if (previousSelected) ranges[^1] = ranges[^1] with { EndSeconds = end };
+                else ranges.Add(new RemovalRange(start, end));
             }
-            else
-            {
-                ranges.Add(new RemovalRange(start, part.EndSeconds));
-            }
-        }
-        if (ranges.Count > 0 && durationSeconds - ranges[^1].EndSeconds < MinGapSeconds)
-        {
-            ranges[^1] = ranges[^1] with { EndSeconds = durationSeconds };
+            previousSelected = isSelected;
         }
         return ranges;
     }
 
     /// <summary>Whether every one of <paramref name="selected"/> is still a part of the movie, unchanged.</summary>
     public static bool StillThere(IReadOnlyList<SceneRemovalPart> selected, IReadOnlyList<SceneRemovalPart> parts) =>
-        selected.All(s => parts.Any(p => p.SceneId == s.SceneId
-            && Math.Abs(p.StartSeconds - s.StartSeconds) <= SameTimeSeconds
-            && Math.Abs(p.EndSeconds - s.EndSeconds) <= SameTimeSeconds));
+        selected.All(s => parts.Any(p => Same(s, p)));
+
+    private static bool Same(SceneRemovalPart a, SceneRemovalPart b) =>
+        a.SceneId == b.SceneId
+        && Math.Abs(a.StartSeconds - b.StartSeconds) <= SameTimeSeconds
+        && Math.Abs(a.EndSeconds - b.EndSeconds) <= SameTimeSeconds;
 
     /// <summary>The first moment at or after <paramref name="seconds"/> where the video can stop without breaking a frame
     /// before it: every packet up to there (in file order) is shown before every packet after it. Frames are stored out

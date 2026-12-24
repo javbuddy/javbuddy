@@ -573,7 +573,12 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         // Half a millisecond early at both ends, so a timestamp rounded to milliseconds falls on the right side.
         static string At(double seconds) => (seconds - 0.0005).ToString("0.000000", CultureInfo.InvariantCulture);
 
-        var inside = string.Join('+', keep.Select(k => $"gte(pts*tb\\,{At(k.Start)})*lt(pts*tb\\,{At(k.End)})"));
+        var inside = string.Join('+', keep.Select(k => InsideOf(k.Start, k.End)));
+        // A stretch from the very start has no lower bound: in a file that was trimmed without re-encoding, the keyframe its
+        // first frames are built from has a time before zero.
+        static string InsideOf(double start, double end) =>
+            start <= 0 ? $"lt(pts*tb\\,{At(end)})" : $"gte(pts*tb\\,{At(start)})*lt(pts*tb\\,{At(end)})";
+
         var shift = new List<string>();
         var previousEnd = 0.0;
         foreach (var (start, end) in keep)

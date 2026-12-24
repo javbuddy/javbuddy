@@ -265,7 +265,7 @@
 
     private IEnumerable<string> Consequences()
     {
-        var cuts = SceneRemovalPlan.Ranges(selected, overview.DurationSeconds).Select(r => new SceneCut(r, r.StartSeconds, r.EndSeconds)).ToList();
+        var cuts = SceneRemovalPlan.Ranges(overview.Parts, selected, overview.DurationSeconds).Select(r => new SceneCut(r, r.StartSeconds, r.EndSeconds)).ToList();
         var highlights = overview.Highlights.Select(h => (Before: h, After: SceneRemovalPlan.Trim(cuts, h.StartSeconds, h.EndSeconds))).ToList();
         var (gone, shortened) = (highlights.Count(h => h.After is null), highlights.Count(h => h.After is not null && h.After != h.Before));
         var apexes = overview.Apexes.Count(a => SceneRemovalPlan.IsRemoved(cuts, a));

@@ -63,6 +63,12 @@ public sealed class SceneRemovalService(
     // The requested end of a removal that runs to the end of the file: past any clip, whatever length the clips were made for.
     private const double PastTheEndSeconds = 1_000_000;
 
+    // ffmpeg can't parse the filter for about 100 kept stretches.
+    private const int MaxKeptStretches = 50;
+
+    // How much later than in the original the first frame may come when the start of the file stays.
+    private const double FirstFrameToleranceSeconds = 0.05;
+
     // The longest a player may show no new frame at a cut. The seconds left behind at each one hide a gap of this size.
     private const double MaxFrameGapSeconds = SceneRemovalPlan.ResumeMarginSeconds;
 
@@ -120,10 +126,14 @@ public sealed class SceneRemovalService(
         if (CheckSelection(parts, overview) is { } changed) return VideoRepairResult.Failed(changed);
 
         var duration = overview.DurationSeconds;
-        var (cuts, error) = await LocateCutsAsync(file.Path, info, SceneRemovalPlan.Ranges(parts, duration), duration, ct);
+        var (cuts, error) = await LocateCutsAsync(file.Path, info, SceneRemovalPlan.Ranges(overview.Parts, parts, duration), duration, ct);
         if (error is not null) return VideoRepairResult.Failed(error);
 
         var kept = SceneRemovalPlan.Kept(cuts, duration);
+        if (kept.Count > MaxKeptStretches)
+        {
+            return VideoRepairResult.Failed("Too many separate parts are selected to cut them out in one go. Remove some of them first, then the rest.");
+        }
         var newDuration = kept.Sum(k => k.EndSeconds - k.StartSeconds);
         var chapters = SceneRemovalPlan.Chapters(info.Chapters, cuts);
         var metadata = chapters.Count == 0 ? null : SceneChapterPlan.ToFfMetadata(chapters, blankTitleForGaps: SceneChapterPlan.IsMp4Family(file.Path));
@@ -146,14 +156,14 @@ public sealed class SceneRemovalService(
                 new IntendedChange(newDuration, async (stagingPath, length) =>
                 {
                     if (length == originalLength) return "The new video file isn't smaller than the original, so the original was kept.";
-                    if (await CheckCutsAsync(stagingPath, kept, newDuration, ct) is { } damaged) return damaged;
+                    if (await CheckCutsAsync(file.Path, stagingPath, kept, newDuration, ct) is { } damaged) return damaged;
                     subtitles = [.. SubtitleRetimer.FindBeside(file.Path).Text.Select(p => new PendingSubtitle(p, $"{p}{VideoFileReplacer.BackupInfix}{Guid.NewGuid():N}.tmp"))];
-                    await SavePendingAsync(movieId, file.Path, originalLength, length, new SceneRemovalWork(cuts, newDuration, subtitles), ct);
+                    await SavePendingAsync(movieId, file.Path, originalLength, length, new SceneRemovalWork(cuts, duration, newDuration, subtitles), ct);
                     // Written beside the subtitles now, so only a rename is left once the video is swapped; after the names were
                     // saved, so a crash leaves none behind.
                     foreach (var subtitle in subtitles)
                     {
-                        await File.WriteAllTextAsync(subtitle.StagingPath, SubtitleRetimer.Retime(subtitle.Path, cuts), new UTF8Encoding(false), ct);
+                        await WriteToDiskAsync(subtitle.StagingPath, SubtitleRetimer.Retime(subtitle.Path, cuts), ct);
                     }
                     return null;
                 }));
@@ -171,14 +181,22 @@ public sealed class SceneRemovalService(
 
         try
         {
-            await finisher.FinishAsync(movieId, CancellationToken.None);
+            if (await finisher.FinishAsync(movieId, CancellationToken.None)) return result;
+            logger.LogWarning("The scenes were cut out of {Path}, but the file can't be seen right now, so the movie's clips weren't moved yet", file.Path);
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "The scenes were cut out of {Path}, but moving the movie's clips failed", file.Path);
-            return VideoRepairResult.Failed("The scenes were cut out of the file, but the times of the remaining ones couldn't be updated. Javbuddy tries again when it starts.");
         }
-        return result;
+        return VideoRepairResult.Failed("The scenes were cut out of the file, but the times of the remaining ones couldn't be updated yet. Javbuddy tries again within a few minutes; don't edit this movie's scenes until then.");
+    }
+
+    // Flushed: after a power cut, the file must not turn out empty once it has replaced the subtitle.
+    private static async Task WriteToDiskAsync(string path, string text, CancellationToken ct)
+    {
+        await using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+        await stream.WriteAsync(new UTF8Encoding(false).GetBytes(text), ct);
+        stream.Flush(flushToDisk: true);
     }
 
     private static List<(double Start, double End)> OpenEnded(IReadOnlyList<RemovalRange> kept, double duration) =>
@@ -248,9 +266,15 @@ public sealed class SceneRemovalService(
         return packets;
     }
 
-    /// <summary>Plays through every cut in the new file: the packets being there doesn't mean they can be decoded.</summary>
-    private async Task<string?> CheckCutsAsync(string path, IReadOnlyList<RemovalRange> kept, double newDuration, CancellationToken ct)
+    /// <summary>Decodes the start of the new file and the video around every cut: the packets being there doesn't mean that
+    /// frames come out of them.</summary>
+    private async Task<string?> CheckCutsAsync(string originalPath, string path, IReadOnlyList<RemovalRange> kept, double newDuration, CancellationToken ct)
     {
+        if (kept[0].StartSeconds <= 0 && !await StartsLikeAsync(originalPath, path, Math.Min(kept[0].EndSeconds, 3), ct))
+        {
+            return "The new video file doesn't start with the same frame as the original, so the original was kept.";
+        }
+
         // The start counts as a cut when the original's was removed.
         var joins = SceneRemovalPlan.Joins(kept).Concat(kept[0].StartSeconds > 0 ? [0.0] : []);
         foreach (var join in joins)
@@ -263,6 +287,14 @@ public sealed class SceneRemovalService(
             }
         }
         return null;
+    }
+
+    private async Task<bool> StartsLikeAsync(string originalPath, string path, double seconds, CancellationToken ct)
+    {
+        var original = await ffmpegClient.DecodeFrameTimesAsync(originalPath, 0, seconds, ct);
+        var shortened = await ffmpegClient.DecodeFrameTimesAsync(path, 0, seconds, ct);
+        if (original is null || shortened is null) return false;
+        return original.Count == 0 || (shortened.Count > 0 && shortened.Min() <= original.Min() + FirstFrameToleranceSeconds);
     }
 
     private static double LongestGap(IReadOnlyList<double> times, double from, double to)
@@ -287,7 +319,8 @@ public sealed class SceneRemovalService(
             NewLength = newLength,
             WorkJson = JsonSerializer.Serialize(work),
         });
-        await db.SaveChangesAsync(ct);
+        // The original goes right after this, so the row has to survive a power cut.
+        await SqlitePragmaInterceptor.SaveDurablyAsync(db, ct);
     }
 
     private async Task<(SceneRemovalOverview Overview, MovieVideoFile? File, FfprobeMediaInfo? Info)> LoadAsync(int movieId, CancellationToken ct)
@@ -321,6 +354,8 @@ public sealed class SceneRemovalService(
         {
             return No("This file has embedded cover art, which can only be kept when cutting an MP4 file.");
         }
+        // The cuts are placed and checked by the main video only.
+        if (info.VideoStreamCount - info.CoverStreamPositions.Count > 1) return No("This file has more than one video track, which can't be cut together.");
         var duration = info.MediaSeconds ?? info.DurationSeconds;
 
         var scenes = SceneRanges.ResolveEffectiveRanges(await db.Scenes.AsNoTracking().Where(s => s.MovieId == movieId).ToListAsync(ct), duration);

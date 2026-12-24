@@ -6,6 +6,7 @@ using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Scenes;
+using Javbuddy.Services.VideoRepair;
 using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.SceneRemoval;
@@ -14,7 +15,13 @@ namespace Javbuddy.Services.SceneRemoval;
 public sealed record PendingSubtitle(string Path, string StagingPath);
 
 /// <summary>What a <see cref="PendingSceneRemoval"/> still has to apply.</summary>
-public sealed record SceneRemovalWork(IReadOnlyList<SceneCut> Cuts, double NewDurationSeconds, IReadOnlyList<PendingSubtitle> Subtitles);
+public sealed record SceneRemovalWork(IReadOnlyList<SceneCut> Cuts, double OriginalDurationSeconds, double NewDurationSeconds, IReadOnlyList<PendingSubtitle> Subtitles)
+{
+    /// <summary>The clips deleted with their footage, once the clips have been moved: their images still have to go.</summary>
+    public RemovedClips Removed { get; init; } = new([], [], []);
+}
+
+public sealed record RemovedClips(IReadOnlyList<int> SceneIds, IReadOnlyList<int> HighlightIds, IReadOnlyList<int> ApexIds);
 
 /// <summary>Held by a removal from before it saves its <see cref="PendingSceneRemoval"/> until that is finished, and by the
 /// startup pass over what an earlier run left. Without it, that pass would take a removal whose file is about to be swapped
@@ -47,14 +54,15 @@ public interface ISceneRemovalFinisher
     /// seen right now. Call it with <see cref="SceneRemovalLock"/> held.</summary>
     Task<bool> FinishAsync(int movieId, CancellationToken ct = default);
 
-    /// <summary><see cref="FinishAsync"/> for every pending removal; what an earlier run of the app left behind.</summary>
-    Task FinishAllAsync(CancellationToken ct = default);
+    /// <summary><see cref="FinishAsync"/> for every pending removal. Returns how many still have to wait.</summary>
+    Task<int> FinishAllAsync(CancellationToken ct = default);
 }
 
 /// <summary>The one path that applies a cut to the database and the subtitle files, used right after the file was swapped and
-/// again at startup, so a crash in between changes nothing about the outcome.</summary>
+/// again at startup and every few minutes for what is left, so a crash in between changes nothing about the outcome.</summary>
 public sealed class SceneRemovalFinisher(
     IDbContextFactory<AppDbContext> dbFactory,
+    ILibraryFolderResolver folderResolver,
     IApexPlaybackSettingsService playbackSettings,
     ISceneMediaService sceneMedia,
     IHighlightMediaService highlightMedia,
@@ -65,7 +73,7 @@ public sealed class SceneRemovalFinisher(
     MovieChangeNotifier movieChangeNotifier,
     ILogger<SceneRemovalFinisher> logger) : ISceneRemovalFinisher
 {
-    public async Task FinishAllAsync(CancellationToken ct = default)
+    public async Task<int> FinishAllAsync(CancellationToken ct = default)
     {
         using var held = await SceneRemovalLock.TakeAsync(ct);
         List<int> movieIds;
@@ -73,17 +81,20 @@ public sealed class SceneRemovalFinisher(
         {
             movieIds = await db.PendingSceneRemovals.OrderBy(p => p.Id).Select(p => p.MovieId).ToListAsync(ct);
         }
+        var waiting = 0;
         foreach (var movieId in movieIds)
         {
             try
             {
-                await FinishAsync(movieId, ct);
+                if (!await FinishAsync(movieId, ct)) waiting++;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                logger.LogError(ex, "Finishing the scene removal of movie #{MovieId} failed; it is tried again on the next start", movieId);
+                logger.LogError(ex, "Finishing the scene removal of movie #{MovieId} failed; it is tried again later", movieId);
+                waiting++;
             }
         }
+        return waiting;
     }
 
     public async Task<bool> FinishAsync(int movieId, CancellationToken ct = default)
@@ -95,13 +106,8 @@ public sealed class SceneRemovalFinisher(
         }
         if (pending is null) return true;
 
-        var file = new FileInfo(pending.FilePath);
-        if (!file.Exists)
-        {
-            // An unmounted share looks the same as a deleted file, and only one of them comes back.
-            logger.LogWarning("The scene removal of {Path} can't be finished yet: the file isn't there", pending.FilePath);
-            return false;
-        }
+        // An unmounted share looks the same as a deleted file, and only one of them comes back.
+        if (await FindFileAsync(pending, ct) is not { } file) return false;
 
         var work = JsonSerializer.Deserialize<SceneRemovalWork>(pending.WorkJson)
             ?? throw new InvalidOperationException($"The pending scene removal of movie #{movieId} can't be read.");
@@ -117,18 +123,55 @@ public sealed class SceneRemovalFinisher(
         }
 
         // From here on it is finished even if the user cancels: the original is gone.
-        if (!pending.ClipsMoved) await MoveClipsAsync(pending, work);
-        foreach (var subtitle in work.Subtitles.Where(s => File.Exists(s.StagingPath)))
-        {
-            File.Move(subtitle.StagingPath, subtitle.Path, overwrite: true);
-        }
+        if (!pending.ClipsMoved) work = await MoveClipsAsync(pending, work);
+        MoveSubtitles(work.Subtitles, file.DirectoryName!);
+        // Not only after moving the clips just now: an earlier attempt may have got no further than that.
+        clipActors.Signal();
+        foreach (var id in work.Removed.SceneIds) await sceneMedia.DeleteForSceneAsync(id, CancellationToken.None);
+        foreach (var id in work.Removed.HighlightIds) await highlightMedia.DeleteForHighlightAsync(id, CancellationToken.None);
+        foreach (var id in work.Removed.ApexIds) await apexMedia.DeleteForApexAsync(id, CancellationToken.None);
+        await clipTags.RefreshAsync(movieId, CancellationToken.None);
         await RefreshFileAsync(movieId);
         await DeletePendingAsync(pending.Id, CancellationToken.None);
         movieChangeNotifier.NotifyChanged();
         return true;
     }
 
-    private async Task MoveClipsAsync(PendingSceneRemoval pending, SceneRemovalWork work)
+    /// <summary>The removal's video file, also when it was renamed since. Null while there is none to be seen.</summary>
+    private async Task<FileInfo?> FindFileAsync(PendingSceneRemoval pending, CancellationToken ct)
+    {
+        var file = new FileInfo(pending.FilePath);
+        if (file.Exists) return file;
+
+        if (await MovieVideoFiles.FindMainAsync(dbFactory, folderResolver, pending.MovieId, ct) is not { } main) return null;
+        // A parked original means the swap itself was interrupted; that is cleaned up first (LibraryStagingJournal).
+        var folder = Path.GetDirectoryName(main.Path)!;
+        return Directory.EnumerateFiles(folder, $"*{VideoFileReplacer.BackupInfix}*{VideoFileReplacer.BackupSuffix}").Any()
+            ? null
+            : new FileInfo(main.Path);
+    }
+
+    /// <summary>One that can't be replaced is only logged: holding up the rest for it would leave the clips' tags and the file's
+    /// data out of date, and block every later removal.</summary>
+    private void MoveSubtitles(IReadOnlyList<PendingSubtitle> subtitles, string folder)
+    {
+        foreach (var subtitle in subtitles)
+        {
+            // The movie's folder may have been renamed since.
+            var staging = Path.Combine(folder, Path.GetFileName(subtitle.StagingPath));
+            if (!File.Exists(staging)) continue;
+            try
+            {
+                File.Move(staging, Path.Combine(folder, Path.GetFileName(subtitle.Path)), overwrite: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(ex, "The subtitle {Path} couldn't be replaced with the one that fits the shortened video, which stays beside it as {Staging}", subtitle.Path, staging);
+            }
+        }
+    }
+
+    private async Task<SceneRemovalWork> MoveClipsAsync(PendingSceneRemoval pending, SceneRemovalWork work)
     {
         var movieId = pending.MovieId;
         var cuts = work.Cuts;
@@ -143,10 +186,10 @@ public sealed class SceneRemovalFinisher(
 
             var scenes = SceneRanges.ResolveEffectiveRanges(
                 await db.Scenes.Where(s => s.MovieId == movieId).ToListAsync(),
-                await db.Movies.Where(m => m.Id == movieId).Select(m => m.MediaDurationSeconds).FirstOrDefaultAsync());
+                work.OriginalDurationSeconds);
             foreach (var (scene, _, effectiveEnd) in scenes)
             {
-                var end = effectiveEnd ?? double.MaxValue;
+                var end = effectiveEnd ?? work.OriginalDurationSeconds;
                 if (SceneRemovalPlan.Trim(cuts, scene.StartSeconds, end) is not { } left)
                 {
                     removedScenes.Add(scene.Id);
@@ -183,18 +226,16 @@ public sealed class SceneRemovalFinisher(
             }
             await db.SaveChangesAsync();
             await ApexGroupMaintenance.RecomputeMovieAsync(db, movieId, work.NewDurationSeconds, defaultWindow, CancellationToken.None);
-            await db.PendingSceneRemovals.Where(p => p.Id == pending.Id).ExecuteUpdateAsync(s => s.SetProperty(p => p.ClipsMoved, true));
+            work = work with { Removed = new RemovedClips(removedScenes, removedHighlights, removedApexes) };
+            var workJson = JsonSerializer.Serialize(work);
+            await db.PendingSceneRemovals.Where(p => p.Id == pending.Id).ExecuteUpdateAsync(s => s.SetProperty(p => p.ClipsMoved, true).SetProperty(p => p.WorkJson, workJson));
             await transaction.CommitAsync();
         }
 
         logger.LogInformation(
             "Moved the clips of movie #{MovieId} after cutting its file; removed {Scenes} scene(s), {Highlights} highlight(s) and {Apexes} apex(es)",
             movieId, removedScenes.Count, removedHighlights.Count, removedApexes.Count);
-        clipActors.Signal();
-        foreach (var id in removedScenes) await sceneMedia.DeleteForSceneAsync(id);
-        foreach (var id in removedHighlights) await highlightMedia.DeleteForHighlightAsync(id);
-        foreach (var id in removedApexes) await apexMedia.DeleteForApexAsync(id);
-        await clipTags.RefreshAsync(movieId);
+        return work;
     }
 
     /// <summary>Best effort: the next library rescan sees the changed file too. The new length also makes every cached preview
