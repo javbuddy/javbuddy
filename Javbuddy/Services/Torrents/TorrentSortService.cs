@@ -80,7 +80,8 @@ public interface ITorrentSortService
     /// movie's library folder, re-resolved on disk, must hold a video file, and every significant file qBittorrent
     /// lists for the torrent must have a same-size, non-symlink video there (see <see cref="TorrentCleanupSafety"/>)
     /// — otherwise the torrent's files may be the only copy (javinizer-go left them in place, linked them, skipped
-    /// them as a duplicate of an older copy, or the organize/refresh failed). Success means allowed; otherwise
+    /// them as a duplicate of an older copy, or the organize/refresh failed). The torrent's files must also not be the
+    /// library's own (see <see cref="TorrentLibraryOverlap"/>). Success means allowed; otherwise
     /// <see cref="OperationResult.ErrorMessage"/> says why not.</summary>
     Task<OperationResult> CheckCleanupAllowedAsync(int torrentDownloadId, CancellationToken ct = default);
 }
@@ -92,7 +93,9 @@ public interface ITorrentSortService
 public class TorrentSortService(
     IJavinizerClient javinizerClient,
     ILocalLibraryClient localLibraryClient,
+    ILibraryFolderResolver folderResolver,
     IMovieLocalRefreshService localRefresh,
+    IPathMappingService pathMappingService,
     IQBittorrentClient qBittorrentClient,
     IDbContextFactory<AppDbContext> dbFactory,
     TorrentChangeNotifier changeNotifier,
@@ -477,11 +480,6 @@ public class TorrentSortService(
             .Select(name => name!)
             .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
             .ToList();
-        if (entries.Count == 0)
-        {
-            return new TorrentCleanupPreviewResult(false, savePath, null, "qBittorrent lists no files for this torrent.");
-        }
-
         return new TorrentCleanupPreviewResult(true, savePath, entries, null);
     }
 
@@ -524,7 +522,7 @@ public class TorrentSortService(
         (await EvaluateCleanupAsync(torrentDownloadId, ct)).Result;
 
     /// <summary><see cref="CheckCleanupAllowedAsync"/>, plus the qBittorrent file list it compared (when it got that
-    /// far) and the row's save path, for <see cref="PreviewCleanupAsync"/>.</summary>
+    /// far) and the torrent's save path, for <see cref="PreviewCleanupAsync"/>.</summary>
     private async Task<(OperationResult Result, List<QBittorrentFileDto>? Files, string? SavePath)> EvaluateCleanupAsync(int torrentDownloadId, CancellationToken ct)
     {
         string? code;
@@ -556,7 +554,7 @@ public class TorrentSortService(
         }
 
         var lookup = await localLibraryClient.TryGetMetadataAsync(code, ct, includeMediaInfo: false);
-        if (!lookup.Found || lookup.Metadata is null || lookup.Metadata.VideoFiles.Count == 0)
+        if (!lookup.Found || lookup.FolderPath is null || lookup.Metadata is null || lookup.Metadata.VideoFiles.Count == 0)
         {
             return (new OperationResult(false, $"No video file for {code} was found in your library folder, so the torrent's files may be the only copy. Check that javinizer-go moved the video (operation mode \"organize\", not a link or in-place mode)."), null, savePath);
         }
@@ -569,8 +567,14 @@ public class TorrentSortService(
             return (new OperationResult(false, torrentFiles.ErrorMessage ?? "qBittorrent couldn't list the torrent's files."), null, savePath);
         }
 
+        var fileNames = torrentFiles.Files.Select(f => f.Name).OfType<string>().Where(name => !string.IsNullOrWhiteSpace(name)).ToList();
+        if (fileNames.Count == 0)
+        {
+            return (new OperationResult(false, "qBittorrent lists no files for this torrent."), null, savePath);
+        }
+
         var librarySizes = lookup.Metadata.VideoFiles
-            .Where(v => lookup.FolderPath is not null && !IsSymbolicLink(Path.Combine(lookup.FolderPath, v.FileName)))
+            .Where(v => !IsSymbolicLink(Path.Combine(lookup.FolderPath, v.FileName)))
             .Select(v => v.FileSizeBytes);
         var missing = TorrentCleanupSafety.FindFilesMissingFromLibrary(torrentFiles.Files, librarySizes);
         if (missing.Count > 0)
@@ -578,7 +582,25 @@ public class TorrentSortService(
             return (new OperationResult(false, $"{string.Join(", ", missing)} isn't in your library folder for {code} as a regular file of the same size, so deleting the torrent's files could lose it. javinizer-go may have skipped it as a duplicate of a copy already there, or linked rather than moved it."), torrentFiles.Files, savePath);
         }
 
-        return (new OperationResult(true, null), torrentFiles.Files, savePath);
+        // Asked now rather than read from the row: the torrent may have been moved in qBittorrent since the last sync.
+        var torrents = await qBittorrentClient.GetTorrentsByHashAsync([hash], ct);
+        var torrent = torrents.Torrents.FirstOrDefault(t => string.Equals(t.Hash, hash, StringComparison.OrdinalIgnoreCase));
+        if (!torrents.Success || string.IsNullOrWhiteSpace(torrent?.SavePath))
+        {
+            return (new OperationResult(false, torrents.ErrorMessage ?? "qBittorrent didn't say where this torrent's files are, so Javbuddy can't check that they aren't your library's own."), null, savePath);
+        }
+
+        savePath = torrent.SavePath;
+        var location = new TorrentFileLocation(
+            await pathMappingService.TranslateToAppPathAsync(savePath, ct),
+            string.IsNullOrWhiteSpace(torrent.ContentPath) ? null : await pathMappingService.TranslateToAppPathAsync(torrent.ContentPath, ct),
+            fileNames);
+        var problem = TorrentLibraryOverlap.FindProblem(
+            location,
+            await folderResolver.GetRootPathsAsync(ct),
+            lookup.FolderPath,
+            lookup.Metadata.VideoFiles.Select(v => v.FileName).ToList());
+        return (new OperationResult(problem is null, problem), torrentFiles.Files, savePath);
     }
 
     private static bool IsSymbolicLink(string path)

@@ -49,7 +49,7 @@ If a movie lacks metadata (no `.nfo`), open it and fetch it through javinizer-go
 4. **Scrape**: javinizer-go fetches the metadata for each match.
 5. **Review**: check the matches, posters and screenshots, and fix wrong ones.
 6. **Preview**: shows the final folder and file names before anything moves, and warns when Javbuddy won't be able to read them, with the [javinizer-go setting](getting-started.md#javinizer-go-settings) to change.
-7. **Organize**: javinizer-go renames and moves the files into the destination, and the movie becomes **Got**. You can then remove the download from qBittorrent.
+7. **Organize**: javinizer-go renames and moves the files into the destination, and the movie becomes **Got**. You can then remove the download from qBittorrent, together with its files. Javbuddy refuses that when they could be your library's only copy, for example when the torrent downloads straight into a library folder.
 
 Destination aliases are set with environment variables on Javbuddy, one `Name`/`Path` pair per destination:
 
@@ -75,7 +75,7 @@ Otherwise, add a **path mapping** under **Settings → Connections → Path Mapp
 |---|---|---|
 | qBittorrent prefix | The folder as qBittorrent reports it | `/downloads/complete` |
 | javinizer-go prefix | The same folder as javinizer-go sees it | `/data/torrents` |
-| Javbuddy prefix (optional) | The same folder as Javbuddy sees it. Needed for VR part merging, and for matching the destination to your library | `/mnt/torrents` |
+| Javbuddy prefix (optional) | The same folder as Javbuddy sees it. Needed for VR part merging, for matching the destination to your library, and for telling a download from the library's copy before deleting it | `/mnt/torrents` |
 
 Javbuddy rewrites paths between them using the longest matching prefix. A path that matches no mapping is used unchanged, except for the category case below. You can add several mappings, for example one for downloads and one for the library.
 

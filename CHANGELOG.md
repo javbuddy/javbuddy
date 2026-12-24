@@ -21,6 +21,7 @@ Conventions:
 ### Fixed
 
 - **Closing an image viewer or the video player leaves the page where it was (#493).** In browsers whose scrollbar takes up space, opening one made the page behind it slightly wider, so the cards moved and, far down a long page such as Discover, you came back to a different place. The page behind now stays as it was.
+- **Torrent sort no longer offers to delete a download that is your library's own copy.** For a torrent that downloads straight into a library folder, the check before deleting compared the movie's file with itself, so deleting the torrent's files could delete the movie. Deleting is now refused, with the reason, when the torrent's files are inside a library folder. It is also refused when Javbuddy can't see the download and its folder and file name are the same as the movie's in the library; a [path mapping](docs/library-guide.md#when-the-services-see-different-paths) with a Javbuddy prefix settles that. Downloads that were moved, copied or hard-linked into the library can be deleted as before.
 
 ## [0.17.1] - 2026-12-23
 
