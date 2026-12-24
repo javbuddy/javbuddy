@@ -178,7 +178,7 @@ public static class MovieWriteApiEndpoints
         api.MapPost("/nfo/push", PushNfoAsync)
             .WithTags("Movies")
             .WithSummary("Write Javbuddy's metadata into the .nfo of many drifting movies, in the background")
-            .WithDescription("Answers 202 once the push is queued, with Location pointing at the push to poll; a push already running is a 409.")
+            .WithDescription("Answers 202 once the push is queued, with Location pointing at the push to poll; a push already running is a 409. An actor or actor tag id in filter that nothing has is a 400, as in /movies/query. An id in movieIds that no movie has is skipped, though movieCount includes it.")
             .Produces<NfoPushJob>(StatusCodes.Status202Accepted)
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status409Conflict);
@@ -330,8 +330,8 @@ public static class MovieWriteApiEndpoints
     public static Task<IResult> SyncNfoAsync(int id, INfoSyncService nfo, IMovieDetailQueryService details, CancellationToken ct) =>
         ApiMovieWriteOperations.SyncNfoAsync(id, nfo, details, ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> PushNfoAsync(HttpContext http, NfoPushRequest? request, IMovieGridQueryService grid, NfoDriftPushLauncher launcher, CancellationToken ct) =>
-        ApiMovieWriteOperations.PushNfoAsync(request, MaxBulkMovies, grid, launcher, ct)
+    public static Task<IResult> PushNfoAsync(HttpContext http, NfoPushRequest? request, IMovieGridQueryService grid, IActorService actors, ITagService tags, NfoDriftPushLauncher launcher, CancellationToken ct) =>
+        ApiMovieWriteOperations.PushNfoAsync(request, MaxBulkMovies, grid, actors, tags, launcher, ct)
             .ToResultAsync(job => TypedResults.Accepted($"{http.ApiPathBase()}{ApiEndpoints.Root}/nfo/push/{job.Id}", job));
 
     /// <param name="id">The id POST /nfo/push answered.</param>

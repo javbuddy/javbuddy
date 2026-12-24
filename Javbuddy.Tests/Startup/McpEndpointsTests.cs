@@ -245,6 +245,24 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.Equal(Structured(result).GetRawText(), parsed.RootElement.GetRawText());
     }
 
+    [Theory]
+    [InlineData("list_movies", "actorId", "No actor has the id 987654.")]
+    [InlineData("list_movies", "tagId", "No tag has the id 987654.")]
+    [InlineData("find_clips", "actorId", "No actor has the id 987654.")]
+    [InlineData("find_clips", "tagId", "No tag has the id 987654.")]
+    [InlineData("find_clips", "movieId", "No movie has the id 987654.")]
+    public async Task ListTools_UnknownFilterId_IsAToolError(string tool, string argument, string message)
+    {
+        await using var client = await ConnectAsync(factory);
+        var args = new Dictionary<string, object?> { [argument] = 987654 };
+        if (tool == "find_clips") args["kind"] = "scene";
+
+        var result = await CallAsync(client, tool, args);
+
+        Assert.True(result.IsError);
+        Assert.Contains(message, Text(result));
+    }
+
     [Fact]
     public async Task ListMovies_WantedByRelease_ListsTheMissingMovies_UndatedLast()
     {

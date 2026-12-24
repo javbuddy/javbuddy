@@ -142,6 +142,9 @@ public interface IActorService
 
     /// <summary>Whether there's an actor with this id, without loading it.</summary>
     Task<bool> ExistsAsync(int id, CancellationToken ct = default);
+
+    /// <summary>Those of <paramref name="ids"/> no actor has, once each, in the order given.</summary>
+    Task<IReadOnlyList<int>> GetUnknownIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default);
     Task<ActorOperationResult> UpdateAsync(ActorUpdateModel model, CancellationToken ct = default);
     Task DeleteAsync(int id, CancellationToken ct = default);
     Task<bool> HasImageAsync(int actorId, CancellationToken ct = default);
@@ -212,6 +215,13 @@ public class ActorService(
                     || (a.PlaceholderMovieId == null && a.LastName != null && DbText.NoCase(a.LastName + " " + a.FirstName) == route)
                     || (a.PlaceholderMovieId != null && DbText.NoCase(a.FirstName + " (" + a.LastName + ")") == route)
                     || a.Aliases.Any(al => al.Name == route)), ct), ct);
+    }
+
+    public async Task<IReadOnlyList<int>> GetUnknownIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var known = await db.Actors.Where(a => ids.Contains(a.Id)).Select(a => a.Id).ToListAsync(ct);
+        return [.. ids.Except(known)];
     }
 
     public async Task<bool> ExistsAsync(int id, CancellationToken ct = default)

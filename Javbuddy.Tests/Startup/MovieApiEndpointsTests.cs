@@ -244,6 +244,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
     [InlineData("/api/v1/movies?status=missing")]
     [InlineData("/api/v1/movies?status=1")]
     [InlineData("/api/v1/movies?tagId=987654")]
+    [InlineData("/api/v1/movies?actorId=987654")]
     [InlineData("/api/v1/movies?take=0")]
     [InlineData("/api/v1/movies?take=501")]
     [InlineData("/api/v1/movies?skip=-1")]
@@ -491,5 +492,55 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
 
         await AssertProblemAsync(await client.GetAsync("/api/v1/movies"), HttpStatusCode.Unauthorized);
         await AssertProblemAsync(await client.PostAsJsonAsync("/api/v1/movies/status", new { codes = new[] { "ABP-1" } }), HttpStatusCode.Unauthorized);
+    }
+
+    [Theory]
+    [InlineData("actorIds", "actor")]
+    [InlineData("excludedActorIds", "actor")]
+    [InlineData("actorTagIds", "actor tag")]
+    [InlineData("excludedActorTagIds", "actor tag")]
+    public async Task Query_UnknownFilterIds_Are400_NamingEveryOne(string list, string kind)
+    {
+        // A plain tag is no actor tag, so it's as unknown in an actor tag list as an id nothing has.
+        var actor = new Actor { FirstName = $"Known{list}" };
+        var tag = new Tag { Name = $"Known {list}", IsActorTag = kind == "actor tag" };
+        var plain = new Tag { Name = $"Plain {list}" };
+        await SeedAsync(db => db.AddRange(actor, tag, plain));
+        var known = kind == "actor" ? actor.Id : tag.Id;
+        var other = kind == "actor" ? 987655 : plain.Id;
+
+        var response = await PostJsonAsync(Client(), "/api/v1/movies/query", $$$"""{"filter":{"{{{list}}}":[987654,{{{known}}},{{{other}}},987654]}}""");
+
+        await AssertUnknownAsync(response, $"filter.{list}", $"No {kind} has the ids 987654, {other}." + (kind == "actor tag" ? " A tag that isn't an actor tag can't be used here." : ""));
+    }
+
+    [Fact]
+    public async Task NfoPush_UnknownFilterIds_Are400()
+    {
+        var response = await PostJsonAsync(Client(), "/api/v1/nfo/push", """{"filter":{"actorIds":[987654],"actorTagIds":[987653]}}""");
+
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        await AssertUnknownAsync(response, "filter.actorIds", "No actor has the id 987654.");
+        Assert.Equal("No actor tag has the id 987653. A tag that isn't an actor tag can't be used here.", problem.RootElement.GetProperty("errors").GetProperty("filter.actorTagIds")[0].GetString());
+    }
+
+    [Fact]
+    public async Task Query_KnownFilterIds_AreAccepted()
+    {
+        var actor = new Actor { FirstName = "KnownFilter" };
+        var tag = new Tag { Name = "Known filter tag", IsActorTag = true };
+        await SeedAsync(db => db.AddRange(actor, tag));
+
+        var page = await JsonAsync(await PostJsonAsync(Client(), "/api/v1/movies/query",
+            $$$"""{"filter":{"actorIds":[{{{actor.Id}}}],"excludedActorIds":[{{{actor.Id}}}],"actorTagIds":[{{{tag.Id}}}],"excludedActorTagIds":[]}}"""));
+
+        Assert.Equal(0, page.GetProperty("total").GetInt32());
+    }
+
+    private static async Task AssertUnknownAsync(HttpResponseMessage response, string field, string message)
+    {
+        await AssertProblemAsync(response, HttpStatusCode.BadRequest);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal(message, problem.RootElement.GetProperty("errors").GetProperty(field)[0].GetString());
     }
 }

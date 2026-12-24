@@ -1,3 +1,4 @@
+using Javbuddy.Services.Actors;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.Tags;
@@ -37,8 +38,9 @@ public static class ApiClipOperations
         return ApiOutcome.Ok(ApiMappers.ToMovieClipList(movie, await clips.GetClipsWithTagsAsync(id, ct), pathBase));
     }
 
-    /// <summary>One page of the clips of one kind matching <paramref name="query"/>, as the Scenes wall lists them.</summary>
-    public static async Task<ApiOutcome<Page<ClipSummary>>> ListAsync(ClipListQuery query, ISceneWallQueryService wall, ITagService tags, string pathBase, CancellationToken ct)
+    /// <summary>One page of the clips of one kind matching <paramref name="query"/>, as the Scenes wall lists them. An
+    /// actor, tag or movie id nothing has is invalid.</summary>
+    public static async Task<ApiOutcome<Page<ClipSummary>>> ListAsync(ClipListQuery query, ISceneWallQueryService wall, IMovieDetailQueryService details, IActorService actors, ITagService tags, string pathBase, CancellationToken ct)
     {
         ApiPaging.TryResolve(query.Skip, query.Take, out var skip, out var take, out var errors);
         var kind = ResolveKind(query.Kind, errors);
@@ -53,13 +55,21 @@ public static class ApiClipOperations
             FavoritesOnly: query.Favorite == true,
             MovieIds: query.MovieId is { } movie ? [movie] : null,
             NonFavoritesOnly: query.Favorite == false);
+        if (query.ActorId is { } actorId && !await actors.ExistsAsync(actorId, ct))
+        {
+            errors["actorId"] = [ApiMovieOperations.UnknownIds("actor", [actorId])];
+        }
+        if (query.MovieId is { } movieId && !await details.ExistsAsync(movieId, ct))
+        {
+            errors["movieId"] = [ApiMovieOperations.UnknownIds("movie", [movieId])];
+        }
         if (query.TagId is { } id)
         {
             // An actor tag filters like the wall's actor-tag filter; a plain tag like its tag filter, which an apex
             // view applies to the apexes' own tags.
             if (await tags.GetByIdAsync(id, ct) is not { } tag)
             {
-                errors["tagId"] = [$"No tag has the id {id}."];
+                errors["tagId"] = [ApiMovieOperations.UnknownIds("tag", [id])];
             }
             else if (tag.IsActorTag)
             {

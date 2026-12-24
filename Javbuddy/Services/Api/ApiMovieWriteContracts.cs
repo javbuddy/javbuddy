@@ -123,7 +123,8 @@ public sealed record NfoSyncResult(
 
 /// <summary>POST /nfo/push: either <c>movieIds</c> or <c>filter</c> (the same filter as /movies/query), not both. Only
 /// movies whose .nfo drifts because Javbuddy changed are written, and with <c>includeExternal</c> also those edited
-/// outside Javbuddy (overwriting those edits; the replaced .nfo is kept in its history).</summary>
+/// outside Javbuddy (overwriting those edits; the replaced .nfo is kept in its history). An id in <c>movieIds</c> no movie has is
+/// skipped, though <c>movieCount</c> includes it; an unknown actor or actor tag id in <c>filter</c> is refused.</summary>
 public sealed record NfoPushRequest(IReadOnlyList<int>? MovieIds = null, MovieQueryFilter? Filter = null, bool IncludeExternal = false);
 
 /// <summary>POST /nfo/push and GET /nfo/push/{id}: one bulk .nfo push over <c>movieCount</c> movies (for a filter, those
