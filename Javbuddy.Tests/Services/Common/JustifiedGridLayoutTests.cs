@@ -115,6 +115,49 @@ public class JustifiedGridLayoutTests
         }
     }
 
+    // A full row's tiles are as wide as the grid but for a hair, so the browser can't fit another or push one out.
+    [Fact]
+    public void Tiles_FillTheirRow_AndLeaveTheLastOneAsItIs()
+    {
+        // 900px fits four squares (892px); the last row has two.
+        var layout = Layout(900, Squares(10));
+
+        var tiles = layout.TilesOf(Assert.Single(layout.Slice(0, layout.TotalHeight).Sections));
+
+        Assert.Equal(10, tiles.Count);
+        Assert.All(tiles.Take(8), tile => Assert.Equal((900 - 3 * 4) / 4.0 - 0.05, WidthIn(900, tile), 3));
+        Assert.All(tiles.Skip(8), tile => Assert.Equal(220 - 0.05, WidthIn(900, tile), 3));
+        // Also in a grid that has another width by now.
+        Assert.Equal(700 - 3 * 4 - 4 * 0.05, tiles.Take(4).Sum(tile => WidthIn(700, tile)), 3);
+    }
+
+    [Theory]
+    [InlineData(450, new[] { 1.0, 1.0 }, 446)] // no room for the filler: the last row fills the width too
+    [InlineData(500, new[] { 10.0 }, 500)] // wider than the grid: clamped to it
+    [InlineData(700, new[] { 1.0, 2.0 }, 696)]
+    public void Tiles_FillTheLastRow_WhenTheFillerIsOnItsOwnLine(double width, double[] ratios, double expected)
+    {
+        var layout = Layout(width, ratios);
+
+        var tiles = layout.TilesOf(Assert.Single(layout.Slice(0, 1000).Sections));
+
+        Assert.Equal(expected - ratios.Length * 0.05, tiles.Sum(tile => WidthIn(width, tile)), 3);
+    }
+
+    [Fact]
+    public void Tiles_AreThoseOfTheSection()
+    {
+        var layout = Layout(900, [.. Squares(8), 2.0, 1.0, .. Squares(400)]);
+        var section = Assert.Single(layout.Slice(Heading + 2 * Row + 5, Heading + 4 * Row + 5).Sections);
+
+        var tiles = layout.TilesOf(section);
+
+        Assert.Equal((8, section.Count), (section.Start, tiles.Count));
+        Assert.True(tiles[0].Percent > 1.9 * tiles[1].Percent);
+    }
+
+    private static double WidthIn(double gridWidth, JustifiedGridTile tile) => gridWidth * tile.Percent / 100 - tile.Inset;
+
     [Fact]
     public void Anchor_FindsTheSamePhoto_AfterAResize()
     {
