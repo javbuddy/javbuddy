@@ -31,6 +31,7 @@ public static class ApiDocsEndpoints
             options.AddDocumentTransformer<ApiKeySecurityTransformer>();
             options.AddDocumentTransformer<ServerUrlTransformer>();
             options.AddDocumentTransformer<OpenResponseSchemasTransformer>();
+            options.AddDocumentTransformer<PlainResponseNumbersTransformer>();
             options.AddDocumentTransformer<NotNullFieldsTransformer>();
             options.AddSchemaTransformer<ApiEnumSchemaTransformer>();
             options.AddSchemaTransformer<ProblemSchemaTransformer>();
@@ -96,7 +97,7 @@ public static class ApiDocsEndpoints
                 Description = "The key set in Api__Key, as Authorization: Bearer <key>.",
             };
 
-            foreach (var operation in document.Paths.Values.SelectMany(path => path.Operations?.Values ?? Enumerable.Empty<OpenApiOperation>()))
+            foreach (var operation in Operations(document))
             {
                 operation.Security ??= [];
                 operation.Security.Add(new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference(ApiKeySecurityScheme, document)] = [] });
@@ -113,36 +114,73 @@ public static class ApiDocsEndpoints
     {
         public Task TransformAsync(OpenApiDocument document, OpenApiDocumentTransformerContext context, CancellationToken cancellationToken)
         {
-            var opened = new HashSet<string>();
-            foreach (var content in document.Paths.Values
-                .SelectMany(path => path.Operations?.Values ?? Enumerable.Empty<OpenApiOperation>())
-                .SelectMany(operation => operation.Responses?.Values ?? Enumerable.Empty<IOpenApiResponse>())
-                .SelectMany(response => response.Content?.Values ?? Enumerable.Empty<IOpenApiMediaType>()))
+            foreach (var schema in SchemasWithin(document, ResponseSchemas(document)))
             {
-                Open(content.Schema);
+                schema.AdditionalPropertiesAllowed = true;
             }
             return Task.CompletedTask;
+        }
+    }
 
-            void Open(IOpenApiSchema? schema)
+    /// <summary>Shows a number in a response as just that. The generator adds "or a string" (with a pattern) to every
+    /// number, because the API's JSON options read <c>"5"</c> as 5, but they never write one that way. A schema a
+    /// request uses too keeps the string, which is true there.</summary>
+    private sealed class PlainResponseNumbersTransformer : IOpenApiDocumentTransformer
+    {
+        public Task TransformAsync(OpenApiDocument document, OpenApiDocumentTransformerContext context, CancellationToken cancellationToken)
+        {
+            var requests = SchemasWithin(document, RequestSchemas(document));
+            foreach (var schema in SchemasWithin(document, ResponseSchemas(document)).Except(requests))
             {
-                if (schema is OpenApiSchemaReference { Reference.Id: { } id })
+                if (schema.Type is { } type && (type & (JsonSchemaType.Integer | JsonSchemaType.Number)) != 0 && type.HasFlag(JsonSchemaType.String))
                 {
-                    if (opened.Add(id) && document.Components?.Schemas?.TryGetValue(id, out var component) == true)
-                    {
-                        Open(component);
-                    }
-                    return;
+                    schema.Type = type & ~JsonSchemaType.String;
+                    schema.Pattern = null;
                 }
-                if (schema is not OpenApiSchema own)
-                {
-                    return;
-                }
-                own.AdditionalPropertiesAllowed = true;
-                IEnumerable<IOpenApiSchema?> parts = [.. own.Properties?.Values ?? [], .. own.OneOf ?? [], .. own.AnyOf ?? [], .. own.AllOf ?? [], own.Items, own.AdditionalProperties];
-                foreach (var part in parts)
-                {
-                    Open(part);
-                }
+            }
+            return Task.CompletedTask;
+        }
+    }
+
+    private static IEnumerable<OpenApiOperation> Operations(OpenApiDocument document) =>
+        document.Paths.Values.SelectMany(path => path.Operations?.Values ?? Enumerable.Empty<OpenApiOperation>());
+
+    private static IEnumerable<IOpenApiSchema?> ResponseSchemas(OpenApiDocument document) =>
+        Operations(document)
+            .SelectMany(operation => operation.Responses?.Values ?? Enumerable.Empty<IOpenApiResponse>())
+            .SelectMany(response => response.Content?.Values ?? Enumerable.Empty<IOpenApiMediaType>())
+            .Select(content => content.Schema);
+
+    private static IEnumerable<IOpenApiSchema?> RequestSchemas(OpenApiDocument document) =>
+        Operations(document).SelectMany(operation =>
+            (operation.RequestBody?.Content?.Values ?? Enumerable.Empty<IOpenApiMediaType>()).Select(content => content.Schema)
+                .Concat((operation.Parameters ?? []).Select(parameter => parameter.Schema)));
+
+    /// <summary>The schemas and everything they hold, however deep: fields, items, dictionary values, alternatives, and
+    /// the components they refer to.</summary>
+    private static HashSet<OpenApiSchema> SchemasWithin(OpenApiDocument document, IEnumerable<IOpenApiSchema?> schemas)
+    {
+        var found = new HashSet<OpenApiSchema>(ReferenceEqualityComparer.Instance);
+        foreach (var schema in schemas)
+        {
+            Add(schema);
+        }
+        return found;
+
+        void Add(IOpenApiSchema? schema)
+        {
+            if (schema is OpenApiSchemaReference { Reference.Id: { } id } && document.Components?.Schemas?.TryGetValue(id, out var component) == true)
+            {
+                schema = component;
+            }
+            if (schema is not OpenApiSchema own || !found.Add(own))
+            {
+                return;
+            }
+            IEnumerable<IOpenApiSchema?> parts = [.. own.Properties?.Values ?? [], .. own.OneOf ?? [], .. own.AnyOf ?? [], .. own.AllOf ?? [], own.Items, own.AdditionalProperties];
+            foreach (var part in parts)
+            {
+                Add(part);
             }
         }
     }
