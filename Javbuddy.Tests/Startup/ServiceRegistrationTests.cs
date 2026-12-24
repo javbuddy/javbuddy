@@ -126,7 +126,7 @@ public sealed class ServiceRegistrationTests : IDisposable
         Assert.Equal(
             ["S1", "Moodyz", "Kawaii", "IdeaPocket", "Attackers", "BeFree", "ChijoHeaven", "Das",
              "E-Body", "Fitch", "HajimeKikaku", "HHH", "Honnaka", "Madonna", "MkoLabo", "Muku",
-             "MVG", "Oppai", "Premium", "Rookie", "TameikeGoro", "Wanz"],
+             "MVG", "Oppai", "Premium", "Rookie", "TameikeGoro", "Wanz", "SOD", "Deeps"],
             scope.ServiceProvider.GetServices<IStudioDiscoverySource>().Select(s => s.SourceName));
     }
 

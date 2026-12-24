@@ -1,6 +1,3 @@
-using System.Net.Http.Headers;
-using Javbuddy.Services.Infrastructure;
-
 namespace Javbuddy.Services.MovieDiscovery.Sources;
 
 /// <summary>One <see cref="IStudioDiscoverySource"/> for any studio site built on the
@@ -29,16 +26,16 @@ public class UpTimelyDiscoverySource(
 
     public async Task<IReadOnlyList<DiscoveredMovieItem>> ScanAsync(CancellationToken ct = default)
     {
-        var client = CreateConfiguredClient();
+        var fetcher = new StudioPageFetcher(httpClientFactory, sourceName, logger);
         var items = new List<DiscoveredMovieItem>();
 
-        var releaseHtml = await FetchAsync(client, $"{baseUrl}/works/list/release", ct);
+        var releaseHtml = await fetcher.FetchAsync($"{baseUrl}/works/list/release", ct);
         if (releaseHtml is not null)
         {
             items.AddRange(parser.ParseReleaseListing(releaseHtml));
         }
 
-        var reserveHtml = await FetchAsync(client, $"{baseUrl}/works/list/reserve", ct);
+        var reserveHtml = await fetcher.FetchAsync($"{baseUrl}/works/list/reserve", ct);
         if (reserveHtml is not null)
         {
             items.AddRange(parser.ParseReserveListing(reserveHtml));
@@ -51,7 +48,7 @@ public class UpTimelyDiscoverySource(
             async (index, token) =>
             {
                 var item = items[index];
-                var detailHtml = await FetchAsync(client, $"{baseUrl}/works/detail/{item.Code.Replace("-", string.Empty, StringComparison.Ordinal)}", token);
+                var detailHtml = await fetcher.FetchAsync($"{baseUrl}/works/detail/{item.Code.Replace("-", string.Empty, StringComparison.Ordinal)}", token);
                 enrichedItems[index] = detailHtml is null
                     ? item
                     : item with
@@ -62,43 +59,5 @@ public class UpTimelyDiscoverySource(
             });
 
         return enrichedItems;
-    }
-
-    private async Task<string?> FetchAsync(HttpClient client, string url, CancellationToken ct)
-    {
-        try
-        {
-            var response = await client.GetAsync(url, ct);
-            if (!response.IsSuccessStatusCode)
-            {
-                logger.LogWarning("{SourceName} discovery request to {Url} returned {StatusCode}", sourceName, url, response.StatusCode);
-                return null;
-            }
-            return await response.Content.ReadAsStringAsync(ct);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "{SourceName} discovery request to {Url} failed", sourceName, url);
-            return null;
-        }
-    }
-
-    private HttpClient CreateConfiguredClient()
-    {
-        var client = httpClientFactory.CreateClient();
-        client.Timeout = TimeSpan.FromSeconds(15);
-        // GetAsync buffers the whole body, and throws an HttpRequestException past this.
-        client.MaxResponseContentBufferSize = ScraperDefaults.MaxPageBytes;
-        client.DefaultRequestHeaders.UserAgent.Clear();
-        client.DefaultRequestHeaders.UserAgent.ParseAdd(ScraperDefaults.BrowserUserAgent);
-        client.DefaultRequestHeaders.Accept.Clear();
-        client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("text/html"));
-        client.DefaultRequestHeaders.AcceptLanguage.Clear();
-        client.DefaultRequestHeaders.AcceptLanguage.Add(new StringWithQualityHeaderValue("ja"));
-        return client;
     }
 }

@@ -11,8 +11,13 @@ Conventions:
 
 ## [Unreleased]
 
+### Added
+
+- **Discover can scan SOD Create and Deeps.** Like the other studios, each is off until you enable it in Settings > Metadata > Studio sources, where SOD Create is called SOD. SOD Create's site gives only the month for most VR titles, so those say "Date to be announced", and it has no gallery images.
+
 ### Changed
 
+- **A Discover scan recognizes a movie you already track under another form of its code**, such as `DSVR-2035` for a release the studio lists as `3DSVR-2035`, and no longer offers it. Before, only adding it noticed.
 - **Actor portraits load without searching the library.** A portrait that is already cached is served as it is, instead of looking through the `.actors` folders of the actor's movies for a newer one on every request. That search now runs when an actor has no cached portrait yet, and once a day in the Image Cache task, so a portrait you replace in a movie's `.actors` folder shows up after the task's next run (or run it from System → Tasks). Portraits you upload, crop or delete in Javbuddy still change at once.
 - **The browser keeps actor portraits instead of asking for them again on every page.** Where a page knows which version of a portrait it shows (the Actors grid, an actor's page, a movie's cast), the browser no longer checks with Javbuddy each time; a changed portrait still appears at once. A movie poster that comes straight from the remote cover is kept for five minutes, like the other posters.
 - **Posters of Wanted movies and the Image Cache task do less work on large libraries.** A movie without a folder used to be compared with every folder in the library on each poster request, and the Image Cache task also listed the library folders again every 30 seconds while it ran. Both now look the movie up directly, and the task lists the folders once per run.
@@ -26,10 +31,12 @@ Conventions:
 ### Fixed
 
 - **Deleting actor photos and albums asks first.** **Delete album and photos** removed the album and every file in it with one click, and **Delete** in the photo viewer, on an actor's page and on Actor Photos, didn't ask either.
+- **The Prowlarr search dialog no longer shows another movie's releases.** If you closed a slow search and opened one for another movie, the first movie's releases could replace the list, and **Grab** then filed that torrent under the second movie. A search you have left is now cancelled and its results are dropped, and a grab that fails after you have left it names its movie.
 - **The Kubernetes example no longer runs two versions at once during an update.** With Kubernetes' default rolling update, the new version migrated the database while the old one was still writing to it. If you copied the example, add `strategy: { type: Recreate }` to your Deployment and keep `replicas: 1`: only one Javbuddy may run against a database, on SQLite and PostgreSQL alike. See [Configuration](docs/configuration.md#kubernetes-example).
 - **Closing an image viewer or the video player leaves the page where it was (#493).** In browsers whose scrollbar takes up space, opening one made the page behind it slightly wider, so the cards moved and, far down a long page such as Discover, you came back to a different place. The page behind now stays as it was.
 - **A drive that isn't mounted no longer sets its movies back to Wanted when its empty mount folder is still there.** Library Rescan and a movie's own Rescan took the empty folder for a library whose movies were all deleted. The first rescan after the drive returned then replaced edits not yet written to the `.nfo`. A library folder that is empty although Javbuddy has movies in it now counts as offline, like a missing one: its movies stay as they are, and **Library Import** and the movie's page say why. If you did empty a library folder yourself, use **Mark as Wanted** on its movies ([how](docs/library-guide.md#importing-an-existing-collection)).
 - **Actor Photos no longer jumps to other photos in two rare cases (#489).** With the browser zoomed or the display scaled, scrolling could move the photos by one row. And when the connection dropped while the window was being resized, the page came back at a different place in the collection.
+- **Merging VR parts no longer accepts a file with missing video.** With an incomplete or damaged part, ffmpeg can report success although part of the video is missing, and Javbuddy only checked the number of chapters. It now also checks that the merged file is as long as its parts together and holds each of them to its end. If not, it removes the merged file, leaves the parts as they are and names the part to look at. A part whose length can't be read is refused before merging.
 
 ## [0.17.1] - 2026-12-23
 
