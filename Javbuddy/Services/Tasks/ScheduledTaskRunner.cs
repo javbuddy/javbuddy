@@ -129,9 +129,9 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
             activity.SetOutcome(success ? "success" : cancelled ? "cancelled" : "failure", failure);
             try
             {
-                metrics.RecordScheduledTaskRuns(task.Name, outcome);
-                metrics.ScheduledTaskDurationSeconds.Record(stopwatch.Elapsed.TotalSeconds, new KeyValuePair<string, object?>("task", task.Name));
-                if (success) metrics.RecordScheduledTaskSuccess(task.Name, DateTime.UtcNow);
+                metrics.RecordScheduledTaskRuns(task.Slug, outcome);
+                metrics.RecordScheduledTaskDuration(task.Slug, stopwatch.Elapsed);
+                if (success) metrics.RecordScheduledTaskSuccess(task.Slug, DateTime.UtcNow);
             }
             catch (Exception ex)
             {
@@ -212,9 +212,9 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
             stopwatch.Stop();
             try
             {
-                metrics.RecordScheduledTaskRuns(task.Name, outcome);
-                metrics.ScheduledTaskDurationSeconds.Record(stopwatch.Elapsed.TotalSeconds, new KeyValuePair<string, object?>("task", task.Name));
-                if (success) metrics.RecordScheduledTaskSuccess(task.Name, DateTime.UtcNow);
+                metrics.RecordScheduledTaskRuns(task.Slug, outcome);
+                metrics.RecordScheduledTaskDuration(task.Slug, stopwatch.Elapsed);
+                if (success) metrics.RecordScheduledTaskSuccess(task.Slug, DateTime.UtcNow);
             }
             catch (Exception ex)
             {
@@ -228,8 +228,11 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
     /// <summary>Marks any ScheduledTaskRun rows that were left running (EndedAt == null) across
     /// an application crash or restart as interrupted, and counts them as such in the metrics. The update is what
     /// claims a row, so a later start doesn't count it again. Their duration is unknown, so none is recorded.</summary>
-    public async Task<int> CleanUpOrphanedRunsAsync(CancellationToken ct = default)
+    /// <param name="tasks">The registered tasks, whose slugs label the counts (a row holds the task's display name). A
+    /// run of a task that no longer exists has no slug: it is ended too, but not counted.</param>
+    public async Task<int> CleanUpOrphanedRunsAsync(IEnumerable<IScheduledTask> tasks, CancellationToken ct = default)
     {
+        var slugByName = tasks.ToDictionary(t => t.Name, t => t.Slug);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var unfinished = db.ScheduledTaskRuns.Where(r => r.EndedAt == null);
         var taskNames = await unfinished.Select(r => r.TaskName).Distinct().ToListAsync(ct);
@@ -244,7 +247,7 @@ public class ScheduledTaskRunner(IDbContextFactory<AppDbContext> dbFactory, Javb
                     .SetProperty(r => r.Success, false)
                     .SetProperty(r => r.Outcome, ScheduledTaskOutcome.Interrupted)
                     .SetProperty(r => r.ErrorMessage, ScheduledTaskOutcomes.InterruptedMessage), ct);
-            if (updated > 0) metrics.RecordScheduledTaskRuns(taskName, ScheduledTaskOutcome.Interrupted, updated);
+            if (updated > 0 && slugByName.TryGetValue(taskName, out var slug)) metrics.RecordScheduledTaskRuns(slug, ScheduledTaskOutcome.Interrupted, updated);
             updatedCount += updated;
         }
 

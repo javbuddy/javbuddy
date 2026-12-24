@@ -18,21 +18,21 @@ public sealed class TaskRunStartupMetricTests
     {
         using var factory = new ApiAppFactory();
         using var client = factory.CreateClient();
-        List<string> taskNames;
+        List<string> slugs;
         await using (var scope = factory.Services.CreateAsyncScope())
         {
-            taskNames = [.. scope.ServiceProvider.GetServices<IScheduledTask>().Select(t => t.Name)];
+            slugs = [.. scope.ServiceProvider.GetServices<IScheduledTask>().Select(t => t.Slug)];
         }
 
         var body = await client.GetStringAsync("/metrics");
 
-        Assert.NotEmpty(taskNames);
+        Assert.NotEmpty(slugs);
         var samples = body.Split('\n').Where(l => l.StartsWith("javbuddy_scheduled_task_runs_total{", StringComparison.Ordinal)).ToList();
-        foreach (var taskName in taskNames)
+        foreach (var slug in slugs)
         {
             foreach (var outcome in new[] { "succeeded", "failed", "cancelled", "interrupted" })
             {
-                Assert.Single(samples, l => l.Contains($"task=\"{taskName}\"", StringComparison.Ordinal)
+                Assert.Single(samples, l => l.Contains($"task=\"{slug}\"", StringComparison.Ordinal)
                     && l.Contains($"outcome=\"{outcome}\"", StringComparison.Ordinal));
             }
         }
@@ -41,11 +41,10 @@ public sealed class TaskRunStartupMetricTests
     [Fact]
     public async Task Metrics_AfterAStartWithAnUnfinishedRun_CountsItAsInterrupted()
     {
-        var taskName = $"orphan-{Guid.NewGuid():N}";
         using var first = new ApiAppFactory();
         await using (var db = await first.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync())
         {
-            db.ScheduledTaskRuns.Add(new ScheduledTaskRun { TaskName = taskName, QueuedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow });
+            db.ScheduledTaskRuns.Add(new ScheduledTaskRun { TaskName = "Library Rescan", QueuedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow });
             await db.SaveChangesAsync();
         }
 
@@ -54,9 +53,9 @@ public sealed class TaskRunStartupMetricTests
         using var client = restarted.CreateClient();
         var body = await client.GetStringAsync("/metrics");
 
-        var sample = Assert.Single(body.Split('\n'), line => line.Contains(taskName, StringComparison.Ordinal));
-        Assert.StartsWith("javbuddy_scheduled_task_runs_total{", sample);
-        Assert.Contains("outcome=\"interrupted\"", sample);
+        var sample = Assert.Single(body.Split('\n'), line => line.StartsWith("javbuddy_scheduled_task_runs_total{", StringComparison.Ordinal)
+            && line.Contains("task=\"library-rescan\"", StringComparison.Ordinal)
+            && line.Contains("outcome=\"interrupted\"", StringComparison.Ordinal));
         Assert.Equal("1", sample[(sample.IndexOf('}') + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries)[0]);
     }
 }

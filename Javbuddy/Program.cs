@@ -64,12 +64,13 @@ using (var scope = app.Services.CreateScope())
     // OpenTelemetry would otherwise start listening only with the host, and what is recorded below would be lost.
     scope.ServiceProvider.GetRequiredService<MeterProvider>();
     var metrics = scope.ServiceProvider.GetRequiredService<JavbuddyMetrics>();
-    foreach (var task in scope.ServiceProvider.GetServices<IScheduledTask>())
+    var tasks = scope.ServiceProvider.GetServices<IScheduledTask>().ToList();
+    foreach (var task in tasks)
     {
-        metrics.ExposeScheduledTaskOutcomes(task.Name);
+        metrics.ExposeScheduledTaskOutcomes(task.Slug);
     }
     var runner = scope.ServiceProvider.GetRequiredService<ScheduledTaskRunner>();
-    await runner.CleanUpOrphanedRunsAsync();
+    await runner.CleanUpOrphanedRunsAsync(tasks);
 
     // Seeds the backup settings the scheduler reads from memory, so it never has to query the database itself.
     await scope.ServiceProvider.GetRequiredService<IBackupSettingsService>().GetEffectiveAsync();

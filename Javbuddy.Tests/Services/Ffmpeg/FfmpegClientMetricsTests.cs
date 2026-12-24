@@ -94,7 +94,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         var info = await Client(null, ffprobe).ProbeAsync("x.mp4");
 
         Assert.NotNull(info);
-        Assert.Equal(1L, Run("probe", "success").Value);
+        Assert.Equal(1L, Run("probe", "succeeded").Value);
         Assert.Empty(Of("javbuddy_ffmpeg_input_bytes_total")); // ffprobe reads only headers
         var duration = Assert.Single(Of("javbuddy_ffmpeg_duration_seconds"));
         Assert.Equal("probe", duration.Tags["operation"]);
@@ -145,7 +145,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         var result = await Client(ffmpeg).RemuxDts2PtsAsync("in.mp4", OneVideo, "out.mp4", TimeSpan.FromSeconds(90), null);
 
         Assert.True(result.Success);
-        Assert.Equal(1L, Run("remux_dts2pts", "success").Value);
+        Assert.Equal(1L, Run("remux_dts2pts", "succeeded").Value);
         var media = Assert.Single(Of("javbuddy_ffmpeg_input_media_seconds_total"));
         Assert.Equal(90d, media.Value);
         Assert.Equal("remux_dts2pts", media.Tags["operation"]);
@@ -161,7 +161,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         var result = await Client(ffmpeg).RemuxWithChaptersAsync("in.mp4", ";FFMETADATA1\n", "out.mp4", TimeSpan.FromSeconds(90), null);
 
         Assert.True(result.Success);
-        Assert.Equal(1L, Run("remux_chapters", "success").Value);
+        Assert.Equal(1L, Run("remux_chapters", "succeeded").Value);
         var media = Assert.Single(Of("javbuddy_ffmpeg_input_media_seconds_total"));
         Assert.Equal(90d, media.Value);
         Assert.Equal("remux_chapters", media.Tags["operation"]);
@@ -190,7 +190,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         Assert.NotNull(await okClient.DetectSceneSignalsAsync("in.mp4", TimeSpan.FromMinutes(2), null));
         Assert.Null(await failClient.DetectSceneSignalsAsync("in.mp4", TimeSpan.FromMinutes(2), null));
 
-        Assert.Equal(1L, Run("scene_detect", "success").Value);
+        Assert.Equal(1L, Run("scene_detect", "succeeded").Value);
         Assert.Equal(1L, Run("scene_detect", "failed").Value);
         Assert.All(Of("javbuddy_ffmpeg_gate_wait_seconds"), m => Assert.Equal("long", m.Tags["gate"]));
         Assert.Equal(120d, Assert.Single(Of("javbuddy_ffmpeg_input_media_seconds_total")).Value);
@@ -206,7 +206,7 @@ public sealed class FfmpegClientMetricsTests : IDisposable
         var result = await client.GenerateTrickplayAsync("in.mp4", request, dir.FullName, TimeSpan.FromHours(1), null);
 
         Assert.True(result.Success);
-        Assert.Equal(1L, Run("trickplay", "success").Value);
+        Assert.Equal(1L, Run("trickplay", "succeeded").Value);
         Assert.Equal("short", Assert.Single(Of("javbuddy_ffmpeg_gate_wait_seconds")).Tags["gate"]);
         Assert.Equal(10d, Assert.Single(Of("javbuddy_ffmpeg_input_media_seconds_total")).Value);
     }

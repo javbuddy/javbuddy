@@ -109,7 +109,7 @@ public class VrMergeJobTracker(JavbuddyMetrics metrics, TaskActivityTracker acti
         try
         {
             var result = await runMerge(progress, ct);
-            metrics.VrMergeJobs.Add(1, new KeyValuePair<string, object?>("outcome", result.Success ? "success" : "failure"));
+            metrics.RecordVrMergeJob(result.Success ? MetricOutcome.Succeeded : MetricOutcome.Failed);
             if (!result.Success)
             {
                 logger.LogWarning("VR merge ({MovieCode}) failed: {Error}", movieCode, result.ErrorMessage);
@@ -119,14 +119,14 @@ public class VrMergeJobTracker(JavbuddyMetrics metrics, TaskActivityTracker acti
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            metrics.VrMergeJobs.Add(1, new KeyValuePair<string, object?>("outcome", "cancelled"));
+            metrics.RecordVrMergeJob(MetricOutcome.Cancelled);
             activities.Complete(activityId, "VR merge cancelled.");
             throw;
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "VR merge ({MovieCode}) failed.", movieCode);
-            metrics.VrMergeJobs.Add(1, new KeyValuePair<string, object?>("outcome", "error"));
+            metrics.RecordVrMergeJob(MetricOutcome.Failed);
             activities.Complete(activityId, "VR merge failed. Check the server logs for details.", failed: true);
             throw;
         }
