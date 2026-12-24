@@ -51,7 +51,7 @@ public class FakeIntegrationsApiAppFactory : ApiAppFactory
         QBittorrent.GetAllTorrentsAsync(Arg.Any<CancellationToken>()).Returns(QBittorrentTorrentsResult.Failure("qBittorrent is not configured."));
         QBittorrent.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(QBittorrentTorrentsResult.Failure("qBittorrent is not configured."));
         QBittorrent.AddMagnetAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentAddResult(false, "qBittorrent is not configured."));
-        QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(false);
+        QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentDeleteResult(false));
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)

@@ -35,14 +35,15 @@ public static class McpToolResults
     }
 
     /// <summary>A tool error: "Kind: message", then what it points at in parentheses: each extension the REST problem
-    /// carries ("(albumId 12)") and the invalid arguments' names ("(arguments: take)"). Text only, with no
+    /// carries with a single value ("(albumId 12)") and the invalid arguments' names ("(arguments: take)"). Text only, with no
     /// <c>structuredContent</c>: the tool's output schema describes its successful result, and the MCP spec asks
     /// structured content to conform to it, which some clients check on an error result too.</summary>
     public static CallToolResult Error(ApiError error)
     {
         var message = ApiMappers.RedactPaths(error.Message) ?? "";
         var extensions = error.Extensions?
-            .Where(e => e.Value is not null)
+            // Lists (a queue removal's ids) are for REST clients; their message names them.
+            .Where(e => e.Value is string or IFormattable)
             .ToDictionary(e => e.Key, e => e.Value is string text ? (object?)ApiMappers.RedactPaths(text) : e.Value);
         var fields = error.FieldErrors?.Keys.Where(k => !string.IsNullOrEmpty(k)).ToList();
         var details = new List<string>();
