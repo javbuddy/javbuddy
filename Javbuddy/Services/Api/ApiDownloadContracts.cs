@@ -109,6 +109,20 @@ public sealed record QueueRemoveRequest(IReadOnlyList<int>? Ids);
 /// or for a taken-over torrent, no longer tracked.</summary>
 public sealed record QueueRemoval(IReadOnlyList<int> Removed);
 
+/// <summary>A download qBittorrent didn't remove, so it's still in the queue, and why.</summary>
+public sealed record QueueRemovalFailure(int Id, string Error);
+
+/// <summary>The 502 of a queue removal: a ProblemDetails that also lists the downloads that were removed all the same and
+/// the ones that weren't (retry those). The route builds it from the problem's extensions; this record documents
+/// it.</summary>
+public sealed record QueueRemovalProblem(
+    string Type,
+    string Title,
+    int Status,
+    string Detail,
+    IReadOnlyList<int> Removed,
+    IReadOnlyList<QueueRemovalFailure> Failed);
+
 /// <summary>A download that left the queue: sorted (<c>sortedAt</c>), removed (<c>removedAt</c>), or both.
 /// <c>error</c> is as in GET /queue.</summary>
 public sealed record HistoryItem(

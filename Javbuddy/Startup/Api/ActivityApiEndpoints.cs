@@ -9,9 +9,12 @@ namespace Javbuddy.Startup.Api;
 /// <summary>The Activity pages over the API: the download queue (with qBittorrent's live progress), its per-status
 /// counts, removing downloads and syncing now; the history of finished downloads and of deleted movies; and every
 /// torrent in qBittorrent, with taking one over. Removing a download takes the torrent out of qBittorrent and keeps its
-/// downloaded data. qBittorrent not configured is a 503 where it's needed; unreachable, a 502.</summary>
+/// downloaded data. qBittorrent not configured is a 503 where it's needed; unreachable, a 502 (which, for a removal, lists what was
+/// and wasn't removed).</summary>
 public static class ActivityApiEndpoints
 {
+    private const string ProblemContentType = "application/problem+json";
+
     public static void MapActivityApiEndpoints(this RouteGroupBuilder api)
     {
         var queue = api.MapGroup("/queue").WithTags("Activity");
@@ -27,17 +30,19 @@ public static class ActivityApiEndpoints
 
         queue.MapDelete("/{id:int}", RemoveOneAsync)
             .WithSummary("Remove a download from the queue and from qBittorrent, keeping its downloaded files")
-            .WithDescription("A torrent taken over from qBittorrent stays there and is only no longer tracked. A download that isn't in the queue (sorted, already removed or unknown) is a 404.")
+            .WithDescription("A torrent taken over from qBittorrent stays there and is only no longer tracked. A download that isn't in the queue (sorted, already removed or unknown) is a 404. When qBittorrent doesn't remove the torrent, the download stays in the queue: 502, listing it in failed with the reason.")
             .Produces<QueueRemoval>()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .Produces<QueueRemovalProblem>(StatusCodes.Status502BadGateway, ProblemContentType)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         queue.MapPost("/remove", RemoveManyAsync)
             .WithSummary("Remove up to 500 downloads from the queue and from qBittorrent, keeping their downloaded files")
-            .WithDescription("Every id must be in the queue, or nothing is removed (404 naming the others).")
+            .WithDescription("Every id must be in the queue, or nothing is removed (404 naming the others). When qBittorrent doesn't remove some, the others are still removed and the answer is a 502 listing removed and failed (each with its error). Once qBittorrent can't be reached or doesn't answer in time, the remaining torrents aren't tried and are listed in failed too. Retry with the failed ids only: a removed one is no longer in the queue, so sending it again is the 404 and changes nothing.")
             .Produces<QueueRemoval>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .Produces<QueueRemovalProblem>(StatusCodes.Status502BadGateway, ProblemContentType)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         queue.MapPost("/refresh", RefreshAsync)

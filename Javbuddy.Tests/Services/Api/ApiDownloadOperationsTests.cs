@@ -32,7 +32,7 @@ public sealed class ApiDownloadOperationsTests
         prowlarr.GetDisabledIndexersAsync(Arg.Any<CancellationToken>()).Returns([]);
         qBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://qbittorrent.test");
         queue.GetActiveAsync(Arg.Any<CancellationToken>()).Returns([]);
-        queue.RemoveAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(new OperationResult(true));
+        queue.RemoveAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(call => new TorrentQueueRemovalResult([.. call.Arg<IReadOnlyCollection<int>>()], []));
         matcher.MatchAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>())
             .Returns(call => new LibraryCodeMatch(call.Arg<string>(), call.Arg<string>(), null, null));
     }
@@ -265,15 +265,36 @@ public sealed class ApiDownloadOperationsTests
     }
 
     [Fact]
-    public async Task Remove_WhenQBittorrentFailsToRemoveATorrent_IsABadGateway()
+    public async Task Remove_WhenSomeTorrentsFail_IsABadGatewayNamingRemovedAndFailed()
     {
-        GivenQueue(1);
-        queue.RemoveAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(new OperationResult(false, "qBittorrent didn't remove 1 of 1 torrents"));
+        GivenQueue(1, 2, 3);
+        queue.RemoveAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(new TorrentQueueRemovalResult([1, 3], [new TorrentQueueRemovalFailure(2, "Request to qBittorrent timed out.")]));
 
-        var outcome = await ApiDownloadOperations.RemoveAsync([1], 500, queue, qBittorrent, CancellationToken.None);
+        var outcome = await ApiDownloadOperations.RemoveAsync([1, 2, 3], 500, queue, qBittorrent, CancellationToken.None);
 
         Assert.Equal(ApiErrorKind.BadGateway, outcome.Error?.Kind);
-        Assert.Contains("didn't remove", outcome.Error!.Message);
+        Assert.Equal(
+            "qBittorrent didn't remove 1 of 3 downloads; they are still in the queue: 2 (Request to qBittorrent timed out.) Removed: 1, 3.",
+            outcome.Error!.Message);
+        Assert.Equal([1, 3], Assert.IsAssignableFrom<IReadOnlyList<int>>(outcome.Error.Extensions!["removed"]));
+        Assert.Equal(
+            [new QueueRemovalFailure(2, "Request to qBittorrent timed out.")],
+            Assert.IsAssignableFrom<IReadOnlyList<QueueRemovalFailure>>(outcome.Error.Extensions["failed"]));
+    }
+
+    [Fact]
+    public async Task Remove_WhenEveryTorrentFails_ListsThemAllAsFailed_WithNoneRemoved()
+    {
+        GivenQueue(1, 2);
+        queue.RemoveAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(new TorrentQueueRemovalResult([], [new TorrentQueueRemovalFailure(1, "Nope."), new TorrentQueueRemovalFailure(2, "Nope.")]));
+
+        var outcome = await ApiDownloadOperations.RemoveAsync([1, 2], 500, queue, qBittorrent, CancellationToken.None);
+
+        Assert.Equal("qBittorrent didn't remove 2 of 2 downloads; they are still in the queue: 1, 2 (Nope.)", outcome.Error?.Message);
+        Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<int>>(outcome.Error!.Extensions!["removed"]));
+        Assert.Equal(2, Assert.IsAssignableFrom<IReadOnlyList<QueueRemovalFailure>>(outcome.Error.Extensions["failed"]).Count);
     }
 
     [Fact]

@@ -42,7 +42,7 @@ public sealed class McpDownloadDestructiveTools(
 
     [McpServerTool(Name = "remove_download", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = true,
         UseStructuredContent = true, OutputSchemaType = typeof(QueueRemoval))]
-    [Description("Take downloads out of the queue and their torrents out of qBittorrent. Downloaded files stay on disk; a taken-over torrent stays in qBittorrent and is only no longer followed. Every id must be in the queue (get_download_queue), or nothing is removed.")]
+    [Description("Take downloads out of the queue and their torrents out of qBittorrent. Downloaded files stay on disk; a taken-over torrent stays in qBittorrent and is only no longer followed. Every id must be in the queue (get_download_queue), or nothing is removed. If qBittorrent doesn't remove some, the others are still removed and the error names both; retry only the ones still in the queue.")]
     public async Task<CallToolResult> RemoveDownload(
         [Description("The ids of the downloads to remove (1-200; id in get_download_queue).")] int[] downloadIds,
         CancellationToken ct = default)

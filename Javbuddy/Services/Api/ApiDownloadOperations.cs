@@ -142,7 +142,8 @@ public static class ApiDownloadOperations
     /// <summary>Takes up to <paramref name="maxIds"/> downloads out of the queue, as Activity &gt; Queue's Remove does:
     /// the torrent leaves qBittorrent with its downloaded data kept, and a taken-over torrent is only no longer
     /// tracked. Every id must be in the queue (a sorted or already removed download isn't), or nothing is
-    /// removed.</summary>
+    /// removed. When qBittorrent doesn't remove some of them, the others are still removed, and the
+    /// <see cref="ApiErrorKind.BadGateway"/> lists both (<c>removed</c>, <c>failed</c>).</summary>
     public static async Task<ApiOutcome<QueueRemoval>> RemoveAsync(
         IReadOnlyList<int>? ids,
         int maxIds,
@@ -167,11 +168,22 @@ public static class ApiDownloadOperations
         }
 
         var removal = await queue.RemoveAsync(distinct, ct);
-        if (!removal.Success)
+        return removal.Success ? ApiOutcome.Ok(new QueueRemoval(removal.Removed)) : PartlyRemoved(removal);
+    }
+
+    /// <summary>The message names every id too, for the MCP tool error, which is text only.</summary>
+    private static ApiError PartlyRemoved(TorrentQueueRemovalResult removal)
+    {
+        var failed = removal.Failed
+            .Select(f => new QueueRemovalFailure(f.Id, ApiMappers.RedactPaths(f.Reason) ?? "qBittorrent didn't remove the torrent."))
+            .ToList();
+        var message = $"qBittorrent didn't remove {failed.Count} of {removal.Removed.Count + failed.Count} downloads; they are still in the queue: "
+            + string.Join(" ", failed.GroupBy(f => f.Error).Select(g => $"{string.Join(", ", g.Select(f => f.Id))} ({g.Key})"));
+        if (removal.Removed.Count > 0)
         {
-            return ApiError.BadGateway(ApiMappers.RedactPaths(removal.ErrorMessage) ?? "qBittorrent couldn't remove the torrents.");
+            message += $" Removed: {string.Join(", ", removal.Removed)}.";
         }
-        return ApiOutcome.Ok(new QueueRemoval(distinct));
+        return ApiError.BadGateway(message, new Dictionary<string, object?> { ["removed"] = removal.Removed, ["failed"] = failed });
     }
 
     /// <summary>Runs the qBittorrent sync now and answers the queue afterwards.</summary>

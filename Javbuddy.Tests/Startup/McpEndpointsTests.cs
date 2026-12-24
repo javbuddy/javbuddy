@@ -1390,7 +1390,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         var movie = await SeedAsync(new Movie { Code = "MCPRM-1" });
         var row = await SeedAsync(new TorrentDownload { MovieId = movie.Id, MovieCode = "MCPRM-1", Hash = "mcprm1hash", Status = TorrentDownloadStatus.Seeding });
         factory.QBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://qbittorrent.test");
-        factory.QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(true);
+        factory.QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentDeleteResult(true));
         await using var client = await ConnectAsync();
 
         var unknown = await CallAsync(client, "remove_download", new() { ["downloadIds"] = new[] { row.Id, 987654 } });
@@ -1408,12 +1408,16 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         var movie = await SeedAsync(new Movie { Code = "MCPRM-2" });
         var row = await SeedAsync(new TorrentDownload { MovieId = movie.Id, MovieCode = "MCPRM-2", Hash = "mcprm2hash", Status = TorrentDownloadStatus.Seeding });
         factory.QBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://qbittorrent.test");
-        factory.QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(false);
+        factory.QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentDeleteResult(false));
         await using var client = await ConnectAsync();
 
         var result = await CallAsync(client, "remove_download", new() { ["downloadIds"] = new[] { row.Id } });
 
         Assert.True(result.IsError);
+        // The ids are in the message; the REST problem's lists aren't appended to it.
+        Assert.Equal(
+            $"Upstream failure: qBittorrent didn't remove 1 of 1 downloads; they are still in the queue: {row.Id} (qBittorrent didn't remove the torrent.)",
+            Assert.IsType<TextContentBlock>(Assert.Single(result.Content)).Text);
         Assert.Null((await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == row.Id))).RemovedFromClientAt);
     }
 
@@ -1465,7 +1469,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         var movie = await SeedAsync(new Movie { Code = "MCPRM-3" });
         var row = await SeedAsync(new TorrentDownload { MovieId = movie.Id, MovieCode = "MCPRM-3", Hash = "mcprm3hash", Status = TorrentDownloadStatus.Seeding });
         factory.QBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://qbittorrent.test");
-        factory.QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(true);
+        factory.QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentDeleteResult(true));
         await using var client = await ConnectAsync();
 
         var old = await CallAsync(client, "remove_download", new() { ["ids"] = new[] { row.Id } });

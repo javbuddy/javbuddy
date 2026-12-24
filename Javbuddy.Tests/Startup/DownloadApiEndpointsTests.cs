@@ -261,7 +261,7 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         var movie = await SeedAsync(new Movie { Code = "APIQ-3" });
         var row = await SeedDownloadAsync(movie, "remove me", d => d.Hash = "apiq3hash");
         QBittorrentConfigured();
-        factory.QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(true);
+        factory.QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentDeleteResult(true));
 
         var removed = await JsonAsync(await Client().DeleteAsync($"/api/v1/queue/{row.Id}"));
 
@@ -278,14 +278,47 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         var movie = await SeedAsync(new Movie { Code = "APIQ-3B" });
         var row = await SeedDownloadAsync(movie, "stuck", d => d.Hash = "apiq3bhash");
         QBittorrentConfigured();
-        factory.QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(false);
+        factory.QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentDeleteResult(false, "Request to qBittorrent timed out."));
 
-        await ProblemAsync(await Client().DeleteAsync($"/api/v1/queue/{row.Id}"), HttpStatusCode.BadGateway);
+        var problem = await ProblemAsync(await Client().DeleteAsync($"/api/v1/queue/{row.Id}"), HttpStatusCode.BadGateway);
+        Assert.Empty(problem.GetProperty("removed").EnumerateArray());
+        var failed = Assert.Single(problem.GetProperty("failed").EnumerateArray());
+        Assert.Equal((row.Id, "Request to qBittorrent timed out."), (failed.GetProperty("id").GetInt32(), failed.GetProperty("error").GetString()));
 
         var stored = await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == row.Id));
         Assert.Null(stored.RemovedFromClientAt);
         Assert.NotEqual(TorrentDownloadStatus.Removed, stored.Status);
         await factory.QBittorrent.DidNotReceive().DeleteTorrentAsync(Arg.Any<string>(), true, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RemoveMany_WhenSomeTorrentsStay_Is502ListingBoth_AndRepeatingItChangesNothing()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIQ-3C" });
+        var fine = await SeedDownloadAsync(movie, "fine", d => d.Hash = "apiq3cfine");
+        var stuck = await SeedDownloadAsync(movie, "stuck", d => d.Hash = "apiq3cstuck");
+        QBittorrentConfigured();
+        factory.QBittorrent.DeleteTorrentAsync("apiq3cfine", Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentDeleteResult(true));
+        factory.QBittorrent.DeleteTorrentAsync("apiq3cstuck", Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(new QBittorrentDeleteResult(false, "qBittorrent answered 500 Internal Server Error."));
+        var client = Client();
+        var ids = new { ids = new[] { fine.Id, stuck.Id } };
+
+        var problem = await ProblemAsync(await client.PostAsync("/api/v1/queue/remove", Body(ids)), HttpStatusCode.BadGateway);
+
+        Assert.Equal([fine.Id], problem.GetProperty("removed").EnumerateArray().Select(e => e.GetInt32()));
+        var failed = Assert.Single(problem.GetProperty("failed").EnumerateArray());
+        Assert.Equal(
+            (stuck.Id, "qBittorrent answered 500 Internal Server Error."),
+            (failed.GetProperty("id").GetInt32(), failed.GetProperty("error").GetString()));
+        var removedAt = (await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == fine.Id))).RemovedFromClientAt;
+        Assert.NotNull(removedAt);
+
+        // The same ids again: the removed one is no longer in the queue, so nothing is touched.
+        await ProblemAsync(await client.PostAsync("/api/v1/queue/remove", Body(ids)), HttpStatusCode.NotFound);
+        await factory.QBittorrent.Received(1).DeleteTorrentAsync("apiq3cstuck", false, Arg.Any<CancellationToken>());
+        Assert.Equal(removedAt, (await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == fine.Id))).RemovedFromClientAt);
+        Assert.Null((await ReadAsync(db => db.TorrentDownloads.SingleAsync(d => d.Id == stuck.Id))).RemovedFromClientAt);
     }
 
     [Fact]

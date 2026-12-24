@@ -36,7 +36,7 @@ public enum ApiErrorKind
 
 /// <summary>One failed API operation: its kind, a message for the caller (never carrying a server path), the per-field
 /// messages of an <see cref="ApiErrorKind.Invalid"/> one, and any extra members a REST problem carries (the id a 409
-/// names).</summary>
+/// names, the ids a queue removal's 502 lists).</summary>
 public sealed record ApiError(
     ApiErrorKind Kind,
     string Message,
@@ -69,7 +69,8 @@ public sealed record ApiError(
             ? Conflict(ApiMappers.RedactPaths(result.ErrorMessage) ?? OperationResult.ChangedElsewhereMessage)
             : Unprocessable(result.ErrorMessage);
 
-    public static ApiError BadGateway(string message) => new(ApiErrorKind.BadGateway, message);
+    public static ApiError BadGateway(string message, IReadOnlyDictionary<string, object?>? extensions = null) =>
+        new(ApiErrorKind.BadGateway, message, Extensions: extensions);
 
     public static ApiError Unavailable(string message) => new(ApiErrorKind.Unavailable, message);
 
