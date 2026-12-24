@@ -246,6 +246,54 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         await ProblemAsync(await Client().PostAsync($"/api/v1/actors/{actor.Id}/photos", badAlbum), HttpStatusCode.BadRequest);
     }
 
+    private static MultipartFormDataContent WithText(MultipartFormDataContent form, params (string Field, string Value)[] fields)
+    {
+        foreach (var (field, value) in fields)
+        {
+            form.Add(new StringContent(value), field);
+        }
+        return form;
+    }
+
+    // Each used to be ignored, and the photos landed outside the album.
+    [Fact]
+    public async Task AddPhotos_WithAPartItWouldNotUse_Is400_NamingAll_AndAddsNothing()
+    {
+        var actor = await SeedActorAsync("Galleryunknown");
+        var albumId = $"{await SeedAlbumAsync(actor.Id, "Meant")}";
+        var url = $"/api/v1/actors/{actor.Id}/photos";
+        async Task<List<string>> RefusedAsync(MultipartFormDataContent form)
+        {
+            using (form)
+            {
+                var problem = await ProblemAsync(await Client().PostAsync(url, form), HttpStatusCode.BadRequest);
+                return [.. problem.GetProperty("errors").EnumerateObject().Select(e => e.Name).Order(StringComparer.Ordinal)];
+            }
+        }
+
+        // The field comes after the files, the second of them large enough to be buffered on disk.
+        var misspelled = Form(("files", "a.png", Png()), ("files", "b.png", new byte[200_000]));
+        Assert.Equal(["AlbumID ", "album_id"], await RefusedAsync(WithText(misspelled, ("album_id", albumId), ("AlbumID ", albumId))));
+        Assert.Equal(["albumId"], await RefusedAsync(Form(("files", "a.png", Png()), ("albumId", "album.txt", Encoding.UTF8.GetBytes(albumId)))));
+        Assert.Equal(["Files"], await RefusedAsync(WithText(Form(("photo", "a.png", Png())), ("Files", "b.png"))));
+
+        var gallery = await GalleryAsync(actor.Id);
+        Assert.Empty(gallery.Photos);
+        Assert.Single(gallery.Albums);
+    }
+
+    [Fact]
+    public async Task AddPhotos_TakesFieldNamesInAnyCase_FilesUnderAnyName_AndAnEmptyFileInput()
+    {
+        var actor = await SeedActorAsync("Galleryanyname");
+        var albumId = await SeedAlbumAsync(actor.Id, "Any name");
+        using var form = WithText(Form(("photo", "a.png", Png()), ("files[]", "b.png", Png(6, 6))), ("ALBUMID", $"{albumId}"), ("files", ""));
+
+        var added = await JsonAsync(await Client().PostAsync($"/api/v1/actors/{actor.Id}/photos", form), HttpStatusCode.Created);
+
+        Assert.Equal([albumId, albumId], added.GetProperty("photos").EnumerateArray().Select(p => p.GetProperty("albumId").GetInt32()));
+    }
+
     [Fact]
     public async Task AddPhotos_IntoAnotherActorsAlbum_Is404_AndUnknownActorIs404()
     {
@@ -435,6 +483,18 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
 
         await JsonAsync(await Client().PutAsync($"/api/v1/actors/{actor.Id}/portrait", Body($$"""{"photoId":{{photoId}}}""")));
         Assert.True(await HasCustomPortraitAsync(actor.Id));
+    }
+
+    [Fact]
+    public async Task SetPortrait_WithATextField_Is400_NamingIt_AndSetsNothing()
+    {
+        var actor = await SeedActorAsync("Portraitunknown");
+        using var form = WithText(Form(("file", "p.png", Png())), ("photoId", "1"));
+
+        var problem = await ProblemAsync(await Client().PutAsync($"/api/v1/actors/{actor.Id}/portrait", form), HttpStatusCode.BadRequest);
+
+        Assert.Equal("Unknown field. The only field is file.", problem.GetProperty("errors").GetProperty("photoId")[0].GetString());
+        Assert.False(await HasCustomPortraitAsync(actor.Id));
     }
 
     [Fact]

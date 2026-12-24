@@ -18,9 +18,9 @@ using HttpJsonOptions = Microsoft.AspNetCore.Http.Json.JsonOptions;
 
 namespace Javbuddy.Tests.Startup;
 
-/// <summary>A field the contract doesn't have, anywhere in a JSON body, is a 400 naming it on every /api/v1 route that
-/// takes one. The routes and their body types come from the app's endpoint list, so a new route is covered as soon as
-/// it's mapped.</summary>
+/// <summary>A field the contract doesn't have, anywhere in a JSON body or in a multipart form, is a 400 naming it on
+/// every /api/v1 route that takes one. The routes and what they take come from the app's endpoint list, so a new route
+/// is covered as soon as it's mapped.</summary>
 public sealed partial class ApiUnknownFieldTests(ApiAppFactory factory) : IClassFixture<ApiAppFactory>
 {
     private const string Unknown = "notAField";
@@ -90,14 +90,14 @@ public sealed partial class ApiUnknownFieldTests(ApiAppFactory factory) : IClass
     [GeneratedRegex(@"\{(?<name>\w+)[^}]*\}")]
     private static partial Regex RouteParameter();
 
-    [Fact]
-    public async Task EveryRouteWithAJsonBody_RefusesAnUnknownField_NamingIt()
+    /// <summary>Fills a route pattern's parameters with rows that exist: a route that reads its body itself looks up what
+    /// its address names first.</summary>
+    private async Task<Func<string, string>> SeedUrlsAsync()
     {
-        // A route that reads its body itself looks up what its address names first.
-        var movie = await SeedAsync(new Movie { Code = "APIUNK-1", MovieFiles = { new MovieFile { FileName = "APIUNK-1.mp4", IsPrimary = true } } });
-        var actor = await SeedAsync(new Actor { FirstName = "Apiunk", LastName = "Field" });
-        var tag = await SeedAsync(new Tag { Name = "Apiunk Field" });
-        string Url(string pattern) => RouteParameter().Replace(pattern, match => (match.Groups["name"].Value, pattern.Split('/')[3]) switch
+        var movie = await SeedAsync(new Movie { Code = $"APIUNK-{Guid.NewGuid():N}", MovieFiles = { new MovieFile { FileName = "APIUNK-1.mp4", IsPrimary = true } } });
+        var actor = await SeedAsync(new Actor { FirstName = "Apiunk", LastName = $"{Guid.NewGuid():N}" });
+        var tag = await SeedAsync(new Tag { Name = $"Apiunk {Guid.NewGuid():N}" });
+        return pattern => RouteParameter().Replace(pattern, match => (match.Groups["name"].Value, pattern.Split('/')[3]) switch
         {
             ("id", "movies") => $"{movie.Id}",
             ("id", "actors") => $"{actor.Id}",
@@ -105,6 +105,12 @@ public sealed partial class ApiUnknownFieldTests(ApiAppFactory factory) : IClass
             ("fileId", _) => $"{movie.MovieFiles.Single().Id}",
             _ => "1",
         }).TrimEnd('/');
+    }
+
+    [Fact]
+    public async Task EveryRouteWithAJsonBody_RefusesAnUnknownField_NamingIt()
+    {
+        var url = await SeedUrlsAsync();
         var routes = JsonBodyRoutes();
         Assert.Contains(routes, r => r is { Method: "POST", Pattern: "/api/v1/nfo/push" });
         Assert.Contains(routes, r => r is { Method: "PATCH", Pattern: "/api/v1/movies/{id:int}/metadata" });
@@ -116,7 +122,7 @@ public sealed partial class ApiUnknownFieldTests(ApiAppFactory factory) : IClass
         {
             foreach (var (field, body) in BodiesWithAnUnknownField(type))
             {
-                var response = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), Url(pattern)) { Content = Body(body.ToJsonString()) });
+                var response = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), url(pattern)) { Content = Body(body.ToJsonString()) });
                 var answer = await response.Content.ReadAsStringAsync();
                 if (response.StatusCode != HttpStatusCode.BadRequest
                     || JsonNode.Parse(answer)?["errors"]?[field]?[0]?.GetValue<string>().StartsWith("Unknown field.", StringComparison.Ordinal) != true)
@@ -127,6 +133,36 @@ public sealed partial class ApiUnknownFieldTests(ApiAppFactory factory) : IClass
         }
 
         Assert.True(failures.Count == 0, string.Join('\n', failures));
+    }
+
+    // From the endpoint list too. A new multipart route needs a valid file to be refused for nothing but the field.
+    [Fact]
+    public async Task EveryRouteWithAFormBody_RefusesAnUnknownField_NamingIt()
+    {
+        var url = await SeedUrlsAsync();
+        var routes = (from endpoint in factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+                      where endpoint.RoutePattern.RawText?.StartsWith("/api/v1/", StringComparison.Ordinal) == true
+                      where endpoint.Metadata.GetOrderedMetadata<IAcceptsMetadata>().Any(a => a.ContentTypes.Contains("multipart/form-data"))
+                      from method in endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods
+                      select (Method: method, Pattern: endpoint.RoutePattern.RawText!, Form: endpoint.Metadata.GetMetadata<ApiFormBody>())).ToList();
+        Assert.Contains(routes, r => r is { Method: "POST", Pattern: "/api/v1/actors/{id:int}/photos" });
+        Assert.Contains(routes, r => r is { Method: "PUT", Pattern: "/api/v1/actors/{id:int}/portrait" });
+
+        foreach (var (method, pattern, declared) in routes)
+        {
+            Assert.True(declared is not null, $"{method} {pattern} doesn't declare its form with WithFormBody.");
+            using var form = new MultipartFormDataContent
+            {
+                { new ByteArrayContent(ActorPhotoApiEndpointsTests.Png()), declared.FileField, "a.png" },
+                { new StringContent("1"), Unknown },
+            };
+
+            var response = await Client().SendAsync(new HttpRequestMessage(new HttpMethod(method), url(pattern)) { Content = form });
+
+            var error = Assert.Single((await ErrorsAsync(response, $"{method} {pattern}")).EnumerateObject());
+            Assert.Equal(Unknown, error.Name);
+            Assert.StartsWith("Unknown field.", error.Value[0].GetString(), StringComparison.Ordinal);
+        }
     }
 
     // The finding (API-1): with the filter's field misspelled, the push took every movie with changes to write.

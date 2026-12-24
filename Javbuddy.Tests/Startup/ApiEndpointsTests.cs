@@ -553,6 +553,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.Equal($"#/components/schemas/{jsonSchema}", body.GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
         var form = body.GetProperty("multipart/form-data").GetProperty("schema");
         Assert.Equal([fileField], form.GetProperty("required").EnumerateArray().Select(r => r.GetString()));
+        Assert.False(form.GetProperty("additionalProperties").GetBoolean());
         Assert.Contains("binary", form.GetProperty("properties").GetProperty(fileField).GetRawText(), StringComparison.Ordinal);
     }
 
