@@ -55,7 +55,8 @@ namespace Javbuddy.Services.Tasks;
 /// unreachable (e.g. a network share briefly unmounted, with or without its empty mount folder left behind), that would read as "the whole library was
 /// deleted" and revert every Got movie at once. AnyRootReachableAsync guards against that: when no
 /// root can be reached the whole run is skipped, leaving the tracked library untouched until the
-/// share comes back (every per-movie folder lookup would only fail anyway).</summary>
+/// share comes back (every per-movie folder lookup would only fail anyway). When only one root, or a drive mounted in a
+/// folder inside a root, can't be reached, step 3 leaves its movies alone (UnreachableFolders).</summary>
 public class LibraryRescanTask(
     IDbContextFactory<AppDbContext> dbFactory,
     ILibraryFolderResolver folderResolver,
@@ -87,7 +88,7 @@ public class LibraryRescanTask(
             // No folder can be resolved, so every per-movie pass would only fail its lookup (one filesystem
             // round trip per movie per pass); there is nothing to detect or probe.
             movieChangeNotifier.NotifyChanged();
-            var offline = DescribeUnreachable(await folderResolver.GetUnreachableRootPathsAsync(ct));
+            var offline = DescribeUnreachable(await folderResolver.GetUnreachableFoldersAsync(ct));
             return $"no configured local library root is currently reachable{(offline is null ? "" : $" ({offline})")} — skipped new/removed movie detection and the per-movie folder checks";
         }
 
@@ -97,10 +98,10 @@ public class LibraryRescanTask(
         // its per-item loop) so the label still updates even for a stage with zero items to
         // process (e.g. "Importing new movies" when nothing new was found) instead of leaving the
         // previous stage's label stuck on screen.
-        // Taken before the scan: a root that was offline while scanning but remounted afterwards would
+        // Taken before the scan: a folder that was offline while scanning but remounted afterwards would
         // otherwise read as reachable, and its never-scanned movies would be reverted.
-        var unreachablePaths = await folderResolver.GetUnreachableRootPathsAsync(ct);
-        var unreachableRoots = new UnreachableRoots(unreachablePaths);
+        var unreachablePaths = await folderResolver.GetUnreachableFoldersAsync(ct);
+        var unreachableFolders = new UnreachableFolders(unreachablePaths);
         var unreachable = DescribeUnreachable(unreachablePaths);
 
         progress.Report(new TaskProgress(0, null, "Scanning local library folders"));
@@ -116,7 +117,7 @@ public class LibraryRescanTask(
         var imported = await ImportNewMoviesAsync(movieFolders, progress, ct);
 
         progress.Report(new TaskProgress(0, null, "Reverting deleted movies"));
-        var reverted = await RevertDeletedMoviesAsync(folders, unreachableRoots, ct);
+        var reverted = await RevertDeletedMoviesAsync(folders, unreachableFolders, ct);
 
         var probed = await ProbeMediaInfoAsync(progress, ct);
         await FillPromotedRuntimesAsync(promoted, ct);
@@ -133,7 +134,7 @@ public class LibraryRescanTask(
             + $"{reverted} movie(s) reverted to Wanted (file no longer found), {probed}, {folderStateSynced}"
             + $", {conflictsDetected}"
             + DescribeUnreadableNfos(unreadableNfos)
-            + (unreachable is not null ? $", movies on an unreachable library root left as they are ({unreachable})" : "");
+            + (unreachable is not null ? $", movies in an unreachable library folder left as they are ({unreachable})" : "");
     }
 
     private const int MaxUnreadableNfosNamed = 20;
@@ -146,16 +147,16 @@ public class LibraryRescanTask(
         return $", {codes.Count} .nfo file(s) couldn't be read, so the stored metadata was kept ({string.Join(", ", codes.Take(MaxUnreadableNfosNamed))}{more})";
     }
 
-    /// <summary>Names the unreachable roots and why, in the log too, or null when there are none.</summary>
-    private string? DescribeUnreachable(List<string> roots)
+    /// <summary>Names the unreachable folders and why, in the log too, or null when there are none.</summary>
+    private string? DescribeUnreachable(List<string> folders)
     {
-        if (roots.Count == 0) return null;
+        if (folders.Count == 0) return null;
 
-        foreach (var root in roots)
+        foreach (var folder in folders)
         {
-            logger.LogWarning("Library root {Root} isn't reachable ({Reason}), so its movies are left as they are", root, UnreachableRoots.Reason);
+            logger.LogWarning("Library folder {Folder} isn't reachable ({Reason}), so its movies are left as they are", folder, UnreachableFolders.Reason);
         }
-        return string.Join("; ", roots.Select(root => $"\"{root}\" is {UnreachableRoots.Reason}"));
+        return string.Join("; ", folders.Select(folder => $"\"{folder}\" is {UnreachableFolders.Reason}"));
     }
 
     /// <summary>Promotes every Missing movie whose folder now holds a video file to Got, the way the
@@ -437,39 +438,41 @@ public class LibraryRescanTask(
 
     /// <summary>Reverts any Got movie whose folder isn't in the current listing back to Missing,
     /// clearing the local-file-derived fields that no longer describe anything real, and logs a
-    /// debug message per reverted movie so the revert isn't silent. Movies on an unreachable root
+    /// debug message per reverted movie so the revert isn't silent. Movies in an unreachable folder
     /// are skipped, since the scan never looked inside it.</summary>
-    private async Task<int> RevertDeletedMoviesAsync(FolderCodeMatcher folders, UnreachableRoots unreachableRoots, CancellationToken ct)
+    private async Task<int> RevertDeletedMoviesAsync(FolderCodeMatcher folders, UnreachableFolders unreachableFolders, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         // Only what the check needs, untracked: the Got movies are most of the library.
         var gotMovies = await db.Movies
             .Where(m => m.Status == MovieStatus.Got && m.Code != null)
-            .Select(m => new { m.Id, m.Code, m.LocalRootPath })
+            .Select(m => new { m.Id, Location = new MovieLocation(m.Code!, m.LocalRootPath, m.LocalGroupFolder) })
             .ToListAsync(ct);
 
-        var candidates = new List<(int Id, string Code, string? Root)>();
+        var candidates = new List<(int Id, MovieLocation Location)>();
         foreach (var movie in gotMovies)
         {
-            if (folders.Matches(movie.Code!)) continue;
+            if (folders.Matches(movie.Location.Code)) continue;
 
-            // The scan never looked inside an offline root, so absence there proves nothing. A movie
-            // with no recorded root could be on any root, so it's only judged when all are reachable.
-            if (unreachableRoots.MayHide(movie.LocalRootPath)) continue;
+            // The scan never looked inside an offline folder, so absence there proves nothing. A movie
+            // with no recorded root could be on any root, so it's only judged when everything is reachable.
+            if (unreachableFolders.MayHide(movie.Location.Root, movie.Location.GroupFolder)) continue;
 
-            candidates.Add((movie.Id, movie.Code!, movie.LocalRootPath));
+            candidates.Add((movie.Id, movie.Location));
         }
 
         // The listing was taken before the promote and import phases, which can take minutes, so a folder that
         // appeared since (the torrent sorter organizing a movie, a manual Rescan) is missing from it. Look each
-        // candidate's folder up afresh: only a folder that is really gone reverts the movie.
-        var gone = new List<(int Id, string Code, string? Root)>();
+        // candidate's folder up afresh: only a folder that is really gone reverts the movie. The
+        // listing may also have been a kept one, older than a drive's mount.
+        if (candidates.Count > 0) folderResolver.ForgetFolderIndexes();
+        var gone = new List<(int Id, MovieLocation Location)>();
         foreach (var candidate in candidates)
         {
             ct.ThrowIfCancellationRequested();
             try
             {
-                if (string.IsNullOrWhiteSpace(await folderResolver.ResolveMovieFolderPathAsync(candidate.Code, ct)))
+                if (string.IsNullOrWhiteSpace(await folderResolver.ResolveMovieFolderPathAsync(candidate.Location.Code, ct)))
                 {
                     gone.Add(candidate);
                 }
@@ -486,9 +489,9 @@ public class LibraryRescanTask(
         var reverted = 0;
         foreach (var chunk in gone.Chunk(ApplyChunkSize))
         {
-            // Asked again after the lookups: a root that went offline since the run started hides its movies from them too.
-            var offlineNow = new UnreachableRoots(await folderResolver.GetUnreachableRootPathsAsync(ct));
-            var ids = chunk.Where(c => !offlineNow.MayHide(c.Root)).Select(c => c.Id).ToList();
+            // Asked again after the lookups: a folder that went offline since the run started hides its movies from them too.
+            var offlineNow = new UnreachableFolders(await folderResolver.GetUnreachableFoldersAsync([.. chunk.Select(c => c.Location)], ct));
+            var ids = chunk.Where(c => !offlineNow.MayHide(c.Location.Root, c.Location.GroupFolder)).Select(c => c.Id).ToList();
             if (ids.Count == 0) continue;
 
             // Only the movies to revert are tracked. Status is checked again on the loaded row, so one that left
@@ -512,8 +515,8 @@ public class LibraryRescanTask(
         }
 
         // Earlier versions reverted a movie without removing its version rows. A non-Got movie with no
-        // recorded root has no files, but only when every root is reachable could it not be on an offline one.
-        if (!unreachableRoots.MayHide(null))
+        // recorded root has no files, but only when every folder is reachable could it not be in an offline one.
+        if (!unreachableFolders.MayHide(null, null))
         {
             // One statement, so a row deleted or a movie promoted meanwhile can't fail the run.
             await db.MovieFiles

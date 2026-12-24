@@ -5,9 +5,10 @@ namespace Javbuddy.Services.LocalLibrary;
 /// <summary>One library root's movie folders as a walk of it found them.</summary>
 public sealed class LibraryFolderIndex
 {
-    public LibraryFolderIndex(IReadOnlyDictionary<string, string> folders)
+    public LibraryFolderIndex(IReadOnlyDictionary<string, string> folders, IReadOnlyCollection<string>? groupFolders = null)
     {
         Folders = folders;
+        GroupFolders = groupFolders ?? [];
 
         var byPaddingKey = new Dictionary<string, KeyValuePair<string, string>>(StringComparer.Ordinal);
         foreach (var entry in folders)
@@ -21,6 +22,10 @@ public sealed class LibraryFolderIndex
 
     /// <summary>Each folder's path by its name and, for a longer name, by the code within it. Ignores case.</summary>
     public IReadOnlyDictionary<string, string> Folders { get; }
+
+    /// <summary>The folders searched for movies, empty ones included, as <see cref="Models.Movie.LocalGroupFolder"/>
+    /// stores them.</summary>
+    public IReadOnlyCollection<string> GroupFolders { get; }
 
     /// <summary>The entry of <see cref="Folders"/> a code finds when only its zero-padding differs ("SAVR-1195" for a
     /// folder named "SAVR-01195"), by <see cref="CodeNormalization.GetZeroPaddingToleranceKey"/>. Worked out once per

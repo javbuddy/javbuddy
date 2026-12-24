@@ -106,7 +106,7 @@ public class LibraryImportTests : BunitContext
     {
         Assert.Empty(Render<LibraryImport>().FindAll(".import-unreachable"));
 
-        library.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns(["/media/jav"]);
+        library.SetUnreachableFolders("/media/jav");
         var warning = Render<LibraryImport>().Find(".import-unreachable");
 
         Assert.Equal("/media/jav", warning.QuerySelector("code")!.TextContent);

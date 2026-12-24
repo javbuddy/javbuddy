@@ -126,7 +126,7 @@ public class LocalLibraryClientTests
     }
 
     [Fact]
-    public async Task GetUnreachableRootPathsAsync_ReturnsOnlyConfiguredRootsThatDoNotExist()
+    public async Task GetUnreachableFoldersAsync_ReturnsOnlyConfiguredRootsThatDoNotExist()
     {
         using var factory = new TestDbContextFactory();
         using var existing = new TempRoot();
@@ -139,7 +139,7 @@ public class LocalLibraryClientTests
 
         var client = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
 
-        Assert.Equal([missing], await client.GetUnreachableRootPathsAsync());
+        Assert.Equal([missing], await client.GetUnreachableFoldersAsync());
     }
 
     [Theory]
@@ -161,7 +161,7 @@ public class LocalLibraryClientTests
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = empty.Path }).Build();
         var client = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
 
-        Assert.Equal(unreachable ? [empty.Path] : [], await client.GetUnreachableRootPathsAsync());
+        Assert.Equal(unreachable ? [empty.Path] : [], await client.GetUnreachableFoldersAsync());
         Assert.Equal(!unreachable, await client.AnyRootReachableAsync());
 
         // What an ignored folder or a loose file adds isn't a library; a folder is.
@@ -169,8 +169,86 @@ public class LocalLibraryClientTests
         await File.WriteAllTextAsync(Path.Combine(empty.Path, "NOT-MOUNTED"), "");
         Assert.Equal(!unreachable, await client.AnyRootReachableAsync());
         Directory.CreateDirectory(Path.Combine(empty.Path, "ABC-999"));
-        Assert.Empty(await client.GetUnreachableRootPathsAsync());
+        Assert.Empty(await client.GetUnreachableFoldersAsync());
         Assert.True(await client.AnyRootReachableAsync());
+    }
+
+    // MOVIES-1: a drive can be mounted in a group folder inside the root. "ABC-999" in "other" keeps the root itself in use.
+    [Theory]
+    [InlineData("vr", "vr", "vr")]                         // the empty mount folder
+    [InlineData("vr/Studio", "vr", "vr")]                  // the drive took its studio folders along
+    [InlineData("vr/Studio", "vr/Studio", "vr/Studio")]
+    [InlineData("vr/Studio", "vr/Another/ABC-100", null)]    // only the studio folder was deleted
+    [InlineData("vr", "vr/ABC-100", null)]                   // the folder still holds another movie
+    [InlineData("vr", null, null)]                         // deleted or renamed as a whole
+    [InlineData("", "vr", null)]                           // directly in the root: an unrelated empty folder says nothing
+    [InlineData("other", "vr", null)]
+    [InlineData(null, "vr", "vr")]                         // not rescanned since the folder is recorded: it could be any
+    [InlineData(null, "vr/ABC-100", null)]
+    public async Task AnEmptyGroupFolder_IsUnreachableWhileAGotMovieIsRecordedInIt(string? recorded, string? onDisk, string? expected)
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        root.AddMovieFolder("other/ABC-999");
+        if (onDisk is not null) root.AddMovieFolder(onDisk);
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = root.Path, LocalGroupFolder = recorded });
+            db.Movies.Add(new Movie { Code = "ABC-124", Status = MovieStatus.Missing, LocalRootPath = root.Path, LocalGroupFolder = "vr" });
+            await db.SaveChangesAsync();
+        }
+        var client = CreateClientFor(factory, root);
+
+        List<string> unreachable = expected is null ? [] : [Path.Combine(root.Path, expected)];
+        Assert.Equal(unreachable, await client.GetUnreachableFoldersAsync());
+        Assert.Equal(unreachable, await client.GetUnreachableFoldersAsync([new MovieLocation("ABC-123", root.Path, recorded)]));
+        Assert.Equal(expected is not null, new UnreachableFolders(unreachable).MayHide(root.Path, recorded));
+        Assert.True(await client.AnyRootReachableAsync());
+    }
+
+    // An emptied studio folder left behind isn't reported for movies that are found elsewhere, before the first rescan either.
+    [Fact]
+    public async Task AnEmptyGroupFolder_IsIgnored_WhileEveryMovieWithoutARecordedOneIsFound()
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        root.AddMovieFolder("Studio/ABC-123");
+        root.AddMovieFolder("Emptied");
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Movies.Add(new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = root.Path });
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Empty(await CreateClientFor(factory, root).GetUnreachableFoldersAsync());
+    }
+
+    [Theory]
+    [InlineData("ABC-123", "")]
+    [InlineData("vr/ABC-123", "vr")]
+    [InlineData("vr/Studio/ABC-123 [Studio] - Title", "vr/Studio")]
+    public async Task ARefresh_RecordsTheGroupFolder(string folder, string expected)
+    {
+        using var factory = new TestDbContextFactory();
+        using var root = new TempRoot();
+        await File.WriteAllTextAsync(Path.Combine(root.AddMovieFolder(folder), "ABC-123.mp4"), "x");
+        int id;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = root.Path, LocalGroupFolder = "before" };
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+            id = movie.Id;
+        }
+        var prober = Substitute.For<IMediaInfoProber>();
+        prober.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new MediaProbeResult { Success = true });
+        var client = CreateClientFor(factory, root, prober);
+
+        await client.RefreshMediaInfoOnlyAsync(id);
+
+        await using var check = await factory.CreateDbContextAsync();
+        Assert.Equal(expected, (await check.Movies.SingleAsync()).LocalGroupFolder);
+        Assert.Equal(expected, (await client.TryGetMetadataAsync("ABC-123")).Metadata!.LocalGroupFolder);
     }
 
     [Fact]

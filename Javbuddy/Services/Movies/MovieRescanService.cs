@@ -172,15 +172,17 @@ public class MovieRescanService(
                     var movie = await db.Movies.Include(m => m.MovieFiles).FirstOrDefaultAsync(m => m.Id == movieId, ct);
                     if (movie is null) return;
 
-                    // A movie that may sit on an offline root isn't known to be gone — leave it alone.
-                    var unreachableRoots = new UnreachableRoots(await folderResolver.GetUnreachableRootPathsAsync(ct));
-                    if (!anyRootReachable || unreachableRoots.MayHide(movie.LocalRootPath))
+                    // A movie that may sit in an offline folder isn't known to be gone — leave it alone.
+                    var unreachableFolders = new UnreachableFolders(await folderResolver.GetUnreachableFoldersAsync([new MovieLocation(code, movie.LocalRootPath, movie.LocalGroupFolder)], ct));
+                    if (!anyRootReachable || unreachableFolders.MayHide(movie.LocalRootPath, movie.LocalGroupFolder))
                     {
-                        libraryUnreachable = movie.Status == MovieStatus.Got && unreachableRoots.Any;
+                        libraryUnreachable = movie.Status == MovieStatus.Got && unreachableFolders.Any;
                         return;
                     }
 
                     // Its drive may have come back between the lookup above and the check, which then says nothing about it.
+                    // The kept folder listing can be older than that.
+                    folderResolver.ForgetFolderIndexes();
                     if (!string.IsNullOrWhiteSpace(await folderResolver.ResolveMovieFolderPathAsync(code, ct))) return;
 
                     if (movie.Status == MovieStatus.Got)
@@ -286,7 +288,7 @@ public class MovieRescanService(
             var message = "Rescan completed.";
             if (libraryUnreachable)
             {
-                message += $" The movie stays Got, although its files weren't found: a library folder isn't reachable ({UnreachableRoots.Reason}). If you deleted the files, use Mark as Wanted.";
+                message += $" The movie stays Got, although its files weren't found: a library folder isn't reachable ({UnreachableFolders.Reason}). If you deleted the files, use Mark as Wanted.";
             }
             if (nfoReadError is not null)
             {
@@ -375,13 +377,18 @@ public class MovieRescanService(
         return cleared;
     }
 
-    /// <summary>Whether the movie's files may be on a library root that is offline now. Jellyfin may have dropped the item for
+    /// <summary>Whether the movie's files may be in a library folder that is offline now. Jellyfin may have dropped the item for
     /// the same reason, and gives it the same id when the files are back.</summary>
     private async Task<bool> MayBeOfflineAsync(int movieId, CancellationToken ct)
     {
-        var unreachableRoots = new UnreachableRoots(await folderResolver.GetUnreachableRootPathsAsync(ct));
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        return unreachableRoots.MayHide(await db.Movies.Where(m => m.Id == movieId).Select(m => m.LocalRootPath).FirstOrDefaultAsync(ct));
+        MovieLocation? movie;
+        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        {
+            movie = await db.Movies.Where(m => m.Id == movieId).Select(m => new MovieLocation(m.Code!, m.LocalRootPath, m.LocalGroupFolder)).FirstOrDefaultAsync(ct);
+        }
+        if (movie is null) return false;
+
+        return new UnreachableFolders(await folderResolver.GetUnreachableFoldersAsync([movie], ct)).MayHide(movie.Root, movie.GroupFolder);
     }
 
     /// <summary>The codes of other movies with a file that end in <paramref name="code"/> ("XABP-123" for "ABP-123").</summary>
