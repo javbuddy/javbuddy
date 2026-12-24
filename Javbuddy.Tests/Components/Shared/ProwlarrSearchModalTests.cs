@@ -199,4 +199,184 @@ public class ProwlarrSearchModalTests : BunitContext
         Assert.False(button.HasAttribute("disabled"));
         Assert.Contains("Grab", button.TextContent);
     }
+
+    [Fact]
+    public async Task SlowSearch_ClosedAndReopenedForAnotherMovie_DoesNotReplaceItsResults()
+    {
+        var movieB = new Movie { Id = 2, Code = "XYZ-999" };
+        var releaseB = Release("XYZ-999");
+        var (prowlarr, grab) = AddServices();
+        var searchA = PendingSearch(prowlarr, "ABC-123");
+        var searchB = PendingSearch(prowlarr, "XYZ-999");
+        grab.GrabAsync(Arg.Any<Movie>(), Arg.Any<ReleaseResourceDto>(), Arg.Any<CancellationToken>())
+            .Returns(new OperationResult(true, null));
+        var cut = Render<ProwlarrSearchModal>(parameters => parameters
+            .Add(x => x.Movie, new Movie { Id = 1, Code = "ABC-123" })
+            .Add(x => x.Show, true));
+
+        cut.Render(parameters => parameters.Add(x => x.Show, false));
+        cut.Render(parameters => parameters.Add(x => x.Movie, movieB).Add(x => x.Show, true));
+        await CompleteAsync(cut, searchB, Found(releaseB));
+        await CompleteAsync(cut, searchA, Found(Release("ABC-123")));
+
+        Assert.True(searchA.Token.IsCancellationRequested);
+        Assert.False(searchB.Token.IsCancellationRequested);
+        Assert.Contains("XYZ-999 release", cut.Markup);
+        Assert.DoesNotContain("ABC-123 release", cut.Markup);
+        cut.Find("button.btn-primary").Click();
+        cut.WaitForAssertion(() => Assert.Contains("Grabbed", cut.Markup));
+        await grab.Received(1).GrabAsync(movieB, releaseB, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SwitchedWhileSearching_TheOldSearchEndingFirst_LeavesTheNewOneSearching(bool oldSearchThrows)
+    {
+        var (prowlarr, _) = AddServices();
+        var searchA = PendingSearch(prowlarr, "ABC-123");
+        var searchB = PendingSearch(prowlarr, "XYZ-999");
+        var cut = Render<ProwlarrSearchModal>(parameters => parameters
+            .Add(x => x.Code, "ABC-123")
+            .Add(x => x.Show, true));
+
+        cut.Render(parameters => parameters.Add(x => x.Code, "XYZ-999"));
+        await cut.InvokeAsync(() =>
+        {
+            if (oldSearchThrows) searchA.Source.SetException(new InvalidOperationException("prowlarr down"));
+            else searchA.Source.SetResult(new ProwlarrSearchResult(false, null, "prowlarr down"));
+        });
+
+        Assert.Contains("Searching…", cut.Markup);
+        Assert.DoesNotContain("prowlarr down", cut.Markup);
+        await CompleteAsync(cut, searchB, Found(Release("XYZ-999")));
+        Assert.Contains("XYZ-999 release", cut.Markup);
+    }
+
+    [Fact]
+    public async Task ClosedWhileSearching_CancelsTheSearch_AndReopeningSearchesAgain()
+    {
+        var (prowlarr, _) = AddServices();
+        var first = PendingSearch(prowlarr, "ABC-123");
+        var cut = Render<ProwlarrSearchModal>(parameters => parameters
+            .Add(x => x.Code, "ABC-123")
+            .Add(x => x.Show, true));
+
+        cut.Render(parameters => parameters.Add(x => x.Show, false));
+        Assert.True(first.Token.IsCancellationRequested);
+
+        var second = PendingSearch(prowlarr, "ABC-123");
+        cut.Render(parameters => parameters.Add(x => x.Show, true));
+        await CompleteAsync(cut, first, Found(Release("outdated")));
+
+        Assert.Contains("Searching…", cut.Markup);
+        await CompleteAsync(cut, second, Found(Release("current")));
+        Assert.Contains("current release", cut.Markup);
+        Assert.DoesNotContain("outdated release", cut.Markup);
+    }
+
+    [Fact]
+    public async Task Disposed_CancelsTheSearch()
+    {
+        var (prowlarr, _) = AddServices();
+        var search = PendingSearch(prowlarr, "ABC-123");
+        Render<ProwlarrSearchModal>(parameters => parameters
+            .Add(x => x.Code, "ABC-123")
+            .Add(x => x.Show, true));
+
+        await DisposeComponentsAsync();
+
+        Assert.True(search.Token.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task GrabInFlight_DialogSwitchedToAnotherMovie_ShowsNothingOfItThere()
+    {
+        var movieA = new Movie { Id = 1, Code = "ABC-123" };
+        var releaseA = Release("ABC-123");
+        var (prowlarr, grab) = AddServices();
+        prowlarr.SearchAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(Found(releaseA));
+        prowlarr.SearchAsync("XYZ-999", Arg.Any<CancellationToken>()).Returns(Found(Release("XYZ-999")));
+        var grabbing = new TaskCompletionSource<OperationResult>();
+        grab.GrabAsync(movieA, releaseA, Arg.Any<CancellationToken>()).Returns(grabbing.Task);
+        var cut = Render<ProwlarrSearchModal>(parameters => parameters
+            .Add(x => x.Movie, movieA)
+            .Add(x => x.Show, true));
+        cut.WaitForAssertion(() => Assert.Contains("ABC-123 release", cut.Markup));
+        cut.Find("button.btn-primary").Click();
+
+        cut.Render(parameters => parameters.Add(x => x.Movie, new Movie { Id = 2, Code = "XYZ-999" }));
+        await cut.InvokeAsync(() => grabbing.SetResult(new OperationResult(false, "qbittorrent down")));
+
+        Assert.Contains("XYZ-999 release", cut.Markup);
+        Assert.Empty(cut.FindAll(".alert-danger"));
+        await grab.Received(1).GrabAsync(movieA, releaseA, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task AddInFlight_DialogSwitchedToAnotherCode_GrabsForTheFirstMovie_AndStaysOnTheSecond()
+    {
+        var movieA = new Movie { Id = 1, Code = "ABC-123" };
+        var releaseA = Release("ABC-123");
+        var (prowlarr, grab) = AddServices(out var movieAddService);
+        prowlarr.SearchAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(Found(releaseA));
+        prowlarr.SearchAsync("XYZ-999", Arg.Any<CancellationToken>()).Returns(Found(Release("XYZ-999")));
+        var adding = new TaskCompletionSource<MovieAddResult>();
+        movieAddService.AddAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(adding.Task);
+        grab.GrabAsync(movieA, releaseA, Arg.Any<CancellationToken>()).Returns(new OperationResult(true, null));
+        Movie? notified = null;
+        var cut = Render<ProwlarrSearchModal>(parameters => parameters
+            .Add(x => x.Code, "ABC-123")
+            .Add(x => x.Show, true)
+            .Add(x => x.OnMovieAdded, (Movie m) => notified = m));
+        cut.WaitForAssertion(() => Assert.Contains("ABC-123 release", cut.Markup));
+        cut.Find("button.btn-primary").Click();
+
+        cut.Render(parameters => parameters.Add(x => x.Code, "XYZ-999"));
+        await cut.InvokeAsync(() => adding.SetResult(new MovieAddResult(movieA, true, null)));
+
+        cut.WaitForAssertion(() => Assert.Same(movieA, notified));
+        await grab.Received(1).GrabAsync(movieA, releaseA, Arg.Any<CancellationToken>());
+        Assert.Contains("XYZ-999 release", cut.Markup);
+        Assert.Contains("Add & Download", cut.Find("button.btn-primary").TextContent);
+        Assert.Empty(cut.FindAll(".alert-success"));
+    }
+
+    private sealed class Pending
+    {
+        public TaskCompletionSource<ProwlarrSearchResult> Source { get; } = new();
+        public CancellationToken Token { get; set; }
+    }
+
+    private static ReleaseResourceDto Release(string name) => new() { Title = $"{name} release", Guid = name };
+
+    private static ProwlarrSearchResult Found(ReleaseResourceDto release) => new(true, [release], null);
+
+    // Ignores the token, like a response that is already on its way when the search is cancelled.
+    private static Pending PendingSearch(IProwlarrClient prowlarr, string code)
+    {
+        var pending = new Pending();
+        prowlarr.SearchAsync(code, Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            pending.Token = call.Arg<CancellationToken>();
+            return pending.Source.Task;
+        });
+        return pending;
+    }
+
+    private static Task CompleteAsync(IRenderedComponent<ProwlarrSearchModal> cut, Pending search, ProwlarrSearchResult result) =>
+        cut.InvokeAsync(() => search.Source.SetResult(result));
+
+    private (IProwlarrClient, ITorrentGrabService) AddServices() => AddServices(out _);
+
+    private (IProwlarrClient, ITorrentGrabService) AddServices(out IMovieAddService movieAddService)
+    {
+        var prowlarr = Substitute.For<IProwlarrClient>();
+        var grab = Substitute.For<ITorrentGrabService>();
+        movieAddService = Substitute.For<IMovieAddService>();
+        Services.AddSingleton(prowlarr);
+        Services.AddSingleton(grab);
+        Services.AddSingleton(movieAddService);
+        return (prowlarr, grab);
+    }
 }
