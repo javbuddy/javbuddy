@@ -477,6 +477,10 @@ Every series also carries the exporter's `otel_scope_name="Javbuddy"` label, and
 
 ---
 
+## One Instance per Database
+
+Run only one Javbuddy against a database and its `/data` folder, with SQLite and with PostgreSQL alike. Instances don't know about each other: task locks, job queues and caches live in each process's memory. A second one can run the same task at the same time, show stale data, and, on starting, treat the first one's running tasks and video rewrites as interrupted ones to clean up. So don't add replicas, and stop the old version before starting the new one when you update.
+
 ## Container
 
 Settings of the Docker image itself, read by its entrypoint or by SQLite rather than by Javbuddy's configuration.
@@ -518,6 +522,8 @@ services:
 
 Illustrates the same three storage tiers as separate `PersistentVolumeClaim`s, each backed by a storage class suited to its access pattern. The library is mounted read/write (see [Folder permissions](getting-started.md#folder-permissions)); the example assumes an existing claim `jav-library`. `fsGroup: 1654` makes Kubernetes give the image's user (UID `1654`) write access to volumes that a provisioner created root-owned, which would otherwise crash the first start. The probes use the [health endpoints](#endpoints): the startup probe allows up to five minutes, since a Postgres restore or a migration runs before Javbuddy listens.
 
+Keep `replicas: 1` and `strategy: { type: Recreate }` (see [One instance per database](#one-instance-per-database)). Kubernetes' default, `RollingUpdate`, starts the new pod while the old one still runs, so the new version would migrate a database the old one is writing to. With `Recreate`, Javbuddy is unreachable while it updates.
+
 ```yaml
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -557,7 +563,9 @@ kind: Deployment
 metadata:
   name: javbuddy
 spec:
-  replicas: 1
+  replicas: 1          # only one instance may run against a database
+  strategy:
+    type: Recreate     # stop the old pod before the new one starts
   selector:
     matchLabels: { app: javbuddy }
   template:

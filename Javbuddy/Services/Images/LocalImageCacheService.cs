@@ -212,17 +212,7 @@ public class LocalImageCacheService(ILocalLibraryClient localLibraryClient, ILoc
     {
         RolePoster => await localLibraryClient.ResolveFirstExistingLocalFilePathAsync(code, MovieFolderFiles.PosterFileNames, ct),
         RoleFanart => await localLibraryClient.ResolveFirstExistingLocalFilePathAsync(code, MovieFolderFiles.FanartFileNames, ct),
-        RoleExtraFanart => await ResolveExtraFanartSourceAsync(code, index, ct),
+        RoleExtraFanart => await localLibraryClient.ResolveExtraFanartFilePathAsync(code, index, ct),
         _ => null,
     };
-
-    private async Task<string?> ResolveExtraFanartSourceAsync(string code, int index, CancellationToken ct)
-    {
-        if (index < 0) return null;
-
-        var names = await localLibraryClient.ListExtraFanartFileNamesAsync(code, ct);
-        if (index >= names.Count) return null;
-
-        return await localLibraryClient.ResolveLiveExtraFanartFilePathAsync(code, names[index], ct);
-    }
 }
