@@ -64,6 +64,36 @@ public class ActorEnrichmentServiceTests
     }
 
     [Fact]
+    public async Task EnrichActorAsync_GivesTheSourcesTheCodesOfTheActorsMovies_AndOnlyThose()
+    {
+        using var factory = new TestDbContextFactory();
+        int actorId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+            var other = new Actor { FirstName = "Noa", LastName = "Araki" };
+            db.MovieActors.AddRange(
+                new MovieActor { Actor = actor, Movie = new Movie { Code = "ABC-123" } },
+                new MovieActor { Actor = actor, Movie = new Movie { Code = "DEF-456" } },
+                new MovieActor { Actor = other, Movie = new Movie { Code = "GHI-789" } });
+            await db.SaveChangesAsync();
+            actorId = actor.Id;
+        }
+
+        ActorEnrichmentContext? seen = null;
+        var source = Substitute.For<IActorMetadataSource>();
+        source.SourceName.Returns("Local");
+        source.CanAutoEnrich.Returns(true);
+        source.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        source.LookupAsync(Arg.Do<ActorEnrichmentContext>(context => seen = context), Arg.Any<CancellationToken>())
+            .Returns((ActorMetadataResult?)null);
+
+        await TestServices.ActorEnrichmentService([source], factory, Substitute.For<IActorImageCacheService>()).EnrichActorAsync(actorId);
+
+        Assert.Equal(["ABC-123", "DEF-456"], seen!.LinkedMovieCodes.Order());
+    }
+
+    [Fact]
     public async Task EnrichActorAsync_LinksAndTidiesMoviesCreditedUnderTheNamesItFinds()
     {
         using var factory = new TestDbContextFactory();

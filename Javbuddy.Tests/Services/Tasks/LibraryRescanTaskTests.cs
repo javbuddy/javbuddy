@@ -456,11 +456,13 @@ public class LibraryRescanTaskTests
         using var factory = TestDbContextFactory.WithConnectionPerContext();
         using var library = new TempLibrary();
         var folder = library.AddFolder(JavinizerDefaultFolder, "video.mp4");
-        Assert.Equal(["ABCD-123 Got"], await RescanTwiceAsync(factory, library));
+        // Without any folder left, the library would count as an unmounted drive.
+        library.AddFolder("XYZ-999", "video.mp4");
+        Assert.Equal(["ABCD-123 Got", "XYZ-999 Got"], await RescanTwiceAsync(factory, library));
 
         Directory.Delete(folder, recursive: true);
 
-        Assert.Equal(["ABCD-123 Missing"], await RescanTwiceAsync(factory, library));
+        Assert.Equal(["ABCD-123 Missing", "XYZ-999 Got"], await RescanTwiceAsync(factory, library));
     }
 
     [Fact]
@@ -712,6 +714,75 @@ public class LibraryRescanTaskTests
 
         await using var verifyDb = await factory.CreateDbContextAsync();
         Assert.Equal(expected, (await verifyDb.Movies.SingleAsync()).Status);
+    }
+
+    // The drive is there when the run starts, and gone by the time its folders are listed and looked up.
+    [Fact]
+    public async Task RunAsync_RootGoesOfflineDuringTheRun_LeavesItsMoviesAlone()
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        var away = await AddMovieAsync(factory, new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = "/offline" });
+        var deleted = await AddMovieAsync(factory, new Movie { Code = "ABC-456", Status = MovieStatus.Got, LocalRootPath = "/online" });
+        var client = CreateLocalLibraryClient(folderCodes: []);
+        client.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns([], ["/offline"]);
+
+        await TestServices.LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(MovieStatus.Got, (await db.Movies.SingleAsync(m => m.Id == away)).Status);
+        Assert.Equal(MovieStatus.Missing, (await db.Movies.SingleAsync(m => m.Id == deleted)).Status);
+    }
+
+    // MOVIES-1: an unmounted drive's mount folder usually stays behind, empty.
+    [Fact]
+    public async Task RunAsync_OnlyRootIsAnEmptyMountFolder_LeavesItsMoviesAlone_AndFindsThemWhenTheDriveIsBack()
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var library = new TempLibrary();
+        var id = await AddMovieAsync(factory, new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = library.Root, LocalFileSizeBytes = 5, MetaTitle = "Edited in Javbuddy" });
+        var client = CreateRealClient(factory, library);
+        // A poster request while the drive is away reads the root into the folder index.
+        Assert.Null(await client.ResolveMovieFolderPathAsync("ABC-123"));
+        var task = TestServices.LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance);
+
+        var summary = await task.RunAsync(CancellationToken.None, NoopProgress);
+
+        Assert.Contains($"\"{library.Root}\" is missing, or empty although Javbuddy has movies in it", summary);
+        await AssertUntouchedAsync();
+
+        library.AddFolder("ABC-123 [Studio]", "ABC-123.mp4", "ABC-123.nfo");
+        summary = await task.RunAsync(CancellationToken.None, NoopProgress);
+
+        Assert.DoesNotContain("unreachable", summary);
+        await AssertUntouchedAsync();
+
+        async Task AssertUntouchedAsync()
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            var movie = await db.Movies.SingleAsync(m => m.Id == id);
+            Assert.Equal((MovieStatus.Got, "Edited in Javbuddy", library.Root), (movie.Status, movie.MetaTitle, movie.LocalRootPath));
+        }
+    }
+
+    [Fact]
+    public async Task RunAsync_OneOfTwoRootsIsAnEmptyMountFolder_OnlyRevertsTheOtherRootsDeletedMovies()
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        using var unmounted = new TempLibrary();
+        using var mounted = new TempLibrary();
+        mounted.AddFolder("ABC-001", "ABC-001.mp4");
+        var away = await AddMovieAsync(factory, new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalRootPath = unmounted.Root });
+        var deleted = await AddMovieAsync(factory, new Movie { Code = "ABC-456", Status = MovieStatus.Got, LocalRootPath = mounted.Root });
+        var client = CreateRealClient(factory, unmounted, mounted);
+
+        var summary = await TestServices.LibraryRescanTask(factory, client, client, client, NullLogger<LibraryRescanTask>.Instance).RunAsync(CancellationToken.None, NoopProgress);
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(MovieStatus.Got, (await db.Movies.SingleAsync(m => m.Id == away)).Status);
+        Assert.Equal(MovieStatus.Missing, (await db.Movies.SingleAsync(m => m.Id == deleted)).Status);
+        Assert.Equal(MovieStatus.Got, (await db.Movies.SingleAsync(m => m.Code == "ABC-001")).Status);
+        Assert.Contains($"movies on an unreachable library root left as they are (\"{unmounted.Root}\" is", summary);
+        Assert.DoesNotContain(mounted.Root, summary);
     }
 
     [Theory]

@@ -437,22 +437,69 @@ public static class TagNormalization
         return new GenreResolution(raw, resolved, known is not null);
     }
 
+    private const int SyncChunkSize = 500;
+
     /// <summary>Rebuilds and saves Movie.MetaGenres from each movie's current MovieTag links — call after
     /// any Tag rename/merge/delete/ignore so the display cache matches the canonical relational
-    /// data. A movie whose tags change meanwhile is rebuilt from the new ones.</summary>
-    public static Task SyncMetaGenresAsync(AppDbContext db, IReadOnlyCollection<int> movieIds, CancellationToken ct = default) =>
-        db.SaveDerivedAsync(async again =>
+    /// data. A movie whose tags change meanwhile is rebuilt from the new ones. A tag can be on most of the library, so
+    /// the movies and their links are read untracked, a chunk at a time, and only a movie whose text changes is
+    /// tracked: as a placeholder holding its id, the version it was read at and the text, which is forgotten again
+    /// once it's saved.</summary>
+    public static async Task SyncMetaGenresAsync(AppDbContext db, IReadOnlyCollection<int> movieIds, CancellationToken ct = default)
+    {
+        var placeholders = new List<Movie>();
+        try
         {
-            var ids = again ?? movieIds;
-            var movies = await db.Movies
-                .Include(m => m.MovieTags).ThenInclude(mt => mt.Tag).ThenInclude(t => t.ParentTag)
-                .Where(m => ids.Contains(m.Id))
-                .ToListAsync(ct);
-            foreach (var movie in movies)
+            await db.SaveDerivedAsync(again => SetMetaGenresAsync(db, again ?? movieIds, placeholders, ct), ct);
+        }
+        finally
+        {
+            // Not left for the caller's next query to find instead of the real movie.
+            foreach (var placeholder in placeholders)
             {
-                movie.MetaGenres = FormatGenres(movie.MovieTags.Select(mt => mt.Tag));
+                db.Entry(placeholder).State = EntityState.Detached;
             }
-        }, ct);
+        }
+    }
+
+    private static async Task SetMetaGenresAsync(AppDbContext db, IReadOnlyCollection<int> movieIds, List<Movie> placeholders, CancellationToken ct)
+    {
+        // A movie the caller already tracks is set as it is; a second instance of it couldn't be attached.
+        var trackedMovies = db.ChangeTracker.Entries<Movie>()
+            .Where(entry => entry.State != EntityState.Added)
+            .ToDictionary(entry => entry.Entity.Id, entry => entry.Entity);
+
+        foreach (var chunk in movieIds.Distinct().Order().Chunk(SyncChunkSize))
+        {
+            var ids = chunk.ToList();
+            // Before the links, so a tag added in between shows as a newer version.
+            var movies = await db.Movies
+                .Where(m => ids.Contains(m.Id))
+                .OrderBy(m => m.Id)
+                .Select(m => new { m.Id, m.MetaGenres, m.Version })
+                .ToListAsync(ct);
+            var tagNames = (await db.MovieTags
+                .Where(mt => ids.Contains(mt.MovieId))
+                .Select(mt => new { mt.MovieId, mt.Tag.Name, ParentName = mt.Tag.ParentTag != null ? mt.Tag.ParentTag.Name : null })
+                .ToListAsync(ct))
+                .ToLookup(tag => tag.MovieId, tag => QualifiedName(tag.Name, tag.ParentName));
+
+            foreach (var row in movies)
+            {
+                var genres = FormatGenres(tagNames[row.Id]);
+                if (trackedMovies.TryGetValue(row.Id, out var tracked))
+                {
+                    tracked.MetaGenres = genres;
+                }
+                else if (!string.Equals(row.MetaGenres, genres, StringComparison.Ordinal))
+                {
+                    var placeholder = db.Attach(new Movie { Id = row.Id, MetaGenres = row.MetaGenres, Version = row.Version }).Entity;
+                    placeholder.MetaGenres = genres;
+                    placeholders.Add(placeholder);
+                }
+            }
+        }
+    }
 
     private static async Task ApplyToMovieAsync(AppDbContext db, Movie movie, List<string> rawValues, NormalizationContext context, List<MovieTag>? existingLinks, CancellationToken ct)
     {
@@ -605,10 +652,15 @@ public static class TagNormalization
 
     /// <summary>MetaGenres's value for a movie's effective tags: canonical names ("Parent##Name" for a
     /// subtag), sorted, comma-joined; null when there are none.</summary>
-    private static string? FormatGenres(IEnumerable<Tag> tags)
+    private static string? FormatGenres(IEnumerable<Tag> tags) =>
+        FormatGenres(tags.Select(t => QualifiedName(t.Name, t.ParentTag?.Name)));
+
+    private static string QualifiedName(string name, string? parentName) =>
+        parentName != null ? $"{parentName}{Tag.HierarchyDelimiter}{name}" : name;
+
+    private static string? FormatGenres(IEnumerable<string> qualifiedNames)
     {
-        var names = tags
-            .Select(t => t.ParentTag != null ? $"{t.ParentTag.Name}{Tag.HierarchyDelimiter}{t.Name}" : t.Name)
+        var names = qualifiedNames
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
             .ToList();

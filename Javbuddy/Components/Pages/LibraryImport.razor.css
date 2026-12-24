@@ -53,6 +53,14 @@
     color: #c0392b;
 }
 
+.import-unreachable {
+    max-width: 640px;
+}
+
+.import-unreachable ul {
+    margin: 0.5rem 0;
+}
+
 .import-btn {
     display: inline-flex;
     align-items: center;

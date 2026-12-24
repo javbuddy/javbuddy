@@ -85,6 +85,14 @@ public sealed class LibraryFolderIndexCacheTests
     }
 
     [Fact]
+    public async Task AnEmptyIndex_IsntKept_SoADriveMountedSinceIsSeenAtOnce()
+    {
+        Assert.Empty((await cache.GetAsync("/a", _ => new LibraryFolderIndex(new Dictionary<string, string>()), default)).Folders);
+
+        Assert.Equal("/a", (await cache.GetAsync("/a", Build, default)).Folders["ABC-123"]);
+    }
+
+    [Fact]
     public async Task AnIndex_IsKeptPerRoot_UntilItExpires()
     {
         await cache.GetAsync("/a", Build, default);
