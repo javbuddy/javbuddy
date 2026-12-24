@@ -17,6 +17,8 @@ Conventions:
 - **The browser keeps actor portraits instead of asking for them again on every page.** Where a page knows which version of a portrait it shows (the Actors grid, an actor's page, a movie's cast), the browser no longer checks with Javbuddy each time; a changed portrait still appears at once. A movie poster that comes straight from the remote cover is kept for five minutes, like the other posters.
 - **Posters of Wanted movies and the Image Cache task do less work on large libraries.** A movie without a folder used to be compared with every folder in the library on each poster request, and the Image Cache task also listed the library folders again every 30 seconds while it ran. Both now look the movie up directly, and the task lists the folders once per run.
 - **Library Rescan reads the MediaInfo setting only for movies it has to probe again**, not once for every movie.
+- **Renaming, merging, deleting or ignoring a tag that many movies have uses far less memory.** Updating the movies' genre text loaded every affected movie in full, together with all of its tags. Now only the genre text is read, and only the movies whose text really changes are written.
+- **Importing or enriching many actors at once uses far less memory.** Re-matching every movie's cast, which happens when more than 25 actors change together, held every cast link of the library in memory; it now goes through the movies 500 at a time. Refreshing an actor's metadata no longer loads all of the actor's movies either, only their codes.
 
 ### Fixed
 
