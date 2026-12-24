@@ -427,7 +427,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
 
         Assert.Equal(movie.Id, nfo.GetProperty("movieId").GetInt32());
         Assert.False(nfo.GetProperty("hasConflict").GetBoolean());
-        Assert.Equal("none", nfo.GetProperty("direction").GetString());
+        Assert.Equal("none", nfo.GetProperty("nfoDrift").GetString());
         Assert.Equal(JsonValueKind.Null, nfo.GetProperty("proposedNfo").ValueKind);
     }
 
@@ -439,7 +439,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         var nfo = await JsonAsync(await Client().PostAsync($"/api/v1/movies/{movie.Id}/nfo/check", content: null));
 
         Assert.Equal("APINF-2", nfo.GetProperty("code").GetString());
-        Assert.Equal("none", nfo.GetProperty("direction").GetString());
+        Assert.Equal("none", nfo.GetProperty("nfoDrift").GetString());
         await AssertProblemAsync(await Client().PostAsync("/api/v1/movies/987654/nfo/check", content: null), HttpStatusCode.NotFound);
     }
 
@@ -451,11 +451,11 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
         Task<NfoDriftKind> RecordedAsync() => ReadAsync(db => db.Movies.Where(m => m.Id == movie.Id).Select(m => m.NfoDriftKind).SingleAsync());
 
         var read = await JsonAsync(await Client().GetAsync($"/api/v1/movies/{movie.Id}/nfo"));
-        Assert.Equal("none", read.GetProperty("direction").GetString());
+        Assert.Equal("none", read.GetProperty("nfoDrift").GetString());
         Assert.Equal(NfoDriftKind.ExternalEdit, await RecordedAsync());
 
         var check = await JsonAsync(await Client().PostAsync($"/api/v1/movies/{movie.Id}/nfo/check", content: null));
-        Assert.Equal("none", check.GetProperty("direction").GetString());
+        Assert.Equal("none", check.GetProperty("nfoDrift").GetString());
         Assert.Equal(NfoDriftKind.None, await RecordedAsync());
     }
 

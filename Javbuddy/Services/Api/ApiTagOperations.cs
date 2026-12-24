@@ -10,11 +10,11 @@ namespace Javbuddy.Services.Api;
 public static class ApiTagOperations
 {
     /// <summary>The Tags page's sorts.</summary>
-    public static readonly IReadOnlyDictionary<string, TagSortOrder> Sorts = new Dictionary<string, TagSortOrder>(StringComparer.Ordinal)
+    public static readonly IReadOnlyDictionary<string, TagSortOrder> Sorts = new Dictionary<string, TagSortOrder>(StringComparer.OrdinalIgnoreCase)
     {
         ["name"] = TagSortOrder.NameAsc,
-        ["most-used"] = TagSortOrder.UsageDesc,
-        ["least-used"] = TagSortOrder.UsageAsc,
+        ["mostUsed"] = TagSortOrder.UsageDesc,
+        ["leastUsed"] = TagSortOrder.UsageAsc,
         ["newest"] = TagSortOrder.DateAddedDesc,
     };
 
@@ -23,7 +23,7 @@ public static class ApiTagOperations
     public static async Task<ApiOutcome<Page<TagItem>>> ListAsync(string? q, string? sort, int? skip, int? take, ITagService tags, CancellationToken ct)
     {
         ApiPaging.TryResolve(skip, take, out var resolvedSkip, out var resolvedTake, out var errors);
-        var sortName = string.IsNullOrWhiteSpace(sort) ? "name" : sort.Trim().ToLowerInvariant();
+        var sortName = string.IsNullOrWhiteSpace(sort) ? "name" : sort.Trim();
         if (!Sorts.TryGetValue(sortName, out var order))
         {
             errors["sort"] = [$"sort must be one of {string.Join(", ", Sorts.Keys)}."];

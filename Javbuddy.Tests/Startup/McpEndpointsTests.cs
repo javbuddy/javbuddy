@@ -406,7 +406,7 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
     [InlineData("list_movies", "sort", "added", "title", "code", "size", "bitrate", "status", "release", "runtime", "favorites", "scenes", "highlights", "apexes", "cast")]
     [InlineData("find_clips", "kind", "scene", "highlight", "apex")]
     [InlineData("find_clips", "sort", "release", "added")]
-    [InlineData("list_tags", "sort", "name", "most-used", "least-used", "newest")]
+    [InlineData("list_tags", "sort", "name", "mostUsed", "leastUsed", "newest")]
     [InlineData("browse_catalog", "status", "all", "untracked", "wanted", "got")]
     [InlineData("browse_catalog", "vr", "any", "only", "exclude")]
     [InlineData("browse_catalog", "compilation", "any", "only", "exclude")]
@@ -778,6 +778,26 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         Assert.Equal(3, page.GetProperty("total").GetInt32());
         Assert.Equal("1 of 3 tags (from 1).", Text(result));
         Assert.Equal("Invalid arguments: take must be between 1 and 100. (arguments: take)", Text(tooMany));
+    }
+
+    /// <summary>Each usage sort reaches the REST sort of the same name, and the old hyphenated one is refused.</summary>
+    [Fact]
+    public async Task ListTags_SortsByUsage()
+    {
+        var used = await SeedAsync(new Tag { Name = "Mcpusage Z" });
+        await SeedAsync(new Tag { Name = "Mcpusage A" });
+        var movie = await SeedAsync(new Movie { Code = "MCPUSE-1" });
+        await SeedAsync(new MovieTag { MovieId = movie.Id, TagId = used.Id });
+        await using var client = await ConnectAsync(factory);
+
+        async Task<string?> FirstAsync(string sort) =>
+            Structured(await CallAsync(client, "list_tags", new() { ["query"] = "mcpusage", ["sort"] = sort }))
+                .GetProperty("items")[0].GetProperty("name").GetString();
+
+        Assert.Equal("Mcpusage Z", await FirstAsync("mostUsed"));
+        Assert.Equal("Mcpusage A", await FirstAsync("leastUsed"));
+        var old = await CallAsync(client, "list_tags", new() { ["sort"] = "most-used" });
+        Assert.Contains("sort must be one of name, mostUsed, leastUsed, newest.", Text(old), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -171,7 +171,7 @@ public static class MovieWriteApiEndpoints
 
         movies.MapPost("/{id:int}/nfo/sync", SyncNfoAsync)
             .WithSummary("Write Javbuddy's metadata into the movie's existing .nfo")
-            .WithDescription("The replaced .nfo is kept in its history. Writes nothing when the movie has no .nfo, or it's read-only or can't be read (drift is then unreadable).")
+            .WithDescription("The replaced .nfo is kept in its history. Writes nothing when the movie has no .nfo, or it's read-only or can't be read (nfoDrift is then unreadable).")
             .Produces<NfoSyncResult>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 

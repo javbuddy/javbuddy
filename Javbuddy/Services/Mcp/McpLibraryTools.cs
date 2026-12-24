@@ -72,7 +72,7 @@ public sealed class McpLibraryTools(
     [Description("The library's tags (not actor tags) with how many movies and scenes carry each, and whether each is awaiting review, one page at a time.")]
     public async Task<CallToolResult> ListTags(
         [Description("Text in the tag's name or its parent's.")] string? query = null,
-        [Description("name (A-Z, default), most-used, least-used or newest.")] McpTagSort? sort = null,
+        [Description("name (A-Z, default), mostUsed, leastUsed or newest.")] McpTagSort? sort = null,
         [Description("How many to skip (default 0).")] int? skip = null,
         [Description("How many to return (1-100, default 25).")] int? take = null,
         CancellationToken ct = default) =>

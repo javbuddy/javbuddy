@@ -26,7 +26,7 @@ public static class TagApiEndpoints
     }
 
     /// <param name="q">Text in the tag's name or its parent's.</param>
-    /// <param name="sort">name (A–Z, the default), most-used, least-used (by movie count) or newest.</param>
+    /// <param name="sort">name (A–Z, the default), mostUsed, leastUsed (by movie count) or newest.</param>
     /// <param name="skip">How many to skip (default 0).</param>
     /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> ListAsync(string? q, string? sort, int? skip, int? take, ITagService tags, CancellationToken ct) =>

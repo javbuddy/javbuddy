@@ -51,7 +51,7 @@ public sealed class TagApiEndpointsTests(ApiAppFactory factory) : IClassFixture<
         var client = Client();
 
         var byName = (await JsonAsync(await client.GetAsync("/api/v1/tags?q=taglist"))).GetProperty("items").EnumerateArray().ToList();
-        var byUse = (await JsonAsync(await client.GetAsync("/api/v1/tags?q=taglist&sort=most-used"))).GetProperty("items").EnumerateArray().ToList();
+        var byUse = (await JsonAsync(await client.GetAsync("/api/v1/tags?q=taglist&sort=mostUsed"))).GetProperty("items").EnumerateArray().ToList();
 
         Assert.Equal([parentId, subId], byName.Select(t => t.GetProperty("id").GetInt32()));
         var sub = byName[1];
@@ -63,6 +63,23 @@ public sealed class TagApiEndpointsTests(ApiAppFactory factory) : IClassFixture<
         Assert.Equal(1, byName[0].GetProperty("subtagCount").GetInt32());
         Assert.EndsWith("Z", sub.GetProperty("addedAt").GetString());
         Assert.Equal([subId, parentId], byUse.Select(t => t.GetProperty("id").GetInt32()));
+    }
+
+    /// <summary>As every query parameter, in any case; the hyphenated names from before 1.0 aren't sorts.</summary>
+    [Theory]
+    [InlineData("leastUsed", HttpStatusCode.OK)]
+    [InlineData("LEASTUSED", HttpStatusCode.OK)]
+    [InlineData("most-used", HttpStatusCode.BadRequest)]
+    [InlineData("least-used", HttpStatusCode.BadRequest)]
+    public async Task List_TakesTheUsageSorts_ByTheirCamelCaseNames(string sort, HttpStatusCode expected)
+    {
+        var response = await Client().GetAsync($"/api/v1/tags?sort={sort}");
+
+        Assert.Equal(expected, response.StatusCode);
+        if (expected == HttpStatusCode.BadRequest)
+        {
+            Assert.Contains("sort must be one of name, mostUsed, leastUsed, newest.", await response.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
     }
 
     // API-4 (#279): a tag names its parent parentTagId and its creation time addedAt, as requests and movies and

@@ -137,10 +137,10 @@ public sealed record MovieDetail(
     string? StreamUrl,
     string? MatchedCode);
 
-/// <summary>A genre (a plain tag) as its parts: <c>name</c>, <c>parent</c> (the parent tag's name for a subtag, else
+/// <summary>A genre (a plain tag) as its parts: <c>name</c>, <c>parentName</c> (the parent tag's name for a subtag, else
 /// null), and <c>value</c>, the form the <c>genre</c> filter of GET /movies and <c>filter.genres</c> of POST
 /// /movies/query take ("Parent##Name" for a subtag), to send as it is rather than build.</summary>
-public sealed record GenreItem(string Name, string? Parent, string Value);
+public sealed record GenreItem(string Name, string? ParentName, string Value);
 
 /// <summary>The movie's Cleanup review state, as the review actions (/movies/{id}/review/…) set it. <c>blacklisted</c>:
 /// left out of the Cleanup queue for good. <c>snoozedUntil</c>: left out until then; a past time is a snooze that has
@@ -175,14 +175,14 @@ public sealed record MovieVersion(
     ApiContentType ContentType);
 
 /// <summary>GET /movies/{id}/nfo and POST /movies/{id}/nfo/check: the movie's .nfo checked against Javbuddy's metadata
-/// just now (only the POST records the result on the movie). <c>direction</c> says
-/// which side changed; <c>proposedNfo</c> is the .nfo as Javbuddy would write it, null when the movie has no readable
-/// .nfo. Nothing is written to the .nfo.</summary>
+/// just now (only the POST records the result on the movie). <c>nfoDrift</c> says
+/// which side changed, or that the .nfo can't be read; <c>proposedNfo</c> is the .nfo as Javbuddy would write it, null
+/// when the movie has no readable .nfo. Nothing is written to the .nfo.</summary>
 public sealed record NfoStatus(
     int MovieId,
     string Code,
     bool HasConflict,
-    ApiNfoDrift Direction,
+    ApiNfoDrift NfoDrift,
     string? ConflictDetails,
     string? ProposedNfo);
 

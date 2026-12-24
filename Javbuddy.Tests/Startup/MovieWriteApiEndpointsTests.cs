@@ -517,7 +517,7 @@ public sealed class MovieWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
 
         Assert.Equal(movie.Id, result.GetProperty("movieId").GetInt32());
         Assert.False(result.GetProperty("written").GetBoolean());
-        Assert.Equal("none", result.GetProperty("drift").GetString());
+        Assert.Equal("none", result.GetProperty("nfoDrift").GetString());
     }
 
     [Fact]

@@ -96,7 +96,7 @@ public class ApiEnumContractTests
     {
         var json = JsonSerializer.Serialize(new NfoSyncResult(1, true, ApiNfoDrift.JavbuddyChanged), WebJson);
 
-        Assert.Equal("""{"movieId":1,"written":true,"drift":"javbuddyChanged"}""", json);
+        Assert.Equal("""{"movieId":1,"written":true,"nfoDrift":"javbuddyChanged"}""", json);
     }
 
     [Theory]

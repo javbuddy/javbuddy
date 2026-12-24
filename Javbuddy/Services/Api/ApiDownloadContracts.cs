@@ -74,7 +74,8 @@ public sealed record ReleaseGrab(int MovieId, string Code, string? Title, string
 /// <c>progress</c> (0-1), <c>downloadSpeedBytesPerSec</c> and <c>etaSeconds</c> are live from qBittorrent when it
 /// answered, else as of the last sync; <c>etaSeconds</c> is null when there's no estimate. <c>hash</c> is null until
 /// the sync finds the torrent. <c>addedOutsideJavbuddy</c> marks a taken-over torrent, which removing only stops
-/// tracking. <c>webUrl</c> is the movie's Javbuddy page.</summary>
+/// tracking. <c>error</c> says what went wrong with the download, null when nothing did.
+/// <c>webUrl</c> is the movie's Javbuddy page.</summary>
 public sealed record QueueItem(
     int Id,
     int MovieId,
@@ -90,7 +91,7 @@ public sealed record QueueItem(
     DateTime? CompletedAt,
     string? Hash,
     bool AddedOutsideJavbuddy,
-    string? ErrorMessage,
+    string? Error,
     string WebUrl);
 
 /// <summary>GET /queue: the queue, newest grab first. <c>liveProgress</c> is false when qBittorrent couldn't be asked
@@ -122,7 +123,8 @@ public sealed record QueueRemovalProblem(
     IReadOnlyList<int> Removed,
     IReadOnlyList<QueueRemovalFailure> Failed);
 
-/// <summary>A download that left the queue: sorted (<c>sortedAt</c>), removed (<c>removedAt</c>), or both.</summary>
+/// <summary>A download that left the queue: sorted (<c>sortedAt</c>), removed (<c>removedAt</c>), or both.
+/// <c>error</c> is as in GET /queue.</summary>
 public sealed record HistoryItem(
     int Id,
     int MovieId,
@@ -136,7 +138,7 @@ public sealed record HistoryItem(
     DateTime? SortedAt,
     DateTime? RemovedAt,
     bool AddedOutsideJavbuddy,
-    string? ErrorMessage,
+    string? Error,
     string WebUrl);
 
 /// <summary>A movie removed from the library, newest first. <c>previousStatus</c> is what it was when deleted.
