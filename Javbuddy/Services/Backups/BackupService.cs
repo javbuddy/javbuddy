@@ -331,27 +331,8 @@ public sealed class BackupService(
     /// <summary>Deletes scratch folders a crashed or killed backup or import left behind. Callers hold the lock and
     /// every operation removes its own scratch folder before releasing it, so any that exist are leftovers, apart from
     /// those of imports, which are listed in <see cref="importFolders"/>.</summary>
-    private void RemoveLeftoverScratchFolders()
-    {
-        if (!Directory.Exists(location.Folder))
-        {
-            return;
-        }
-
-        foreach (var folder in Directory.EnumerateDirectories(location.Folder, ".tmp-*"))
-        {
-            if (importFolders.ContainsKey(Path.GetFileName(folder))) continue;
-            try
-            {
-                Directory.Delete(folder, recursive: true);
-                logger.LogInformation("Removed leftover backup scratch folder {Folder}.", Path.GetFileName(folder));
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                logger.LogWarning(ex, "Could not remove leftover backup scratch folder {Folder}.", folder);
-            }
-        }
-    }
+    private void RemoveLeftoverScratchFolders() =>
+        BackupArchive.RemoveLeftoverWorkFolders(location.Folder, logger, importFolders.ContainsKey);
 
     /// <summary>Extracts the archive's database into <paramref name="workFolder"/> and checks it; returns why it
     /// can't be used, or null. Leaves the extracted database there for the caller.</summary>

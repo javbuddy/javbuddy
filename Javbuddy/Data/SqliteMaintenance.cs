@@ -99,9 +99,9 @@ public static class SqliteMaintenance
     private const int SqliteBusy = 5;
     private const int SqliteLocked = 6;
 
-    /// <summary>A connection of its own for <see cref="ProbeMigrationLockAsync"/>, which gives up on a busy database after a
-    /// second, where the app's connections wait for up to 30.</summary>
-    public static SqliteConnection OpenForMigrationLock(string connectionString)
+    /// <summary>A connection of its own, which gives up on a busy database after a second, where the app's connections wait
+    /// for up to 30.</summary>
+    private static SqliteConnection OpenForMigrationLock(string connectionString)
     {
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder(connectionString)
         {
@@ -112,19 +112,44 @@ public static class SqliteMaintenance
         return connection;
     }
 
-    /// <summary>Whether EF Core's migration lock is taken, and if so whether the database's write lock is free. Clears the lock
-    /// when it still is the one taken at <paramref name="clearIfTakenAt"/>. When that is safe is for
-    /// <see cref="SqliteMigrationLock"/> to decide.</summary>
-    public static async Task<MigrationLockProbe> ProbeMigrationLockAsync(SqliteConnection connection, string? clearIfTakenAt, CancellationToken ct)
+    /// <summary>Whether EF Core's migration lock is taken, without locking anybody out. True too when the database is too busy
+    /// to tell: <see cref="ProbeMigrationLockAsync"/> then finds out.</summary>
+    public static async Task<bool> IsMigrationLockTakenAsync(string connectionString, CancellationToken ct)
     {
         try
         {
-            // Without the write lock first, so that an ordinary start doesn't wait for a writer.
-            if (await ReadMigrationLockAsync(connection, null, ct) is null)
-            {
-                return new(MigrationLockState.Free);
-            }
+            await using var connection = OpenForMigrationLock(connectionString);
+            return await ReadMigrationLockAsync(connection, null, ct) is not null;
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode is SqliteBusy or SqliteLocked)
+        {
+            return true;
+        }
+    }
 
+    /// <summary>Whether EF Core's migration lock is taken, and if so whether another connection is using the database: any
+    /// open one in WAL mode, even an idle one, and one that is writing in the other journal modes. This process's own count
+    /// too, so its pool has to be empty. Clears the lock when it still is the one taken at
+    /// <paramref name="clearIfTakenAt"/>. When that is safe is for <see cref="SqliteMigrationLock"/> to decide.</summary>
+    public static async Task<MigrationLockProbe> ProbeMigrationLockAsync(string connectionString, string? clearIfTakenAt, CancellationToken ct)
+    {
+        // On its own first: a migration that finished has cleared the lock, and its process keeps the database open.
+        if (!await IsMigrationLockTakenAsync(connectionString, ct))
+        {
+            return new(MigrationLockState.Free);
+        }
+
+        try
+        {
+            // Closed again after every probe, which is what gives this lock back. Set before the first read, it makes a WAL
+            // database refuse to open while anyone else has it open. The write lock alone doesn't tell: a migration that
+            // has just committed lets go of it while it copies the write-ahead log into the database, which can take minutes.
+            await using var connection = OpenForMigrationLock(connectionString);
+            await using (var exclusive = connection.CreateCommand())
+            {
+                exclusive.CommandText = "PRAGMA locking_mode=EXCLUSIVE;";
+                await exclusive.ExecuteNonQueryAsync(ct);
+            }
             // BEGIN IMMEDIATE: takes the write lock.
             await using var transaction = connection.BeginTransaction(IsolationLevel.Serializable);
             if (await ReadMigrationLockAsync(connection, transaction, ct) is not { } takenAt)
@@ -153,11 +178,10 @@ public static class SqliteMaintenance
     /// was left behind.</summary>
     public static async Task ClearMigrationLockInCopyAsync(string connectionString, CancellationToken ct)
     {
-        await using var connection = OpenForMigrationLock(connectionString);
-        var probe = await ProbeMigrationLockAsync(connection, null, ct);
+        var probe = await ProbeMigrationLockAsync(connectionString, null, ct);
         if (probe.State == MigrationLockState.Taken)
         {
-            await ProbeMigrationLockAsync(connection, probe.TakenAt, ct);
+            await ProbeMigrationLockAsync(connectionString, probe.TakenAt, ct);
         }
     }
 
@@ -181,10 +205,10 @@ public enum MigrationLockState
     /// <summary>Nobody is migrating, as far as EF Core's lock says.</summary>
     Free,
 
-    /// <summary>The lock is taken, but nothing was writing to the database at this moment.</summary>
+    /// <summary>The lock is taken, but nobody else was using the database at this moment.</summary>
     Taken,
 
-    /// <summary>Something else holds the database's write lock.</summary>
+    /// <summary>Another connection is using the database.</summary>
     Busy,
 
     Cleared,

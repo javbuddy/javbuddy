@@ -393,6 +393,45 @@ public sealed class DatabaseStartupTests : IDisposable
         Assert.Equal(3, BackupArchive.ReadManifest(second.Path)!.Tags);
     }
 
+    /// <summary>What a process killed while it wrote the backup leaves. Every start may be, so they'd fill the disk.</summary>
+    [Fact]
+    public async Task Sqlite_ScratchFolderOfAKilledStart_IsRemovedBeforeTheBackup()
+    {
+        using var env = new BackupTestEnvironment(migrateTo: SqliteMigrations[^2]);
+        await env.AddTagsAsync(3);
+        var leftover = Directory.CreateDirectory(Path.Combine(env.Location.Folder, ".tmp-deadbeef")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(leftover, "Javbuddy.db"), "partial");
+        var pending = Directory.CreateDirectory(env.Location.PendingFolder).FullName;
+
+        await BackupRestoreApplier.KeepPreUpgradeBackupAsync(env.Location, env.Time, NullLogger.Instance);
+
+        Assert.False(Directory.Exists(leftover));
+        Assert.True(Directory.Exists(pending));
+        Assert.Single(await env.Service.ListAsync());
+    }
+
+    /// <summary>Where SQLite can't write the snapshot (a backup folder on a network share), the plain copy is reused too.</summary>
+    [Fact]
+    public async Task Sqlite_PlainCopyInsteadOfASnapshot_IsMadeAgainOnlyWhenTheDatabaseChanged()
+    {
+        using var env = new BackupTestEnvironment(migrateTo: SqliteMigrations[^2]);
+        await env.AddTagsAsync(3);
+        var location = env.Location with { ConnectionString = $"Data Source={Path.Combine(root.FullName, "missing", "x.db")}" };
+
+        var first = await BackupRestoreApplier.KeepPreUpgradeBackupAsync(location, env.Time, NullLogger.Instance);
+        await LeaveMigrationLockAsync(env);
+        await ExecuteAsync(env, "DELETE FROM __EFMigrationsLock;");
+        env.Time.Advance(TimeSpan.FromMinutes(1));
+        var unchanged = await BackupRestoreApplier.KeepPreUpgradeBackupAsync(location, env.Time, NullLogger.Instance);
+        await ExecuteAsync(env, "UPDATE Tags SET Name = 'Gat 1' WHERE Name = 'Tag 1';");
+        var changed = await BackupRestoreApplier.KeepPreUpgradeBackupAsync(location, env.Time, NullLogger.Instance);
+
+        Assert.False(first.Reused);
+        Assert.Equal(first with { Reused = true }, unchanged);
+        Assert.False(changed.Reused);
+        Assert.Equal(2, Directory.GetDirectories(env.Location.Folder, "pre-upgrade-files-*").Length);
+    }
+
     [PostgresFact]
     public async Task Postgres_UnchangedDatabase_ReusesItsBackup_AndAChangedOneDoesNot()
     {

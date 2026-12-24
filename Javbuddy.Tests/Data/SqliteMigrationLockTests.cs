@@ -91,7 +91,7 @@ public sealed class SqliteMigrationLockTests : IDisposable
         using var migrationLock = await SqliteMigrationLock.AcquireAsync(db.Database, logger);
         // Off this thread: SQLite waits for a busy database without yielding.
         var clearing = Task.Run(() => migrationLock.ClearLeftoverAsync(logger));
-        await logger.WaitForAsync("that upgrade seems to be still running");
+        await logger.WaitForAsync("another process has it open");
         // Its next migration, after an instant in which nothing was locked.
         await migration.CommitAsync();
         migration = older.BeginTransaction();
@@ -108,6 +108,35 @@ public sealed class SqliteMigrationLockTests : IDisposable
         await migration.CommitAsync();
         Assert.True(await clearing);
         Assert.DoesNotContain(logger.Entries, e => e.Message.Contains("the lock was cleared", StringComparison.Ordinal));
+    }
+
+    /// <summary>A migration that has just committed holds no write lock while SQLite copies the write-ahead log into the
+    /// database, which takes minutes for a large one. Its connection being open is all there is to see then.</summary>
+    [Fact(Timeout = TimeoutMs)]
+    public async Task ClearLeftoverAsync_AnOlderVersionHasTheDatabaseOpenWithoutWriting_WaitsUntilItIsGone()
+    {
+        await CreateDatabaseAsync();
+        await TakeLockAsync();
+        var older = new SqliteConnection($"Data Source={DatabasePath};Pooling=False");
+        await older.OpenAsync();
+        await using (var read = older.CreateCommand())
+        {
+            read.CommandText = "SELECT COUNT(*) FROM __EFMigrationsHistory;";
+            await read.ExecuteScalarAsync();
+        }
+
+        await using var db = OpenContext();
+        using var migrationLock = await SqliteMigrationLock.AcquireAsync(db.Database, logger);
+        var clearing = Task.Run(() => migrationLock.ClearLeftoverAsync(logger));
+        await logger.WaitForAsync("another process has it open");
+        // Longer than an abandoned lock takes to be cleared.
+        await Task.Delay(TimeSpan.FromSeconds(10));
+        Assert.False(clearing.IsCompleted);
+        Assert.Equal(1, await LockCountAsync());
+
+        await older.DisposeAsync();
+        Assert.True(await clearing);
+        Assert.Equal(0, await LockCountAsync());
     }
 
     /// <summary>Without the lock file there is no telling whether the holder is alive, so the app says why it stops instead
@@ -135,7 +164,7 @@ public sealed class SqliteMigrationLockTests : IDisposable
     {
         await CreateDatabaseAsync();
         await TakeLockAsync();
-        await using var connection = SqliteMaintenance.OpenForMigrationLock($"Data Source={DatabasePath}");
+        var connection = $"Data Source={DatabasePath}";
 
         Assert.Equal(new MigrationLockProbe(MigrationLockState.Taken, TakenAt),
             await SqliteMaintenance.ProbeMigrationLockAsync(connection, "2026-12-24 07:00:00+00:00", CancellationToken.None));

@@ -21,7 +21,7 @@ Conventions:
 ### Fixed
 
 - **An interrupted upgrade no longer keeps Javbuddy from starting (SQLite).** If Javbuddy was killed while it upgraded the database, every later start waited forever, with nothing in the log. It now notices the leftover lock, says so in the log and continues the upgrade. If another Javbuddy is still upgrading the same database, it waits for it and logs that. An upgrade that was interrupted at a point it can't continue from now says to restore the pre-upgrade backup. See [Upgrading](docs/getting-started.md#upgrading).
-- **An upgrade that keeps failing no longer fills the disk with backups.** Each restart used to write another full pre-upgrade backup, and those are never deleted automatically. Javbuddy now keeps the one it already made, as long as the database hasn't changed since.
+- **An upgrade that keeps failing no longer fills the disk with backups.** Each restart used to write another full pre-upgrade backup, and those are never deleted automatically. Javbuddy now keeps the one it already made, as long as the database hasn't changed since, and removes the unfinished backup of a start that was killed.
 - **Closing an image viewer or the video player leaves the page where it was (#493).** In browsers whose scrollbar takes up space, opening one made the page behind it slightly wider, so the cards moved and, far down a long page such as Discover, you came back to a different place. The page behind now stays as it was.
 - **Actor Photos no longer jumps to other photos in two rare cases (#489).** With the browser zoomed or the display scaled, scrolling could move the photos by one row. And when the connection dropped while the window was being resized, the page came back at a different place in the collection.
 

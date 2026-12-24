@@ -13,9 +13,10 @@ namespace Javbuddy.Data;
 /// <list type="number">
 /// <item>The lock file (<see cref="FileSuffix"/>), held here from before the check until the migrations are done. While this
 /// process holds it, no other process of a version that has this class is migrating.</item>
-/// <item>SQLite's write lock, for older versions, which don't know the file. A migration holds it except for an instant
-/// between two transactions, so the row is only cleared after the write lock was free <see cref="QuietProbes"/> times in a
-/// row, with the row unchanged.</item>
+/// <item>SQLite's own locks, for older versions, which don't know the file. In WAL mode, which Javbuddy uses, every open
+/// connection holds one, so the row is only cleared once no other process has the database open. In the other journal
+/// modes only a transaction does, and a migration is outside one for an instant between two, so the row must also stay
+/// unchanged and the database unused for <see cref="QuietProbes"/> probes in a row.</item>
 /// </list>
 /// Both need working file locks, which SQLite itself needs too. Postgres has no such problem: EF Core locks the history table
 /// inside the migration's transaction there, which ends with the connection.</summary>
@@ -29,11 +30,13 @@ public sealed class SqliteMigrationLock : IDisposable
     private static readonly TimeSpan ProbeInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan LogInterval = TimeSpan.FromMinutes(1);
 
+    private readonly DatabaseFacade _database;
     private readonly string? _connectionString;
     private readonly FileStream? _file;
 
-    private SqliteMigrationLock(string? connectionString, FileStream? file)
+    private SqliteMigrationLock(DatabaseFacade database, string? connectionString, FileStream? file)
     {
+        _database = database;
         _connectionString = connectionString;
         _file = file;
     }
@@ -45,14 +48,14 @@ public sealed class SqliteMigrationLock : IDisposable
     {
         if (!database.IsSqlite())
         {
-            return new SqliteMigrationLock(null, null);
+            return new SqliteMigrationLock(database, null, null);
         }
         var connection = new SqliteConnectionStringBuilder(database.GetConnectionString());
         // A URI is only used for in-memory databases: the rest of the app takes the data source for a path.
         if (connection.DataSource is "" or ":memory:" || connection.Mode == SqliteOpenMode.Memory
             || connection.DataSource.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
         {
-            return new SqliteMigrationLock(null, null);
+            return new SqliteMigrationLock(database, null, null);
         }
 
         var path = Path.GetFullPath(connection.DataSource) + FileSuffix;
@@ -62,7 +65,7 @@ public sealed class SqliteMigrationLock : IDisposable
             try
             {
                 var file = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-                return new SqliteMigrationLock(connection.ConnectionString, file);
+                return new SqliteMigrationLock(database, connection.ConnectionString, file);
             }
             catch (IOException ex) when (IsHeldByAnother(ex))
             {
@@ -76,7 +79,7 @@ public sealed class SqliteMigrationLock : IDisposable
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 logger.LogWarning(ex, "Could not open {LockFile}, which keeps two Javbuddy processes from upgrading the database at once.", path);
-                return new SqliteMigrationLock(connection.ConnectionString, null);
+                return new SqliteMigrationLock(database, connection.ConnectionString, null);
             }
         }
     }
@@ -92,13 +95,23 @@ public sealed class SqliteMigrationLock : IDisposable
             return true;
         }
 
-        await using var connection = SqliteMaintenance.OpenForMigrationLock(_connectionString);
+        // All an ordinary start does here.
+        if (!await SqliteMaintenance.IsMigrationLockTakenAsync(_connectionString, ct))
+        {
+            return true;
+        }
+        if (_database.GetDbConnection() is SqliteConnection own)
+        {
+            // The checks before this one left a pooled connection open, which would pass for another process.
+            SqliteConnection.ClearPool(own);
+        }
+
         var waiting = new WaitLog();
         string? takenAt = null;
         var quiet = 0;
         while (true)
         {
-            var probe = await SqliteMaintenance.ProbeMigrationLockAsync(connection, clearIfTakenAt: quiet == QuietProbes - 1 ? takenAt : null, ct);
+            var probe = await SqliteMaintenance.ProbeMigrationLockAsync(_connectionString, clearIfTakenAt: quiet == QuietProbes - 1 ? takenAt : null, ct);
             switch (probe.State)
             {
                 case MigrationLockState.Free:
@@ -126,8 +139,9 @@ public sealed class SqliteMigrationLock : IDisposable
                     takenAt = null;
                     if (waiting.IsDue())
                     {
-                        logger.LogWarning("The database is locked for an upgrade, and another process is writing to it, so that upgrade seems to be "
-                            + "still running. Waiting for it to finish. Only one Javbuddy may run on a database.");
+                        logger.LogWarning("The database is locked for an upgrade, and another process has it open, so that upgrade may still be "
+                            + "running. Waiting for that process to finish. Only one Javbuddy may run on a database; if no other one is "
+                            + "running, close the program that has the database open.");
                     }
                     break;
             }
