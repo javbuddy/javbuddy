@@ -28,6 +28,22 @@ public class ActorServiceTests
     }
 
     [Fact]
+    public async Task GetUnknownIdsAsync_NamesEachIdNoActorHas_Once_InTheOrderGiven()
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Actors.Add(actor);
+            await db.SaveChangesAsync();
+        }
+        var service = TestServices.ActorService(factory);
+
+        Assert.Equal([actor.Id + 2, actor.Id + 1], await service.GetUnknownIdsAsync([actor.Id + 2, actor.Id, actor.Id + 1, actor.Id + 2]));
+        Assert.Empty(await service.GetUnknownIdsAsync([actor.Id]));
+    }
+
+    [Fact]
     public async Task GetByRouteNameAsync_ReturnsNull_ForEmptyOrWhitespace()
     {
         using var factory = new TestDbContextFactory();

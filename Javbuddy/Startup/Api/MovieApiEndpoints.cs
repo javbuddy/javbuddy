@@ -1,3 +1,4 @@
+using Javbuddy.Services.Actors;
 using Javbuddy.Services.Api;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
@@ -27,6 +28,7 @@ public static class MovieApiEndpoints
 
         movies.MapPost("/query", QueryAsync)
             .WithSummary("Movies matching any of the Movies grid's filters, one page at a time")
+            .WithDescription("An id in actorIds or excludedActorIds that no actor has, or in actorTagIds or excludedActorTagIds that no actor tag has, is a 400 naming every such id.")
             .Produces<Page<MovieSummary>>()
             .ProducesValidationProblem();
 
@@ -85,8 +87,8 @@ public static class MovieApiEndpoints
     /// <param name="q">Text in the code or title.</param>
     /// <param name="studio">An exact studio name (see /movies/options).</param>
     /// <param name="genre">A tag name, or "Parent##Name" for a subtag (send "##" as %23%23; the value of a genreItems entry in /movies/options or a movie is ready to send); a parent also matches its subtags. tagId filters by the tag's id instead.</param>
-    /// <param name="actorId">A tracked actor in the cast.</param>
-    /// <param name="tagId">A tag the movie has, by id (a parent tag also matches its subtags).</param>
+    /// <param name="actorId">A tracked actor in the cast. An id no actor has is a 400.</param>
+    /// <param name="tagId">A tag the movie has, by id (a parent tag also matches its subtags). An id no tag has is a 400.</param>
     /// <param name="favorite">true for favorites only, false for the others. Leave it out for all movies.</param>
     /// <param name="sort">added, title, code, size, bitrate, status, release, runtime, favorites, scenes, highlights, apexes or cast (default added).</param>
     /// <param name="desc">Descending. Left out, title, code and status sort ascending (A–Z, wanted first) and every other sort descending (newest, largest or most first), whether sort is sent or left out.</param>
@@ -106,17 +108,19 @@ public static class MovieApiEndpoints
         int? skip,
         int? take,
         IMovieGridQueryService grid,
+        IActorService actors,
         ITagService tags,
         CancellationToken ct) =>
         ApiMovieOperations.ListAsync(
             new MovieListQuery(status, q, studio, genre, actorId, tagId, favorite, sort, desc, skip, take),
             grid,
+            actors,
             tags,
             http.ApiPathBase(),
             ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> QueryAsync(HttpContext http, MovieQueryRequest? request, IMovieGridQueryService grid, CancellationToken ct) =>
-        ApiMovieOperations.QueryAsync(request, grid, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> QueryAsync(HttpContext http, MovieQueryRequest? request, IMovieGridQueryService grid, IActorService actors, ITagService tags, CancellationToken ct) =>
+        ApiMovieOperations.QueryAsync(request, grid, actors, tags, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     public static async Task<IResult> GetOptionsAsync(IMovieGridQueryService grid, CancellationToken ct) =>
         TypedResults.Ok(ApiMappers.ToMovieOptions(await grid.GetLibraryOptionsAsync(ct)));

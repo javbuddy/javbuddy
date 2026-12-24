@@ -105,7 +105,7 @@ public sealed class McpMovieTools(
         return await McpPaging.PageAsync(
             take,
             t => ApiMovieOperations.ListAsync(
-                new MovieListQuery(McpResolvers.Name(status), text, studio, genre, actorId, tagId, favorite, McpResolvers.Name(sort), desc, skip, t), grid, tags, PathBase, ct),
+                new MovieListQuery(McpResolvers.Name(status), text, studio, genre, actorId, tagId, favorite, McpResolvers.Name(sort), desc, skip, t), grid, actors, tags, PathBase, ct),
             "movies");
     }
 
@@ -185,7 +185,7 @@ public sealed class McpMovieTools(
         }
         return await McpPaging.PageAsync(
             take,
-            t => ApiClipOperations.ListAsync(new ClipListQuery(ApiEnum.Name(kind), actorId, tagId, movieId, favorite, McpResolvers.Name(sort), skip, t), wall, tags, PathBase, ct),
+            t => ApiClipOperations.ListAsync(new ClipListQuery(ApiEnum.Name(kind), actorId, tagId, movieId, favorite, McpResolvers.Name(sort), skip, t), wall, details, actors, tags, PathBase, ct),
             "clips");
     }
 
