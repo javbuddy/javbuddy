@@ -15,7 +15,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224105146_AddMovieLocalGroupFolder";
+    public override string LastMigrationId => "20261224224442_AddPendingSceneRemoval";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1878,6 +1878,44 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("PathMappings");
             });
 
+        modelBuilder.Entity("Javbuddy.Models.PendingSceneRemoval", b =>
+            {
+                b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("ClipsMoved")
+                    .HasColumnType("INTEGER");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FilePath")
+                    .IsRequired()
+                    .HasMaxLength(4000)
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("MovieId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("NewLength")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("OriginalLength")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("WorkJson")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MovieId")
+                    .IsUnique();
+
+                b.ToTable("PendingSceneRemovals");
+            });
+
         modelBuilder.Entity("Javbuddy.Models.ProwlarrSettings", b =>
             {
                 b.Property<int>("Id")
@@ -2944,6 +2982,17 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
             });
 
         modelBuilder.Entity("Javbuddy.Models.NfoGeneration", b =>
+            {
+                b.HasOne("Javbuddy.Models.Movie", "Movie")
+                    .WithMany()
+                    .HasForeignKey("MovieId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Movie");
+            });
+
+        modelBuilder.Entity("Javbuddy.Models.PendingSceneRemoval", b =>
             {
                 b.HasOne("Javbuddy.Models.Movie", "Movie")
                     .WithMany()

@@ -83,7 +83,7 @@ public static partial class SubtitleFiles
 
     // A UTF-16 file by its BOM, else UTF-8 when it is valid UTF-8, else Shift-JIS, what Japanese subtitles
     // without a BOM are usually saved as.
-    private static string Decode(byte[] bytes)
+    public static string Decode(byte[] bytes)
     {
         if (bytes is [0xFF, 0xFE, ..]) return Encoding.Unicode.GetString(bytes);
         if (bytes is [0xFE, 0xFF, ..]) return Encoding.BigEndianUnicode.GetString(bytes);

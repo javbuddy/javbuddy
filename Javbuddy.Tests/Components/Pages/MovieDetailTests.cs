@@ -115,6 +115,7 @@ public class MovieDetailTests : InteractiveBunitContext
 
         Services.AddSingleton(Substitute.For<Javbuddy.Services.VideoRepair.IVideoRepairService>());
         Services.AddSingleton(Substitute.For<Javbuddy.Services.VideoRepair.IVideoRepairJobTracker>());
+        Services.AddSingleton(Substitute.For<Javbuddy.Services.SceneRemoval.ISceneRemovalService>());
         var ffmpegResolver = Substitute.For<Javbuddy.Services.Ffmpeg.IFfmpegBinaryResolver>();
         ffmpegResolver.IsAvailable.Returns(true);
         Services.AddSingleton(ffmpegResolver);
@@ -1020,7 +1021,7 @@ public class MovieDetailTests : InteractiveBunitContext
 
         var cut = Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
 
-        Assert.Equal(["Crop Cover", "Edit .nfo", "Generate poster & fanart", "Generate stills", "Repair Video"], ToolbarMenuItems(cut, "Tools"));
+        Assert.Equal(["Crop Cover", "Edit .nfo", "Generate poster & fanart", "Generate stills", "Repair Video", "Remove scenes…"], ToolbarMenuItems(cut, "Tools"));
         Assert.Contains(cut.FindAll("button.page-toolbar-btn"), b => b.TextContent.Contains("Media Info"));
     }
 

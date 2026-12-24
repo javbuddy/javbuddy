@@ -156,6 +156,7 @@ else
 
         <MediaInfoModal Movie="movie" Show="IsOpen(MovieDetailDialog.MediaInfo)" OnClose="() => CloseDialog(MovieDetailDialog.MediaInfo)" />
         <VideoRepairModal Movie="movie" Show="IsOpen(MovieDetailDialog.VideoRepair)" OnClose="() => CloseDialog(MovieDetailDialog.VideoRepair)" OnRepaired="ReloadAllAsync" />
+        <SceneRemovalModal Movie="movie" Show="IsOpen(MovieDetailDialog.SceneRemoval)" OnClose="() => CloseDialog(MovieDetailDialog.SceneRemoval)" OnRemoved="ReloadAllAsync" />
     }
 
     <ProwlarrSearchModal Movie="movie" Show="IsOpen(MovieDetailDialog.Search)" OnClose="() => CloseDialog(MovieDetailDialog.Search)" />

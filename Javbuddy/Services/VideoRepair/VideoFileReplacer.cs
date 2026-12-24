@@ -39,6 +39,7 @@ public static class VideoFileReplacer
     /// comparison with the original; returns an error message, or null when it's good.</param>
     /// <param name="journal">Records the staging and backup names before either exists, so a run
     /// the process didn't survive is cleaned up (original restored) on the next start.</param>
+    /// <param name="change">Set when the new file is meant to differ from the original in length; null for a lossless rewrite.</param>
     public static async Task<VideoRepairResult> ReplaceAsync(
         string targetPath,
         IFfmpegClient ffmpegClient,
@@ -46,7 +47,8 @@ public static class VideoFileReplacer
         Func<FfprobeMediaInfo, string?> verify,
         ILogger logger,
         LibraryStagingJournal journal,
-        CancellationToken ct)
+        CancellationToken ct,
+        IntendedChange? change = null)
     {
         if (!File.Exists(targetPath))
         {
@@ -126,11 +128,17 @@ public static class VideoFileReplacer
             var verifyProbe = await ffmpegClient.ProbeAsync(stagingPath, ct);
             var verifyError = verifyProbe is null || verifyProbe.DurationSeconds <= 0
                 ? "The new video file failed its verification probe."
-                : CompareWithOriginal(originalProbe, verifyProbe) ?? verify(verifyProbe);
+                : CompareWithOriginal(originalProbe, verifyProbe, change?.ExpectedSeconds) ?? verify(verifyProbe);
             if (verifyError is not null)
             {
                 BestEffortFile.TryDeleteFile(stagingPath);
                 return VideoRepairResult.Failed(verifyError);
+            }
+
+            if (change is not null && await change.BeforeSwap(stagingPath, stagingLength) is { } refusal)
+            {
+                BestEffortFile.TryDeleteFile(stagingPath);
+                return VideoRepairResult.Failed(refusal);
             }
 
             // The verified length goes in the journal before the original is moved aside: it is the
@@ -163,11 +171,22 @@ public static class VideoFileReplacer
     /// <summary>Checks a rewritten (stream-copied) file against the original's probe: duration
     /// within DurationToleranceSeconds or DurationToleranceFraction of it, whichever is larger,
     /// and the same number of video, audio, subtitle and cover art streams. Returns an error message, or null
-    /// when it matches.</summary>
-    public static string? CompareWithOriginal(FfprobeMediaInfo original, FfprobeMediaInfo replacement)
+    /// when it matches. <paramref name="expectedSeconds"/>, for a file that is meant to be shorter, is checked against its
+    /// video and audio only: a subtitle still on screen at the end can make the file as a whole longer.</summary>
+    public static string? CompareWithOriginal(FfprobeMediaInfo original, FfprobeMediaInfo replacement, double? expectedSeconds = null)
     {
-        var tolerance = Math.Max(DurationToleranceSeconds, original.DurationSeconds * DurationToleranceFraction);
-        if (Math.Abs(replacement.DurationSeconds - original.DurationSeconds) > tolerance)
+        var tolerance = Math.Max(DurationToleranceSeconds, (expectedSeconds ?? original.DurationSeconds) * DurationToleranceFraction);
+        if (expectedSeconds is { } expected)
+        {
+            var actual = replacement.MediaSeconds ?? replacement.DurationSeconds;
+            if (Math.Abs(actual - expected) > tolerance)
+            {
+                return string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"The new video file is {actual:0.0} s long instead of {expected:0.0} s; the original was kept.");
+            }
+        }
+        else if (Math.Abs(replacement.DurationSeconds - original.DurationSeconds) > tolerance)
         {
             return string.Create(
                 CultureInfo.InvariantCulture,

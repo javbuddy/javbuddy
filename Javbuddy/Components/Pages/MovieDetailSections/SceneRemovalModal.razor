@@ -1,0 +1,355 @@
+@using Javbuddy.Models
+@using Javbuddy.Services.Common
+@using Javbuddy.Services.SceneRemoval
+@using Javbuddy.Services.Scenes
+@using Javbuddy.Services.Trickplay
+@using Javbuddy.Services.VideoRepair
+@inject ISceneRemovalService SceneRemoval
+@inject IVideoRepairJobTracker JobTracker
+@inject ITrickplayService TrickplayService
+@inject TrickplayGenerationTracker TrickplayGeneration
+@inject IJSRuntime JS
+@inject ILogger<SceneRemovalModal> Logger
+@implements IAsyncDisposable
+
+@* Tools > Remove scenes…: pick scenes (or footage outside them) on a timeline or in a list, see what that saves, confirm,
+   then follow the background cut. Hovering the timeline previews the movie's trickplay at that moment; that runs in the
+   browser (SceneRemovalModal.razor.js), with the thumbnail code of the player's scrub bar. *@
+@if (Show && ready)
+{
+    <ModalShell Themed="true" MaxWidth="680px" Title="@($"Remove scenes from {Movie.Code}")" OnClose="Close">
+        <ChildContent>
+            @if (runningJob is not null)
+            {
+                var percent = runningJob.LatestProgress?.PercentComplete ?? 0;
+                <div class="scene-removal-progress" role="status">
+                    <div class="scene-removal-progress-label"><span>Cutting @runningJob.FileName…</span><span>@percent.ToString("F0")%</span></div>
+                    <div class="progress mb-2" style="height: 10px;">
+                        <div class="progress-bar" role="progressbar" style="width: @(FormattableString.Invariant($"{percent:0.#}"))%;" aria-valuenow="@((int)percent)" aria-valuemin="0" aria-valuemax="100"></div>
+                    </div>
+                    <p class="scene-removal-note">You can close this dialog; the cut goes on in the background. The original stays until the new file has been checked.</p>
+                </div>
+            }
+            else if (successMessage is not null)
+            {
+                <div class="alert alert-success mb-0" role="status">@successMessage</div>
+            }
+            else if (overview.ErrorMessage is not null)
+            {
+                <div class="alert alert-warning mb-0">@overview.ErrorMessage</div>
+            }
+            else
+            {
+                <div class="scene-removal-timeline @(trickplay is not null || generating is not null ? "scene-removal-timeline-with-frames" : null)" @ref="timeline">
+                    <div class="scene-removal-preview" aria-hidden="true">
+                        @if (trickplay is not null)
+                        {
+                            <div class="scene-removal-thumb"></div>
+                        }
+                        else if (generating is not null)
+                        {
+                            <TrickplayGeneratingPreview Generating="generating" />
+                        }
+                        <span class="scene-removal-time"></span>
+                    </div>
+                    <div class="scene-removal-bar">
+                        @foreach (var part in overview.Parts)
+                        {
+                            var removed = selected.Contains(part);
+                            <button type="button" class="scene-removal-segment @(part.IsGap ? "scene-removal-segment-gap" : null) @(removed ? "scene-removal-segment-removed" : null)" @key="part"
+                                    style="@FormattableString.Invariant($"left:{part.StartSeconds / overview.DurationSeconds * 100:0.###}%;width:{part.LengthSeconds / overview.DurationSeconds * 100:0.###}%")"
+                                    data-start="@Invariant(part.StartSeconds)" data-end="@Invariant(part.EndSeconds)" data-name="@part.Title"
+                                    aria-label="Remove @part.Title (@Range(part))" aria-pressed="@(removed ? "true" : "false")" @onclick="() => Toggle(part)">
+                                @if (!part.IsGap)
+                                {
+                                    <span class="scene-removal-segment-name">@part.Title</span>
+                                }
+                            </button>
+                        }
+                    </div>
+                    <div class="scene-removal-axis" aria-hidden="true"><span>@SceneTimeFormat.Format(0)</span><span>@SceneTimeFormat.Format(overview.DurationSeconds)</span></div>
+                </div>
+
+                <ul class="scene-removal-list">
+                    @foreach (var part in overview.Parts)
+                    {
+                        <li @key="part">
+                            <label class="scene-removal-row @(selected.Contains(part) ? "scene-removal-row-removed" : null)">
+                                <input type="checkbox" checked="@selected.Contains(part)" @onchange="() => Toggle(part)" />
+                                <span class="scene-removal-name @(part.IsGap ? "scene-removal-name-gap" : null)">@part.Title</span>
+                                <span class="scene-removal-range">@Range(part)</span>
+                                <span class="scene-removal-size">@ByteSizeFormatter.Format(Bytes(part.LengthSeconds))</span>
+                            </label>
+                        </li>
+                    }
+                </ul>
+
+                <p class="scene-removal-summary" role="status">
+                    <span>Frees about <strong>@ByteSizeFormatter.Format(Bytes(RemovedSeconds))</strong></span>
+                    <span class="scene-removal-range">Size @ByteSizeFormatter.Format(overview.FileSizeBytes) → @ByteSizeFormatter.Format(overview.FileSizeBytes - Bytes(RemovedSeconds))</span>
+                    <span class="scene-removal-range">Runtime @SceneTimeFormat.Format(overview.DurationSeconds) → @SceneTimeFormat.Format(overview.DurationSeconds - RemovedSeconds)</span>
+                </p>
+                <div class="scene-removal-warning">This rewrites the video file and can't be undone. The original is deleted.</div>
+            }
+            @if (errorMessage is not null)
+            {
+                <div class="alert alert-danger mt-3 mb-0" role="alert">@errorMessage</div>
+            }
+        </ChildContent>
+        <FooterContent>
+            @if (runningJob is not null)
+            {
+                <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => JobTracker.Cancel(Movie.Id)">Cancel removal</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="Close">Close</button>
+            }
+            else if (successMessage is not null || overview.ErrorMessage is not null)
+            {
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="Close">Close</button>
+            }
+            else
+            {
+                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="Close">Cancel</button>
+                <button type="button" class="btn btn-sm btn-danger" @onclick="() => confirming = true" disabled="@(selected.Count == 0 || selected.Count == overview.Parts.Count)"
+                        title="@(selected.Count == overview.Parts.Count ? "At least one part has to stay" : null)">
+                    @(selected.Count == 0 ? "Remove…" : $"Remove {Parts(selected.Count)}…")
+                </button>
+            }
+        </FooterContent>
+    </ModalShell>
+
+    @if (confirming)
+    {
+        <DeleteConfirmDialog Title="@($"Permanently remove {Parts(selected.Count)}?")" ConfirmText="Remove permanently" Themed="true" Busy="starting" OnConfirm="StartAsync" OnCancel="() => confirming = false">
+            <p>@string.Join(", ", Selected.Select(p => $"{p.Title} ({Range(p)})"))</p>
+            <div class="scene-removal-warning">This can't be undone. The original file is deleted once the shortened one has been checked.</div>
+            <ul class="scene-removal-consequences">
+                @foreach (var consequence in Consequences())
+                {
+                    <li>@consequence</li>
+                }
+            </ul>
+        </DeleteConfirmDialog>
+    }
+}
+
+@code {
+    private const string ModulePath = "./Components/Pages/MovieDetailSections/SceneRemovalModal.razor.js";
+
+    [Parameter, EditorRequired] public Movie Movie { get; set; } = null!;
+
+    /// <summary>Raised when scenes were removed: the movie's file, scenes, highlights and apexes have changed.</summary>
+    [Parameter] public EventCallback OnRemoved { get; set; }
+
+    /// <summary>Whether the dialog is open. The page owns it; the dialog asks to close through <see cref="OnClose"/>.</summary>
+    [Parameter] public bool Show { get; set; }
+
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private bool wasShown;
+    private bool ready;
+    private bool confirming;
+    private bool starting;
+    private bool disposed;
+    private SceneRemovalOverview overview = new();
+    private readonly HashSet<SceneRemovalPart> selected = [];
+    private VideoRepairJob? runningJob;
+    private VideoJobFollower follower = null!;
+    private string? errorMessage;
+    private string? successMessage;
+
+    private TrickplayLayout? trickplay;
+    private TrickplayGenerating? generating;
+    private ElementReference timeline;
+    private readonly string timelineKey = Guid.NewGuid().ToString("N");
+    private (string Id, TrickplayLayout? Trickplay)? timelineInitialisedWith;
+    private IJSObjectReference? module;
+
+    private IEnumerable<SceneRemovalPart> Selected => overview.Parts.Where(selected.Contains);
+
+    private double RemovedSeconds => selected.Sum(p => p.LengthSeconds);
+
+    protected override void OnInitialized()
+    {
+        follower = new VideoJobFollower(InvokeAsync);
+        TrickplayGeneration.Changed += OnTrickplayGenerationChanged;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Show && !wasShown)
+        {
+            wasShown = true;
+            await OpenAsync();
+        }
+        else if (!Show && wasShown)
+        {
+            wasShown = false;
+            ready = false;
+            confirming = false;
+        }
+    }
+
+    private async Task OpenAsync()
+    {
+        errorMessage = null;
+        successMessage = null;
+        selected.Clear();
+        // Started earlier, or in another tab: follow it instead of offering a second one.
+        if (SceneRemoval.GetRunningJob(Movie.Id) is { } job)
+        {
+            overview = new SceneRemovalOverview();
+            Follow(job);
+        }
+        else
+        {
+            runningJob = null;
+            overview = await SceneRemoval.GetOverviewAsync(Movie.Id);
+            if (overview.ErrorMessage is null) await LoadTrickplayAsync();
+        }
+        ready = true;
+    }
+
+    private async Task LoadTrickplayAsync()
+    {
+        // Read before loading: a run that ends in between is caught by its Changed event.
+        generating = TrickplayGeneration.Get(new TrickplayTarget(Movie.Id));
+        try
+        {
+            trickplay = await TrickplayService.GetAsync(Movie.Id);
+        }
+        catch (Exception ex)
+        {
+            // Without it the timeline still shows the time and the scene's name.
+            Logger.LogWarning(ex, "Loading trickplay for movie #{MovieId} failed", Movie.Id);
+            trickplay = null;
+        }
+        if (trickplay is not null) generating = null;
+    }
+
+    private void OnTrickplayGenerationChanged(TrickplayTarget target)
+    {
+        if (target != new TrickplayTarget(Movie.Id)) return;
+        _ = InvokeAsync(async () =>
+        {
+            if (disposed || !Show || !ready || trickplay is not null) return;
+            await LoadTrickplayAsync();
+            StateHasChanged();
+        });
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var shown = Show && ready && runningJob is null && successMessage is null && overview.Parts.Count > 0;
+        if (!shown)
+        {
+            timelineInitialisedWith = null;
+            return;
+        }
+        if (timelineInitialisedWith is { } current && current.Id == timeline.Id && Equals(current.Trickplay, trickplay)) return;
+        timelineInitialisedWith = (timeline.Id, trickplay);
+        try
+        {
+            module ??= await JS.InvokeAsync<IJSObjectReference>("import", ModulePath);
+            await module.InvokeVoidAsync("init", timeline, trickplay, overview.DurationSeconds, timelineKey);
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+
+    private void Toggle(SceneRemovalPart part)
+    {
+        errorMessage = null;
+        if (!selected.Remove(part)) selected.Add(part);
+    }
+
+    private IEnumerable<string> Consequences()
+    {
+        var cuts = SceneRemovalPlan.Ranges(selected, overview.DurationSeconds).Select(r => new SceneCut(r, r.StartSeconds, r.EndSeconds)).ToList();
+        var highlights = overview.Highlights.Select(h => (Before: h, After: SceneRemovalPlan.Trim(cuts, h.StartSeconds, h.EndSeconds))).ToList();
+        var (gone, shortened) = (highlights.Count(h => h.After is null), highlights.Count(h => h.After is not null && h.After != h.Before));
+        var apexes = overview.Apexes.Count(a => SceneRemovalPlan.IsRemoved(cuts, a));
+        if (gone > 0) yield return $"{Count(gone, "highlight")} inside {(gone == 1 ? "is" : "are")} deleted too.";
+        if (shortened > 0) yield return $"{Count(shortened, "highlight")} reaching into them {(shortened == 1 ? "is" : "are")} shortened.";
+        if (apexes > 0) yield return $"{Count(apexes, "apex", "apexes")} inside {(apexes == 1 ? "is" : "are")} deleted too.";
+        yield return "A few seconds can remain at each cut, because the video isn't re-encoded.";
+        if (overview.FixedSubtitles.Count > 0) yield return $"These subtitles can't be adjusted and won't fit any more: {string.Join(", ", overview.FixedSubtitles)}.";
+    }
+
+    private async Task StartAsync()
+    {
+        starting = true;
+        errorMessage = null;
+        try
+        {
+            Follow(await SceneRemoval.StartAsync(Movie.Id, [.. Selected]));
+        }
+        catch (InvalidOperationException ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            starting = false;
+            confirming = false;
+        }
+    }
+
+    private void Follow(VideoRepairJob job)
+    {
+        runningJob = job;
+        follower.Follow(job, "Removing scenes",
+            onTick: () =>
+            {
+                if (Show) StateHasChanged();
+                return Task.CompletedTask;
+            },
+            onFinished: async error =>
+            {
+                // The page may have moved on to another movie by now.
+                if (disposed || job.MovieId != Movie.Id) return;
+                runningJob = null;
+                errorMessage = error;
+                var before = overview.FileSizeBytes;
+                // Also after a failure: the file or the scenes may be other ones than when the dialog opened.
+                overview = await SceneRemoval.GetOverviewAsync(Movie.Id);
+                selected.IntersectWith(overview.Parts);
+                if (error is null)
+                {
+                    successMessage = before > overview.FileSizeBytes && overview.FileSizeBytes > 0
+                        ? $"The scenes were removed, which freed {ByteSizeFormatter.Format(before - overview.FileSizeBytes)}."
+                        : "The scenes were removed.";
+                    await OnRemoved.InvokeAsync();
+                }
+                StateHasChanged();
+            });
+    }
+
+    private long Bytes(double seconds) => overview.DurationSeconds > 0 ? (long)(overview.FileSizeBytes * (seconds / overview.DurationSeconds)) : 0;
+
+    private static string Range(SceneRemovalPart part) => $"{SceneTimeFormat.Format(part.StartSeconds)}–{SceneTimeFormat.Format(part.EndSeconds)}";
+
+    private static string Parts(int count) => Count(count, "part");
+
+    private static string Count(int count, string one, string? many = null) => $"{count} {(count == 1 ? one : many ?? one + "s")}";
+
+    private static string Invariant(double value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private Task Close() => OnClose.InvokeAsync();
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        TrickplayGeneration.Changed -= OnTrickplayGenerationChanged;
+        follower.Dispose();
+        if (module is null) return;
+        try
+        {
+            await module.InvokeVoidAsync("dispose", timelineKey);
+            await module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+}

@@ -1,0 +1,249 @@
+/* Timeline */
+.scene-removal-timeline {
+    position: relative;
+    padding-top: 1.6rem;
+    margin-bottom: 0.75rem;
+}
+
+/* Room for the hover preview: above the bar it would otherwise be cut off by the dialog's scrolling body. */
+.scene-removal-timeline-with-frames {
+    padding-top: 150px;
+}
+
+.scene-removal-preview {
+    position: absolute;
+    /* Just above the bar and the axis under it. */
+    bottom: calc(30px + 1.3rem + 6px);
+    left: 0;
+    transform: translateX(-50%);
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    pointer-events: none;
+    z-index: 5;
+}
+
+.scene-removal-preview-visible {
+    display: flex;
+}
+
+.scene-removal-thumb {
+    background-color: #000;
+    overflow: hidden;
+    border: 2px solid #fff;
+    border-radius: 4px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+    box-sizing: content-box;
+}
+
+.scene-removal-preview-removed .scene-removal-thumb {
+    border-color: var(--jb-danger);
+}
+
+.scene-removal-time {
+    max-width: 200px;
+    padding: 0 0.35rem;
+    overflow: hidden;
+    color: #fff;
+    background-color: rgba(0, 0, 0, 0.75);
+    border-radius: 3px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.scene-removal-bar {
+    position: relative;
+    height: 30px;
+    overflow: hidden;
+    /* A sideways drag scrubs; an up/down swipe still scrolls the dialog. */
+    touch-action: pan-y;
+    background-color: rgba(127, 127, 127, 0.2);
+    border-radius: 4px;
+}
+
+.scene-removal-segment {
+    appearance: none;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    padding: 0 0.4rem;
+    overflow: hidden;
+    color: #fff;
+    background-color: #3d6a9e;
+    border: 0;
+    border-right: 2px solid var(--jb-dark-bg);
+    font-size: 0.75rem;
+    cursor: pointer;
+}
+
+.scene-removal-segment:last-child {
+    border-right: 0;
+}
+
+.scene-removal-segment-gap {
+    background-color: #56627a;
+}
+
+.scene-removal-segment-removed {
+    background: repeating-linear-gradient(135deg, #a32d3a 0 6px, #7d2630 6px 12px);
+}
+
+.scene-removal-segment:hover {
+    filter: brightness(1.2);
+}
+
+.scene-removal-segment:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: -3px;
+}
+
+.scene-removal-segment-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.scene-removal-segment-removed .scene-removal-segment-name {
+    text-decoration: line-through;
+}
+
+.scene-removal-axis {
+    display: flex;
+    justify-content: space-between;
+    height: 1.1rem;
+    margin-top: 0.2rem;
+    color: var(--jb-muted);
+    font-size: 0.7rem;
+    font-variant-numeric: tabular-nums;
+}
+
+/* List */
+.scene-removal-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+    .scene-removal-list li + li {
+        border-top: 1px solid var(--jb-border);
+    }
+
+.scene-removal-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.4rem 0.25rem;
+    font-size: 0.88rem;
+    cursor: pointer;
+}
+
+    .scene-removal-row:hover {
+        background-color: rgba(127, 127, 127, 0.12);
+    }
+
+    .scene-removal-row input {
+        flex: none;
+        width: 1rem;
+        height: 1rem;
+        accent-color: var(--jb-danger);
+    }
+
+.scene-removal-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.scene-removal-name-gap {
+    color: var(--jb-muted);
+    font-style: italic;
+}
+
+.scene-removal-row-removed .scene-removal-name {
+    color: var(--jb-danger);
+    text-decoration: line-through;
+}
+
+.scene-removal-range {
+    color: var(--jb-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.scene-removal-size {
+    min-width: 4.5rem;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+.scene-removal-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 1.1rem;
+    margin: 0.75rem 0;
+    font-size: 0.88rem;
+}
+
+.scene-removal-warning {
+    padding: 0.55rem 0.75rem;
+    color: #842029;
+    background-color: #f8d7da;
+    border-radius: 4px;
+    font-size: 0.88rem;
+}
+
+.scene-removal-consequences {
+    margin: 0.75rem 0 0;
+    padding-left: 1.1rem;
+    font-size: 0.85rem;
+}
+
+.scene-removal-progress-label {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-bottom: 0.4rem;
+    font-size: 0.88rem;
+    font-weight: 600;
+}
+
+.scene-removal-note {
+    margin: 0;
+    color: var(--jb-muted);
+    font-size: 0.85rem;
+}
+
+:root[data-theme="dark"] .scene-removal-axis,
+:root[data-theme="dark"] .scene-removal-name-gap,
+:root[data-theme="dark"] .scene-removal-range,
+:root[data-theme="dark"] .scene-removal-note {
+    color: var(--jb-dark-muted);
+}
+
+:root[data-theme="dark"] .scene-removal-list li + li {
+    border-top-color: var(--jb-dark-border);
+}
+
+:root[data-theme="dark"] .scene-removal-row-removed .scene-removal-name {
+    color: #ff9aa4;
+}
+
+:root[data-theme="dark"] .scene-removal-warning {
+    color: #ffc2c8;
+    background-color: #3b2227;
+}
+
+@media (max-width: 575.98px) {
+    .scene-removal-row .scene-removal-range {
+        display: none;
+    }
+}

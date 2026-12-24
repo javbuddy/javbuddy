@@ -19,5 +19,6 @@ public enum MovieDetailDialog
     NfoEditor,
     NfoConflictReview,
     VideoRepair,
+    SceneRemoval,
     DeleteConfirm,
 }

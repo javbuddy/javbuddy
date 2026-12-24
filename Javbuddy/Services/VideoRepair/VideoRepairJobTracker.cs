@@ -158,6 +158,7 @@ public class VideoRepairJobTracker(
                 activityId = job.Kind switch
                 {
                     VideoFileJobKind.Chapters => activities.Start($"Writing chapters · {job.MovieCode}", $"Writing scene chapters into {job.FileName}…"),
+                    VideoFileJobKind.SceneRemoval => activities.Start($"Removing scenes · {job.MovieCode}", $"Cutting scenes out of {job.FileName}…"),
                     VideoFileJobKind.Detection => activities.Start($"Detecting scenes · {job.MovieCode}", $"Scanning {job.FileName} for scene boundaries…"),
                     _ => activities.Start($"Repairing · {job.MovieCode}", $"Lossless video repair of {job.FileName}…"),
                 };
@@ -167,6 +168,7 @@ public class VideoRepairJobTracker(
                     CompleteActivity(activityId, job.Kind switch
                     {
                         VideoFileJobKind.Chapters => $"Wrote chapters into {job.FileName} ({job.MovieCode}).",
+                        VideoFileJobKind.SceneRemoval => $"Removed scenes from {job.FileName} ({job.MovieCode}).",
                         VideoFileJobKind.Detection => $"Scanned {job.FileName} for scene boundaries ({job.MovieCode}).",
                         _ => $"Repaired {job.FileName} ({job.MovieCode}).",
                     });

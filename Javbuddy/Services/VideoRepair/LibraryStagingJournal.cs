@@ -3,6 +3,7 @@ using System.Text.Json;
 using Javbuddy.Data;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.SceneRemoval;
 
 namespace Javbuddy.Services.VideoRepair;
 
@@ -283,8 +284,9 @@ public sealed class LibraryStagingRecord(LibraryStagingJournal journal, string i
 }
 
 /// <summary>Runs <see cref="LibraryStagingJournal.RecoverAsync"/> once at startup, in the background,
-/// so a library on a slow or unreachable share never delays the app starting.</summary>
-public sealed class LibraryStagingRecoveryService(LibraryStagingJournal journal, ILogger<LibraryStagingRecoveryService> logger) : BackgroundService
+/// so a library on a slow or unreachable share never delays the app starting. Then finishes the scene removals that were
+/// interrupted, which need to know which file ended up in place.</summary>
+public sealed class LibraryStagingRecoveryService(LibraryStagingJournal journal, IServiceScopeFactory scopeFactory, ILogger<LibraryStagingRecoveryService> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -295,6 +297,9 @@ public sealed class LibraryStagingRecoveryService(LibraryStagingJournal journal,
             {
                 logger.LogInformation("Cleaned up after {Count} interrupted video rewrite(s) or merge(s)", resolved);
             }
+
+            await using var scope = scopeFactory.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<ISceneRemovalFinisher>().FinishAllAsync(stoppingToken);
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {

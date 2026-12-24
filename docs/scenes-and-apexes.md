@@ -182,6 +182,18 @@ A scene or highlight card's diamond badge (`ApexCount`) counts the movie's apexe
 - **Container** (`ClipContainer.For`, from the source's first video and audio codecs): WebM for VP8/VP9/AV1 with Opus/Vorbis, else MP4 for H.264/HEVC/AV1/VP9/MPEG-4 Part 2 with AAC/MP3/AC-3/E-AC-3/Opus/ALAC (or no audio), else Matroska (for example H.264 with FLAC, PCM or DTS audio). If the MP4 or WebM copy fails anyway (another audio track in a codec it can't hold), the copy is retried as Matroska.
 - **Download**: `PrepareAsync` cuts the clip into `clip-exports/` under the image cache folder (as `.clip` files, which cache maintenance ignores) and hands back a random single-use token; the editor then opens `/downloads/clips/{token}` (`ClipExportEndpoints`), which streams the file and deletes it when the response ends. A clip nobody downloads, and anything a restart left behind, is deleted once it is an hour old: `ClipExportSweeper` runs `ClipExportDownloads.Sweep` at startup and every 10 minutes (and each export sweeps too). The image cache volume needs room for the largest clip while it's being downloaded: an export whose estimated size (its share of the source file) plus 512 MB isn't free fails with a message instead of filling the volume. One clip is cut at a time across the app; another waits its turn. Closing the editor mid-cut (the next movie on Review, closing the player) cancels it: ffmpeg is stopped and the temp file deleted. The copy is a stream copy and takes no ffmpeg gate, only its own slot (`ClipExportDownloads.ExportSlot`), so it never waits behind trickplay or scene detection.
 
+## Removing scenes from the video
+
+Movie Detail > **Tools > Remove scenes…** cuts whole scenes out of the video file to save space. You can also pick the footage outside scenes, when it's at least 10 seconds long. **This can't be undone:** the original file is deleted once the shortened one has been checked.
+
+- **The video isn't re-encoded**, so it can only be cut at certain frames. A few seconds of a removed scene can remain at each cut; they never belong to a scene that stays.
+- **Highlights and apexes** inside a removed part are deleted. A highlight that only reaches into one is shortened. Everything after a cut moves to its new time, and so do the file's chapters.
+- **Subtitles** next to the video as `.srt`, `.vtt`, `.ass` or `.ssa` are adjusted, and those inside the file are cut with it. Other subtitle files (`.sub`, `.sup`, `.smi`) can't be adjusted; the confirmation names them.
+- **Checks before the original goes:** the new file must have the expected length and streams, and the video around every cut must decode. If anything fails, the original stays as it was.
+- **Not possible** for a movie with several versions, a file that isn't MP4, M4V, MOV, MKV or WebM, and a file whose frame timestamps need **Repair Video** first.
+
+If Javbuddy is stopped in the middle, the next start finishes the job when the new file was already in place, and otherwise keeps the original.
+
 ## Deleting things
 
 | Deleted | Effect |
@@ -209,3 +221,4 @@ A scene or highlight card's diamond badge (`ApexCount`) counts the movie's apexe
 | Actor merge | `Services/Actors/ActorMergeService.cs` | `ActorServiceTests`, `SceneActorsAndTagsTests` |
 | Jump targets | `Components/Shared/MarkerJumps.cs` | `MarkerJumpsTests` |
 | Clip export | `Services/ClipExport/{ClipExportService,ClipExportDownloads,ClipExportSweeper,ClipContainer,ClipExportNaming}.cs`, `Startup/ClipExportEndpoints.cs`, `Components/Shared/ClipDownloadButton.razor` | `ClipExportServiceTests`, `ClipExportDownloadsTests`, `ClipContainerTests`, `ClipExportNamingTests`, `ClipExportSweeperTests`, `ClipExportEndpointsTests`, `ClipEditorExportTests`, `ClipDownloadButtonTests` |
+| Removing scenes from the video | `Services/SceneRemoval/{SceneRemovalService,SceneRemovalPlan,SceneRemovalFinisher,SubtitleRetimer}.cs`, `Components/Pages/MovieDetailSections/SceneRemovalModal.razor` | `SceneRemovalServiceTests`, `SceneRemovalPlanTests`, `SubtitleRetimerTests`, `SceneRemovalModalTests` |

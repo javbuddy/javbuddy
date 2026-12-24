@@ -1,0 +1,352 @@
+using System.Text.Json;
+using Javbuddy.Models;
+using Javbuddy.Services.Common;
+using Javbuddy.Services.Ffmpeg;
+using Javbuddy.Services.Movies;
+using Javbuddy.Services.SceneMedia;
+using Javbuddy.Services.SceneRemoval;
+using Javbuddy.Services.Scenes;
+using Javbuddy.Services.VideoRepair;
+using Javbuddy.Tests.TestSupport;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
+
+namespace Javbuddy.Tests.Services.SceneRemoval;
+
+/// <summary>Removing scenes end to end through the real job tracker, file replacement and database, with ffmpeg faked: a
+/// keyframe every 10 s, a frame every second and none out of order.</summary>
+public sealed class SceneRemovalServiceTests : IDisposable
+{
+    private const double Duration = 1000;
+
+    private readonly TestDbContextFactory factory = new();
+    private readonly string folder = Directory.CreateTempSubdirectory("javbuddy-tests-").FullName;
+    private readonly ITestLocalLibrary localLibrary = Substitute.For<ITestLocalLibrary>();
+    private readonly IFfmpegClient ffmpeg = Substitute.For<IFfmpegClient>();
+    private readonly ISceneMediaService sceneMedia = StandIns.SceneMedia();
+    private readonly VideoRepairJobTracker tracker;
+    private readonly string videoPath;
+    private FfmpegCutRequest? cut;
+    private double? frozenFrom;
+    private double seeksLateBy;
+
+    public SceneRemovalServiceTests()
+    {
+        tracker = TestServices.VideoRepairJobTracker(jobRunner: TestServices.BackgroundJobRunnerFor<ISceneRemovalService>(CreateService));
+        videoPath = Path.Combine(folder, "ABC-123.mp4");
+        File.WriteAllText(videoPath, "the original video");
+        localLibrary.ResolveMovieFolderPathAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(folder);
+        localLibrary.RefreshMediaInfoOnlyAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new OperationResult(true, null));
+
+        ffmpeg.ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call => new FfprobeMediaInfo
+        {
+            DurationSeconds = call.ArgAt<string>(0).Contains(MovieVersionParser.RepairStagingMarker)
+                ? cut!.Keep.Sum(k => Math.Min(k.End, Duration) - k.Start)
+                : Duration,
+            VideoStreamCount = 1,
+        });
+        ffmpeg.ProbeVideoPacketsAsync(Arg.Any<string>(), Arg.Any<FfprobeMediaInfo>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var from = (int)(Math.Floor((call.ArgAt<double>(2) + seeksLateBy) / 10) * 10);
+                var to = (int)Math.Ceiling(call.ArgAt<double>(3));
+                return Enumerable.Range(from, Math.Max(to - from, 0)).Select(t => new VideoPacket(t, t % 10 == 0)).ToList();
+            });
+        ffmpeg.CutAsync(Arg.Any<FfmpegCutRequest>(), Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                cut = call.ArgAt<FfmpegCutRequest>(0);
+                File.WriteAllText(cut.OutputPath, "shorter");
+                return FfmpegRunResult.Ok();
+            });
+        ffmpeg.DecodeFrameTimesAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<double>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var (from, to) = (call.ArgAt<double>(1), call.ArgAt<double>(2));
+                return Enumerable.Range(0, (int)((to - from) * 10)).Select(i => from + (i / 10.0)).Where(t => t < (frozenFrom ?? to)).ToList();
+            });
+    }
+
+    public void Dispose()
+    {
+        factory.Dispose();
+        Directory.Delete(folder, recursive: true);
+    }
+
+    private SceneRemovalFinisher CreateFinisher() => new(
+        factory, StandIns.DefaultApexWindow(), sceneMedia, StandIns.HighlightMedia(), Substitute.For<IApexMediaService>(),
+        Substitute.For<IClipTagSyncService>(), new ClipActorRefreshSignal(), localLibrary, TestServices.MovieChangeNotifier(),
+        NullLogger<SceneRemovalFinisher>.Instance);
+
+    private SceneRemovalService CreateService() => new(
+        factory, localLibrary, ffmpeg, tracker, CreateFinisher(), TestServices.LibraryStagingJournal(), NullLogger<SceneRemovalService>.Instance);
+
+    // Scenes at 0-100, 100-205, 205-600 and 600-900; the rest is outside any scene.
+    private async Task<int> SeedAsync(Action<Movie>? change = null)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var movie = new Movie { Code = "ABC-123", MediaDurationSeconds = Duration };
+        movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mp4", IsPrimary = true });
+        movie.Scenes.Add(new Scene { StartSeconds = 0, Title = "One" });
+        movie.Scenes.Add(new Scene { StartSeconds = 100, Title = "Two" });
+        movie.Scenes.Add(new Scene { StartSeconds = 205, Title = "Three" });
+        movie.Scenes.Add(new Scene { StartSeconds = 600, EndSeconds = 900, Title = "Four" });
+        movie.Highlights.Add(new MovieHighlight { StartSeconds = 120, EndSeconds = 130, Title = "Gone" });
+        movie.Highlights.Add(new MovieHighlight { StartSeconds = 190, EndSeconds = 230, Title = "Shortened" });
+        movie.Highlights.Add(new MovieHighlight { StartSeconds = 300, EndSeconds = 320, Title = "Moved" });
+        movie.Apexes.Add(new MovieApex { Seconds = 50 });
+        movie.Apexes.Add(new MovieApex { Seconds = 150 });
+        movie.Apexes.Add(new MovieApex { Seconds = 305 });
+        change?.Invoke(movie);
+        db.Movies.Add(movie);
+        await db.SaveChangesAsync();
+        return movie.Id;
+    }
+
+    private async Task<VideoRepairResult> RemoveAsync(int movieId, params string[] titles)
+    {
+        var service = CreateService();
+        var overview = await service.GetOverviewAsync(movieId);
+        Assert.Null(overview.ErrorMessage);
+        var job = await service.StartAsync(movieId, [.. overview.Parts.Where(p => titles.Contains(p.Title))]);
+        return await job.Task!;
+    }
+
+    private async Task<(string[] Scenes, string[] Highlights, double[] Apexes, int Pending)> StateAsync(int movieId)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        return (
+            [.. (await db.Scenes.Where(s => s.MovieId == movieId).OrderBy(s => s.StartSeconds).ToListAsync()).Select(s => FormattableString.Invariant($"{s.Title} {s.StartSeconds:0.#}-{s.EndSeconds:0.#}"))],
+            [.. (await db.MovieHighlights.Where(h => h.MovieId == movieId).OrderBy(h => h.StartSeconds).ToListAsync()).Select(h => FormattableString.Invariant($"{h.Title} {h.StartSeconds:0.#}-{h.EndSeconds:0.#}"))],
+            [.. await db.MovieApexes.Where(a => a.MovieId == movieId).OrderBy(a => a.Seconds).Select(a => a.Seconds).ToListAsync()],
+            await db.PendingSceneRemovals.CountAsync());
+    }
+
+    private static readonly string[] UntouchedScenes = ["One 0-", "Two 100-", "Three 205-", "Four 600-900"];
+
+    private async Task AssertNothingChangedAsync(int movieId)
+    {
+        Assert.Equal("the original video", File.ReadAllText(videoPath));
+        var state = await StateAsync(movieId);
+        Assert.Equal(UntouchedScenes, state.Scenes);
+        Assert.Equal([50, 150, 305], state.Apexes);
+        Assert.Equal(0, state.Pending);
+        Assert.DoesNotContain(Directory.GetFiles(folder), f => f.Contains(VideoFileReplacer.BackupInfix) || f.Contains(MovieVersionParser.RepairStagingMarker));
+    }
+
+    [Fact]
+    public async Task Overview_ListsScenesAndFootageOutsideThem()
+    {
+        var overview = await CreateService().GetOverviewAsync(await SeedAsync());
+
+        Assert.Equal(["One", "Two", "Three", "Four", "No scene"], overview.Parts.Select(p => p.Title));
+        Assert.Equal((900, 1000), (overview.Parts[^1].StartSeconds, overview.Parts[^1].EndSeconds));
+    }
+
+    [Fact]
+    public async Task Remove_CutsTheFile_AndMovesEverythingAfterIt()
+    {
+        var movieId = await SeedAsync();
+        var subtitle = Path.Combine(folder, "ABC-123.en.srt");
+        File.WriteAllText(subtitle, "1\n00:02:00,000 --> 00:02:02,000\nGone\n\n2\n00:05:00,000 --> 00:05:02,000\nStays\n");
+
+        var result = await RemoveAsync(movieId, "Two");
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal("shorter", File.ReadAllText(videoPath));
+        // The keyframe at least a second before 205 is at 200, so 100 s go and 5 s of "Two" stay.
+        Assert.Equal([(0, 100), (200, 1_000_000)], cut!.Keep);
+        var state = await StateAsync(movieId);
+        Assert.Equal(["One 0-100", "Three 105-", "Four 500-800"], state.Scenes);
+        Assert.Equal(["Shortened 105-130", "Moved 200-220"], state.Highlights);
+        Assert.Equal([50, 205], state.Apexes);
+        Assert.Equal(0, state.Pending);
+        Assert.Equal("1\n00:03:20,000 --> 00:03:22,000\nStays\n", File.ReadAllText(subtitle));
+        Assert.Equal([subtitle, videoPath], Directory.GetFiles(folder).Order());
+        await localLibrary.Received(1).RefreshMediaInfoOnlyAsync(movieId, Arg.Any<CancellationToken>());
+        await sceneMedia.Received(1).DeleteForSceneAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Remove_SeekLandingOnTheNextKeyframe_LooksFurtherBack()
+    {
+        var movieId = await SeedAsync();
+        // As ffmpeg does in an mp4 with frames out of order: asked for 204, it starts at 210.
+        seeksLateBy = 8;
+
+        var result = await RemoveAsync(movieId, "Two");
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal([(0, 100), (200, 1_000_000)], cut!.Keep);
+    }
+
+    [Fact]
+    public async Task Remove_StartAndEnd_ClosesUpBothSides()
+    {
+        var movieId = await SeedAsync();
+
+        var result = await RemoveAsync(movieId, "One", "Four", "No scene");
+
+        Assert.True(result.Success, result.ErrorMessage);
+        Assert.Equal([(90, 600)], cut!.Keep);
+        Assert.Equal(["Two 10-", "Three 115-510"], (await StateAsync(movieId)).Scenes);
+    }
+
+    [Fact]
+    public async Task Remove_AFrozenCut_KeepsTheOriginal()
+    {
+        var movieId = await SeedAsync();
+        frozenFrom = 100;
+
+        var result = await RemoveAsync(movieId, "Two");
+
+        Assert.False(result.Success);
+        Assert.Contains("doesn't play cleanly", result.ErrorMessage);
+        await AssertNothingChangedAsync(movieId);
+    }
+
+    [Fact]
+    public async Task Remove_FfmpegFails_KeepsTheOriginal()
+    {
+        var movieId = await SeedAsync();
+        ffmpeg.CutAsync(Arg.Any<FfmpegCutRequest>(), Arg.Any<IProgress<FfmpegProgress>?>(), Arg.Any<CancellationToken>()).Returns(FfmpegRunResult.Failed("broken"));
+
+        Assert.Equal("broken", (await RemoveAsync(movieId, "Two")).ErrorMessage);
+        await AssertNothingChangedAsync(movieId);
+    }
+
+    [Fact]
+    public async Task Remove_UnreadableSubtitle_KeepsTheOriginal()
+    {
+        var movieId = await SeedAsync();
+        File.WriteAllText(Path.Combine(folder, "ABC-123.a.srt"), "1\n00:05:00,000 --> 00:05:02,000\nStays\n");
+        // A dangling link is listed but can't be read.
+        File.CreateSymbolicLink(Path.Combine(folder, "ABC-123.b.srt"), Path.Combine(folder, "missing"));
+
+        Assert.False((await RemoveAsync(movieId, "Two")).Success);
+        await AssertNothingChangedAsync(movieId);
+    }
+
+    [Fact]
+    public async Task Remove_NoKeyframeInside_SaysSo()
+    {
+        var movieId = await SeedAsync(m => m.Scenes.Add(new Scene { StartSeconds = 910.5, EndSeconds = 919, Title = "Short" }));
+
+        var result = await RemoveAsync(movieId, "Short");
+
+        Assert.Contains("too short to cut", result.ErrorMessage);
+        Assert.Equal("the original video", File.ReadAllText(videoPath));
+    }
+
+    [Fact]
+    public async Task Start_RefusesAnEmptyFullOrOutdatedSelection()
+    {
+        var service = CreateService();
+        var movieId = await SeedAsync();
+        var parts = (await service.GetOverviewAsync(movieId)).Parts;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.StartAsync(movieId, []));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.StartAsync(movieId, parts));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.StartAsync(movieId, [parts[1] with { EndSeconds = 150 }]));
+        await AssertNothingChangedAsync(movieId);
+    }
+
+    [Theory]
+    [InlineData("versions")]
+    [InlineData("unscanned version")]
+    [InlineData("broken frames")]
+    [InlineData("no scenes")]
+    public async Task Overview_SaysWhyScenesCantBeRemoved(string why)
+    {
+        var movieId = await SeedAsync(m =>
+        {
+            if (why == "versions") m.MovieFiles.Add(new MovieFile { FileName = "ABC-123-4K.mp4", VersionTag = "4K" });
+            if (why == "broken frames") m.HasBrokenBFrames = true;
+            if (why == "no scenes") m.Scenes.Clear();
+        });
+        if (why == "unscanned version") File.WriteAllText(Path.Combine(folder, "ABC-123-4K.mp4"), "");
+
+        var overview = await CreateService().GetOverviewAsync(movieId);
+
+        Assert.NotNull(overview.ErrorMessage);
+        Assert.Empty(overview.Parts);
+        Assert.Equal(why.Contains("version"), overview.ErrorMessage.Contains("several versions"));
+    }
+
+    // What a crash leaves: the pending row, whichever of the two files is in place, and maybe the retimed subtitle.
+    private async Task<string> SeedPendingAsync(int movieId, bool clipsMoved = false)
+    {
+        var subtitle = Path.Combine(folder, "ABC-123.srt");
+        File.WriteAllText(subtitle, "old");
+        File.WriteAllText(subtitle + ".tmp", "new");
+        await using var db = await factory.CreateDbContextAsync();
+        db.PendingSceneRemovals.Add(new PendingSceneRemoval
+        {
+            MovieId = movieId,
+            FilePath = videoPath,
+            OriginalLength = "the original video".Length,
+            NewLength = "shorter".Length,
+            ClipsMoved = clipsMoved,
+            WorkJson = JsonSerializer.Serialize(new SceneRemovalWork([new SceneCut(new RemovalRange(100, 205), 100, 200)], 900, [new PendingSubtitle(subtitle, subtitle + ".tmp")])),
+        });
+        await db.SaveChangesAsync();
+        return subtitle;
+    }
+
+    [Fact]
+    public async Task FinishAll_CrashedAfterTheSwap_MovesTheClipsOnce()
+    {
+        var movieId = await SeedAsync();
+        var subtitle = await SeedPendingAsync(movieId);
+        File.WriteAllText(videoPath, "shorter");
+
+        await CreateFinisher().FinishAllAsync();
+        await CreateFinisher().FinishAllAsync();
+
+        var state = await StateAsync(movieId);
+        Assert.Equal(["One 0-100", "Three 105-", "Four 500-800"], state.Scenes);
+        Assert.Equal(0, state.Pending);
+        Assert.Equal("new", File.ReadAllText(subtitle));
+    }
+
+    [Fact]
+    public async Task FinishAll_CrashedAfterMovingTheClips_DoesntMoveThemAgain()
+    {
+        var movieId = await SeedAsync();
+        var subtitle = await SeedPendingAsync(movieId, clipsMoved: true);
+        File.WriteAllText(videoPath, "shorter");
+
+        await CreateFinisher().FinishAllAsync();
+
+        Assert.Equal(UntouchedScenes, (await StateAsync(movieId)).Scenes);
+        Assert.Equal("new", File.ReadAllText(subtitle));
+    }
+
+    [Fact]
+    public async Task FinishAll_CrashedBeforeTheSwap_LeavesEverythingAsItWas()
+    {
+        var movieId = await SeedAsync();
+        var subtitle = await SeedPendingAsync(movieId);
+
+        await CreateFinisher().FinishAllAsync();
+
+        await AssertNothingChangedAsync(movieId);
+        Assert.Equal("old", File.ReadAllText(subtitle));
+        Assert.False(File.Exists(subtitle + ".tmp"));
+    }
+
+    [Fact]
+    public async Task FinishAll_FileNotReachable_WaitsForIt()
+    {
+        var movieId = await SeedAsync();
+        await SeedPendingAsync(movieId);
+        File.Delete(videoPath);
+
+        await CreateFinisher().FinishAllAsync();
+
+        var state = await StateAsync(movieId);
+        Assert.Equal(1, state.Pending);
+        Assert.Equal(UntouchedScenes, state.Scenes);
+    }
+}
