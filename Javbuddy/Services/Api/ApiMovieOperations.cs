@@ -152,10 +152,11 @@ public static class ApiMovieOperations
 
     /// <summary>The grid sort for <paramref name="sort"/> (default <see cref="DefaultSort"/>), adding an error for one
     /// that isn't in <see cref="SortFields"/>. Without <paramref name="desc"/> it goes the field's natural way
-    /// (<see cref="MovieSortOrders.DefaultDescending"/>), whether the field was sent or defaulted.</summary>
-    public static void ResolveSort(string? sort, bool? desc, Dictionary<string, string[]> errors, out MovieGridSort resolved)
+    /// (<see cref="MovieSortOrders.DefaultDescending"/>), whether the field was sent or defaulted. A query parameter or an MCP argument may use any casing;
+    /// <paramref name="exact"/> is for a JSON body, which may not.</summary>
+    public static void ResolveSort(string? sort, bool? desc, Dictionary<string, string[]> errors, out MovieGridSort resolved, bool exact = false)
     {
-        var field = string.IsNullOrWhiteSpace(sort) ? DefaultSort : sort.Trim().ToLowerInvariant();
+        var field = string.IsNullOrWhiteSpace(sort) ? DefaultSort : exact ? sort : sort.Trim().ToLowerInvariant();
         if (!SortFields.Contains(field))
         {
             errors["sort"] = [$"sort must be one of {string.Join(", ", SortFields)}."];
@@ -223,7 +224,7 @@ public static class ApiMovieOperations
     {
         request ??= new MovieQueryRequest();
         ApiPaging.TryResolve(request.Skip, request.Take, out var skip, out var take, out var errors);
-        ResolveSort(request.Sort, request.Desc, errors, out var sort);
+        ResolveSort(request.Sort, request.Desc, errors, out var sort, exact: true);
         await CheckFilterIdsAsync(request.Filter, actors, tags, errors, ct);
         if (errors.Count > 0)
         {

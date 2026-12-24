@@ -218,7 +218,7 @@ public sealed class McpToolCoverageTests(McpToolsAppFactory factory) : IClassFix
         }
         Task<MovieFile> FileAsync() => ReadAsync(db => db.MovieFiles.AsNoTracking().SingleAsync(f => f.Id == library.FileId));
 
-        Structured(await CallAsync(client, "set_movie_version", Args(("vrType", "VR180 SBS"), ("contentType", "uncensored"))));
+        Structured(await CallAsync(client, "set_movie_version", Args(("vrType", " vr180 sbs"), ("contentType", "uncensored"))));
         var vr = await FileAsync();
         Structured(await CallAsync(client, "set_movie_version", Args(("vrType", " Flat "))));
         var flat = await FileAsync();
