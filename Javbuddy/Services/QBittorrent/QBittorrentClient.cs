@@ -17,6 +17,13 @@ public record QBittorrentFilesResult(bool Success, List<QBittorrentFileDto> File
     public static QBittorrentFilesResult Failure(string message) => new(false, [], message);
 }
 
+/// <summary>Outcome of listing a folder on qBittorrent's side; <see cref="Success"/> false means it couldn't be listed. A
+/// folder that doesn't exist is a success without files.</summary>
+public record QBittorrentFolderResult(bool Success, List<string> FileNames, string? ErrorMessage = null)
+{
+    public static QBittorrentFolderResult Failure(string message) => new(false, [], message);
+}
+
 /// <summary>Outcome of listing torrents. <see cref="Success"/> false means qBittorrent couldn't be
 /// queried (not configured, API key rejected, non-2xx, timeout/unreachable) — distinct from a
 /// successful query that returned no torrents, so callers must not treat it as "nothing exists".</summary>
@@ -59,6 +66,10 @@ public interface IQBittorrentClient
     /// <summary>The torrent's files (GET /api/v2/torrents/files), each named relative to its save path and including
     /// the torrent's own folder. Empty while a magnet is still fetching its metadata.</summary>
     Task<QBittorrentFilesResult> GetTorrentFilesAsync(string hash, CancellationToken ct = default);
+
+    /// <summary>The names of the files directly in a folder, given and read as qBittorrent sees it
+    /// (GET /api/v2/app/getDirectoryContent). Without hidden files.</summary>
+    Task<QBittorrentFolderResult> GetFolderFilesAsync(string folder, CancellationToken ct = default);
 }
 
 /// <summary>Reads qBittorrent settings from environment variables / appsettings ("QBittorrent:BaseUrl",
@@ -301,6 +312,33 @@ public class QBittorrentClient(IHttpClientFactory httpClientFactory, IDbContextF
                 return new QBittorrentFilesResult(true, files ?? []);
             },
             QBittorrentFilesResult.Failure);
+    }
+
+    public async Task<QBittorrentFolderResult> GetFolderFilesAsync(string folder, CancellationToken ct = default)
+    {
+        var settings = await GetSettingsAsync(ct);
+        if (settings is null) return QBittorrentFolderResult.Failure("qBittorrent is not configured.");
+
+        return await ExecuteAsync(RequestTimeout, ct,
+            async (client, token) =>
+            {
+                using var request = BuildRequest(HttpMethod.Get, settings, $"/api/v2/app/getDirectoryContent?mode=files&dirPath={Uri.EscapeDataString(folder)}");
+                using var response = await client.SendAsync(request, token);
+                if (response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    // qBittorrent says in its own language that the folder doesn't exist. The bare status text is a
+                    // version that doesn't have this call (before 5.0), which says nothing about the folder.
+                    var reason = (await response.Content.ReadAsStringAsync(token)).Trim();
+                    if (reason is not ("" or "Not Found")) return new QBittorrentFolderResult(true, []);
+                }
+
+                // Not IsRejected: newer versions also answer 403 for a folder they may not read.
+                if (!response.IsSuccessStatusCode) return QBittorrentFolderResult.Failure($"qBittorrent returned {(int)response.StatusCode}.");
+
+                var paths = await response.Content.ReadFromJsonAsync<List<string>>(cancellationToken: token);
+                return new QBittorrentFolderResult(true, (paths ?? []).Select(p => p[(p.LastIndexOf('/') + 1)..]).ToList());
+            },
+            QBittorrentFolderResult.Failure);
     }
 
     public async Task<bool> DeleteTorrentAsync(string hash, bool deleteFiles = false, CancellationToken ct = default)
