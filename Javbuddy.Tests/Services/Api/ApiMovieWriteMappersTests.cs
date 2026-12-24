@@ -63,6 +63,8 @@ public class ApiMovieWriteMappersTests
     [InlineData("""{"releaseDate":20240501}""", "releaseDate")]
     [InlineData("""{"contentType":null}""", "contentType")]
     [InlineData("""{"contentType":"Mosaic"}""", "contentType")]
+    [InlineData("""{"contentType":"Censored"}""", "contentType")]
+    [InlineData("""{"contentType":" censored"}""", "contentType")]
     [InlineData("""{"contentType":"1"}""", "contentType")]
     [InlineData("""{"contentType":1}""", "contentType")]
     public void TryReadMetadataPatch_BadBody_FailsWithTheFieldNamed(string json, string field)
@@ -83,7 +85,7 @@ public class ApiMovieWriteMappersTests
     [Fact]
     public void TryReadFilePatch_ReadsEachPart()
     {
-        Assert.True(ApiMappers.TryReadFilePatch(Json("""{"isPrimary":true,"vrType":"vr180 sbs","contentType":"censored"}"""), out var edit, out _));
+        Assert.True(ApiMappers.TryReadFilePatch(Json("""{"isPrimary":true,"vrType":"VR180 SBS","contentType":"censored"}"""), out var edit, out _));
         Assert.Equal(new MovieFileEdit(true, true, VrFormat.Vr180Sbs, false, MovieContentType.Censored), edit);
 
         Assert.True(ApiMappers.TryReadFilePatch(Json("""{"vrType":null}"""), out var flat, out _));
@@ -99,6 +101,8 @@ public class ApiMovieWriteMappersTests
     [InlineData("""{"isPrimary":false}""", "isPrimary")]
     [InlineData("""{"isPrimary":"yes"}""", "isPrimary")]
     [InlineData("""{"vrType":"VR999"}""", "vrType")]
+    [InlineData("""{"vrType":"vr180 sbs"}""", "vrType")]
+    [InlineData("""{"contentType":"Censored"}""", "contentType")]
     [InlineData("""{"vrType":3}""", "vrType")]
     [InlineData("""{"detectVr":true,"vrType":null}""", "detectVr")]
     [InlineData("""{"contentType":null}""", "contentType")]

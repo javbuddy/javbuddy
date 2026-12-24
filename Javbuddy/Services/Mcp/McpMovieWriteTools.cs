@@ -304,7 +304,13 @@ public sealed class McpMovieWriteTools(
         var body = new JsonObject();
         if (isPrimary is { } primary) body["isPrimary"] = primary;
         if (detectVr is { } detect) body["detectVr"] = detect;
-        if (vrType is not null) body["vrType"] = string.Equals(vrType.Trim(), "flat", StringComparison.OrdinalIgnoreCase) ? null : vrType;
+        if (vrType?.Trim() is { } format)
+        {
+            // The PATCH body takes a format only as it's spelled; an assistant may use any casing.
+            body["vrType"] = string.Equals(format, "flat", StringComparison.OrdinalIgnoreCase)
+                ? null
+                : VrFormat.All.FirstOrDefault(f => string.Equals(f, format, StringComparison.OrdinalIgnoreCase)) ?? format;
+        }
         if (contentType is { } type) body["contentType"] = ApiEnum.Name(type);
         var outcome = await ApiMovieWriteOperations.PatchFileAsync(movieId, fileId, JsonSerializer.SerializeToElement(body), movies, details, ct);
         return !outcome.IsSuccess

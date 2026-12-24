@@ -5,8 +5,8 @@ namespace Javbuddy.Services.Api;
 // The /api/v1 movie write contracts: request bodies and what the write routes answer (see ApiContracts.cs for the
 // conventions). A request field the route needs is nullable here so that leaving it out is a 400 ValidationProblem
 // rather than a silent default; [ApiNotNull] keeps the OpenAPI document from showing it as nullable.
-// Enum fields take their exact camelCase names ("wanted", "got"); a number is refused. The PATCH bodies are read field
-// by field and take the same names in any case, as the MCP tools that send them do.
+// Enum fields take their exact camelCase names ("wanted", "got"); a number or another casing is refused. The PATCH
+// bodies are read field by field and are as strict about values; an MCP tool that sends one spells them first.
 
 /// <summary>POST /movies: the code to add, as typed (any case, with or without a hyphen).</summary>
 public sealed record MovieAddRequest([ApiNotNull] string? Code);

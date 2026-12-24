@@ -820,12 +820,13 @@ public sealed class McpEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         var actor = await SeedAsync(new Actor { FirstName = "Upd", LastName = "Mcpactor", JapaneseNameKanji = "漢字", HeightCm = 160, IsRetired = false });
         await using var client = await ConnectAsync(factory);
 
-        var result = await CallAsync(client, "update_actor", new() { ["actorId"] = actor.Id, ["japaneseNameKanji"] = "", ["bustCm"] = 85, ["isRetired"] = true });
+        var result = await CallAsync(client, "update_actor", new() { ["actorId"] = actor.Id, ["japaneseNameKanji"] = "", ["cupSize"] = " e", ["bustCm"] = 85, ["isRetired"] = true });
         var nothing = await CallAsync(client, "update_actor", new() { ["actorId"] = actor.Id });
         var unknown = await CallAsync(client, "update_actor", new() { ["actorId"] = 987654, ["lastName"] = "X" });
 
         var json = Structured(result);
         Assert.Equal(JsonValueKind.Null, json.GetProperty("japaneseNameKanji").ValueKind);
+        Assert.Equal("E", json.GetProperty("cupSize").GetString());
         Assert.Equal(85, json.GetProperty("bustCm").GetInt32());
         Assert.Equal(160, json.GetProperty("heightCm").GetInt32());
         Assert.True(json.GetProperty("isRetired").GetBoolean());

@@ -374,6 +374,15 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
         System.Text.RegularExpressions.Regex.Replace(pattern, @"\{(\w+):[^}]+\}", "{$1}").TrimEnd('/');
 
     [Fact]
+    public async Task OpenApi_GivesTheVersionSystemStatusReports()
+    {
+        var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));
+        var status = await JsonAsync(await Client().GetAsync("/api/v1/system/status"));
+
+        Assert.Equal(status.GetProperty("version").GetString(), document.GetProperty("info").GetProperty("version").GetString());
+    }
+
+    [Fact]
     public async Task OpenApiDocument_ListsEveryApiRouteWithTheKeyRequirement()
     {
         var document = await JsonAsync(await Client(key: null).GetAsync("/api/v1/openapi.json"));

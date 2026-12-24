@@ -282,6 +282,8 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
 
     [Theory]
     [InlineData("""{"sort":"random"}""")]
+    [InlineData("""{"sort":"Title"}""")]
+    [InlineData("""{"sort":" title"}""")]
     [InlineData("""{"take":501}""")]
     [InlineData("""{"filter":{"features":[99]}}""")]
     [InlineData("""{"filter":{"status":7}}""")]

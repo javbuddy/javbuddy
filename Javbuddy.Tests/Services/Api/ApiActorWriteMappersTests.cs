@@ -78,6 +78,8 @@ public class ApiActorWriteMappersTests
     [InlineData("""{"bustCm":"83"}""", "bustCm")]
     [InlineData("""{"isRetired":null}""", "isRetired")]
     [InlineData("""{"cupSize":"ABCDEFGHIJK"}""", "cupSize")]
+    [InlineData("""{"cupSize":"e"}""", "cupSize")]
+    [InlineData("""{"cupSize":"E "}""", "cupSize")]
     [InlineData("""{"aliases":["x"]}""", "aliases")]
     public void TryReadActorPatch_RefusesWhatItCantApply(string json, string field)
     {

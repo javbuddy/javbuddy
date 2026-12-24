@@ -193,8 +193,7 @@ public static partial class ApiMappers
                     {
                         edit = edit with { SetVrType = true, VrType = null };
                     }
-                    else if (value.ValueKind == JsonValueKind.String
-                        && VrFormat.All.FirstOrDefault(f => string.Equals(f, value.GetString()?.Trim(), StringComparison.OrdinalIgnoreCase)) is { } format)
+                    else if (value.ValueKind == JsonValueKind.String && value.GetString() is { } format && VrFormat.All.Contains(format))
                     {
                         edit = edit with { SetVrType = true, VrType = format };
                     }
@@ -253,7 +252,7 @@ public static partial class ApiMappers
 
     private static MovieContentType? ReadContentType(JsonElement value, string name, Dictionary<string, string[]> errors)
     {
-        if (value.ValueKind == JsonValueKind.String && ApiEnum.TryParse<ApiContentType>(value.GetString(), out var parsed))
+        if (value.ValueKind == JsonValueKind.String && ApiEnum.TryParseExact<ApiContentType>(value.GetString(), out var parsed))
         {
             return ToMovieContentType(parsed);
         }

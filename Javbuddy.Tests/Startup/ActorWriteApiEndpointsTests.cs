@@ -115,7 +115,7 @@ public sealed class ActorWriteApiEndpointsTests(ApiAppFactory factory) : IClassF
 
         var json = await JsonAsync(await Client().PatchAsync(
             $"/api/v1/actors/{actor.Id}",
-            Body("""{"heightCm":160,"bustCm":null,"birthDate":"1995-02-03","isRetired":false,"cupSize":"e"}""")));
+            Body("""{"heightCm":160,"bustCm":null,"birthDate":"1995-02-03","isRetired":false,"cupSize":"E"}""")));
 
         Assert.Equal(160, json.GetProperty("heightCm").GetInt32());
         Assert.Equal(JsonValueKind.Null, json.GetProperty("bustCm").ValueKind);
