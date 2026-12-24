@@ -3,8 +3,8 @@ using System.Text.RegularExpressions;
 
 namespace Javbuddy.Startup.Api;
 
-/// <summary>Turns a minimal-API binding failure on <c>/api/v1</c> and <c>/mcp</c> (a malformed JSON body, an enum name
-/// the contract doesn't have, <c>?take=abc</c>) into the documented 400 ValidationProblem naming the field, instead of
+/// <summary>Turns a minimal-API binding failure on <c>/api/v1</c> and <c>/mcp</c> (a malformed JSON body, a field or an
+/// enum name the contract doesn't have, <c>?take=abc</c>) into the documented 400 ValidationProblem naming the field, instead of
 /// a bare 400 (Production) or the developer exception page (Development). Binding runs before an operation does, so
 /// these failures never reach the operations' own validation. It needs
 /// <see cref="Microsoft.AspNetCore.Routing.RouteHandlerOptions.ThrowOnBadRequest"/> on, which
@@ -82,9 +82,15 @@ public static partial class ApiBindingErrors
         return new() { [name] = [value is null ? $"{name} must be {expected}." : $"{name} must be {expected}; \"{value}\" isn't."] };
     }
 
-    /// <summary>"$.status" → "status"; "$" or none → "" (the body as a whole).</summary>
+    /// <summary>"$.status" → "status"; "$" or none → "" (the body as a whole). A name the path quotes, as it does one
+    /// with a space or a dot in it, is given as it was sent: "$['odd name']" → "odd name".</summary>
     public static string FieldOf(string? path) =>
-        path is null or "$" ? "" : path.StartsWith("$.", StringComparison.Ordinal) ? path[2..] : path.TrimStart('$');
+        path is null or "$" ? "" : QuotedNamePattern().Replace(path, ".${name}").TrimStart('$').TrimStart('.');
+
+    /// <summary>Whether the body was refused for a field its type doesn't have (the API's JSON options, set in
+    /// ServiceRegistration, refuse those).</summary>
+    public static bool IsUnknownField(JsonException json) =>
+        json.Message.Contains("could not be mapped to any .NET member", StringComparison.Ordinal);
 
     private static string JsonMessage(JsonException json, string field)
     {
@@ -93,6 +99,10 @@ public static partial class ApiBindingErrors
         if (json.Message.StartsWith("The value must be", StringComparison.Ordinal))
         {
             return json.Message;
+        }
+        if (IsUnknownField(json))
+        {
+            return "Unknown field.";
         }
         if (json.Message.Contains("could not be converted", StringComparison.Ordinal))
         {
@@ -116,6 +126,9 @@ public static partial class ApiBindingErrors
 
     [GeneratedRegex("parameter \"(?<type>[^\"]+) (?<name>[^ \"]+)\"")]
     private static partial Regex ParameterPattern();
+
+    [GeneratedRegex(@"\['(?<name>[^']*)'\]")]
+    private static partial Regex QuotedNamePattern();
 
     [GeneratedRegex("from \"(?<value>.*)\"\\.$")]
     private static partial Regex SourceValuePattern();
