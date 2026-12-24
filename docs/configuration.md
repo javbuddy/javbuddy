@@ -149,6 +149,21 @@ Set on **System → Backups**; each setting here overrides its field there and l
 
 ### Integrations
 
+#### Supported versions
+
+| Integration | Needs at least | Tested with |
+|---|---|---|
+| [javinizer-go](https://github.com/javinizer/javinizer-go) | 1.1.0, the first release with every API route Javbuddy calls | 1.8.6 |
+| [Prowlarr](https://prowlarr.com/) | No minimum established | 3.2.1.5871 (connection and API routes, with no indexers set up) |
+| [qBittorrent](https://www.qbittorrent.org/) | 5.2.0, the first release with API keys | 5.2.0, 5.2.1 and 5.3.1 |
+| [Jellyfin](https://jellyfin.org/) | No minimum established | 10.11.11 and 12.4.0 |
+| [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) | No minimum established | 3.5.2 |
+| [Trawl](https://github.com/germondai/trawl) | No minimum established | 1.10.0 and 2.0.0 |
+
+An older version than one tested isn't necessarily broken; it just hasn't been tried. A newer one is expected to work, but the same applies.
+
+Javbuddy doesn't check these versions; the **Status** page shows the ones it's connected to. With a javinizer-go older than 1.1.0, the actions that need a missing route fail, such as comparing sources in Torrent sort. With a qBittorrent older than 5.2.0, the connection test reports that the API key was rejected.
+
 #### Javinizer (Metadata Scraper)
 
 | Key | Environment Variable | Default | Description |
