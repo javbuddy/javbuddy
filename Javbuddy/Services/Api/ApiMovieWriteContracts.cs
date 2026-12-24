@@ -115,11 +115,11 @@ public sealed record JavinizerFieldDiff(JavinizerField Field, string? Current, s
 public sealed record JavinizerApplyRequest(string? FetchId, IReadOnlyList<JavinizerField>? Fields);
 
 /// <summary>POST /movies/{id}/nfo/sync. <c>written</c> is false when nothing was written: the movie has no .nfo, it's
-/// read-only, or it already matched. <c>drift</c> is the .nfo drift recorded afterwards.</summary>
+/// read-only, or it already matched. <c>nfoDrift</c> is the .nfo drift recorded afterwards.</summary>
 public sealed record NfoSyncResult(
     int MovieId,
     bool Written,
-    ApiNfoDrift Drift);
+    ApiNfoDrift NfoDrift);
 
 /// <summary>POST /nfo/push: either <c>movieIds</c> or <c>filter</c> (the same filter as /movies/query), not both. Only
 /// movies whose .nfo drifts because Javbuddy changed are written, and with <c>includeExternal</c> also those edited

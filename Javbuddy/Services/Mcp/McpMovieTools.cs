@@ -125,7 +125,7 @@ public sealed class McpMovieTools(
 
     [McpServerTool(Name = "get_movie_nfo_status", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(NfoStatus))]
-    [Description("The movie's .nfo file checked against Javbuddy's metadata (drift direction and conflicts), with the .nfo Javbuddy would write. Changes nothing: neither the .nfo nor the drift recorded on the movie.")]
+    [Description("The movie's .nfo file checked against Javbuddy's metadata (nfoDrift: which side changed; and conflicts), with the .nfo Javbuddy would write. Changes nothing: neither the .nfo nor the drift recorded on the movie.")]
     public async Task<CallToolResult> GetMovieNfoStatus(
         [Description("The movie's id (id in movie results).")] int? movieId = null,
         [Description("The movie's code, instead of movieId.")] string? code = null,
@@ -136,7 +136,7 @@ public sealed class McpMovieTools(
         var movie = resolved.Value.Movie;
         return McpToolResults.From(
             await ApiMovieOperations.GetNfoStatusAsync(movie.Id, record: false, nfo, ct),
-            s => $"{movie.Code}: .nfo drift {s.Direction}{(s.HasConflict ? ", with a conflict" : "")}.");
+            s => $"{movie.Code}: .nfo drift {s.NfoDrift}{(s.HasConflict ? ", with a conflict" : "")}.");
     }
 
     [McpServerTool(Name = "get_movie_clips", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,

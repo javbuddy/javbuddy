@@ -12,7 +12,7 @@ public sealed class McpEnumArgumentFilterTests
           "properties": {
             "id": { "type": "integer" },
             "status": { "type": "string", "enum": ["wanted", "got"] },
-            "sort": { "type": ["string", "null"], "enum": ["name", "most-used", null] },
+            "sort": { "type": ["string", "null"], "enum": ["name", "mostUsed", null] },
             "fields": { "type": "array", "items": { "type": "string", "enum": ["title", "releaseDate"] } },
             "text": { "type": "string" }
           }
@@ -25,12 +25,12 @@ public sealed class McpEnumArgumentFilterTests
     [Fact]
     public void ExactNames_AndNonEnumArguments_PassUnchanged()
     {
-        var outcome = McpEnumArgumentFilter.Check(Schema, Args("""{"id": 3, "status": "got", "sort": "most-used", "fields": ["title"], "text": "GOT", "extra": 1}"""));
+        var outcome = McpEnumArgumentFilter.Check(Schema, Args("""{"id": 3, "status": "got", "sort": "mostUsed", "fields": ["title"], "text": "GOT", "extra": 1}"""));
 
         var args = outcome.Value!;
         Assert.Equal(3, args["id"].GetInt32());
         Assert.Equal("got", args["status"].GetString());
-        Assert.Equal("most-used", args["sort"].GetString());
+        Assert.Equal("mostUsed", args["sort"].GetString());
         Assert.Equal(["title"], args["fields"].EnumerateArray().Select(f => f.GetString()));
         Assert.Equal("GOT", args["text"].GetString());
     }
@@ -38,10 +38,10 @@ public sealed class McpEnumArgumentFilterTests
     [Fact]
     public void AnotherCaseOrSpaces_AreSpelledAsTheSchemaListsThem()
     {
-        var args = McpEnumArgumentFilter.Check(Schema, Args("""{"status": " GOT ", "sort": "Most-Used", "fields": ["ReleaseDate", "title"]}""")).Value!;
+        var args = McpEnumArgumentFilter.Check(Schema, Args("""{"status": " GOT ", "sort": "MostUsed", "fields": ["ReleaseDate", "title"]}""")).Value!;
 
         Assert.Equal("got", args["status"].GetString());
-        Assert.Equal("most-used", args["sort"].GetString());
+        Assert.Equal("mostUsed", args["sort"].GetString());
         Assert.Equal(["releaseDate", "title"], args["fields"].EnumerateArray().Select(f => f.GetString()));
     }
 
@@ -57,7 +57,7 @@ public sealed class McpEnumArgumentFilterTests
     [InlineData("""{"status": "1"}""", "status must be one of wanted, got.")]
     [InlineData("""{"status": "missing"}""", "status must be one of wanted, got.")]
     [InlineData("""{"status": "wanted,got"}""", "status must be one of wanted, got.")]
-    [InlineData("""{"sort": "mostused"}""", "sort must be one of name, most-used.")]
+    [InlineData("""{"sort": "most-used"}""", "sort must be one of name, mostUsed.")]
     [InlineData("""{"fields": ["title", "cover"]}""", "Each of fields must be one of title, releaseDate.")]
     public void AnythingElse_IsAnInvalidArgument_NamingTheValues(string json, string message)
     {

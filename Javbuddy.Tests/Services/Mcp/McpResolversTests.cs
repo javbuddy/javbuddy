@@ -212,7 +212,7 @@ public sealed class McpResolversTests
     public void Name_IsTheArgumentsWireName_OrNullWhenLeftOut()
     {
         Assert.Equal("got", McpResolvers.Name<ApiMovieStatus>(ApiMovieStatus.Got));
-        Assert.Equal("most-used", McpResolvers.Name<McpTagSort>(McpTagSort.MostUsed));
+        Assert.Equal("mostUsed", McpResolvers.Name<McpTagSort>(McpTagSort.MostUsed));
         Assert.Null(McpResolvers.Name<ApiMovieStatus>(null));
     }
 }

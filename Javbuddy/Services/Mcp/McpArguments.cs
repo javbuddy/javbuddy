@@ -40,8 +40,8 @@ public enum McpClipSort
 public enum McpTagSort
 {
     [JsonStringEnumMemberName("name")] Name,
-    [JsonStringEnumMemberName("most-used")] MostUsed,
-    [JsonStringEnumMemberName("least-used")] LeastUsed,
+    [JsonStringEnumMemberName("mostUsed")] MostUsed,
+    [JsonStringEnumMemberName("leastUsed")] LeastUsed,
     [JsonStringEnumMemberName("newest")] Newest,
 }
 

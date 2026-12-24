@@ -67,6 +67,7 @@ public class ApiDownloadMappersTests
 
         var json = JsonSerializer.Serialize(item);
         Assert.DoesNotContain("secret", json);
+        Assert.StartsWith("Couldn't move ", item.Error, StringComparison.Ordinal);
         Assert.Equal(DownloadStatus.Downloading, item.Status);
         Assert.Null(item.EtaSeconds);
         Assert.Equal(DateTimeKind.Utc, item.GrabbedAt.Kind);
