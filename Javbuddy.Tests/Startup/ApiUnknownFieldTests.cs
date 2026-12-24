@@ -202,6 +202,7 @@ public sealed partial class ApiUnknownFieldTests(ApiAppFactory factory) : IClass
     [InlineData("""{"items":[{"min":1},{"mim":1}]}""", "items[1].mim")]
     [InlineData("""{"items":[{"min":1},{"odd.name":1}]}""", "items[1].odd.name")]
     [InlineData("""{"odd name":1}""", "odd name")]
+    [InlineData("""{"named":{"it's [odd]":{"mim":1}}}""", "named.it's [odd].mim")]
     [InlineData("""{"":1}""", "")]
     [InlineData("""{"named":{"a":{"mim":1}}}""", "named.a.mim")]
     public void ToErrors_NamesTheUnknownField(string json, string field)

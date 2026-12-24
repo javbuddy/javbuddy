@@ -83,9 +83,9 @@ public static partial class ApiBindingErrors
     }
 
     /// <summary>"$.status" → "status"; "$" or none → "" (the body as a whole). A name the path quotes, as it does one
-    /// with a space or a dot in it, is given as it was sent: "$['odd name']" → "odd name".</summary>
+    /// with a space, a dot or an apostrophe in it, is given as it was sent: "$['odd name']" → "odd name".</summary>
     public static string FieldOf(string? path) =>
-        path is null or "$" ? "" : QuotedNamePattern().Replace(path, ".${name}").TrimStart('$').TrimStart('.');
+        path is null or "$" ? "" : QuotedNamePattern().Replace(path, match => "." + match.Groups["name"].Value.Replace("\\'", "'")).TrimStart('$').TrimStart('.');
 
     /// <summary>Whether the body was refused for a field its type doesn't have (the API's JSON options, set in
     /// ServiceRegistration, refuse those).</summary>
@@ -127,7 +127,7 @@ public static partial class ApiBindingErrors
     [GeneratedRegex("parameter \"(?<type>[^\"]+) (?<name>[^ \"]+)\"")]
     private static partial Regex ParameterPattern();
 
-    [GeneratedRegex(@"\['(?<name>[^']*)'\]")]
+    [GeneratedRegex(@"\['(?<name>(?:\\'|[^'])*)'\]")]
     private static partial Regex QuotedNamePattern();
 
     [GeneratedRegex("from \"(?<value>.*)\"\\.$")]
