@@ -826,7 +826,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         {
             // Inside the using so nothing between taking the slot and disposing it can leak it.
             if (gate is not null) metrics.FfmpegGateWaitSeconds.Record(waited.Elapsed.TotalSeconds, new KeyValuePair<string, object?>("gate", gateName));
-            var outcome = "failed";
+            var outcome = MetricOutcome.Failed;
             var scope = new FfmpegRunScope(operation, metrics);
             // The deadline covers the run itself, not the wait for a gate slot. A hung decode (stale network mount, a spinning file)
             // would otherwise hold its slot until shutdown; cancelling the linked token makes the body kill the process tree.
@@ -838,7 +838,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
             try
             {
                 var result = await body(scope);
-                if (succeeded(result)) outcome = "success";
+                if (succeeded(result)) outcome = MetricOutcome.Succeeded;
                 return result;
             }
             catch (OperationCanceledException) when (onTimeout is not null && timeoutCts.IsCancellationRequested && !ct.IsCancellationRequested)
@@ -850,20 +850,23 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
             }
             catch (OperationCanceledException)
             {
-                outcome = "cancelled";
+                outcome = MetricOutcome.Cancelled;
                 throw;
             }
             finally
             {
                 var elapsedSeconds = ran.Elapsed.TotalSeconds;
-                activity.SetOutcome(outcome == "failed" ? "failure" : outcome, errorType: outcome == "failed" ? scope.FailureReason : null);
+                // Trace attributes keep their own words (success, failure, cancelled), which every other span uses too.
+                activity.SetOutcome(
+                    outcome switch { MetricOutcome.Succeeded => "success", MetricOutcome.Cancelled => "cancelled", _ => "failure" },
+                    errorType: outcome == MetricOutcome.Failed ? scope.FailureReason : null);
                 metrics.FfmpegProcessEnded(gateName);
                 var operationTag = new KeyValuePair<string, object?>("operation", operation);
-                metrics.FfmpegRuns.Add(1, operationTag, new KeyValuePair<string, object?>("outcome", outcome));
+                metrics.RecordFfmpegRun(operation, outcome);
                 metrics.FfmpegDurationSeconds.Record(elapsedSeconds, operationTag);
-                if (outcome == "failed")
+                if (outcome == MetricOutcome.Failed)
                     metrics.FfmpegFailures.Add(1, operationTag, new KeyValuePair<string, object?>("reason", scope.FailureReason));
-                if (outcome == "success")
+                if (outcome == MetricOutcome.Succeeded)
                 {
                     if (inputDuration > TimeSpan.Zero)
                     {
