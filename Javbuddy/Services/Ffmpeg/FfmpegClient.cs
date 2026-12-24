@@ -16,6 +16,11 @@ public interface IFfmpegClient
     /// and video/audio stream shape. Returns null if ffprobe fails to open or parse the file.</summary>
     Task<FfprobeMediaInfo?> ProbeAsync(string path, CancellationToken ct = default);
 
+    /// <summary>The start times, in seconds, of the video and audio packets in the last
+    /// <paramref name="windowSeconds"/> before each of the given positions. Reads only around those positions, from the
+    /// keyframe before each window, so earlier packets are returned too. Returns null if ffprobe fails.</summary>
+    Task<IReadOnlyList<double>?> ProbePacketTimesAsync(string path, IReadOnlyList<double> positions, double windowSeconds, CancellationToken ct = default);
+
     /// <summary>Concatenates the given parts via ffmpeg's concat demuxer with stream copy, writing
     /// an FFMETADATA chapter file so the output gets one chapter per source part. Writes the concat
     /// list and metadata file to the OS temp directory (not the source folder, which stays clean for
@@ -89,7 +94,50 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         return await RunInstrumentedAsync("probe", null, TimeSpan.Zero, RunIo.None, ct, scope => ProbeCoreAsync(scope, ffprobePath, path, scope.Token), r => r is not null, timeouts.Probe, path, () => null);
     }
 
+    public async Task<IReadOnlyList<double>?> ProbePacketTimesAsync(string path, IReadOnlyList<double> positions, double windowSeconds, CancellationToken ct = default)
+    {
+        if (binaryResolver.FfprobePath is not { } ffprobePath) return null;
+
+        return await RunInstrumentedAsync("probe", null, TimeSpan.Zero, RunIo.None, ct, async scope =>
+        {
+            var stdout = await RunFfprobeAsync(scope, ffprobePath, BuildPacketTimesArguments(path, positions, windowSeconds), scope.Token);
+            return stdout is null ? null : ParsePacketTimes(stdout);
+        }, r => r is not null, timeouts.Probe, path, () => null);
+    }
+
+    public static List<string> BuildPacketTimesArguments(string path, IReadOnlyList<double> positions, double windowSeconds) =>
+    [
+        "-read_intervals", string.Join(',', positions.Select(p => $"{FormatSeconds(Math.Max(0, p - windowSeconds))}%{FormatSeconds(p)}")),
+        "-show_entries", "packet=codec_type,pts_time",
+        path,
+    ];
+
+    /// <summary>The pts_time of every video and audio packet in ffprobe's JSON (-show_entries packet); null when the JSON
+    /// can't be parsed.</summary>
+    public static IReadOnlyList<double>? ParsePacketTimes(string json)
+    {
+        try
+        {
+            return (JsonSerializer.Deserialize<FfprobeOutput>(json, JsonOptions)?.Packets ?? [])
+                .Where(p => p.CodecType is "video" or "audio")
+                .Select(p => double.TryParse(p.PtsTime, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) ? seconds : (double?)null)
+                .OfType<double>()
+                .ToList();
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     private static async Task<FfprobeMediaInfo?> ProbeCoreAsync(FfmpegRunScope scope, string ffprobePath, string path, CancellationToken ct)
+    {
+        var stdout = await RunFfprobeAsync(scope, ffprobePath, ["-show_format", "-show_streams", "-show_chapters", path], ct);
+        return stdout is null ? null : ParseProbeOutput(stdout);
+    }
+
+    /// <summary>Runs ffprobe with JSON output and returns its stdout, or null when it exits with an error.</summary>
+    private static async Task<string?> RunFfprobeAsync(FfmpegRunScope scope, string ffprobePath, IReadOnlyList<string> arguments, CancellationToken ct)
     {
         var startInfo = new ProcessStartInfo(ffprobePath)
         {
@@ -103,10 +151,10 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         startInfo.ArgumentList.Add("error");
         startInfo.ArgumentList.Add("-print_format");
         startInfo.ArgumentList.Add("json");
-        startInfo.ArgumentList.Add("-show_format");
-        startInfo.ArgumentList.Add("-show_streams");
-        startInfo.ArgumentList.Add("-show_chapters");
-        startInfo.ArgumentList.Add(path);
+        foreach (var argument in arguments)
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
 
         using var process = new Process { StartInfo = startInfo };
         scope.StartAtLowPriority(process);
@@ -125,9 +173,7 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
             throw;
         }
 
-        if (process.ExitCode != 0) return null;
-
-        return ParseProbeOutput(stdout);
+        return process.ExitCode == 0 ? stdout : null;
     }
 
     /// <summary>Maps ffprobe's JSON (-show_format -show_streams -show_chapters) onto
@@ -971,6 +1017,16 @@ public partial class FfmpegClient(IFfmpegBinaryResolver binaryResolver, Javbuddy
         public FfprobeFormat? Format { get; set; }
         public List<FfprobeStream>? Streams { get; set; }
         public List<FfprobeChapter>? Chapters { get; set; }
+        public List<FfprobePacket>? Packets { get; set; }
+    }
+
+    private class FfprobePacket
+    {
+        [JsonPropertyName("codec_type")]
+        public string? CodecType { get; set; }
+
+        [JsonPropertyName("pts_time")]
+        public string? PtsTime { get; set; }
     }
 
     private class FfprobeChapter

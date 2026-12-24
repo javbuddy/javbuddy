@@ -51,6 +51,32 @@ public class FfmpegClientTests
     }
 
     [Fact]
+    public void BuildPacketTimesArguments_ReadsOneWindowBeforeEachPosition()
+    {
+        var arguments = FfmpegClient.BuildPacketTimesArguments("/v/a.mp4", [0.5, 2400.0215], 1);
+
+        Assert.Equal("0%0.5,2399.022%2400.022", arguments[arguments.IndexOf("-read_intervals") + 1]);
+        Assert.Equal("/v/a.mp4", arguments[^1]);
+    }
+
+    [Fact]
+    public void ParsePacketTimes_KeepsVideoAndAudioPacketsWithATime()
+    {
+        var times = FfmpegClient.ParsePacketTimes("""
+            {"packets": [
+                {"codec_type": "video", "pts_time": "1.500000"},
+                {"codec_type": "audio", "pts_time": "1.520000"},
+                {"codec_type": "data", "pts_time": "9.000000"},
+                {"codec_type": "video"}
+            ]}
+            """);
+
+        Assert.Equal([1.5, 1.52], times);
+        Assert.Empty(FfmpegClient.ParsePacketTimes("{}")!);
+        Assert.Null(FfmpegClient.ParsePacketTimes("not json"));
+    }
+
+    [Fact]
     public void ParseProbeOutput_MapsChaptersWithTitles()
     {
         // Shape as printed by ffprobe (checked against a real run) for a file muxed from an FFMETADATA chapter file (the VR

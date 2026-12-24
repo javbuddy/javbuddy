@@ -238,7 +238,8 @@ public class VrMergeServiceTests : IDisposable
                 return Task.FromResult(FfmpegRunResult.Ok());
             });
         ffmpegClient.ProbeAsync(Arg.Is<string>(p => p.Contains(MovieVersionParser.MergeStagingMarker)), Arg.Any<CancellationToken>())
-            .Returns(new FfprobeMediaInfo { ChapterCount = 2 });
+            .Returns(new FfprobeMediaInfo { ChapterCount = 2, DurationSeconds = 20 });
+        ffmpegClient.ProbePacketTimesAsync(default!, default!, default).ReturnsForAnyArgs([9.98, 19.98]);
 
         var service = TestServices.VrMergeService(ffmpegClient);
         var request = new VrMergeRequest
@@ -314,5 +315,62 @@ public class VrMergeServiceTests : IDisposable
         Assert.NotNull(stagingPath);
         Assert.Equal(tempFolder, Path.GetDirectoryName(stagingPath));
         Assert.EndsWith(".mp4", stagingPath);
+    }
+
+    /// <summary>An ffmpeg that reports a successful merge, with this length and these packet start times.</summary>
+    private static IFfmpegClient FfmpegReportingSuccess(double mergedSeconds, IReadOnlyList<double>? packetTimes)
+    {
+        var ffmpegClient = Substitute.For<IFfmpegClient>();
+        ffmpegClient.ConcatWithChaptersAsync(default!, default, default).ReturnsForAnyArgs(callInfo =>
+        {
+            File.WriteAllBytes(callInfo.Arg<FfmpegConcatRequest>().OutputPath, [1, 2, 3]);
+            return Task.FromResult(FfmpegRunResult.Ok());
+        });
+        ffmpegClient.ProbeAsync(default!, default).ReturnsForAnyArgs(new FfprobeMediaInfo { ChapterCount = 2, DurationSeconds = mergedSeconds });
+        ffmpegClient.ProbePacketTimesAsync(default!, default!, default).ReturnsForAnyArgs(packetTimes);
+        return ffmpegClient;
+    }
+
+    [Theory]
+    [InlineData(5, new[] { 4.9 }, "it is 5.0 s long but the parts add up to 20.0 s. It stops in \"release_1.mp4\"")]
+    [InlineData(15, new[] { 9.98, 14.9 }, "It stops in \"release_2.mp4\"")]
+    [InlineData(20, new[] { 4.0, 10.0, 19.98 }, "the last 6.0 s of \"release_1.mp4\" are missing")]
+    [InlineData(20, new[] { 9.98, 14.0 }, "the last 6.0 s of \"release_2.mp4\" are missing")]
+    [InlineData(20, new[] { 9.98 }, "the last 10.0 s of \"release_2.mp4\" are missing")]
+    [InlineData(20, null, "ffprobe couldn't read it")]
+    public async Task MergeAsync_MergedFileLacksPartOfTheVideo_FailsAndKeepsOnlyTheParts(double mergedSeconds, double[]? packetTimes, string expectedError)
+    {
+        var request = TwoPartRequest();
+
+        var result = await TestServices.VrMergeService(FfmpegReportingSuccess(mergedSeconds, packetTimes)).MergeAsync(request, progress: null);
+
+        Assert.False(result.Success);
+        Assert.Contains(expectedError, result.ErrorMessage);
+        Assert.Equal(request.OrderedParts.Select(p => p.Path).Order(), Directory.GetFiles(tempFolder).Order());
+    }
+
+    [Theory]
+    [InlineData(19.5)]
+    [InlineData(20.1)]
+    [InlineData(23)] // parts cut without re-encoding bring hidden video along
+    public async Task MergeAsync_LengthDiffersAsInAHealthyMerge_Succeeds(double mergedSeconds)
+    {
+        var result = await TestServices.VrMergeService(FfmpegReportingSuccess(mergedSeconds, [9.4, 10.0, 19.4])).MergeAsync(TwoPartRequest(), progress: null);
+
+        Assert.True(result.Success, result.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task MergeAsync_PartOfUnknownLength_FailsWithoutRunningFfmpeg()
+    {
+        var ffmpegClient = Substitute.For<IFfmpegClient>();
+        var request = TwoPartRequest();
+        request = request with { OrderedParts = [request.OrderedParts[0], request.OrderedParts[1] with { DurationSeconds = 0 }] };
+
+        var result = await TestServices.VrMergeService(ffmpegClient).MergeAsync(request, progress: null);
+
+        Assert.False(result.Success);
+        Assert.Contains("The length of \"release_2.mp4\" is unknown", result.ErrorMessage);
+        await ffmpegClient.DidNotReceiveWithAnyArgs().ConcatWithChaptersAsync(default!, default, default);
     }
 }

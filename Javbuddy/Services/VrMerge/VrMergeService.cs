@@ -1,3 +1,4 @@
+using System.Globalization;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Movies;
@@ -15,12 +16,18 @@ public interface IVrMergeService
     /// "&lt;folder&gt;.mp4", via a "&lt;folder&gt;.merging.&lt;guid&gt;.mp4" staging name (see
     /// MovieVersionParser.MergeStagingMarker) that is removed however the run ends short of
     /// success, so a failed, cancelled or crashed run never leaves a plausible-looking file for
-    /// javinizer-go or a library scan to pick up. Source parts are left untouched.</summary>
+    /// javinizer-go or a library scan to pick up. The merged file is only kept when every part is in it to its end
+    /// (ffmpeg reports success for a truncated part). Source parts are left untouched.</summary>
     Task<VrMergeResult> MergeAsync(VrMergeRequest request, IProgress<FfmpegProgress>? progress, CancellationToken ct = default);
 }
 
 public class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJournal stagingJournal) : IVrMergeService
 {
+    /// <summary>How much of a part's end may be missing from the merged file. Healthy merges of up to 26 parts, with
+    /// video and audio of different lengths, measured under 0.1 s, however many parts there are. Not
+    /// VideoFileReplacer's 0.5 % for long files: that would let half a minute of a two-hour merge go missing.</summary>
+    private const double ToleranceSeconds = VideoFileReplacer.DurationToleranceSeconds;
+
     public async Task<VrMergeCandidate?> DetectAsync(string folderPath, CancellationToken ct = default)
     {
         if (!Directory.Exists(folderPath)) return null;
@@ -110,6 +117,12 @@ public class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJournal st
             {
                 return VrMergeResult.Failed($"\"{part.Name}\" no longer exists — it may have been moved or deleted since detection.");
             }
+
+            // Without its length neither the chapters nor the check of the merged file would be right.
+            if (part.DurationSeconds <= 0)
+            {
+                return VrMergeResult.Failed($"The length of \"{part.Name}\" is unknown, so a merged file couldn't be checked for missing video. The part may be incomplete or damaged; nothing was merged.");
+            }
         }
 
         var folderName = Path.GetFileName(request.FolderPath.TrimEnd('/', '\\'));
@@ -175,6 +188,11 @@ public class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJournal st
                 return VrMergeResult.Failed($"Merged file failed verification (expected {request.OrderedParts.Count} chapters, found {actual}).");
             }
 
+            if (await FindMissingVideoAsync(mergingPath, verifyInfo.DurationSeconds, request.OrderedParts, ct) is { } missing)
+            {
+                return VrMergeResult.Failed($"Merged file failed verification: {missing} The merged file was removed and the parts were left unchanged.");
+            }
+
             File.Move(mergingPath, outputPath);
             moved = true;
             return VrMergeResult.Ok(outputPath);
@@ -188,4 +206,44 @@ public class VrMergeService(IFfmpegClient ffmpegClient, LibraryStagingJournal st
         }
     }
 
+    /// <summary>Checks that the merged file holds every part to its end; returns what is wrong, or null. The total length
+    /// alone isn't enough: ffmpeg starts each part where the previous one claims to end, so a truncated part followed by
+    /// another leaves a gap but not a shorter file. A merged file that is longer than its parts is fine: parts cut
+    /// without re-encoding bring a few hidden seconds along.</summary>
+    private async Task<string?> FindMissingVideoAsync(string mergedPath, double mergedSeconds, IReadOnlyList<VrMergeCandidatePart> parts, CancellationToken ct)
+    {
+        var ends = new List<double>();
+        foreach (var part in parts)
+        {
+            ends.Add(ends.LastOrDefault() + part.DurationSeconds);
+        }
+
+        if (mergedSeconds < ends[^1] - ToleranceSeconds)
+        {
+            var stoppedIn = parts[ends.FindIndex(end => mergedSeconds < end - ToleranceSeconds)];
+            return string.Create(
+                CultureInfo.InvariantCulture,
+                $"it is {mergedSeconds:0.0} s long but the parts add up to {ends[^1]:0.0} s. It stops in \"{stoppedIn.Name}\", which is probably incomplete or damaged.");
+        }
+
+        var times = await ffmpegClient.ProbePacketTimesAsync(mergedPath, ends, ToleranceSeconds, ct);
+        if (times is null)
+        {
+            return "ffprobe couldn't read it to check that every part is complete.";
+        }
+
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var end = ends[i];
+            var last = times.Where(t => t < end).DefaultIfEmpty(0).Max();
+            if (end - last > ToleranceSeconds)
+            {
+                return string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"the last {end - Math.Max(last, end - parts[i].DurationSeconds):0.0} s of \"{parts[i].Name}\" are missing. That part is probably incomplete or damaged.");
+            }
+        }
+
+        return null;
+    }
 }
