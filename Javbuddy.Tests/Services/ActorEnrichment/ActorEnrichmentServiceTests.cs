@@ -158,6 +158,7 @@ public class ActorEnrichmentServiceTests
     [InlineData("Miho Tohno")]
     [InlineData("tohno miho")]
     [InlineData("通野未帆")]
+    [InlineData("通野 未帆")]
     [InlineData("Sawaguchi Miho")]
     public async Task EnrichActorAsync_SkipsAnAliasThatIsAnotherActorsName(string clash)
     {

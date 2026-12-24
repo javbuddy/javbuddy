@@ -42,7 +42,7 @@ public static class ActorWriteApiEndpoints
 
         actors.MapPost("/{id:int}/refresh", RefreshAsync)
             .WithSummary("Fill in the actor's missing profile fields, aliases and picture from the library's .nfo files")
-            .WithDescription("As Refresh on the actor's page: it reads the .nfo files and actor pictures of the actor's movies in the local library, keeps every field that already has a value, and writes nothing to the library. Finding nothing is a 422.")
+            .WithDescription("As Refresh on the actor's page: it reads the .nfo files and actor pictures of the actor's movies in the local library, keeps every field that already has a value, and writes nothing to the library. An alias another actor already has isn't added but listed in skippedAliases. Finding nothing is a 422.")
             .Produces<ActorRefresh>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)

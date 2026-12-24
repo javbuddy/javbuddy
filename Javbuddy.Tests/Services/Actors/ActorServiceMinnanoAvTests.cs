@@ -224,6 +224,7 @@ public class ActorServiceMinnanoAvTests
     [InlineData("Tohno Miho")]
     [InlineData("miho tohno")]
     [InlineData("通野未帆")]
+    [InlineData("通野 未帆")]
     [InlineData("とおのみほ")]
     [InlineData("Miho T")]
     [InlineData("Sawaguchi Miho")]

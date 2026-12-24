@@ -68,6 +68,19 @@ public class CaseInsensitiveTextTests
     }
 
     [Fact]
+    public async Task NoCase_MatchesAFunctionOverACaseInsensitiveColumn_RegardlessOfCase()
+    {
+        using var factory = new TestDbContextFactory();
+        await using var db = factory.CreateDbContext();
+        db.Actors.Add(new Actor { FirstName = "Mei Ito" });
+        await db.SaveChangesAsync();
+
+        // Postgres's replace() turns a citext column into case-sensitive text.
+        string[] names = ["meiito"];
+        Assert.True(await db.Actors.AnyAsync(a => names.Contains(DbText.NoCase(a.FirstName!.Replace(" ", "")))));
+    }
+
+    [Fact]
     public async Task NoCase_WorksWithAListOfValues()
     {
         using var factory = new TestDbContextFactory();
