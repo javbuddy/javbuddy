@@ -94,6 +94,8 @@ public class MovieRescanService(
             localFound = local.Found;
             // An .nfo that couldn't be read says nothing: what's stored stays, also where the .nfo would have replaced it.
             var nfoReadError = local.Metadata?.NfoReadError;
+            // Whether this rescan would have taken the .nfo over the stored metadata, had it been readable.
+            var keptForUnreadableNfo = false;
 
             if (local.Found)
             {
@@ -117,6 +119,7 @@ public class MovieRescanService(
                     var movie = await db.Movies.FindAsync([movieId], ct);
                     nfoApplied = false;
                     rawGenres = null;
+                    keptForUnreadableNfo = false;
                     if (movie is not null)
                     {
                         var wasMissing = movie.Status == MovieStatus.Missing;
@@ -139,6 +142,7 @@ public class MovieRescanService(
                             LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, local.Metadata);
                             LocalLibraryMetadataMapper.FillMissingRuntimeFromMedia(movie, local.Metadata);
                             nfoApplied = nfoReadError is null;
+                            keptForUnreadableNfo = nfoReadError is not null;
                             // A folder without an .nfo has no genres to offer: leave the movie's tags alone.
                             rawGenres = local.Metadata.HasNfoMetadata ? local.Metadata.Genres : null;
                         }
@@ -198,9 +202,9 @@ public class MovieRescanService(
                 if (movie is not null)
                 {
                     // Unified precedence: Local .nfo metadata takes precedence over external scrapers.
-                    // Only query javinizer-go if the movie's metadata is not sourced from Local, or would be if its .nfo
-                    // could be read: a scrape would replace the metadata that is kept until then.
-                    if (nfoReadError is null && movie.MetaSourceName is not (LocalLibraryMetadataMapper.LocalSourceName or LocalLibraryMetadataMapper.GeneratedSourceName))
+                    // Only query javinizer-go if the movie's metadata is not sourced from Local, or would be now if its .nfo
+                    // could be read. Any other movie is refreshed as with a readable .nfo, which it doesn't take either.
+                    if (!keptForUnreadableNfo && movie.MetaSourceName is not (LocalLibraryMetadataMapper.LocalSourceName or LocalLibraryMetadataMapper.GeneratedSourceName))
                     {
                         var javinizerBaseUrl = await javinizerClient.GetBaseUrlAsync(ct);
                         if (!string.IsNullOrWhiteSpace(javinizerBaseUrl))
@@ -286,7 +290,7 @@ public class MovieRescanService(
             }
             if (nfoReadError is not null)
             {
-                message += $" The .nfo of {code} couldn't be read ({nfoReadError}), so the movie's stored metadata was kept. Once the file is fixed, the next rescan reads it again.";
+                message += $" The .nfo of {code} couldn't be read ({nfoReadError}){(externalMetadataApplied ? "" : ", so the movie's stored metadata was kept")}. Once the file is fixed, the next rescan reads it again.";
             }
             if (jellyfinLinkCleared)
             {

@@ -69,7 +69,7 @@ public sealed record MovieFilePatch(
     ApiContentType? ContentType = null);
 
 /// <summary>POST /movies/{id}/rescan: what the single-movie rescan did. <c>nfoUnreadable</c>: the movie's .nfo couldn't be
-/// read, so its stored metadata was kept and <c>message</c> says why.</summary>
+/// read, so nothing was taken from it; <c>message</c> says why.</summary>
 public sealed record MovieRescan(
     int MovieId,
     bool LocalFound,

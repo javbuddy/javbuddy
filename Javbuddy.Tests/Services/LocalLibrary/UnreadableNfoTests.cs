@@ -225,6 +225,22 @@ public sealed class UnreadableNfoTests : IDisposable
         await javinizer.DidNotReceive().ScrapeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
+    // A Got movie never takes its .nfo over stored metadata, so a broken one mustn't keep it from being refreshed.
+    [Fact]
+    public async Task MovieRescan_GotMovie_IsStillRefreshedFromJavinizer()
+    {
+        var id = await AddStoredMovieAsync(MovieStatus.Got);
+        using var nfo = AddFolder("malformed");
+
+        var result = await RescanMovieAsync(id);
+
+        Assert.True(result.NfoUnreadable);
+        Assert.True(result.ExternalMetadataApplied);
+        Assert.Contains("The .nfo of ABC-123 couldn't be read", result.Message);
+        Assert.DoesNotContain("metadata was kept", result.Message);
+        Assert.Equal("Scraped", (await LoadAsync()).MetaTitle);
+    }
+
     [Theory]
     [MemberData(nameof(Kinds))]
     public async Task RefreshLocalMetadata_AfterATorrentSort_Succeeds_AndKeepsTheMetadata(string kind)
