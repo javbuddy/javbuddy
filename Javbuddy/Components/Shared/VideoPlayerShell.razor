@@ -41,7 +41,7 @@
                             }
                         </select>
                     }
-                    @if (!string.IsNullOrWhiteSpace(streamUrl))
+                    @if (!string.IsNullOrWhiteSpace(streamUrl) && isVr)
                     {
                         <button type="button"
                                 class="video-player-vr-toggle @(vrMode ? "video-player-vr-toggle-on" : null)"
@@ -272,6 +272,7 @@
     // The stream's movie's trickplay while it's being generated.
     private TrickplayGenerating? generating;
     private bool disposed;
+    private bool isVr;
     private bool vrMode;
     private string? vrProjection;
     private bool loading;
@@ -344,6 +345,7 @@
             trickplay = null;
             generating = null;
             scrubBarShown = false;
+            isVr = false;
             vrMode = false;
             vrProjection = null;
             loading = false;
@@ -588,10 +590,11 @@
 
     private void ToggleVrMode() => vrMode = !vrMode;
 
-    // A video the VR 2D viewer can unwarp opens in it, with the matching projection; the toggle still
-    // turns it off. Any other video plays flat.
+    // Only a VR video gets the toggle. One the VR 2D viewer can unwarp opens in it, with the matching
+    // projection; any other video plays flat.
     private void UseVrViewerFor(string? vrType)
     {
+        isVr = VrFormat.IsVr(vrType);
         vrProjection = VrFormat.ViewerProjection(vrType);
         vrMode = vrProjection is not null;
     }

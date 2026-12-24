@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+### Fixed
+
+- **The VR 2D button only appears for VR videos (#530).** The players offered it for every video, including flat and 3D ones. It follows the format of the version you're playing, so if it's missing on a VR video, set the format on Movie Detail.
+
 ## [0.18.0] - 2026-12-24
 
 **Updating from 0.17.x** takes one step for everyone who uses javinizer-go, and more if scripts, assistants or dashboards talk to Javbuddy. Coming from 0.16.1 or earlier, read the [0.17.0 list](#0170---2026-12-23) as well. The database is upgraded at the first start, after Javbuddy has written a pre-upgrade backup.
