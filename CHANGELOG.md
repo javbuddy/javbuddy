@@ -19,6 +19,9 @@ Conventions:
 - **Library Rescan reads the MediaInfo setting only for movies it has to probe again**, not once for every movie.
 - **Renaming, merging, deleting or ignoring a tag that many movies have uses far less memory.** Updating the movies' genre text loaded every affected movie in full, together with all of its tags. Now only the genre text is read, and only the movies whose text really changes are written.
 - **Importing or enriching many actors at once uses far less memory.** Re-matching every movie's cast, which happens when more than 25 actors change together, held every cast link of the library in memory; it now goes through the movies 500 at a time. Refreshing an actor's metadata no longer loads all of the actor's movies either, only their codes.
+- **Actors without a portrait no longer cause a library search every time they are listed.** The search box, the cast search and the merge dialog looked through the `.actors` folders of all the actor's movies on each request. Javbuddy now remembers for five minutes that there is none, so an image you put into an `.actors` folder yourself can take that long to appear. An upload, a download, a new name or a new movie still counts at once.
+- **Scanning for and importing actors is faster on large libraries.** Each name found is looked up among your actors instead of being compared with every one of them.
+- **A movie's extra images load with half the folder reads.** The `extrafanart` folder was listed twice for every image.
 
 ### Fixed
 

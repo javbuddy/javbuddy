@@ -278,6 +278,7 @@ public class ActorDiscoveryService(
 
         // 2. Consolidate candidates that share any name
         var consolidatedCandidates = ConsolidateCandidates(candidates);
+        var actorIndex = IndexActors(existingActors);
 
         var alreadyTracked = 0;
         var pendingCandidates = new List<DiscoveredActorCandidate>();
@@ -294,9 +295,10 @@ public class ActorDiscoveryService(
             progress?.Report(new TaskProgress(i + 1, totalCandidates, "Resolving headshots"));
             await Task.Yield();
 
-            var matchedActor = existingActors.FirstOrDefault(a => CandidateMatchesActor(candidate, a));
-            if (matchedActor is not null)
+            var matchedPosition = FindActor(actorIndex, existingActors, candidate);
+            if (matchedPosition >= 0)
             {
+                var matchedActor = existingActors[matchedPosition];
                 alreadyTracked++;
 
                 var changed = false;
@@ -314,6 +316,8 @@ public class ActorDiscoveryService(
 
                 if (changed)
                 {
+                    // The next candidates find the actor by the new name too.
+                    actorIndex.Add(matchedPosition, ActorIndexKeys(matchedActor));
                     existingEnriched = true;
                 }
 
@@ -376,6 +380,8 @@ public class ActorDiscoveryService(
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var initialExistingActors = await db.Actors.AsNoTracking().Where(a => a.PlaceholderMovieId == null).Include(a => a.Aliases).AsSingleQuery().ToListAsync(ct);
 
+        var actorIndex = IndexActors(initialExistingActors);
+
         var addedCandidates = new List<(int ActorId, DiscoveredActorCandidate Candidate)>();
         var addedActorIds = new List<int>();
         var importedNames = new List<string>();
@@ -395,7 +401,7 @@ public class ActorDiscoveryService(
                 await Task.Yield();
 
                 // Double-check not already tracked prior to import
-                if (initialExistingActors.Any(a => CandidateMatchesActor(candidate, a)))
+                if (FindActor(actorIndex, initialExistingActors, candidate) >= 0)
                 {
                     continue;
                 }
@@ -736,30 +742,21 @@ public class ActorDiscoveryService(
         // Narrows each candidate's possible matches to the entries sharing a name key, instead of testing it against
         // every entry so far (quadratic in the number of distinct actors). The first entry that passes the real
         // CandidateMatchesCandidate test still wins, as before.
-        var index = new Dictionary<string, List<int>>();
+        var index = new NameIndex();
 
         foreach (var c in candidates)
         {
-            var match = -1;
-            foreach (var key in LookupKeys(c))
-            {
-                if (!index.TryGetValue(key, out var positions)) continue;
-                foreach (var position in positions)
-                {
-                    if ((match < 0 || position < match) && CandidateMatchesCandidate(result[position], c)) match = position;
-                }
-            }
-
+            var match = index.FindFirst(LookupKeys(c), position => CandidateMatchesCandidate(result[position], c));
             if (match >= 0)
             {
                 result[match].MergeFrom(c);
                 // The merge can add names, so the entry is findable by them too (its old keys stay valid).
-                AddToIndex(index, match, result[match]);
+                index.Add(match, IndexKeys(result[match]));
             }
             else
             {
                 result.Add(c);
-                AddToIndex(index, result.Count - 1, c);
+                index.Add(result.Count - 1, IndexKeys(c));
             }
         }
 
@@ -795,12 +792,69 @@ public class ActorDiscoveryService(
         if (!string.IsNullOrWhiteSpace(candidate.JapaneseKana)) yield return Key("A", candidate.JapaneseKana.CompactName());
     }
 
-    private static void AddToIndex(Dictionary<string, List<int>> index, int position, DiscoveredActorCandidate entry)
+    private static NameIndex IndexActors(List<Actor> actors)
     {
-        foreach (var key in IndexKeys(entry))
+        var index = new NameIndex();
+        for (var i = 0; i < actors.Count; i++) index.Add(i, ActorIndexKeys(actors[i]));
+        return index;
+    }
+
+    /// <summary>The position of the first actor <see cref="CandidateMatchesActor"/> accepts, or -1. The index only narrows
+    /// down which actors to test, so that a scan doesn't test every candidate against every actor.</summary>
+    private static int FindActor(NameIndex index, List<Actor> actors, DiscoveredActorCandidate candidate) =>
+        index.FindFirst(ActorLookupKeys(candidate), position => CandidateMatchesActor(candidate, actors[position]));
+
+    /// <summary>The keys a tracked actor is stored under. Together with <see cref="ActorLookupKeys"/> this covers every rule
+    /// of <see cref="CandidateMatchesActor"/>: any pair that rule accepts shares at least one key, so a rule added there
+    /// needs its key here.</summary>
+    private static IEnumerable<string> ActorIndexKeys(Actor actor)
+    {
+        yield return Key("N", actor.DisplayName);
+        if (!string.IsNullOrWhiteSpace(actor.LastName))
         {
-            if (!index.TryGetValue(key, out var positions)) index[key] = positions = [];
-            if (!positions.Contains(position)) positions.Add(position);
+            yield return Key("S", actor.FirstName + "|" + actor.LastName);
+            yield return Key("R", $"{actor.FirstName} {actor.LastName}");
+        }
+        if (!string.IsNullOrWhiteSpace(actor.JapaneseNameKanji)) yield return Key("K", actor.JapaneseNameKanji.CompactName());
+        if (!string.IsNullOrWhiteSpace(actor.JapaneseNameKana)) yield return Key("A", actor.JapaneseNameKana.CompactName());
+        if (!string.IsNullOrWhiteSpace(actor.R18DevName)) yield return Key("L", actor.R18DevName);
+        foreach (var alias in actor.Aliases)
+        {
+            yield return Key("L", alias.Name);
+            yield return Key("K", alias.Name.CompactName());
+        }
+    }
+
+    private static IEnumerable<string> ActorLookupKeys(DiscoveredActorCandidate candidate) =>
+        LookupKeys(candidate).Append(Key("L", candidate.DisplayName)).Append(Key("L", candidate.RawName));
+
+    /// <summary>Positions in a list, by name key.</summary>
+    private sealed class NameIndex
+    {
+        private readonly Dictionary<string, List<int>> positionsByKey = [];
+
+        public void Add(int position, IEnumerable<string> keys)
+        {
+            foreach (var key in keys)
+            {
+                if (!positionsByKey.TryGetValue(key, out var positions)) positionsByKey[key] = positions = [];
+                if (!positions.Contains(position)) positions.Add(position);
+            }
+        }
+
+        /// <summary>The lowest position stored under any of the keys that passes the test, or -1.</summary>
+        public int FindFirst(IEnumerable<string> keys, Func<int, bool> matches)
+        {
+            var first = -1;
+            foreach (var key in keys)
+            {
+                if (!positionsByKey.TryGetValue(key, out var positions)) continue;
+                foreach (var position in positions)
+                {
+                    if ((first < 0 || position < first) && matches(position)) first = position;
+                }
+            }
+            return first;
         }
     }
 }

@@ -4,6 +4,7 @@ using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Images;
@@ -587,6 +588,91 @@ public class ActorImageCacheServiceTests
 
         Assert.Equal(ImageServingResultKind.NotFound, result.Kind);
         await client.Received(1).ResolveActorImagePathAsync("ABC-123", Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetOrCreateAsync_WithNoPortraitAnywhere_LooksInTheLibraryAgainOnlyAfterAFewMinutes()
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempCacheRoot();
+        var client = LibraryWithoutActorImages();
+        var actorId = await AddActorWithAMovieAsync(factory);
+        var time = new FakeTimeProvider();
+        var missing = new MissingActorPortraits(time);
+
+        // Each request has its own service.
+        for (var i = 0; i < 3; i++) await RequestAsync();
+        await client.Received(1).ResolveActorImagePathAsync("ABC-123", Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>());
+
+        time.Advance(MissingActorPortraits.Lifetime);
+        await RequestAsync();
+        await client.Received(2).ResolveActorImagePathAsync("ABC-123", Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>());
+
+        async Task RequestAsync()
+        {
+            var service = TestServices.ActorImageCacheService(client, cache, factory, Substitute.For<IImageCacheMaintenanceService>(), missingPortraits: missing);
+            Assert.Equal(ImageServingResultKind.NotFound, (await service.GetOrCreateAsync(actorId, ActorImageCacheService.VariantThumb)).Kind);
+        }
+    }
+
+    [Theory]
+    [InlineData("rename")]
+    [InlineData("alias")]
+    [InlineData("movie")]
+    public async Task GetOrCreateAsync_AfterAChangeToWhatThePortraitIsLookedUpBy_LooksInTheLibraryAtOnce(string change)
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempCacheRoot();
+        var client = LibraryWithoutActorImages();
+        var actorId = await AddActorWithAMovieAsync(factory);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, Substitute.For<IImageCacheMaintenanceService>());
+        await service.GetOrCreateAsync(actorId, ActorImageCacheService.VariantThumb);
+        client.ClearReceivedCalls();
+
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var actor = await db.Actors.SingleAsync();
+            if (change == "rename") actor.FirstName = "Renamed";
+            if (change == "alias") db.ActorAliases.Add(new ActorAlias { ActorId = actorId, Name = "Other Name" });
+            if (change == "movie") db.MovieActors.Add(new MovieActor { ActorId = actorId, Movie = new Movie { Code = "NEW-001" } });
+            await db.SaveChangesAsync();
+        }
+        await service.GetOrCreateAsync(actorId, ActorImageCacheService.VariantThumb);
+
+        await client.Received(1).ResolveActorImagePathAsync("ABC-123", Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GetOrCreateAsync_APortraitDownloadedAfterNoneWasFound_IsServedAtOnce()
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempCacheRoot();
+        var actorId = await AddActorWithAMovieAsync(factory);
+        var service = TestServices.ActorImageCacheService(LibraryWithoutActorImages(), cache, factory, Substitute.For<IImageCacheMaintenanceService>(), ServingASampleImage());
+        Assert.Equal(ImageServingResultKind.NotFound, (await service.GetOrCreateAsync(actorId, ActorImageCacheService.VariantThumb)).Kind);
+
+        var (thumb, _) = await service.DownloadAndCacheRemoteImageAsync(actorId, "https://pics.dmm.co.jp/mono/actjpgs/araki_noa.jpg");
+
+        Assert.NotNull(thumb);
+        Assert.Equal(thumb, (await service.GetOrCreateAsync(actorId, ActorImageCacheService.VariantThumb)).FilePath);
+        // Also when the file has to be restored from the stored source, which the remembered answer mustn't prevent.
+        File.Delete(thumb);
+        Assert.Equal(thumb, (await service.GetOrCreateAsync(actorId, ActorImageCacheService.VariantThumb)).FilePath);
+    }
+
+    [Fact]
+    public async Task GetOrCreateBothAsync_LooksInTheLibrary_EvenWhenNoneWasFoundJustBefore()
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempCacheRoot();
+        var client = LibraryWithoutActorImages();
+        var actorId = await AddActorWithAMovieAsync(factory);
+        var service = TestServices.ActorImageCacheService(client, cache, factory, Substitute.For<IImageCacheMaintenanceService>());
+        await service.GetOrCreateAsync(actorId, ActorImageCacheService.VariantThumb);
+
+        await service.GetOrCreateBothAsync(actorId);
+
+        await client.Received(2).ResolveActorImagePathAsync("ABC-123", Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

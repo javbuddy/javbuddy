@@ -40,6 +40,10 @@ public interface ILocalLibraryClient
     /// with an unvalidated path.</summary>
     Task<string?> ResolveLiveExtraFanartFilePathAsync(string code, string fileName, CancellationToken ct = default);
 
+    /// <summary>The absolute path of the image at this position in <see cref="ListExtraFanartFileNamesAsync"/>'s order, from
+    /// a single listing of the folder. Null if there is none.</summary>
+    Task<string?> ResolveExtraFanartFilePathAsync(string code, int index, CancellationToken ct = default);
+
     /// <summary>Resolves the absolute path to an actor's image inside the movie's local ".actors"
     /// subfolder (e.g. ".actors\Nagase Yui.jpg"), matched case-insensitively against actorName by
     /// file stem, any of the supported image extensions. Null if no local folder/".actors"
@@ -134,19 +138,22 @@ public class LocalLibraryClient(
         return null;
     }
 
-    public async Task<List<string>> ListExtraFanartFileNamesAsync(string code, CancellationToken ct = default)
+    public async Task<List<string>> ListExtraFanartFileNamesAsync(string code, CancellationToken ct = default) =>
+        (await ListExtraFanartFilesAsync(code, ct)).Select(path => Path.GetFileName(path)).ToList();
+
+    public async Task<string?> ResolveExtraFanartFilePathAsync(string code, int index, CancellationToken ct = default) =>
+        index < 0 ? null : (await ListExtraFanartFilesAsync(code, ct)).ElementAtOrDefault(index);
+
+    private async Task<List<string>> ListExtraFanartFilesAsync(string code, CancellationToken ct)
     {
         var folder = await folderResolver.ResolveMovieFolderPathAsync(code, ct);
-        if (folder is null) return new List<string>();
+        if (folder is null) return [];
 
         var extraFanartFolder = Path.Combine(folder, MovieFolderFiles.ExtraFanartFolderName);
-        if (!Directory.Exists(extraFanartFolder)) return new List<string>();
+        if (!Directory.Exists(extraFanartFolder)) return [];
 
         return MovieFolderFiles.EnumerateExtraFanartFiles(extraFanartFolder)
-            .Select(Path.GetFileName)
-            .Where(name => !string.IsNullOrEmpty(name))
-            .Select(name => name!)
-            .OrderBy(name => name, Comparer<string>.Create(NaturalCompare))
+            .OrderBy(path => Path.GetFileName(path), Comparer<string>.Create(NaturalCompare))
             .ToList();
     }
 
