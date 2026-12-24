@@ -134,6 +134,51 @@ public class ActorPhotosLoadingTests(E2EFixture fixture)
         }, connection);
     }
 
+    // The server already uses the new width by then, but the page's position is still one in the old layout (#489).
+    [Theory]
+    [InlineData(1000)]
+    [InlineData(1440)] // resized back while the connection is down
+    public Task ConnectionLostDuringAResize_KeepsThePhotosOnScreen(int widthAfterwards)
+    {
+        var connection = new CircuitConnection();
+        return WithLargeGalleryAsync($"GalleryResizeLost{widthAfterwards}", 1440, false, async (page, _, _) =>
+        {
+            await ScrollToAsync(page, 0.5);
+            await WaitForVisiblePhotosAsync(page);
+            await AssertLayoutMatchesAsync(page);
+            var photo = await TopPhotoAsync(page);
+
+            var sent = connection.DropRepliesUntilSent("OnLayoutMetricsChanged");
+            await page.SetViewportSizeAsync(1000, 900);
+            await sent;
+            // Time for the server to act on it.
+            await Task.Delay(500);
+            await connection.CloseAsync();
+            await Expect(page.Locator("#components-reconnect-modal")).ToBeVisibleAsync();
+            await page.SetViewportSizeAsync(widthAfterwards, 900);
+            connection.Restore();
+            await Expect(page.Locator("#components-reconnect-modal")).Not.ToBeVisibleAsync(new() { Timeout = 20000 });
+
+            await WaitForPhotoOnScreenAsync(page, photo);
+            await AssertLayoutMatchesAsync(page);
+            await WaitForPhotoOnScreenAsync(page, photo);
+        }, connection);
+    }
+
+    // Five squares are a hair too wide for this grid, but Chromium rounds after scaling and would fit them (#489).
+    [Fact]
+    public Task ScaledDisplay_BreaksRowsWhereTheServerDoes() =>
+        WithLargeGalleryAsync("GalleryScaled", 1440, false, async (page, _, _) =>
+        {
+            var height = await TotalHeightAsync(page);
+            await page.AddStyleTagAsync(new() { Content = ".actor-photos-timeline { width: 1115.98px; }" });
+            await Expect(page.Locator($".actor-photos-timeline[data-total-height='{height}']")).ToHaveCountAsync(0);
+            await AssertLayoutMatchesAsync(page);
+            await ScrollToAsync(page, 0.5);
+            await WaitForVisiblePhotosAsync(page);
+            await AssertLayoutMatchesAsync(page);
+        }, displayScale: "1.1", aspectRatio: 1);
+
     [Fact]
     public Task ScrollingWhileALayoutIsReported_IsKept()
     {
@@ -173,13 +218,14 @@ public class ActorPhotosLoadingTests(E2EFixture fixture)
 
     private async Task WithLargeGalleryAsync(
         string actorName, int viewportWidth, bool withoutObserver, Func<IPage, string, ConcurrentQueue<string>, Task> test,
-        CircuitConnection? connection = null)
+        CircuitConnection? connection = null, string? displayScale = null, double? aspectRatio = null)
     {
         fixture.ResetFakes();
         var actor = await DbSeeding.SeedActorAsync(fixture.DbFactory, actorName);
         var cache = fixture.App.Services.GetRequiredService<ILocalImageCache>();
         var images = new List<(Guid StorageId, double AspectRatio)>();
         var imagePaths = new List<string>();
+        IBrowser? scaledBrowser = null;
         try
         {
             // 200 and 367 don't divide evenly by the height, like most real photos.
@@ -194,12 +240,27 @@ public class ActorPhotosLoadingTests(E2EFixture fixture)
                 using var image = SKImage.FromBitmap(bitmap);
                 using var encoded = image.Encode(SKEncodedImageFormat.Webp, 80);
                 await File.WriteAllBytesAsync(path, encoded.ToArray());
-                images.Add((storageId, width / 300d));
+                images.Add((storageId, aspectRatio ?? width / 300d));
             }
             await DbSeeding.SeedActorPhotosAsync(fixture.DbFactory, actor.Id, PhotoCount, images);
 
-            var page = await fixture.NewPageAsync();
-            await page.SetViewportSizeAsync(viewportWidth, 900);
+            IPage page;
+            if (displayScale is { } scale)
+            {
+                // The context's DeviceScaleFactor doesn't change how Chromium rounds its layout; a scaled display does,
+                // like zoom. A set viewport would undo it.
+                scaledBrowser = await fixture.Browser.BrowserType.LaunchAsync(new()
+                {
+                    ExecutablePath = Environment.GetEnvironmentVariable("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH") is { Length: > 0 } path ? path : null,
+                    Args = [$"--force-device-scale-factor={scale}", $"--window-size={viewportWidth},900"],
+                });
+                page = await scaledBrowser.NewPageAsync(new() { BaseURL = fixture.App.ServerAddress, ViewportSize = ViewportSize.NoViewport });
+            }
+            else
+            {
+                page = await fixture.NewPageAsync();
+                await page.SetViewportSizeAsync(viewportWidth, 900);
+            }
             if (connection is not null) await connection.AttachAsync(page);
             if (withoutObserver) await page.AddInitScriptAsync("delete window.IntersectionObserver;");
             var errors = new ConcurrentQueue<string>();
@@ -222,6 +283,7 @@ public class ActorPhotosLoadingTests(E2EFixture fixture)
         finally
         {
             await fixture.CloseOpenPagesAsync();
+            if (scaledBrowser is not null) await scaledBrowser.DisposeAsync();
             await using var db = await fixture.DbFactory.CreateDbContextAsync();
             await db.ActorPhotos.Where(p => p.ActorId == actor.Id).ExecuteDeleteAsync();
             await db.Actors.Where(a => a.Id == actor.Id).ExecuteDeleteAsync();

@@ -123,12 +123,12 @@ else
                     </h2>
                     <div class="actor-photos-justified-grid @(section.IsCut ? "is-cut" : "")"
                          style="padding-top: @Px(section.SpaceAbove)px; padding-bottom: @Px(section.SpaceBelow)px;">
-                        @foreach (var photo in section.Photos)
+                        @for (var i = 0; i < section.Photos.Count; i++)
                         {
-                            var current = photo;
+                            var current = section.Photos[i];
                             <div class="actor-photo-tile"
                                  @key="current.Id"
-                                 style="--ar: @(current.AspectRatio.ToString("0.####", CultureInfo.InvariantCulture));"
+                                 style="--ar: @(current.AspectRatio.ToString("0.####", CultureInfo.InvariantCulture)); @(section.Tiles is null ? null : FlexBasis(section.Tiles[i]))"
                                  @onclick="() => OpenLightbox(current)">
                                 <img class="actor-photo-tile-img"
                                      data-src="@($"/actor-photo/{current.Id}/thumb")"
@@ -243,10 +243,15 @@ else
 
     private sealed record TimelineGroup(string PeriodHeading, List<GlobalActorPhotoItem> Photos);
 
+    // Tiles is null until the browser has reported its layout; the CSS sizes the tiles then.
     private sealed record RenderedSection(
-        TimelineGroup Group, IReadOnlyList<GlobalActorPhotoItem> Photos, double SpaceAbove, double SpaceBelow, bool IsCut);
+        TimelineGroup Group, IReadOnlyList<GlobalActorPhotoItem> Photos, double SpaceAbove, double SpaceBelow, bool IsCut,
+        IReadOnlyList<JustifiedGridTile>? Tiles);
 
     private static string Px(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+
+    private static string FlexBasis(JustifiedGridTile tile) =>
+        string.Create(CultureInfo.InvariantCulture, $"flex-basis: calc({tile.Percent:0.#####}% - {tile.Inset:0.###}px);");
 
     protected override async Task OnInitializedAsync()
     {
@@ -390,7 +395,8 @@ else
         var overscan = Math.Max(MinOverscanPx, viewportHeight * 1.5);
         window = layout.Slice(viewportTop - overscan, viewportTop + viewportHeight + overscan);
         RenderedSections = [.. window.Sections.Select(s => new RenderedSection(
-            timelineGroups[s.Group], timelineGroups[s.Group].Photos.GetRange(s.Start, s.Count), s.SpaceAbove, s.SpaceBelow, s.IsCut))];
+            timelineGroups[s.Group], timelineGroups[s.Group].Photos.GetRange(s.Start, s.Count), s.SpaceAbove, s.SpaceBelow, s.IsCut,
+            layout.TilesOf(s)))];
     }
 
     private List<RenderedSection> FirstPhotos()
@@ -401,7 +407,7 @@ else
         {
             if (remaining <= 0) break;
             var count = Math.Min(remaining, group.Photos.Count);
-            sections.Add(new RenderedSection(group, group.Photos.GetRange(0, count), 0, 0, count < group.Photos.Count));
+            sections.Add(new RenderedSection(group, group.Photos.GetRange(0, count), 0, 0, count < group.Photos.Count, null));
             remaining -= count;
         }
         return sections;
@@ -425,15 +431,28 @@ else
     }
 
     /// <summary>The browser measured a new layout (the first one, a resize or another size). Returns where the
-    /// viewport has to move to so it keeps showing the photos it showed at <paramref name="top"/>.</summary>
+    /// viewport has to move to so it keeps showing the photos it showed at <paramref name="top"/>.
+    /// <paramref name="confirmed"/>: the metrics (in the same order) of the layout <paramref name="top"/> is measured
+    /// in, the last one the browser got an answer for. When the connection dropped before the answer, that's not the
+    /// layout in use here (#489).</summary>
     [JSInvokable]
-    public double OnLayoutMetricsChanged(double width, double headingHeight, double sectionGap, double tileHeight, double top, double height)
+    public double OnLayoutMetricsChanged(
+        double width, double headingHeight, double sectionGap, double tileHeight, double top, double height, double[]? confirmed)
     {
-        if (disposed || !(width > 0 && headingHeight >= 0 && sectionGap >= 0 && tileHeight > 0)
-            || !double.IsFinite(width + headingHeight + sectionGap + tileHeight) || !TrySetViewport(top, height)) return top;
+        var measured = new JustifiedGridMetrics(width, headingHeight, sectionGap, tileHeight);
+        if (disposed || !IsUsable(measured) || !TrySetViewport(top, height)) return top;
+
+        if (confirmed is [var oldWidth, var oldHeadingHeight, var oldSectionGap, var oldTileHeight]
+            && new JustifiedGridMetrics(oldWidth, oldHeadingHeight, oldSectionGap, oldTileHeight) is var old
+            && old != metrics && IsUsable(old))
+        {
+            metrics = old;
+            layout = CreateLayout();
+            keptAnchor = null;
+        }
 
         var previous = layout;
-        metrics = new JustifiedGridMetrics(width, headingHeight, sectionGap, tileHeight);
+        metrics = measured;
         layout = CreateLayout()!;
         if (previous is not null && top > 0)
         {
@@ -445,6 +464,10 @@ else
         StateHasChanged();
         return viewportTop;
     }
+
+    private static bool IsUsable(JustifiedGridMetrics m) =>
+        m.Width > 0 && m.HeadingHeight >= 0 && m.SectionGap >= 0 && m.TileHeight > 0
+        && double.IsFinite(m.Width + m.HeadingHeight + m.SectionGap + m.TileHeight);
 
     private IReadOnlyList<TimelineGroup> GetTimelineGroups()
     {
