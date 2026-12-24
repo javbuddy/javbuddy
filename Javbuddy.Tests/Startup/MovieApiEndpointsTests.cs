@@ -511,7 +511,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
 
         var response = await PostJsonAsync(Client(), "/api/v1/movies/query", $$$"""{"filter":{"{{{list}}}":[987654,{{{known}}},{{{other}}},987654]}}""");
 
-        await AssertUnknownAsync(response, $"filter.{list}", $"No {kind} has the ids 987654, {other}.");
+        await AssertUnknownAsync(response, $"filter.{list}", $"No {kind} has the ids 987654, {other}." + (kind == "actor tag" ? " A tag that isn't an actor tag can't be used here." : ""));
     }
 
     [Fact]
@@ -521,7 +521,7 @@ public sealed class MovieApiEndpointsTests(ApiAppFactory factory) : IClassFixtur
 
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         await AssertUnknownAsync(response, "filter.actorIds", "No actor has the id 987654.");
-        Assert.Equal("No actor tag has the id 987653.", problem.RootElement.GetProperty("errors").GetProperty("filter.actorTagIds")[0].GetString());
+        Assert.Equal("No actor tag has the id 987653. A tag that isn't an actor tag can't be used here.", problem.RootElement.GetProperty("errors").GetProperty("filter.actorTagIds")[0].GetString());
     }
 
     [Fact]

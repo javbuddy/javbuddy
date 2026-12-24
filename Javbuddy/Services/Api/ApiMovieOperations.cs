@@ -117,17 +117,18 @@ public static class ApiMovieOperations
             return;
         }
         await CheckAsync("actor", "filter.actorIds", filter.ActorIds, "filter.excludedActorIds", filter.ExcludedActorIds, actors.GetUnknownIdsAsync);
-        await CheckAsync("actor tag", "filter.actorTagIds", filter.ActorTagIds, "filter.excludedActorTagIds", filter.ExcludedActorTagIds, tags.GetUnknownActorTagIdsAsync);
+        await CheckAsync("actor tag", "filter.actorTagIds", filter.ActorTagIds, "filter.excludedActorTagIds", filter.ExcludedActorTagIds, tags.GetUnknownActorTagIdsAsync,
+            " A tag that isn't an actor tag can't be used here.");
 
         async Task CheckAsync(string kind, string includedField, IReadOnlyList<int>? included, string excludedField, IReadOnlyList<int>? excluded,
-            Func<IReadOnlyCollection<int>, CancellationToken, Task<IReadOnlyList<int>>> findUnknown)
+            Func<IReadOnlyCollection<int>, CancellationToken, Task<IReadOnlyList<int>>> findUnknown, string hint = "")
         {
             int[] sent = [.. (included ?? []).Concat(excluded ?? []).Distinct()];
             if (sent.Length == 0)
             {
                 return;
             }
-            var unknown = await findUnknown(sent, ct);
+            var unknown = (await findUnknown(sent, ct)).ToHashSet();
             Add(includedField, included);
             Add(excludedField, excluded);
 
@@ -136,7 +137,7 @@ public static class ApiMovieOperations
                 int[] missing = [.. (ids ?? []).Distinct().Where(unknown.Contains)];
                 if (missing.Length > 0)
                 {
-                    errors[field] = [UnknownIds(kind, missing)];
+                    errors[field] = [UnknownIds(kind, missing) + hint];
                 }
             }
         }

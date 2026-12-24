@@ -141,9 +141,10 @@ public interface IActorService
     Task<Actor?> GetByIdAsync(int id, CancellationToken ct = default);
 
     /// <summary>Whether there's an actor with this id, without loading it.</summary>
+    Task<bool> ExistsAsync(int id, CancellationToken ct = default);
+
     /// <summary>Those of <paramref name="ids"/> no actor has, once each, in the order given.</summary>
     Task<IReadOnlyList<int>> GetUnknownIdsAsync(IReadOnlyCollection<int> ids, CancellationToken ct = default);
-    Task<bool> ExistsAsync(int id, CancellationToken ct = default);
     Task<ActorOperationResult> UpdateAsync(ActorUpdateModel model, CancellationToken ct = default);
     Task DeleteAsync(int id, CancellationToken ct = default);
     Task<bool> HasImageAsync(int actorId, CancellationToken ct = default);

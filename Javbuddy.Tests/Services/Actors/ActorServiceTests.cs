@@ -41,6 +41,24 @@ public class ActorServiceTests
 
         Assert.Equal([actor.Id + 2, actor.Id + 1], await service.GetUnknownIdsAsync([actor.Id + 2, actor.Id, actor.Id + 1, actor.Id + 2]));
         Assert.Empty(await service.GetUnknownIdsAsync([actor.Id]));
+        Assert.Equal([0, -1], await service.GetUnknownIdsAsync([0, actor.Id, -1, 0]));
+    }
+
+    [Fact]
+    public async Task GetUnknownIdsAsync_TakesMoreIdsThanAStatementHasParameters()
+    {
+        using var factory = new TestDbContextFactory();
+        var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Actors.Add(actor);
+            await db.SaveChangesAsync();
+        }
+
+        var unknown = await TestServices.ActorService(factory).GetUnknownIdsAsync([.. Enumerable.Range(actor.Id, 70_000)]);
+
+        Assert.Equal(69_999, unknown.Count);
+        Assert.DoesNotContain(actor.Id, unknown);
     }
 
     [Fact]
