@@ -39,7 +39,7 @@ Tests never read files from your machine: they build their own fixtures in a tem
 `Javbuddy.Tests/Snapshots/` holds the public contract as files: `openapi.json` (the routes and schemas of `/api/v1`) and `mcp-tools.json` (every MCP tool with its arguments, result fields and hints, the ones behind `Mcp__AllowDestructive=true` listed apart). `ContractSnapshotTests` fails when the app no longer matches them and lists what differs, in two groups:
 
 - **Added**: a new route, response field, optional parameter or tool. Fine to accept.
-- **Removed or changed**: breaks clients, and [Compatibility](docs/compatibility.md) rules it out within a major version unless it only allows more than before. Undo it, or keep the old form next to the new one.
+- **Removed or changed**: breaks clients, and [Compatibility](docs/compatibility.md) rules it out within a major version, unless clients can't notice: a request may now hold more than before, a response field is never null any more, or a new status code only answers requests that were refused before. Otherwise undo it, or keep the old form next to the new one.
 
 If every difference is intended, rewrite the files and commit them with your change:
 
@@ -48,7 +48,7 @@ JAVBUDDY_UPDATE_SNAPSHOTS=1 dotnet test Javbuddy.Tests/Javbuddy.Tests.csproj --f
 git diff Javbuddy.Tests/Snapshots
 ```
 
-CI only compares; it refuses to rewrite them. Descriptions, summaries, tags and order are left out of the files, so rewording a description needs no update. A rule that only a description states (the values `sort` takes, "one of these" arguments) isn't checked here either, so take care when you change one. Renaming a C# contract record renames its schema and shows as removed and added; that's fine when its fields stay the same.
+CI only compares; it refuses to rewrite them. Descriptions, summaries, tags and order are left out of the files, so rewording a description needs no update. A rule that only a description states (the values a query parameter such as `sort` takes, the largest `take`, a default, "one of these" arguments) isn't checked here either, so take care when you change one. Renaming a C# contract record renames its schema and shows as removed and added; that's fine when its fields stay the same.
 
 ### Package lock file
 

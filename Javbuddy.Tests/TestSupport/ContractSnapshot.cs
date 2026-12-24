@@ -23,8 +23,9 @@ internal static class ContractSnapshot
     };
 
     /// <summary>Objects whose members each stand on their own, so one more changes nothing for a client. A new member of
-    /// any other object (a <c>maximum</c>, a <c>requestBody</c>) says something new about what was there already.</summary>
-    private static readonly HashSet<string> Collections = ["paths", "schemas", "securitySchemes", "properties", "responses", "content", "tools", "destructiveTools"];
+    /// any other object (a <c>maximum</c>, a <c>requestBody</c>) says something new about what was there already. So does a
+    /// new status code: docs/compatibility.md allows one only for a request that wasn't accepted before.</summary>
+    private static readonly HashSet<string> Collections = ["paths", "schemas", "securitySchemes", "properties", "content", "tools", "destructiveTools"];
 
     /// <summary>What a schema or an operation leaves out when it's empty.</summary>
     private static readonly HashSet<string> LeftOutWhenEmpty = ["properties", "parameters", "required"];
@@ -56,7 +57,7 @@ internal static class ContractSnapshot
         var text = $"The public contract differs from Javbuddy.Tests/Snapshots/{fileName}.\n";
         if (differences.Breaking.Count > 0)
         {
-            text += $"\nREMOVED OR CHANGED. A renamed field shows as one removed and one added. This breaks clients, and docs/compatibility.md rules it out within a major version, unless it only allows more than before (a larger limit, a request field no longer required). Otherwise undo it:\n{Lines(differences.Breaking)}\n";
+            text += $"\nREMOVED OR CHANGED. A renamed field shows as one removed and one added. This breaks clients, and docs/compatibility.md rules it out within a major version, unless clients can't notice: a request may now hold more than before (a larger limit, a field no longer required), a response field is never null any more, a new status code only answers requests that were refused before, or only a schema's name changed. Otherwise undo it:\n{Lines(differences.Breaking)}\n";
         }
         if (differences.Added.Count > 0)
         {
@@ -128,6 +129,14 @@ internal static class ContractSnapshot
                 {
                     Compare(place, key, name, oldValue, newValue, differences);
                 }
+            }
+        }
+        else if (before is JsonArray oldParts && after is JsonArray newParts && oldParts.Count == newParts.Count && oldParts.Concat(newParts).All(part => part is JsonObject))
+        {
+            // The alternatives of a oneOf, in the same order on both sides since they're sorted.
+            for (var i = 0; i < oldParts.Count; i++)
+            {
+                Compare($"{where}[{i}]", parentKey, key, oldParts[i], newParts[i], differences);
             }
         }
         else if (!JsonNode.DeepEquals(before, after))

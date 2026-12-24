@@ -7,6 +7,7 @@ public sealed class ContractSnapshotCompareTests
 {
     private const string Response = """{"schemas":{"Movie":{"required":["id"],"properties":{"id":{"type":"integer"},"description":{"type":"string"}}}}}""";
     private const string Request = """{"schemas":{"Body":{"additionalProperties":false,"properties":{"sort":{"enum":["code"]}}}}}""";
+    private const string NullableRequest = """{"schemas":{"Body":{"additionalProperties":false,"properties":{"sort":{"oneOf":[{"enum":["code"],"type":"string"},{"type":"null"}]}}}}}""";
     private const string Route = """{"paths":{"/movies":{"get":{"responses":{"200":{}}}}}}""";
 
     [Theory]
@@ -23,9 +24,12 @@ public sealed class ContractSnapshotCompareTests
     [InlineData(Request, "[\"code\"]", "[\"code\",\"title\"]", 0, 1)]
     [InlineData(Request, "[\"code\"]", "[\"title\"]", 1, 1)]
     [InlineData(Request, "\"enum\"", "\"maxLength\":5,\"enum\"", 1, 0)]
-    // Routes: a method, a status or an optional parameter may be added, not a required parameter.
+    [InlineData(NullableRequest, "[\"code\"]", "[\"code\",\"title\"]", 0, 1)]
+    [InlineData(NullableRequest, "[\"code\"]", "[\"title\"]", 1, 1)]
+    [InlineData(NullableRequest, ",{\"type\":\"null\"}", "", 1, 0)]
+    // Routes: a method or an optional parameter may be added, not a required parameter, nor a status an accepted request may now get.
     [InlineData(Route, "\"get\":{", "\"post\":{},\"get\":{", 0, 1)]
-    [InlineData(Route, "\"200\":{}", "\"200\":{},\"404\":{}", 0, 1)]
+    [InlineData(Route, "\"200\":{}", "\"200\":{},\"404\":{}", 1, 0)]
     [InlineData(Route, "\"responses\"", "\"parameters\":[{\"name\":\"q\",\"in\":\"query\"}],\"responses\"", 0, 1)]
     [InlineData(Route, "\"responses\"", "\"parameters\":[{\"name\":\"q\",\"in\":\"query\",\"required\":true}],\"responses\"", 1, 0)]
     // Prose and order say nothing about the wire.
