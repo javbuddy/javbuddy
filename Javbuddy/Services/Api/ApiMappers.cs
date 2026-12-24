@@ -40,11 +40,12 @@ public static partial class ApiMappers
             report.Messages,
             [.. integrations.Select(i => new IntegrationHealth(i.Name, i.Configured, i.Configured && i.Success, i.Message, i.Url, i.Version))]);
 
-    public static TaskList ToTaskList(ScheduledTaskOverview overview) =>
-        new([.. overview.Rows.Select(ToTaskItem)], [.. overview.History.Select(ToTaskRun)]);
+    public static TaskList ToTaskList(ScheduledTaskOverview overview, ApiTaskSlugs slugs) =>
+        new([.. overview.Rows.Select(row => ToTaskItem(row, slugs.SlugOf(row.Name)))],
+            [.. overview.History.Select(run => ToTaskRun(run, slugs.SlugOf(run.TaskName)))]);
 
-    public static TaskItem ToTaskItem(ScheduledTaskRow row) => new(
-        ApiTaskSlugs.ToSlug(row.Name),
+    public static TaskItem ToTaskItem(ScheduledTaskRow row, string slug) => new(
+        slug,
         row.Name,
         row.Description,
         (long)row.Interval.TotalSeconds,
@@ -53,9 +54,9 @@ public static partial class ApiMappers
         Utc(row.NextExecution),
         ToTaskRunOutcome(row.LastOutcome));
 
-    public static TaskRun ToTaskRun(ScheduledTaskRun run) => new(
+    public static TaskRun ToTaskRun(ScheduledTaskRun run, string slug) => new(
         run.Id,
-        ApiTaskSlugs.ToSlug(run.TaskName),
+        slug,
         run.TaskName,
         ToTaskRunStatus(run),
         Utc(run.QueuedAt),
@@ -82,11 +83,11 @@ public static partial class ApiMappers
         _ => TaskRunOutcome.Failed,
     };
 
-    public static TaskDetail ToTaskDetail(string taskName, ScheduledTaskRunState state) => new(
-        ApiTaskSlugs.ToSlug(taskName),
+    public static TaskDetail ToTaskDetail(string slug, string taskName, ScheduledTaskRunState state) => new(
+        slug,
         taskName,
-        state.Latest is { } latest ? ToTaskRun(latest) : null,
-        state.LastCompleted is { } lastCompleted ? ToTaskRun(lastCompleted) : null);
+        state.Latest is { } latest ? ToTaskRun(latest, slug) : null,
+        state.LastCompleted is { } lastCompleted ? ToTaskRun(lastCompleted, slug) : null);
 
     public static DiskSpaceItem ToDiskSpaceItem(DiskSpaceInfo info) =>
         new(info.Name ?? info.Label ?? "Storage", info.FreeBytes, info.TotalBytes, info.UsedBytes);

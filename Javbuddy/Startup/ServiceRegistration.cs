@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Javbuddy.Data;
 using Javbuddy.Services.ActorEnrichment;
 using Javbuddy.Services.ActorEnrichment.Sources;
@@ -470,6 +471,10 @@ public static class ServiceRegistration
         // A minimal-API binding failure throws, so the API branch (ApiBindingErrors) can answer it as a field-level
         // ValidationProblem; Program.cs keeps it a bare 400 elsewhere.
         services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
+        // A field a body's type doesn't have is refused, so a misspelled one can't pass for one left out (a mistyped
+        // filter would select everything). These options are only the minimal APIs' own: of the app's routes, only the
+        // API's read a JSON body, and the integration clients, stored JSON and MCP each have their own options.
+        services.ConfigureHttpJsonOptions(options => options.SerializerOptions.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow);
         services.AddApiDocs();
         services.AddJavbuddyMcp(configuration);
 

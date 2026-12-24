@@ -19,6 +19,7 @@ public class LibraryImportTests : BunitContext
     private sealed class GatedRescanTask(Task gate) : IScheduledTask
     {
         public string Name => TaskName;
+        public string Slug => Name.ToLowerInvariant().Replace(' ', '-');
         public string Description => "";
         public TimeSpan GetInterval() => TimeSpan.FromHours(1);
 
@@ -106,7 +107,7 @@ public class LibraryImportTests : BunitContext
     {
         Assert.Empty(Render<LibraryImport>().FindAll(".import-unreachable"));
 
-        library.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns(["/media/jav"]);
+        library.SetUnreachableFolders("/media/jav");
         var warning = Render<LibraryImport>().Find(".import-unreachable");
 
         Assert.Equal("/media/jav", warning.QuerySelector("code")!.TextContent);

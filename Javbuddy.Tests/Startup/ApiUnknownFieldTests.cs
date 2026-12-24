@@ -1,0 +1,217 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Javbuddy.Data;
+using Javbuddy.Models;
+using Javbuddy.Services.Api;
+using Javbuddy.Services.Nfo;
+using Javbuddy.Startup.Api;
+using Javbuddy.Tests.TestSupport;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Metadata;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using HttpJsonOptions = Microsoft.AspNetCore.Http.Json.JsonOptions;
+
+namespace Javbuddy.Tests.Startup;
+
+/// <summary>A field the contract doesn't have, anywhere in a JSON body, is a 400 naming it on every /api/v1 route that
+/// takes one. The routes and their body types come from the app's endpoint list, so a new route is covered as soon as
+/// it's mapped.</summary>
+public sealed partial class ApiUnknownFieldTests(ApiAppFactory factory) : IClassFixture<ApiAppFactory>
+{
+    private const string Unknown = "notAField";
+
+    private HttpClient Client()
+    {
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Api-Key", ApiAppFactory.Key);
+        return client;
+    }
+
+    private static StringContent Body(string json) => new(json, Encoding.UTF8, "application/json");
+
+    private async Task<T> SeedAsync<T>(T entity) where T : class
+    {
+        await using var db = await factory.Services.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContextAsync();
+        db.Add(entity);
+        await db.SaveChangesAsync();
+        return entity;
+    }
+
+    private static async Task<JsonElement> ErrorsAsync(HttpResponseMessage response, string request)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.True(response.StatusCode == HttpStatusCode.BadRequest, $"{request} answered {(int)response.StatusCode}: {body}");
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        using var problem = JsonDocument.Parse(body);
+        return problem.RootElement.GetProperty("errors").Clone();
+    }
+
+    /// <summary>Every /api/v1 route and method that takes a JSON body, with the body's type.</summary>
+    private List<(string Method, string Pattern, Type Body)> JsonBodyRoutes() =>
+        [.. from endpoint in factory.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            where endpoint.RoutePattern.RawText?.StartsWith("/api/v1/", StringComparison.Ordinal) == true
+            let accepts = endpoint.Metadata.GetMetadata<IAcceptsMetadata>()
+            where accepts?.RequestType is not null && accepts.ContentTypes.Contains("application/json")
+            from method in endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods
+            select (method, endpoint.RoutePattern.RawText!, accepts.RequestType!)];
+
+    /// <summary>Bodies of <paramref name="type"/> with one unknown field each: at the top, and in every object the type
+    /// holds, however deep, with the path a 400 names it by.</summary>
+    private static IEnumerable<(string Field, JsonObject Body)> BodiesWithAnUnknownField(Type type)
+    {
+        yield return (Unknown, new JsonObject { [Unknown] = 1 });
+        foreach (var property in type.GetProperties())
+        {
+            var name = JsonNamingPolicy.CamelCase.ConvertName(property.Name);
+            if (IsContract(property.PropertyType))
+            {
+                foreach (var (field, body) in BodiesWithAnUnknownField(property.PropertyType))
+                {
+                    yield return ($"{name}.{field}", new JsonObject { [name] = body });
+                }
+            }
+            else if (property.PropertyType.IsGenericType && property.PropertyType.GetGenericArguments() is [var item] && IsContract(item))
+            {
+                foreach (var (field, body) in BodiesWithAnUnknownField(item))
+                {
+                    yield return ($"{name}[0].{field}", new JsonObject { [name] = new JsonArray(body) });
+                }
+            }
+        }
+    }
+
+    private static bool IsContract(Type type) => type.IsClass && type.Namespace == typeof(MovieQueryFilter).Namespace;
+
+    [GeneratedRegex(@"\{(?<name>\w+)[^}]*\}")]
+    private static partial Regex RouteParameter();
+
+    [Fact]
+    public async Task EveryRouteWithAJsonBody_RefusesAnUnknownField_NamingIt()
+    {
+        // A route that reads its body itself looks up what its address names first.
+        var movie = await SeedAsync(new Movie { Code = "APIUNK-1", MovieFiles = { new MovieFile { FileName = "APIUNK-1.mp4", IsPrimary = true } } });
+        var actor = await SeedAsync(new Actor { FirstName = "Apiunk", LastName = "Field" });
+        var tag = await SeedAsync(new Tag { Name = "Apiunk Field" });
+        string Url(string pattern) => RouteParameter().Replace(pattern, match => (match.Groups["name"].Value, pattern.Split('/')[3]) switch
+        {
+            ("id", "movies") => $"{movie.Id}",
+            ("id", "actors") => $"{actor.Id}",
+            ("id", "tags") => $"{tag.Id}",
+            ("fileId", _) => $"{movie.MovieFiles.Single().Id}",
+            _ => "1",
+        }).TrimEnd('/');
+        var routes = JsonBodyRoutes();
+        Assert.Contains(routes, r => r is { Method: "POST", Pattern: "/api/v1/nfo/push" });
+        Assert.Contains(routes, r => r is { Method: "PATCH", Pattern: "/api/v1/movies/{id:int}/metadata" });
+        Assert.Contains(routes, r => r is { Method: "PUT", Pattern: "/api/v1/actors/{id:int}/portrait" });
+        var client = Client();
+        var failures = new List<string>();
+
+        foreach (var (method, pattern, type) in routes)
+        {
+            foreach (var (field, body) in BodiesWithAnUnknownField(type))
+            {
+                var response = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), Url(pattern)) { Content = Body(body.ToJsonString()) });
+                var answer = await response.Content.ReadAsStringAsync();
+                if (response.StatusCode != HttpStatusCode.BadRequest
+                    || JsonNode.Parse(answer)?["errors"]?[field]?[0]?.GetValue<string>().StartsWith("Unknown field.", StringComparison.Ordinal) != true)
+                {
+                    failures.Add($"{method} {pattern} {body.ToJsonString()}: {(int)response.StatusCode} {answer}");
+                }
+            }
+        }
+
+        Assert.True(failures.Count == 0, string.Join('\n', failures));
+    }
+
+    // The finding (API-1): with the filter's field misspelled, the push took every movie with changes to write.
+    [Theory]
+    [InlineData("""{"filter":{"studio":["Nobody"]}}""", "filter.studio")]
+    [InlineData("""{"filter":{"ranges":{"releaseYear":{"from":2020}}}}""", "filter.ranges.releaseYear.from")]
+    [InlineData("""{"filter":{},"includeExternals":true}""", "includeExternals")]
+    public async Task NfoPush_WithAMisspelledField_StartsNothing(string json, string field)
+    {
+        var launcher = factory.Services.GetRequiredService<NfoDriftPushLauncher>();
+
+        var errors = await ErrorsAsync(await Client().PostAsync("/api/v1/nfo/push", Body(json)), json);
+
+        Assert.Equal(field, Assert.Single(errors.EnumerateObject()).Name);
+        Assert.False(launcher.IsRunning);
+    }
+
+    // Request schemas say no other field is taken. Response schemas must not: a client generated from the document would
+    // then refuse a field a later version adds.
+    [Fact]
+    public async Task OpenApiDocument_ClosesTheRequestSchemas_AndLeavesTheResponsesOpen()
+    {
+        var document = JsonNode.Parse(await factory.CreateClient().GetStringAsync("/api/v1/openapi.json"))!;
+        var schemas = document["components"]!["schemas"]!;
+        var operations = document["paths"]!.AsObject().SelectMany(path => path.Value!.AsObject()).Select(operation => operation.Value!).ToList();
+
+        var requests = Reachable(operations.Select(o => o["requestBody"]?["content"]?["application/json"]));
+        var responses = Reachable(operations.Select(o => o["responses"]));
+
+        Assert.Contains("NumberRange", requests);
+        Assert.Contains("MovieVersion", responses);
+        Assert.Contains("ProblemDetails", responses);
+        Assert.DoesNotContain(requests, name => schemas[name]!["properties"] is not null && !IsClosed(name));
+        Assert.DoesNotContain(responses, IsClosed);
+
+        bool IsClosed(string name) => schemas[name]!["additionalProperties"] is JsonValue value && value.TryGetValue<bool>(out var allowed) && !allowed;
+
+        HashSet<string> Reachable(IEnumerable<JsonNode?> roots)
+        {
+            var found = new HashSet<string>();
+            var queue = new Queue<JsonNode?>(roots);
+            while (queue.TryDequeue(out var node))
+            {
+                if (node is null) continue;
+                foreach (Match match in SchemaReference().Matches(node.ToJsonString()))
+                {
+                    if (found.Add(match.Groups["name"].Value)) queue.Enqueue(schemas[match.Groups["name"].Value]);
+                }
+            }
+            return found;
+        }
+    }
+
+    [GeneratedRegex("#/components/schemas/(?<name>\\w+)")]
+    private static partial Regex SchemaReference();
+
+    [Fact]
+    public async Task FieldNames_AreStillTakenInAnyCase()
+    {
+        var movie = await SeedAsync(new Movie { Code = "APIUNK-2" });
+
+        var set = await Client().PutAsync($"/api/v1/movies/{movie.Id}/favorite", Body("""{"VALUE":true}"""));
+        var query = await Client().PostAsync("/api/v1/movies/query", Body("""{"Filter":{"CODEPREFIX":"APIUNK-2"},"take":5}"""));
+
+        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        Assert.Equal(1, JsonNode.Parse(await query.Content.ReadAsStringAsync())!["total"]!.GetValue<int>());
+    }
+
+    private sealed record ListBody(IReadOnlyList<NumberRange>? Items, Dictionary<string, NumberRange>? Named);
+
+    // No route takes a list of objects today; one that does names the item too.
+    [Theory]
+    [InlineData("""{"items":[{"min":1},{"mim":1}]}""", "items[1].mim")]
+    [InlineData("""{"items":[{"min":1},{"odd.name":1}]}""", "items[1].odd.name")]
+    [InlineData("""{"odd name":1}""", "odd name")]
+    [InlineData("""{"named":{"it's [odd]":{"mim":1}}}""", "named.it's [odd].mim")]
+    [InlineData("""{"":1}""", "")]
+    [InlineData("""{"named":{"a":{"mim":1}}}""", "named.a.mim")]
+    public void ToErrors_NamesTheUnknownField(string json, string field)
+    {
+        var options = factory.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<HttpJsonOptions>>().Value.SerializerOptions;
+        var exception = Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ListBody>(json, options));
+
+        var error = Assert.Single(ApiBindingErrors.ToErrors(new BadHttpRequestException("Failed to read the body.", exception)));
+
+        Assert.Equal((field, "Unknown field."), (error.Key, Assert.Single(error.Value)));
+    }
+}

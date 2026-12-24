@@ -12,6 +12,8 @@ public class R18DevImportTask(IR18DevDumpImporter importer, IR18DevSettingsServi
 
     public string Name => "r18.dev Dump Import";
 
+    public string Slug => "r18dev-dump-import";
+
     public string Description =>
         "Downloads and imports the weekly r18.dev database dump for local metadata lookups. Skipped " +
         "while the r18.dev metadata source is disabled in Settings.";

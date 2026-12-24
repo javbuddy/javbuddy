@@ -7,7 +7,8 @@ namespace Javbuddy.Services.Api;
 // API-owned (never one of the app's own enums, which ApiMappers maps explicitly) and carries ApiEnumConverter on its
 // type: camelCase names ("wanted", "succeeded"), and only the exact name is read. So the API and its OpenAPI schema
 // show names while the app's global JSON options (used by Blazor and DeoVR) stay as they are. Dates are UTC and
-// serialize as ISO-8601 with a "Z". A breaking change goes to /api/v2; additive changes stay on v1.
+// serialize as ISO-8601 with a "Z". A request body with a field its record doesn't have is a 400 naming the field. A
+// breaking change goes to /api/v2; additive changes stay on v1.
 
 /// <summary>One page of a list: <c>items</c> from <c>skip</c>, at most <c>take</c> of them, out of <c>total</c>.</summary>
 public sealed record Page<T>(IReadOnlyList<T> Items, int Total, int Skip, int Take);

@@ -23,6 +23,7 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
         private readonly SemaphoreSlim ran = new(0);
 
         public string Name { get; } = name;
+        public string Slug => Name.ToLowerInvariant().Replace(' ', '-');
         public string Description => "";
         public bool RecordRunHistory { get; } = recordRunHistory;
         public bool RunImmediatelyWhenNeverRun { get; } = runImmediately;
@@ -346,6 +347,7 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
     {
         private int runs;
         public string Name => "Slow";
+        public string Slug => Name.ToLowerInvariant().Replace(' ', '-');
         public string Description => "";
         public bool RunImmediatelyWhenNeverRun => true;
         public int Runs => Volatile.Read(ref runs);

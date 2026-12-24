@@ -60,6 +60,8 @@ public class ImageCacheTask(
 
     public string Name => "Image Cache";
 
+    public string Slug => "image-cache";
+
     public string Description =>
         "Caches poster/fanart/extrafanart images for every tracked movie (and its DeoVR thumbnail and timeline preview while DeoVR is enabled), actor portraits, and actor photos, " +
         "then prunes cached files for anything no longer tracked.";
@@ -74,10 +76,10 @@ public class ImageCacheTask(
         // Before the conversions, and cheap: it only reads thumbnails already on disk, so an upgraded library gets its poster
         // placeholders straight away instead of after the (slow) conversion passes below.
         var hashesBackfilled = await BackfillPosterBlurHashesAsync(progress, ct);
-        var (movieCodes, moviesProcessed, moviesFailed, sourcelessRoles, allRootsOffline, extraFanartCounts) = await CacheMoviesAsync(progress, ct);
+        var (movieCodes, moviesProcessed, moviesFailed, sourcelessRoles, offlineCodes, extraFanartCounts) = await CacheMoviesAsync(progress, ct);
         var (actorIds, actorsProcessed, actorsFailed) = await CacheActorsAsync(progress, ct);
         var (photoIds, photosProcessed, photosFailed) = await CacheActorPhotosAsync(progress, ct);
-        var (rowsPruned, filesPruned) = await CleanupAsync(movieCodes, actorIds, sourcelessRoles, allRootsOffline, extraFanartCounts, startedAt, ct);
+        var (rowsPruned, filesPruned) = await CleanupAsync(movieCodes, actorIds, sourcelessRoles, offlineCodes, extraFanartCounts, startedAt, ct);
 
         var imagesProcessed = moviesProcessed + actorsProcessed + photosProcessed;
         var imagesFailed = moviesFailed + actorsFailed + photosFailed;
@@ -150,15 +152,20 @@ public class ImageCacheTask(
     /// matching local folder at all (Missing, nothing downloaded yet) is simply skipped by
     /// CacheMovieBothAsync below (GetOrCreateBothAsync returns null — no local source, not an
     /// error).</summary>
-    private async Task<(List<string> Codes, int Processed, int Failed, HashSet<(string Code, string Role)> SourcelessRoles, bool AllRootsOffline, Dictionary<string, int> ExtraFanartCounts)> CacheMoviesAsync(IProgress<TaskProgress> progress, CancellationToken ct)
+    private async Task<(List<string> Codes, int Processed, int Failed, HashSet<(string Code, string Role)> SourcelessRoles, HashSet<string> OfflineCodes, Dictionary<string, int> ExtraFanartCounts)> CacheMoviesAsync(IProgress<TaskProgress> progress, CancellationToken ct)
     {
         const string stage = "Caching movie images";
         progress.Report(new TaskProgress(0, null, stage));
 
         List<string> codes;
+        List<MovieLocation> gotMovies;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
-            codes = await db.Movies.Where(m => m.Code != null).Select(m => m.Code!).ToListAsync(ct);
+            var movies = await db.Movies.Where(m => m.Code != null)
+                .Select(m => new { m.Status, Location = new MovieLocation(m.Code!, m.LocalRootPath, m.LocalGroupFolder) })
+                .ToListAsync(ct);
+            codes = movies.Select(m => m.Location.Code).ToList();
+            gotMovies = movies.Where(m => m.Status == MovieStatus.Got).Select(m => m.Location).ToList();
         }
 
         var scanned = 0;
@@ -171,6 +178,10 @@ public class ImageCacheTask(
         {
             logger.LogWarning("Configured media library roots are currently inaccessible — skipping sourceless image cleanup");
         }
+        // Movies whose files can't be looked for now, so that finding no images says nothing.
+        var unreachableFolders = new UnreachableFolders(allRootsOffline ? [] : await folderResolver.GetUnreachableFoldersAsync(ct));
+        var offlineCodes = (allRootsOffline ? codes : gotMovies.Where(m => unreachableFolders.MayHide(m.Root, m.GroupFolder)).Select(m => m.Code))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         // Poster/fanart (index 0) rows whose local source no longer exists — e.g. the movie's
         // poster.jpg was deleted while the movie is still tracked — so any cached copy still
@@ -189,6 +200,8 @@ public class ImageCacheTask(
 
         // Each movie's folder is looked up several times below, and a movie without one (every Wanted movie) is only
         // found missing in the roots' folder index, which would otherwise be walked again every 30 seconds of the run.
+        // Not one from before the check above: a drive mounted since would have no images in it.
+        folderResolver.ForgetFolderIndexes();
         using var heldIndexes = folderResolver.HoldFolderIndexes();
 
         foreach (var code in codes)
@@ -196,18 +209,19 @@ public class ImageCacheTask(
             ct.ThrowIfCancellationRequested();
             scanned++;
             progress.Report(new TaskProgress(scanned, codes.Count, stage));
+            var offline = offlineCodes.Contains(code);
 
             switch (await CacheMovieBothAsync(code, LocalImageCacheService.RolePoster, 0, ct))
             {
                 case true: processed += 2; break;
                 case false: failed += 2; break;
-                case null when !allRootsOffline: sourcelessRoles.Add((code, LocalImageCacheService.RolePoster)); break;
+                case null when !offline: sourcelessRoles.Add((code, LocalImageCacheService.RolePoster)); break;
             }
             switch (await CacheMovieBothAsync(code, LocalImageCacheService.RoleFanart, 0, ct))
             {
                 case true: processed += 2; break;
                 case false: failed += 2; break;
-                case null when !allRootsOffline:
+                case null when !offline:
                     sourcelessRoles.Add((code, LocalImageCacheService.RoleFanart));
                     // Built from the fanart, so it's as stale as a cached copy of it.
                     sourcelessRoles.Add((code, DeoVrThumbnailService.CacheRole));
@@ -228,7 +242,7 @@ public class ImageCacheTask(
                     case true: processed++; break;
                     case false: failed++; break;
                     // The main file's trickplay set is gone (or the file is), so a mosaic cached from an older one is stale.
-                    case null when timelinesCached && !allRootsOffline: sourcelessRoles.Add((code, DeoVrTimeline.CacheRole)); break;
+                    case null when timelinesCached && !offline: sourcelessRoles.Add((code, DeoVrTimeline.CacheRole)); break;
                 }
             }
 
@@ -258,7 +272,7 @@ public class ImageCacheTask(
             }
         }
 
-        return (codes, processed, failed, sourcelessRoles, allRootsOffline, extraFanartCounts);
+        return (codes, processed, failed, sourcelessRoles, offlineCodes, extraFanartCounts);
     }
 
     private async Task<(List<int> ActorIds, int Processed, int Failed)> CacheActorsAsync(IProgress<TaskProgress> progress, CancellationToken ct)
@@ -410,12 +424,12 @@ public class ImageCacheTask(
     /// The tables are read in id-ordered batches and only the kept storage ids stay in memory: CachedImages alone
     /// can hold hundreds of thousands of rows. Browsing, clip media and DeoVR keep writing to the cache meanwhile, so
     /// nothing written since the run started is pruned; the next run judges it.</summary>
-    private async Task<(int RowsPruned, int FilesPruned)> CleanupAsync(List<string> liveCodes, List<int> liveActorIds, HashSet<(string Code, string Role)> sourcelessRoles, bool allRootsOffline, Dictionary<string, int> extraFanartCounts, DateTime startedAt, CancellationToken ct)
+    private async Task<(int RowsPruned, int FilesPruned)> CleanupAsync(List<string> liveCodes, List<int> liveActorIds, HashSet<(string Code, string Role)> sourcelessRoles, HashSet<string> offlineCodes, Dictionary<string, int> extraFanartCounts, DateTime startedAt, CancellationToken ct)
     {
         var kept = new KeptFiles();
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var (imageRows, imageFiles) = await PruneCachedImagesAsync(db, kept, liveCodes, sourcelessRoles, allRootsOffline, extraFanartCounts, startedAt, ct);
+        var (imageRows, imageFiles) = await PruneCachedImagesAsync(db, kept, liveCodes, sourcelessRoles, offlineCodes, extraFanartCounts, startedAt, ct);
         var (actorImageRows, actorImageFiles) = await PruneActorImagesAsync(db, kept, liveActorIds, ct);
         var (actorPhotoRows, actorPhotoFiles) = await PruneActorPhotosAsync(db, kept, liveActorIds, ct);
         var sweptFiles = SweepUnreferencedFiles(kept, startedAt - SweepMargin, ct);
@@ -423,7 +437,7 @@ public class ImageCacheTask(
         return (imageRows + actorImageRows + actorPhotoRows, imageFiles + actorImageFiles + actorPhotoFiles + sweptFiles);
     }
 
-    private async Task<(int Rows, int Files)> PruneCachedImagesAsync(AppDbContext db, KeptFiles kept, List<string> liveCodes, HashSet<(string Code, string Role)> sourcelessRoles, bool allRootsOffline, Dictionary<string, int> extraFanartCounts, DateTime startedAt, CancellationToken ct)
+    private async Task<(int Rows, int Files)> PruneCachedImagesAsync(AppDbContext db, KeptFiles kept, List<string> liveCodes, HashSet<(string Code, string Role)> sourcelessRoles, HashSet<string> offlineCodes, Dictionary<string, int> extraFanartCounts, DateTime startedAt, CancellationToken ct)
     {
         var liveCodeSet = new HashSet<string>(liveCodes, StringComparer.OrdinalIgnoreCase);
         // The Index of a scene, highlight or apex row is that item's id, and deleting the item doesn't delete its media.
@@ -444,7 +458,7 @@ public class ImageCacheTask(
                 SceneMediaService.Role => !liveSceneIds.Contains(row.Index),
                 HighlightMediaService.Role => !liveHighlightIds.Contains(row.Index),
                 ApexMediaService.Role => !liveApexIds.Contains(row.Index),
-                LocalImageCacheService.RoleExtraFanart when !allRootsOffline => row.Index >= await ExtraFanartCountAsync(extraCountsByCode, row.Code, ct),
+                LocalImageCacheService.RoleExtraFanart when !offlineCodes.Contains(row.Code) => row.Index >= await ExtraFanartCountAsync(extraCountsByCode, row.Code, ct),
                 _ => false,
             };
         }

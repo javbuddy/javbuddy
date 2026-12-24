@@ -9,6 +9,8 @@ public sealed class DatabaseBackupTask(IBackupService backups, IBackupSettingsSe
 {
     public string Name => "Database Backup";
 
+    public string Slug => "database-backup";
+
     public string Description => "Backs up the database on the schedule set under System > Backups and removes automatic backups past their retention.";
 
     /// <summary>A backup that has never run is made right away rather than a frequency after the task was first seen:

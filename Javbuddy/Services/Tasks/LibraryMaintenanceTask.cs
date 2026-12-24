@@ -22,6 +22,8 @@ public sealed class LibraryMaintenanceTask(
 
     public string Name => "Library Maintenance";
 
+    public string Slug => "library-maintenance";
+
     public string Description => "Deletes stored actor image originals that no actor portrait or photo uses any more, cover crops of deleted movies, and temporary files left over from an interrupted run.";
 
     public TimeSpan GetInterval() => TimeSpan.FromHours(24);
