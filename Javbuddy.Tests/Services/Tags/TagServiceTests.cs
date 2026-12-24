@@ -13,6 +13,24 @@ namespace Javbuddy.Tests.Services.Tags;
 
 public class TagServiceTests
 {
+    [Fact]
+    public async Task GetUnknownActorTagIdsAsync_NamesEachIdNoActorTagHas_PlainTagsIncluded()
+    {
+        using var factory = new TestDbContextFactory();
+        var actorTag = new Tag { Name = "Tattoo", IsActorTag = true };
+        var plain = new Tag { Name = "Beach" };
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.AddRange(actorTag, plain);
+            await db.SaveChangesAsync();
+        }
+        var missing = Math.Max(actorTag.Id, plain.Id) + 1;
+
+        var unknown = await CreateService(factory).GetUnknownActorTagIdsAsync([missing, actorTag.Id, plain.Id, missing]);
+
+        Assert.Equal([missing, plain.Id], unknown);
+    }
+
     private sealed class TempRoot : IDisposable
     {
         public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "javbuddy-tests-" + Guid.NewGuid().ToString("N"));

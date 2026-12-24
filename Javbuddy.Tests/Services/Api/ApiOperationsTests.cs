@@ -287,4 +287,25 @@ public class ApiOperationsTests
         Assert.True(outcome.Error!.FieldErrors!.ContainsKey(field), outcome.Error.Message);
         Assert.Empty(tags.ReceivedCalls());
     }
+
+    [Fact]
+    public async Task CheckFilterIds_AsksOncePerKind_AndOnlyForTheKindsSent()
+    {
+        var actors = Substitute.For<IActorService>();
+        actors.GetUnknownIdsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns([3]);
+        var tags = Substitute.For<ITagService>();
+        var errors = new Dictionary<string, string[]>();
+
+        await ApiMovieOperations.CheckFilterIdsAsync(null, actors, tags, errors, CancellationToken.None);
+        await ApiMovieOperations.CheckFilterIdsAsync(new MovieQueryFilter(ActorTagIds: []), actors, tags, errors, CancellationToken.None);
+        Assert.Empty(actors.ReceivedCalls());
+        Assert.Empty(tags.ReceivedCalls());
+
+        await ApiMovieOperations.CheckFilterIdsAsync(new MovieQueryFilter(ActorIds: [1, 3], ExcludedActorIds: [3, 2]), actors, tags, errors, CancellationToken.None);
+
+        Assert.Single(actors.ReceivedCalls());
+        Assert.Empty(tags.ReceivedCalls());
+        Assert.Equal(["filter.actorIds", "filter.excludedActorIds"], errors.Keys);
+        Assert.All(errors.Values, message => Assert.Equal(["No actor has the id 3."], message));
+    }
 }

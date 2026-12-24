@@ -1,4 +1,5 @@
 using Javbuddy.Models;
+using Javbuddy.Services.Actors;
 using Javbuddy.Services.Movies;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Tags;
@@ -46,8 +47,8 @@ public static class ApiMovieOperations
     }
 
     /// <summary>One page of the movies matching <paramref name="query"/>. A tag filters as the grid's genre filter
-    /// does, or an actor tag as its actor-tag filter.</summary>
-    public static async Task<ApiOutcome<Page<MovieSummary>>> ListAsync(MovieListQuery query, IMovieGridQueryService grid, ITagService tags, string pathBase, CancellationToken ct)
+    /// does, or an actor tag as its actor-tag filter. An actor or tag id nothing has is invalid.</summary>
+    public static async Task<ApiOutcome<Page<MovieSummary>>> ListAsync(MovieListQuery query, IMovieGridQueryService grid, IActorService actors, ITagService tags, string pathBase, CancellationToken ct)
     {
         ApiPaging.TryResolve(query.Skip, query.Take, out var skip, out var take, out var errors);
         MovieStatus? status = null;
@@ -73,12 +74,17 @@ public static class ApiMovieOperations
             Features: query.Favorite == true ? [MovieFeatureFilterOption.Favorites] : null,
             NonFavoritesOnly: query.Favorite == false);
 
+        if (query.ActorId is { } actorId && !await actors.ExistsAsync(actorId, ct))
+        {
+            errors["actorId"] = [UnknownIds("actor", [actorId])];
+        }
+
         if (query.TagId is { } id)
         {
             // An actor tag filters like the grid's actor-tag filter, any other tag like its genre filter.
             if (await tags.GetByIdAsync(id, ct) is not { } tag)
             {
-                errors["tagId"] = [$"No tag has the id {id}."];
+                errors["tagId"] = [UnknownIds("tag", [id])];
             }
             else if (tag.IsActorTag)
             {
@@ -96,6 +102,45 @@ public static class ApiMovieOperations
             return ApiError.Invalid(errors);
         }
         return ApiOutcome.Ok(await PageAsync(grid, filter, sort, skip, take, pathBase, ct));
+    }
+
+    /// <summary>The message for ids a filter names that nothing has.</summary>
+    public static string UnknownIds(string kind, IReadOnlyList<int> ids) =>
+        $"No {kind} has the {(ids.Count == 1 ? "id" : "ids")} {string.Join(", ", ids)}.";
+
+    /// <summary>Adds an error for each id list of <paramref name="filter"/> that names an actor or actor tag there
+    /// isn't, so a mistyped id isn't answered as "no movies". One query per kind of id sent, none without any.</summary>
+    public static async Task CheckFilterIdsAsync(MovieQueryFilter? filter, IActorService actors, ITagService tags, Dictionary<string, string[]> errors, CancellationToken ct)
+    {
+        if (filter is null)
+        {
+            return;
+        }
+        await CheckAsync("actor", "filter.actorIds", filter.ActorIds, "filter.excludedActorIds", filter.ExcludedActorIds, actors.GetUnknownIdsAsync);
+        await CheckAsync("actor tag", "filter.actorTagIds", filter.ActorTagIds, "filter.excludedActorTagIds", filter.ExcludedActorTagIds, tags.GetUnknownActorTagIdsAsync,
+            " A tag that isn't an actor tag can't be used here.");
+
+        async Task CheckAsync(string kind, string includedField, IReadOnlyList<int>? included, string excludedField, IReadOnlyList<int>? excluded,
+            Func<IReadOnlyCollection<int>, CancellationToken, Task<IReadOnlyList<int>>> findUnknown, string hint = "")
+        {
+            int[] sent = [.. (included ?? []).Concat(excluded ?? []).Distinct()];
+            if (sent.Length == 0)
+            {
+                return;
+            }
+            var unknown = (await findUnknown(sent, ct)).ToHashSet();
+            Add(includedField, included);
+            Add(excludedField, excluded);
+
+            void Add(string field, IReadOnlyList<int>? ids)
+            {
+                int[] missing = [.. (ids ?? []).Distinct().Where(unknown.Contains)];
+                if (missing.Length > 0)
+                {
+                    errors[field] = [UnknownIds(kind, missing) + hint];
+                }
+            }
+        }
     }
 
     public static async Task<Page<MovieSummary>> PageAsync(IMovieGridQueryService grid, MovieGridFilter filter, MovieGridSort sort, int skip, int take, string pathBase, CancellationToken ct)
@@ -174,11 +219,12 @@ public static class ApiMovieOperations
     }
 
     /// <summary>One page of the movies matching any of the grid's filters.</summary>
-    public static async Task<ApiOutcome<Page<MovieSummary>>> QueryAsync(MovieQueryRequest? request, IMovieGridQueryService grid, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<Page<MovieSummary>>> QueryAsync(MovieQueryRequest? request, IMovieGridQueryService grid, IActorService actors, ITagService tags, string pathBase, CancellationToken ct)
     {
         request ??= new MovieQueryRequest();
         ApiPaging.TryResolve(request.Skip, request.Take, out var skip, out var take, out var errors);
         ResolveSort(request.Sort, request.Desc, errors, out var sort);
+        await CheckFilterIdsAsync(request.Filter, actors, tags, errors, ct);
         if (errors.Count > 0)
         {
             return ApiError.Invalid(errors);

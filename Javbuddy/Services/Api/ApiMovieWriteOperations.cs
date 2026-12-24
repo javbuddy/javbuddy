@@ -393,7 +393,7 @@ public static class ApiMovieWriteOperations
     /// <summary>Starts writing Javbuddy's metadata into the .nfo of many drifting movies in the background: up to
     /// <paramref name="maxMovies"/> by id, or all a filter matches. A push already running is a conflict. The push as it
     /// starts; <see cref="GetNfoPush"/> follows it by its id.</summary>
-    public static async Task<ApiOutcome<NfoPushJob>> PushNfoAsync(NfoPushRequest? request, int maxMovies, IMovieGridQueryService grid, NfoDriftPushLauncher launcher, CancellationToken ct)
+    public static async Task<ApiOutcome<NfoPushJob>> PushNfoAsync(NfoPushRequest? request, int maxMovies, IMovieGridQueryService grid, IActorService actors, ITagService tags, NfoDriftPushLauncher launcher, CancellationToken ct)
     {
         if (request is null || (request.MovieIds is null) == (request.Filter is null))
         {
@@ -402,6 +402,13 @@ public static class ApiMovieWriteOperations
         if (request.MovieIds is { } ids && (ids.Count == 0 || ids.Count > maxMovies))
         {
             return ApiError.Invalid("movieIds", $"movieIds must hold between 1 and {maxMovies} ids; use filter for more.");
+        }
+
+        var errors = new Dictionary<string, string[]>();
+        await ApiMovieOperations.CheckFilterIdsAsync(request.Filter, actors, tags, errors, ct);
+        if (errors.Count > 0)
+        {
+            return ApiError.Invalid(errors);
         }
 
         // As the Movies page's push: Javbuddy-changed drift, plus outside edits when asked. Explicit ids are checked
