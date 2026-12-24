@@ -28,10 +28,10 @@ public static class LocalLibraryMetadataMapper
     /// <summary>For a newly added movie whose .nfo has no runtime: takes the runtime in minutes from the probed video
     /// duration. Never overwrites a runtime that is already set, and does nothing for a folder without an .nfo — a filled
     /// runtime would make the placeholder count as existing metadata (<see cref="HasExistingMetadata"/>) and keep an
-    /// .nfo added later from being imported.</summary>
+    /// .nfo added later from being imported. The same goes for an .nfo that couldn't be read.</summary>
     public static void FillMissingRuntimeFromMedia(Movie movie, LocalMovieMetadata metadata)
     {
-        if (!metadata.IsGenerated && movie.MetaRuntimeMinutes is null && movie.MediaDurationSeconds is > 0)
+        if (metadata.HasNfoMetadata && movie.MetaRuntimeMinutes is null && movie.MediaDurationSeconds is > 0)
         {
             movie.MetaRuntimeMinutes = Math.Max(1, (int)Math.Round(movie.MediaDurationSeconds.Value / 60));
         }
@@ -39,7 +39,7 @@ public static class LocalLibraryMetadataMapper
 
     /// <summary>Whether the movie already holds descriptive metadata that a rescan must not replace: any descriptive field
     /// (MetaGenres mirrors the movie's tags), or a source other than "Local"/"Generated". A "Local" or "Generated"
-    /// movie with none of that is a placeholder (what a folder without an .nfo was imported as), so an .nfo found
+    /// movie with none of that is a placeholder (what a folder without an .nfo, or with an unreadable one, was imported as), so an .nfo found
     /// later may fill it in.</summary>
     public static bool HasExistingMetadata(Movie movie) =>
         new[]
@@ -63,6 +63,18 @@ public static class LocalLibraryMetadataMapper
         // (an edit whose .nfo couldn't be written, a scrape).
         if (metadata.IsGenerated && HasExistingMetadata(movie))
         {
+            return;
+        }
+
+        // Neither has an .nfo that couldn't be read. A movie with nothing stored becomes the "Local" placeholder that takes
+        // the .nfo as soon as it can be read.
+        if (metadata.NfoReadError is not null)
+        {
+            if (!HasExistingMetadata(movie))
+            {
+                movie.MetaSourceName = LocalSourceName;
+                movie.MetaFetchedAt = DateTime.UtcNow;
+            }
             return;
         }
 

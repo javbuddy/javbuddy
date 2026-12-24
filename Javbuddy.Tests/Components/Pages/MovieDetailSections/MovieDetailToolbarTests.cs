@@ -191,10 +191,12 @@ public class MovieDetailToolbarTests : BunitContext
         Assert.Equal([MovieParts.All], reloaded);
     }
 
-    [Fact]
-    public async Task Rescan_WarnsWhenTheMoviesLibraryFolderIsUnreachable()
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Rescan_WarnsWhenTheMoviesLibraryFolderIsUnreachable_OrItsNfoUnreadable(bool libraryUnreachable, bool nfoUnreadable)
     {
-        rescanService.RescanAsync(7, Arg.Any<CancellationToken>()).Returns(new MovieRescanResult(true, "Not reachable.", LibraryUnreachable: true));
+        rescanService.RescanAsync(7, Arg.Any<CancellationToken>()).Returns(new MovieRescanResult(true, "Not reachable.", LibraryUnreachable: libraryUnreachable, NfoUnreadable: nfoUnreadable));
         var cut = RenderToolbar();
         OpenMenu(cut, "Refresh");
 
