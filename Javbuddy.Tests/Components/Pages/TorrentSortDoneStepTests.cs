@@ -160,12 +160,12 @@ public class TorrentSortDoneStepTests : BunitContext
         Assert.Contains("movie.mp4", cut.Markup);
         Assert.Contains("ad.txt", cut.Markup);
         Assert.Contains("Confirm Delete", cut.Markup);
-        await sortService.DidNotReceive().CleanupSourceAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await sortService.DidNotReceive().CleanupSourceAsync(Arg.Any<int>(), Arg.Any<TorrentCleanupWarning?>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
-    [InlineData("/downloads/tv", "This will permanently delete the torrent and its 2 file(s) in /downloads/tv (as qBittorrent sees it):")]
-    [InlineData(null, "This will permanently delete the torrent and its 2 file(s):")]
+    [InlineData("/downloads/tv", "This will permanently delete the torrent and its 2 files in /downloads/tv (as qBittorrent sees it):")]
+    [InlineData(null, "This will permanently delete the torrent and its 2 files:")]
     public async Task CleanupPreview_NamesTheSavePath_OnlyWhenKnown(string? savePath, string expected)
     {
         var (factory, torrentDownloadId, sortService) = SetUpServices(hash: "abc123", contentPath: "/media/x");
@@ -189,15 +189,15 @@ public class TorrentSortDoneStepTests : BunitContext
 
         sortService.PreviewCleanupAsync(torrentDownloadId, Arg.Any<CancellationToken>())
             .Returns(new TorrentCleanupPreviewResult(true, "/media/x", ["movie.mp4"], null));
-        sortService.CleanupSourceAsync(torrentDownloadId, Arg.Any<CancellationToken>())
-            .Returns(new OperationResult(true, null));
+        sortService.CleanupSourceAsync(torrentDownloadId, Arg.Any<TorrentCleanupWarning?>(), Arg.Any<CancellationToken>())
+            .Returns(new TorrentCleanupResult(true, null));
 
         var cut = await RenderAtDoneStepAsync(torrentDownloadId);
         cut.Find("button:contains('Delete via qBittorrent')").Click();
         cut.Find("button:contains('Confirm Delete')").Click();
 
         Assert.Contains("Source cleaned up", cut.Markup);
-        await sortService.Received(1).CleanupSourceAsync(torrentDownloadId, Arg.Any<CancellationToken>());
+        await sortService.Received(1).CleanupSourceAsync(torrentDownloadId, Arg.Any<TorrentCleanupWarning?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -215,6 +215,89 @@ public class TorrentSortDoneStepTests : BunitContext
 
         Assert.Contains("Delete via qBittorrent", cut.Markup);
         Assert.DoesNotContain("Confirm Delete", cut.Markup);
-        await sortService.DidNotReceive().CleanupSourceAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await sortService.DidNotReceive().CleanupSourceAsync(Arg.Any<int>(), Arg.Any<TorrentCleanupWarning?>(), Arg.Any<CancellationToken>());
+    }
+
+    private static TorrentCleanupWarning Warning(bool merged, long librarySize = 7L << 30) => new(
+        "ABCD-123",
+        [new TorrentCleanupFile("ABCD-123/ABCD-123.PART1_8K.mp4", 4L << 30), new TorrentCleanupFile("ABCD-123/ABCD-123.PART2_8K.mp4", 3L << 30)],
+        "/media/vr/ABCD-123",
+        [new TorrentCleanupFile("ABCD-123.mp4", librarySize)],
+        merged ? new TorrentCleanupFile("ABCD-123.mp4", librarySize) : null);
+
+    private static string Text(AngleSharp.Dom.IElement element) => System.Text.RegularExpressions.Regex.Replace(element.TextContent, @"\s+", " ").Trim();
+
+    [Theory]
+    [InlineData(true, "look like the parts of a merged video", "may be the only copy")]
+    [InlineData(false, "may be the only copy", "look like the parts of a merged video")]
+    public async Task CleanupWarning_ListsBothSides_AndNeedsItsOwnConfirmation(bool merged, string expected, string notExpected)
+    {
+        var (factory, torrentDownloadId, sortService) = SetUpServices(hash: "abc123", contentPath: "/downloads/ABCD-123");
+        using var f = factory;
+        var warning = Warning(merged);
+        sortService.PreviewCleanupAsync(torrentDownloadId, Arg.Any<CancellationToken>())
+            .Returns(new TorrentCleanupPreviewResult(true, "/downloads", ["ABCD-123/ABCD-123.PART1_8K.mp4", "ABCD-123/ABCD-123.PART2_8K.mp4"], null, warning));
+        sortService.CleanupSourceAsync(torrentDownloadId, Arg.Any<TorrentCleanupWarning?>(), Arg.Any<CancellationToken>()).Returns(new TorrentCleanupResult(true));
+
+        var cut = await RenderAtDoneStepAsync(torrentDownloadId);
+        cut.Find("button:contains('Delete via qBittorrent')").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains(expected, Text(cut.Find(".cleanup-warning"))));
+        var text = Text(cut.Find(".cleanup-warning"));
+        Assert.DoesNotContain(notExpected, text);
+        Assert.Contains("ABCD-123/ABCD-123.PART1_8K.mp4 4 GB", text);
+        Assert.Contains("ABCD-123/ABCD-123.PART2_8K.mp4 3 GB", text);
+        Assert.Contains("/media/vr/ABCD-123: ABCD-123.mp4 7 GB", text);
+        Assert.True(cut.Find("button:contains('Confirm Delete')").HasAttribute("disabled"));
+
+        cut.Find(".cleanup-warning input").Change(true);
+        cut.WaitForAssertion(() => Assert.False(cut.Find("button:contains('Confirm Delete')").HasAttribute("disabled")));
+        cut.Find("button:contains('Confirm Delete')").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("Source cleaned up", cut.Markup));
+        await sortService.Received(1).CleanupSourceAsync(torrentDownloadId, warning, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task CleanupWarning_ChangedMeanwhile_ShowsTheNewOneAndAsksAgain()
+    {
+        var (factory, torrentDownloadId, sortService) = SetUpServices(hash: "abc123", contentPath: "/downloads/ABCD-123");
+        using var f = factory;
+        sortService.PreviewCleanupAsync(torrentDownloadId, Arg.Any<CancellationToken>()).Returns(
+            new TorrentCleanupPreviewResult(true, "/downloads", ["x.mp4"], null, Warning(merged: true)),
+            new TorrentCleanupPreviewResult(true, "/downloads", ["x.mp4"], null, Warning(merged: false, librarySize: 2L << 30)));
+        sortService.CleanupSourceAsync(torrentDownloadId, Arg.Any<TorrentCleanupWarning?>(), Arg.Any<CancellationToken>())
+            .Returns(new TorrentCleanupResult(false, "The files changed.", NeedsAcknowledgement: true));
+
+        var cut = await RenderAtDoneStepAsync(torrentDownloadId);
+        cut.Find("button:contains('Delete via qBittorrent')").Click();
+        cut.WaitForElement(".cleanup-warning input").Change(true);
+        cut.WaitForAssertion(() => Assert.False(cut.Find("button:contains('Confirm Delete')").HasAttribute("disabled")));
+        cut.Find("button:contains('Confirm Delete')").Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Contains("The files changed.", cut.Markup);
+            Assert.Contains("ABCD-123.mp4 2 GB", Text(cut.Find(".cleanup-warning")));
+            Assert.False(cut.Find(".cleanup-warning input").HasAttribute("checked"));
+            Assert.True(cut.Find("button:contains('Confirm Delete')").HasAttribute("disabled"));
+        });
+    }
+
+    [Fact]
+    public async Task CleanupWarning_CancelForgetsTheConfirmation()
+    {
+        var (factory, torrentDownloadId, sortService) = SetUpServices(hash: "abc123", contentPath: "/downloads/ABCD-123");
+        using var f = factory;
+        sortService.PreviewCleanupAsync(torrentDownloadId, Arg.Any<CancellationToken>())
+            .Returns(new TorrentCleanupPreviewResult(true, "/downloads", ["x.mp4"], null, Warning(merged: true)));
+
+        var cut = await RenderAtDoneStepAsync(torrentDownloadId);
+        cut.Find("button:contains('Delete via qBittorrent')").Click();
+        cut.WaitForElement(".cleanup-warning input").Change(true);
+        cut.Find("button:contains('Cancel')").Click();
+        cut.WaitForElement("button:contains('Delete via qBittorrent')").Click();
+
+        cut.WaitForAssertion(() => Assert.True(cut.Find("button:contains('Confirm Delete')").HasAttribute("disabled")));
     }
 }

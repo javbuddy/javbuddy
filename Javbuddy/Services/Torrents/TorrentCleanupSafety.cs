@@ -1,31 +1,91 @@
 using Javbuddy.Services.QBittorrent;
+using Javbuddy.Services.VrMerge;
 
 namespace Javbuddy.Services.Torrents;
 
-/// <summary>Pure check behind <see cref="ITorrentSortService.CheckCleanupAllowedAsync"/>: which of the torrent's
+/// <summary>A file named in a <see cref="TorrentCleanupWarning"/>. <paramref name="LastWriteUtc"/> is only known for the
+/// library's files; it tells a replaced file of the same size apart.</summary>
+public record TorrentCleanupFile(string Name, long Size, bool IsLink = false, DateTime? LastWriteUtc = null);
+
+/// <summary>Files that deleting the torrent removes although no library video has their size, so they may be the only copy.
+/// The user has to acknowledge exactly this warning before <see cref="ITorrentSortService.CleanupSourceAsync"/> deletes
+/// them.</summary>
+/// <param name="Code">The movie's code.</param>
+/// <param name="UnmatchedFiles">The torrent's files without a counterpart in the library.</param>
+/// <param name="LibraryFolder">The movie's library folder.</param>
+/// <param name="LibraryVideos">All the videos in that folder.</param>
+/// <param name="MergedVideo">The library video that is about as large as the unmatched files together, when those are parts
+/// of one release: they were probably merged into it. Only the sizes were compared, so this doesn't say that the merge is
+/// complete.</param>
+public record TorrentCleanupWarning(
+    string Code,
+    IReadOnlyList<TorrentCleanupFile> UnmatchedFiles,
+    string LibraryFolder,
+    IReadOnlyList<TorrentCleanupFile> LibraryVideos,
+    TorrentCleanupFile? MergedVideo = null)
+{
+    /// <summary>Whether both name the same files, so that acknowledging one covers the other.</summary>
+    public bool NamesSameFilesAs(TorrentCleanupWarning? other) =>
+        other is not null
+        && LibraryFolder == other.LibraryFolder
+        && UnmatchedFiles.SequenceEqual(other.UnmatchedFiles)
+        && LibraryVideos.SequenceEqual(other.LibraryVideos);
+}
+
+/// <summary>Pure checks behind <see cref="ITorrentSortService.CheckCleanupAllowedAsync"/>: which of the torrent's
 /// own files have no same-size copy in the movie's library folder. A move (or hard link) into the library keeps
 /// the byte size, so a torrent file with no such counterpart may be the only copy, e.g. javinizer-go skipped it as
-/// a duplicate of an older copy already in the library, or left it in place.</summary>
+/// a duplicate of an older copy already in the library, or left it in place. VR parts merged before sorting never have
+/// one, so this is a warning and not a refusal.</summary>
 public static class TorrentCleanupSafety
 {
     /// <summary>Files smaller than this fraction of the torrent's largest file are treated as extras (samples,
     /// covers, subtitles, .nfo) that javinizer-go doesn't organize, not as the movie itself.</summary>
     public const int SignificantFileDivisor = 4;
 
+    /// <summary>How far a merged video's size may be from its parts' together. Merging copies the streams, so only the
+    /// container's overhead differs.</summary>
+    private const double MergedSizeTolerance = 0.02;
+
     /// <summary>The torrent's significant files (at least 1/<see cref="SignificantFileDivisor"/> of its largest
     /// file) whose size matches none of <paramref name="libraryVideoSizes"/>, by name. Empty when every one has a
     /// counterpart, or when the torrent lists no files.</summary>
-    public static List<string> FindFilesMissingFromLibrary(IEnumerable<QBittorrentFileDto> torrentFiles, IEnumerable<long> libraryVideoSizes)
+    public static List<TorrentCleanupFile> FindFilesMissingFromLibrary(IEnumerable<QBittorrentFileDto> torrentFiles, IEnumerable<long> libraryVideoSizes)
     {
         var files = torrentFiles.Where(f => f.Size > 0 && !string.IsNullOrWhiteSpace(f.Name)).ToList();
         if (files.Count == 0) return [];
 
         var threshold = files.Max(f => f.Size) / SignificantFileDivisor;
         var sizes = libraryVideoSizes.ToHashSet();
-        return files
-            .Where(f => f.Size >= threshold && !sizes.Contains(f.Size))
-            .Select(f => f.Name!)
-            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        return Sorted(files.Where(f => f.Size >= threshold && !sizes.Contains(f.Size)).Select(f => new TorrentCleanupFile(f.Name!, f.Size)));
     }
+
+    /// <summary>Recognizes a merge from the files alone, since Javbuddy keeps no record of one: the parts that the merge
+    /// step would find in the torrent, and the library video that is about as large as all of them together. Null unless
+    /// the parts include every one of the <paramref name="missing"/> files and none of them is in the library itself.</summary>
+    public static (List<TorrentCleanupFile> Parts, TorrentCleanupFile MergedVideo)? FindMergedVideo(
+        IEnumerable<QBittorrentFileDto> torrentFiles, IReadOnlyCollection<TorrentCleanupFile> missing, IReadOnlyCollection<TorrentCleanupFile> libraryVideos)
+    {
+        // The merge step looks at one folder at a time.
+        var folders = torrentFiles
+            .Where(f => f.Size > 0 && !string.IsNullOrWhiteSpace(f.Name))
+            .GroupBy(f => f.Name![..(f.Name!.LastIndexOf('/') + 1)]);
+        foreach (var folder in folders)
+        {
+            var parts = VrPartDetector.DetectParts(folder.Select(f => new VrFileEntry(f.Name!, f.Name![folder.Key.Length..], f.Size)).ToList());
+            if (parts.Count < 2 || missing.Any(m => parts.All(p => p.Path != m.Name))) continue;
+            if (parts.Any(p => libraryVideos.Any(v => v.Size == p.SizeBytes))) continue;
+
+            var total = parts.Sum(p => p.SizeBytes);
+            var merged = libraryVideos
+                .Where(v => Math.Abs(v.Size - total) <= total * MergedSizeTolerance)
+                .MinBy(v => Math.Abs(v.Size - total));
+            if (merged is not null) return (Sorted(parts.Select(p => new TorrentCleanupFile(p.Path, p.SizeBytes))), merged);
+        }
+
+        return null;
+    }
+
+    private static List<TorrentCleanupFile> Sorted(IEnumerable<TorrentCleanupFile> files) =>
+        files.OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase).ThenBy(f => f.Name, StringComparer.Ordinal).ToList();
 }

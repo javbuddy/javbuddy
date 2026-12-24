@@ -24,8 +24,13 @@ public record PosterCropSource(byte[] Bytes, string ContentType, int Width, int 
 /// <summary>Preview of what <see cref="ITorrentSortService.CleanupSourceAsync"/> would delete, read from
 /// qBittorrent's own file list for the torrent: <paramref name="EntryPaths"/> are its files relative to
 /// <paramref name="ResolvedPath"/>, the torrent's save path as qBittorrent sees it, each including the torrent's own
-/// folder when it has one. Read-only; the delete itself goes through qBittorrent's API too.</summary>
-public record TorrentCleanupPreviewResult(bool Success, string? ResolvedPath, List<string>? EntryPaths, string? ErrorMessage);
+/// folder when it has one. Read-only; the delete itself goes through qBittorrent's API too. <paramref name="Warning"/> is
+/// what the user has to acknowledge first, if anything.</summary>
+public record TorrentCleanupPreviewResult(bool Success, string? ResolvedPath, List<string>? EntryPaths, string? ErrorMessage, TorrentCleanupWarning? Warning = null);
+
+/// <summary>The outcome of <see cref="ITorrentSortService.CleanupSourceAsync"/>. <paramref name="NeedsAcknowledgement"/>: nothing
+/// was deleted because there is a warning the user hasn't seen; a new preview has it.</summary>
+public record TorrentCleanupResult(bool Success, string? ErrorMessage = null, bool NeedsAcknowledgement = false) : OperationResult(Success, ErrorMessage);
 
 public interface ITorrentSortService
 {
@@ -83,16 +88,18 @@ public interface ITorrentSortService
     /// itself is the only thing that reliably knows which files belong to this specific torrent
     /// as opposed to a directly-deleted filesystem path, which risks removing a folder shared with
     /// other torrents when this one has no dedicated subfolder. Also marks the row removed from
-    /// the client, matching ActivityQueue's own Remove flow.</summary>
-    Task<OperationResult> CleanupSourceAsync(int torrentDownloadId, CancellationToken ct = default);
+    /// the client, matching ActivityQueue's own Remove flow. When some of the files may be the only copy
+    /// (<see cref="TorrentCleanupPreviewResult.Warning"/>), it refuses unless <paramref name="acknowledgedWarning"/> is the
+    /// warning the user agreed to and still names the same files. No acknowledgement overrides a refusal of
+    /// <see cref="CheckCleanupAllowedAsync"/>.</summary>
+    Task<TorrentCleanupResult> CleanupSourceAsync(int torrentDownloadId, TorrentCleanupWarning? acknowledgedWarning = null, CancellationToken ct = default);
 
-    /// <summary>Whether deleting the torrent's files is safe: the row must be sorted (<c>SortedAt</c>), the
-    /// movie's library folder, re-resolved on disk, must hold a video file, and every significant file qBittorrent
-    /// lists for the torrent must have a same-size, non-symlink video there (see <see cref="TorrentCleanupSafety"/>)
-    /// — otherwise the torrent's files may be the only copy (javinizer-go left them in place, linked them, skipped
-    /// them as a duplicate of an older copy, or the organize/refresh failed). The torrent's files must also not be the
-    /// library's own (see <see cref="TorrentLibraryOverlap"/>). Success means allowed; otherwise
-    /// <see cref="OperationResult.ErrorMessage"/> says why not.</summary>
+    /// <summary>Whether deleting the torrent's files can be offered: the row must be sorted (<c>SortedAt</c>), the
+    /// movie's library folder, re-resolved on disk, must hold a video file that isn't a symbolic link, and the torrent's
+    /// files must not be the library's own (see <see cref="TorrentLibraryOverlap"/>). Success means it can; otherwise
+    /// <see cref="OperationResult.ErrorMessage"/> says why not. It can still take an acknowledgement: files without a
+    /// same-size video in the library (see <see cref="TorrentCleanupSafety"/>) are a warning in
+    /// <see cref="PreviewCleanupAsync"/>.</summary>
     Task<OperationResult> CheckCleanupAllowedAsync(int torrentDownloadId, CancellationToken ct = default);
 }
 
@@ -590,7 +597,7 @@ public class TorrentSortService(
         // The safety check already asked qBittorrent for the torrent's file list, which is exactly what the delete
         // removes and needs no path mapping: the files may sit where Javbuddy can't see them (a torrent taken over
         // from another category).
-        var (allowed, files, savePath) = await EvaluateCleanupAsync(torrentDownloadId, ct);
+        var (allowed, files, savePath, warning) = await EvaluateCleanupAsync(torrentDownloadId, ct);
         if (!allowed.Success || files is null)
         {
             return new TorrentCleanupPreviewResult(false, savePath, null, allowed.ErrorMessage);
@@ -602,10 +609,10 @@ public class TorrentSortService(
             .Select(name => name!)
             .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
             .ToList();
-        return new TorrentCleanupPreviewResult(true, savePath, entries, null);
+        return new TorrentCleanupPreviewResult(true, savePath, entries, null, warning);
     }
 
-    public async Task<OperationResult> CleanupSourceAsync(int torrentDownloadId, CancellationToken ct = default)
+    public async Task<TorrentCleanupResult> CleanupSourceAsync(int torrentDownloadId, TorrentCleanupWarning? acknowledgedWarning = null, CancellationToken ct = default)
     {
         // Refused before qBittorrent deletes the files when that couldn't be recorded.
         using var access = maintenanceGate.EnterSharedOrThrow();
@@ -613,39 +620,49 @@ public class TorrentSortService(
         var row = await db.TorrentDownloads.FindAsync(new object[] { torrentDownloadId }, ct);
         if (row is null)
         {
-            return new OperationResult(false, "Torrent not found.");
+            return new TorrentCleanupResult(false, "Torrent not found.");
         }
 
         if (string.IsNullOrWhiteSpace(row.Hash))
         {
-            return new OperationResult(false, "qBittorrent doesn't know this torrent's hash.");
+            return new TorrentCleanupResult(false, "qBittorrent doesn't know this torrent's hash.");
         }
 
-        var allowed = await CheckCleanupAllowedAsync(torrentDownloadId, ct);
+        var (allowed, _, _, warning) = await EvaluateCleanupAsync(torrentDownloadId, ct);
         if (!allowed.Success)
         {
-            return allowed;
+            return new TorrentCleanupResult(false, allowed.ErrorMessage);
+        }
+
+        if (warning is not null && !warning.NamesSameFilesAs(acknowledgedWarning))
+        {
+            return new TorrentCleanupResult(
+                false,
+                acknowledgedWarning is null
+                    ? "Nothing was deleted: some of the torrent's files may be the only copy, so deleting them has to be confirmed first."
+                    : "Nothing was deleted: the files changed since you confirmed. Check the list again.",
+                NeedsAcknowledgement: true);
         }
 
         var deleted = await qBittorrentClient.DeleteTorrentAsync(row.Hash, deleteFiles: true, ct);
         if (!deleted)
         {
-            return new OperationResult(false, "qBittorrent failed to delete the torrent.");
+            return new TorrentCleanupResult(false, "qBittorrent failed to delete the torrent.");
         }
 
         row.RemovedFromClientAt = DateTime.UtcNow;
         row.Status = TorrentDownloadStatus.Removed;
         await db.SaveChangesAsync(ct);
         changeNotifier.NotifyChanged();
-        return new OperationResult(true, null);
+        return new TorrentCleanupResult(true, null);
     }
 
     public async Task<OperationResult> CheckCleanupAllowedAsync(int torrentDownloadId, CancellationToken ct = default) =>
         (await EvaluateCleanupAsync(torrentDownloadId, ct)).Result;
 
     /// <summary><see cref="CheckCleanupAllowedAsync"/>, plus the qBittorrent file list it compared (when it got that
-    /// far) and the torrent's save path, for <see cref="PreviewCleanupAsync"/>.</summary>
-    private async Task<(OperationResult Result, List<QBittorrentFileDto>? Files, string? SavePath)> EvaluateCleanupAsync(int torrentDownloadId, CancellationToken ct)
+    /// far), the torrent's save path and what the user has to acknowledge before deleting.</summary>
+    private async Task<(OperationResult Result, List<QBittorrentFileDto>? Files, string? SavePath, TorrentCleanupWarning? Warning)> EvaluateCleanupAsync(int torrentDownloadId, CancellationToken ct)
     {
         string? code;
         string? hash;
@@ -653,11 +670,11 @@ public class TorrentSortService(
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             var row = await db.TorrentDownloads.FindAsync(new object[] { torrentDownloadId }, ct);
-            if (row is null) return (new OperationResult(false, "Torrent not found."), null, null);
+            if (row is null) return (new OperationResult(false, "Torrent not found."), null, null, null);
             savePath = row.SavePath;
             if (row.SortedAt is null)
             {
-                return (new OperationResult(false, "This torrent hasn't been organized into your library yet, so its files are still the only copy."), null, savePath);
+                return (new OperationResult(false, "This torrent hasn't been organized into your library yet, so its files are still the only copy."), null, savePath, null);
             }
 
             hash = row.Hash;
@@ -667,41 +684,41 @@ public class TorrentSortService(
 
         if (string.IsNullOrWhiteSpace(hash))
         {
-            return (new OperationResult(false, "qBittorrent doesn't know this torrent's hash."), null, savePath);
+            return (new OperationResult(false, "qBittorrent doesn't know this torrent's hash."), null, savePath, null);
         }
 
         if (string.IsNullOrWhiteSpace(code))
         {
-            return (new OperationResult(false, "Couldn't determine the movie's code to look for it in your library."), null, savePath);
+            return (new OperationResult(false, "Couldn't determine the movie's code to look for it in your library."), null, savePath, null);
         }
 
         var lookup = await localLibraryClient.TryGetMetadataAsync(code, ct, includeMediaInfo: false);
         if (!lookup.Found || lookup.FolderPath is null || lookup.Metadata is null || lookup.Metadata.VideoFiles.Count == 0)
         {
-            return (new OperationResult(false, $"No video file for {code} was found in your library folder, so the torrent's files may be the only copy. Check that javinizer-go moved the video (operation mode \"organize\", not a link or in-place mode)."), null, savePath);
+            return (new OperationResult(false, $"No video file for {code} was found in your library folder, so the torrent's files may be the only copy. Check that javinizer-go moved the video (operation mode \"organize\", not a link or in-place mode)."), null, savePath, null);
         }
 
-        // A video already in the library isn't enough: it may be an older copy (javinizer-go then skips the new one
-        // as a duplicate and leaves it in the torrent folder), or a symlink into the very files the delete removes.
+        var libraryVideos = lookup.Metadata.VideoFiles
+            .Select(v => new TorrentCleanupFile(v.FileName, v.FileSizeBytes, IsSymbolicLink(Path.Combine(lookup.FolderPath, v.FileName)), v.LastWriteUtc))
+            .OrderBy(v => v.Name, StringComparer.Ordinal)
+            .ToList();
+        // A link may lead to the very files the delete removes.
+        var storedVideos = libraryVideos.Where(v => !v.IsLink && v.Size > 0).ToList();
+        if (storedVideos.Count == 0)
+        {
+            return (new OperationResult(false, $"Your library folder for {code} has no regular video file, only links or empty or unreadable files, so the torrent's files may be the only copy."), null, savePath, null);
+        }
+
         var torrentFiles = await qBittorrentClient.GetTorrentFilesAsync(hash, ct);
         if (!torrentFiles.Success)
         {
-            return (new OperationResult(false, torrentFiles.ErrorMessage ?? "qBittorrent couldn't list the torrent's files."), null, savePath);
+            return (new OperationResult(false, torrentFiles.ErrorMessage ?? "qBittorrent couldn't list the torrent's files."), null, savePath, null);
         }
 
         var fileNames = torrentFiles.Files.Select(f => f.Name).OfType<string>().Where(name => !string.IsNullOrWhiteSpace(name)).ToList();
         if (fileNames.Count == 0)
         {
-            return (new OperationResult(false, "qBittorrent lists no files for this torrent."), null, savePath);
-        }
-
-        var librarySizes = lookup.Metadata.VideoFiles
-            .Where(v => !IsSymbolicLink(Path.Combine(lookup.FolderPath, v.FileName)))
-            .Select(v => v.FileSizeBytes);
-        var missing = TorrentCleanupSafety.FindFilesMissingFromLibrary(torrentFiles.Files, librarySizes);
-        if (missing.Count > 0)
-        {
-            return (new OperationResult(false, $"{string.Join(", ", missing)} isn't in your library folder for {code} as a regular file of the same size, so deleting the torrent's files could lose it. javinizer-go may have skipped it as a duplicate of a copy already there, or linked rather than moved it."), torrentFiles.Files, savePath);
+            return (new OperationResult(false, "qBittorrent lists no files for this torrent."), null, savePath, null);
         }
 
         // Asked now rather than read from the row: the torrent may have been moved in qBittorrent since the last sync.
@@ -709,51 +726,106 @@ public class TorrentSortService(
         var torrent = torrents.Torrents.FirstOrDefault(t => string.Equals(t.Hash, hash, StringComparison.OrdinalIgnoreCase));
         if (!torrents.Success || string.IsNullOrWhiteSpace(torrent?.SavePath))
         {
-            return (new OperationResult(false, torrents.ErrorMessage ?? "qBittorrent didn't say where this torrent's files are, so Javbuddy can't check that they aren't your library's own."), null, savePath);
+            return (new OperationResult(false, torrents.ErrorMessage ?? "qBittorrent didn't say where this torrent's files are, so Javbuddy can't check that they aren't your library's own."), null, savePath, null);
         }
 
         savePath = torrent.SavePath;
-        var problem = await FindLibraryOverlapAsync(TorrentLibraryOverlap.Folders(savePath, torrent.ContentPath, fileNames), lookup.FolderPath, ct);
-        return (new OperationResult(problem is null, problem), torrentFiles.Files, savePath);
+        var torrentFolders = TorrentLibraryOverlap.Folders(savePath, torrent.ContentPath, fileNames);
+        var (problem, listings) = await FindLibraryOverlapAsync(torrentFolders, lookup.FolderPath, ct);
+        if (problem is not null) return (new OperationResult(false, problem), null, savePath, null);
+
+        // A video in the library isn't enough: it may be an older copy (javinizer-go then skips the new one as a duplicate
+        // and leaves it in the torrent folder).
+        var unmatched = TorrentCleanupSafety.FindFilesMissingFromLibrary(torrentFiles.Files, storedVideos.Select(v => v.Size));
+        if (unmatched.Count == 0) return (new OperationResult(true, null), torrentFiles.Files, savePath, null);
+
+        if (FindUnsortedMergedFile(listings, savePath, fileNames, storedVideos) is { } leftBehind)
+        {
+            return (new OperationResult(false, $"The merged video {leftBehind} is still in the torrent's folder, and your library folder for {code} has no video of the same size, so it doesn't seem to be sorted yet. Sort it, or move or delete it yourself if you don't need it, then check again."), null, savePath, null);
+        }
+
+        var merge = TorrentCleanupSafety.FindMergedVideo(torrentFiles.Files, unmatched, storedVideos);
+        var warning = new TorrentCleanupWarning(code, merge?.Parts ?? unmatched, lookup.FolderPath, libraryVideos, merge?.MergedVideo);
+        return (new OperationResult(true, null), torrentFiles.Files, savePath, warning);
     }
+
+    /// <summary>A video that the merge step wrote into one of the torrent's folders (named after the folder) and that isn't in
+    /// the library, or null. qBittorrent wouldn't delete it, as it isn't one of the torrent's files, but while it is there the
+    /// library lacks the movie the parts were merged into.</summary>
+    private static string? FindUnsortedMergedFile(List<FolderListing> listings, string savePath, List<string> torrentFileNames, List<TorrentCleanupFile> storedVideos)
+    {
+        var own = torrentFileNames.Select(name => $"{savePath.TrimEnd('/', '\\')}/{name}").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var listing in listings)
+        {
+            // The merge names the file after the folder as Javbuddy sees it, which a path mapping may call something else.
+            string[] mergedNames = [$"{FolderName(listing.Folder)}.mp4", $"{FolderName(listing.AppFolder)}.mp4"];
+            foreach (var name in listing.FileNames.Where(f => mergedNames.Contains(f, StringComparer.OrdinalIgnoreCase)))
+            {
+                if (own.Contains($"{listing.Folder.TrimEnd('/', '\\')}/{name}")) continue;
+                // Sorting by copy or hard link leaves the merged file here as well.
+                if (TryGetFileSize(Path.Combine(listing.AppFolder, name)) is { } size && storedVideos.Any(v => v.Size == size)) continue;
+                return $"{listing.Folder.TrimEnd('/', '\\')}/{name}";
+            }
+        }
+
+        return null;
+    }
+
+    private static string FolderName(string path) => path.TrimEnd('/', '\\').Split('/', '\\')[^1];
+
+    private static long? TryGetFileSize(string path)
+    {
+        try
+        {
+            var file = new FileInfo(path);
+            return file.Exists ? file.Length : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>What qBittorrent finds in one of the torrent's folders, with the folder as qBittorrent and as Javbuddy see it.</summary>
+    private sealed record FolderListing(string Folder, string AppFolder, List<string> FileNames);
 
     /// <summary>Why deleting the files in these folders (as qBittorrent sees them) could delete library files, or null when
     /// it can't. Path mappings are optional, so a path alone doesn't show that a folder isn't the library's; what
-    /// qBittorrent finds in it does.</summary>
-    private async Task<string?> FindLibraryOverlapAsync(List<string> torrentFolders, string movieFolder, CancellationToken ct)
+    /// qBittorrent finds in it does. Also returns those listings.</summary>
+    private async Task<(string? Problem, List<FolderListing> Listings)> FindLibraryOverlapAsync(List<string> torrentFolders, string movieFolder, CancellationToken ct)
     {
+        var listings = new List<FolderListing>();
         var appFolders = new List<string>();
         foreach (var folder in torrentFolders) appFolders.Add(await pathMappingService.TranslateToAppPathAsync(folder, ct));
         if (TorrentLibraryOverlap.FindInLibrary(appFolders, await folderResolver.GetRootPathsAsync(ct)) is { } inLibrary)
         {
-            return $"The torrent's files are inside your library ({inLibrary}), so deleting them could delete the movie. To stop seeding, remove the torrent in qBittorrent without deleting its files. If qBittorrent uses that path for a different folder, add a path mapping with a Javbuddy prefix in Settings > Connections.";
+            return ($"The torrent's files are inside your library ({inLibrary}), so deleting them could delete the movie. To stop seeding, remove the torrent in qBittorrent without deleting its files. If qBittorrent uses that path for a different folder, add a path mapping with a Javbuddy prefix in Settings > Connections.", listings);
         }
 
         try
         {
             var movieFiles = TorrentLibraryOverlap.ListMovieFiles(movieFolder);
-            var listings = new List<(string Folder, List<string> FileNames)>();
-            foreach (var folder in torrentFolders)
+            foreach (var (folder, appFolder) in torrentFolders.Zip(appFolders))
             {
                 var listing = await qBittorrentClient.GetFolderFilesAsync(folder, ct);
                 if (!listing.Success)
                 {
-                    return $"Javbuddy can't check that {folder} isn't your library's folder: {listing.ErrorMessage} Try again, or remove the torrent in qBittorrent.";
+                    return ($"Javbuddy can't check that {folder} isn't your library's folder: {listing.ErrorMessage} Try again, or remove the torrent in qBittorrent.", listings);
                 }
 
-                listings.Add((folder, listing.FileNames));
+                listings.Add(new FolderListing(folder, appFolder, listing.FileNames));
             }
 
             // Only files that were there all along: one added or removed meanwhile would make the same folder look different.
             movieFiles.IntersectWith(TorrentLibraryOverlap.ListMovieFiles(movieFolder));
-            var same = listings.FirstOrDefault(l => TorrentLibraryOverlap.CanBeMovieFolder(l.FileNames, movieFiles)).Folder;
-            return same is null
+            var same = listings.FirstOrDefault(l => TorrentLibraryOverlap.CanBeMovieFolder(l.FileNames, movieFiles))?.Folder;
+            return (same is null
                 ? null
-                : $"{same} in qBittorrent has all the files of the movie's library folder, so it is probably that same folder, and deleting the torrent's files would delete the movie. To stop seeding, remove the torrent in qBittorrent without deleting its files.";
+                : $"{same} in qBittorrent has all the files of the movie's library folder, so it is probably that same folder, and deleting the torrent's files would delete the movie. To stop seeding, remove the torrent in qBittorrent without deleting its files.", listings);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return $"Javbuddy can't read the movie's library folder ({movieFolder}), so it can't check that the torrent's files aren't the library's own. Check the folder's permissions.";
+            return ($"Javbuddy can't read the movie's library folder ({movieFolder}), so it can't check that the torrent's files aren't the library's own. Check the folder's permissions.", listings);
         }
     }
 
