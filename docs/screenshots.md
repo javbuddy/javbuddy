@@ -94,7 +94,7 @@ The same walk through the library, for making room: delete a movie, snooze it fo
 
 ## Library Import
 
-Adds the movies already in your library folders, one per subfolder, and shows the result of the last scan.
+Adds the movies already in your library folders and shows the result of the last scan.
 
 ![Library Import](assets/library-import.png)
 

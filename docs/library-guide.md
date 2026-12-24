@@ -6,7 +6,8 @@ How Javbuddy expects your collection to be organized, how to bring an existing o
 
 Javbuddy reads your library straight from disk. You give it one or more **root folders** (`LocalLibrary__RootPaths__0`, `__1`, …, or **Settings → Metadata**), and:
 
-- **Each immediate subfolder of a root is one movie**, named after its release code.
+- **Each movie has a folder of its own**, named after its release code, with the video directly in it.
+- That folder sits directly in a root, or inside one or two **group folders**, such as one per studio.
 - Javbuddy doesn't look inside a movie's folder for another one: in `ABCD-123/ABCD-123/ABCD-123.mp4` it finds no video.
 
 ```
@@ -16,11 +17,16 @@ Javbuddy reads your library straight from disk. You give it one or more **root f
 │   ├── ABCD-123.nfo
 │   ├── poster.jpg
 │   └── fanart.jpg
-└── EFGH-456/
-    └── EFGH-456.mkv
+├── EFGH-456/
+│   └── EFGH-456.mkv
+└── Example Studio/    ← a group folder, not a movie
+    └── ABCD-124/
+        └── ABCD-124.mp4
 ```
 
-You can use several roots to separate your collection, e.g. `/media/jav` and `/media/vr`.
+Keep videos and `.nfo` files out of the group folders themselves, and don't give one a name that looks like a code (`Example2020`, `2024-01`): Javbuddy would take it for a movie and not look inside. It also can't delete the files of a movie in a group folder; you do that by hand. The exact rules, including which folder names are recognized and what happens when two folders fit one movie, are in [Folder layout](local-library-format.md#folder-layout).
+
+You can use several roots to separate your collection, e.g. `/media/jav` and `/media/vr`. If a drive is mounted on a folder inside a root, make that folder a root, and not the one above it: Javbuddy only notices that a drive is offline when its folder is a root.
 
 Everything beside the video is optional. A `.nfo`, `poster.*`, `fanart.*`, `extrafanart/`, a `-trailer` video, subtitles and a `.actors/` folder are picked up when present. If you use javinizer-go to organize, it writes these for you once its [settings](getting-started.md#javinizer-go-settings) fit. See [local-library-format.md](local-library-format.md) for details.
 
@@ -31,7 +37,7 @@ Everything beside the video is optional. A `.nfo`, `poster.*`, `fanart.*`, `extr
 1. Add your library folder as a root, either with `LocalLibrary__RootPaths__0` or under **Settings → Metadata**. Nothing is scanned until at least one root is set.
 2. Open **Movies → Library Import** (`/add/import`) and press **Run Library Rescan**.
 
-Every folder found is added as **Got**, with its `.nfo`, poster and fanart read from disk. A folder that belongs to a movie you already track isn't added again: a **Wanted** movie whose folder holds a video file becomes **Got**, with the folder's `.nfo` replacing the metadata it had while Wanted, and any other tracked movie is left as it is. A folder with only an `.nfo` or artwork leaves the movie Wanted. A folder counts as the movie's when its name, or the code within it, matches the movie's code, ignoring case and zero-padding (`VLVO-0135` for `VLVO-135`). A new folder whose name holds more than the code, such as `ABCD-123 [Studio] - Title (2024)` or `ABCD-123-F`, is added as `ABCD-123`. To keep it as `ABCD-123-F`, add a movie with that code before the rescan. When another folder already goes by `ABCD-123`, the longer one is added under its whole name. A newly imported movie that has no poster, fanart or extrafanart gets them generated from its own video in the background (WebP files written into its folder, never replacing an existing image); turn that off under **Settings → Metadata → New movie artwork**. It's the same task as **System → Tasks → Library Rescan**, so it also reads media details (resolution, codec, duration), subtitles and trailers for the whole library. A large library takes a while the first time. Progress is shown on the button.
+Every movie folder found is added as **Got**, with its `.nfo`, poster and fanart read from disk. A folder that belongs to a movie you already track isn't added again: a **Wanted** movie whose folder holds a video file becomes **Got**, with the folder's `.nfo` replacing the metadata it had while Wanted, and any other tracked movie is left as it is. A folder with only an `.nfo` or artwork leaves the movie Wanted. A folder counts as the movie's when its name, or the code within it, matches the movie's code, ignoring case, zero-padding (`VLVO-0135` for `VLVO-135`) and a missing hyphen (`VLVO135`), but not an underscore or space in its place. A new folder whose name holds more than the code, such as `ABCD-123 [Studio] - Title (2024)` or `ABCD-123-F`, is added as `ABCD-123`. To keep it as `ABCD-123-F`, add a movie with that code before the rescan. When another folder already goes by `ABCD-123`, the longer one is added under its whole name. A newly imported movie that has no poster, fanart or extrafanart gets them generated from its own video in the background (WebP files written into its folder, never replacing an existing image); turn that off under **Settings → Metadata → New movie artwork**. It's the same task as **System → Tasks → Library Rescan**, so it also reads media details (resolution, codec, duration), subtitles and trailers for the whole library. A large library takes a while the first time. Progress is shown on the button.
 
 A scheduled rescan (once a day) keeps picking up folders you add later, including the files of a movie you track as Wanted, so after the first import you rarely need to run it by hand.
 
