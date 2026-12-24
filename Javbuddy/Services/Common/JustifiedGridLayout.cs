@@ -16,6 +16,9 @@ public sealed record JustifiedGridWindow(
 /// <summary>A scroll position expressed as an item, so it can be found again in a layout with other row breaks.</summary>
 public readonly record struct JustifiedGridAnchor(int Group, int Item, double Offset);
 
+/// <summary>A tile's flex-basis: <paramref name="Percent"/> of the grid's width less <paramref name="Inset"/> px.</summary>
+public readonly record struct JustifiedGridTile(double Percent, double Inset);
+
 /// <summary>Replicates the CSS flex-wrap line breaking of ActorPhotos.razor.css's justified grid (fixed tile height,
 /// width distributed via flex-grow/flex-basis) for a list of groups, each under a heading. It knows every row's exact
 /// position, so the page can render only the rows around the viewport and reserve the height of the others.</summary>
@@ -28,7 +31,13 @@ public sealed class JustifiedGridLayout
     // height but with a gap before it, when the last row has less than its min-width left.
     private const double FillerMinWidth = 150;
 
-    private readonly record struct Group(double Top, int[] RowStarts, int ItemCount, double GridHeight);
+    // Taken off every tile's basis, so rounding in the browser can't make a row too wide; its flex-grow gives it back.
+    private const double TileSlack = 0.05;
+
+    private readonly record struct Group(double Top, int[] RowStarts, double[] Ratios, double GridHeight, bool FillerFits)
+    {
+        public int ItemCount => Ratios.Length;
+    }
 
     private readonly JustifiedGridMetrics metrics;
     private readonly List<Group> groups = [];
@@ -52,12 +61,14 @@ public sealed class JustifiedGridLayout
 
     private Group Place(IEnumerable<double> aspectRatios, double top)
     {
+        // The page writes the ratio with four decimals.
+        double[] ratios = [.. aspectRatios.Select(ratio => Math.Round(ratio, 4))];
         var rowStarts = new List<int>();
         var used = 0.0;
         var index = 0;
-        foreach (var aspectRatio in aspectRatios)
+        foreach (var ratio in ratios)
         {
-            var width = TileWidth(aspectRatio);
+            var width = TileWidth(ratio);
             if (index == 0 || used + TileGap + width > metrics.Width)
             {
                 rowStarts.Add(index);
@@ -71,15 +82,54 @@ public sealed class JustifiedGridLayout
         }
 
         var height = rowStarts.Count * rowHeight - TileGap;
-        if (used + TileGap + FillerMinWidth > metrics.Width) height += TileGap;
-        return new Group(top, [.. rowStarts], index, height);
+        var fillerFits = used + TileGap + FillerMinWidth <= metrics.Width;
+        if (!fillerFits) height += TileGap;
+        return new Group(top, [.. rowStarts], ratios, height, fillerFits);
     }
 
-    // The page writes the ratio with four decimals, and Chromium and WebKit lay out in 1/64 px, so at 100% zoom a row
-    // that only just fits breaks here where it does there. Now and then one breaks differently: Chromium rounds after
-    // applying zoom and display scaling (mostly seen at 90% and 110%), and Firefox uses 1/60 px (#489).
-    private double TileWidth(double aspectRatio) =>
-        Math.Min(Math.Floor(Math.Round(aspectRatio, 4) * metrics.TileHeight * 64) / 64, metrics.Width);
+    // Chromium and WebKit lay out in 1/64 px. Chromium rounds after applying zoom and display scaling though, and
+    // Firefox uses 1/60 px, so a row that only just fits could break elsewhere there: TilesOf rules that out (#489).
+    private double TileWidth(double ratio) => Math.Min(Math.Floor(ratio * metrics.TileHeight * 64) / 64, metrics.Width);
+
+    /// <summary>The flex-basis of each tile in <paramref name="section"/>: the width it ends up with, so its row is full
+    /// and the browser can't break it elsewhere. Relative to the grid's width, so the rows also stay as they are while
+    /// the grid is resized, until there is a layout for its new width.</summary>
+    public IReadOnlyList<JustifiedGridTile> TilesOf(JustifiedGridSection section)
+    {
+        var group = groups[section.Group];
+        var tiles = new List<JustifiedGridTile>(section.Count);
+        var end = section.Start + section.Count;
+        for (var row = Array.BinarySearch(group.RowStarts, section.Start); row < group.RowStarts.Length && group.RowStarts[row] < end; row++)
+        {
+            var isLast = row + 1 == group.RowStarts.Length;
+            var ratios = group.Ratios.AsSpan(group.RowStarts[row]..(isLast ? group.ItemCount : group.RowStarts[row + 1]));
+            var gaps = (ratios.Length - 1) * TileGap;
+            var used = 0.0;
+            var ratioSum = 0.0;
+            foreach (var ratio in ratios)
+            {
+                used += TileWidth(ratio);
+                ratioSum += ratio;
+            }
+
+            // The filler takes what the group's last row leaves, unless it's on a line of its own.
+            var stretches = !(isLast && group.FillerFits);
+            var free = metrics.Width - gaps - used;
+            foreach (var ratio in ratios)
+            {
+                if (stretches)
+                {
+                    var share = (TileWidth(ratio) + free * ratio / ratioSum) / (metrics.Width - gaps);
+                    tiles.Add(new(share * 100, share * gaps + TileSlack));
+                }
+                else
+                {
+                    tiles.Add(new(TileWidth(ratio) / metrics.Width * 100, TileSlack));
+                }
+            }
+        }
+        return tiles;
+    }
 
     /// <summary>The whole rows that touch <paramref name="top"/> to <paramref name="bottom"/>, always at least one.</summary>
     public JustifiedGridWindow Slice(double top, double bottom)

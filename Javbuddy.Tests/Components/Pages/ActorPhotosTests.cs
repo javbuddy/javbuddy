@@ -536,6 +536,39 @@ public class ActorPhotosTests : BunitContext
         Assert.Equal(start, top, 3);
     }
 
+    // The page never got the answer to its first report of the new width, so it sends its old position again (#489).
+    [Theory]
+    [InlineData(1100)]
+    [InlineData(900)] // resized back meanwhile
+    public async Task Resize_ReportedAgainAfterALostAnswer_KeepsThePhotosOnScreen(double width)
+    {
+        SetUpLargeCollection(5000);
+        const double start = 100000;
+        var expected = Render<ActorPhotos>();
+        await ReportLayoutAsync(expected);
+        var expectedTop = await ReportLayoutAsync(expected, width, start, confirmedWidth: 900);
+
+        var cut = Render<ActorPhotos>();
+        await ReportLayoutAsync(cut);
+        await ReportLayoutAsync(cut, 1100, start, confirmedWidth: 900);
+        var top = await ReportLayoutAsync(cut, width, start, confirmedWidth: 900);
+
+        Assert.Equal(expectedTop, top, 3);
+        Assert.Equal(RenderedIds(expected), RenderedIds(cut));
+    }
+
+    [Fact]
+    public async Task Tiles_GetTheirWidth_OnceTheLayoutIsKnown()
+    {
+        SetUpLargeCollection();
+        var cut = Render<ActorPhotos>();
+        Assert.DoesNotContain("flex-basis", cut.Find(".actor-photo-tile").GetAttribute("style"));
+
+        await ReportLayoutAsync(cut);
+
+        Assert.Contains("flex-basis: calc(25% - 3.05px);", cut.Find(".actor-photo-tile").GetAttribute("style"));
+    }
+
     [Theory]
     [InlineData(0, 220)]
     [InlineData(double.NaN, 220)]
@@ -546,7 +579,7 @@ public class ActorPhotosTests : BunitContext
         SetUpLargeCollection();
         var cut = Render<ActorPhotos>();
 
-        await cut.InvokeAsync(() => cut.Instance.OnLayoutMetricsChanged(width, 40, 32, tileHeight, 0, 900));
+        await cut.InvokeAsync(() => cut.Instance.OnLayoutMetricsChanged(width, 40, 32, tileHeight, 0, 900, null));
 
         Assert.Equal(120, cut.FindAll(".actor-photo-tile").Count);
     }
@@ -656,8 +689,9 @@ public class ActorPhotosTests : BunitContext
             .Returns(new List<ActorWithPhotoCountSummary>());
     }
 
-    private static Task<double> ReportLayoutAsync(IRenderedComponent<ActorPhotos> cut, double width = 900, double top = 0) =>
-        cut.InvokeAsync(() => cut.Instance.OnLayoutMetricsChanged(width, 40, 32, JustifiedGridLayout.DefaultTileHeight, top, 900));
+    private static Task<double> ReportLayoutAsync(IRenderedComponent<ActorPhotos> cut, double width = 900, double top = 0, double? confirmedWidth = null) =>
+        cut.InvokeAsync(() => cut.Instance.OnLayoutMetricsChanged(width, 40, 32, JustifiedGridLayout.DefaultTileHeight, top, 900,
+            confirmedWidth is { } confirmed ? [confirmed, 40, 32, JustifiedGridLayout.DefaultTileHeight] : null));
 
     private static double TotalHeight(IRenderedComponent<ActorPhotos> cut) =>
         double.Parse(cut.Find(".actor-photos-timeline").GetAttribute("data-total-height")!, System.Globalization.CultureInfo.InvariantCulture);
