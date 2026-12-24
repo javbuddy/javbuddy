@@ -87,7 +87,7 @@ public class LocalLibraryClient(
             metadata = nfo.Metadata ?? new LocalMovieMetadata { NfoReadError = nfo.Error };
             if (nfo.Error is not null)
             {
-                logger.LogWarning("Couldn't read the .nfo of {Code} ({Path}): {Error}. The movie's stored metadata is left as it is", code, nfoPath, nfo.Error);
+                logger.LogWarning("Couldn't read the .nfo of {Code} ({Path}): {Error}. Nothing is taken from it", code, nfoPath, nfo.Error);
             }
         }
         metadata.LocalRootPath = root;
