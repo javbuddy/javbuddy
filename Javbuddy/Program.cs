@@ -9,6 +9,7 @@ using Javbuddy.Startup;
 using Javbuddy.Startup.Api;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
+using OpenTelemetry.Metrics;
 
 // The local-library scan (LibraryImport.razor, and the image-cache tasks) does thousands of
 // small blocking filesystem calls in a row — over a network share these each cost a real
@@ -59,6 +60,9 @@ using (var scope = app.Services.CreateScope())
         return 1;
     }
 
+    // OpenTelemetry would otherwise start listening only with the host, and the interrupted runs counted by the
+    // cleanup below would be lost.
+    scope.ServiceProvider.GetRequiredService<MeterProvider>();
     var runner = scope.ServiceProvider.GetRequiredService<ScheduledTaskRunner>();
     await runner.CleanUpOrphanedRunsAsync();
 

@@ -452,8 +452,8 @@ The once-a-minute scheduler check and the `/metrics` gauge refresh aren't traced
 | `javbuddy_image_cache_bytes` | gauge | | Total size of the image cache. |
 | `javbuddy_image_cache_conversions_total` | counter | | On-demand image cache conversions. |
 | `javbuddy_last_backup_age_seconds` | gauge | | Seconds since the newest database backup; absent when there is none. |
-| `javbuddy_scheduled_task_runs_total` | counter | `task`, `outcome` | Scheduled task runs. |
-| `javbuddy_scheduled_task_duration_seconds` | histogram | `task` | Scheduled task run time. |
+| `javbuddy_scheduled_task_runs_total` | counter | `task`, `outcome` (`succeeded`, `failed`, `cancelled`, `interrupted`) | Finished scheduled task runs; see [Task run outcomes](#task-run-outcomes). |
+| `javbuddy_scheduled_task_duration_seconds` | histogram | `task` | Scheduled task run time, whatever the outcome. |
 | `javbuddy_scheduled_task_last_success_timestamp_seconds` | gauge | `task` | Unix time of each task's last successful run; absent for a task that never succeeded. |
 | `javbuddy_torrent_grabs_total` | counter | `outcome` | Torrent grab attempts. |
 | `javbuddy_vr_merge_jobs_total` | counter | `outcome` | VR part-merge jobs. |
@@ -474,6 +474,12 @@ The once-a-minute scheduler check and the `/metrics` gauge refresh aren't traced
 | `javbuddy_ffmpeg_binary_info` | gauge | `version` | Constant 1, labelled with the ffmpeg version; absent when it couldn't be read. |
 
 Every series also carries the exporter's `otel_scope_name="Javbuddy"` label, and `target_info` carries the service name (see `OTEL_SERVICE_NAME` above).
+
+#### Task run outcomes
+
+A run is `succeeded`, `failed` (the task threw an error), `cancelled` (stopped from System > Tasks) or `interrupted` (cut off by Javbuddy stopping), as in the task history. To alert on errors, match `outcome="failed"` rather than everything but `succeeded`.
+
+A run is counted when it ends, so like any counter the counts start again from zero when Javbuddy restarts. A run left unfinished by a crash, a kill or a power cut is counted as `interrupted` once, at the next start, and adds nothing to the duration histogram. A run cut off by a normal shutdown is counted by the process that is stopping, so a scrape will rarely see it; the task history still lists it. Marking a stuck run as failed on System > Tasks isn't counted.
 
 ---
 
