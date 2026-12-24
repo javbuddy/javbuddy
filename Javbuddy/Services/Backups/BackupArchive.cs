@@ -116,6 +116,26 @@ public static class BackupArchive
         }
     }
 
+    /// <summary>True when the archive is one this build can restore and its database holds the same data as the snapshot at
+    /// <paramref name="snapshotPath"/> (<see cref="SnapshotComparer"/>). Unpacks nothing to disk.</summary>
+    public static async Task<bool> HoldsSameDatabaseAsync(string zipPath, string snapshotPath, CancellationToken ct)
+    {
+        if (ReadManifest(zipPath) is not { FormatVersion: <= BackupManifest.CurrentFormatVersion })
+        {
+            return false;
+        }
+
+        using var zip = ZipFile.OpenRead(zipPath);
+        var entry = zip.GetEntry(DatabaseEntryName)!;
+        await using var snapshot = File.OpenRead(snapshotPath);
+        if (entry.Length != snapshot.Length)
+        {
+            return false;
+        }
+        await using var database = entry.Open();
+        return await SnapshotComparer.HoldSameDataAsync(database, snapshot, ct);
+    }
+
     private static bool HasExpectedEntries(ZipArchive zip) =>
         zip.Entries.Count == 2
         && zip.GetEntry(DatabaseEntryName) is not null

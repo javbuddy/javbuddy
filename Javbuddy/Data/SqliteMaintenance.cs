@@ -1,12 +1,14 @@
+using System.Data;
 using System.Diagnostics;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace Javbuddy.Data;
 
 /// <summary>Whole-database SQLite upkeep that EF Core has no API for: refreshing the query planner's statistics and
-/// rebuilding the file to reclaim the free pages deletes leave behind; and carrying the AUTOINCREMENT counters through a
-/// backup.</summary>
+/// rebuilding the file to reclaim the free pages deletes leave behind; carrying the AUTOINCREMENT counters through a
+/// backup; and reading and clearing EF Core's migration lock.</summary>
 public static class SqliteMaintenance
 {
     private static readonly TimeSpan LogRetryDelay = TimeSpan.FromSeconds(1);
@@ -90,4 +92,104 @@ public static class SqliteMaintenance
     public static async Task<long> GetFreeBytesAsync(DatabaseFacade database, CancellationToken ct) =>
         await database.SqlQueryRaw<long>("SELECT freelist_count * page_size AS \"Value\" FROM pragma_freelist_count(), pragma_page_size()")
             .SingleAsync(ct);
+
+    // EF Core's (SqliteHistoryRepository): a table it creates when it first migrates, with a row 1 while it does.
+    private const string MigrationLockTable = "__EFMigrationsLock";
+
+    private const int SqliteBusy = 5;
+    private const int SqliteLocked = 6;
+
+    /// <summary>A connection of its own for <see cref="ProbeMigrationLockAsync"/>, which gives up on a busy database after a
+    /// second, where the app's connections wait for up to 30.</summary>
+    public static SqliteConnection OpenForMigrationLock(string connectionString)
+    {
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder(connectionString)
+        {
+            Pooling = false,
+            DefaultTimeout = 1,
+        }.ToString());
+        connection.Open();
+        return connection;
+    }
+
+    /// <summary>Whether EF Core's migration lock is taken, and if so whether the database's write lock is free. Clears the lock
+    /// when it still is the one taken at <paramref name="clearIfTakenAt"/>. When that is safe is for
+    /// <see cref="SqliteMigrationLock"/> to decide.</summary>
+    public static async Task<MigrationLockProbe> ProbeMigrationLockAsync(SqliteConnection connection, string? clearIfTakenAt, CancellationToken ct)
+    {
+        try
+        {
+            // Without the write lock first, so that an ordinary start doesn't wait for a writer.
+            if (await ReadMigrationLockAsync(connection, null, ct) is null)
+            {
+                return new(MigrationLockState.Free);
+            }
+
+            // BEGIN IMMEDIATE: takes the write lock.
+            await using var transaction = connection.BeginTransaction(IsolationLevel.Serializable);
+            if (await ReadMigrationLockAsync(connection, transaction, ct) is not { } takenAt)
+            {
+                return new(MigrationLockState.Free);
+            }
+            if (takenAt != clearIfTakenAt)
+            {
+                return new(MigrationLockState.Taken, takenAt);
+            }
+
+            await using var delete = connection.CreateCommand();
+            delete.Transaction = transaction;
+            delete.CommandText = $"DELETE FROM \"{MigrationLockTable}\";";
+            await delete.ExecuteNonQueryAsync(ct);
+            await transaction.CommitAsync(ct);
+            return new(MigrationLockState.Cleared, takenAt);
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode is SqliteBusy or SqliteLocked)
+        {
+            return new(MigrationLockState.Busy);
+        }
+    }
+
+    /// <summary>Clears the migration lock in a file only this process uses, such as an extracted backup made while the lock
+    /// was left behind.</summary>
+    public static async Task ClearMigrationLockInCopyAsync(string connectionString, CancellationToken ct)
+    {
+        await using var connection = OpenForMigrationLock(connectionString);
+        var probe = await ProbeMigrationLockAsync(connection, null, ct);
+        if (probe.State == MigrationLockState.Taken)
+        {
+            await ProbeMigrationLockAsync(connection, probe.TakenAt, ct);
+        }
+    }
+
+    /// <summary>When the lock was taken, as EF Core wrote it, or null when it isn't.</summary>
+    private static async Task<string?> ReadMigrationLockAsync(SqliteConnection connection, SqliteTransaction? transaction, CancellationToken ct)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = '{MigrationLockTable}';";
+        if (await command.ExecuteScalarAsync(ct) is not > 0L)
+        {
+            return null;
+        }
+        command.CommandText = $"SELECT CAST(\"Timestamp\" AS TEXT) FROM \"{MigrationLockTable}\" LIMIT 1;";
+        return await command.ExecuteScalarAsync(ct) as string;
+    }
 }
+
+public enum MigrationLockState
+{
+    /// <summary>Nobody is migrating, as far as EF Core's lock says.</summary>
+    Free,
+
+    /// <summary>The lock is taken, but nothing was writing to the database at this moment.</summary>
+    Taken,
+
+    /// <summary>Something else holds the database's write lock.</summary>
+    Busy,
+
+    Cleared,
+}
+
+/// <param name="TakenAt">When the lock was taken, for <see cref="MigrationLockState.Taken"/> and
+/// <see cref="MigrationLockState.Cleared"/>.</param>
+public readonly record struct MigrationLockProbe(MigrationLockState State, string? TakenAt = null);
