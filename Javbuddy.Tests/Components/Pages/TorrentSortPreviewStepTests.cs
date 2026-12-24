@@ -216,4 +216,58 @@ public class TorrentSortPreviewStepTests : BunitContext
         Assert.Single(cut.FindAll(".sort-preview-card"));
         Assert.Empty(cut.FindAll(".sort-layout-warning"));
     }
+
+    [Fact]
+    public async Task FixThis_FixesTheReportedSettings_AndShowsTheNewPreview()
+    {
+        var (factory, torrentDownloadId, sortService) = SetUpServices();
+        using var f = factory;
+        var state = Services.GetRequiredService<TorrentSortWizardState>();
+        sortService.FixLayoutAsync(torrentDownloadId, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Fail("409"), OperationResult.Ok());
+        sortService.PreviewAsync(torrentDownloadId, "res-0", Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(new JavinizerOrganizePreviewResult(true, new OrganizePreviewResponseDto { FolderName = "ABC-123", PosterPath = "/media/jav/ABC-123/poster.jpg" }, null));
+        var cut = await RenderPreviewAsync(state, torrentDownloadId, new OrganizePreviewResponseDto { FolderName = "ABC-123", PosterPath = "/media/jav/ABC-123/ABC-123-poster.jpg" });
+
+        cut.Find("button:contains('Fix this')").Click();
+        cut.WaitForAssertion(() => Assert.Contains("409", cut.Find(".alert-danger").TextContent));
+
+        cut.Find("button:contains('Fix this')").Click();
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".alert")));
+        await sortService.Received(2).FixLayoutAsync(torrentDownloadId, Arg.Is<IReadOnlyCollection<string>>(s => s.SequenceEqual(new[] { "poster_format" })), Arg.Any<CancellationToken>());
+        Assert.Contains("poster.jpg", cut.Find(".sort-preview-tree").TextContent);
+    }
+
+    [Fact]
+    public async Task DeletedProfile_IsShownEvenWhenTheLayoutFits()
+    {
+        var (factory, torrentDownloadId, sortService) = SetUpServices();
+        using var f = factory;
+        var state = Services.GetRequiredService<TorrentSortWizardState>();
+        var fits = new OrganizePreviewResponseDto { FolderName = "ABC-123" };
+        sortService.PreviewAsync(torrentDownloadId, "res-0", Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new JavinizerOrganizePreviewResult(true, fits, null));
+        sortService.PollJobAsync(torrentDownloadId, false, Arg.Any<CancellationToken>()).Returns(new JavinizerBatchJobResult(true, new BatchJobResponseDto { ProfileMissing = true }, null));
+        var cut = await RenderPreviewAsync(state, torrentDownloadId, fits);
+
+        await cut.InvokeAsync(() => state.Preview.GoToPreviewAsync());
+
+        Assert.Contains("has been deleted", cut.Find(".sort-layout-warning").TextContent);
+        Assert.Empty(cut.FindAll(".sort-layout-warning button"));
+    }
+
+    [Fact]
+    public async Task PreviewFailsAfterTheFix_CannotOrganize()
+    {
+        var (factory, torrentDownloadId, sortService) = SetUpServices();
+        using var f = factory;
+        var state = Services.GetRequiredService<TorrentSortWizardState>();
+        sortService.FixLayoutAsync(torrentDownloadId, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        sortService.PreviewAsync(torrentDownloadId, "res-0", Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new JavinizerOrganizePreviewResult(false, null, "gone"));
+        var cut = await RenderPreviewAsync(state, torrentDownloadId, new OrganizePreviewResponseDto { FolderName = "ABC-123", PosterPath = "/media/jav/ABC-123/ABC-123-poster.jpg" });
+
+        cut.Find("button:contains('Fix this')").Click();
+
+        cut.WaitForAssertion(() => Assert.Contains("gone", cut.Find(".alert-danger").TextContent));
+        Assert.True(cut.Find("button:contains('Organize')").HasAttribute("disabled"));
+        Assert.False(cut.Find("button:contains('Back to Review')").HasAttribute("disabled"));
+    }
 }

@@ -222,4 +222,35 @@ public class JavinizerDestinationAccessServiceTests
         Assert.Equal(["allowed_directories", "denied_directories", "allow_unc", "allowed_unc_servers"],
             json.RootElement.EnumerateObject().Select(p => p.Name));
     }
+
+    [Theory]
+    [InlineData("/downloads/jav/ABC-123", "/downloads/jav", "/downloads/jav")]
+    [InlineData("/elsewhere/ABC-123", "/downloads/jav", "/elsewhere/ABC-123")]
+    [InlineData("/downloads/ABC-123", null, "/downloads/ABC-123")]
+    [InlineData("/ABC-123", "/", "/ABC-123")]
+    [InlineData("/", "/", null)]
+    [InlineData("/media/ABC-123", "/media", null)]
+    public async Task CheckScanPathAsync_NotAllowed_OffersTheSaveFolderWhenItHoldsTheScannedOne(string scanPath, string? savePath, string? offered)
+    {
+        var client = Substitute.For<IJavinizerClient>();
+        client.GetSecurityConfigAsync(Arg.Any<CancellationToken>()).Returns(new JavinizerSecurityConfigResult(true, Security(["/media"]), null));
+        var service = new JavinizerDestinationAccessService(client, Mappings(), new ConfigurationBuilder().Build());
+
+        var issue = await service.CheckScanPathAsync(scanPath, savePath);
+
+        Assert.Equal(offered, issue?.Path.Path);
+        if (offered is not null) Assert.Equal(DestinationAccessProblem.NotAllowed, issue!.Problem);
+    }
+
+    [Fact]
+    public async Task CheckScanPathAsync_Denied_ReportsTheScannedFolder()
+    {
+        var client = Substitute.For<IJavinizerClient>();
+        client.GetSecurityConfigAsync(Arg.Any<CancellationToken>()).Returns(new JavinizerSecurityConfigResult(true, Security(["/downloads"], ["/downloads/x"]), null));
+        var service = new JavinizerDestinationAccessService(client, Mappings(), new ConfigurationBuilder().Build());
+
+        var issue = await service.CheckScanPathAsync("/downloads/x/ABC-123", "/downloads");
+
+        Assert.Equal(("/downloads/x/ABC-123", DestinationAccessProblem.Denied), (issue!.Path.Path, issue.Problem));
+    }
 }

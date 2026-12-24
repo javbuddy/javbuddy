@@ -6,18 +6,36 @@
 <h2 class="h4 mb-3">Organize Preview</h2>
 <p class="text-muted">Review the target destination paths and file names before applying changes.</p>
 
-@if (SortLayoutCheck.Check(Step.Previews.Select(p => (p.Value, MovieFor(p.Key)?.Id))) is { Count: > 0 } layoutProblems)
+@{
+    var layoutProblems = SortLayoutCheck.Check(Step.Previews.Select(p => (p.Value, MovieFor(p.Key)?.Id)));
+}
+@if (layoutProblems.Count > 0 || Step.ProfileMissing)
 {
     <div class="alert alert-warning sort-layout-warning">
-        <p class="mb-2">Javbuddy won't read everything in this layout. You can still organize, or first change these settings under <code>output:</code> in javinizer-go's <code>config.yaml</code>, restart javinizer-go and sort again:</p>
-        <ul class="mb-2">
-            @foreach (var problem in layoutProblems)
-            {
-                <li @key="problem.Setting"><code>@problem.Setting: @problem.Value</code> – <code>@problem.Planned</code> @problem.Effect</li>
-            }
-        </ul>
-        <a href="@SortLayoutCheck.DocsUrl" target="_blank" rel="noopener noreferrer">The javinizer-go settings Javbuddy needs</a>
+        @if (Step.ProfileMissing)
+        {
+            <p class="mb-2">The profile this sort was started with has been deleted in javinizer-go, so javinizer-go's own settings apply.</p>
+        }
+        @if (layoutProblems.Count > 0)
+        {
+            <p class="mb-2">Javbuddy won't read everything in this layout. These javinizer-go settings need to change to:</p>
+            <ul class="mb-2">
+                @foreach (var problem in layoutProblems)
+                {
+                    <li @key="problem.Setting"><code>@problem.Setting: @problem.Value</code> – <code>@problem.Planned</code> @problem.Effect</li>
+                }
+            </ul>
+            <p class="mb-2">Javbuddy can set them in its own javinizer-go profile, <code>@JavinizerLayoutProfileService.Slug</code>, which this and later sorts then use. Your edits stay, and so do javinizer-go's own settings. You can also organize as it is.</p>
+            <button type="button" class="btn btn-warning btn-sm me-2" disabled="@(Busy || Organize.Organizing)" @onclick="() => Step.FixLayoutAsync(layoutProblems.Select(p => p.Setting).ToList())">
+                @(Step.FixingLayout ? "Fixing…" : "Fix this")
+            </button>
+        }
+        <a href="@SortLayoutCheck.DocsUrl" target="_blank" rel="noopener noreferrer">About the sorting layout</a>
     </div>
+}
+@if (Step.FixLayoutError is not null)
+{
+    <div class="alert alert-danger" role="alert">Couldn't fix the layout: @Step.FixLayoutError</div>
 }
 
 @foreach (var (resultId, preview) in Step.Previews)
@@ -78,8 +96,8 @@
 }
 
 <div class="d-flex gap-2 mt-3">
-    <button class="btn btn-outline-secondary" @onclick="OnBack" disabled="@Organize.Organizing">Back to Review</button>
-    <button class="btn btn-primary" @onclick="() => Organize.OrganizeAsync()" disabled="@Organize.Organizing">
+    <button class="btn btn-outline-secondary" @onclick="OnBack" disabled="@(Organize.Organizing || Busy)">Back to Review</button>
+    <button class="btn btn-primary" @onclick="() => Organize.OrganizeAsync()" disabled="@(Organize.Organizing || Busy || Step.PreviewError is not null)">
         @(Organize.Organizing ? "Organizing…" : "Organize")
     </button>
 </div>
@@ -100,6 +118,9 @@
     [Parameter] public BatchJobResponseDto? Job { get; set; }
 
     [Parameter] public EventCallback OnBack { get; set; }
+
+    /// <summary>The layout is being fixed or the previews are being fetched again, so there is nothing to organize by yet.</summary>
+    private bool Busy => Step.FixingLayout || Step.Previewing;
 
     private MovieViewDto? MovieFor(string resultId) =>
         Job?.Results?.Values.FirstOrDefault(r => r.ResultId == resultId)?.Movie;

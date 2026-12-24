@@ -91,4 +91,48 @@ public class SortWizardStepTests
         Assert.Equal(WizardStep.Review, session.Step);
         await scrape.DisposeAsync();
     }
+
+    [Fact]
+    public async Task ScanStep_AllowFolder_AllowsTheOfferedFolderAndScansAgain()
+    {
+        var sortService = Substitute.For<ITorrentSortService>();
+        var issue = new DestinationAccessIssue(new DestinationAccessPath(DestinationAccessPathKind.DownloadFolder, "", "/dl"), DestinationAccessProblem.NotAllowed);
+        sortService.ScanAsync(Arg.Any<int>(), "/dl/x", Arg.Any<CancellationToken>()).Returns(
+            new TorrentScanResult(false, null, "403", issue), new TorrentScanResult(true, [], null));
+        sortService.AllowScanFolderAsync("/dl", Arg.Any<CancellationToken>()).Returns(OperationResult.Fail("no"), OperationResult.Ok());
+        var scan = new ScanStep(new WizardSession(TestServices.TaskActivityTracker()), sortService);
+        scan.SetSourcePath("/dl/x", mapped: false);
+
+        await scan.ScanAsync();
+        Assert.Equal(issue, scan.AccessIssue);
+
+        await scan.AllowFolderAsync();
+        Assert.Equal(("no", issue), (scan.AllowError, scan.AccessIssue));
+
+        await scan.AllowFolderAsync();
+        Assert.Null(scan.AccessIssue);
+        Assert.Null(scan.AllowError);
+        Assert.Null(scan.ScanError);
+        Assert.NotNull(scan.ScannedFiles);
+    }
+
+    [Fact]
+    public async Task FailedCalls_DontLeaveTheStepsBusy()
+    {
+        var sortService = Substitute.For<ITorrentSortService>();
+        sortService.ScanAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new TorrentScanResult(false, null, "403",
+            new DestinationAccessIssue(new DestinationAccessPath(DestinationAccessPathKind.DownloadFolder, "", "/dl"), DestinationAccessProblem.NotAllowed)));
+        sortService.AllowScanFolderAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns<OperationResult>(_ => throw new InvalidOperationException());
+        sortService.FixLayoutAsync(Arg.Any<int>(), Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns<OperationResult>(_ => throw new InvalidOperationException());
+        var session = new WizardSession(TestServices.TaskActivityTracker());
+        var scan = new ScanStep(session, sortService);
+        var preview = new PreviewStep(session, sortService);
+        await scan.ScanAsync();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => scan.AllowFolderAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => preview.FixLayoutAsync([]));
+
+        Assert.False(scan.AllowingFolder);
+        Assert.False(preview.FixingLayout);
+    }
 }

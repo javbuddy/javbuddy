@@ -195,6 +195,7 @@ public static class ServiceRegistration
     {
         services.AddScoped<IJavinizerClient, JavinizerClient>();
         services.AddScoped<IJavinizerDestinationAccessService, JavinizerDestinationAccessService>();
+        services.AddScoped<IJavinizerLayoutProfileService, JavinizerLayoutProfileService>();
         services.AddScoped<IProwlarrClient, ProwlarrClient>();
         services.AddScoped<IChallengeSolverClient, FlareSolverrClient>();
         services.AddScoped<IJellyfinClient, JellyfinClient>();

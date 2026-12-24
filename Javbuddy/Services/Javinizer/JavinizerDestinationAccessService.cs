@@ -63,7 +63,7 @@ public static class DestinationAccessChecker
     public static bool IsAllowed(string path, IEnumerable<string> allowedDirectories) =>
         allowedDirectories.Where(b => !IsFilesystemRoot(b)).Any(b => IsWithin(path, b));
 
-    private static bool IsFilesystemRoot(string path)
+    public static bool IsFilesystemRoot(string path)
     {
         var n = Normalize(path);
         return n == "/" || (n.Length == 2 && char.IsAsciiLetter(n[0]) && n[1] == ':');
@@ -109,6 +109,12 @@ public interface IJavinizerDestinationAccessService
     /// directory rules. Returns <see cref="DestinationAccessReport.None"/> when neither is configured.</summary>
     Task<DestinationAccessReport> CheckAsync(CancellationToken ct = default);
 
+    /// <summary>Why javinizer-go may not scan <paramref name="scanPath"/>, or null when its directory rules aren't the reason
+    /// (or couldn't be read). A folder that isn't allowed is reported as the one to allow:
+    /// <paramref name="savePath"/>, where the download client saves everything, when the scanned path is inside it, so that
+    /// the next download works too. Both paths are as javinizer-go sees them.</summary>
+    Task<DestinationAccessIssue?> CheckScanPathAsync(string scanPath, string? savePath, CancellationToken ct = default);
+
     /// <summary>Adds <paramref name="path"/> to javinizer-go's <c>allowed_directories</c>, sending
     /// the other security fields back unchanged. Only ever called on an explicit user action.</summary>
     Task<OperationResult> AllowDirectoryAsync(string path, CancellationToken ct = default);
@@ -139,6 +145,21 @@ public class JavinizerDestinationAccessService(IJavinizerClient javinizerClient,
         }
 
         return new DestinationAccessReport(DestinationAccessChecker.Evaluate(paths, result.Security), null);
+    }
+
+    public async Task<DestinationAccessIssue?> CheckScanPathAsync(string scanPath, string? savePath, CancellationToken ct = default)
+    {
+        var result = await javinizerClient.GetSecurityConfigAsync(ct);
+        if (!result.Success || result.Security is null) return null;
+
+        var scanned = new DestinationAccessPath(DestinationAccessPathKind.DownloadFolder, "", scanPath);
+        var issue = DestinationAccessChecker.Evaluate([scanned], result.Security).FirstOrDefault();
+        if (issue?.Problem != DestinationAccessProblem.NotAllowed) return issue;
+
+        // javinizer-go ignores an allowed directory that is a filesystem root, so offering one wouldn't help.
+        var folder = new[] { savePath, scanPath }.FirstOrDefault(p =>
+            !string.IsNullOrWhiteSpace(p) && !DestinationAccessChecker.IsFilesystemRoot(p) && DestinationAccessChecker.IsWithin(scanPath, p));
+        return folder is null ? null : issue with { Path = scanned with { Path = folder } };
     }
 
     public async Task<OperationResult> AllowDirectoryAsync(string path, CancellationToken ct = default)

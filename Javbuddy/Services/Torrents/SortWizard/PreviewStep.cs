@@ -10,7 +10,40 @@ public sealed class PreviewStep(WizardSession session, ITorrentSortService torre
     public bool Previewing { get; private set; }
     public string? PreviewError { get; private set; }
 
+    /// <summary>The job used a profile that has been deleted, so javinizer-go's own settings apply.</summary>
+    public bool ProfileMissing { get; private set; }
+    public bool FixingLayout { get; private set; }
+    public string? FixLayoutError { get; private set; }
+
     public void ClearError() => PreviewError = null;
+
+    /// <summary>Fixes these javinizer-go settings for the job, then fetches the previews again.</summary>
+    public async Task FixLayoutAsync(IReadOnlyCollection<string> settings, CancellationToken ct = default)
+    {
+        if (FixingLayout) return;
+
+        FixingLayout = true;
+        FixLayoutError = null;
+        session.NotifyStateChanged();
+
+        try
+        {
+            var result = await torrentSortService.FixLayoutAsync(session.TorrentDownloadId, settings, ct);
+            if (result.Success)
+            {
+                await GoToPreviewAsync(ct);
+            }
+            else
+            {
+                FixLayoutError = result.ErrorMessage ?? "javinizer-go rejected the change.";
+            }
+        }
+        finally
+        {
+            FixingLayout = false;
+            session.NotifyStateChanged();
+        }
+    }
 
     public async Task GoToPreviewAsync(CancellationToken ct = default)
     {
@@ -35,8 +68,12 @@ public sealed class PreviewStep(WizardSession session, ITorrentSortService torre
         Previewing = true;
         session.ReviewError = null;
         PreviewError = null;
+        FixLayoutError = null;
         Previews.Clear();
         session.NotifyStateChanged();
+
+        var job = await torrentSortService.PollJobAsync(session.TorrentDownloadId, includeData: false, ct);
+        ProfileMissing = job?.Data?.ProfileMissing == true;
 
         foreach (var r in activeResults)
         {

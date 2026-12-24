@@ -37,43 +37,46 @@ public static class SortLayoutCheck
             var fileNames = TorrentSortPreviewHelper.BuildFileTree(preview).Where(e => !e.IsNested).Select(e => e.RelativePath).ToList();
             if (folders.Length > 1 && !LibraryFolderRules.IsFoundInLastFolder(folders, code, fileNames))
             {
-                problems.Add(new("subfolder_format", "[]", string.Join('/', folders) + "/",
+                problems.Add(Problem("subfolder_format", string.Join('/', folders) + "/",
                     "is nested too deep: Javbuddy won't find the movie's files there."));
             }
 
             if (!LibraryFolderRules.IsFoundBy(preview.FolderName, code))
             {
-                problems.Add(new("folder_format", "<ID>", preview.FolderName + "/",
+                problems.Add(Problem("folder_format", preview.FolderName + "/",
                     $"isn't read as {code}: Javbuddy takes a movie's code from its folder name, so a library rescan can add it as a separate movie."));
             }
         }
 
-        CheckFile(problems, preview.PosterPath, MovieFolderFiles.PosterFileNames, "poster_format", "poster.jpg", "poster");
-        CheckFile(problems, preview.FanartPath, MovieFolderFiles.FanartFileNames, "fanart_format", "fanart.jpg", "fanart");
+        CheckFile(problems, preview.PosterPath, MovieFolderFiles.PosterFileNames, "poster_format", "poster");
+        CheckFile(problems, preview.FanartPath, MovieFolderFiles.FanartFileNames, "fanart_format", "fanart");
 
         if (preview.Screenshots is { Count: > 0 } && Segments(preview.ExtraFanartPath).LastOrDefault() is { } screenshotFolder
             && screenshotFolder != MovieFolderFiles.ExtraFanartFolderName)
         {
-            problems.Add(new("screenshot_folder", MovieFolderFiles.ExtraFanartFolderName, screenshotFolder + "/",
+            problems.Add(Problem("screenshot_folder", screenshotFolder + "/",
                 "isn't where Javbuddy looks for screenshots."));
         }
 
         if (!string.IsNullOrWhiteSpace(preview.TrailerPath) && !MovieVersionParser.HasTrailerName(TorrentSortPreviewHelper.GetFileName(preview.TrailerPath)))
         {
-            problems.Add(new("trailer_format", "<ID>-trailer.mp4", TorrentSortPreviewHelper.GetFileName(preview.TrailerPath),
+            problems.Add(Problem("trailer_format", TorrentSortPreviewHelper.GetFileName(preview.TrailerPath),
                 "isn't a name Javbuddy recognizes as a trailer."));
         }
 
         return problems;
     }
 
-    private static void CheckFile(List<SortLayoutProblem> problems, string? path, string[] readableNames, string setting, string value, string what)
+    private static void CheckFile(List<SortLayoutProblem> problems, string? path, string[] readableNames, string setting, string what)
     {
         if (string.IsNullOrWhiteSpace(path)) return;
         var name = TorrentSortPreviewHelper.GetFileName(path);
         if (readableNames.Contains(name)) return;
-        problems.Add(new(setting, value, name, $"isn't a name Javbuddy reads as the {what}."));
+        problems.Add(Problem(setting, name, $"isn't a name Javbuddy reads as the {what}."));
     }
+
+    private static SortLayoutProblem Problem(string setting, string planned, string effect) =>
+        new(setting, JavinizerLayout.Describe(setting), planned, effect);
 
     private static string[] Segments(string? path) =>
         path?.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries) ?? [];
