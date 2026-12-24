@@ -13,6 +13,10 @@ public sealed record ApiFormBody(string FileField, bool ManyFiles, IReadOnlyDict
 {
     public const string ContentType = "multipart/form-data";
 
+    /// <summary>The longest field name an error repeats in full: one may be as long as its part's headers (16 KB), in
+    /// each of the form's parts.</summary>
+    public const int MaxNamedLength = 100;
+
     /// <summary>The request's form, or the problem with it: a 400 for a malformed form or one with a field the route
     /// doesn't declare, <paramref name="tooLarge"/> when the body is over the route's size limit, or
     /// <paramref name="tooMany"/> when it has more parts than the route's form options allow. A field can come after the
@@ -43,8 +47,10 @@ public sealed record ApiFormBody(string FileField, bool ManyFiles, IReadOnlyDict
         return errors.Count == 0 ? (form, null) : (null, ApiError.Invalid(errors).ToProblem());
     }
 
-    /// <summary>Every part the route wouldn't use, by its name as sent: a text field it doesn't have, a file sent as a
-    /// text field, and text sent as the file. Names match in any case, as a JSON body's do.</summary>
+    /// <summary>Every part the route wouldn't use, by its name as sent (cut off after
+    /// <see cref="MaxNamedLength"/> characters): a text field it doesn't have, a file sent as a text field, and text sent
+    /// as the file. Names match in any case, as a JSON body's do. A part whose Content-Disposition isn't form-data can't
+    /// be among them: ASP.NET leaves it out of the form.</summary>
     public Dictionary<string, string[]> FindErrors(IFormCollection form)
     {
         var errors = new Dictionary<string, string[]>();
@@ -56,7 +62,7 @@ public sealed record ApiFormBody(string FileField, bool ManyFiles, IReadOnlyDict
             }
             if (!string.Equals(name, FileField, StringComparison.OrdinalIgnoreCase))
             {
-                errors[name] = [UnknownField];
+                errors[name.Length > MaxNamedLength ? $"{name[..MaxNamedLength]}…" : name] = [UnknownField];
             }
             // A browser sends a file input nobody filled in as an empty value.
             else if (!string.IsNullOrEmpty(value.ToString()))

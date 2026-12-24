@@ -276,6 +276,8 @@ public sealed class ActorPhotoApiEndpointsTests(ApiAppFactory factory) : IClassF
         Assert.Equal(["AlbumID ", "album_id"], await RefusedAsync(WithText(misspelled, ("album_id", albumId), ("AlbumID ", albumId))));
         Assert.Equal(["albumId"], await RefusedAsync(Form(("files", "a.png", Png()), ("albumId", "album.txt", Encoding.UTF8.GetBytes(albumId)))));
         Assert.Equal(["Files"], await RefusedAsync(WithText(Form(("photo", "a.png", Png())), ("Files", "b.png"))));
+        // A name can be as long as a part's headers may be; the answer doesn't repeat all of it.
+        Assert.Equal([$"{new string('n', 100)}…"], await RefusedAsync(WithText(Form(("files", "a.png", Png())), (new string('n', 10_000), "1"))));
 
         var gallery = await GalleryAsync(actor.Id);
         Assert.Empty(gallery.Photos);
