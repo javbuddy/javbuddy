@@ -591,16 +591,48 @@ public class TorrentSortService(
         }
 
         savePath = torrent.SavePath;
-        var location = new TorrentFileLocation(
-            await pathMappingService.TranslateToAppPathAsync(savePath, ct),
-            string.IsNullOrWhiteSpace(torrent.ContentPath) ? null : await pathMappingService.TranslateToAppPathAsync(torrent.ContentPath, ct),
-            fileNames);
-        var problem = TorrentLibraryOverlap.FindProblem(
-            location,
-            await folderResolver.GetRootPathsAsync(ct),
-            lookup.FolderPath,
-            lookup.Metadata.VideoFiles.Select(v => v.FileName).ToList());
+        var problem = await FindLibraryOverlapAsync(TorrentLibraryOverlap.Folders(savePath, torrent.ContentPath, fileNames), lookup.FolderPath, ct);
         return (new OperationResult(problem is null, problem), torrentFiles.Files, savePath);
+    }
+
+    /// <summary>Why deleting the files in these folders (as qBittorrent sees them) could delete library files, or null when
+    /// it can't. Path mappings are optional, so a path alone doesn't show that a folder isn't the library's; what
+    /// qBittorrent finds in it does.</summary>
+    private async Task<string?> FindLibraryOverlapAsync(List<string> torrentFolders, string movieFolder, CancellationToken ct)
+    {
+        var appFolders = new List<string>();
+        foreach (var folder in torrentFolders) appFolders.Add(await pathMappingService.TranslateToAppPathAsync(folder, ct));
+        if (TorrentLibraryOverlap.FindInLibrary(appFolders, await folderResolver.GetRootPathsAsync(ct)) is { } inLibrary)
+        {
+            return $"The torrent's files are inside your library ({inLibrary}), so deleting them could delete the movie. To stop seeding, remove the torrent in qBittorrent without deleting its files. If qBittorrent uses that path for a different folder, add a path mapping with a Javbuddy prefix in Settings > Connections.";
+        }
+
+        try
+        {
+            var movieFiles = TorrentLibraryOverlap.ListMovieFiles(movieFolder);
+            var listings = new List<(string Folder, List<string> FileNames)>();
+            foreach (var folder in torrentFolders)
+            {
+                var listing = await qBittorrentClient.GetFolderFilesAsync(folder, ct);
+                if (!listing.Success)
+                {
+                    return $"Javbuddy can't check that {folder} isn't your library's folder: {listing.ErrorMessage} Try again, or remove the torrent in qBittorrent.";
+                }
+
+                listings.Add((folder, listing.FileNames));
+            }
+
+            // Only files that were there all along: one added or removed meanwhile would make the same folder look different.
+            movieFiles.IntersectWith(TorrentLibraryOverlap.ListMovieFiles(movieFolder));
+            var same = listings.FirstOrDefault(l => TorrentLibraryOverlap.CanBeMovieFolder(l.FileNames, movieFiles)).Folder;
+            return same is null
+                ? null
+                : $"{same} in qBittorrent has all the files of the movie's library folder, so it is probably that same folder, and deleting the torrent's files would delete the movie. To stop seeding, remove the torrent in qBittorrent without deleting its files.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return $"Javbuddy can't read the movie's library folder ({movieFolder}), so it can't check that the torrent's files aren't the library's own. Check the folder's permissions.";
+        }
     }
 
     private static bool IsSymbolicLink(string path)

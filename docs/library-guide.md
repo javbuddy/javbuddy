@@ -75,7 +75,7 @@ Otherwise, add a **path mapping** under **Settings → Connections → Path Mapp
 |---|---|---|
 | qBittorrent prefix | The folder as qBittorrent reports it | `/downloads/complete` |
 | javinizer-go prefix | The same folder as javinizer-go sees it | `/data/torrents` |
-| Javbuddy prefix (optional) | The same folder as Javbuddy sees it. Needed for VR part merging, for matching the destination to your library, and for telling a download from the library's copy before deleting it | `/mnt/torrents` |
+| Javbuddy prefix (optional) | The same folder as Javbuddy sees it. Needed for VR part merging, and for matching the destination to your library | `/mnt/torrents` |
 
 Javbuddy rewrites paths between them using the longest matching prefix. A path that matches no mapping is used unchanged, except for the category case below. You can add several mappings, for example one for downloads and one for the library.
 
