@@ -12,6 +12,8 @@ public class ScraperRegexTimeoutTests
     [Theory]
     [InlineData(typeof(MinnanoAvHtmlParser))]
     [InlineData(typeof(UpTimelyHtmlParser))]
+    [InlineData(typeof(SodHtmlParser))]
+    [InlineData(typeof(DeepsHtmlParser))]
     public void EveryPattern_HasAMatchTimeout(Type parser)
     {
         var patterns = parser.GetMethods(BindingFlags.NonPublic | BindingFlags.Static)

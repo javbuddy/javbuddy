@@ -116,6 +116,30 @@ public class MovieDiscoveryServiceTests
         Assert.False(await db2.DiscoveredMovieCandidates.AnyAsync());
     }
 
+    [Theory]
+    [InlineData("DSVR-2035")]
+    [InlineData("DSVR-02035")]
+    public async Task RunScanAsync_LibraryHasAnotherFormOfTheCode_CountsAsTracked(string libraryCode)
+    {
+        using var factory = new TestDbContextFactory();
+        await EnableSourcesAsync(factory, "SOD");
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.Movies.Add(new Movie { Code = libraryCode });
+            await db.SaveChangesAsync();
+        }
+        var source = Substitute.For<IStudioDiscoverySource>();
+        source.SourceName.Returns("SOD");
+        source.ScanAsync(Arg.Any<CancellationToken>()).Returns([Item("3DSVR-2035"), Item("3DSVR-2036")]);
+        var service = TestServices.MovieDiscoveryService([source], factory, Substitute.For<IMovieAddService>(), TimeProvider.System);
+
+        var result = await service.RunScanAsync();
+
+        Assert.Equal(new MovieDiscoveryScanResult(TotalFound: 2, NewCount: 1, AlreadyTrackedCount: 1), result);
+        await using var db2 = await factory.CreateDbContextAsync();
+        Assert.Equal("3DSVR-2036", (await db2.DiscoveredMovieCandidates.SingleAsync()).Code);
+    }
+
     [Fact]
     public async Task RunScanAsync_SeenAgainAfterDismissed_DoesNotResetStatusToNew()
     {

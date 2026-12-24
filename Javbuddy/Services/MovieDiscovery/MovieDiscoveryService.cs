@@ -156,9 +156,10 @@ public class MovieDiscoveryService(
         var now = timeProvider.GetUtcNow().UtcDateTime;
         await using var db = await dbFactory.CreateDbContextAsync(ct);
 
-        var trackedCodes = new HashSet<string>(
-            await db.Movies.Select(m => m.Code!).ToListAsync(ct),
-            StringComparer.OrdinalIgnoreCase);
+        // The rule AddCandidateAsync goes by, so the scan doesn't offer a movie the library has under another form of the
+        // code (SOD's site says 3DSVR-2035 where the library may say DSVR-2035).
+        var library = new LibraryCodeIndex(
+            await db.Movies.Select(m => new TrackedMovieRef(m.Id, m.Code, m.Status)).ToListAsync(ct));
 
         var existingCandidates = await db.DiscoveredMovieCandidates.ToDictionaryAsync(
             c => c.Code, c => c, StringComparer.OrdinalIgnoreCase, ct);
@@ -168,7 +169,7 @@ public class MovieDiscoveryService(
 
         foreach (var (source, item) in found)
         {
-            if (trackedCodes.Contains(item.Code))
+            if (library.Match(item.Code).Tracked is not null)
             {
                 alreadyTrackedCount++;
                 if (existingCandidates.TryGetValue(item.Code, out var trackedCandidate)
