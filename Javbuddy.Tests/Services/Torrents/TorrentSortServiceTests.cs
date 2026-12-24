@@ -353,6 +353,88 @@ public sealed class TorrentSortServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task WizardSyncAndRetryAtOnce_ReadTheLibraryAndChangeTheMovieOnce()
+    {
+        using var factory = TestDbContextFactory.WithConnectionPerContext();
+        var (movieId, torrentId) = await SetUpOrganizedTorrentAsync(factory);
+        var (javinizerClient, localLibraryClient) = SetUpOrganizedJob("job-1", movieId, localMatchFound: true);
+        javinizerClient.GetBatchJobAsync("job-1", true, Arg.Any<CancellationToken>()).Returns(Job(JavinizerJobStatus.Organized));
+        // Long enough for the two waits of OrganizeAsync (their first check comes after 2 seconds) to run into it.
+        localLibraryClient.RefreshLocalMetadataAsync(movieId, Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3));
+            return new OperationResult(true, null);
+        });
+        var movieChangeNotifier = TestServices.MovieChangeNotifier();
+        var movieChanges = 0;
+        movieChangeNotifier.Changed += () => Interlocked.Increment(ref movieChanges);
+        // One service per caller, as in the app, where it is scoped.
+        TorrentSortService Service() => CreateService(factory, javinizerClient, localLibraryClient, movieChangeNotifier: movieChangeNotifier);
+
+        await Task.WhenAll(
+            Service().OrganizeAsync(torrentId, "/media/dest"),
+            Service().OrganizeAsync(torrentId, "/media/dest"),
+            Service().PollJobAsync(torrentId),
+            Service().MarkOrganizedTorrentsSortedAsync()).WaitAsync(TimeSpan.FromSeconds(60));
+
+        await localLibraryClient.Received(1).RefreshLocalMetadataAsync(movieId, Arg.Any<CancellationToken>());
+        Assert.Equal(1, movieChanges);
+        var (sortedAt, status) = await ReadStateAsync(factory, torrentId);
+        Assert.NotNull(sortedAt);
+        Assert.Equal(MovieStatus.Got, status);
+    }
+
+    [Fact]
+    public async Task StoppedWhileReadingTheLibrary_LeavesTheDownloadToTheNextSync()
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, torrentId) = await SetUpOrganizedTorrentAsync(factory);
+        var (javinizerClient, localLibraryClient) = SetUpOrganizedJob("job-1", movieId, localMatchFound: true);
+        using var stopping = new CancellationTokenSource();
+        localLibraryClient.RefreshLocalMetadataAsync(movieId, Arg.Any<CancellationToken>()).Returns<OperationResult>(_ =>
+        {
+            stopping.Cancel();
+            throw new OperationCanceledException(stopping.Token);
+        });
+        var service = CreateService(factory, javinizerClient, localLibraryClient);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.MarkOrganizedTorrentsSortedAsync(stopping.Token));
+        Assert.Null((await ReadStateAsync(factory, torrentId)).SortedAt);
+
+        localLibraryClient.RefreshLocalMetadataAsync(movieId, Arg.Any<CancellationToken>()).Returns(new OperationResult(true, null));
+        await service.MarkOrganizedTorrentsSortedAsync();
+
+        var (sortedAt, status) = await ReadStateAsync(factory, torrentId);
+        Assert.NotNull(sortedAt);
+        Assert.Equal(MovieStatus.Got, status);
+    }
+
+    [Theory]
+    [InlineData(1, MovieStatus.Got)]
+    [InlineData(int.MaxValue, MovieStatus.Missing)]
+    public async Task ReadingTheLibraryFails_IsTriedAgain_AndMarksSortedEitherWay(int failures, MovieStatus expected)
+    {
+        using var factory = new TestDbContextFactory();
+        var (movieId, torrentId) = await SetUpOrganizedTorrentAsync(factory);
+        var (javinizerClient, localLibraryClient) = SetUpOrganizedJob("job-1", movieId, localMatchFound: true);
+        var calls = 0;
+        localLibraryClient.RefreshLocalMetadataAsync(movieId, Arg.Any<CancellationToken>()).Returns(_ =>
+            ++calls <= failures ? throw new IOException("unreadable") : new OperationResult(true, null));
+        var service = CreateService(factory, javinizerClient, localLibraryClient);
+
+        await service.PollJobAsync(torrentId);
+
+        var (sortedAt, status) = await ReadStateAsync(factory, torrentId);
+        Assert.NotNull(sortedAt);
+        Assert.Equal(expected, status);
+
+        // Retry still reads the library when that is all that's missing.
+        failures = 0;
+        Assert.True((await service.OrganizeAsync(torrentId, "/media/dest").WaitAsync(TimeSpan.FromSeconds(30))).Success);
+        Assert.Equal(MovieStatus.Got, (await ReadStateAsync(factory, torrentId)).Status);
+    }
+
+    [Fact]
     public async Task PollJobAsync_MarkingSortedFails_StillReturnsTheJob()
     {
         using var factory = new TestDbContextFactory();

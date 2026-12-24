@@ -92,6 +92,28 @@ public class QBittorrentSyncTaskTests
     }
 
     [Fact]
+    public async Task RunAsync_SlowJavinizer_DoesNotDelayTheSync()
+    {
+        using var f = new Fixture();
+        var javinizerAnswers = new TaskCompletionSource();
+        var synced = new TaskCompletionSource();
+        var sortService = Substitute.For<ITorrentSortService>();
+        sortService.MarkOrganizedTorrentsSortedAsync(Arg.Any<CancellationToken>()).Returns(javinizerAnswers.Task);
+        f.Client.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            synced.SetResult();
+            return QBittorrentTorrentsResult.Failure("down");
+        });
+
+        var run = TestServices.QBittorrentSyncTask(f.Client, f.Factory, f.Notifier, torrentSortService: sortService)
+            .RunAsync(CancellationToken.None, new Progress<TaskProgress>());
+
+        await synced.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        javinizerAnswers.SetResult();
+        Assert.Equal("skipped: down", await run);
+    }
+
+    [Fact]
     public async Task RunAsync_ClientFailure_SkipsReconciliation()
     {
         using var f = new Fixture();

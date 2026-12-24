@@ -119,8 +119,17 @@ public class TorrentSortService(
     /// <summary>How many status checks in a row may fail while waiting for an organize before giving up.</summary>
     private const int MaxFailedOrganizeChecks = 5;
 
-    /// <summary>Kept short, so that a javinizer-go that hangs doesn't hold up the task that asks.</summary>
+    /// <summary>For all the background checks of one pass together, so that a slow javinizer-go doesn't hold up the task that
+    /// asks, however many downloads are waiting. The rest follows in the next pass.</summary>
     private static readonly TimeSpan BackgroundCheckTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>How often reading the library folder is tried after organizing, before the movie is left to the next rescan.</summary>
+    private const int LibraryRefreshAttempts = 3;
+    private static readonly TimeSpan LibraryRefreshRetryDelay = TimeSpan.FromSeconds(1);
+
+    /// <summary>Lets the wizard's wait, the qBittorrent sync and Retry mark a download one after the other, so only the
+    /// first reads the library and changes the movie. Static: the service is scoped.</summary>
+    private static readonly SemaphoreSlim MarkingSorted = new(1, 1);
 
     public async Task<TorrentScanResult> ScanAsync(int torrentDownloadId, string path, CancellationToken ct = default)
     {
@@ -195,10 +204,10 @@ public class TorrentSortService(
             .Select(d => new { d.Id, JobId = d.JavinizerBatchJobId! })
             .ToListAsync(ct);
 
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(BackgroundCheckTimeout);
         foreach (var torrent in pending)
         {
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            cts.CancelAfter(BackgroundCheckTimeout);
             bool organized;
             try
             {
@@ -766,32 +775,86 @@ public class TorrentSortService(
 
     private async Task MarkSortedAsync(int torrentDownloadId, CancellationToken ct)
     {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var row = await db.TorrentDownloads.FindAsync(new object[] { torrentDownloadId }, ct);
-        if (row is null) return;
+        await MarkingSorted.WaitAsync(ct);
+        try
+        {
+            int movieId;
+            await using (var db = await dbFactory.CreateDbContextAsync(ct))
+            {
+                var row = await db.TorrentDownloads.AsNoTracking()
+                    .Where(d => d.Id == torrentDownloadId)
+                    .Select(d => new { d.MovieId, d.SortedAt, MovieStatus = (MovieStatus?)d.Movie!.Status })
+                    .FirstOrDefaultAsync(ct);
+                // Already done by another caller. A sorted download whose movie is still Wanted goes on: Retry after the
+                // library couldn't be read.
+                if (row is null || (row.SortedAt is not null && row.MovieStatus == MovieStatus.Got)) return;
+                movieId = row.MovieId;
+            }
 
-        // The wizard and the qBittorrent sync can both get here for one torrent; the first time counts.
+            // The movie first: if Javbuddy stops in between, the download isn't marked yet and the qBittorrent sync does both.
+            // An error that stays doesn't keep the download from being marked, since its files were moved.
+            try
+            {
+                await UpdateMovieFromLibraryAsync(movieId, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                await SetSortedAtAsync(torrentDownloadId, ct);
+                throw;
+            }
+
+            await SetSortedAtAsync(torrentDownloadId, ct);
+        }
+        finally
+        {
+            MarkingSorted.Release();
+        }
+    }
+
+    private async Task SetSortedAtAsync(int torrentDownloadId, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
         var now = DateTime.UtcNow;
         await db.TorrentDownloads
             .Where(d => d.Id == torrentDownloadId && d.SortedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(d => d.SortedAt, now), ct);
-
-        var refreshResult = await localRefresh.RefreshLocalMetadataAsync(row.MovieId, ct);
-        if (refreshResult.Success)
-        {
-            await MovieConcurrency.RetryAsync(async () =>
-            {
-                await using var movieDb = await dbFactory.CreateDbContextAsync(ct);
-                var movie = await movieDb.Movies.FindAsync(new object[] { row.MovieId }, ct);
-                if (movie is null) return;
-
-                movie.Status = MovieStatus.Got;
-                await movieDb.SaveChangesAsync(ct);
-                movieChangeNotifier.NotifyChanged();
-            });
-        }
-
         changeNotifier.NotifyChanged();
+    }
+
+    /// <summary>Reads the organized movie's library folder and sets the movie to Got when it is there. An error (a network
+    /// drive that hiccups, the movie being edited at the same moment) is tried again a few times.</summary>
+    private async Task UpdateMovieFromLibraryAsync(int movieId, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                var refreshResult = await localRefresh.RefreshLocalMetadataAsync(movieId, ct);
+                if (refreshResult.IsConflict && attempt < LibraryRefreshAttempts)
+                {
+                    await Task.Delay(LibraryRefreshRetryDelay, ct);
+                    continue;
+                }
+                if (!refreshResult.Success) return;
+
+                await MovieConcurrency.RetryAsync(async () =>
+                {
+                    await using var db = await dbFactory.CreateDbContextAsync(ct);
+                    var movie = await db.Movies.FindAsync(new object[] { movieId }, ct);
+                    if (movie is null) return;
+
+                    movie.Status = MovieStatus.Got;
+                    await db.SaveChangesAsync(ct);
+                    movieChangeNotifier.NotifyChanged();
+                });
+                return;
+            }
+            catch (Exception ex) when (attempt < LibraryRefreshAttempts && !ct.IsCancellationRequested)
+            {
+                logger.LogDebug(ex, "Reading the library folder of movie {MovieId} failed, trying again", movieId);
+                await Task.Delay(LibraryRefreshRetryDelay, ct);
+            }
+        }
     }
 
     private async Task<string?> GetJobIdAsync(int torrentDownloadId, CancellationToken ct)
