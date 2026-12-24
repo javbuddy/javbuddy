@@ -8,6 +8,9 @@ public record VrMergeCandidatePart
     public required string Name { get; init; }
     public required long SizeBytes { get; init; }
     public required double DurationSeconds { get; init; }
+
+    /// <summary>See <see cref="Ffmpeg.FfprobeMediaInfo.MediaSeconds"/>.</summary>
+    public double? MediaSeconds { get; init; }
     public string? VideoCodec { get; init; }
     public int? Width { get; init; }
     public int? Height { get; init; }

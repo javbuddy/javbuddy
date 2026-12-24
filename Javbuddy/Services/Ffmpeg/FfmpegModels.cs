@@ -6,6 +6,11 @@ namespace Javbuddy.Services.Ffmpeg;
 public record FfprobeMediaInfo
 {
     public double DurationSeconds { get; init; }
+
+    /// <summary>Where the last video or audio stream ends, counted from the start of the file's content. Shorter than
+    /// DurationSeconds when an MKV has a subtitle that outlasts the video or timestamps that don't start at 0. Null when
+    /// the file doesn't say it for every video and audio stream.</summary>
+    public double? MediaSeconds { get; init; }
     public string? VideoCodec { get; init; }
     public int? Width { get; init; }
     public int? Height { get; init; }
