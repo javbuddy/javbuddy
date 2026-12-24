@@ -105,7 +105,7 @@ public class TorrentGrabService(
 
     private OperationResult RecordOutcome(OperationResult result)
     {
-        metrics.TorrentGrabs.Add(1, new KeyValuePair<string, object?>("outcome", result.Success ? "success" : "failure"));
+        metrics.RecordTorrentGrab(result.Success ? MetricOutcome.Succeeded : MetricOutcome.Failed);
         return result;
     }
 

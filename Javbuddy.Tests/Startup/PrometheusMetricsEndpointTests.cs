@@ -1,5 +1,4 @@
 using System.Text.RegularExpressions;
-using Javbuddy.Models;
 using Javbuddy.Services.Metrics;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
@@ -48,6 +47,32 @@ public sealed partial class PrometheusMetricsEndpointTests(ApiAppFactory factory
         ["javbuddy_actors"] = ("gauge", []),
     };
 
+    /// <summary>Every value an <c>outcome</c> label may have. Dashboards share one query across series because of it, so
+    /// a new way for something to end takes one of these words, not a synonym (<c>success</c>, <c>error</c>).</summary>
+    private static readonly string[] Outcomes = ["cancelled", "failed", "succeeded"];
+
+    [Fact]
+    public async Task Metrics_OutcomeLabels_UseTheSameWordsOnEverySeries()
+    {
+        using var client = factory.CreateClient();
+        Record(factory.Services.GetRequiredService<JavbuddyMetrics>());
+
+        var body = await client.GetStringAsync("/metrics");
+
+        var outcomes = body.Split('\n')
+            .Where(l => l.StartsWith("javbuddy_", StringComparison.Ordinal))
+            .Select(l => (Series: l[..l.IndexOfAny(['{', ' '])], Outcome: OutcomeValue().Match(l)))
+            .Where(s => s.Outcome.Success)
+            .GroupBy(s => s.Series, s => s.Outcome.Groups[1].Value)
+            .ToDictionary(g => g.Key, g => g.Distinct().Order(StringComparer.Ordinal).ToArray());
+        Assert.Equal(
+            Expected.Where(e => e.Value.Labels.Contains("outcome")).Select(e => e.Key).Order(StringComparer.Ordinal),
+            outcomes.Keys.Order(StringComparer.Ordinal));
+        Assert.All(outcomes, series => Assert.Equal(
+            series.Key == "javbuddy_scheduled_task_runs_total" ? [.. Outcomes.Append("interrupted").Order(StringComparer.Ordinal)] : Outcomes,
+            series.Value));
+    }
+
     [Fact]
     public async Task Metrics_ExposesTheDocumentedJavbuddySeries()
     {
@@ -84,12 +109,15 @@ public sealed partial class PrometheusMetricsEndpointTests(ApiAppFactory factory
     private static void Record(JavbuddyMetrics metrics)
     {
         static KeyValuePair<string, object?> Tag(string key, string value) => new(key, value);
-        metrics.RecordScheduledTaskRuns("test", ScheduledTaskOutcome.Succeeded);
-        metrics.ScheduledTaskDurationSeconds.Record(1, Tag("task", "test"));
+        metrics.ExposeScheduledTaskOutcomes("test");
+        metrics.RecordScheduledTaskDuration("test", TimeSpan.FromSeconds(1));
+        foreach (var outcome in Enum.GetValues<MetricOutcome>())
+        {
+            metrics.RecordTorrentGrab(outcome);
+            metrics.RecordVrMergeJob(outcome);
+            metrics.RecordFfmpegRun("probe", outcome);
+        }
         metrics.ImageCacheConversions.Add(1);
-        metrics.TorrentGrabs.Add(1, Tag("outcome", "success"));
-        metrics.VrMergeJobs.Add(1, Tag("outcome", "success"));
-        metrics.FfmpegRuns.Add(1, Tag("operation", "probe"), Tag("outcome", "success"));
         metrics.FfmpegDurationSeconds.Record(1, Tag("operation", "probe"));
         metrics.FfmpegGateWaitSeconds.Record(1, Tag("gate", "short"));
         metrics.FfmpegInputMediaSeconds.Add(1, Tag("operation", "probe"));
@@ -147,6 +175,9 @@ public sealed partial class PrometheusMetricsEndpointTests(ApiAppFactory factory
 
     [GeneratedRegex(@"^(?<name>[a-zA-Z_:][a-zA-Z0-9_:]*)(\{(?<labels>.*)\})?\s")]
     private static partial Regex SampleLine();
+
+    [GeneratedRegex(@"[{,]outcome=""([^""]*)""")]
+    private static partial Regex OutcomeValue();
 
     [GeneratedRegex(@"([a-zA-Z_][a-zA-Z0-9_]*)=""")]
     private static partial Regex LabelName();

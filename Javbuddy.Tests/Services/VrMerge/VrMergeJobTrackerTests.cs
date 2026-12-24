@@ -38,7 +38,7 @@ public class VrMergeJobTrackerTests
     }
 
     [Fact]
-    public async Task GetOrStart_MergeSucceeds_RecordsSuccessOutcome()
+    public async Task GetOrStart_MergeSucceeds_RecordsSucceededOutcome()
     {
         using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
@@ -48,7 +48,42 @@ public class VrMergeJobTrackerTests
         await job.Task!;
 
         var recorded = Assert.Single(recorder.Measurements, m => m.InstrumentName == "javbuddy_vr_merge_jobs_total");
-        Assert.Equal("success", recorded.Tags["outcome"]);
+        Assert.Equal("succeeded", recorded.Tags["outcome"]);
+    }
+
+    [Fact]
+    public async Task GetOrStart_MergeReturnsAFailure_RecordsFailedOutcome()
+    {
+        using var metrics = TestServices.JavbuddyMetrics();
+        using var recorder = new MetricsRecorder(metrics);
+        var tracker = TestServices.VrMergeJobTracker(metrics);
+
+        await tracker.GetOrStart(1, (_, _) => Task.FromResult(VrMergeResult.Failed("no space"))).Task!;
+
+        var recorded = Assert.Single(recorder.Measurements, m => m.InstrumentName == "javbuddy_vr_merge_jobs_total");
+        Assert.Equal("failed", recorded.Tags["outcome"]);
+    }
+
+    [Fact]
+    public async Task GetOrStart_Cancelled_RecordsCancelledOutcome()
+    {
+        using var metrics = TestServices.JavbuddyMetrics();
+        using var recorder = new MetricsRecorder(metrics);
+        var tracker = TestServices.VrMergeJobTracker(metrics);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var job = tracker.GetOrStart(1, async (IProgress<FfmpegProgress> _, CancellationToken ct) =>
+        {
+            started.SetResult();
+            await Task.Delay(Timeout.Infinite, ct);
+            return VrMergeResult.Ok("/merged.mp4");
+        });
+        await started.Task;
+        tracker.Cancel(1);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => job.Task!);
+
+        var recorded = Assert.Single(recorder.Measurements, m => m.InstrumentName == "javbuddy_vr_merge_jobs_total");
+        Assert.Equal("cancelled", recorded.Tags["outcome"]);
     }
 
     [Fact]
@@ -65,7 +100,7 @@ public class VrMergeJobTrackerTests
     }
 
     [Fact]
-    public async Task GetOrStart_MergeThrows_RecordsErrorOutcomeAndRethrows()
+    public async Task GetOrStart_MergeThrows_RecordsFailedOutcomeAndRethrows()
     {
         using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
@@ -76,7 +111,7 @@ public class VrMergeJobTrackerTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => job.Task!);
 
         var recorded = Assert.Single(recorder.Measurements, m => m.InstrumentName == "javbuddy_vr_merge_jobs_total");
-        Assert.Equal("error", recorded.Tags["outcome"]);
+        Assert.Equal("failed", recorded.Tags["outcome"]);
     }
 
     [Fact]

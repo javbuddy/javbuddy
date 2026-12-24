@@ -143,9 +143,9 @@ public class MetricsGaugeRefreshService(
         {
             try
             {
-                // Only tasks that are registered now (by the name the runner records), so a retired or renamed task
-                // doesn't keep a frozen series.
-                var registered = scope.ServiceProvider.GetServices<IScheduledTask>().Select(t => t.Name).ToHashSet();
+                // Only tasks that are registered now (the history holds their names, the label is their slug), so a
+                // retired or renamed task doesn't keep a frozen series.
+                var slugByName = scope.ServiceProvider.GetServices<IScheduledTask>().ToDictionary(t => t.Name, t => t.Slug);
                 await using var db = await dbFactory.CreateDbContextAsync(ct);
                 var lastSuccesses = await db.ScheduledTaskRuns
                     .Where(r => r.Success && r.EndedAt != null)
@@ -154,7 +154,7 @@ public class MetricsGaugeRefreshService(
                     .ToListAsync(ct);
                 foreach (var last in lastSuccesses)
                 {
-                    if (registered.Contains(last.Task) && last.EndedAt is { } endedAt) metrics.RecordScheduledTaskSuccess(last.Task, endedAt);
+                    if (slugByName.TryGetValue(last.Task, out var slug) && last.EndedAt is { } endedAt) metrics.RecordScheduledTaskSuccess(slug, endedAt);
                 }
                 taskSeedDone = true;
             }

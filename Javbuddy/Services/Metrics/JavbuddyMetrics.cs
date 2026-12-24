@@ -6,6 +6,10 @@ using Javbuddy.Services.Ffmpeg;
 
 namespace Javbuddy.Services.Metrics;
 
+/// <summary>How a counted piece of work ended, for every <c>outcome</c> label except the scheduled tasks', which adds
+/// <c>interrupted</c> (<see cref="ScheduledTaskOutcome"/>).</summary>
+public enum MetricOutcome { Succeeded, Failed, Cancelled }
+
 /// <summary>App-specific instruments exposed alongside the built-in OpenTelemetry ASP.NET
 /// Core/HttpClient/runtime instrumentation on the /metrics endpoint. Singleton
 /// (see Program.cs) so every service that records a metric shares the same Meter/instrument
@@ -22,7 +26,11 @@ namespace Javbuddy.Services.Metrics;
 /// The instrument names (and their labels) are a public contract: users build dashboards and alerts on them, and
 /// docs/configuration.md's "Metrics" section lists them. Only counters end in <c>_total</c>, as Prometheus and
 /// OpenMetrics reserve it; the exporter appends a unit suffix (<c>_seconds</c>, <c>_bytes</c>) a name doesn't already
-/// end in. PrometheusMetricsEndpointTests pins the names /metrics actually exposes.</summary>
+/// end in. PrometheusMetricsEndpointTests pins the names /metrics actually exposes.
+///
+/// Every counter with an <c>outcome</c> label is private and recorded through a Record method taking an enum, so all of
+/// them use the same words: <c>succeeded</c>, <c>failed</c>, <c>cancelled</c>, and <c>interrupted</c> for task runs. The
+/// <c>task</c> label is always <see cref="Tasks.IScheduledTask.Slug"/>, never the display name.</summary>
 public class JavbuddyMetrics : IDisposable
 {
     public const string MeterName = "Javbuddy";
@@ -51,6 +59,11 @@ public class JavbuddyMetrics : IDisposable
 
     private readonly Meter meter;
     private readonly TimeProvider time;
+    private readonly Counter<long> scheduledTaskRuns;
+    private readonly Histogram<double> scheduledTaskDurationSeconds;
+    private readonly Counter<long> torrentGrabs;
+    private readonly Counter<long> vrMergeJobs;
+    private readonly Counter<long> ffmpegRuns;
     private readonly ConcurrentDictionary<string, FfmpegGateState> ffmpegGates = new();
     private readonly ConcurrentDictionary<string, long> taskLastSuccessUnixSeconds = new();
     private long lastBackupUtcTicks;
@@ -77,19 +90,19 @@ public class JavbuddyMetrics : IDisposable
         foreach (var gate in new[] { FfmpegGate.LongName, FfmpegGate.ShortName, FfmpegGate.UngatedName })
             ffmpegGates[gate] = new FfmpegGateState();
 
-        ScheduledTaskRuns = meter.CreateCounter<long>(
+        scheduledTaskRuns = meter.CreateCounter<long>(
             "javbuddy_scheduled_task_runs_total", description: "Scheduled task executions, by task and outcome.");
-        ScheduledTaskDurationSeconds = meter.CreateHistogram<double>(
+        scheduledTaskDurationSeconds = meter.CreateHistogram<double>(
             "javbuddy_scheduled_task_duration_seconds", unit: "s", description: "Scheduled task execution duration.");
         ImageCacheConversions = meter.CreateCounter<long>(
             "javbuddy_image_cache_conversions_total", description: "On-demand image cache conversions.");
-        TorrentGrabs = meter.CreateCounter<long>(
+        torrentGrabs = meter.CreateCounter<long>(
             "javbuddy_torrent_grabs_total", description: "Torrent grab attempts, by outcome.");
-        VrMergeJobs = meter.CreateCounter<long>(
+        vrMergeJobs = meter.CreateCounter<long>(
             "javbuddy_vr_merge_jobs_total", description: "VR part-merge jobs, by outcome.");
 
-        FfmpegRuns = meter.CreateCounter<long>(
-            "javbuddy_ffmpeg_runs_total", description: "ffmpeg/ffprobe process runs, by operation and outcome (success, failed, cancelled).");
+        ffmpegRuns = meter.CreateCounter<long>(
+            "javbuddy_ffmpeg_runs_total", description: "ffmpeg/ffprobe process runs, by operation and outcome (succeeded, failed, cancelled).");
         FfmpegDurationSeconds = meter.CreateHistogram<double>(
             "javbuddy_ffmpeg_duration_seconds", unit: "s", description: "ffmpeg/ffprobe run time from gate slot acquired to completion, excluding time queued on a gate.",
             advice: new InstrumentAdvice<double> { HistogramBucketBoundaries = FfmpegDurationBuckets });
@@ -112,7 +125,7 @@ public class JavbuddyMetrics : IDisposable
             advice: new InstrumentAdvice<double> { HistogramBucketBoundaries = FfmpegSpeedRatioBuckets });
         FfmpegFailures = meter.CreateCounter<long>(
             "javbuddy_ffmpeg_failures_total",
-            description: "Failed ffmpeg/ffprobe runs, by operation and reason bucketed from stderr (invalid_data, no_such_file, moov_atom_missing, permission, other).");
+            description: "Failed ffmpeg/ffprobe runs, by operation and reason bucketed from stderr (invalid_data, no_such_file, moov_atom_missing, permission, other), or timeout for a run killed at its deadline.");
         FfmpegKills = meter.CreateCounter<long>(
             "javbuddy_ffmpeg_kills_total", description: "ffmpeg/ffprobe process trees killed, by operation (a cancelled run kills its process).");
         FfmpegPriorityDowngradeFailures = meter.CreateCounter<long>(
@@ -154,12 +167,7 @@ public class JavbuddyMetrics : IDisposable
     /// test process, all sharing the "Javbuddy" meter name.</summary>
     public Meter Meter => meter;
 
-    public Counter<long> ScheduledTaskRuns { get; }
-    public Histogram<double> ScheduledTaskDurationSeconds { get; }
     public Counter<long> ImageCacheConversions { get; }
-    public Counter<long> TorrentGrabs { get; }
-    public Counter<long> VrMergeJobs { get; }
-    public Counter<long> FfmpegRuns { get; }
     public Histogram<double> FfmpegDurationSeconds { get; }
     public Histogram<double> FfmpegGateWaitSeconds { get; }
     public Counter<double> FfmpegInputMediaSeconds { get; }
@@ -185,36 +193,59 @@ public class JavbuddyMetrics : IDisposable
     public void UpdateLastBackup(DateTime? createdUtc) =>
         Interlocked.Exchange(ref lastBackupUtcTicks, createdUtc is { } c ? DateTime.SpecifyKind(c, DateTimeKind.Utc).Ticks : 0);
 
-    /// <summary>Counts scheduled task runs that ended with <paramref name="outcome"/>. The label values are part of the
-    /// metrics contract, so they are spelled out here rather than derived from the enum's member names.</summary>
-    public void RecordScheduledTaskRuns(string task, ScheduledTaskOutcome outcome, long count = 1)
+    // The label values are part of the metrics contract, so they are spelled out here rather than derived from the
+    // enums' member names.
+    private static KeyValuePair<string, object?> OutcomeTag(MetricOutcome outcome) => new("outcome", outcome switch
     {
-        var label = outcome switch
-        {
-            ScheduledTaskOutcome.Succeeded => "succeeded",
-            ScheduledTaskOutcome.Cancelled => "cancelled",
-            ScheduledTaskOutcome.Interrupted => "interrupted",
-            _ => "failed",
-        };
-        ScheduledTaskRuns.Add(count, new KeyValuePair<string, object?>("task", task), new KeyValuePair<string, object?>("outcome", label));
-    }
+        MetricOutcome.Succeeded => "succeeded",
+        MetricOutcome.Cancelled => "cancelled",
+        _ => "failed",
+    });
 
-    /// <summary>Exposes <paramref name="task"/>'s run counter at 0 for every outcome. Prometheus' <c>increase()</c>
+    private static KeyValuePair<string, object?> OutcomeTag(ScheduledTaskOutcome outcome) => outcome switch
+    {
+        ScheduledTaskOutcome.Succeeded => OutcomeTag(MetricOutcome.Succeeded),
+        ScheduledTaskOutcome.Cancelled => OutcomeTag(MetricOutcome.Cancelled),
+        ScheduledTaskOutcome.Interrupted => new("outcome", "interrupted"),
+        _ => OutcomeTag(MetricOutcome.Failed),
+    };
+
+    private static KeyValuePair<string, object?> TaskTag(string taskSlug) => new("task", taskSlug);
+
+    /// <summary>Counts a torrent grab attempt.</summary>
+    public void RecordTorrentGrab(MetricOutcome outcome) => torrentGrabs.Add(1, OutcomeTag(outcome));
+
+    /// <summary>Counts a finished VR part-merge job.</summary>
+    public void RecordVrMergeJob(MetricOutcome outcome) => vrMergeJobs.Add(1, OutcomeTag(outcome));
+
+    /// <summary>Counts a finished ffmpeg/ffprobe run.</summary>
+    public void RecordFfmpegRun(string operation, MetricOutcome outcome) =>
+        ffmpegRuns.Add(1, new KeyValuePair<string, object?>("operation", operation), OutcomeTag(outcome));
+
+    /// <summary>Counts scheduled task runs that ended with <paramref name="outcome"/>.</summary>
+    public void RecordScheduledTaskRuns(string taskSlug, ScheduledTaskOutcome outcome, long count = 1) =>
+        scheduledTaskRuns.Add(count, TaskTag(taskSlug), OutcomeTag(outcome));
+
+    /// <summary>Records how long a scheduled task run took, whatever its outcome.</summary>
+    public void RecordScheduledTaskDuration(string taskSlug, TimeSpan duration) =>
+        scheduledTaskDurationSeconds.Record(duration.TotalSeconds, TaskTag(taskSlug));
+
+    /// <summary>Exposes the task's run counter at 0 for every outcome. Prometheus' <c>increase()</c>
     /// can't see a series that first appears at 1, so a task's first failure after a start would go unnoticed.</summary>
-    public void ExposeScheduledTaskOutcomes(string task)
+    public void ExposeScheduledTaskOutcomes(string taskSlug)
     {
         foreach (var outcome in Enum.GetValues<ScheduledTaskOutcome>())
         {
-            RecordScheduledTaskRuns(task, outcome, 0);
+            RecordScheduledTaskRuns(taskSlug, outcome, 0);
         }
     }
 
     /// <summary>Notes a successful scheduled task run. Keeps the later of the recorded and given times, so seeding
     /// from persisted history can never move a task's timestamp backwards.</summary>
-    public void RecordScheduledTaskSuccess(string task, DateTime whenUtc)
+    public void RecordScheduledTaskSuccess(string taskSlug, DateTime whenUtc)
     {
         var unix = new DateTimeOffset(DateTime.SpecifyKind(whenUtc, DateTimeKind.Utc)).ToUnixTimeSeconds();
-        taskLastSuccessUnixSeconds.AddOrUpdate(task, unix, (_, existing) => Math.Max(existing, unix));
+        taskLastSuccessUnixSeconds.AddOrUpdate(taskSlug, unix, (_, existing) => Math.Max(existing, unix));
     }
 
     /// <summary>Records whether both ffmpeg and ffprobe were found and, when known, the ffmpeg version (independent of
@@ -318,8 +349,8 @@ public class JavbuddyMetrics : IDisposable
 
     private IEnumerable<Measurement<double>> ObserveTaskLastSuccess()
     {
-        foreach (var (task, unix) in taskLastSuccessUnixSeconds)
-            yield return new Measurement<double>(unix, new KeyValuePair<string, object?>("task", task));
+        foreach (var (taskSlug, unix) in taskLastSuccessUnixSeconds)
+            yield return new Measurement<double>(unix, TaskTag(taskSlug));
     }
 
     public void Dispose()

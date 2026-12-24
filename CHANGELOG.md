@@ -19,8 +19,31 @@ Conventions:
 
 - **Breaking (API): a request body with a field the route doesn't know is refused.** Every `/api/v1` route that takes a JSON body now answers 400 and names the field, also inside a nested object (`filter.studio`), and changes nothing. Until now most routes ignored such a field, so a misspelled filter sent to `POST /nfo/push` selected every movie with changes to write. **What to change:** remove or correct any field in your scripts' request bodies that the [reference](docs/configuration.md#public-api) at `/api/docs` doesn't list, including extra ones you send for your own use. Upper and lower case in field names still don't matter, unknown query-string parameters are still ignored, and so are unknown form fields in a multipart upload and unknown arguments to MCP tools.
 - **Breaking (API and MCP): a filter naming an id that doesn't exist is an error, not an empty list.** An unknown `tagId` already was; now an unknown `actorId` on `/movies` and `/clips`, an unknown `movieId` on `/clips`, and an unknown id in `actorIds`, `excludedActorIds`, `actorTagIds` or `excludedActorTagIds` of the `filter` on `/movies/query` and `/nfo/push` are too: a 400 naming each one. A tag that isn't an actor tag counts as unknown in the two actor tag lists. The MCP tools `list_movies` and `find_clips` do the same. A script that keeps ids, for an actor since deleted or merged, say, should drop or look them up again.
+- **Breaking (metrics): every Javbuddy metric uses the same `outcome` words, and `task` is the task's fixed slug (#509).** An `outcome` is now always `succeeded`, `failed` or `cancelled`, and a task run can also be `interrupted`. The `task` label no longer changes when a task's display name does. **What to change:** the label values below in your dashboards, alerts and recording rules; the metrics' names are the same as before.
+
+  | Series | Label | Before | Now |
+  |---|---|---|---|
+  | `javbuddy_scheduled_task_runs_total` | `outcome` | `success` | `succeeded` |
+  | | | `failure` | `failed`, `cancelled` (stopped from System → Tasks) or `interrupted` (cut off by Javbuddy stopping) |
+  | `javbuddy_torrent_grabs_total` | `outcome` | `success` | `succeeded` |
+  | | | `failure` | `failed` |
+  | `javbuddy_vr_merge_jobs_total` | `outcome` | `success` | `succeeded` |
+  | | | `failure`, `error` | `failed` |
+  | `javbuddy_ffmpeg_runs_total` | `outcome` | `success` | `succeeded` |
+  | `javbuddy_scheduled_task_runs_total`, `javbuddy_scheduled_task_duration_seconds`, `javbuddy_scheduled_task_last_success_timestamp_seconds` | `task` | `Database Backup` | `database-backup` |
+  | | | `Database Maintenance` | `database-maintenance` |
+  | | | `Image Cache` | `image-cache` |
+  | | | `Jellyfin Link Sync` | `jellyfin-link-sync` |
+  | | | `Library Maintenance` | `library-maintenance` |
+  | | | `Library Rescan` | `library-rescan` |
+  | | | `Movie Discovery Scan` | `movie-discovery-scan` |
+  | | | `qBittorrent Sync` | `qbittorrent-sync` |
+  | | | `r18.dev Dump Import` | `r18dev-dump-import` |
+  | | | `Trickplay Backfill` | `trickplay-backfill` |
+
+  To keep counting every task run that didn't succeed, as `failure` did, use `outcome=~"failed|cancelled|interrupted"` inside a `sum by (task)`. What Prometheus stored before the update keeps the old values.
+- **Every task's run counts are there from the start, and runs cut off by a crash are counted.** `javbuddy_scheduled_task_runs_total` shows all four outcomes of every task at 0, so `increase()` also sees a task's first failure after a restart. A run left unfinished by a crash, which wasn't counted before, is counted as `interrupted` at the next start. See [Task run outcomes](docs/configuration.md#task-run-outcomes). (#509)
 - **The documentation names the supported versions of each integration.** [Supported versions](docs/configuration.md#supported-versions) lists the minimum, where there is one, and the tested versions of javinizer-go, Prowlarr, qBittorrent, Jellyfin, FlareSolverr and Trawl.
-- **Breaking (metrics): `javbuddy_scheduled_task_runs_total` tells cancelled and interrupted runs apart from failed ones.** Its `outcome` label was `success` or `failure`, and a run you cancelled or one cut off by Javbuddy stopping counted as a `failure`. It is now `succeeded`, `failed`, `cancelled` or `interrupted`, as in the task history. In dashboards and alerts, replace `outcome="success"` with `outcome="succeeded"` and `outcome="failure"` with `outcome="failed"`, or, to keep counting all three together, with `outcome=~"failed|cancelled|interrupted"` inside a `sum by (task)`. Every task now shows all four outcomes from the start, at 0, so `increase()` also sees a task's first failure after a restart. A run left unfinished by a crash, which wasn't counted before, is now counted as `interrupted` at the next start. See [Task run outcomes](docs/configuration.md#task-run-outcomes).
 - **A Discover scan recognizes a movie you already track under another form of its code**, such as `DSVR-2035` for a release the studio lists as `3DSVR-2035`, and no longer offers it. Before, only adding it noticed.
 - **Actor portraits load without searching the library.** A portrait that is already cached is served as it is, instead of looking through the `.actors` folders of the actor's movies for a newer one on every request. That search now runs when an actor has no cached portrait yet, and once a day in the Image Cache task, so a portrait you replace in a movie's `.actors` folder shows up after the task's next run (or run it from System → Tasks). Portraits you upload, crop or delete in Javbuddy still change at once.
 - **The browser keeps actor portraits instead of asking for them again on every page.** Where a page knows which version of a portrait it shows (the Actors grid, an actor's page, a movie's cast), the browser no longer checks with Javbuddy each time; a changed portrait still appears at once. A movie poster that comes straight from the remote cover is kept for five minutes, like the other posters.
