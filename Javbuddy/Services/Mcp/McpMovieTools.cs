@@ -73,7 +73,7 @@ public sealed class McpMovieTools(
 
     [McpServerTool(Name = "list_movies", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(Page<MovieSummary>))]
-    [Description("The library's movies matching the filters, one page at a time (as the Movies page lists them). Wanted movies (tracked, not owned yet) are status=wanted; for the oldest release first add sort=release and desc=false (undated ones come last).")]
+    [Description("The library's movies matching the filters, one page at a time (as the Movies page lists them). Wanted movies (tracked, not owned yet, downloading ones included) are status=wanted; for the oldest release first add sort=release and desc=false (undated ones come last).")]
     public async Task<CallToolResult> ListMovies(
         [Description("wanted or got.")] ApiMovieStatus? status = null,
         [Description("Text in the code or title.")] string? text = null,

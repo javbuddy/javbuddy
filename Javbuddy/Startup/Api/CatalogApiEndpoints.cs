@@ -16,19 +16,21 @@ public static class CatalogApiEndpoints
 
         catalog.MapGet("/releases", BrowseAsync)
             .WithSummary("r18.dev releases matching the filters, newest first, each with its library status, one page at a time")
-            .WithDescription("As the Movies page's \"All releases\" shows them: retailer and distributor variants of one release collapsed, distributor-only releases left out. A deep skip reads the dump from the start, so it gets slower the further in it goes, and a skip over 5000 is a 400.")
+            .WithDescription("As the Movies page's \"All releases\" shows them: retailer and distributor variants of one release collapsed, distributor-only releases left out. A deep skip reads the dump from the start, so it gets slower the further in it goes, and a skip over 5000 is a 400. Each release's status is the one /movies/status gives, so a wanted movie with an active torrent says downloading. The status filter takes all (the default), untracked, wanted or got: its wanted means tracked but not owned yet, so the releases it lists say wanted or downloading.")
             .Produces<Page<CatalogRelease>>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         catalog.MapGet("/releases/{code}", GetReleaseAsync)
             .WithSummary("Everything the r18.dev dump has on one release, and whether the library has it")
+            .WithDescription("The status is the one /movies/status gives, downloading included.")
             .Produces<CatalogReleaseDetail>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         catalog.MapGet("/releases/{code}/related", GetRelatedAsync)
             .WithSummary("Other releases in the same series, newest first")
+            .WithDescription("Each release's status is the one /movies/status gives, downloading included.")
             .Produces<CatalogRelated>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -36,6 +38,7 @@ public static class CatalogApiEndpoints
 
         catalog.MapGet("/suggest", SuggestAsync)
             .WithSummary("r18.dev releases whose code starts with the text, as the header search suggests them")
+            .WithDescription("Each release's status is the one /movies/status gives, downloading included.")
             .Produces<IReadOnlyList<CatalogRelease>>()
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
@@ -59,7 +62,7 @@ public static class CatalogApiEndpoints
     /// <param name="genre">An r18.dev category name.</param>
     /// <param name="yearFrom">The earliest release year.</param>
     /// <param name="yearTo">The latest release year.</param>
-    /// <param name="status">all (the default), untracked, wanted or got.</param>
+    /// <param name="status">all (the default), untracked, wanted (tracked but not owned yet, so its items say wanted or downloading) or got. There is no separate downloading filter.</param>
     /// <param name="vr">any (the default), only or exclude.</param>
     /// <param name="compilation">any (the default), only or exclude.</param>
     /// <param name="includeDeleted">Also list releases matching a movie that was deleted from the library (default false).</param>
@@ -80,24 +83,26 @@ public static class CatalogApiEndpoints
         int? skip,
         int? take,
         IR18DevReleaseBrowseService browse,
+        IMovieGridQueryService grid,
         CancellationToken ct) =>
         ApiCatalogOperations.BrowseAsync(
             new CatalogBrowseQuery(q, codePrefix, studio, genre, yearFrom, yearTo, status, vr, compilation, includeDeleted, skip, take),
             browse,
+            grid,
             http.ApiPathBase(),
             ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> GetReleaseAsync(HttpContext http, string code, IR18DevReleaseBrowseService browse, ILibraryCodeMatcher matcher, CancellationToken ct) =>
-        ApiCatalogOperations.GetReleaseAsync(code, browse, matcher, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> GetReleaseAsync(HttpContext http, string code, IR18DevReleaseBrowseService browse, ILibraryCodeMatcher matcher, IMovieGridQueryService grid, CancellationToken ct) =>
+        ApiCatalogOperations.GetReleaseAsync(code, browse, matcher, grid, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="take">The most releases to return (1–100, default 20).</param>
-    public static Task<IResult> GetRelatedAsync(HttpContext http, string code, int? take, IR18DevReleaseBrowseService browse, CancellationToken ct) =>
-        ApiCatalogOperations.GetRelatedAsync(code, take, browse, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> GetRelatedAsync(HttpContext http, string code, int? take, IR18DevReleaseBrowseService browse, IMovieGridQueryService grid, CancellationToken ct) =>
+        ApiCatalogOperations.GetRelatedAsync(code, take, browse, grid, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="q">The start of a code.</param>
     /// <param name="take">The most releases to return (1–50, default 10).</param>
-    public static Task<IResult> SuggestAsync(HttpContext http, [ApiNotNull] string? q, int? take, IR18DevReleaseBrowseService browse, CancellationToken ct) =>
-        ApiCatalogOperations.SuggestAsync(q, take, browse, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+    public static Task<IResult> SuggestAsync(HttpContext http, [ApiNotNull] string? q, int? take, IR18DevReleaseBrowseService browse, IMovieGridQueryService grid, CancellationToken ct) =>
+        ApiCatalogOperations.SuggestAsync(q, take, browse, grid, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="studio">One studio's releases: its name as the releases give it (e.g. S1 NO.1 STYLE), or its Discover
     /// source's name (e.g. S1), case ignored.</param>

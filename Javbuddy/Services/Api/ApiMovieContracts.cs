@@ -5,7 +5,9 @@ namespace Javbuddy.Services.Api;
 // The /api/v1 movie, code-status, parse and lookup contracts (see ApiContracts.cs for the conventions, enums included).
 // Release dates are calendar dates ("2024-05-01"), not instants.
 
-/// <summary>A tracked movie's status: <c>wanted</c> (not in the library yet) or <c>got</c>.</summary>
+/// <summary>A tracked movie's status: <c>wanted</c> (not in the library yet) or <c>got</c>. A wanted movie stays
+/// <c>wanted</c> here while its torrent downloads; /movies/status and /catalog call it <c>downloading</c>
+/// (CodeLibraryStatus).</summary>
 [JsonConverter(typeof(ApiEnumConverter<ApiMovieStatus>))]
 public enum ApiMovieStatus
 {
@@ -35,8 +37,9 @@ public enum ApiNfoDrift
     [JsonStringEnumMemberName("unreadable")] Unreadable,
 }
 
-/// <summary>Where a code stands in the library. <c>downloading</c> is a wanted movie with an active torrent; <c>got</c>
-/// beats both; <c>deleted</c> is a code that isn't tracked now but is in the delete history.</summary>
+/// <summary>Where a code stands in the library, in /movies/status, /parse and /catalog. <c>downloading</c> is a wanted
+/// movie with an active torrent (queued, downloading, seeding or completed, and neither sorted nor removed from the
+/// queue); <c>got</c> beats both; <c>deleted</c> is a code that isn't tracked now but is in the delete history.</summary>
 [JsonConverter(typeof(ApiEnumConverter<CodeLibraryStatus>))]
 public enum CodeLibraryStatus
 {

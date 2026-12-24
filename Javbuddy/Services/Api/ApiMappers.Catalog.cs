@@ -8,22 +8,10 @@ namespace Javbuddy.Services.Api;
 // r18.dev catalog and discovery mapping (ApiCatalogContracts.cs).
 public static partial class ApiMappers
 {
-    /// <summary>A catalog row's status, from R18DevReleaseMatcher's classes: a release only r18.dev knows is untracked.</summary>
-    public static CodeLibraryStatus ToCodeLibraryStatus(R18DevReleaseRow row) => row.StatusClass switch
-    {
-        "got" => CodeLibraryStatus.Got,
-        "wanted" => CodeLibraryStatus.Wanted,
-        "deleted" => CodeLibraryStatus.Deleted,
-        _ => CodeLibraryStatus.Untracked,
-    };
-
-    public static CodeLibraryStatus ToCodeLibraryStatus(LibraryCodeMatch match) =>
-        match.Tracked is { } movie ? (movie.Status == MovieStatus.Got ? CodeLibraryStatus.Got : CodeLibraryStatus.Wanted)
-        : match.Deleted is not null ? CodeLibraryStatus.Deleted
-        : CodeLibraryStatus.Untracked;
-
-    /// <summary>The row's link is already app-relative and names the tracked movie's code when there is one.</summary>
-    public static CatalogRelease ToCatalogRelease(R18DevReleaseRow row, string pathBase) => new(
+    /// <summary>The row's link is already app-relative and names the tracked movie's code when there is one.
+    /// <paramref name="downloading"/> is what <see cref="LibraryCodeStates.GetDownloadingCodesAsync"/> read for the
+    /// rows.</summary>
+    public static CatalogRelease ToCatalogRelease(R18DevReleaseRow row, IReadOnlySet<string> downloading, string pathBase) => new(
         row.Movie.DvdId,
         FirstNonBlank(row.Movie.TitleEn, row.Movie.TitleJa),
         NullIfBlank(row.Movie.TitleJa),
@@ -33,10 +21,10 @@ public static partial class ApiMappers
         row.Movie.IsCompilation,
         row.Movie.ActressCount,
         NullIfBlank(row.Movie.PosterUrl),
-        ToCodeLibraryStatus(row),
+        ToCodeLibraryStatus(LibraryCodeStates.Of(row.Tracked, row.PreviouslyDeleted, downloading)),
         $"{pathBase}{row.LinkUrl}");
 
-    public static CatalogReleaseDetail ToCatalogReleaseDetail(R18DevMovieDetail detail, LibraryCodeMatch match, string pathBase)
+    public static CatalogReleaseDetail ToCatalogReleaseDetail(R18DevMovieDetail detail, LibraryCodeMatch match, IReadOnlySet<string> downloading, string pathBase)
     {
         var matchedCode = match.Tracked?.Code ?? match.Deleted?.Code;
         return new CatalogReleaseDetail(
@@ -55,16 +43,16 @@ public static partial class ApiMappers
             NullIfBlank(detail.PosterUrl),
             NullIfBlank(detail.TrailerUrl),
             detail.GalleryUrls,
-            ToCodeLibraryStatus(match),
+            ToCodeLibraryStatus(LibraryCodeStates.Of(match.Tracked, match.Deleted is not null, downloading)),
             match.Tracked?.Id,
             matchedCode,
             MovieWebUrl(pathBase, match.Tracked?.Code ?? detail.DvdId));
     }
 
-    public static CatalogRelated ToCatalogRelated(R18DevRelatedReleases related, string pathBase) => new(
+    public static CatalogRelated ToCatalogRelated(R18DevRelatedReleases related, IReadOnlySet<string> downloading, string pathBase) => new(
         related.Series is { } series ? new CatalogRef(series.Id, series.Name) : null,
         related.Label is { } label ? new CatalogRef(label.Id, label.Name) : null,
-        [.. related.Rows.Select(r => ToCatalogRelease(r, pathBase))],
+        [.. related.Rows.Select(r => ToCatalogRelease(r, downloading, pathBase))],
         related.Total);
 
     public static DiscoverCandidateItem ToDiscoverCandidateItem(DiscoveredMovieCandidateView view, string pathBase) => new(

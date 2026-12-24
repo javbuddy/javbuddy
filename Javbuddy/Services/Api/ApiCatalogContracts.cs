@@ -6,7 +6,8 @@ namespace Javbuddy.Services.Api;
 // imported r18.dev dump; its image and trailer addresses are r18.dev's own. Release dates are calendar dates.
 
 /// <summary>A release in the r18.dev catalog. <c>status</c> is where the library stands on it, matched as in
-/// /movies/status (got, wanted, deleted or untracked; never downloading here). <c>studio</c> is its maker;
+/// /movies/status and with the same values (<c>downloading</c> is a wanted movie with an active torrent, which the
+/// <c>status</c> filter of GET /catalog/releases counts as <c>wanted</c>). <c>studio</c> is its maker;
 /// <c>actressCount</c> how many actresses r18.dev credits (0 when none). <c>webUrl</c> is the tracked movie's Javbuddy
 /// page, or for any other release the page that previews it.</summary>
 public sealed record CatalogRelease(
@@ -23,7 +24,7 @@ public sealed record CatalogRelease(
     string WebUrl);
 
 /// <summary>GET /catalog/releases/{code}: everything the dump has on one release. <c>status</c>, <c>movieId</c> and
-/// <c>matchedCode</c> say whether the library has it, as in /movies/status.</summary>
+/// <c>matchedCode</c> say where the library stands on it, as in /movies/status.</summary>
 public sealed record CatalogReleaseDetail(
     string Code,
     string? Title,
