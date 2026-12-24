@@ -154,6 +154,9 @@ public class MovieLocalRefreshService(
         var videoPaths = MovieVersionParser.FindVideoFiles(folder);
         if (videoPaths.Count == 0)
         {
+            // The drive went away since the folder was found: that says nothing about the movie's files.
+            if (!Directory.Exists(folder)) return new OperationResult(false, "No local folder found for this code.");
+
             // The movie's folder exists but has no video file yet — expected for a "Got" movie
             // whose file hasn't actually been placed, not a transient probe failure. Recording it
             // as a warning (not MediaScanError) settles LibraryRescanTask's retry filter on this

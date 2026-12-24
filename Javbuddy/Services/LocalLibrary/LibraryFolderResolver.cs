@@ -22,8 +22,8 @@ public interface ILibraryFolderResolver
 {
     Task<List<string>> GetRootPathsAsync(CancellationToken ct = default);
 
-    /// <summary>True if at least one configured local-library root directory currently exists and
-    /// is reachable. Used to guard automatic actions that treat an already-tracked movie's folder
+    /// <summary>True if at least one configured local-library root directory is currently reachable, i.e. not one
+    /// <see cref="GetUnreachableRootPathsAsync"/> lists. Used to guard automatic actions that treat an already-tracked movie's folder
     /// as gone (see LibraryRescanTask) against a false read caused by a temporarily unmounted
     /// network share rather than an actual on-disk deletion — if every configured root is
     /// unreachable, ListMovieFoldersAsync would otherwise return an empty list indistinguishable from
@@ -31,8 +31,10 @@ public interface ILibraryFolderResolver
     Task<bool> AnyRootReachableAsync(CancellationToken ct = default);
 
     /// <summary>Configured root paths (exactly as <see cref="Movie.LocalRootPath"/> stores them) whose
-    /// folder doesn't currently exist — e.g. an unmounted share. Movies under these can't be judged
-    /// missing from a scan that never looked inside them.</summary>
+    /// folder doesn't currently exist, or has no folders in it (or can't be listed) while a Got movie is recorded under
+    /// it — e.g. an unmounted share, whose mount folder can stay behind empty. Movies under these can't be judged
+    /// missing from a scan that never looked inside them. An empty root without such movies is reachable: a new library,
+    /// or a root just pointed at another folder.</summary>
     Task<List<string>> GetUnreachableRootPathsAsync(CancellationToken ct = default);
 
     /// <summary>Lists every movie folder across all configured root directories, once each. Of folders with the same
@@ -133,13 +135,49 @@ public class LibraryFolderResolver(
     public async Task<bool> AnyRootReachableAsync(CancellationToken ct = default)
     {
         var roots = await GetRootPathsAsync(ct);
-        return roots.Any(root => !string.IsNullOrWhiteSpace(root) && Directory.Exists(root));
+        var unreachable = await FindUnreachableAsync(roots, ct);
+        return roots.Any(root => !string.IsNullOrWhiteSpace(root) && !unreachable.Contains(root));
     }
 
     public async Task<List<string>> GetUnreachableRootPathsAsync(CancellationToken ct = default)
     {
         var roots = await GetRootPathsAsync(ct);
-        return roots.Where(root => !string.IsNullOrWhiteSpace(root) && !Directory.Exists(root)).ToList();
+        return await FindUnreachableAsync(roots, ct);
+    }
+
+    private async Task<List<string>> FindUnreachableAsync(List<string> roots, CancellationToken ct)
+    {
+        var suspects = roots.Where(root => !string.IsNullOrWhiteSpace(root) && !HoldsFolders(root)).ToList();
+        if (!suspects.Any(Directory.Exists)) return suspects;
+
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        // Got only: a movie the user marked as Wanted no longer claims to have files there.
+        var recorded = await db.Movies
+            .Where(m => m.Status == MovieStatus.Got && m.LocalRootPath != null)
+            .Select(m => m.LocalRootPath!)
+            .Distinct()
+            .ToListAsync(ct);
+        var withMovies = new UnreachableRoots(recorded);
+        return suspects.Where(root => !Directory.Exists(root) || withMovies.MayHide(root)).ToList();
+    }
+
+    /// <summary>Whether the root has any folder the scan would look at. Always read from disk, never from the folder index,
+    /// which can be older than the mount.</summary>
+    private static bool HoldsFolders(string root)
+    {
+        try
+        {
+            return Directory.EnumerateDirectories(root)
+                .Any(dir => LibraryFolderRules.Classify(Path.GetFileName(dir), 0, () => true) != LibraryFolderKind.Ignored);
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     public async Task<List<LibraryMovieFolder>> ListMovieFoldersAsync(CancellationToken ct = default)
@@ -215,6 +253,8 @@ public class LibraryFolderResolver(
         {
             if (string.IsNullOrWhiteSpace(root)) continue;
             if (!(await GetRootFolderIndexAsync(root, ct)).Folders.TryGetValue(code, out var match)) continue;
+            // The index can be older than an unmount or a delete, and a folder that is gone would read as one without files.
+            if (!Directory.Exists(match)) continue;
             if (IsFolderName(new(code, match))) return (root, match);
             withinName ??= (root, match);
         }
@@ -232,6 +272,7 @@ public class LibraryFolderResolver(
         {
             if (string.IsNullOrWhiteSpace(root)) continue;
             if (!(await GetRootFolderIndexAsync(root, ct)).ByPaddingKey.TryGetValue(paddingKey, out var entry)) continue;
+            if (!Directory.Exists(entry.Value)) continue;
             // As above, and as LibraryRescanTask.FindClaimedFolders decides whose folder it is.
             if (IsFolderName(entry)) return (root, entry.Value);
             withinName ??= (root, entry.Value);
