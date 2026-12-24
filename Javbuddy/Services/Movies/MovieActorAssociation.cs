@@ -60,58 +60,10 @@ public static class MovieActorAssociation
             else await ResolveMoviesAsync(db, await LoadActorIndexAsync(db, ct), again, ct);
         }, ct);
 
-    private static async Task ResolveAllAsync(AppDbContext db, CancellationToken ct)
-    {
-        // Only the cast summary and the two flag columns are needed here, so project them rather
-        // than materializing every Movie with its long text columns. A movie this
-        // context already tracks is used as-is, matching what a tracking query's identity
-        // resolution would return (including any unsaved in-memory MetaActresses edit).
-        var movies = await db.Movies
-            .Select(movie => new MovieCastRow(movie.Id, movie.Version, movie.MetaActresses, movie.HasUnmatchedActors, movie.UnmatchedActorNames))
-            .ToListAsync(ct);
-        var trackedMovies = db.ChangeTracker.Entries<Movie>()
-            .Where(entry => entry.State != EntityState.Added)
-            .ToDictionary(entry => entry.Entity.Id, entry => entry.Entity);
-        var actors = new ActorMatching.ActorIndex(await ActorMatching.LoadActorLookupsAsync(db, ct));
-        var linksByMovie = (await db.MovieActors.ToListAsync(ct))
-            .GroupBy(link => link.MovieId)
-            .ToDictionary(group => group.Key, group => group.ToList());
-        var changedCasts = new Dictionary<int, (int Version, ResolvedCast Cast)>();
-        var placeholderIds = (await db.Actors
-            .Where(actor => actor.PlaceholderMovieId != null)
-            .Select(actor => actor.Id)
-            .ToListAsync(ct)).ToHashSet();
-
-        foreach (var row in movies)
-        {
-            var trackedMovie = trackedMovies.GetValueOrDefault(row.Id);
-            var cast = ResolveCast(trackedMovie is not null ? trackedMovie.MetaActresses : row.MetaActresses, actors);
-            if (trackedMovie is not null)
-            {
-                ApplyCast(trackedMovie, cast);
-            }
-            else if (row.MetaActresses != cast.MetaActresses
-                || row.HasUnmatchedActors != cast.UnmatchedNames.Count > 0
-                || row.UnmatchedActorNames != JoinUnmatchedNames(cast.UnmatchedNames))
-            {
-                changedCasts[row.Id] = (row.Version, cast);
-            }
-
-            var existingLinks = linksByMovie.GetValueOrDefault(row.Id, []);
-            var staleLinks = existingLinks.Where(link => !cast.ActorIds.Contains(link.ActorId) && !placeholderIds.Contains(link.ActorId)).ToList();
-            db.MovieActors.RemoveRange(staleLinks);
-
-            var existingActorIds = existingLinks.Select(link => link.ActorId).ToHashSet();
-            var missingActorIds = cast.ActorIds.Where(actorId => !existingActorIds.Contains(actorId)).ToList();
-            foreach (var actorId in missingActorIds)
-            {
-                db.MovieActors.Add(new MovieActor { MovieId = row.Id, ActorId = actorId });
-            }
-            if (trackedMovie is null && staleLinks.Count + missingActorIds.Count > 0) changedCasts[row.Id] = (row.Version, cast);
-        }
-
-        await ApplyChangedCastsAsync(db, changedCasts, ct);
-    }
+    /// <summary>Every movie, a chunk at a time and read untracked like any other set of movies: one pass that tracked
+    /// every cast link of the library held hundreds of thousands of rows to change a handful.</summary>
+    private static async Task ResolveAllAsync(AppDbContext db, CancellationToken ct) =>
+        await ResolveMoviesAsync(db, await LoadActorIndexAsync(db, ct), await db.Movies.Select(movie => movie.Id).ToListAsync(ct), ct);
 
     /// <summary>Loads and updates the movies whose cast text, flags or links change — typically a handful, since per-movie
     /// SynchronizeAsync keeps them current in between. Each is held to the version its cast was resolved from, so one

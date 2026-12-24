@@ -47,8 +47,6 @@ public class ActorEnrichmentService(
 
         var actor = await db.Actors
             .Include(a => a.Aliases)
-            .Include(a => a.MovieActors)
-                .ThenInclude(ma => ma.Movie)
             .FirstOrDefaultAsync(a => a.Id == actorId, ct);
 
         if (actor is null)
@@ -73,10 +71,13 @@ public class ActorEnrichmentService(
             candidateSources = candidateSources.Where(s => s.CanAutoEnrich).ToList();
         }
 
-        var linkedMovieCodes = actor.MovieActors
-            .Select(ma => ma.Movie?.Code)
+        // Only the codes: loading the movies themselves would read and track every one of them, whole, for each actor
+        // of a batch.
+        var linkedMovieCodes = (await db.MovieActors
+            .Where(ma => ma.ActorId == actorId && ma.Movie.Code != null)
+            .Select(ma => ma.Movie.Code!)
+            .ToListAsync(ct))
             .Where(c => !string.IsNullOrWhiteSpace(c))
-            .Select(c => c!)
             .Distinct()
             .ToList();
 

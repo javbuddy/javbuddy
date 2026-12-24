@@ -339,6 +339,79 @@ public class TagNormalizationTests
     }
 
     [Fact]
+    public async Task SyncMetaGenresAsync_ChangesOnlyTheMoviesWhoseTextIsWrong_AndLeavesNoneTracked()
+    {
+        using var factory = new TestDbContextFactory();
+        Movie stale, current, untagged;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var parent = new Tag { Name = "Cosplay" };
+            var child = new Tag { Name = "Maid", ParentTag = parent };
+            var solo = new Tag { Name = "Solo" };
+            stale = new Movie { Code = "ABC-001", MetaGenres = "stale text" };
+            current = new Movie { Code = "ABC-002", MetaGenres = "Solo" };
+            untagged = new Movie { Code = "ABC-003", MetaGenres = "left over" };
+            db.AddRange(parent, child, solo, stale, current, untagged);
+            await db.SaveChangesAsync();
+            db.MovieTags.AddRange(
+                new MovieTag { MovieId = stale.Id, TagId = child.Id },
+                new MovieTag { MovieId = stale.Id, TagId = solo.Id },
+                new MovieTag { MovieId = current.Id, TagId = solo.Id });
+            await db.SaveChangesAsync();
+        }
+        int staleVersion, currentVersion;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            staleVersion = (await db.Movies.AsNoTracking().SingleAsync(m => m.Id == stale.Id)).Version;
+            currentVersion = (await db.Movies.AsNoTracking().SingleAsync(m => m.Id == current.Id)).Version;
+
+            await TagNormalization.SyncMetaGenresAsync(db, [stale.Id, current.Id, untagged.Id, 999_999]);
+
+            // The placeholders it saved through aren't left for the caller's next query to find.
+            Assert.Empty(db.ChangeTracker.Entries<Movie>());
+            Assert.Empty(db.ChangeTracker.Entries<MovieTag>());
+            Assert.Equal("ABC-001", (await db.Movies.SingleAsync(m => m.Id == stale.Id)).Code);
+        }
+
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        var movies = await verifyDb.Movies.ToDictionaryAsync(m => m.Id);
+        Assert.Equal($"Cosplay{Tag.HierarchyDelimiter}Maid, Solo", movies[stale.Id].MetaGenres);
+        Assert.True(movies[stale.Id].Version > staleVersion);
+        Assert.Null(movies[untagged.Id].MetaGenres);
+        Assert.Equal("Solo", movies[current.Id].MetaGenres);
+        Assert.Equal(currentVersion, movies[current.Id].Version);
+    }
+
+    [Fact]
+    public async Task SyncMetaGenresAsync_AMovieTheCallerAlreadyTracks_IsSetOnThatInstance()
+    {
+        using var factory = new TestDbContextFactory();
+        Movie movie;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var tag = new Tag { Name = "Solo" };
+            movie = new Movie { Code = "ABC-008", MetaGenres = "stale text" };
+            db.AddRange(tag, movie);
+            await db.SaveChangesAsync();
+            db.MovieTags.Add(new MovieTag { MovieId = movie.Id, TagId = tag.Id });
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var tracked = await db.Movies.SingleAsync(m => m.Id == movie.Id);
+
+            await TagNormalization.SyncMetaGenresAsync(db, [movie.Id]);
+
+            Assert.Equal("Solo", tracked.MetaGenres);
+            Assert.Same(tracked, Assert.Single(db.ChangeTracker.Entries<Movie>()).Entity);
+        }
+
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        Assert.Equal("Solo", (await verifyDb.Movies.SingleAsync(m => m.Id == movie.Id)).MetaGenres);
+    }
+
+    [Fact]
     public async Task ApplyToMovieAsync_HierarchicalString_CreatesParentAndChildTags()
     {
         using var factory = new TestDbContextFactory();
