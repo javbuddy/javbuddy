@@ -1,4 +1,3 @@
-using Javbuddy.Services.Common;
 using Javbuddy.Services.Infrastructure;
 
 namespace Javbuddy.Services.Torrents.SortWizard;
@@ -66,15 +65,27 @@ public sealed class CleanupStep(WizardSession session, ITorrentSortService torre
     /// <summary>The extra confirmation for a torrent added outside Javbuddy; reset whenever the preview is cancelled.</summary>
     public bool ExternalTorrentAcknowledged { get; set; }
 
-    public bool CanConfirmCleanup => !CleaningUp && (!RequiresExternalAcknowledgement || ExternalTorrentAcknowledged);
+    /// <summary>What the preview warned about: files that may be the only copy. Deleting them needs
+    /// <see cref="WarningAcknowledged"/>.</summary>
+    public TorrentCleanupWarning? CleanupWarning { get; private set; }
+
+    /// <summary>The user's confirmation of <see cref="CleanupWarning"/>; reset with every new preview.</summary>
+    public bool WarningAcknowledged { get; set; }
+
+    public bool CanConfirmCleanup => !CleaningUp
+        && (!RequiresExternalAcknowledgement || ExternalTorrentAcknowledged)
+        && (CleanupWarning is null || WarningAcknowledged);
 
     public async Task StartCleanupPreviewAsync(CancellationToken ct = default)
     {
         CleanupPreviewActive = true;
         PreviewingCleanup = true;
         CleanupPreviewError = null;
+        CleanupError = null;
         CleanupPreviewResolvedPath = null;
         CleanupPreviewEntries = null;
+        CleanupWarning = null;
+        WarningAcknowledged = false;
         session.NotifyStateChanged();
 
         var result = await torrentSortService.PreviewCleanupAsync(session.TorrentDownloadId, ct);
@@ -89,6 +100,7 @@ public sealed class CleanupStep(WizardSession session, ITorrentSortService torre
 
         CleanupPreviewResolvedPath = result.ResolvedPath;
         CleanupPreviewEntries = result.EntryPaths;
+        CleanupWarning = result.Warning;
         session.NotifyStateChanged();
     }
 
@@ -99,6 +111,8 @@ public sealed class CleanupStep(WizardSession session, ITorrentSortService torre
         CleanupPreviewError = null;
         CleanupPreviewResolvedPath = null;
         CleanupPreviewEntries = null;
+        CleanupWarning = null;
+        WarningAcknowledged = false;
         ExternalTorrentAcknowledged = false;
         session.NotifyStateChanged();
     }
@@ -111,19 +125,21 @@ public sealed class CleanupStep(WizardSession session, ITorrentSortService torre
         CleanupError = null;
         session.NotifyStateChanged();
 
-        OperationResult result;
+        TorrentCleanupResult result;
         try
         {
-            result = await torrentSortService.CleanupSourceAsync(session.TorrentDownloadId, ct);
+            result = await torrentSortService.CleanupSourceAsync(session.TorrentDownloadId, WarningAcknowledged ? CleanupWarning : null, ct);
         }
         catch (DatabaseMaintenanceException ex)
         {
-            result = OperationResult.Fail(ex.Message);
+            result = new TorrentCleanupResult(false, ex.Message);
         }
 
         CleaningUp = false;
         if (!result.Success)
         {
+            // The files on show are out of date: list them again, with the warning as it is now.
+            if (result.NeedsAcknowledgement) await StartCleanupPreviewAsync(ct);
             CleanupError = result.ErrorMessage ?? "Cleanup failed.";
             session.NotifyStateChanged();
             return;
@@ -132,6 +148,8 @@ public sealed class CleanupStep(WizardSession session, ITorrentSortService torre
         CleanupPreviewActive = false;
         CleanupPreviewResolvedPath = null;
         CleanupPreviewEntries = null;
+        CleanupWarning = null;
+        WarningAcknowledged = false;
         CleanupSucceeded = true;
         session.NotifyStateChanged();
     }

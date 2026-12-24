@@ -113,6 +113,17 @@ public static class BackupArchive
         }
     }
 
+    /// <summary>The unpacked size of the archive's database as the archive declares it. Not proven until it is extracted:
+    /// pass it to <see cref="ExtractDatabaseAsync"/> as the limit. Throws <see cref="InvalidDataException"/> when the
+    /// archive isn't a backup.</summary>
+    public static long ReadDatabaseSize(string zipPath)
+    {
+        using var zip = ZipFile.OpenRead(zipPath);
+        return HasExpectedEntries(zip)
+            ? zip.GetEntry(DatabaseEntryName)!.Length
+            : throw new InvalidDataException("The file is not a Javbuddy backup.");
+    }
+
     /// <summary>Writes the archive's database to <paramref name="destinationPath"/>. Throws
     /// <see cref="InvalidDataException"/> when the archive isn't a backup or the database exceeds
     /// <paramref name="maxBytes"/>.</summary>

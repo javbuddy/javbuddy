@@ -327,7 +327,13 @@
 
     private async Task ImportAsync(InputFileChangeEventArgs e) => await RunAsync(async () =>
     {
-        await using var stream = e.File.OpenReadStream(BackupService.MaxArchiveBytes);
+        if (Backups.CheckImportSize(e.File.Size) is { } tooLarge)
+        {
+            error = tooLarge;
+            return;
+        }
+
+        await using var stream = e.File.OpenReadStream(e.File.Size);
         var result = await Backups.ImportAsync(stream);
         if (result.Success)
         {

@@ -1097,8 +1097,8 @@ public class TorrentSortWizardStateTests
             .Returns(new TorrentCleanupPreviewResult(true, "/scratch/ABC-123", ["movie.mp4"], null));
         await state.Cleanup.StartCleanupPreviewAsync();
 
-        sortService.CleanupSourceAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns(new OperationResult(true, null));
+        sortService.CleanupSourceAsync(Arg.Any<int>(), Arg.Any<TorrentCleanupWarning?>(), Arg.Any<CancellationToken>())
+            .Returns(new TorrentCleanupResult(true, null));
 
         await state.Cleanup.ConfirmCleanupAsync();
 
@@ -1118,8 +1118,8 @@ public class TorrentSortWizardStateTests
             .Returns(new TorrentCleanupPreviewResult(true, "/scratch/ABC-123", ["movie.mp4"], null));
         await state.Cleanup.StartCleanupPreviewAsync();
 
-        sortService.CleanupSourceAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns(new OperationResult(false, "qBittorrent failed to delete the torrent."));
+        sortService.CleanupSourceAsync(Arg.Any<int>(), Arg.Any<TorrentCleanupWarning?>(), Arg.Any<CancellationToken>())
+            .Returns(new TorrentCleanupResult(false, "qBittorrent failed to delete the torrent."));
 
         await state.Cleanup.ConfirmCleanupAsync();
 
@@ -1137,19 +1137,19 @@ public class TorrentSortWizardStateTests
 
         sortService.PreviewCleanupAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new TorrentCleanupPreviewResult(true, "/scratch/ABC-123", ["movie.mp4"], null));
-        sortService.CleanupSourceAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns(new OperationResult(true, null));
+        sortService.CleanupSourceAsync(Arg.Any<int>(), Arg.Any<TorrentCleanupWarning?>(), Arg.Any<CancellationToken>())
+            .Returns(new TorrentCleanupResult(true, null));
         await state.Cleanup.StartCleanupPreviewAsync();
 
         Assert.True(state.Cleanup.RequiresExternalAcknowledgement);
         Assert.False(state.Cleanup.CanConfirmCleanup);
         await state.Cleanup.ConfirmCleanupAsync();
-        await sortService.DidNotReceiveWithAnyArgs().CleanupSourceAsync(default, default);
+        await sortService.DidNotReceiveWithAnyArgs().CleanupSourceAsync(default, default, default);
 
         state.Cleanup.ExternalTorrentAcknowledged = true;
         await state.Cleanup.ConfirmCleanupAsync();
 
-        await sortService.Received(1).CleanupSourceAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await sortService.Received(1).CleanupSourceAsync(Arg.Any<int>(), Arg.Any<TorrentCleanupWarning?>(), Arg.Any<CancellationToken>());
         Assert.True(state.Cleanup.CleanupSucceeded);
     }
 
