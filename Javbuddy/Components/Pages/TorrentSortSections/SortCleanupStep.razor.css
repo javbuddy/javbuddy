@@ -10,3 +10,16 @@
 :root[data-theme="dark"] .sort-file-list {
     border-color: var(--jb-dark-border);
 }
+
+.cleanup-warning code {
+    overflow-wrap: anywhere;
+}
+
+.cleanup-warning-files {
+    margin: 0 0 0.5rem;
+    padding-left: 1.25rem;
+}
+
+.cleanup-warning-files span {
+    white-space: nowrap;
+}
