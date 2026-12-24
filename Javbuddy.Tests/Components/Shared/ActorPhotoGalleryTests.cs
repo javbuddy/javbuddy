@@ -395,10 +395,164 @@ public class ActorPhotoGalleryTests : InteractiveBunitContext
         var deleteBtn = cut.FindAll(".gallery-topbar-actions button")
             .Single(b => b.TextContent.Trim() == "Delete");
         await cut.InvokeAsync(() => deleteBtn.Click());
+        await service.DidNotReceive().DeletePhotoAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
 
         await service.Received(1).DeletePhotoAsync(7, 101, Arg.Any<CancellationToken>());
         cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".gallery-lightbox")));
         Assert.Empty(cut.FindAll(".actor-photo-tile"));
+    }
+
+    private IRenderedComponent<ActorPhotoGallery> RenderWithAlbum(IActorPhotoService service)
+    {
+        service.GetGalleryAsync(7, Arg.Any<CancellationToken>()).Returns(new ActorPhotoGalleryData(
+            [new ActorPhotoAlbumSummary(3, "Photobook", 2)],
+            [new ActorPhotoSummary(101, 3, DateTime.UtcNow), new ActorPhotoSummary(102, 3, DateTime.UtcNow.AddMinutes(1))]));
+        service.DeletePhotoAsync(7, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        service.DeleteAlbumAsync(7, 3, Arg.Any<CancellationToken>()).Returns(OperationResult.Ok());
+        Services.AddSingleton(service);
+        var cut = Render<ActorPhotoGallery>(parameters => parameters
+            .Add(component => component.ActorId, 7)
+            .Add(component => component.ActorName, "Mikami Yua"));
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".actor-photo-tile").Count));
+        return cut;
+    }
+
+    private static void ClickDeleteAlbum(IRenderedComponent<ActorPhotoGallery> cut)
+    {
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Albums").Click();
+        cut.FindAll(".actor-photo-album-pill").Single(b => b.TextContent.Contains("Photobook")).Click();
+        cut.FindAll("button").Single(b => b.TextContent.Trim() == "Delete album and photos").Click();
+    }
+
+    private static void ClickDeletePhoto(IRenderedComponent<ActorPhotoGallery> cut) =>
+        cut.FindAll(".gallery-topbar-actions button").Single(b => b.TextContent.Trim() == "Delete").Click();
+
+    [Fact]
+    public void DeleteAlbum_AsksFirst_NamingTheAlbumAndPhotoCount()
+    {
+        var service = Substitute.For<IActorPhotoService>();
+        var cut = RenderWithAlbum(service);
+
+        ClickDeleteAlbum(cut);
+
+        Assert.Equal("Delete \"Photobook\"?", cut.Find(".modal-shell-title").TextContent.Trim());
+        Assert.Contains("its 2 photos", cut.Find(".delete-confirm-message").TextContent);
+        service.DidNotReceive().DeleteAlbumAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+
+        cut.Find(".delete-confirm-cancel-btn").Click();
+
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".delete-confirm-backdrop")));
+        service.DidNotReceive().DeleteAlbumAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task DeleteAlbum_ConfirmedTwiceWhileRunning_DeletesOnce()
+    {
+        var service = Substitute.For<IActorPhotoService>();
+        var cut = RenderWithAlbum(service);
+        var running = new TaskCompletionSource<OperationResult>();
+        service.DeleteAlbumAsync(7, 3, Arg.Any<CancellationToken>()).Returns(running.Task);
+        ClickDeleteAlbum(cut);
+        var confirm = cut.FindComponent<DeleteConfirmDialog>().Instance.OnConfirm;
+
+        var first = cut.InvokeAsync(() => confirm.InvokeAsync());
+        var second = cut.InvokeAsync(() => confirm.InvokeAsync());
+        cut.WaitForAssertion(() => Assert.True(cut.Find(".delete-confirm-confirm-btn").HasAttribute("disabled")));
+        running.SetResult(OperationResult.Ok());
+        await first;
+        await second;
+
+        await service.Received(1).DeleteAlbumAsync(7, 3, Arg.Any<CancellationToken>());
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".delete-confirm-backdrop")));
+    }
+
+    [Fact]
+    public async Task DeletePhoto_DeletesThePhotoTheDialogWasOpenedFor_EvenIfTheViewerMoved()
+    {
+        var service = Substitute.For<IActorPhotoService>();
+        var cut = RenderWithAlbum(service);
+        cut.Find(".actor-photo-tile").Click();
+        ClickDeletePhoto(cut);
+        Assert.Contains("Photo 1 of 2", cut.Find(".delete-confirm-message").TextContent);
+        Assert.Contains("Mikami Yua", cut.Find(".delete-confirm-message").TextContent);
+
+        // The viewer ignores keys while the dialog covers it.
+        cut.Find(".gallery-lightbox").KeyDown("ArrowRight");
+        cut.Find(".gallery-lightbox").KeyDown("Escape");
+        Assert.Equal("1 / 2", cut.Find(".gallery-index").TextContent);
+        // Even a move made some other way doesn't change what is deleted.
+        cut.Find(".gallery-nav-next").Click();
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
+
+        await service.Received(1).DeletePhotoAsync(7, 101, Arg.Any<CancellationToken>());
+        await service.Received(1).DeletePhotoAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    private static ActorPhotoGalleryData AlbumOf(params int[] photoIds) => new(
+        [new ActorPhotoAlbumSummary(3, "Photobook", photoIds.Length)],
+        [.. photoIds.Select(id => new ActorPhotoSummary(id, 3, DateTime.UtcNow))]);
+
+    [Fact]
+    public void DeleteAlbum_CountsPhotosAddedSinceThePageLoaded()
+    {
+        var service = Substitute.For<IActorPhotoService>();
+        var cut = RenderWithAlbum(service);
+        service.GetGalleryAsync(7, Arg.Any<CancellationToken>()).Returns(AlbumOf(101, 102, 103));
+
+        ClickDeleteAlbum(cut);
+
+        cut.WaitForAssertion(() => Assert.Contains("its 3 photos", cut.Find(".delete-confirm-message").TextContent));
+    }
+
+    [Fact]
+    public async Task DeletePhoto_WhenTheGalleryReloadsUnderTheDialog_TheViewerStaysOnThatPhoto()
+    {
+        var service = Substitute.For<IActorPhotoService>();
+        var cut = RenderWithAlbum(service);
+        cut.Find(".actor-photo-tile").Click();
+        ClickDeletePhoto(cut);
+
+        service.GetGalleryAsync(7, Arg.Any<CancellationToken>()).Returns(AlbumOf(103, 101, 102));
+        await cut.InvokeAsync(() => cut.Instance.RefreshAsync());
+
+        Assert.StartsWith("/actor-photo/101/", cut.Find(".gallery-image").GetAttribute("src"));
+        service.GetGalleryAsync(7, Arg.Any<CancellationToken>()).Returns(AlbumOf(103, 102));
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
+
+        await service.Received(1).DeletePhotoAsync(7, 101, Arg.Any<CancellationToken>());
+        cut.WaitForAssertion(() => Assert.StartsWith("/actor-photo/102/", cut.Find(".gallery-image").GetAttribute("src")));
+    }
+
+    [Fact]
+    public async Task DeletePhoto_TheLastOne_ShowsTheOneBeforeIt()
+    {
+        var service = Substitute.For<IActorPhotoService>();
+        var cut = RenderWithAlbum(service);
+        cut.FindAll(".actor-photo-tile")[^1].Click();
+        ClickDeletePhoto(cut);
+        service.GetGalleryAsync(7, Arg.Any<CancellationToken>()).Returns(AlbumOf(101));
+
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
+
+        await service.Received(1).DeletePhotoAsync(7, 102, Arg.Any<CancellationToken>());
+        cut.WaitForAssertion(() => Assert.Equal("1 / 1", cut.Find(".gallery-index").TextContent));
+        Assert.StartsWith("/actor-photo/101/", cut.Find(".gallery-image").GetAttribute("src"));
+    }
+
+    [Fact]
+    public async Task DeletePhoto_EscapeInTheDialog_ClosesOnlyTheDialog()
+    {
+        var service = Substitute.For<IActorPhotoService>();
+        var cut = RenderWithAlbum(service);
+        cut.Find(".actor-photo-tile").Click();
+        ClickDeletePhoto(cut);
+
+        await cut.PressEscapeInModalAsync();
+
+        cut.WaitForAssertion(() => Assert.Empty(cut.FindAll(".delete-confirm-backdrop")));
+        Assert.Single(cut.FindAll(".gallery-lightbox"));
+        await service.DidNotReceive().DeletePhotoAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

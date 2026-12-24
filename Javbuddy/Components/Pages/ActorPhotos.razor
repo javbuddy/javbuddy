@@ -168,6 +168,7 @@ else
                      OriginalUrl="@(i => FilteredPhotos[i].HasOriginal && FilteredPhotos[i].MediaKind == ActorPhotoMediaKind.Still ? $"/actor-photo/{FilteredPhotos[i].Id}/original" : null)"
                      ImageAlt="@(i => FilteredPhotos[i].ActorDisplayName)"
                      ItemName="photo"
+                     Covered="@(photoPendingDelete is not null)"
                      OnClose="CloseLightbox">
         <Title Context="i">
             <a class="gallery-actor-link" href="@($"/actors/{Uri.EscapeDataString(FilteredPhotos[i].ActorDisplayName)}")">
@@ -179,11 +180,21 @@ else
             }
         </Title>
         <Actions Context="i">
-            <button type="button" class="btn btn-outline-danger btn-sm" @onclick="DeleteActivePhotoAsync" disabled="@deleting">
+            <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => photoPendingDelete = ActiveLightboxPhoto" disabled="@deleting">
                 Delete
             </button>
         </Actions>
     </GalleryLightbox>
+}
+
+@if (photoPendingDelete is { } pendingPhoto)
+{
+    <DeleteConfirmDialog @key="pendingPhoto.Id"
+                         Title="Delete this photo?"
+                         Message="@DeleteMessage(pendingPhoto)"
+                         Busy="deleting"
+                         OnConfirm="ConfirmDeletePhotoAsync"
+                         OnCancel="() => photoPendingDelete = null" />
 }
 
 @code {
@@ -204,6 +215,8 @@ else
     private IJSObjectReference? jsModule;
     private bool animatedHoverBound;
     private bool deleting;
+    // The photo the confirmation dialog asks about, fixed when it opens.
+    private GlobalActorPhotoItem? photoPendingDelete;
     private int randomSeed = System.Environment.TickCount;
     // What's rendered until the browser has reported its layout.
     private const int InitialPhotoCount = 120;
@@ -367,8 +380,10 @@ else
         FilteredPhotos = photos;
         if (resetPosition)
         {
-            // A new query result can reorder or drop the open photo, so the lightbox closes with it.
+            // A new query result can reorder or drop the open photo, so the lightbox closes with it, and so does the
+            // dialog asking about "this photo".
             activeLightboxIndex = -1;
+            photoPendingDelete = null;
             viewportTop = 0;
         }
         keptAnchor = null;
@@ -584,9 +599,15 @@ else
         dotNetRef?.Dispose();
     }
 
-    private async Task DeleteActivePhotoAsync()
+    private static string DeleteMessage(GlobalActorPhotoItem photo)
     {
-        if (ActiveLightboxPhoto is not { } photoToDelete || deleting) return;
+        var album = string.IsNullOrEmpty(photo.AlbumName) ? "" : $" in \"{photo.AlbumName}\"";
+        return $"This photo of {photo.ActorDisplayName}{album} is permanently deleted, the file included.";
+    }
+
+    private async Task ConfirmDeletePhotoAsync()
+    {
+        if (photoPendingDelete is not { } photoToDelete || deleting) return;
         deleting = true;
         try
         {
@@ -601,7 +622,7 @@ else
                 {
                     CloseLightbox();
                 }
-                else
+                else if (activeLightboxIndex >= 0)
                 {
                     activeLightboxIndex = Math.Clamp(activeLightboxIndex, 0, photos.Count - 1);
                 }
@@ -611,6 +632,7 @@ else
         finally
         {
             deleting = false;
+            photoPendingDelete = null;
         }
     }
 }

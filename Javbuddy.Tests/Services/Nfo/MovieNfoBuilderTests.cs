@@ -30,7 +30,7 @@ public sealed class MovieNfoBuilderTests : IDisposable
         var path = Path.Combine(dir, "cospuri-449.nfo");
         await File.WriteAllTextAsync(path, MovieNfoBuilder.Build(movie));
 
-        var parsed = await LocalNfoParser.ParseAsync(path, CancellationToken.None);
+        var parsed = (await LocalNfoParser.ParseAsync(path, CancellationToken.None)).Metadata;
 
         Assert.NotNull(parsed);
         Assert.Equal("A title", parsed.Title);

@@ -309,10 +309,38 @@ public class ActorPhotosTests : BunitContext
         // Click Delete inside lightbox
         var deleteBtn = cut.Find(".gallery-topbar-actions button.btn-outline-danger");
         await cut.InvokeAsync(() => deleteBtn.Click());
+        await photoService.DidNotReceive().DeletePhotoAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        Assert.Contains("Mikami Yua", cut.Find(".delete-confirm-message").TextContent);
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
 
         await photoService.Received(1).DeletePhotoAsync(101, 1, Arg.Any<CancellationToken>());
         Assert.Empty(cut.FindAll(".gallery-lightbox"));
         Assert.Empty(cut.FindAll(".actor-photo-tile"));
+    }
+
+    [Fact]
+    public void AFilterApplyingUnderTheDeleteDialog_ClosesItWithTheViewer()
+    {
+        ServePhotos(
+        [
+            new(1, 101, "Mikami Yua", null, null, 1.5, DateTime.UtcNow),
+            new(2, 102, "Fukada Eimi", null, null, 1.33, DateTime.UtcNow),
+        ]);
+        photoService.GetActorsWithPhotosAsync(Arg.Any<CancellationToken>())
+            .Returns(new List<ActorWithPhotoCountSummary>());
+        var time = new FakeTimeProvider();
+        Services.AddSingleton<TimeProvider>(time);
+        var cut = Render<ActorPhotos>();
+
+        cut.Find("input[type='search']").Input("Fukada");
+        cut.Find(".actor-photo-tile").Click();
+        cut.Find(".gallery-topbar-actions button.btn-outline-danger").Click();
+        Assert.Single(cut.FindAll(".delete-confirm-backdrop"));
+        time.Advance(Debouncer.DefaultDelay);
+
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".actor-photo-tile")));
+        Assert.Empty(cut.FindAll(".gallery-lightbox"));
+        Assert.Empty(cut.FindAll(".delete-confirm-backdrop"));
     }
 
     [Fact]
@@ -651,6 +679,7 @@ public class ActorPhotosTests : BunitContext
         cut.FindAll(".actor-photo-tile")[^1].Click();
 
         await cut.InvokeAsync(() => cut.Find(".gallery-topbar-actions button.btn-outline-danger").Click());
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
 
         cut.WaitForAssertion(() =>
         {

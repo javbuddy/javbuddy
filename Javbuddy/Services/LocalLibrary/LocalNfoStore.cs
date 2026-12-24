@@ -25,7 +25,8 @@ public interface ILocalNfoStore
         CancellationToken ct = default);
 
     /// <summary>Finds the movie's local .nfo file and extracts rich actor metadata without probing
-    /// video streams or scanning artwork. Returns an empty list if no local folder/.nfo was found.</summary>
+    /// video streams or scanning artwork. Returns an empty list if no local folder/.nfo was found
+    /// or the .nfo can't be read.</summary>
     Task<List<LocalActorMetadata>> GetMovieActorsAsync(string code, CancellationToken ct = default);
 
     /// <summary>Resolves the on-disk file path to the movie's .nfo file if one exists, or null if not found.</summary>
@@ -132,7 +133,8 @@ public class LocalNfoStore(ILibraryFolderResolver folderResolver, ILogger<LocalN
         var nfoPath = MovieFolderFiles.FindNfoFile(folder, code);
         if (nfoPath is null) return [];
 
-        var metadata = await LocalNfoParser.ParseAsync(nfoPath, ct);
+        var (metadata, error) = await LocalNfoParser.ParseAsync(nfoPath, ct);
+        if (metadata is null) logger.LogDebug("No actors read from {Path}: {Error}", nfoPath, error);
         return metadata?.Actors ?? [];
     }
 }

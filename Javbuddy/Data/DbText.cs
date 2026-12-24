@@ -37,7 +37,11 @@ public static class DbText
     {
         var citext = typeMappings.FindMapping(PostgresAppDbContext.CaseInsensitiveTextType)!;
         var boolMapping = typeMappings.FindMapping(typeof(bool))!;
-        SqlExpression AsCitext(SqlExpression value) => new SqlUnaryExpression(ExpressionType.Convert, value, typeof(string), citext);
+        var text = typeMappings.FindMapping("text")!;
+        SqlExpression Cast(SqlExpression value, RelationalTypeMapping to) => new SqlUnaryExpression(ExpressionType.Convert, value, typeof(string), to);
+        // Postgres's replace() and the like return text even for a citext column, but EF takes the result for citext and
+        // would leave the cast out as redundant. Going through text keeps it in.
+        SqlExpression AsCitext(SqlExpression value) => Cast(value is SqlFunctionExpression ? Cast(value, text) : value, citext);
 
         modelBuilder.HasDbFunction(typeof(DbText).GetMethod(nameof(NoCase))!)
             .HasTranslation(args => AsCitext(args[0]));

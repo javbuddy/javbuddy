@@ -91,28 +91,6 @@ public class ActorImportApplierTests
     }
 
     [Fact]
-    public async Task GetAliasesTakenByOtherActorsAsync_FindsOnlyOtherActorsAliases_IgnoringCase()
-    {
-        using var factory = new TestDbContextFactory();
-        await using var db = await factory.CreateDbContextAsync();
-        var self = new Actor { FirstName = "Ai", LastName = "Mukai" };
-        self.Aliases.Add(new ActorAlias { Name = "Own" });
-        var other = new Actor { FirstName = "Ai", LastName = "Kawana" };
-        other.Aliases.Add(new ActorAlias { Name = "あい" });
-        other.Aliases.Add(new ActorAlias { Name = "Shared" });
-        db.Actors.AddRange(self, other);
-        await db.SaveChangesAsync();
-
-        var taken = await ActorImportApplier.GetAliasesTakenByOtherActorsAsync(
-            db, self.Id, ["あい", " shared ", "Own", "Free"], CancellationToken.None);
-        Assert.Equal(["Shared", "あい"], taken.Order(StringComparer.Ordinal));
-        Assert.Contains("SHARED", taken);
-
-        var takenForNew = await ActorImportApplier.GetAliasesTakenByOtherActorsAsync(db, null, ["Own"], CancellationToken.None);
-        Assert.Equal(["Own"], takenForNew);
-    }
-
-    [Fact]
     public async Task Import_SkipsTakenAliases_AndCaseOnlyDuplicates()
     {
         var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "あい" };

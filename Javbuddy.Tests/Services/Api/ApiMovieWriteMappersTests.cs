@@ -124,9 +124,9 @@ public class ApiMovieWriteMappersTests
     [Fact]
     public void ToMovieRescan_CopiesTheFlags_AndRedactsTheMessage()
     {
-        var rescan = ApiMappers.ToMovieRescan(7, new MovieRescanResult(true, "Read /srv/media/ABC-123", LocalFound: true, TrickplayQueued: true));
+        var rescan = ApiMappers.ToMovieRescan(7, new MovieRescanResult(true, "Read /srv/media/ABC-123", LocalFound: true, TrickplayQueued: true, NfoUnreadable: true));
 
-        Assert.Equal(new MovieRescan(7, true, false, false, false, false, false, true, "Read …"), rescan);
+        Assert.Equal(new MovieRescan(7, true, false, false, true, false, false, false, true, "Read …"), rescan);
     }
 
     [Fact]

@@ -18,7 +18,8 @@ public interface IMovieLocalRefreshService
     /// <summary>Runs the same "look up local .nfo/artwork, apply onto Movie.Meta*, save" flow
     /// MovieDetail.razor's local-refresh button uses, keyed by movie id — shared with
     /// TorrentSortService so a successful organize can immediately refresh local metadata without
-    /// duplicating the mapper call.</summary>
+    /// duplicating the mapper call. With an .nfo that can't be read it still succeeds, since the
+    /// files are there: the stored metadata is kept and the result's message says why.</summary>
     Task<OperationResult> RefreshLocalMetadataAsync(int movieId, CancellationToken ct = default);
 
     /// <summary>Runs only the MediaInfo technical probe against the movie's local video file and
@@ -107,7 +108,7 @@ public class MovieLocalRefreshService(
 
         LocalLibraryMetadataMapper.Apply(movie, result.Metadata);
         await MovieActorAssociation.SynchronizeAsync(db, movie, ct);
-        if (!result.Metadata.IsGenerated)
+        if (result.Metadata.HasNfoMetadata)
         {
             await TagNormalization.ApplyToMovieAsync(db, movie, result.Metadata.Genres, ct);
         }
@@ -119,7 +120,7 @@ public class MovieLocalRefreshService(
         await db.Entry(movie).ReloadAsync(ct);
         LocalLibraryMetadataMapper.FillMissingRuntimeFromMedia(movie, result.Metadata);
         await db.SaveChangesAsync(ct);
-        return new OperationResult(true, null);
+        return new OperationResult(true, result.Metadata.NfoReadError is { } error ? $"The .nfo couldn't be read ({error}), so the stored metadata was kept." : null);
     }
 
     public Task<OperationResult> RefreshMediaInfoOnlyAsync(int movieId, CancellationToken ct = default) =>
@@ -583,14 +584,19 @@ public class MovieLocalRefreshService(
         // the .nfo file and Javbuddy will be detected non-destructively by DetectConflictsAsync.
         if (!hasExistingMetadata)
         {
-            var metadata = await LocalNfoParser.ParseAsync(nfoPath, ct);
-            if (metadata is not null)
+            var (metadata, error) = await LocalNfoParser.ParseAsync(nfoPath, ct);
+            if (metadata is null)
             {
-                LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, metadata);
-                await MovieActorAssociation.SynchronizeAsync(db, movie, ct);
-                await TagNormalization.ApplyToMovieAsync(db, movie, metadata.Genres, ct);
-                logger.LogDebug(".nfo file observed for previously unpopulated {Code} — descriptive metadata populated", movie.Code);
+                // The write time isn't recorded, so the next rescan tries again even when the file itself doesn't change
+                // (a permission fixed, a share back).
+                logger.LogWarning("Couldn't read the .nfo of {Code} ({Path}): {Error}. The next rescan tries again", movie.Code, nfoPath, error);
+                return new OperationResult(false, $"The .nfo couldn't be read ({error}).");
             }
+
+            LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, metadata);
+            await MovieActorAssociation.SynchronizeAsync(db, movie, ct);
+            await TagNormalization.ApplyToMovieAsync(db, movie, metadata.Genres, ct);
+            logger.LogDebug(".nfo file observed for previously unpopulated {Code} — descriptive metadata populated", movie.Code);
         }
         else
         {

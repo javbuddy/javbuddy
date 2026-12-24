@@ -89,4 +89,17 @@ public class MovieAddTests : BunitContext
         cut.WaitForAssertion(() => Assert.Contains("Could not add the movie: database is locked", cut.Markup));
         Assert.DoesNotContain("Searching for metadata", cut.Markup);
     }
+
+    [Fact]
+    public void AddingAMovieWhoseNfoCantBeRead_SaysSo()
+    {
+        addService.AddAsync("ABC-123", Arg.Any<CancellationToken>())
+            .Returns(new MovieAddResult(new Javbuddy.Models.Movie { Code = "ABC-123" }, false, "it isn't valid XML", NfoUnreadable: true));
+        var cut = Render<MovieAdd>();
+        cut.Find("input.form-control").Change("ABC-123");
+
+        cut.Find("form").Submit();
+
+        cut.WaitForAssertion(() => Assert.Contains("the .nfo in its folder couldn't be read (it isn't valid XML)", cut.Find(".alert").TextContent));
+    }
 }

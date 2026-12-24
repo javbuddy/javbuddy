@@ -203,6 +203,8 @@
 
     private async Task OnKeyDown(KeyboardEventArgs e)
     {
+        // The dialog over the viewer owns the keys, also if focus has moved back under it.
+        if (Covered) return;
         switch (e.Key)
         {
             case "ArrowRight": await NextAsync(); break;

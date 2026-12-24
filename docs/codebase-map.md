@@ -229,7 +229,7 @@ Domain services (`Services/<Group>/*.cs`):
 | `NfoActorMatching.cs` / `NfoFieldSync.cs` / `NfoXmlFormatter.cs` | Pure static .nfo XML logic used by `NfoSyncService`: actor name matching/consolidation, writing canonical fields, indented serialization |
 | `NfoFileWriter.cs` / `MovieNfoBuilder.cs` / `NfoHistoryService.cs` | Write a movie's .nfo safely, build one for a folder that has none, and keep earlier versions |
 | `NfoDriftDetector.cs` / `NfoDriftCheckQueue.cs` / `NfoDriftPushLauncher.cs` | Which fields differ; background checks after bulk tag changes; the bulk push job |
-| `ActorDiscoveryService.cs` / `ActorSearch.cs` / `ActorImportApplier.cs` | Actors found in the library (Import actors); the actor search predicate; applying imported profile fields |
+| `ActorDiscoveryService.cs` / `ActorSearch.cs` / `ActorImportApplier.cs` / `ActorAliasClashes.cs` | Actors found in the library (Import actors); the actor search predicate; applying imported profile fields; the check that a new alias isn't already another actor's name or alias |
 | `MovieSceneService.cs` / `ClipAssignments.cs` / `ClipTagInheritance.cs` / `ClipTagInheritanceService.cs` | Per-movie scene CRUD; actor rules the clips share; tags inherited from parent clips |
 | `SceneDetectionService.cs` / `SceneBoundaryDetector.cs` / `SceneChapterImportService.cs` / `SceneChapterWriteService.cs` | Suggest scene boundaries; import a file's chapters as scenes; write scenes into the file |
 | `TagService.cs` / `TagRuleService.cs` / `TagNormalization.cs` / `TagFilterQueries.cs` / `TagLibraryPassLauncher.cs` | Tag catalog CRUD; replacement and ignore rules; applying them to genres; tag filter queries; library-wide passes |

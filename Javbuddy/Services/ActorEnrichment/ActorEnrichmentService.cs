@@ -272,8 +272,15 @@ public class ActorEnrichmentService(
         if (!string.IsNullOrWhiteSpace(actor.JapaneseNameKanji)) knownNames.Add(actor.JapaneseNameKanji);
         if (!string.IsNullOrWhiteSpace(actor.JapaneseNameKana)) knownNames.Add(actor.JapaneseNameKana);
         foreach (var a in actor.Aliases) knownNames.Add(a.Name);
-        // An alias belongs to one actor only: one another actor already has is skipped like a known name.
-        knownNames.UnionWith(await ActorImportApplier.GetAliasesTakenByOtherActorsAsync(db, actor.Id, result.Aliases, ct));
+
+        // An alias belongs to one actor only: one another actor already has, as a name or an alias, is skipped.
+        var clashes = await ActorAliasClashes.FindAsync(db, actor.Id, result.Aliases.Where(alias => !knownNames.Contains(alias.Trim())), ct);
+        if (clashes.Count > 0)
+        {
+            logger.LogInformation("Skipped aliases for actor {ActorId} that another actor already has: {Aliases}",
+                actor.Id, ActorAliasClashes.Describe(clashes.Values));
+        }
+        knownNames.UnionWith(clashes.Keys);
 
         foreach (var alias in result.Aliases)
         {
@@ -327,7 +334,8 @@ public class ActorEnrichmentService(
             updatedFields.Count + addedAliases.Count,
             updatedFields,
             addedAliases,
-            imageRefreshed);
+            imageRefreshed,
+            [.. clashes.Values.Select(c => c.Name)]);
     }
 
     // The fields movie casts are matched against (see ActorMatching); height, cup and the rest never change a link.

@@ -8,7 +8,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Movies;
 
-public sealed record MovieAddResult(Movie Movie, bool MetadataFound, string? MetadataError);
+/// <summary>The movie added. <see cref="NfoUnreadable"/>: its folder has an .nfo that couldn't be read, and
+/// <see cref="MetadataError"/> says why; javinizer-go wasn't asked then.</summary>
+public sealed record MovieAddResult(Movie Movie, bool MetadataFound, string? MetadataError, bool NfoUnreadable = false);
 
 /// <summary><see cref="IMovieAddService.AddIfNotTrackedAsync"/>'s outcome: <see cref="Added"/> when the movie was
 /// added, else <see cref="Existing"/>, the tracked movie the code already matches (it carries only <c>Id</c>,
@@ -136,7 +138,7 @@ public class MovieAddService(
                 LocalLibraryMetadataMapper.Apply(tracked, local.Metadata);
                 LocalLibraryMetadataMapper.FillMissingRuntimeFromMedia(tracked, local.Metadata);
                 await MovieActorAssociation.SynchronizeAsync(db, tracked, ct);
-                if (!local.Metadata.IsGenerated)
+                if (local.Metadata.HasNfoMetadata)
                 {
                     await TagNormalization.ApplyToMovieAsync(db, tracked, local.Metadata.Genres, ct);
                 }
@@ -157,7 +159,9 @@ public class MovieAddService(
             {
                 logger.LogWarning(ex, "Syncing the files of {Code} after adding it failed", code);
             }
-            return new MovieAddResult(movie, true, null);
+            return local.Metadata.NfoReadError is { } error
+                ? new MovieAddResult(movie, false, error, NfoUnreadable: true)
+                : new MovieAddResult(movie, true, null);
         }
 
         var scrapeResult = await javinizerClient.ScrapeAsync(code, ct);

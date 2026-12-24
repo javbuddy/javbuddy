@@ -35,6 +35,8 @@ Every folder found is added as **Got**, with its `.nfo`, poster and fanart read 
 
 A scheduled rescan (once a day) keeps picking up folders you add later, including the files of a movie you track as Wanted, so after the first import you rarely need to run it by hand.
 
+An `.nfo` that can't be read (damaged, empty, still being written, or without read permission) never replaces what Javbuddy has stored. A Wanted movie with such a file still becomes **Got** and keeps its metadata, and the rescan's result names it. Once the file is fixed, the next rescan reads it: a movie without metadata takes it over, and for any other movie the differences show up as an `.nfo` conflict to review.
+
 A **Got** movie whose folder is gone goes back to **Wanted** at the next rescan. That doesn't happen while its library folder can't be read: when the folder is missing, or when it is empty although Javbuddy has movies in it, as the mount folder of an unmounted drive is. The movies are then left as they are, and **Library Import** and a movie's **Refresh → Rescan** say so. The same goes for a library folder you emptied on purpose, so use **Mark as Wanted** on its movies, or delete them in Javbuddy.
 
 Up to 0.17.0 a rescan added such a folder twice: as `ABCD-123`, and as a second movie with the whole folder name as its code. Javbuddy doesn't remove those second movies. To clean up, open the one you don't want and delete it with **Delete files from disk** left unchecked, because both use the same folder. It isn't added again.
@@ -51,7 +53,7 @@ If a movie lacks metadata (no `.nfo`), open it and fetch it through javinizer-go
 4. **Scrape**: javinizer-go fetches the metadata for each match.
 5. **Review**: check the matches, posters and screenshots, and fix wrong ones.
 6. **Preview**: shows the final folder and file names before anything moves, and warns when Javbuddy won't be able to read them, with the [javinizer-go setting](getting-started.md#javinizer-go-settings) to change.
-7. **Organize**: javinizer-go renames and moves the files into the destination, and the movie becomes **Got**. You can then remove the download from qBittorrent, together with its files. Javbuddy refuses that when they could be your library's only copy, for example when the torrent downloads straight into a library folder.
+7. **Organize**: javinizer-go renames and moves the files into the destination, and the movie becomes **Got**. If Javbuddy restarts or loses contact with javinizer-go meanwhile, it catches up within a minute or so once both are running again. You can then remove the download from qBittorrent, together with its files. Javbuddy refuses that when they could be your library's only copy, for example when the torrent downloads straight into a library folder.
 
 Destination aliases are set with environment variables on Javbuddy, one `Name`/`Path` pair per destination:
 
