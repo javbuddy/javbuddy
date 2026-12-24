@@ -16,7 +16,7 @@ public sealed record Page<T>(IReadOnlyList<T> Items, int Total, int Skip, int Ta
 /// <summary>The body of every route that sets one on/off flag (PUT /movies/{id}/favorite, /broken-bframes,
 /// /review/blacklisted, PUT /actors/{id}/favorite): <c>{"value": true}</c> or <c>false</c>. Leaving it out is a 400.
 /// Setting the value a flag already has changes nothing.</summary>
-public sealed record FlagRequest(bool? Value);
+public sealed record FlagRequest([ApiNotNull] bool? Value);
 
 /// <summary>GET /system/status.</summary>
 public sealed record SystemStatus(

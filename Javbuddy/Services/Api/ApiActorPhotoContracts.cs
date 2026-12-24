@@ -41,7 +41,7 @@ public sealed record ActorPhotosAdded(IReadOnlyList<ActorPhotoItem> Photos);
 
 /// <summary>POST /actors/{id}/photos as JSON: one image fetched from <c>url</c> (a JPEG, PNG or WebP), into the album
 /// <c>albumId</c> when given.</summary>
-public sealed record ActorPhotoUrlRequest(string? Url, int? AlbumId = null);
+public sealed record ActorPhotoUrlRequest([ApiNotNull] string? Url, int? AlbumId = null);
 
 /// <summary>PATCH /actors/{id}/photos/{photoId} (this record documents the body; the route reads it field by field):
 /// <c>albumId</c> moves the photo into that album of the actor's, or <c>null</c> out of any album. It's
@@ -50,7 +50,7 @@ public sealed record ActorPhotoMoveRequest(int? AlbumId);
 
 /// <summary>POST /actors/{id}/albums and PATCH /actors/{id}/albums/{albumId}: the album's name (at most 100
 /// characters, unique among the actor's albums).</summary>
-public sealed record ActorAlbumRequest(string? Name);
+public sealed record ActorAlbumRequest([ApiNotNull] string? Name);
 
 /// <summary>PUT /actors/{id}/portrait as JSON: the image to make the actor's portrait, either fetched from
 /// <c>url</c> (a JPEG, PNG or WebP) or one of the actor's gallery photos by <c>photoId</c> (an animation or a clip

@@ -299,7 +299,7 @@ public static class MovieWriteApiEndpoints
         ApiMovieWriteOperations.RemoveActorAsync(id, actorId, movies, actors, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="name">The cast name to remove, as /movies/{id}/cast lists it.</param>
-    public static Task<IResult> RemoveCastNameAsync(HttpContext http, int id, string? name, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
+    public static Task<IResult> RemoveCastNameAsync(HttpContext http, int id, [ApiNotNull] string? name, IMovieService movies, IMovieDetailQueryService details, CancellationToken ct) =>
         string.IsNullOrWhiteSpace(name)
             ? Task.FromResult(Invalid("name", "name is required."))
             : ApiMovieWriteOperations.RemoveCastNameAsync(id, name.Trim(), movies, details, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
@@ -330,7 +330,7 @@ public static class MovieWriteApiEndpoints
     public static Task<IResult> SyncNfoAsync(int id, INfoSyncService nfo, IMovieDetailQueryService details, CancellationToken ct) =>
         ApiMovieWriteOperations.SyncNfoAsync(id, nfo, details, ct).ToResultAsync(TypedResults.Ok);
 
-    public static Task<IResult> PushNfoAsync(HttpContext http, NfoPushRequest? request, IMovieGridQueryService grid, IActorService actors, ITagService tags, NfoDriftPushLauncher launcher, CancellationToken ct) =>
+    public static Task<IResult> PushNfoAsync(HttpContext http, [ApiNotNull] NfoPushRequest? request, IMovieGridQueryService grid, IActorService actors, ITagService tags, NfoDriftPushLauncher launcher, CancellationToken ct) =>
         ApiMovieWriteOperations.PushNfoAsync(request, MaxBulkMovies, grid, actors, tags, launcher, ct)
             .ToResultAsync(job => TypedResults.Accepted($"{http.ApiPathBase()}{ApiEndpoints.Root}/nfo/push/{job.Id}", job));
 

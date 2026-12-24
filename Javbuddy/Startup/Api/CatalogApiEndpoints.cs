@@ -101,7 +101,7 @@ public static class CatalogApiEndpoints
 
     /// <param name="q">The start of a code.</param>
     /// <param name="take">The most releases to return (1–50, default 10).</param>
-    public static Task<IResult> SuggestAsync(HttpContext http, string? q, int? take, IR18DevReleaseBrowseService browse, IMovieGridQueryService grid, CancellationToken ct) =>
+    public static Task<IResult> SuggestAsync(HttpContext http, [ApiNotNull] string? q, int? take, IR18DevReleaseBrowseService browse, IMovieGridQueryService grid, CancellationToken ct) =>
         ApiCatalogOperations.SuggestAsync(q, take, browse, grid, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="studio">One studio's releases: its name as the releases give it (e.g. S1 NO.1 STYLE), or its Discover

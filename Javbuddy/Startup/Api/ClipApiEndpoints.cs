@@ -47,7 +47,7 @@ public static class ClipApiEndpoints
     /// <param name="take">How many to return (1–500, default 50).</param>
     public static Task<IResult> ListAsync(
         HttpContext http,
-        string? kind,
+        [ApiNotNull] string? kind,
         int? actorId,
         int? tagId,
         int? movieId,
@@ -64,6 +64,6 @@ public static class ClipApiEndpoints
             .ToResultAsync(TypedResults.Ok);
 
     /// <param name="kind">scene, highlight or apex (required).</param>
-    public static Task<IResult> GetOptionsAsync(string? kind, ISceneWallQueryService wall, CancellationToken ct) =>
+    public static Task<IResult> GetOptionsAsync([ApiNotNull] string? kind, ISceneWallQueryService wall, CancellationToken ct) =>
         ApiClipOperations.GetOptionsAsync(kind, wall, ct).ToResultAsync(TypedResults.Ok);
 }

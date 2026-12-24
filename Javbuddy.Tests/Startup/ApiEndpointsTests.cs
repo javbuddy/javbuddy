@@ -577,10 +577,7 @@ public sealed class ApiEndpointsTests(ApiAppFactory factory) : IClassFixture<Api
 
         var body = document.GetProperty("paths").GetProperty("/api/v1/queue/remove").GetProperty("post").GetProperty("requestBody").GetProperty("content");
 
-        // The body parameter is nullable (a missing body is a 400 from the route), so the schema is oneOf null or it.
-        var refs = body.GetProperty("application/json").GetProperty("schema").GetProperty("oneOf").EnumerateArray()
-            .Where(s => s.TryGetProperty("$ref", out _)).Select(s => s.GetProperty("$ref").GetString());
-        Assert.Equal(["#/components/schemas/QueueRemoveRequest"], refs);
+        Assert.Equal("#/components/schemas/QueueRemoveRequest", body.GetProperty("application/json").GetProperty("schema").GetProperty("$ref").GetString());
     }
 
     [Theory]
