@@ -63,6 +63,7 @@
     position: relative;
     height: var(--tile-h, 220px);
     flex-grow: calc(var(--ar, 1) * 100);
+    /* Until the server knows the layout; then every tile gets its own (JustifiedGridLayout.TilesOf). */
     flex-basis: calc(var(--ar, 1) * var(--tile-h, 220px));
     max-width: 100%;
     border-radius: 2px;

@@ -32,7 +32,11 @@ export function init(container, dotNetRef) {
         // Which run of sync() may still act; one the connection dropped under is left behind.
         run: 0,
         offline: false,
-        reportedMetrics: null,
+        // The last metrics the server answered for, and their key.
+        confirmedMetrics: null,
+        confirmedKey: null,
+        // A report without an answer (yet): the server may or may not be using its metrics.
+        unanswered: false,
         lastRequest: null,
         // The viewport's top in the timeline as of the last time the layout was the one the server knows.
         top: 0,
@@ -192,14 +196,18 @@ async function reportLayout(current, run) {
     ];
     // Positions are fractional, so the same heading can measure a hair differently further down the page.
     const key = metrics.map(value => value.toFixed(1)).join('|');
-    if (key === current.reportedMetrics) return false;
+    if (key === current.confirmedKey && !current.unanswered) return false;
 
     trackScroll(current);
-    const before = current.reportedMetrics === null ? viewportTop(current) : current.top + current.scrolled;
+    const before = current.confirmedMetrics === null ? viewportTop(current) : current.top + current.scrolled;
     setTop(current, before);
-    const top = await current.dotNetRef.invokeMethodAsync('OnLayoutMetricsChanged', ...metrics, before, window.innerHeight);
+    current.unanswered = true;
+    const top = await current.dotNetRef.invokeMethodAsync(
+        'OnLayoutMetricsChanged', ...metrics, before, window.innerHeight, current.confirmedMetrics);
     if (current.run !== run) return true;
-    current.reportedMetrics = key;
+    current.unanswered = false;
+    current.confirmedMetrics = metrics;
+    current.confirmedKey = key;
     current.again = true;
     if (state !== current || !isUsable(current.container)) return true;
     // Above the timeline (top <= 0) nothing it shows has moved.
