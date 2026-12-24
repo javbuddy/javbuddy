@@ -9,7 +9,17 @@ namespace Javbuddy.Tests.Services.Api;
 public class ApiCatalogMappersTests
 {
     private static R18DevReleaseRow Row(string statusClass, string link = "/movies/ABP-1") =>
-        new(new R18DevFilmographyEntry("ABP-001", "  ", "日本語", new DateOnly(2020, 1, 1), null, "Prestige"), statusClass, statusClass, link, "ABP1");
+        new(new R18DevFilmographyEntry("ABP-001", "  ", "日本語", new DateOnly(2020, 1, 1), null, "Prestige"), statusClass, statusClass, link, "ABP1")
+        {
+            Tracked = statusClass switch
+            {
+                "got" => new TrackedMovieRef(9, "ABP-1", MovieStatus.Got),
+                "wanted" => new TrackedMovieRef(9, "ABP-1", MovieStatus.Missing),
+                _ => null,
+            },
+        };
+
+    private static readonly HashSet<string> NoDownloads = [];
 
     [Theory]
     [InlineData("got", CodeLibraryStatus.Got)]
@@ -18,13 +28,23 @@ public class ApiCatalogMappersTests
     [InlineData("missing", CodeLibraryStatus.Untracked)]
     public void ToCatalogRelease_MapsTheRowsStatus(string statusClass, CodeLibraryStatus expected)
     {
-        Assert.Equal(expected, ApiMappers.ToCatalogRelease(Row(statusClass), "").Status);
+        Assert.Equal(expected, ApiMappers.ToCatalogRelease(Row(statusClass), NoDownloads, "").Status);
+    }
+
+    [Theory]
+    [InlineData("got", CodeLibraryStatus.Got)]
+    [InlineData("wanted", CodeLibraryStatus.Downloading)]
+    [InlineData("deleted", CodeLibraryStatus.Deleted)]
+    [InlineData("missing", CodeLibraryStatus.Untracked)]
+    public void ToCatalogRelease_OnlyAWantedMovieIsDownloading(string statusClass, CodeLibraryStatus expected)
+    {
+        Assert.Equal(expected, ApiMappers.ToCatalogRelease(Row(statusClass), new HashSet<string> { "ABP-1" }, "").Status);
     }
 
     [Fact]
     public void ToCatalogRelease_PrefixesTheLink_AndFallsBackToTheJapaneseTitle()
     {
-        var release = ApiMappers.ToCatalogRelease(Row("got"), "/jb");
+        var release = ApiMappers.ToCatalogRelease(Row("got"), NoDownloads, "/jb");
 
         Assert.Equal("/jb/movies/ABP-1", release.WebUrl);
         Assert.Equal("日本語", release.Title);
@@ -40,7 +60,7 @@ public class ApiCatalogMappersTests
     {
         var match = new LibraryCodeMatch("ABP001", "ABP1", new TrackedMovieRef(9, "ABP-1", MovieStatus.Missing), null);
 
-        var detail = ApiMappers.ToCatalogReleaseDetail(Detail(), match, "/jb");
+        var detail = ApiMappers.ToCatalogReleaseDetail(Detail(), match, NoDownloads, "/jb");
 
         Assert.Equal(CodeLibraryStatus.Wanted, detail.Status);
         Assert.Equal((9, "ABP-1"), (detail.MovieId!.Value, detail.MatchedCode));
@@ -51,8 +71,8 @@ public class ApiCatalogMappersTests
     [Fact]
     public void ToCatalogReleaseDetail_DeletedOrUntracked_LinksTheReleasesPreview()
     {
-        var deleted = ApiMappers.ToCatalogReleaseDetail(Detail(), new LibraryCodeMatch("ABP001", "ABP1", null, new DeletedMovie { Code = "ABP-01" }), "");
-        var untracked = ApiMappers.ToCatalogReleaseDetail(Detail(), new LibraryCodeMatch("ABP001", "ABP1", null, null), "");
+        var deleted = ApiMappers.ToCatalogReleaseDetail(Detail(), new LibraryCodeMatch("ABP001", "ABP1", null, new DeletedMovie { Code = "ABP-01" }), NoDownloads, "");
+        var untracked = ApiMappers.ToCatalogReleaseDetail(Detail(), new LibraryCodeMatch("ABP001", "ABP1", null, null), NoDownloads, "");
 
         Assert.Equal((CodeLibraryStatus.Deleted, "ABP-01", null), (deleted.Status, deleted.MatchedCode, deleted.MovieId));
         Assert.Equal("/movies/ABP-001", deleted.WebUrl);

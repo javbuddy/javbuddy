@@ -16,12 +16,13 @@ public static class MovieApiEndpoints
 
         movies.MapPost("/status", GetStatusesAsync)
             .WithSummary("The library status of up to 500 codes at once: got, wanted, downloading, deleted or untracked")
-            .WithDescription("One entry per requested code, in request order. Codes match ignoring case, hyphens, zero-padding and distributor prefixes; a code that isn't a code comes back untracked.")
+            .WithDescription("One entry per requested code, in request order. Codes match ignoring case, hyphens, zero-padding and distributor prefixes; a code that isn't a code comes back untracked. downloading is a wanted movie with an active torrent: queued, downloading, seeding or completed, and neither sorted nor removed from the queue.")
             .Produces<CodeStatusResponse>()
             .ProducesValidationProblem();
 
         movies.MapGet("", ListAsync)
             .WithSummary("Movies matching the common filters, one page at a time")
+            .WithDescription("A movie's status, here and in the status filter, is wanted or got: it stays wanted while its torrent downloads. /movies/status tells the two apart.")
             .Produces<Page<MovieSummary>>()
             .ProducesValidationProblem();
 
@@ -81,7 +82,7 @@ public static class MovieApiEndpoints
     public static Task<IResult> GetStatusesAsync(HttpContext http, CodeStatusRequest? request, ILibraryCodeStatusService statuses, CancellationToken ct) =>
         ApiMovieOperations.GetStatusesAsync(request?.Codes, statuses, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
-    /// <param name="status">wanted or got.</param>
+    /// <param name="status">wanted (one that is downloading included) or got.</param>
     /// <param name="q">Text in the code or title.</param>
     /// <param name="studio">An exact studio name (see /movies/options).</param>
     /// <param name="genre">A tag name, or "Parent##Name" for a subtag (send "##" as %23%23; the value of a genreItems entry in /movies/options or a movie is ready to send); a parent also matches its subtags. tagId filters by the tag's id instead.</param>

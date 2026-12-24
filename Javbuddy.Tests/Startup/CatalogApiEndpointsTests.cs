@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -66,7 +67,15 @@ public sealed class CatalogApiEndpointsTests : IClassFixture<FakeCatalogApiAppFa
 
     private static R18DevReleaseRow Row(string code, string statusClass, string link, DateOnly? released = null, bool compilation = false) =>
         new(new R18DevFilmographyEntry(code, $"Title {code}", $"タイトル {code}", released, $"https://pics.example/{code}.jpg", "Prestige", 2, compilation, IsVr: true),
-            statusClass, statusClass, link, code.Replace("-", "", StringComparison.Ordinal));
+            statusClass, statusClass, link, code.Replace("-", "", StringComparison.Ordinal))
+        {
+            Tracked = statusClass switch
+            {
+                "got" => new TrackedMovieRef(1, code, MovieStatus.Got),
+                "wanted" => new TrackedMovieRef(1, code, MovieStatus.Missing),
+                _ => null,
+            },
+        };
 
     private static R18DevMovieDetail Detail(string code) => new(
         code, "English title", "日本語", "Description", null, 120, new DateOnly(2021, 5, 1), "https://pics.example/cover.jpg",

@@ -54,7 +54,7 @@ public static class ApiCatalogOperations
         (await browse.GetStateAsync(ct)).IsReady;
 
     /// <summary>One page of the releases matching <paramref name="query"/>, newest first.</summary>
-    public static async Task<ApiOutcome<Page<CatalogRelease>>> BrowseAsync(CatalogBrowseQuery query, IR18DevReleaseBrowseService browse, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<Page<CatalogRelease>>> BrowseAsync(CatalogBrowseQuery query, IR18DevReleaseBrowseService browse, IMovieGridQueryService grid, string pathBase, CancellationToken ct)
     {
         ApiPaging.TryResolve(query.Skip, query.Take, out var skip, out var take, out var errors);
         if (skip > R18DevReleaseBrowseService.MaxRangeSkip)
@@ -93,14 +93,14 @@ public static class ApiCatalogOperations
         var counts = await browse.CountAsync(filter, ct);
         var page = await browse.BrowseRangeAsync(filter, skip, take, ct);
         return ApiOutcome.Ok(new Page<CatalogRelease>(
-            [.. page.Rows.Select(r => ApiMappers.ToCatalogRelease(r, pathBase))],
+            await ToReleasesAsync(page.Rows, grid, pathBase, ct),
             counts.For(status),
             skip,
             take));
     }
 
     /// <summary>Everything the dump has on one release, and whether the library has it.</summary>
-    public static async Task<ApiOutcome<CatalogReleaseDetail>> GetReleaseAsync(string code, IR18DevReleaseBrowseService browse, ILibraryCodeMatcher matcher, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<CatalogReleaseDetail>> GetReleaseAsync(string code, IR18DevReleaseBrowseService browse, ILibraryCodeMatcher matcher, IMovieGridQueryService grid, string pathBase, CancellationToken ct)
     {
         if (!await IsReadyAsync(browse, ct))
         {
@@ -111,12 +111,13 @@ public static class ApiCatalogOperations
             return ReleaseNotFound(code);
         }
         var match = await matcher.MatchAsync(detail.DvdId, ct);
-        return ApiOutcome.Ok(ApiMappers.ToCatalogReleaseDetail(detail, match, pathBase));
+        var downloading = await LibraryCodeStates.GetDownloadingCodesAsync([match.Tracked], grid, ct);
+        return ApiOutcome.Ok(ApiMappers.ToCatalogReleaseDetail(detail, match, downloading, pathBase));
     }
 
     /// <summary>Other releases in the same series, newest first: at most <paramref name="take"/> (1–100, default
     /// 20).</summary>
-    public static async Task<ApiOutcome<CatalogRelated>> GetRelatedAsync(string code, int? take, IR18DevReleaseBrowseService browse, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<CatalogRelated>> GetRelatedAsync(string code, int? take, IR18DevReleaseBrowseService browse, IMovieGridQueryService grid, string pathBase, CancellationToken ct)
     {
         var resolvedTake = take ?? DefaultRelatedTake;
         if (resolvedTake is < 1 or > MaxRelatedTake)
@@ -131,12 +132,14 @@ public static class ApiCatalogOperations
         {
             return ReleaseNotFound(code);
         }
-        return ApiOutcome.Ok(ApiMappers.ToCatalogRelated(await browse.GetRelatedAsync(code, resolvedTake, ct), pathBase));
+        var related = await browse.GetRelatedAsync(code, resolvedTake, ct);
+        var downloading = await LibraryCodeStates.GetDownloadingCodesAsync(related.Rows.Select(r => r.Tracked), grid, ct);
+        return ApiOutcome.Ok(ApiMappers.ToCatalogRelated(related, downloading, pathBase));
     }
 
     /// <summary>The releases whose code starts with <paramref name="q"/>: at most <paramref name="take"/> (1–50, default
     /// 10).</summary>
-    public static async Task<ApiOutcome<IReadOnlyList<CatalogRelease>>> SuggestAsync(string? q, int? take, IR18DevReleaseBrowseService browse, string pathBase, CancellationToken ct)
+    public static async Task<ApiOutcome<IReadOnlyList<CatalogRelease>>> SuggestAsync(string? q, int? take, IR18DevReleaseBrowseService browse, IMovieGridQueryService grid, string pathBase, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         if (string.IsNullOrWhiteSpace(q))
@@ -157,7 +160,7 @@ public static class ApiCatalogOperations
             return Unavailable();
         }
         var rows = await browse.SuggestAsync(q!.Trim(), resolvedTake, ct);
-        return ApiOutcome.Ok<IReadOnlyList<CatalogRelease>>([.. rows.Select(r => ApiMappers.ToCatalogRelease(r, pathBase))]);
+        return ApiOutcome.Ok<IReadOnlyList<CatalogRelease>>(await ToReleasesAsync(rows, grid, pathBase, ct));
     }
 
     /// <summary>One page of the actor's r18.dev releases the library neither tracks nor deleted, newest first.</summary>
@@ -167,6 +170,7 @@ public static class ApiCatalogOperations
         int? take,
         IActorService actors,
         IActorFilmographyService filmography,
+        IMovieGridQueryService grid,
         string pathBase,
         CancellationToken ct)
     {
@@ -186,10 +190,18 @@ public static class ApiCatalogOperations
         }
         var missing = R18DevReleaseMatcher.MissingReleases(result.Rows);
         return ApiOutcome.Ok(new Page<CatalogRelease>(
-            [.. missing.Skip(resolvedSkip).Take(resolvedTake).Select(r => ApiMappers.ToCatalogRelease(r, pathBase))],
+            await ToReleasesAsync([.. missing.Skip(resolvedSkip).Take(resolvedTake)], grid, pathBase, ct),
             missing.Count,
             resolvedSkip,
             resolvedTake));
+    }
+
+    /// <summary>The rows as the API gives them, with at most one query for the active torrents however many there
+    /// are.</summary>
+    private static async Task<List<CatalogRelease>> ToReleasesAsync(IReadOnlyList<R18DevReleaseRow> rows, IMovieGridQueryService grid, string pathBase, CancellationToken ct)
+    {
+        var downloading = await LibraryCodeStates.GetDownloadingCodesAsync(rows.Select(r => r.Tracked), grid, ct);
+        return [.. rows.Select(r => ApiMappers.ToCatalogRelease(r, downloading, pathBase))];
     }
 
     private static string? Trimmed(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
