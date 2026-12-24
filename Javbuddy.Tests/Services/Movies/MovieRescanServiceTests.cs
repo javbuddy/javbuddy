@@ -3,6 +3,7 @@ using Javbuddy.Services.Common;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Jellyfin;
 using Javbuddy.Services.LocalLibrary;
+using Javbuddy.Services.MediaInfo;
 using Javbuddy.Services.MediaServer;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Movies;
@@ -10,6 +11,7 @@ using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -484,12 +486,98 @@ public class MovieRescanServiceTests
         localLibraryClient.AnyRootReachableAsync(Arg.Any<CancellationToken>()).Returns(true);
         localLibraryClient.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns(["/offline"]);
 
-        await CreateService(factory, localLibraryClient: localLibraryClient).RescanAsync(movieId);
+        var result = await CreateService(factory, localLibraryClient: localLibraryClient).RescanAsync(movieId);
 
         await using var verifyDb = await factory.CreateDbContextAsync();
         var updated = await verifyDb.Movies.SingleAsync(m => m.Id == movieId);
         Assert.Equal(expected, updated.Status);
         Assert.Equal(expected == MovieStatus.Got ? 9999 : null, updated.LocalFileSizeBytes);
+        Assert.Equal(expected == MovieStatus.Got, result.LibraryUnreachable);
+        Assert.Equal(expected == MovieStatus.Got, result.Message!.Contains("missing, or empty although Javbuddy has movies in it"));
+    }
+
+    [Fact]
+    public async Task RescanAsync_DriveMountedBetweenTheLookupAndTheCheck_LeavesTheMovieAlone()
+    {
+        using var factory = new TestDbContextFactory();
+        int movieId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 9999, LocalRootPath = "/media" };
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+            movieId = movie.Id;
+        }
+        var library = Substitute.For<ITestLocalLibrary>();
+        library.TryGetMetadataAsync("ABC-123", Arg.Any<CancellationToken>(), false).Returns(new LocalLookupResult(false, null, null, null));
+        library.AnyRootReachableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        library.GetUnreachableRootPathsAsync(Arg.Any<CancellationToken>()).Returns([]);
+        library.ResolveMovieFolderPathAsync("ABC-123", Arg.Any<CancellationToken>()).Returns("/media/ABC-123");
+
+        await CreateService(factory, localLibraryClient: library).RescanAsync(movieId);
+
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        var kept = await verifyDb.Movies.SingleAsync(m => m.Id == movieId);
+        Assert.Equal((MovieStatus.Got, 9999L), (kept.Status, kept.LocalFileSizeBytes));
+    }
+
+    // MOVIES-1: the movie's only library root is the empty mount folder of an unmounted drive.
+    [Fact]
+    public async Task RescanAsync_OnlyRootIsAnEmptyMountFolder_LeavesTheMovieAlone_AndSaysWhy()
+    {
+        using var factory = new TestDbContextFactory();
+        var root = Directory.CreateTempSubdirectory("javbuddy-rescan-").FullName;
+        int movieId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 9999, LocalRootPath = root };
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+            movieId = movie.Id;
+        }
+        var config = new ConfigurationBuilder().AddInMemoryCollection([new("LocalLibrary:RootPaths:0", root)]).Build();
+        var library = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
+
+        var result = await CreateService(factory, localLibraryClient: library).RescanAsync(movieId);
+        Directory.Delete(root);
+
+        Assert.True(result.LibraryUnreachable);
+        Assert.Contains("a library folder isn't reachable", result.Message);
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        var kept = await verifyDb.Movies.SingleAsync(m => m.Id == movieId);
+        Assert.Equal((MovieStatus.Got, 9999L, root), (kept.Status, kept.LocalFileSizeBytes, kept.LocalRootPath));
+    }
+
+    // The folder listing is kept for a while, so it can still name the folders of a drive that was unmounted just now.
+    [Fact]
+    public async Task RescanAsync_DriveUnmountedSinceTheFolderListing_KeepsTheMoviesFiles()
+    {
+        using var factory = new TestDbContextFactory();
+        var root = Directory.CreateTempSubdirectory("javbuddy-rescan-").FullName;
+        var folder = Directory.CreateDirectory(Path.Combine(root, "ABC-123 [Studio]")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(folder, "ABC-123.mkv"), "video");
+        int movieId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 9999, LocalRootPath = root };
+            movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mkv", IsPrimary = true });
+            db.Movies.Add(movie);
+            await db.SaveChangesAsync();
+            movieId = movie.Id;
+        }
+        var config = new ConfigurationBuilder().AddInMemoryCollection([new("LocalLibrary:RootPaths:0", root)]).Build();
+        var library = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
+        Assert.Equal(folder, await library.ResolveMovieFolderPathAsync("ABC-123"));
+        Directory.Delete(folder, recursive: true);
+
+        var result = await CreateService(factory, localLibraryClient: library).RescanAsync(movieId);
+        Directory.Delete(root);
+
+        Assert.True(result.LibraryUnreachable);
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        var kept = await verifyDb.Movies.Include(m => m.MovieFiles).SingleAsync(m => m.Id == movieId);
+        Assert.Equal((MovieStatus.Got, 9999L), (kept.Status, kept.LocalFileSizeBytes));
+        Assert.Single(kept.MovieFiles);
     }
 
     [Fact]

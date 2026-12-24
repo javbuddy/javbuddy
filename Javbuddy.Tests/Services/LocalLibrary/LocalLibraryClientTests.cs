@@ -1,6 +1,8 @@
 using Javbuddy.Models;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.MediaInfo;
+using Javbuddy.Services.SceneMedia;
+using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -138,6 +140,37 @@ public class LocalLibraryClientTests
         var client = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
 
         Assert.Equal([missing], await client.GetUnreachableRootPathsAsync());
+    }
+
+    [Theory]
+    [InlineData(MovieStatus.Got, "", true)]
+    [InlineData(MovieStatus.Got, "/", true)]          // stored with a trailing slash the config lacks
+    [InlineData(MovieStatus.Got, "-before", false)]   // the root was just pointed at a new, still empty folder
+    [InlineData(MovieStatus.Missing, "", false)]      // marked as Wanted: it no longer claims to have files there
+    [InlineData(null, null, false)]                   // a fresh install
+    public async Task AnEmptyRoot_IsUnreachableOnlyWhileAGotMovieIsRecordedUnderIt(MovieStatus? status, string? recordedSuffix, bool unreachable)
+    {
+        using var factory = new TestDbContextFactory();
+        using var empty = new TempRoot();
+        if (status is { } s)
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            db.Movies.Add(new Movie { Code = "ABC-123", Status = s, LocalRootPath = empty.Path + recordedSuffix });
+            await db.SaveChangesAsync();
+        }
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = empty.Path }).Build();
+        var client = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
+
+        Assert.Equal(unreachable ? [empty.Path] : [], await client.GetUnreachableRootPathsAsync());
+        Assert.Equal(!unreachable, await client.AnyRootReachableAsync());
+
+        // What an ignored folder or a loose file adds isn't a library; a folder is.
+        Directory.CreateDirectory(Path.Combine(empty.Path, ".Trash"));
+        await File.WriteAllTextAsync(Path.Combine(empty.Path, "NOT-MOUNTED"), "");
+        Assert.Equal(!unreachable, await client.AnyRootReachableAsync());
+        Directory.CreateDirectory(Path.Combine(empty.Path, "ABC-999"));
+        Assert.Empty(await client.GetUnreachableRootPathsAsync());
+        Assert.True(await client.AnyRootReachableAsync());
     }
 
     [Fact]
@@ -544,6 +577,32 @@ public class LocalLibraryClientTests
         await prober.DidNotReceive().ProbeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
         using var check = factory.CreateDbContext();
         Assert.Equal(root.Path, check.Movies.Single(m => m.Id == movieId).LocalRootPath);
+    }
+
+    [Fact]
+    public async Task RefreshMediaInfoOnlyAsync_DriveUnmountedOnceTheFolderWasFound_KeepsTheVersionRows()
+    {
+        using var factory = new TestDbContextFactory();
+        int movieId;
+        using (var db = factory.CreateDbContext())
+        {
+            var movie = new Movie { Code = "ABC-123", Status = MovieStatus.Got, LocalFileSizeBytes = 5 };
+            movie.MovieFiles.Add(new MovieFile { FileName = "ABC-123.mkv", IsPrimary = true });
+            db.Movies.Add(movie);
+            db.SaveChanges();
+            movieId = movie.Id;
+        }
+        var folders = Substitute.For<ILibraryFolderResolver>();
+        folders.ResolveMovieFolderWithRootAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(("/unmounted", "/unmounted/ABC-123"));
+        var refresh = new MovieLocalRefreshService(factory, folders, Substitute.For<ILocalLibraryClient>(), Substitute.For<IMediaInfoProber>(),
+            NullLogger<MovieLocalRefreshService>.Instance, Substitute.For<ITrickplayTrigger>(), Substitute.For<IMainVideoChangeHandler>());
+
+        Assert.False((await refresh.RefreshMediaInfoOnlyAsync(movieId)).Success);
+
+        using var check = factory.CreateDbContext();
+        var kept = check.Movies.Include(m => m.MovieFiles).Single(m => m.Id == movieId);
+        Assert.Equal(5, kept.LocalFileSizeBytes);
+        Assert.Single(kept.MovieFiles);
     }
 
     [Fact]
