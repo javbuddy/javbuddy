@@ -46,7 +46,8 @@ public enum McpTagSort
 }
 
 /// <summary>browse_catalog's <c>status</c>: the REST <c>status</c> of GET /catalog/releases
-/// (<see cref="ApiCatalogOperations.Statuses"/>).</summary>
+/// (<see cref="ApiCatalogOperations.Statuses"/>). A filter, not a status: <c>wanted</c> takes in what is
+/// downloading.</summary>
 [JsonConverter(typeof(ApiEnumConverter<McpCatalogStatus>))]
 public enum McpCatalogStatus
 {

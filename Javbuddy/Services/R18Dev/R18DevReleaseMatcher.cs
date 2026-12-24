@@ -10,6 +10,10 @@ public sealed record R18DevReleaseRow(
     string LinkUrl,
     string CanonicalKey)
 {
+    /// <summary>The library movie the release matched, whose status <see cref="StatusClass"/> shows; null when the library
+    /// doesn't track it.</summary>
+    public TrackedMovieRef? Tracked { get; init; }
+
     /// <summary>True when the local library tracks this release (Got or Wanted); false for one
     /// only r18.dev knows about.</summary>
     public bool InLibrary => StatusClass is "got" or "wanted";
@@ -36,7 +40,7 @@ public static class R18DevReleaseMatcher
 
             if (match.Tracked is { } localMovie)
             {
-                return new R18DevReleaseRow(entry, localMovie.Status.ToPosterStatusSuffix(), TrackedLabel(localMovie.Status), MovieLink(localMovie.Code!), match.CanonicalKey);
+                return new R18DevReleaseRow(entry, localMovie.Status.ToPosterStatusSuffix(), TrackedLabel(localMovie.Status), MovieLink(localMovie.Code!), match.CanonicalKey) { Tracked = localMovie };
             }
 
             if (match.Deleted is not null)
@@ -58,8 +62,8 @@ public static class R18DevReleaseMatcher
         var added = new LibraryCodeIndex([movie]);
 
         return rows.Select(r =>
-            added.Match(CodeNormalization.Normalize(r.Movie.DvdId), r.CanonicalKey).Tracked is not null
-                ? r with { StatusClass = movie.Status.ToPosterStatusSuffix(), StatusLabel = TrackedLabel(movie.Status), LinkUrl = MovieLink(movie.Code) }
+            added.Match(CodeNormalization.Normalize(r.Movie.DvdId), r.CanonicalKey).Tracked is { } tracked
+                ? r with { StatusClass = movie.Status.ToPosterStatusSuffix(), StatusLabel = TrackedLabel(movie.Status), LinkUrl = MovieLink(movie.Code), Tracked = tracked }
                 : r).ToList();
     }
 
@@ -86,6 +90,7 @@ public static class R18DevReleaseMatcher
                     StatusClass = localMatch.StatusClass,
                     StatusLabel = localMatch.StatusLabel,
                     LinkUrl = localMatch.LinkUrl,
+                    Tracked = localMatch.Tracked,
                 };
             }
 

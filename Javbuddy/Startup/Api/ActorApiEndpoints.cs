@@ -74,6 +74,7 @@ public static class ActorApiEndpoints
         int? take,
         IActorService actors,
         IActorFilmographyService filmography,
+        IMovieGridQueryService grid,
         CancellationToken ct) =>
-        ApiCatalogOperations.GetActorMissingReleasesAsync(id, skip, take, actors, filmography, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
+        ApiCatalogOperations.GetActorMissingReleasesAsync(id, skip, take, actors, filmography, grid, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 }

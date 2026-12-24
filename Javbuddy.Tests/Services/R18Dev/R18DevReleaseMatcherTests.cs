@@ -117,6 +117,8 @@ public class R18DevReleaseMatcherTests
         var updated = R18DevReleaseMatcher.ApplyAddedMovie(rows, Local("MIDE-001", MovieStatus.Missing));
 
         Assert.Equal("wanted", updated.Single(r => r.Movie.DvdId == "MIDE-001").StatusClass);
+        Assert.Equal("MIDE-001", updated.Single(r => r.Movie.DvdId == "MIDE-001").Tracked?.Code);
+        Assert.Null(updated.Single(r => r.Movie.DvdId == "MIDE-002").Tracked);
         Assert.Equal("Wanted", updated.Single(r => r.Movie.DvdId == "MIDE-001").StatusLabel);
         Assert.Equal("/movies/MIDE-001", updated.Single(r => r.Movie.DvdId == "MIDE-001").LinkUrl);
         Assert.Equal("missing", updated.Single(r => r.Movie.DvdId == "MIDE-002").StatusClass);
@@ -147,6 +149,7 @@ public class R18DevReleaseMatcherTests
 
         Assert.Equal("MIDE-001", survivor.Movie.DvdId);
         Assert.Equal("got", survivor.StatusClass);
+        Assert.Equal(MovieStatus.Got, survivor.Tracked?.Status);
         Assert.Equal("/movies/MIDE-001DOD", survivor.LinkUrl);
     }
 
