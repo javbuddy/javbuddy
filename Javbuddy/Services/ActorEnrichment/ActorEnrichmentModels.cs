@@ -63,15 +63,17 @@ public record ActorEnrichmentResult(
     IReadOnlyList<string>? UpdatedFieldNames = null,
     IReadOnlyList<string>? AddedAliases = null,
     bool ImageRefreshed = false,
-    bool Blocked = false)
+    bool Blocked = false,
+    IReadOnlyList<string>? SkippedAliases = null)
 {
     public static ActorEnrichmentResult Ok(
         string sourceName,
         int fieldsUpdated,
         IReadOnlyList<string> updatedFieldNames,
         IReadOnlyList<string> addedAliases,
-        bool imageRefreshed) =>
-        new(true, null, sourceName, fieldsUpdated, updatedFieldNames, addedAliases, imageRefreshed);
+        bool imageRefreshed,
+        IReadOnlyList<string>? skippedAliases = null) =>
+        new(true, null, sourceName, fieldsUpdated, updatedFieldNames, addedAliases, imageRefreshed, SkippedAliases: skippedAliases);
 
     public static ActorEnrichmentResult Fail(string error) =>
         new(false, error);

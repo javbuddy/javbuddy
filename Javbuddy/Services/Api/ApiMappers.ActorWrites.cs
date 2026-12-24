@@ -25,6 +25,7 @@ public static partial class ApiMappers
         result.SourceName ?? "",
         [.. (result.UpdatedFieldNames ?? []).Select(ToActorFieldName)],
         result.AddedAliases ?? [],
+        result.SkippedAliases ?? [],
         result.ImageRefreshed);
 
     public static string ToActorFieldName(string field) => field switch

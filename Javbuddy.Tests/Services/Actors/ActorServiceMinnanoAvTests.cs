@@ -2,6 +2,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.MinnanoAv;
+using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
@@ -216,5 +217,101 @@ public class ActorServiceMinnanoAvTests
         await using var verifyDb = await dbFactory.CreateDbContextAsync();
         Assert.Equal(160, (await verifyDb.Actors.FirstAsync(a => a.Id == actorId)).HeightCm);
         await imageCache.DidNotReceive().SaveCustomImageAsync(Arg.Any<int>(), Arg.Any<byte[]>(), null, Arg.Any<CancellationToken>());
+    }
+
+    // An import can offer another actor's main name as an alias; adding it would link that actor's movies to both.
+    [Theory]
+    [InlineData("Tohno Miho")]
+    [InlineData("miho tohno")]
+    [InlineData("通野未帆")]
+    [InlineData("通野 未帆")]
+    [InlineData("とおのみほ")]
+    [InlineData("Miho T")]
+    [InlineData("Sawaguchi Miho")]
+    public async Task ImportOrEnrichFromMinnanoAvAsync_SkipsAnAliasThatIsAnotherActorsName(string clash)
+    {
+        using var dbFactory = new TestDbContextFactory();
+        int targetId, otherId;
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            var target = new Actor { FirstName = "Yua", LastName = "Mikami" };
+            var other = new Actor
+            {
+                FirstName = "Miho",
+                LastName = "Tohno",
+                JapaneseNameKanji = "通野未帆",
+                JapaneseNameKana = "とおのみほ",
+                R18DevName = "Miho T",
+                Aliases = { new ActorAlias { Name = "Sawaguchi Miho" } }
+            };
+            db.AddRange(target, other, new Movie { Code = "ABC-123", MetaActresses = clash });
+            await db.SaveChangesAsync();
+            (targetId, otherId) = (target.Id, other.Id);
+        }
+
+        var detail = new MinnanoAvPerformerDetail { Name = "三上悠亜", Romaji = "Mikami Yua", HeightCm = 159, Aliases = [clash, "Yuachan"] };
+        var result = await TestServices.ActorImportService(dbFactory).ImportOrEnrichFromMinnanoAvAsync(detail, targetId);
+
+        Assert.True(result.Success);
+        await using (var verifyDb = await dbFactory.CreateDbContextAsync())
+        {
+            var target = await verifyDb.Actors.Include(a => a.Aliases).SingleAsync(a => a.Id == targetId);
+            Assert.Equal(["Yuachan"], target.Aliases.Select(a => a.Name));
+            Assert.Equal(159, target.HeightCm);
+        }
+        Assert.Contains($"\"{clash}\" (Tohno Miho)", result.Warning);
+
+        // The other actor's movies stay theirs alone, also when their own links are worked out next.
+        await using var syncDb = await dbFactory.CreateDbContextAsync();
+        await MovieActorAssociation.SynchronizeAllAsync(syncDb, CancellationToken.None);
+        Assert.Equal([otherId], await syncDb.MovieActors.Select(ma => ma.ActorId).ToListAsync());
+    }
+
+    [Fact]
+    public async Task ImportOrEnrichFromMinnanoAvAsync_SkipsAClashingAlias_ForANewActorToo()
+    {
+        using var dbFactory = new TestDbContextFactory();
+        var service = TestServices.ActorImportService(dbFactory);
+
+        // Imported one after the other: the second names the first as an alias.
+        var first = await service.ImportOrEnrichFromMinnanoAvAsync(new MinnanoAvPerformerDetail { Name = "通野未帆", Romaji = "Tohno Miho" });
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            var actor = await db.Actors.SingleAsync();
+            // The import matches performers on the display name and the kanji; this one is only known by its kana.
+            actor.JapaneseNameKana = "とおのみほ";
+            await db.SaveChangesAsync();
+        }
+        var second = await service.ImportOrEnrichFromMinnanoAvAsync(
+            new MinnanoAvPerformerDetail { Name = "三上悠亜", Romaji = "Mikami Yua", Aliases = ["とおのみほ", "Yuachan"] });
+
+        Assert.Null(first.Warning);
+        Assert.Contains("とおのみほ", second.Warning);
+        Assert.NotEqual(first.Actor!.Id, second.Actor!.Id);
+        await using var verifyDb = await dbFactory.CreateDbContextAsync();
+        Assert.Equal(["Yuachan"], await verifyDb.ActorAliases.Select(a => a.Name).ToListAsync());
+    }
+
+    [Fact]
+    public async Task ImportOrEnrichFromMinnanoAvAsync_DoesNotWarn_AboutNamesTheActorAlreadyHas()
+    {
+        using var dbFactory = new TestDbContextFactory();
+        int targetId;
+        await using (var db = await dbFactory.CreateDbContextAsync())
+        {
+            // Stored before imports checked for it: "Shared" stays with both.
+            var target = new Actor { FirstName = "Yua", LastName = "Mikami", Aliases = { new ActorAlias { Name = "Shared" } } };
+            db.AddRange(target, new Actor { FirstName = "Shared" });
+            await db.SaveChangesAsync();
+            targetId = target.Id;
+        }
+
+        var result = await TestServices.ActorImportService(dbFactory).ImportOrEnrichFromMinnanoAvAsync(
+            new MinnanoAvPerformerDetail { Name = "三上悠亜", Romaji = "Mikami Yua", Aliases = ["shared", "Mikami Yua"] }, targetId);
+
+        Assert.True(result.Success);
+        Assert.Null(result.Warning);
+        await using var verifyDb = await dbFactory.CreateDbContextAsync();
+        Assert.Equal(["Shared"], await verifyDb.ActorAliases.Select(a => a.Name).ToListAsync());
     }
 }

@@ -2,6 +2,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.ActorEnrichment;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Infrastructure;
+using Javbuddy.Services.Movies;
 using Javbuddy.Services.Tasks;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -151,6 +152,72 @@ public class ActorEnrichmentServiceTests
         await using var verifyDb = await factory.CreateDbContextAsync();
         Assert.Equal("Mikami Yua", (await verifyDb.Movies.SingleAsync(m => m.Id == movieId)).MetaActresses);
         Assert.Single(await verifyDb.MovieActors.ToListAsync());
+    }
+
+    [Theory]
+    [InlineData("Miho Tohno")]
+    [InlineData("tohno miho")]
+    [InlineData("通野未帆")]
+    [InlineData("通野 未帆")]
+    [InlineData("Sawaguchi Miho")]
+    public async Task EnrichActorAsync_SkipsAnAliasThatIsAnotherActorsName(string clash)
+    {
+        using var factory = new TestDbContextFactory();
+        int actorId, otherId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
+            var other = new Actor
+            {
+                FirstName = "Miho",
+                LastName = "Tohno",
+                JapaneseNameKanji = "通野未帆",
+                Aliases = { new ActorAlias { Name = "Sawaguchi Miho" } }
+            };
+            db.AddRange(actor, other, new Movie { Code = "ABC-123", MetaActresses = clash });
+            await db.SaveChangesAsync();
+            (actorId, otherId) = (actor.Id, other.Id);
+        }
+
+        var source = AliasSource(clash, "Yuachan");
+        var result = await TestServices.ActorEnrichmentService([source], factory).EnrichActorAsync(actorId);
+
+        Assert.True(result.Success);
+        Assert.Equal(["Yuachan"], result.AddedAliases);
+        Assert.Equal([clash], result.SkippedAliases);
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        Assert.Equal(["Yuachan"], await verifyDb.ActorAliases.Where(a => a.ActorId == actorId).Select(a => a.Name).ToListAsync());
+        await MovieActorAssociation.SynchronizeAllAsync(verifyDb, CancellationToken.None);
+        Assert.Equal([otherId], await verifyDb.MovieActors.Select(ma => ma.ActorId).ToListAsync());
+    }
+
+    [Fact]
+    public async Task EnrichAllAsync_GivesAnAliasFoundForTwoActorsToOnlyOne()
+    {
+        using var factory = new TestDbContextFactory();
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.AddRange(new Actor { FirstName = "Yua", LastName = "Mikami" }, new Actor { FirstName = "Miho", LastName = "Tohno" });
+            await db.SaveChangesAsync();
+        }
+
+        // Each is also offered the other's main name.
+        await TestServices.ActorEnrichmentService([AliasSource("Shared", "SHARED", "Yua Mikami", "Miho Tohno")], factory).EnrichAllAsync();
+
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        Assert.Equal(["Shared"], await verifyDb.ActorAliases.Select(a => a.Name).ToListAsync());
+    }
+
+    private static IActorMetadataSource AliasSource(params string[] aliases)
+    {
+        var source = Substitute.For<IActorMetadataSource>();
+        source.SourceName.Returns("Local");
+        source.Priority.Returns(10);
+        source.CanAutoEnrich.Returns(true);
+        source.IsAvailableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        source.LookupAsync(Arg.Any<ActorEnrichmentContext>(), Arg.Any<CancellationToken>())
+            .Returns(new ActorMetadataResult { SourceName = "Local", Aliases = [.. aliases] });
+        return source;
     }
 
     [Fact]
