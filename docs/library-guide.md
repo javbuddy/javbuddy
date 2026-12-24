@@ -26,7 +26,7 @@ Javbuddy reads your library straight from disk. You give it one or more **root f
 
 Keep videos and `.nfo` files out of the group folders themselves, and don't give one a name that looks like a code (`Example2020`, `2024-01`): Javbuddy can take it for a movie and not look inside. Javbuddy also doesn't delete the files of a movie in a group folder; you do that by hand. The exact rules, including which folder names are recognized and what happens when two folders fit one movie, are in [Folder layout](local-library-format.md#folder-layout).
 
-You can use several roots to separate your collection, e.g. `/media/jav` and `/media/vr`. If a drive is mounted on a folder inside a root, make that folder a root instead of the one above it, so that Javbuddy can tell when the drive is offline.
+You can use several roots to separate your collection, e.g. `/media/jav` and `/media/vr`. A drive can also be mounted on a group folder inside a root: while it's offline and leaves that folder empty, its movies [stay as they are](#importing-an-existing-collection). If unmounting removes the folder itself, make it a root of its own instead.
 
 Everything beside the video is optional. A `.nfo`, `poster.*`, `fanart.*`, `extrafanart/`, a `-trailer` video, subtitles and a `.actors/` folder are picked up when present. If you use javinizer-go to organize, it writes these for you once its [settings](getting-started.md#javinizer-go-settings) fit. See [local-library-format.md](local-library-format.md) for details.
 
