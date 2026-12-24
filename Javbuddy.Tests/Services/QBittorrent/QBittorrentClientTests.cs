@@ -36,6 +36,7 @@ public class QBittorrentClientTests
         public string TorrentsBody = "[]";
         public string? FilesBody;
         public HttpStatusCode? FilesStatus;
+        public (HttpStatusCode Status, string Body) Folder = (HttpStatusCode.NotFound, "Not Found");
         public readonly List<(string Path, string? Authorization)> Requests = [];
         public readonly List<string> Queries = [];
 
@@ -54,6 +55,10 @@ public class QBittorrentClientTests
                 "/api/v2/torrents/info" => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = new StringContent(TorrentsBody, System.Text.Encoding.UTF8, "application/json")
+                }),
+                "/api/v2/app/getDirectoryContent" => Task.FromResult(new HttpResponseMessage(Folder.Status)
+                {
+                    Content = new StringContent(Folder.Body, System.Text.Encoding.UTF8, "application/json")
                 }),
                 "/api/v2/torrents/files" when FilesStatus is not null => Respond(FilesStatus.Value),
                 "/api/v2/torrents/files" when FilesBody is not null => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
@@ -411,5 +416,25 @@ public class QBittorrentClientTests
 
         Assert.False(result.Success);
         Assert.Equal("qBittorrent returned 500.", result.ErrorMessage);
+    }
+
+    /// <summary>The answers of a real qBittorrent 5.2.0, except "Not Found": how one before 5.0 answers a call it doesn't have.</summary>
+    [Theory]
+    [InlineData(HttpStatusCode.OK, """["/dl/A B/x.mp4","/dl/A B/カバー.jpg"]""", true, "x.mp4|カバー.jpg")]
+    [InlineData(HttpStatusCode.OK, "[]", true, "")]
+    [InlineData(HttpStatusCode.NotFound, "Directory does not exist", true, "")]
+    [InlineData(HttpStatusCode.NotFound, "Not Found", false, "")]
+    [InlineData(HttpStatusCode.BadRequest, "Invalid directory path", false, "")]
+    [InlineData(HttpStatusCode.Forbidden, "Directory is not readable", false, "")]
+    public async Task GetFolderFilesAsync_ReadsTheNames_AndTellsAMissingFolderFromAFailure(HttpStatusCode status, string body, bool success, string names)
+    {
+        using var factory = await SeededFactoryAsync();
+        var server = new FakeQBittorrent { Folder = (status, body) };
+
+        var result = await CreateClient(server, factory).GetFolderFilesAsync("/dl/A B");
+
+        Assert.Equal(success, result.Success);
+        Assert.Equal(names, string.Join('|', result.FileNames));
+        Assert.Equal("?mode=files&dirPath=%2Fdl%2FA%20B", Assert.Single(server.Queries));
     }
 }
