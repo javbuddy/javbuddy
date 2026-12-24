@@ -110,6 +110,8 @@ public static class BackupDatabase
     /// doesn't check again.</summary>
     public static async Task CheckRestorableIntoPostgresAsync(string backupPath, string postgresConnectionString, CancellationToken ct)
     {
+        // A backup made while an interrupted upgrade had left its lock would make the migration wait forever.
+        await SqliteMaintenance.ClearMigrationLockInCopyAsync(Standalone(backupPath), ct);
         await using var source = OpenContext(backupPath);
         await source.Database.MigrateAsync(ct);
         await using var target = OpenPostgres(postgresConnectionString);
@@ -124,6 +126,8 @@ public static class BackupDatabase
     /// number of rows restored.</summary>
     public static async Task<int> RestoreIntoPostgresAsync(string backupPath, string postgresConnectionString, CancellationToken ct)
     {
+        // A backup made while an interrupted upgrade had left its lock would make the migration wait forever.
+        await SqliteMaintenance.ClearMigrationLockInCopyAsync(Standalone(backupPath), ct);
         await using var source = OpenContext(backupPath);
         await source.Database.MigrateAsync(ct);
         await using var target = OpenPostgres(WithRestoreTimeout(postgresConnectionString));
