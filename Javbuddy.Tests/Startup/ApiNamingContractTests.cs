@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Javbuddy.Services.Api;
@@ -37,23 +39,30 @@ public sealed partial class ApiNamingContractTests(McpAllowDestructiveEndpointsT
     }
 
     /// <summary>The query parameters and route segments with a fixed set of values are plain strings in the OpenAPI
-    /// document, so their values are checked where they're defined.</summary>
+    /// document, so their values are checked where they're defined: every public set, or dictionary by name, of an
+    /// <c>Api…Operations</c> class. Found by type, so a new one is checked too.</summary>
     [Fact]
     public void EveryFixedParameterValue_IsCamelCase()
     {
-        string[] values =
-        [
-            .. ApiMovieOperations.SortFields,
-            .. ApiMovieWriteOperations.ReviewActions.Keys,
-            .. ApiClipOperations.Sorts.Keys,
-            .. ApiTagOperations.Sorts.Keys,
-            .. ApiCatalogOperations.Statuses.Keys,
-            .. ApiCatalogOperations.Flags.Keys,
-            .. ApiDownloadOperations.TorrentStatuses.Keys,
-        ];
+        var values = typeof(ApiTagOperations).Assembly.GetTypes()
+            .Where(t => t.Namespace == typeof(ApiTagOperations).Namespace && t.Name.EndsWith("Operations", StringComparison.Ordinal))
+            .SelectMany(t => t.GetFields(BindingFlags.Public | BindingFlags.Static))
+            .SelectMany(f => NamesIn(f.GetValue(null)).Select(name => $"{f.DeclaringType!.Name}.{f.Name}: {name}"))
+            .ToList();
 
-        Assert.All(values, v => Assert.Matches(CamelCase(), v));
+        // The sets and the dictionaries were really found.
+        Assert.Contains("ApiMovieOperations.SortFields: added", values);
+        Assert.Contains("ApiTagOperations.Sorts: mostUsed", values);
+        Assert.Contains("ApiMovieWriteOperations.ReviewActions: snooze", values);
+        Assert.DoesNotContain(values, v => !CamelCase().IsMatch(v[(v.IndexOf(": ", StringComparison.Ordinal) + 2)..]));
     }
+
+    private static IEnumerable<string> NamesIn(object? value) => value switch
+    {
+        IReadOnlySet<string> names => names,
+        IDictionary { Keys: IEnumerable<string> names } => names,
+        _ => [],
+    };
 
     [Fact]
     public async Task NoFieldOrArgument_HasARetiredName()
