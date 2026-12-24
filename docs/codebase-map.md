@@ -260,7 +260,7 @@ Per-integration subfolders (`Services/<Integration>/`):
 | `VrMerge/` | `VrMergeService`, `VrPartDetector`, `VrMergeJobTracker`, `VrMergeModels` | VR multi-part file merge workflow |
 | `ActorEnrichment/` (+ `Sources/`) | `ActorEnrichmentService`, `ActorBatchEnrichmentLauncher`, `ActorNameMatcher`, `LibraryCastIndex`, `ActorEnrichmentModels`, `IActorMetadataSource`; `LocalActorMetadataSource`, `MinnanoAvActorMetadataSource` | Fills actor profiles from the metadata sources |
 | `MinnanoAv/` | `MinnanoAvClient`, `MinnanoAvHtmlParser`, `MinnanoAvModels`, `MinnanoAvSettingsService` | minnano-av.com scraper |
-| `MovieDiscovery/` (+ `Sources/`) | `MovieDiscoveryService`, `MovieDiscoveryLauncher`, `DiscoverySettingsService`, `DiscoveryEnabledCache`, `DiscoveredCandidateMetadataMapper`, `MovieDiscoveryModels`, `IStudioDiscoverySource`; `UpTimelyDiscoverySource`, `UpTimelyHtmlParser` | New studio releases for the Discover page |
+| `MovieDiscovery/` (+ `Sources/`) | `MovieDiscoveryService`, `MovieDiscoveryLauncher`, `DiscoverySettingsService`, `DiscoveryEnabledCache`, `DiscoveredCandidateMetadataMapper`, `MovieDiscoveryModels`, `IStudioDiscoverySource`; `UpTimelyDiscoverySource`, `UpTimelyHtmlParser`, `SodDiscoverySource`, `SodHtmlParser`, `DeepsDiscoverySource`, `DeepsHtmlParser`, `StudioPageFetcher`, `JapanDate` | New studio releases for the Discover page |
 | `VideoRepair/` | `VideoRepairService`, `VideoRepairJobTracker`, `VideoRepairModels`, `VideoFileReplacer` (safe in-place replace), `LibraryStagingJournal` (cleanup after an interrupted rewrite) | ffmpeg jobs that rewrite a video file |
 | `Statistics/` | `LibraryStatisticsService` | System > Statistics |
 | `HealthChecks/` | `DbHealthCheck` | The `/healthz/ready` database check |
