@@ -33,7 +33,7 @@
                     <div class="actor-photo-selected-album-actions">
                         <input class="form-control form-control-sm" @bind="renameAlbumName" maxlength="100" aria-label="Album name" />
                         <button class="btn btn-outline-secondary btn-sm" @onclick="RenameAlbumAsync">Rename</button>
-                        <button class="btn btn-outline-danger btn-sm" @onclick="DeleteAlbumAsync">Delete album and photos</button>
+                        <button class="btn btn-outline-danger btn-sm" @onclick="AskDeleteAlbum">Delete album and photos</button>
                     </div>
                 }
             </div>
@@ -143,6 +143,7 @@
                      OriginalUrl="@(i => filteredPhotos[i].HasOriginal && filteredPhotos[i].MediaKind == ActorPhotoMediaKind.Still ? PhotoUrl(filteredPhotos[i].Id, "original") : null)"
                      ImageAlt="@(i => $"Photo {i + 1}")"
                      ItemName="photo"
+                     Covered="@(pendingDelete is not null)"
                      OnClose="CloseLightbox">
         <Actions Context="i">
             <button type="button" class="btn btn-primary btn-sm" @onclick="() => OpenPortraitEditorAsync(filteredPhotos[i].Id)">Set portrait</button>
@@ -153,9 +154,19 @@
                     <option value="@album.Id">@album.Name</option>
                 }
             </select>
-            <button type="button" class="btn btn-outline-light btn-sm" @onclick="() => DeletePhotoAsync(filteredPhotos[i].Id)">Delete</button>
+            <button type="button" class="btn btn-outline-light btn-sm" @onclick="() => AskDeletePhoto(i)">Delete</button>
         </Actions>
     </GalleryLightbox>
+}
+
+@if (pendingDelete is not null)
+{
+    <DeleteConfirmDialog @key="pendingDelete"
+                         Title="@pendingDelete.Title"
+                         Message="@pendingDelete.Message"
+                         Busy="deleting"
+                         OnConfirm="ConfirmDeleteAsync"
+                         OnCancel="() => pendingDelete = null" />
 }
 
 <ActorPhotoUploadModal Show="@showUploadModal"
@@ -187,6 +198,11 @@
     private readonly string jsInstanceId = Guid.NewGuid().ToString("N");
 
     private int activeLightboxIndex = -1;
+    // What the confirmation dialog asks about, fixed when it opens: the confirm deletes this, whatever is shown by then.
+    private PendingDelete? pendingDelete;
+    private bool deleting;
+
+    private sealed record PendingDelete(int ActorId, int Id, bool IsAlbum, string Title, string Message);
     private bool animatedHoverBound;
 
     private const int PhotoBatchSize = 300;
@@ -219,6 +235,7 @@
             activeAlbumId = null;
             showUncategorized = false;
             isGalleryExpanded = false;
+            pendingDelete = null;
             ResetVisibleTiles();
             CloseLightbox();
             if (!handoverTaken && PrerenderedGallery is { } handed && handed.ActorId == ActorId)
@@ -390,10 +407,40 @@
         if (result.Success) await ReloadAsync();
     }, Logger, e => errorMessage = e, "Could not rename the album");
 
-    private Task DeleteAlbumAsync() => UiGuard.RunAsync(async () =>
+    private void AskDeleteAlbum()
     {
-        if (activeAlbumId is not { } albumId) return;
-        var result = await PhotoService.DeleteAlbumAsync(ActorId, albumId);
+        if (gallery.Albums.FirstOrDefault(album => album.Id == activeAlbumId) is not { } album) return;
+        var message = album.PhotoCount switch
+        {
+            0 => "The album has no photos.",
+            1 => "The album and its 1 photo are permanently deleted, the file included.",
+            var count => $"The album and its {count} photos are permanently deleted, files included.",
+        };
+        pendingDelete = new(ActorId, album.Id, IsAlbum: true, $"Delete \"{album.Name}\"?", message);
+    }
+
+    private void AskDeletePhoto(int index)
+    {
+        var photo = filteredPhotos[index];
+        var owner = string.IsNullOrEmpty(ActorName) ? "" : $" of {ActorName}";
+        var album = gallery.Albums.FirstOrDefault(candidate => candidate.Id == photo.AlbumId) is { } found ? $" in \"{found.Name}\"" : "";
+        pendingDelete = new(ActorId, photo.Id, IsAlbum: false, "Delete this photo?",
+            $"Photo {index + 1} of {filteredPhotos.Count}{owner}{album} is permanently deleted, the file included.");
+    }
+
+    private async Task ConfirmDeleteAsync()
+    {
+        // A double click's second event arrives while the first delete still runs.
+        if (deleting || pendingDelete is not { } pending) return;
+        deleting = true;
+        await (pending.IsAlbum ? DeleteAlbumAsync(pending.ActorId, pending.Id) : DeletePhotoAsync(pending.ActorId, pending.Id));
+        deleting = false;
+        pendingDelete = null;
+    }
+
+    private Task DeleteAlbumAsync(int actorId, int albumId) => UiGuard.RunAsync(async () =>
+    {
+        var result = await PhotoService.DeleteAlbumAsync(actorId, albumId);
         errorMessage = result.Success ? null : result.ErrorMessage;
         if (!result.Success) return;
         ShowAll();
@@ -427,9 +474,9 @@
         }
     }, Logger, e => errorMessage = e, "Could not move the photo");
 
-    private Task DeletePhotoAsync(int photoId) => UiGuard.RunAsync(async () =>
+    private Task DeletePhotoAsync(int actorId, int photoId) => UiGuard.RunAsync(async () =>
     {
-        var result = await PhotoService.DeletePhotoAsync(ActorId, photoId);
+        var result = await PhotoService.DeletePhotoAsync(actorId, photoId);
         errorMessage = result.Success ? null : result.ErrorMessage;
         if (result.Success)
         {

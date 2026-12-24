@@ -309,6 +309,9 @@ public class ActorPhotosTests : BunitContext
         // Click Delete inside lightbox
         var deleteBtn = cut.Find(".gallery-topbar-actions button.btn-outline-danger");
         await cut.InvokeAsync(() => deleteBtn.Click());
+        await photoService.DidNotReceive().DeletePhotoAsync(Arg.Any<int>(), Arg.Any<int>(), Arg.Any<CancellationToken>());
+        Assert.Contains("Mikami Yua", cut.Find(".delete-confirm-message").TextContent);
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
 
         await photoService.Received(1).DeletePhotoAsync(101, 1, Arg.Any<CancellationToken>());
         Assert.Empty(cut.FindAll(".gallery-lightbox"));
@@ -651,6 +654,7 @@ public class ActorPhotosTests : BunitContext
         cut.FindAll(".actor-photo-tile")[^1].Click();
 
         await cut.InvokeAsync(() => cut.Find(".gallery-topbar-actions button.btn-outline-danger").Click());
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
 
         cut.WaitForAssertion(() =>
         {

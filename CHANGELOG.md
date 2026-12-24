@@ -23,6 +23,7 @@ Conventions:
 
 ### Fixed
 
+- **Deleting actor photos and albums asks first.** **Delete album and photos** removed the album and every file in it with one click, and **Delete** in the photo viewer, on an actor's page and on Actor Photos, didn't ask either.
 - **The Kubernetes example no longer runs two versions at once during an update.** With Kubernetes' default rolling update, the new version migrated the database while the old one was still writing to it. If you copied the example, add `strategy: { type: Recreate }` to your Deployment and keep `replicas: 1`: only one Javbuddy may run against a database, on SQLite and PostgreSQL alike. See [Configuration](docs/configuration.md#kubernetes-example).
 - **Closing an image viewer or the video player leaves the page where it was (#493).** In browsers whose scrollbar takes up space, opening one made the page behind it slightly wider, so the cards moved and, far down a long page such as Discover, you came back to a different place. The page behind now stays as it was.
 - **Actor Photos no longer jumps to other photos in two rare cases (#489).** With the browser zoomed or the display scaled, scrolling could move the photos by one row. And when the connection dropped while the window was being resized, the page came back at a different place in the collection.
