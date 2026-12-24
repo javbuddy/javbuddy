@@ -92,7 +92,7 @@ public class QBittorrentClientTests
         Assert.True((await client.GetTorrentsAsync()).Success);
         Assert.True((await client.AddMagnetAsync("ABC-123", "magnet:?xt=urn:btih:abc")).Success);
         Assert.True((await client.AddTorrentFileAsync("ABC-124", "abc.torrent", [1, 2, 3])).Success);
-        Assert.True(await client.DeleteTorrentAsync("abc"));
+        Assert.True((await client.DeleteTorrentAsync("abc")).Success);
 
         Assert.Equal(
             [
@@ -161,7 +161,7 @@ public class QBittorrentClientTests
         Assert.False(add.Success);
         Assert.Equal(QBittorrentClient.ApiKeyRejectedMessage, add.ErrorMessage);
 
-        Assert.False(await client.DeleteTorrentAsync("abc"));
+        Assert.Equal(new QBittorrentDeleteResult(false, QBittorrentClient.ApiKeyRejectedMessage), await client.DeleteTorrentAsync("abc"));
 
         // A rejected createTags stops the add flow; nothing is retried or logged in.
         Assert.Equal(

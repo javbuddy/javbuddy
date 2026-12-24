@@ -627,7 +627,7 @@ public class TorrentSortService(
             return allowed;
         }
 
-        var deleted = await qBittorrentClient.DeleteTorrentAsync(row.Hash, deleteFiles: true, ct);
+        var deleted = (await qBittorrentClient.DeleteTorrentAsync(row.Hash, deleteFiles: true, ct)).Success;
         if (!deleted)
         {
             return new OperationResult(false, "qBittorrent failed to delete the torrent.");
