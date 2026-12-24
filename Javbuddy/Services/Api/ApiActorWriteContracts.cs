@@ -9,7 +9,7 @@ namespace Javbuddy.Services.Api;
 /// <summary>POST /actors: a new actor's name. <c>firstName</c> is required; leave <c>lastName</c> out for an actor
 /// known by one name. Javbuddy shows the name family name first ("Kisaragi Sora" for firstName "Sora", lastName
 /// "Kisaragi").</summary>
-public sealed record ActorCreateRequest(string? FirstName, string? LastName = null);
+public sealed record ActorCreateRequest([ApiNotNull] string? FirstName, string? LastName = null);
 
 /// <summary>PATCH /actors/{id} (this record documents the body; the route reads it field by field). Only the fields
 /// sent change. A text field, <c>birthDate</c> or a measurement sent as <c>null</c> (or "") clears it;
@@ -18,7 +18,7 @@ public sealed record ActorCreateRequest(string? FirstName, string? LastName = nu
 /// in Javbuddy (no .nfo is rewritten). An unidentified performer's last name is its movie's code and doesn't change.
 /// An unknown field is a 400.</summary>
 public sealed record ActorPatch(
-    string? FirstName = null,
+    [ApiNotNull] string? FirstName = null,
     string? LastName = null,
     string? JapaneseNameKanji = null,
     string? JapaneseNameKana = null,
@@ -28,11 +28,11 @@ public sealed record ActorPatch(
     int? BustCm = null,
     int? WaistCm = null,
     int? HipsCm = null,
-    bool? IsRetired = null,
-    bool? IsTransgender = null);
+    [ApiNotNull] bool? IsRetired = null,
+    [ApiNotNull] bool? IsTransgender = null);
 
 /// <summary>POST /actors/{id}/aliases: another name the actor is credited under.</summary>
-public sealed record ActorAliasRequest(string? Name);
+public sealed record ActorAliasRequest([ApiNotNull] string? Name);
 
 /// <summary>POST /actors/{id}/refresh: what refreshing from the library's .nfo files found. <c>updatedFields</c> names
 /// the profile fields it filled in (as /actors/{id} names them, plus <c>jellyfinPersonId</c>, <c>r18DevId</c> and
@@ -48,22 +48,22 @@ public sealed record ActorRefresh(
     bool ImageRefreshed);
 
 /// <summary>POST /tags: a new tag, approved. <c>parentTagId</c> makes it a subtag of a top-level, approved tag.</summary>
-public sealed record TagCreateRequest(string? Name, int? ParentTagId = null);
+public sealed record TagCreateRequest([ApiNotNull] string? Name, int? ParentTagId = null);
 
 /// <summary>PATCH /tags/{id} (this record documents the body; the route reads it field by field). Only the fields sent
 /// change. <c>name</c> renames the tag, which also approves it, as renaming in the app does; it can't be cleared.
 /// <c>parentTagId</c> makes the tag a subtag of that top-level tag, or <c>null</c> a top-level tag. The parent is set
 /// before the rename; when the rename is then refused, the new parent stays.</summary>
-public sealed record TagPatch(string? Name = null, int? ParentTagId = null);
+public sealed record TagPatch([ApiNotNull] string? Name = null, int? ParentTagId = null);
 
 /// <summary>POST /actors/{id}/merge: the actor to merge this one into. <c>updateNfoOnDisk</c> (default false) also
 /// rewrites the merged actor's name to the target's in the .nfo files of their movies, as the Merge dialog's option does;
 /// it's ignored for an unidentified performer, who is never in an .nfo.</summary>
-public sealed record ActorMergeRequest(int? TargetActorId, bool? UpdateNfoOnDisk = null);
+public sealed record ActorMergeRequest([ApiNotNull] int? TargetActorId, bool? UpdateNfoOnDisk = null);
 
 /// <summary>POST /tags/{id}/merge: the tag to merge this one into. <c>createReplacementRule</c> (default false) also adds
 /// a rule so metadata naming the merged tag gets the target from now on.</summary>
-public sealed record TagMergeRequest(int? TargetTagId, bool? CreateReplacementRule = null);
+public sealed record TagMergeRequest([ApiNotNull] int? TargetTagId, bool? CreateReplacementRule = null);
 
 /// <summary>What POST /tags/bulk does to each tag: <c>approve</c> it, <c>ignore</c> it (delete it from every movie and
 /// scene and keep metadata from adding it again, as the Tags page's Ignore does), or <c>merge</c> it into
@@ -79,7 +79,7 @@ public enum TagBulkAction
 /// <summary>POST /tags/bulk: one action for up to 500 tags. Repeated ids count once. <c>targetTagId</c> (required) and
 /// <c>createReplacementRule</c> (default false) are for <c>merge</c> only; the target among <c>tagIds</c> is skipped,
 /// since a tag isn't merged into itself.</summary>
-public sealed record TagBulkRequest(IReadOnlyList<int>? TagIds, TagBulkAction? Action, int? TargetTagId = null, bool? CreateReplacementRule = null);
+public sealed record TagBulkRequest([ApiNotNull] IReadOnlyList<int>? TagIds, [ApiNotNull] TagBulkAction? Action, int? TargetTagId = null, bool? CreateReplacementRule = null);
 
 /// <summary>POST /tags/bulk. <c>updated</c> counts the tags this call changed: for <c>approve</c>, one already approved
 /// or an id that names no tag isn't counted; for <c>ignore</c>, a tag with subtags is skipped and isn't counted; for

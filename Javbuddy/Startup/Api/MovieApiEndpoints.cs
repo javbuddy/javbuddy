@@ -128,7 +128,7 @@ public static class MovieApiEndpoints
         ApiMovieOperations.GetMissingAsync(desc, skip, take, grid, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="code">The release code to look up.</param>
-    public static Task<IResult> LookupAsync(HttpContext http, string? code, IMovieLookupService lookup, CancellationToken ct) =>
+    public static Task<IResult> LookupAsync(HttpContext http, [ApiNotNull] string? code, IMovieLookupService lookup, CancellationToken ct) =>
         ApiMovieOperations.LookupAsync(code, lookup, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 
     public static Task<IResult> GetByCodeAsync(HttpContext http, string code, ILibraryCodeMatcher matcher, IMovieDetailQueryService details, CancellationToken ct) =>

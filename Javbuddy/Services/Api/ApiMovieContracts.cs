@@ -49,7 +49,7 @@ public enum CodeLibraryStatus
 
 /// <summary>POST /movies/status: up to 500 codes, as found on a page (any case, with or without a hyphen, zero-padded or
 /// with a distributor prefix).</summary>
-public sealed record CodeStatusRequest(IReadOnlyList<string>? Codes);
+public sealed record CodeStatusRequest([ApiNotNull] IReadOnlyList<string>? Codes);
 
 /// <summary>One entry per requested code, in request order.</summary>
 public sealed record CodeStatusResponse(IReadOnlyList<CodeStatus> Items);

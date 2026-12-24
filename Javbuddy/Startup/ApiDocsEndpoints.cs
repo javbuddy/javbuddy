@@ -1,9 +1,13 @@
 using System.Reflection;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Javbuddy.Services.Api;
 using Javbuddy.Services.Infrastructure;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Infrastructure;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 using Scalar.AspNetCore;
@@ -27,7 +31,10 @@ public static class ApiDocsEndpoints
             options.AddDocumentTransformer<ApiKeySecurityTransformer>();
             options.AddDocumentTransformer<ServerUrlTransformer>();
             options.AddDocumentTransformer<OpenResponseSchemasTransformer>();
+            options.AddDocumentTransformer<NotNullFieldsTransformer>();
             options.AddSchemaTransformer<ApiEnumSchemaTransformer>();
+            options.AddSchemaTransformer<ProblemSchemaTransformer>();
+            options.AddOperationTransformer<RequiredInputTransformer>();
         });
 
     public static void MapApiDocsEndpoints(this WebApplication app)
@@ -138,6 +145,98 @@ public static class ApiDocsEndpoints
                 }
             }
         }
+    }
+
+    /// <summary>Takes null out of the request fields marked <see cref="ApiNotNullAttribute"/>, which the generator shows
+    /// as nullable because their C# type is. A document transformer, because a schema transformer sees the fields before
+    /// the generator has settled their references, and an enum would lose its name.</summary>
+    private sealed class NotNullFieldsTransformer : IOpenApiDocumentTransformer
+    {
+        public Task TransformAsync(OpenApiDocument document, OpenApiDocumentTransformerContext context, CancellationToken cancellationToken)
+        {
+            var bodies = context.DescriptionGroups.SelectMany(group => group.Items).SelectMany(api => api.ParameterDescriptions)
+                .Where(input => input.Source == BindingSource.Body)
+                .Select(input => input.Type)
+                .Distinct();
+            foreach (var type in bodies)
+            {
+                if (document.Components?.Schemas?.TryGetValue(type.Name, out var schema) != true || schema?.Properties is not { } fields)
+                {
+                    continue;
+                }
+                foreach (var parameter in type.GetConstructors().SelectMany(c => c.GetParameters()).Where(p => p.IsDefined(typeof(ApiNotNullAttribute), false)))
+                {
+                    var name = JsonNamingPolicy.CamelCase.ConvertName(parameter.Name!);
+                    fields[name] = WithoutNull(fields[name]);
+                }
+            }
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>Marks what a problem response always holds: its <c>status</c>, and a validation problem's
+    /// <c>errors</c>. The serializer leaves out the framework type's other members when they're null.</summary>
+    private sealed class ProblemSchemaTransformer : IOpenApiSchemaTransformer
+    {
+        public Task TransformAsync(OpenApiSchema schema, OpenApiSchemaTransformerContext context, CancellationToken cancellationToken)
+        {
+            if (context.JsonTypeInfo.Type.IsAssignableTo(typeof(ProblemDetails)) && schema.Properties is { } properties)
+            {
+                properties["status"] = WithoutNull(properties["status"]);
+                schema.Required = new HashSet<string>(properties.Keys.Where(name => name is "status" or "errors"));
+            }
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>Marks the query parameters and bodies a route can't do without as required: those marked
+    /// <see cref="ApiNotNullAttribute"/>, and a body with a required field. The handlers take them as nullable, so the
+    /// generator shows them as optional, and the body as possibly null.</summary>
+    private sealed class RequiredInputTransformer : IOpenApiOperationTransformer
+    {
+        public Task TransformAsync(OpenApiOperation operation, OpenApiOperationTransformerContext context, CancellationToken cancellationToken)
+        {
+            foreach (var input in context.Description.ParameterDescriptions)
+            {
+                var marked = (input.ParameterDescriptor as IParameterInfoParameterDescriptor)?.ParameterInfo.IsDefined(typeof(ApiNotNullAttribute), false) == true;
+                if (input.Source == BindingSource.Body)
+                {
+                    if (operation.RequestBody is OpenApiRequestBody { Content: { } content } body
+                        && (marked || HasRequiredField(input.Type)))
+                    {
+                        body.Required = true;
+                        foreach (var media in content.Values.OfType<OpenApiMediaType>())
+                        {
+                            media.Schema = media.Schema is { } schema ? WithoutNull(schema) : null;
+                        }
+                    }
+                }
+                else if (marked && operation.Parameters?.FirstOrDefault(p => p.Name == input.Name) is OpenApiParameter parameter)
+                {
+                    parameter.Required = true;
+                }
+            }
+            return Task.CompletedTask;
+        }
+
+        /// <summary>As the generator decides it: a constructor parameter without a default value.</summary>
+        private static bool HasRequiredField(Type type) =>
+            type.GetConstructors() is [var constructor] && constructor.GetParameters().Any(p => !p.HasDefaultValue);
+    }
+
+    /// <summary>The schema without null as one of its types, or as one of the two alternatives of a nullable
+    /// reference.</summary>
+    private static IOpenApiSchema WithoutNull(IOpenApiSchema schema)
+    {
+        if (schema is OpenApiSchema own)
+        {
+            if (own.OneOf is { Count: 2 } either && either.FirstOrDefault(s => s.Type != JsonSchemaType.Null) is { } other && either.Any(s => s.Type == JsonSchemaType.Null))
+            {
+                return other;
+            }
+            own.Type &= ~JsonSchemaType.Null;
+        }
+        return schema;
     }
 
     /// <summary>Describes each API enum (one carrying <see cref="ApiEnumConverter{T}"/>) as a string schema with its

@@ -64,7 +64,7 @@ public sealed record ReleaseItem(
 public sealed record DisabledIndexer(int Id, string Name, string Reason, DateTime? DisabledUntil);
 
 /// <summary>POST /movies/{id}/grab: a <c>releaseId</c> from POST /movies/{id}/releases/search for the same movie.</summary>
-public sealed record ReleaseGrabRequest(string? ReleaseId);
+public sealed record ReleaseGrabRequest([ApiNotNull] string? ReleaseId);
 
 /// <summary>The release sent to qBittorrent for the movie. It shows in GET /queue at once, as <c>queued</c> until the next
 /// qBittorrent sync sees it. Its releaseId is used up.</summary>
@@ -102,7 +102,7 @@ public sealed record QueueList(IReadOnlyList<QueueItem> Items, bool LiveProgress
 public sealed record QueueStatus(int Count, int Queued, int Downloading, int Seeding, int Completed, int Errors);
 
 /// <summary>DELETE /queue: up to 500 queue ids.</summary>
-public sealed record QueueRemoveRequest(IReadOnlyList<int>? Ids);
+public sealed record QueueRemoveRequest([ApiNotNull] IReadOnlyList<int>? Ids);
 
 /// <summary>The downloads taken out of the queue: removed from qBittorrent (the torrent only; downloaded files stay),
 /// or for a taken-over torrent, no longer tracked.</summary>
@@ -157,4 +157,4 @@ public sealed record ClientTorrentItem(
 
 /// <summary>POST /torrents/{hash}/takeover: the code of the movie the torrent is (added as wanted when the library
 /// doesn't track it, matched as in /movies/status).</summary>
-public sealed record TorrentTakeoverRequest(string? Code);
+public sealed record TorrentTakeoverRequest([ApiNotNull] string? Code);

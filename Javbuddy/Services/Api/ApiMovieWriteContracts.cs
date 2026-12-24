@@ -4,26 +4,27 @@ namespace Javbuddy.Services.Api;
 
 // The /api/v1 movie write contracts: request bodies and what the write routes answer (see ApiContracts.cs for the
 // conventions). A request field the route needs is nullable here so that leaving it out is a 400 ValidationProblem
-// rather than a silent default. Enum fields take their exact camelCase names ("wanted", "got"); a number is refused. The
-// PATCH bodies are read field by field and take the same names in any case, as the MCP tools that send them do.
+// rather than a silent default; [ApiNotNull] keeps the OpenAPI document from showing it as nullable.
+// Enum fields take their exact camelCase names ("wanted", "got"); a number is refused. The PATCH bodies are read field
+// by field and take the same names in any case, as the MCP tools that send them do.
 
 /// <summary>POST /movies: the code to add, as typed (any case, with or without a hyphen).</summary>
-public sealed record MovieAddRequest(string? Code);
+public sealed record MovieAddRequest([ApiNotNull] string? Code);
 
 /// <summary>PUT /movies/{id}/status. Setting the status the movie already has changes nothing.</summary>
 public sealed record MovieStatusRequest(
-    ApiMovieStatus? Status);
+    [ApiNotNull] ApiMovieStatus? Status);
 
 /// <summary>POST /movies/{id}/actors: a tracked actor to add to the cast.</summary>
-public sealed record MovieActorRequest(int? ActorId);
+public sealed record MovieActorRequest([ApiNotNull] int? ActorId);
 
 /// <summary>POST /movies/{id}/tags: a tag (not an actor tag) to give the movie.</summary>
-public sealed record MovieTagRequest(int? TagId);
+public sealed record MovieTagRequest([ApiNotNull] int? TagId);
 
 /// <summary>POST /movies/bulk: one edit for up to 500 movies. Each part left out isn't changed; at least one is needed,
 /// and a tag can't be both added and removed. Repeated ids count once.</summary>
 public sealed record MovieBulkEditRequest(
-    IReadOnlyList<int>? MovieIds,
+    [ApiNotNull] IReadOnlyList<int>? MovieIds,
     ApiMovieStatus? Status = null,
     bool? IsFavorite = null,
     IReadOnlyList<int>? AddTagIds = null,
@@ -51,7 +52,7 @@ public sealed record MovieMetadataPatch(
     string? Series = null,
     string? Director = null,
     string? Description = null,
-    ApiContentType? ContentType = null);
+    [ApiNotNull] ApiContentType? ContentType = null);
 
 /// <summary>PATCH /movies/{id}/metadata. <c>warning</c> is set when the edits were saved but something around them
 /// wasn't done (the movie's folder had no .nfo and one couldn't be created).</summary>
@@ -63,10 +64,10 @@ public sealed record MovieMetadataPatchResult(MovieDetail Movie, string? Warning
 /// flat video, pinned so a rescan keeps it. <c>detectVr</c>: true goes back to the detected format (not with
 /// <c>vrType</c>). <c>contentType</c> can't be cleared. Only Javbuddy's data changes; no file is renamed.</summary>
 public sealed record MovieFilePatch(
-    bool? IsPrimary = null,
+    [ApiNotNull] bool? IsPrimary = null,
     string? VrType = null,
-    bool? DetectVr = null,
-    ApiContentType? ContentType = null);
+    [ApiNotNull] bool? DetectVr = null,
+    [ApiNotNull] ApiContentType? ContentType = null);
 
 /// <summary>POST /movies/{id}/rescan: what the single-movie rescan did. <c>nfoUnreadable</c>: the movie's .nfo couldn't be
 /// read, so nothing was taken from it; <c>message</c> says why.</summary>
@@ -112,7 +113,7 @@ public sealed record JavinizerFieldDiff(JavinizerField Field, string? Current, s
 
 /// <summary>POST /movies/{id}/metadata/javinizer/apply: the <c>fetchId</c> a fetch returned and the fields to take
 /// from it.</summary>
-public sealed record JavinizerApplyRequest(string? FetchId, IReadOnlyList<JavinizerField>? Fields);
+public sealed record JavinizerApplyRequest([ApiNotNull] string? FetchId, [ApiNotNull] IReadOnlyList<JavinizerField>? Fields);
 
 /// <summary>POST /movies/{id}/nfo/sync. <c>written</c> is false when nothing was written: the movie has no .nfo, it's
 /// read-only, or it already matched. <c>drift</c> is the .nfo drift recorded afterwards.</summary>

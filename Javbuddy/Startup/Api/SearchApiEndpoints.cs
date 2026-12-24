@@ -23,11 +23,11 @@ public static class SearchApiEndpoints
     }
 
     /// <param name="title">A release or file name, e.g. "[Group] VLVO-135 1080p.mp4".</param>
-    public static Task<IResult> ParseAsync(string? title, ILibraryCodeStatusService statuses, CancellationToken ct) =>
+    public static Task<IResult> ParseAsync([ApiNotNull] string? title, ILibraryCodeStatusService statuses, CancellationToken ct) =>
         ApiSystemOperations.ParseAsync(title, statuses, ct).ToResultAsync(TypedResults.Ok);
 
     /// <param name="q">The text to look for.</param>
     /// <param name="take">The most movies, and the most actors, to return (1–50, default 10).</param>
-    public static Task<IResult> SearchAsync(HttpContext http, string? q, int? take, ISearchService search, CancellationToken ct) =>
+    public static Task<IResult> SearchAsync(HttpContext http, [ApiNotNull] string? q, int? take, ISearchService search, CancellationToken ct) =>
         ApiSystemOperations.SearchAsync(q, take, search, http.ApiPathBase(), ct).ToResultAsync(TypedResults.Ok);
 }
