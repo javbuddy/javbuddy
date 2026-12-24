@@ -117,7 +117,8 @@ public sealed class MovieRescanJellyfinLinkTests : IDisposable
     {
         Assert.Equal(itemId, outcome.Movie.JellyfinItemId);
         Assert.False(outcome.Result.JellyfinLinkCleared);
-        Assert.Equal("Rescan completed.", outcome.Result.Message);
+        Assert.StartsWith("Rescan completed.", outcome.Result.Message);
+        Assert.DoesNotContain("Jellyfin", outcome.Result.Message);
     }
 
     [Theory]

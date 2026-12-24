@@ -166,7 +166,7 @@ public class ImageCacheTask(
         var failed = 0;
 
         var roots = await folderResolver.GetRootPathsAsync(ct) ?? [];
-        var allRootsOffline = roots.Count > 0 && roots.All(r => !Directory.Exists(r));
+        var allRootsOffline = roots.Count > 0 && !await folderResolver.AnyRootReachableAsync(ct);
         if (allRootsOffline)
         {
             logger.LogWarning("Configured media library roots are currently inaccessible — skipping sourceless image cleanup");

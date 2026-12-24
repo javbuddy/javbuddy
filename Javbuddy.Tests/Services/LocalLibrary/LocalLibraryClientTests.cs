@@ -139,6 +139,37 @@ public class LocalLibraryClientTests
         Assert.Equal([missing], await client.GetUnreachableRootPathsAsync());
     }
 
+    [Theory]
+    [InlineData(MovieStatus.Got, "", true)]
+    [InlineData(MovieStatus.Got, "/", true)]          // stored with a trailing slash the config lacks
+    [InlineData(MovieStatus.Got, "-before", false)]   // the root was just pointed at a new, still empty folder
+    [InlineData(MovieStatus.Missing, "", false)]      // marked as Wanted: it no longer claims to have files there
+    [InlineData(null, null, false)]                   // a fresh install
+    public async Task AnEmptyRoot_IsUnreachableOnlyWhileAGotMovieIsRecordedUnderIt(MovieStatus? status, string? recordedSuffix, bool unreachable)
+    {
+        using var factory = new TestDbContextFactory();
+        using var empty = new TempRoot();
+        if (status is { } s)
+        {
+            await using var db = await factory.CreateDbContextAsync();
+            db.Movies.Add(new Movie { Code = "ABC-123", Status = s, LocalRootPath = empty.Path + recordedSuffix });
+            await db.SaveChangesAsync();
+        }
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = empty.Path }).Build();
+        var client = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
+
+        Assert.Equal(unreachable ? [empty.Path] : [], await client.GetUnreachableRootPathsAsync());
+        Assert.Equal(!unreachable, await client.AnyRootReachableAsync());
+
+        // What an ignored folder or a loose file adds isn't a library; a folder is.
+        Directory.CreateDirectory(Path.Combine(empty.Path, ".Trash"));
+        await File.WriteAllTextAsync(Path.Combine(empty.Path, "NOT-MOUNTED"), "");
+        Assert.Equal(!unreachable, await client.AnyRootReachableAsync());
+        Directory.CreateDirectory(Path.Combine(empty.Path, "ABC-999"));
+        Assert.Empty(await client.GetUnreachableRootPathsAsync());
+        Assert.True(await client.AnyRootReachableAsync());
+    }
+
     [Fact]
     public async Task GetRootPathsAsync_FallsBackToDbWhenEnvNotSet()
     {

@@ -21,6 +21,7 @@ Conventions:
 ### Fixed
 
 - **Closing an image viewer or the video player leaves the page where it was (#493).** In browsers whose scrollbar takes up space, opening one made the page behind it slightly wider, so the cards moved and, far down a long page such as Discover, you came back to a different place. The page behind now stays as it was.
+- **A drive that isn't mounted no longer sets its movies back to Wanted when its empty mount folder is still there.** Library Rescan and a movie's own Rescan took the empty folder for a library whose movies were all deleted. The first rescan after the drive returned then replaced edits not yet written to the `.nfo`. A library folder that is empty although Javbuddy has movies in it now counts as offline, like a missing one: its movies stay as they are, and **Library Import** and the movie's page say why. If you did empty a library folder yourself, use **Mark as Wanted** on its movies ([how](docs/library-guide.md#importing-an-existing-collection)).
 
 ## [0.17.1] - 2026-12-23
 

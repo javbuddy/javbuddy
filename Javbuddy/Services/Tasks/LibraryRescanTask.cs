@@ -51,7 +51,7 @@ namespace Javbuddy.Services.Tasks;
 /// an already-fully-scanned library doesn't fire a false "changed" event. Info in Javbuddy is authoritative.
 ///
 /// Steps 1 to 3 all hinge on knowing which folders currently exist — if every configured root is
-/// unreachable (e.g. a network share briefly unmounted), that would read as "the whole library was
+/// unreachable (e.g. a network share briefly unmounted, with or without its empty mount folder left behind), that would read as "the whole library was
 /// deleted" and revert every Got movie at once. AnyRootReachableAsync guards against that: when no
 /// root can be reached the whole run is skipped, leaving the tracked library untouched until the
 /// share comes back (every per-movie folder lookup would only fail anyway).</summary>
@@ -86,7 +86,8 @@ public class LibraryRescanTask(
             // No folder can be resolved, so every per-movie pass would only fail its lookup (one filesystem
             // round trip per movie per pass); there is nothing to detect or probe.
             movieChangeNotifier.NotifyChanged();
-            return "no configured local library root is currently reachable — skipped new/removed movie detection and the per-movie folder checks";
+            var offline = DescribeUnreachable(await folderResolver.GetUnreachableRootPathsAsync(ct));
+            return $"no configured local library root is currently reachable{(offline is null ? "" : $" ({offline})")} — skipped new/removed movie detection and the per-movie folder checks";
         }
 
         // Each stage below reports its own Current/Total range starting back at 0 — a bare
@@ -97,7 +98,9 @@ public class LibraryRescanTask(
         // previous stage's label stuck on screen.
         // Taken before the scan: a root that was offline while scanning but remounted afterwards would
         // otherwise read as reachable, and its never-scanned movies would be reverted.
-        var unreachableRoots = new UnreachableRoots(await folderResolver.GetUnreachableRootPathsAsync(ct));
+        var unreachablePaths = await folderResolver.GetUnreachableRootPathsAsync(ct);
+        var unreachableRoots = new UnreachableRoots(unreachablePaths);
+        var unreachable = DescribeUnreachable(unreachablePaths);
 
         progress.Report(new TaskProgress(0, null, "Scanning local library folders"));
         var movieFolders = await folderResolver.ListMovieFoldersAsync(ct);
@@ -125,7 +128,20 @@ public class LibraryRescanTask(
 
         return $"{movieFolders.Count} folders scanned, {promoted.Count} Wanted movie(s) found and marked Got, {imported} new movie(s) imported, "
             + $"{reverted} movie(s) reverted to Wanted (file no longer found), {probed}, {folderStateSynced}"
-            + (conflictsDetected is not null ? $", {conflictsDetected}" : "");
+            + (conflictsDetected is not null ? $", {conflictsDetected}" : "")
+            + (unreachable is not null ? $", movies on an unreachable library root left as they are ({unreachable})" : "");
+    }
+
+    /// <summary>Names the unreachable roots and why, in the log too, or null when there are none.</summary>
+    private string? DescribeUnreachable(List<string> roots)
+    {
+        if (roots.Count == 0) return null;
+
+        foreach (var root in roots)
+        {
+            logger.LogWarning("Library root {Root} isn't reachable ({Reason}), so its movies are left as they are", root, UnreachableRoots.Reason);
+        }
+        return string.Join("; ", roots.Select(root => $"\"{root}\" is {UnreachableRoots.Reason}"));
     }
 
     /// <summary>Promotes every Missing movie whose folder now holds a video file to Got, the way the
