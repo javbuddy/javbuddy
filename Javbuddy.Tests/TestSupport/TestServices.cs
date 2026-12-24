@@ -585,12 +585,15 @@ public static class TestServices
         IQBittorrentClient qBittorrentClient,
         IDbContextFactory<AppDbContext> dbFactory,
         TorrentChangeNotifier changeNotifier,
-        TimeProvider? timeProvider = null) =>
+        TimeProvider? timeProvider = null,
+        ITorrentSortService? torrentSortService = null) =>
         new(
             qBittorrentClient,
             dbFactory,
             changeNotifier,
-            timeProvider ?? TimeProvider.System);
+            torrentSortService ?? Substitute.For<ITorrentSortService>(),
+            timeProvider ?? TimeProvider.System,
+            NullLogger<QBittorrentSyncTask>.Instance);
 
     public static R18DevLibrarySnapshotCache R18DevLibrarySnapshotCache(
         IDbContextFactory<AppDbContext> dbFactory,

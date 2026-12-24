@@ -31,12 +31,22 @@ public interface ITorrentSortService
 {
     Task<TorrentScanResult> ScanAsync(int torrentDownloadId, string path, CancellationToken ct = default);
     Task<TorrentBatchScrapeStartResult> StartBatchScrapeAsync(int torrentDownloadId, List<string> filePaths, string destination, CancellationToken ct = default);
+
+    /// <summary>The torrent's javinizer-go job. Also marks the torrent as sorted when the job turns out to be organized
+    /// and that was missed, e.g. because Javbuddy restarted meanwhile.</summary>
     Task<JavinizerBatchJobResult> PollJobAsync(int torrentDownloadId, bool includeData = false, CancellationToken ct = default);
     Task<JavinizerOrganizePreviewResult> PreviewAsync(int torrentDownloadId, string resultId, string destination, CancellationToken ct = default);
 
     /// <summary>Organize preview of unsaved edits: the metadata editor's live rename preview.</summary>
     Task<JavinizerOrganizePreviewResult> PreviewWithEditsAsync(int torrentDownloadId, string resultId, string destination, MovieViewDto movie, CancellationToken ct = default);
+
+    /// <summary>Has javinizer-go organize the torrent's job, waits for it and marks the torrent as sorted. For a job that
+    /// is already being organized, or already was, it only does the rest.</summary>
     Task<OperationResult> OrganizeAsync(int torrentDownloadId, string destination, CancellationToken ct = default);
+
+    /// <summary>Marks every torrent in the queue as sorted whose javinizer-go job was organized without Javbuddy
+    /// noticing (a restart, javinizer-go out of reach, or a wait that timed out).</summary>
+    Task MarkOrganizedTorrentsSortedAsync(CancellationToken ct = default);
     Task<OperationResult> RescrapeAsync(int torrentDownloadId, string resultId, string manualSearchInput, CancellationToken ct = default);
     Task<JavinizerExcludeResult> ExcludeResultAsync(int torrentDownloadId, string resultId, CancellationToken ct = default);
     /// <summary>PATCHes the whole movie, for all its parts. <paramref name="expectedResultRevisions"/> (from
@@ -100,10 +110,26 @@ public class TorrentSortService(
     IDbContextFactory<AppDbContext> dbFactory,
     TorrentChangeNotifier changeNotifier,
     MovieChangeNotifier movieChangeNotifier,
-    DatabaseMaintenanceGate maintenanceGate) : ITorrentSortService
+    DatabaseMaintenanceGate maintenanceGate,
+    ILogger<TorrentSortService> logger) : ITorrentSortService
 {
     private static readonly TimeSpan OrganizePollInterval = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan OrganizePollTimeout = TimeSpan.FromMinutes(45);
+
+    /// <summary>How many status checks in a row may fail while waiting for an organize before giving up.</summary>
+    private const int MaxFailedOrganizeChecks = 5;
+
+    /// <summary>For all the background checks of one pass together, so that a slow javinizer-go doesn't hold up the task that
+    /// asks, however many downloads are waiting. The rest follows in the next pass.</summary>
+    private static readonly TimeSpan BackgroundCheckTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>How often reading the library folder is tried after organizing, before the movie is left to the next rescan.</summary>
+    private const int LibraryRefreshAttempts = 3;
+    private static readonly TimeSpan LibraryRefreshRetryDelay = TimeSpan.FromSeconds(1);
+
+    /// <summary>Lets the wizard's wait, the qBittorrent sync and Retry mark a download one after the other, so only the
+    /// first reads the library and changes the movie. Static: the service is scoped.</summary>
+    private static readonly SemaphoreSlim MarkingSorted = new(1, 1);
 
     public async Task<TorrentScanResult> ScanAsync(int torrentDownloadId, string path, CancellationToken ct = default)
     {
@@ -147,7 +173,77 @@ public class TorrentSortService(
             return new JavinizerBatchJobResult(false, null, "This torrent has no active sorting job.");
         }
 
-        return await javinizerClient.GetBatchJobAsync(jobId, includeData, ct);
+        var job = await javinizerClient.GetBatchJobAsync(jobId, includeData, ct);
+        if (job.Data?.Status == JavinizerJobStatus.Organized && !maintenanceGate.IsExclusive)
+        {
+            try
+            {
+                await using var db = await dbFactory.CreateDbContextAsync(ct);
+                if (await db.TorrentDownloads.AnyAsync(d => d.Id == torrentDownloadId && d.SortedAt == null, ct)
+                    && await IsStillOrganizedAsync(jobId, job.Data, ct) == true)
+                {
+                    await MarkSortedAsync(torrentDownloadId, ct);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // The job itself was read fine, and the qBittorrent sync tries to mark it again.
+                logger.LogWarning(ex, "Could not mark torrent download {TorrentDownloadId} as sorted", torrentDownloadId);
+            }
+        }
+
+        return job;
+    }
+
+    public async Task MarkOrganizedTorrentsSortedAsync(CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var pending = await db.TorrentDownloads
+            .Where(d => d.SortedAt == null && d.RemovedFromClientAt == null && d.JavinizerBatchJobId != null && d.JavinizerBatchJobId != "")
+            .OrderBy(d => d.Id)
+            .Select(d => new { d.Id, JobId = d.JavinizerBatchJobId! })
+            .ToListAsync(ct);
+
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(BackgroundCheckTimeout);
+        foreach (var torrent in pending)
+        {
+            bool organized;
+            try
+            {
+                var job = await javinizerClient.GetBatchJobAsync(torrent.JobId, includeData: false, cts.Token);
+                if (job.NotFound) continue;
+                if (!job.Success) return; // out of reach: the others would fail too
+                organized = job.Data?.Status == JavinizerJobStatus.Organized && await IsStillOrganizedAsync(torrent.JobId, job.Data, cts.Token) == true;
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (organized) await MarkSortedAsync(torrent.Id, ct);
+        }
+    }
+
+    /// <summary>Whether the files of a job in the state "organized" are still where organizing put them; null when
+    /// javinizer-go couldn't say. Being sorted is what allows deleting the torrent's files, so one reverted file is enough
+    /// for a no: reverting a single movie, or a revert that failed halfway, leaves the job "organized".</summary>
+    private async Task<bool?> IsStillOrganizedAsync(string jobId, BatchJobResponseDto job, CancellationToken ct)
+    {
+        var result = await javinizerClient.GetJobOperationsAsync(jobId, ct);
+        if (!result.Success || result.Data is null) return null;
+        if (result.Data.JobStatus == JavinizerJobStatus.Reverted) return false;
+
+        // Only each file's latest operation: an attempt to organize that failed is listed as "failed" too, and stays there
+        // when a retry succeeded, or when the user excluded the file and organized the rest.
+        return (result.Data.Operations ?? [])
+            .GroupBy(o => o.OriginalPath, StringComparer.Ordinal)
+            .All(file => file.MaxBy(o => o.Id)!.RevertStatus switch
+            {
+                JavinizerRevertStatus.Reverted => false,
+                JavinizerRevertStatus.Failed => job.Excluded?.GetValueOrDefault(file.Key) == true,
+                _ => true
+            });
     }
 
     public async Task<JavinizerOrganizePreviewResult> PreviewAsync(int torrentDownloadId, string resultId, string destination, CancellationToken ct = default)
@@ -204,16 +300,29 @@ public class TorrentSortService(
             return new OperationResult(false, batchJob.ErrorMessage ?? "Could not load poster settings before organizing.");
         }
 
+        // An earlier attempt may have lost contact while javinizer-go went on: it refuses to organize such a job again.
+        if (batchJob.Data.Status is not (JavinizerJobStatus.Running or JavinizerJobStatus.Organized))
+        {
+            var started = await StartOrganizeAsync(jobId, batchJob.Data, destination, ct);
+            if (!started.Success) return started;
+        }
+
+        return await WaitUntilOrganizedAsync(torrentDownloadId, jobId, ct);
+    }
+
+    /// <summary>Saves the poster settings organizing needs, then starts it.</summary>
+    private async Task<OperationResult> StartOrganizeAsync(string jobId, BatchJobResponseDto job, string destination, CancellationToken ct)
+    {
         // javinizer-go saves an edit for every part of a movie at once, so each movie is edited once.
         // Grouped by the scraped id: movie_id is the file name's, which a fixed match doesn't change.
-        var movies = (batchJob.Data.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>())
+        var movies = (job.Results?.Values ?? Enumerable.Empty<BatchFileResultDto>())
             .GroupBy(r => new[] { r.Movie?.Id, r.MovieId }.FirstOrDefault(id => !string.IsNullOrWhiteSpace(id)) ?? r.ResultId, StringComparer.OrdinalIgnoreCase);
         foreach (var movieParts in movies)
         {
             var parts = movieParts
                 .Where(r => !string.IsNullOrWhiteSpace(r.Movie?.PosterUrl)
-                    && batchJob.Data.Excluded?.GetValueOrDefault(r.ResultId) != true
-                    && (r.FilePath is null || batchJob.Data.Excluded?.GetValueOrDefault(r.FilePath) != true))
+                    && job.Excluded?.GetValueOrDefault(r.ResultId) != true
+                    && (r.FilePath is null || job.Excluded?.GetValueOrDefault(r.FilePath) != true))
                 .ToList();
 
             // A manual crop (javinizer-go poster-crop) stores PosterCropBounds and clears the
@@ -239,7 +348,7 @@ public class TorrentSortService(
             // javinizer-go (1.6.4+) rejects a PATCH it reads as a cast change with 409 unless it
             // carries both the echoed cast_version and the result revisions fetched above.
             var update = await javinizerClient.UpdateResultAsync(jobId, target.ResultId, movie, ct,
-                TorrentSortEditingHelper.MovieRevisions(batchJob.Data, target));
+                TorrentSortEditingHelper.MovieRevisions(job, target));
             if (!update.Success)
             {
                 return new OperationResult(false, update.ErrorMessage ?? "Could not save poster settings before organizing.");
@@ -247,12 +356,12 @@ public class TorrentSortService(
         }
 
         var request = NewOrganizeRequest(destination);
-        var organizeResult = await javinizerClient.OrganizeAsync(jobId, request, ct);
-        if (!organizeResult.Success)
-        {
-            return new OperationResult(false, organizeResult.ErrorMessage);
-        }
+        return await javinizerClient.OrganizeAsync(jobId, request, ct);
+    }
 
+    private async Task<OperationResult> WaitUntilOrganizedAsync(int torrentDownloadId, string jobId, CancellationToken ct)
+    {
+        var failedChecks = 0;
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(OrganizePollTimeout);
 
@@ -262,12 +371,25 @@ public class TorrentSortService(
             while (await timer.WaitForNextTickAsync(cts.Token))
             {
                 var job = await javinizerClient.GetBatchJobAsync(jobId, includeData: false, cts.Token);
-                if (!job.Success || job.Data is null)
+                var organized = job.Data?.Status == JavinizerJobStatus.Organized ? await IsStillOrganizedAsync(jobId, job.Data, cts.Token) : null;
+                if (!job.Success || job.Data is null || (job.Data.Status == JavinizerJobStatus.Organized && organized is null))
                 {
-                    return new OperationResult(false, job.ErrorMessage ?? "Lost contact with javinizer-go while organizing.");
+                    if (job.NotFound)
+                    {
+                        return new OperationResult(false, "javinizer-go no longer has this sorting job. Check whether the files were moved before you sort the download again.");
+                    }
+
+                    if (++failedChecks < MaxFailedOrganizeChecks) continue;
+                    return new OperationResult(false, $"{job.ErrorMessage ?? "Lost contact with javinizer-go while organizing."} javinizer-go may still be moving the files; Javbuddy marks the download as sorted once it sees that they were organized.");
                 }
 
-                if (job.Data.Status == JavinizerJobStatus.Organized)
+                failedChecks = 0;
+                if (organized == false)
+                {
+                    return new OperationResult(false, "Files of this sorting job were moved back in javinizer-go, so the download isn't marked as sorted.");
+                }
+
+                if (organized == true)
                 {
                     await MarkSortedAsync(torrentDownloadId, ct);
                     return new OperationResult(true, null);
@@ -653,29 +775,86 @@ public class TorrentSortService(
 
     private async Task MarkSortedAsync(int torrentDownloadId, CancellationToken ct)
     {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var row = await db.TorrentDownloads.FindAsync(new object[] { torrentDownloadId }, ct);
-        if (row is null) return;
-
-        row.SortedAt = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
-
-        var refreshResult = await localRefresh.RefreshLocalMetadataAsync(row.MovieId, ct);
-        if (refreshResult.Success)
+        await MarkingSorted.WaitAsync(ct);
+        try
         {
-            await MovieConcurrency.RetryAsync(async () =>
+            int movieId;
+            await using (var db = await dbFactory.CreateDbContextAsync(ct))
             {
-                await using var movieDb = await dbFactory.CreateDbContextAsync(ct);
-                var movie = await movieDb.Movies.FindAsync(new object[] { row.MovieId }, ct);
-                if (movie is null) return;
+                var row = await db.TorrentDownloads.AsNoTracking()
+                    .Where(d => d.Id == torrentDownloadId)
+                    .Select(d => new { d.MovieId, d.SortedAt, MovieStatus = (MovieStatus?)d.Movie!.Status })
+                    .FirstOrDefaultAsync(ct);
+                // Already done by another caller. A sorted download whose movie is still Wanted goes on: Retry after the
+                // library couldn't be read.
+                if (row is null || (row.SortedAt is not null && row.MovieStatus == MovieStatus.Got)) return;
+                movieId = row.MovieId;
+            }
 
-                movie.Status = MovieStatus.Got;
-                await movieDb.SaveChangesAsync(ct);
-                movieChangeNotifier.NotifyChanged();
-            });
+            // The movie first: if Javbuddy stops in between, the download isn't marked yet and the qBittorrent sync does both.
+            // An error that stays doesn't keep the download from being marked, since its files were moved.
+            try
+            {
+                await UpdateMovieFromLibraryAsync(movieId, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                await SetSortedAtAsync(torrentDownloadId, ct);
+                throw;
+            }
+
+            await SetSortedAtAsync(torrentDownloadId, ct);
         }
+        finally
+        {
+            MarkingSorted.Release();
+        }
+    }
 
+    private async Task SetSortedAtAsync(int torrentDownloadId, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var now = DateTime.UtcNow;
+        await db.TorrentDownloads
+            .Where(d => d.Id == torrentDownloadId && d.SortedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(d => d.SortedAt, now), ct);
         changeNotifier.NotifyChanged();
+    }
+
+    /// <summary>Reads the organized movie's library folder and sets the movie to Got when it is there. An error (a network
+    /// drive that hiccups, the movie being edited at the same moment) is tried again a few times.</summary>
+    private async Task UpdateMovieFromLibraryAsync(int movieId, CancellationToken ct)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                var refreshResult = await localRefresh.RefreshLocalMetadataAsync(movieId, ct);
+                if (refreshResult.IsConflict && attempt < LibraryRefreshAttempts)
+                {
+                    await Task.Delay(LibraryRefreshRetryDelay, ct);
+                    continue;
+                }
+                if (!refreshResult.Success) return;
+
+                await MovieConcurrency.RetryAsync(async () =>
+                {
+                    await using var db = await dbFactory.CreateDbContextAsync(ct);
+                    var movie = await db.Movies.FindAsync(new object[] { movieId }, ct);
+                    if (movie is null) return;
+
+                    movie.Status = MovieStatus.Got;
+                    await db.SaveChangesAsync(ct);
+                    movieChangeNotifier.NotifyChanged();
+                });
+                return;
+            }
+            catch (Exception ex) when (attempt < LibraryRefreshAttempts && !ct.IsCancellationRequested)
+            {
+                logger.LogDebug(ex, "Reading the library folder of movie {MovieId} failed, trying again", movieId);
+                await Task.Delay(LibraryRefreshRetryDelay, ct);
+            }
+        }
     }
 
     private async Task<string?> GetJobIdAsync(int torrentDownloadId, CancellationToken ct)
