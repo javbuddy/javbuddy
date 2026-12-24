@@ -59,11 +59,15 @@ html[data-scroll-restoring] {
 
 /* The video player modal and the image viewers cover the whole viewport, so the page behind them
    mustn't keep its own scrollbar (next to the player's side panel, or over the viewer's dark
-   overlay), or scroll along when the wheel lands outside that panel. */
-html:has(.video-player-modal-backdrop),
-html:has(.gallery-lightbox),
-html:has(.image-lightbox-backdrop) {
+   overlay), or scroll along when the wheel lands outside that panel. The width the scrollbar took stays
+   reserved (measured in app-shell.js), or the page behind would get wider, reflow and lose its scroll
+   position. Not `scrollbar-gutter: stable`, which would leave a strip beside the overlay. */
+html:has(.video-player-modal-backdrop, .gallery-lightbox, .image-lightbox-backdrop) {
     overflow: hidden;
+}
+
+html:has(.video-player-modal-backdrop, .gallery-lightbox, .image-lightbox-backdrop) body {
+    padding-right: var(--jb-scrollbar-width, 0px);
 }
 
 a, .btn-link {
