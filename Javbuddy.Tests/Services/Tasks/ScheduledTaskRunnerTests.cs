@@ -113,23 +113,52 @@ public class ScheduledTaskRunnerTests
 
         var run = Assert.Single(recorder.Measurements, m => m.InstrumentName == "javbuddy_scheduled_task_runs_total");
         Assert.Equal("test-task", run.Tags["task"]);
-        Assert.Equal("success", run.Tags["outcome"]);
+        Assert.Equal("succeeded", run.Tags["outcome"]);
         var duration = Assert.Single(recorder.Measurements, m => m.InstrumentName == "javbuddy_scheduled_task_duration_seconds");
         Assert.Equal("test-task", duration.Tags["task"]);
     }
 
-    [Fact]
-    public async Task RunAsync_TaskThrows_RecordsFailureOutcome()
+    [Theory]
+    [InlineData(ScheduledTaskOutcome.Succeeded, true, "succeeded")]
+    [InlineData(ScheduledTaskOutcome.Failed, true, "failed")]
+    [InlineData(ScheduledTaskOutcome.Cancelled, true, "cancelled")]
+    [InlineData(ScheduledTaskOutcome.Interrupted, true, "interrupted")]
+    [InlineData(ScheduledTaskOutcome.Succeeded, false, "succeeded")]
+    [InlineData(ScheduledTaskOutcome.Failed, false, "failed")]
+    [InlineData(ScheduledTaskOutcome.Interrupted, false, "interrupted")]
+    public async Task RunAsync_CountsTheRunOnceUnderItsOutcome(ScheduledTaskOutcome outcome, bool recordRunHistory, string label)
     {
         using var metrics = TestServices.JavbuddyMetrics();
         using var recorder = new MetricsRecorder(metrics);
         using var factory = new TestDbContextFactory();
-        var task = new FakeTask("failing-task", (_, _) => throw new InvalidOperationException("boom"));
+        using var appStopping = new CancellationTokenSource();
+        var registry = new ScheduledTaskCancellationRegistry();
+        var task = new FakeTask($"outcome-{label}-{recordRunHistory}", async (ct, _) =>
+        {
+            switch (outcome)
+            {
+                case ScheduledTaskOutcome.Failed:
+                    throw new InvalidOperationException("boom");
+                case ScheduledTaskOutcome.Cancelled:
+                    await using (var db = await factory.CreateDbContextAsync(CancellationToken.None))
+                    {
+                        Assert.True(registry.TryCancel((await db.ScheduledTaskRuns.SingleAsync(CancellationToken.None)).Id));
+                    }
+                    break;
+                case ScheduledTaskOutcome.Interrupted:
+                    appStopping.Cancel();
+                    break;
+            }
+            ct.ThrowIfCancellationRequested();
+            return null;
+        }, recordRunHistory);
 
-        await CreateRunner(factory, metrics).RunAsync(task, CancellationToken.None);
+        await CreateRunner(factory, metrics, registry: registry).RunAsync(task, appStopping.Token);
 
         var run = Assert.Single(recorder.Measurements, m => m.InstrumentName == "javbuddy_scheduled_task_runs_total");
-        Assert.Equal("failure", run.Tags["outcome"]);
+        Assert.Equal(task.Name, run.Tags["task"]);
+        Assert.Equal(label, run.Tags["outcome"]);
+        Assert.Single(recorder.Measurements, m => m.InstrumentName == "javbuddy_scheduled_task_duration_seconds");
     }
 
     [Fact]
@@ -246,7 +275,7 @@ public class ScheduledTaskRunnerTests
         await using var db = await factory.CreateDbContextAsync();
         Assert.Empty(db.ScheduledTaskRuns);
         var run = Assert.Single(recorder.Measurements, m => m.InstrumentName == "javbuddy_scheduled_task_runs_total");
-        Assert.Equal("success", run.Tags["outcome"]);
+        Assert.Equal("succeeded", run.Tags["outcome"]);
     }
 
     [Fact]
@@ -380,6 +409,35 @@ public class ScheduledTaskRunnerTests
             EndedAt = endedAt ?? (finished ? queuedAt.AddMinutes(1) : null),
             Success = finished,
         };
+    }
+
+    [Fact]
+    public async Task CleanUpOrphanedRunsAsync_CountsEachOrphanedRunOnceAsInterrupted_WithoutADuration()
+    {
+        using var metrics = TestServices.JavbuddyMetrics();
+        using var recorder = new MetricsRecorder(metrics);
+        using var factory = new TestDbContextFactory();
+        var now = DateTime.UtcNow;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            db.ScheduledTaskRuns.AddRange(
+                new ScheduledTaskRun { TaskName = "orphan-twice", QueuedAt = now.AddHours(-2), StartedAt = now.AddHours(-2) },
+                new ScheduledTaskRun { TaskName = "orphan-twice", QueuedAt = now.AddHours(-1) },
+                new ScheduledTaskRun { TaskName = "orphan-once", QueuedAt = now.AddHours(-1) },
+                new ScheduledTaskRun { TaskName = "already-ended", QueuedAt = now.AddHours(-3), EndedAt = now.AddHours(-2), Outcome = ScheduledTaskOutcome.Interrupted });
+            await db.SaveChangesAsync();
+        }
+        var runner = CreateRunner(factory, metrics);
+
+        Assert.Equal(3, await runner.CleanUpOrphanedRunsAsync());
+        Assert.Equal(0, await runner.CleanUpOrphanedRunsAsync());
+
+        var counted = recorder.Measurements
+            .Where(m => m.InstrumentName == "javbuddy_scheduled_task_runs_total")
+            .Select(m => (Task: (string)m.Tags["task"]!, Outcome: (string)m.Tags["outcome"]!, Count: (long)m.Value!))
+            .OrderBy(m => m.Task, StringComparer.Ordinal);
+        Assert.Equal([("orphan-once", "interrupted", 1L), ("orphan-twice", "interrupted", 2L)], counted);
+        Assert.DoesNotContain(recorder.Measurements, m => m.InstrumentName == "javbuddy_scheduled_task_duration_seconds");
     }
 
     [Fact]

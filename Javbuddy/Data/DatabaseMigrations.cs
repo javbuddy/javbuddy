@@ -28,14 +28,19 @@ public static class DatabaseMigrations
     /// <summary>Applies this build's pending migrations, unless the database was migrated by a newer build: then logs why
     /// and returns false without touching the database, and the app must not start. When migrations are pending on a
     /// database that already has some applied (not a fresh install), <paramref name="backupBeforeMigrating"/> runs first;
-    /// if it throws, nothing is migrated and this returns false too, since an upgrade must not run without a backup.</summary>
+    /// if it throws, nothing is migrated and this returns false too, since an upgrade must not run without a backup. Also
+    /// false, with the cause logged, when a migration fails. On SQLite, a lock that an interrupted upgrade left behind is
+    /// cleared first (<see cref="SqliteMigrationLock"/>).</summary>
     public static async Task<bool> MigrateAtStartupAsync(
         DatabaseFacade database, ILogger logger, Func<CancellationToken, Task>? backupBeforeMigrating = null, CancellationToken ct = default)
     {
-        var unknown = await FindUnknownAppliedAsync(database, ct);
-        if (unknown.Count > 0)
+        using var migrationLock = await SqliteMigrationLock.AcquireAsync(database, logger, ct);
+        // Checked before clearing the lock, to leave a newer build's database alone, and again after, since that may have
+        // waited for a newer build to finish migrating.
+        if (await RefuseNewerDatabaseAsync(database, logger, ct)
+            || !await migrationLock.ClearLeftoverAsync(logger, ct)
+            || await RefuseNewerDatabaseAsync(database, logger, ct))
         {
-            logger.LogCritical("Refusing to start. {Reason}", NewerDatabaseMessage(unknown));
             return false;
         }
 
@@ -56,9 +61,36 @@ public static class DatabaseMigrations
             }
         }
 
-        await database.MigrateAsync(ct);
+        try
+        {
+            await database.MigrateAsync(ct);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogCritical(ex, "Refusing to start. {Reason}", MigrationFailedMessage);
+            return false;
+        }
+    }
+
+    private static async Task<bool> RefuseNewerDatabaseAsync(DatabaseFacade database, ILogger logger, CancellationToken ct)
+    {
+        var unknown = await FindUnknownAppliedAsync(database, ct);
+        if (unknown.Count == 0)
+        {
+            return false;
+        }
+        logger.LogCritical("Refusing to start. {Reason}", NewerDatabaseMessage(unknown));
         return true;
     }
+
+    /// <summary>Why the app won't start when a migration failed. A SQLite migration that rebuilds a table commits partway, so
+    /// one that failed or was killed there can't be run again, and only a backup from before the first attempt helps.</summary>
+    public const string MigrationFailedMessage =
+        "Upgrading the database failed, and it may be partly upgraded. Fix the cause in the error below if it names one (for "
+        + "example a full disk) and start again. If it keeps failing, restore the pre-upgrade backup made before the first attempt: "
+        + "the oldest one from this upgrade in the backup folder (/data/backups or Backup__Path). See \"Restoring by hand when "
+        + "Javbuddy won't start\" in docs/getting-started.md.";
 
     /// <summary>Why the app won't start when the backup before an upgrade failed.</summary>
     public const string BackupFailedMessage =
