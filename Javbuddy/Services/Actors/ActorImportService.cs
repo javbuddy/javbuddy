@@ -90,7 +90,8 @@ public class ActorImportService(
     /// <summary>The shared import skeleton for a scraped performer: enrich the target actor (or the
     /// one matching the performer's names), else create a new actor, then relink movie casts.
     /// <paramref name="importPhotos"/> runs after the actor is saved and returns a warning message
-    /// (or null); the overall import still counts as successful if it warns.</summary>
+    /// (or null); the overall import still counts as successful if it warns. An alias another actor already has is
+    /// skipped, and named in the warning too.</summary>
     private async Task<ActorOperationResult> ImportOrEnrichAsync(
         int? targetActorId,
         (string Name, string? JapaneseName, IReadOnlyList<string> Aliases) matchNames,
@@ -122,9 +123,11 @@ public class ActorImportService(
             ? await MovieActorAssociation.CaptureScopeAsync(db, [actor.Id], ct)
             : null;
 
-        var takenAliases = selection.Aliases
-            ? await ActorImportApplier.GetAliasesTakenByOtherActorsAsync(db, actor?.Id, data.Aliases, ct)
-            : new HashSet<string>();
+        // Names the actor already has aren't added again, so a clash on one of those is nothing this import skips.
+        var clashes = selection.Aliases
+            ? await ActorAliasClashes.FindAsync(db, actor?.Id, data.Aliases.Where(alias => actor is null || !HasName(actor, alias.Trim())), ct)
+            : new Dictionary<string, ActorAliasClash>();
+        var takenAliases = clashes.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (actor is not null)
         {
             ActorImportApplier.ApplyToExisting(db, actor, data, selection, takenAliases);
@@ -141,8 +144,17 @@ public class ActorImportService(
         var photoWarning = importPhotos is null ? null : await importPhotos(db, actor.Id, ct);
 
         await MovieActorAssociation.SynchronizeActorsAsync(db, [actor.Id], syncScopeBefore, ct);
-        return photoWarning is null ? ActorOperationResult.Ok(actor) : ActorOperationResult.OkWithWarning(actor, photoWarning);
+
+        var aliasWarning = clashes.Count == 0
+            ? null
+            : $"Skipped aliases that another actor already has: {ActorAliasClashes.Describe(clashes.Values)}.";
+        var warning = string.Join(" ", new[] { aliasWarning, photoWarning }.Where(w => w is not null));
+        return warning.Length == 0 ? ActorOperationResult.Ok(actor) : ActorOperationResult.OkWithWarning(actor, warning);
     }
+
+    private static bool HasName(Actor actor, string name) =>
+        string.Equals(actor.DisplayName, name, StringComparison.OrdinalIgnoreCase)
+        || actor.Aliases.Any(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase));
 
     // minnano-av.com's romaji reading is family-name-first (e.g. "Tohno Miho" for 通野未帆),
     // matching Javbuddy's own LastName-FirstName DisplayName convention directly.

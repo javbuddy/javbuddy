@@ -24,7 +24,8 @@ public sealed record MovieRescanResult(
     bool JellyfinLinked = false,
     bool TrickplayQueued = false,
     bool JellyfinLinkCleared = false,
-    bool LibraryUnreachable = false);
+    bool LibraryUnreachable = false,
+    bool NfoUnreadable = false);
 
 public interface IMovieRescanService
 {
@@ -91,6 +92,10 @@ public class MovieRescanService(
             // metadata lookup only needs NFO/image data, so it must not perform duplicate probes.
             var local = await localLibraryClient.TryGetMetadataAsync(code, ct, includeMediaInfo: false);
             localFound = local.Found;
+            // An .nfo that couldn't be read says nothing: what's stored stays, also where the .nfo would have replaced it.
+            var nfoReadError = local.Metadata?.NfoReadError;
+            // Whether this rescan would have taken the .nfo over the stored metadata, had it been readable.
+            var keptForUnreadableNfo = false;
 
             if (local.Found)
             {
@@ -114,6 +119,7 @@ public class MovieRescanService(
                     var movie = await db.Movies.FindAsync([movieId], ct);
                     nfoApplied = false;
                     rawGenres = null;
+                    keptForUnreadableNfo = false;
                     if (movie is not null)
                     {
                         var wasMissing = movie.Status == MovieStatus.Missing;
@@ -135,13 +141,15 @@ public class MovieRescanService(
                         {
                             LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, local.Metadata);
                             LocalLibraryMetadataMapper.FillMissingRuntimeFromMedia(movie, local.Metadata);
-                            nfoApplied = true;
+                            nfoApplied = nfoReadError is null;
+                            keptForUnreadableNfo = nfoReadError is not null;
                             // A folder without an .nfo has no genres to offer: leave the movie's tags alone.
-                            rawGenres = local.Metadata.IsGenerated ? null : local.Metadata.Genres;
+                            rawGenres = local.Metadata.HasNfoMetadata ? local.Metadata.Genres : null;
                         }
 
                         var nfoPath = await nfoStore.ResolveNfoFilePathAsync(code, ct);
-                        if (nfoPath is not null && File.Exists(nfoPath))
+                        // Not recorded for an unreadable .nfo, which counts as not seen yet.
+                        if (nfoReadError is null && nfoPath is not null && File.Exists(nfoPath))
                         {
                             movie.MediaNfoLastWriteUtc = File.GetLastWriteTimeUtc(nfoPath);
                         }
@@ -194,8 +202,9 @@ public class MovieRescanService(
                 if (movie is not null)
                 {
                     // Unified precedence: Local .nfo metadata takes precedence over external scrapers.
-                    // Only query javinizer-go if the movie's metadata is not sourced from Local.
-                    if (movie.MetaSourceName is not (LocalLibraryMetadataMapper.LocalSourceName or LocalLibraryMetadataMapper.GeneratedSourceName))
+                    // Only query javinizer-go if the movie's metadata is not sourced from Local, or would be now if its .nfo
+                    // could be read. Any other movie is refreshed as with a readable .nfo, which it doesn't take either.
+                    if (!keptForUnreadableNfo && movie.MetaSourceName is not (LocalLibraryMetadataMapper.LocalSourceName or LocalLibraryMetadataMapper.GeneratedSourceName))
                     {
                         var javinizerBaseUrl = await javinizerClient.GetBaseUrlAsync(ct);
                         if (!string.IsNullOrWhiteSpace(javinizerBaseUrl))
@@ -279,6 +288,10 @@ public class MovieRescanService(
             {
                 message += $" The movie stays Got, although its files weren't found: a library folder isn't reachable ({UnreachableRoots.Reason}). If you deleted the files, use Mark as Wanted.";
             }
+            if (nfoReadError is not null)
+            {
+                message += $" The .nfo of {code} couldn't be read ({nfoReadError}){(externalMetadataApplied ? "" : ", so the movie's stored metadata was kept")}. Once the file is fixed, the next rescan reads it again.";
+            }
             if (jellyfinLinkCleared)
             {
                 message += $" Removed the Jellyfin link: it opened another movie, or one Jellyfin no longer has, and no match for {code} was found.";
@@ -297,7 +310,8 @@ public class MovieRescanService(
                 JellyfinLinked: jellyfinLinked,
                 TrickplayQueued: trickplayQueued,
                 JellyfinLinkCleared: jellyfinLinkCleared,
-                LibraryUnreachable: libraryUnreachable);
+                LibraryUnreachable: libraryUnreachable,
+                NfoUnreadable: nfoReadError is not null);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

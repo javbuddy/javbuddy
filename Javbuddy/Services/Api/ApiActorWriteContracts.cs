@@ -36,13 +36,15 @@ public sealed record ActorAliasRequest(string? Name);
 
 /// <summary>POST /actors/{id}/refresh: what refreshing from the library's .nfo files found. <c>updatedFields</c> names
 /// the profile fields it filled in (as /actors/{id} names them, plus <c>jellyfinPersonId</c>, <c>r18DevId</c> and
-/// <c>r18DevName</c>); a field that already had a value is kept. <c>addedAliases</c> are new aliases, and
+/// <c>r18DevName</c>); a field that already had a value is kept. <c>addedAliases</c> are new aliases,
+/// <c>skippedAliases</c> names found that weren't added because another actor already has them, and
 /// <c>imageRefreshed</c> says the actor's picture was found.</summary>
 public sealed record ActorRefresh(
     ActorDetail Actor,
     string Source,
     IReadOnlyList<string> UpdatedFields,
     IReadOnlyList<string> AddedAliases,
+    IReadOnlyList<string> SkippedAliases,
     bool ImageRefreshed);
 
 /// <summary>POST /tags: a new tag, approved. <c>parentTagId</c> makes it a subtag of a top-level, approved tag.</summary>

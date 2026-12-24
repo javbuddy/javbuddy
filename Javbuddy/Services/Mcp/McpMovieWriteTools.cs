@@ -255,7 +255,7 @@ public sealed class McpMovieWriteTools(
         CancellationToken ct = default) =>
         McpToolResults.From(
             await ApiMovieWriteOperations.RescanAsync(movieId, rescan, details, ct),
-            r => $"Rescanned movie {r.MovieId}: files {(r.LocalFound ? "found" : "not found")}, metadata {(r.ExternalMetadataApplied || r.NfoApplied ? "updated" : "unchanged")}.");
+            r => $"Rescanned movie {r.MovieId}: files {(r.LocalFound ? "found" : "not found")}, metadata {(r.ExternalMetadataApplied || r.NfoApplied ? "updated" : "unchanged")}{(r.NfoUnreadable ? ", .nfo unreadable (see message)" : "")}.");
 
     [McpServerTool(Name = "bulk_update_movies", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(MovieBulkEditResponse))]

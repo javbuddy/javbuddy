@@ -11,7 +11,8 @@ namespace Javbuddy.Services.LocalLibrary;
 public interface ILocalLibraryClient
 {
     /// <summary>Finds the movie's local folder (by exact then case-insensitive name match against
-    /// each configured root) and, if found, parses its .nfo and checks for poster/fanart/video files.</summary>
+    /// each configured root) and, if found, parses its .nfo and checks for poster/fanart/video files.
+    /// An .nfo that can't be read is logged and reported in <see cref="LocalMovieMetadata.NfoReadError"/>.</summary>
     Task<LocalLookupResult> TryGetMetadataAsync(string code, CancellationToken ct = default, bool includeMediaInfo = true);
 
     /// <summary>Resolves the absolute path to a movie's local poster/folder/fanart image from the
@@ -75,8 +76,20 @@ public class LocalLibraryClient(
         }
 
         var nfoPath = MovieFolderFiles.FindNfoFile(folder, code);
-        var metadata = nfoPath is not null ? await LocalNfoParser.ParseAsync(nfoPath, ct) : null;
-        metadata ??= new LocalMovieMetadata { IsGenerated = nfoPath is null };
+        LocalMovieMetadata metadata;
+        if (nfoPath is null)
+        {
+            metadata = new LocalMovieMetadata { IsGenerated = true };
+        }
+        else
+        {
+            var nfo = await LocalNfoParser.ParseAsync(nfoPath, ct);
+            metadata = nfo.Metadata ?? new LocalMovieMetadata { NfoReadError = nfo.Error };
+            if (nfo.Error is not null)
+            {
+                logger.LogWarning("Couldn't read the .nfo of {Code} ({Path}): {Error}. Nothing is taken from it", code, nfoPath, nfo.Error);
+            }
+        }
         metadata.LocalRootPath = root;
 
         metadata.LocalPosterFileName = MovieFolderFiles.PosterFileNames.FirstOrDefault(name => File.Exists(Path.Combine(folder, name)));

@@ -18,7 +18,8 @@ namespace Javbuddy.Services.Tasks;
 ///    the rest of the app finds a movie's folder: exact, case-insensitive, zero-padding tolerant)
 ///    holds a video file becomes Got, and its local .nfo is imported over the metadata stored while it
 ///    was Missing — the same promotion the per-movie Rescan does (MovieRescanService). A folder with
-///    only an .nfo or artwork leaves the movie Missing.
+///    only an .nfo or artwork leaves the movie Missing. An .nfo that can't be read (in any step) changes no stored
+///    metadata; the summary names its movie.
 /// 2. Discovers new movies: any movie folder with no matching tracked Movie (zero-padding tolerant,
 ///    so "SAVR-01195" belongs to a tracked "SAVR-1195") is imported as one Got movie (create the row, then
 ///    apply local .nfo/image metadata onto it). A folder whose name holds more than the code ("ABCD-123-F") is
@@ -122,14 +123,27 @@ public class LibraryRescanTask(
         // MediaInfo has now recorded the durations the artwork frames are taken by (NewMovieArtworkWorker).
         newMovieArtworkSignal.Signal();
         var folderStateSynced = await SyncFolderStateAsync(progress, ct);
-        var conflictsDetected = await DetectConflictsAsync(progress, ct);
+        var (conflictsDetected, unreadableNfos) = await DetectConflictsAsync(progress, ct);
+        // A promoted movie kept its metadata even when the file has become readable since.
+        unreadableNfos = [.. promoted.Where(p => p.NfoReadError is not null).Select(p => p.Code).Union(unreadableNfos).Order(StringComparer.OrdinalIgnoreCase)];
 
         movieChangeNotifier.NotifyChanged();
 
         return $"{movieFolders.Count} folders scanned, {promoted.Count} Wanted movie(s) found and marked Got, {imported} new movie(s) imported, "
             + $"{reverted} movie(s) reverted to Wanted (file no longer found), {probed}, {folderStateSynced}"
-            + (conflictsDetected is not null ? $", {conflictsDetected}" : "")
+            + $", {conflictsDetected}"
+            + DescribeUnreadableNfos(unreadableNfos)
             + (unreachable is not null ? $", movies on an unreachable library root left as they are ({unreachable})" : "");
+    }
+
+    private const int MaxUnreadableNfosNamed = 20;
+
+    private static string DescribeUnreadableNfos(IReadOnlyList<string> codes)
+    {
+        if (codes.Count == 0) return "";
+
+        var more = codes.Count > MaxUnreadableNfosNamed ? $" and {codes.Count - MaxUnreadableNfosNamed} more" : "";
+        return $", {codes.Count} .nfo file(s) couldn't be read, so the stored metadata was kept ({string.Join(", ", codes.Take(MaxUnreadableNfosNamed))}{more})";
     }
 
     /// <summary>Names the unreachable roots and why, in the log too, or null when there are none.</summary>
@@ -149,9 +163,8 @@ public class LibraryRescanTask(
     /// while the movie was Missing, since that could only ever have been a guess. The folder listing
     /// pre-filters the candidates, so only a Missing movie that plausibly has a folder costs a lookup —
     /// a miss is the expensive case (see LibraryFolderResolver's root folder index). Media info, the folder
-    /// state and LocalRootPath are left to the per-movie passes that follow in the same run. Returns each
-    /// promoted movie with whether its folder had an .nfo, for FillPromotedRuntimesAsync.</summary>
-    private async Task<List<(int Id, bool NfoIsGenerated)>> PromoteFoundMissingMoviesAsync(FolderCodeMatcher folders, IProgress<TaskProgress> progress, CancellationToken ct)
+    /// state and LocalRootPath are left to the per-movie passes that follow in the same run.</summary>
+    private async Task<List<PromotedMovie>> PromoteFoundMissingMoviesAsync(FolderCodeMatcher folders, IProgress<TaskProgress> progress, CancellationToken ct)
     {
         List<(int Id, string Code)> candidates;
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
@@ -163,7 +176,7 @@ public class LibraryRescanTask(
             candidates = missing.Where(m => folders.Matches(m.Code!)).Select(m => (m.Id, m.Code!)).ToList();
         }
 
-        var promoted = new List<(int Id, bool NfoIsGenerated)>();
+        var promoted = new List<PromotedMovie>();
         var processed = 0;
         foreach (var chunk in candidates.Chunk(ApplyChunkSize))
         {
@@ -212,12 +225,14 @@ public class LibraryRescanTask(
     /// <summary>How many movies are applied on one context (and under one hold of the tag lock) at a time.</summary>
     private const int ApplyChunkSize = 100;
 
-    /// <summary>Marks the chunk's movies Got and applies their folders' metadata; returns each promoted movie with
-    /// whether its folder's metadata was generated (no .nfo), and the ids of those not saved because they were changed
+    /// <summary>A movie marked Got, with whether its folder has no .nfo or why that couldn't be read.</summary>
+    private sealed record PromotedMovie(int Id, string Code, bool NfoIsGenerated, string? NfoReadError);
+
+    /// <summary>Marks the chunk's movies Got and applies their folders' metadata; returns the promoted movies, and the ids of those not saved because they were changed
     /// elsewhere meanwhile. A movie that is no longer Missing is left alone.</summary>
-    private async Task<(List<(int Id, bool NfoIsGenerated)> Promoted, IReadOnlyCollection<int> Skipped)> PromoteChunkAsync(List<(int Id, LocalMovieMetadata Metadata)> found, CancellationToken ct)
+    private async Task<(List<PromotedMovie> Promoted, IReadOnlyCollection<int> Skipped)> PromoteChunkAsync(List<(int Id, LocalMovieMetadata Metadata)> found, CancellationToken ct)
     {
-        var promoted = new List<(int Id, bool NfoIsGenerated)>();
+        var promoted = new List<PromotedMovie>();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var ids = found.Select(f => f.Id).ToList();
         var movies = (await db.Movies.Where(m => ids.Contains(m.Id)).ToListAsync(ct)).ToDictionary(m => m.Id);
@@ -232,11 +247,11 @@ public class LibraryRescanTask(
             movie.Status = MovieStatus.Got;
             LocalLibraryMetadataMapper.ApplyDescriptiveMetadata(movie, metadata);
             await MovieActorAssociation.SynchronizeAsync(db, movie, actors, ct);
-            if (!metadata.IsGenerated)
+            if (metadata.HasNfoMetadata)
             {
                 await tags.ApplyAsync(movie, metadata.Genres, ct);
             }
-            promoted.Add((id, metadata.IsGenerated));
+            promoted.Add(new PromotedMovie(id, movie.Code!, metadata.IsGenerated, metadata.NfoReadError));
             logger.LogDebug("Local video file found for Wanted movie {Code} — marked Got", movie.Code);
         }
 
@@ -247,16 +262,16 @@ public class LibraryRescanTask(
 
     /// <summary>Applying a promoted movie's .nfo blanks a runtime it lacks, so once ProbeMediaInfoAsync has
     /// recorded the video's duration the runtime is taken from that — as the per-movie Rescan does.</summary>
-    private async Task FillPromotedRuntimesAsync(List<(int Id, bool NfoIsGenerated)> promoted, CancellationToken ct)
+    private async Task FillPromotedRuntimesAsync(List<PromotedMovie> promoted, CancellationToken ct)
     {
         if (promoted.Count == 0) return;
 
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        foreach (var (id, nfoIsGenerated) in promoted)
+        foreach (var item in promoted)
         {
-            var movie = await db.Movies.FindAsync([id], ct);
+            var movie = await db.Movies.FindAsync([item.Id], ct);
             if (movie is null) continue;
-            LocalLibraryMetadataMapper.FillMissingRuntimeFromMedia(movie, new LocalMovieMetadata { IsGenerated = nfoIsGenerated });
+            LocalLibraryMetadataMapper.FillMissingRuntimeFromMedia(movie, new LocalMovieMetadata { IsGenerated = item.NfoIsGenerated, NfoReadError = item.NfoReadError });
         }
         // Only a runtime somebody just set conflicts, and theirs stays.
         await db.SaveSkippingConflictsAsync(ct);
@@ -411,7 +426,7 @@ public class LibraryRescanTask(
             LocalLibraryMetadataMapper.Apply(tracked, metadata);
             LocalLibraryMetadataMapper.FillMissingRuntimeFromMedia(tracked, metadata);
             await MovieActorAssociation.SynchronizeAsync(db, tracked, actors, ct);
-            if (!metadata.IsGenerated)
+            if (metadata.HasNfoMetadata)
             {
                 await tags.ApplyAsync(tracked, metadata.Genres, ct);
             }
@@ -535,10 +550,11 @@ public class LibraryRescanTask(
     private async Task<string> SyncFolderStateAsync(IProgress<TaskProgress> progress, CancellationToken ct) =>
         await RunPerMovieAsync(progress, ct, localRefresh.RefreshFolderStateAsync, "Syncing subtitles, trailers, .nfo files and images", "checked", "folder contents for");
 
-    private async Task<string?> DetectConflictsAsync(IProgress<TaskProgress> progress, CancellationToken ct)
+    /// <summary>Checks every Got movie's .nfo; returns the summary text and the codes whose .nfo couldn't be read.</summary>
+    private async Task<(string Summary, IReadOnlyList<string> UnreadableNfos)> DetectConflictsAsync(IProgress<TaskProgress> progress, CancellationToken ct)
     {
         var result = await nfoSyncService.DetectAllMovieConflictsAsync(progress, ct);
-        return $"{result.ConflictsFoundCount} .nfo conflict(s) detected";
+        return ($"{result.ConflictsFoundCount} .nfo conflict(s) detected", [.. result.Conflicts.Where(c => c.Unreadable).Select(c => c.MovieCode)]);
     }
 
     /// <summary>Shared shape for every per-movie sync phase above: query every Got movie with a

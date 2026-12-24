@@ -21,6 +21,7 @@ public static partial class ApiMappers
         result.LocalFound,
         result.MediaInfoProbed,
         result.NfoApplied,
+        result.NfoUnreadable,
         result.ExternalMetadataApplied,
         result.ActorsSynchronized,
         result.JellyfinLinked,
