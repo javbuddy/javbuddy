@@ -4,6 +4,7 @@ using Javbuddy.Services.MediaInfo;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.LocalLibrary;
@@ -2377,5 +2378,34 @@ public class LocalLibraryClientTests
 
         Assert.Equal(inActors, await client.ResolveActorImagePathAsync("ABC-123", ["face.jpg"]));
         Assert.Null(await client.ResolveActorImagePathAsync("ABC-123", ["outside.jpg"]));
+    }
+
+    [Fact]
+    public async Task ResolveExtraFanartFilePathAsync_FollowsTheOrderOfTheListedNames()
+    {
+        var root = Directory.CreateTempSubdirectory("javbuddy-extrafanart-").FullName;
+        try
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(root, "ABC-123", "extrafanart")).FullName;
+            foreach (var name in new[] { "fanart10.jpg", "fanart2.jpg", "fanart1.jpg", "notes.txt" }) File.WriteAllText(Path.Combine(folder, name), "x");
+            var folders = Substitute.For<ILibraryFolderResolver>();
+            folders.ResolveMovieFolderPathAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(Path.Combine(root, "ABC-123"));
+            var client = new LocalLibraryClient(folders, Substitute.For<ILocalNfoStore>(), Substitute.For<IMediaInfoProber>(), NullLogger<LocalLibraryClient>.Instance);
+
+            var names = await client.ListExtraFanartFileNamesAsync("ABC-123");
+
+            Assert.Equal(["fanart1.jpg", "fanart2.jpg", "fanart10.jpg"], names);
+            for (var i = 0; i < names.Count; i++)
+            {
+                Assert.Equal(Path.Combine(folder, names[i]), await client.ResolveExtraFanartFilePathAsync("ABC-123", i));
+            }
+            Assert.Null(await client.ResolveExtraFanartFilePathAsync("ABC-123", 3));
+            Assert.Null(await client.ResolveExtraFanartFilePathAsync("ABC-123", -1));
+            Assert.Null(await client.ResolveExtraFanartFilePathAsync("NONE-1", 0));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 }
