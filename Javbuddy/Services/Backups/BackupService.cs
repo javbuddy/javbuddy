@@ -21,10 +21,15 @@ public interface IBackupService
     /// <summary>The path of a listed backup for download, or null when no backup has this exact file name.</summary>
     string? FindPath(string fileName);
 
-    /// <summary>Validates an uploaded archive and adds it to the list as a manual backup.</summary>
+    /// <summary>Why a file of this size can't be imported, or null when it can: known before any of it is uploaded.</summary>
+    string? CheckImportSize(long bytes);
+
+    /// <summary>Validates an uploaded archive and adds it to the list as a manual backup. Neither the file nor the database
+    /// in it may exceed the import limit.</summary>
     Task<OperationResult> ImportAsync(Stream archive, CancellationToken ct = default);
 
-    /// <summary>Validates a backup and stages it for the next startup to swap in; nothing changes until then.</summary>
+    /// <summary>Validates a backup and stages it for the next startup to swap in; nothing changes until then. A database of
+    /// any size is accepted as long as the disk has room for the restore.</summary>
     Task<OperationResult> StageRestoreAsync(string fileName, CancellationToken ct = default);
 
     /// <summary>Whether a staged restore waits for a restart.</summary>
@@ -42,8 +47,15 @@ public sealed class BackupService(
     JavbuddyMetrics metrics,
     DatabaseMaintenanceGate maintenanceGate) : IBackupService
 {
-    /// <summary>The largest import accepted, and the largest database taken out of an archive.</summary>
-    public const long MaxArchiveBytes = 4L * 1024 * 1024 * 1024;
+    public const long DefaultMaxImportBytes = 4L * 1024 * 1024 * 1024;
+
+    /// <summary>The largest file taken as an import, and the largest database unpacked from one. Anyone who can open the page
+    /// can upload, so a small file mustn't be able to unpack into a full disk. The backups in the backup folder have no such
+    /// limit: Javbuddy made them, an import already passed it, or someone with access to the server put them there.</summary>
+    public long MaxImportBytes { get; init; } = DefaultMaxImportBytes;
+
+    /// <summary>Maps a path to its volume's root and free bytes.</summary>
+    public Func<string, (string Root, long Available)> VolumeOf { get; init; } = DiskSpaceGuard.VolumeOf;
 
     private readonly SemaphoreSlim gate = new(1, 1);
 
@@ -200,6 +212,11 @@ public sealed class BackupService(
             .FirstOrDefault(p => string.Equals(Path.GetFileName(p), fileName, StringComparison.Ordinal));
     }
 
+    public string? CheckImportSize(long bytes) => bytes <= MaxImportBytes ? null
+        : $"Imports are limited to {ByteSizeFormatter.Format(MaxImportBytes)}, for the file and for the database in it. To restore a larger "
+            + $"backup, copy the file into {location.Folder} on the server, named like "
+            + $"{BackupArchive.FileName(BackupKind.Manual, time.GetUtcNow().UtcDateTime)}, and reload this page: it is then in the list.";
+
     public async Task<OperationResult> ImportAsync(Stream archive, CancellationToken ct = default)
     {
         // The upload is received outside the lock: a slow client would otherwise block every backup until it is done.
@@ -212,7 +229,7 @@ public sealed class BackupService(
             var zipPath = Path.Combine(workFolder, "import.zip");
             await using (var file = new FileStream(zipPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
             {
-                await CopyBoundedAsync(archive, file, MaxArchiveBytes, ct);
+                await CopyImportAsync(archive, file, ct);
             }
 
             await gate.WaitAsync(ct);
@@ -245,7 +262,7 @@ public sealed class BackupService(
     /// <summary>Validates a received archive and moves it into the list. Callers hold the lock.</summary>
     private async Task<OperationResult> AddImportedAsync(string zipPath, string workFolder, CancellationToken ct)
     {
-        if (await ValidateArchiveAsync(zipPath, workFolder, ct) is { } error)
+        if (await ValidateArchiveAsync(zipPath, workFolder, CheckImportedDatabaseSize, ct) is { } error)
         {
             return OperationResult.Fail(error);
         }
@@ -258,6 +275,9 @@ public sealed class BackupService(
         PublishLastBackup();
         return OperationResult.Ok();
     }
+
+    private string? CheckImportedDatabaseSize(long size) =>
+        CheckImportSize(size) ?? BackupRestoreApplier.FindShortfall(location.Folder, size, "to check the backup", VolumeOf);
 
     public async Task<OperationResult> StageRestoreAsync(string fileName, CancellationToken ct = default)
     {
@@ -273,7 +293,8 @@ public sealed class BackupService(
             var work = BackupArchive.CreateWorkFolder(location.Folder);
             try
             {
-                if (await ValidateArchiveAsync(path, work.FullName, ct) is { } error)
+                if (await ValidateArchiveAsync(path, work.FullName,
+                    size => BackupRestoreApplier.FindRestoreSpaceShortfall(location, size, staged: false, VolumeOf), ct) is { } error)
                 {
                     return OperationResult.Fail(error);
                 }
@@ -335,8 +356,10 @@ public sealed class BackupService(
         BackupArchive.RemoveLeftoverWorkFolders(location.Folder, logger, importFolders.ContainsKey);
 
     /// <summary>Extracts the archive's database into <paramref name="workFolder"/> and checks it; returns why it
-    /// can't be used, or null. Leaves the extracted database there for the caller.</summary>
-    private static async Task<string?> ValidateArchiveAsync(string zipPath, string workFolder, CancellationToken ct)
+    /// can't be used, or null. Leaves the extracted database there for the caller. <paramref name="checkSize"/> gets the
+    /// database's size before anything is written, and says why that is too much, or null.</summary>
+    private static async Task<string?> ValidateArchiveAsync(
+        string zipPath, string workFolder, Func<long, string?> checkSize, CancellationToken ct)
     {
         if (BackupArchive.ReadManifest(zipPath) is not { } manifest)
         {
@@ -350,11 +373,18 @@ public sealed class BackupService(
         }
 
         var database = Path.Combine(workFolder, BackupArchive.DatabaseEntryName);
-        await BackupArchive.ExtractDatabaseAsync(zipPath, database, MaxArchiveBytes, ct);
+        var size = BackupArchive.ReadDatabaseSize(zipPath);
+        if (checkSize(size) is { } error)
+        {
+            return error;
+        }
+
+        // Never more than was checked, whatever the archive really holds.
+        await BackupArchive.ExtractDatabaseAsync(zipPath, database, size, ct);
         return await BackupDatabase.ValidateAsync(database, ct);
     }
 
-    private static async Task CopyBoundedAsync(Stream source, Stream destination, long maxBytes, CancellationToken ct)
+    private async Task CopyImportAsync(Stream source, Stream destination, CancellationToken ct)
     {
         var buffer = new byte[81920];
         long total = 0;
@@ -362,9 +392,9 @@ public sealed class BackupService(
         while ((read = await source.ReadAsync(buffer, ct)) > 0)
         {
             total += read;
-            if (total > maxBytes)
+            if (CheckImportSize(total) is { } error)
             {
-                throw new InvalidDataException("The file is larger than the 4 GB limit.");
+                throw new InvalidDataException(error);
             }
             await destination.WriteAsync(buffer.AsMemory(0, read), ct);
         }

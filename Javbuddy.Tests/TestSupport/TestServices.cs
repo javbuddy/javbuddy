@@ -182,14 +182,20 @@ public static class TestServices
         TimeProvider time,
         ILogger<BackupService> logger,
         JavbuddyMetrics? metrics = null,
-        DatabaseMaintenanceGate? maintenanceGate = null) =>
+        DatabaseMaintenanceGate? maintenanceGate = null,
+        long? maxImportBytes = null,
+        Func<string, (string Root, long Available)>? volumeOf = null) =>
         new(
             location,
             settingsService,
             time,
             logger,
             metrics ?? JavbuddyMetrics(),
-            maintenanceGate ?? new DatabaseMaintenanceGate());
+            maintenanceGate ?? new DatabaseMaintenanceGate())
+        {
+            MaxImportBytes = maxImportBytes ?? Javbuddy.Services.Backups.BackupService.DefaultMaxImportBytes,
+            VolumeOf = volumeOf ?? DiskSpaceGuard.VolumeOf,
+        };
 
     public static ClipExportDownloads ClipExportDownloads(ILocalImageCache imageCache, TimeProvider? timeProvider = null) =>
         new(imageCache, timeProvider ?? TimeProvider.System);

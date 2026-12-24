@@ -20,7 +20,7 @@ public static class DatabaseStartup
         try
         {
             restored = location.Provider == DatabaseProvider.Sqlite
-                && await BackupRestoreApplier.ApplyPendingAsync(location, time, logger, ct);
+                && await BackupRestoreApplier.ApplyPendingAsync(location, time, logger, ct: ct);
         }
         catch (BackupRestoreApplier.DatabaseSetAsideException)
         {
@@ -59,7 +59,7 @@ public static class DatabaseStartup
         if (location.Provider == DatabaseProvider.Postgres)
         {
             // Postgres restores into the migrated schema, row by row, before anything else reads the database.
-            await BackupRestoreApplier.ApplyPendingToPostgresAsync(location, time, logger, keptBeforeUpgrade, ct);
+            await BackupRestoreApplier.ApplyPendingToPostgresAsync(location, time, logger, keptBeforeUpgrade, ct: ct);
         }
         return true;
     }
