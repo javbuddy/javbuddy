@@ -22,6 +22,8 @@ public sealed class DatabaseMaintenanceTask(IDbContextFactory<AppDbContext> dbFa
 
     public string Name => TaskName;
 
+    public string Slug => "database-maintenance";
+
     public string Description => "Refreshes the database's query planner statistics and vacuums it to reclaim unused space.";
 
     public bool EntersMaintenanceGateItself => true;

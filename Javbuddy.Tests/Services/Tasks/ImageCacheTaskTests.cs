@@ -66,6 +66,7 @@ public class ImageCacheTaskTests
         var client = Substitute.For<ITestLocalLibrary>();
         client.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns(new List<string>());
         client.ListExtraFanartFileNamesAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new List<string>());
+        client.SetUnreachableFolders();
         return client;
     }
 
@@ -955,6 +956,45 @@ public class ImageCacheTaskTests
         var kept = Assert.Single(verifyDb.CachedImages);
         Assert.Equal("ABC-123", kept.Code);
         Assert.True(File.Exists(cache.GetStoragePath(storageId)), "cached poster must be preserved when roots are offline");
+    }
+
+    // MOVIES-1: a drive mounted at /media/vr is away, the rest of the root isn't.
+    [Fact]
+    public async Task RunAsync_DriveInAGroupFolderIsOffline_KeepsOnlyItsMoviesImages()
+    {
+        using var factory = new TestDbContextFactory();
+        using var cache = new TempCacheRoot();
+        var kept = new HashSet<Guid>();
+        using (var db = factory.CreateDbContext())
+        {
+            foreach (var (code, status, group) in new[]
+            {
+                ("ABC-001", MovieStatus.Got, "vr/Studio"),
+                ("ABC-002", MovieStatus.Got, "flat"),
+                ("ABC-003", MovieStatus.Missing, "vr/Studio"),
+            })
+            {
+                db.Movies.Add(new Movie { Code = code, Status = status, LocalRootPath = "/media", LocalGroupFolder = group });
+                foreach (var role in new[] { LocalImageCacheService.RolePoster, LocalImageCacheService.RoleFanart, LocalImageCacheService.RoleExtraFanart })
+                {
+                    var image = new CachedImage { Code = code, Role = role, Variant = "thumb", StorageId = Guid.NewGuid() };
+                    db.CachedImages.Add(image);
+                    if (code == "ABC-001") kept.Add(image.StorageId);
+                }
+            }
+            db.SaveChanges();
+        }
+        var library = CreateLocalLibraryClient();
+        library.GetRootPathsAsync(Arg.Any<CancellationToken>()).Returns(["/media"]);
+        library.AnyRootReachableAsync(Arg.Any<CancellationToken>()).Returns(true);
+        library.SetUnreachableFolders("/media/vr");
+        var images = Substitute.For<ILocalImageCacheService>();
+        images.GetOrCreateBothAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(((string?)null, (string?)null));
+
+        await CreateTask(factory, cache, movieImageCacheService: images, localLibraryClient: library).RunAsync(CancellationToken.None, NoopProgress);
+
+        using var verifyDb = factory.CreateDbContext();
+        Assert.Equal(kept, verifyDb.CachedImages.Select(c => c.StorageId).ToHashSet());
     }
 
     [Fact]

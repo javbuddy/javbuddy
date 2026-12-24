@@ -17,6 +17,7 @@ public static class LocalLibraryMetadataMapper
         ApplyDescriptiveMetadata(movie, metadata);
 
         movie.LocalRootPath = metadata.LocalRootPath;
+        movie.LocalGroupFolder = metadata.LocalGroupFolder;
         movie.LocalFileSizeBytes = metadata.VideoFileSizeBytes;
         movie.MediaVideoFileName = metadata.VideoFileName;
         movie.MediaHasSubtitleFile = metadata.HasSubtitleFile;
@@ -182,6 +183,7 @@ public static class LocalLibraryMetadataMapper
     public static void ClearLocalFileData(Movie movie)
     {
         movie.LocalRootPath = null;
+        movie.LocalGroupFolder = null;
         movie.LocalFileSizeBytes = null;
         movie.MediaVideoFileName = null;
         movie.MediaHasSubtitleFile = false;

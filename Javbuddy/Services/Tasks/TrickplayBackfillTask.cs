@@ -27,6 +27,8 @@ public sealed class TrickplayBackfillTask(
 
     public string Name => "Trickplay Backfill";
 
+    public string Slug => "trickplay-backfill";
+
     public string Description =>
         "Queues trickplay (scrub-bar preview thumbnails) generation for every movie whose video file has none yet, and for highlights without their own; " +
         "it then runs in the background one movie at a time, shown in the sidebar. Also deletes trickplay no movie's files use any more.";

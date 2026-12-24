@@ -39,7 +39,7 @@ public static class ApiSystemOperations
         {
             return TaskNotFound(slug);
         }
-        return ApiOutcome.Ok(ApiMappers.ToTaskDetail(name, await overview.GetRunStateAsync(name, ct)));
+        return ApiOutcome.Ok(ApiMappers.ToTaskDetail(slug, name, await overview.GetRunStateAsync(name, ct)));
     }
 
     /// <summary>Queues a run of the task and answers it once recorded (or, during a database vacuum, at once: the
@@ -47,7 +47,8 @@ public static class ApiSystemOperations
     /// running is a conflict.</summary>
     public static async Task<ApiOutcome<TaskDetail>> RunTaskAsync(string slug, ApiTaskSlugs slugs, ScheduledTaskLauncher launcher, IScheduledTaskOverviewService overview, CancellationToken ct)
     {
-        if (slugs.FindName(slug?.Trim() ?? "") is not { } name)
+        var trimmed = slug?.Trim() ?? "";
+        if (slugs.FindName(trimmed) is not { } name)
         {
             return TaskNotFound(slug ?? "");
         }
@@ -55,7 +56,7 @@ public static class ApiSystemOperations
         {
             return ApiError.Conflict($"{name} is already running.");
         }
-        return ApiOutcome.Ok(ApiMappers.ToTaskDetail(name, await overview.GetRunStateAsync(name, ct)));
+        return ApiOutcome.Ok(ApiMappers.ToTaskDetail(trimmed, name, await overview.GetRunStateAsync(name, ct)));
     }
 
     /// <summary>The header search's movie and actor matches for <paramref name="q"/>, at most

@@ -18,6 +18,7 @@ public class ScheduledTaskRunnerTests
         private readonly Func<CancellationToken, IProgress<TaskProgress>, Task<string?>> run = run;
 
         public string Name { get; } = name;
+        public string Slug => Name.ToLowerInvariant().Replace(' ', '-');
         public string Description => "";
         public bool RecordRunHistory { get; } = recordRunHistory;
         public TimeSpan GetInterval() => TimeSpan.FromMinutes(5);

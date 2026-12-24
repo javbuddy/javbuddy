@@ -18,6 +18,11 @@ public interface IScheduledTask
     /// don't rename an existing task without accounting for its run history.</summary>
     string Name { get; }
 
+    /// <summary>The task's address in the JSON API (<c>/system/tasks/{slug}</c>) and in the MCP <c>run_task</c> tool:
+    /// lowercase letters, digits and hyphens, unique among tasks. Part of the API contract (docs/compatibility.md), so
+    /// it's written out here rather than derived from <see cref="Name"/> and never changes for an existing task.</summary>
+    string Slug { get; }
+
     /// <summary>Short human-readable explanation of what this task does and why, shown on System &gt;
     /// Tasks (hover/tap the info icon next to the task's name).</summary>
     string Description { get; }

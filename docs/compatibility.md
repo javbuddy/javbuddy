@@ -21,9 +21,13 @@ The routes, parameters, request bodies, response shapes and status codes of `/ap
 
 **Enum values in responses may grow.** A response field with a fixed set of values (a movie's `status`, a drift kind, a torrent state) can gain a new value in a minor release when Javbuddy gains the thing it describes. A client must tolerate a value it doesn't know (treat it as "other", or skip the item) rather than fail. An existing value is never renamed or removed within `/api/v1`. Enum values are always the camelCase names the reference lists (a movie's `status` is `wanted` or `got`), never numbers: a request body that gives a number or another casing is refused with a 400.
 
+**A JSON request body may hold only the fields the reference lists.** Any other field, also inside a nested object, is refused with a 400 naming it (`filter.studio`), and nothing is changed: a misspelled filter must not pass for one left out. So a client that sends a field added in a later release gets a 400 from an older Javbuddy instead of having the field ignored. Send such a field only when the server is new enough (`version` in `GET /api/v1/system/status`), or leave it out after a 400 that names it. This is only about JSON bodies: an unknown query-string parameter, or an unknown field in a multipart upload, is still ignored, and in the other direction a client must ignore a response field it doesn't know.
+
 **Errors** keep their status codes and the RFC 7807 ProblemDetails shape, including the field a 400 names. The human-readable `title` and `detail` text isn't covered: match on the status and the field, not on the message. Any route that takes a body can answer `413` when the body is over the server's limit (30 MB; the photo and portrait uploads have their own). Any route that saves can answer `503` with a `Retry-After` header while the SQLite database is being compacted: the change was not saved, or not all of it, so send the request again after that many seconds.
 
 **Authentication**: the key in the `X-Api-Key` header or as `Authorization: Bearer <key>` (see [Public API](configuration.md#public-api)). A key in the query string (`?apikey=`) isn't accepted.
+
+**Task slugs** (the `{slug}` in `/system/tasks/{slug}` and the `slug` of a task or run) are covered: an existing task's slug isn't renamed or removed, and new tasks may be added. A task's `name` (`taskName` on a run) is the wording shown in the UI and can change, so address tasks by slug.
 
 The OpenAPI document describes the contract; its formatting (property order, schema names of anonymous types, descriptions, examples) isn't part of it, only what it says about the wire.
 
@@ -33,6 +37,7 @@ MCP has no version segment in its address, so its surface is covered directly. S
 
 - **Tool names.** A tool is never renamed or removed within a major version. New tools may be added in a minor release.
 - **Arguments.** Argument names and which ones are required, including a "one of these" rule that only the tool's description states (`move_actor_photo` needs `albumId` or `removeFromAlbum: true`). A new optional argument may be added; a new required one, or making an optional one required, is breaking. Limits (`take` 1-100) are not lowered.
+- **Task slugs.** The values `run_task` takes and `list_tasks` returns, as for [the API](#the-json-api-apiv1).
 - **Argument enum values.** The values an argument lists in its input schema's `enum` (spelled as in the REST API). New values may be added; existing ones are not renamed or removed.
 - **Result shapes.** A successful result's `structuredContent` (and the JSON text block that repeats it) follows the tool's output schema and grows only additively, as `/api/v1` responses do, with the same rule for enum values in results.
 - **Authentication.** The key, sent the same ways as the API key: `Mcp__Key` when it's set (which `/api/v1` then refuses), otherwise `Api__Key` (see [MCP server](configuration.md#mcp-server)).

@@ -5,40 +5,39 @@ namespace Javbuddy.Tests.Services.Api;
 
 public class ApiTaskSlugsTests
 {
-    private sealed class FakeTask(string name, bool showInTasksUi = true) : IScheduledTask
+    private sealed class FakeTask(string name, string slug, bool showInTasksUi = true) : IScheduledTask
     {
         public string Name => name;
+        public string Slug => slug;
         public string Description => "";
         public bool ShowInTasksUi => showInTasksUi;
         public TimeSpan GetInterval() => TimeSpan.FromHours(1);
         public Task<string?> RunAsync(CancellationToken ct, IProgress<TaskProgress> progress) => Task.FromResult<string?>(null);
     }
 
-    [Theory]
-    [InlineData("Library Rescan", "library-rescan")]
-    [InlineData("r18.dev Dump Import", "r18dev-dump-import")]
-    [InlineData("qBittorrent Sync", "qbittorrent-sync")]
-    [InlineData("  Image   Cache ", "image-cache")]
-    [InlineData("Trickplay_Backfill - Now", "trickplay-backfill-now")]
-    [InlineData("Ünïcode Task", "ncode-task")]
-    public void ToSlug_IsLowercaseHyphenatedAscii(string name, string expected)
-    {
-        Assert.Equal(expected, ApiTaskSlugs.ToSlug(name));
-    }
-
     [Fact]
     public void FindName_ResolvesASlugToItsTasksName()
     {
-        var slugs = new ApiTaskSlugs([new FakeTask("Library Rescan"), new FakeTask("r18.dev Dump Import")]);
+        var slugs = new ApiTaskSlugs([new FakeTask("Library Rescan", "library-rescan"), new FakeTask("r18.dev Dump Import", "r18dev-dump-import")]);
 
         Assert.Equal("Library Rescan", slugs.FindName("library-rescan"));
         Assert.Equal("r18.dev Dump Import", slugs.FindName("r18dev-dump-import"));
     }
 
     [Fact]
+    public void Slug_DoesNotFollowTheDisplayName()
+    {
+        var slugs = new ApiTaskSlugs([new FakeTask("Rescan the Library", "library-rescan")]);
+
+        Assert.Equal("Rescan the Library", slugs.FindName("library-rescan"));
+        Assert.Equal("library-rescan", slugs.SlugOf("Rescan the Library"));
+        Assert.Null(slugs.FindName("rescan-the-library"));
+    }
+
+    [Fact]
     public void FindName_UnknownSlugOrNotExactlyTheSlug_IsNull()
     {
-        var slugs = new ApiTaskSlugs([new FakeTask("Library Rescan")]);
+        var slugs = new ApiTaskSlugs([new FakeTask("Library Rescan", "library-rescan")]);
 
         Assert.Null(slugs.FindName("nope"));
         Assert.Null(slugs.FindName("Library Rescan"));
@@ -48,7 +47,7 @@ public class ApiTaskSlugsTests
     [Fact]
     public void FindName_LeavesOutTasksHiddenFromSystemTasks()
     {
-        var slugs = new ApiTaskSlugs([new FakeTask("qBittorrent Sync", showInTasksUi: false)]);
+        var slugs = new ApiTaskSlugs([new FakeTask("qBittorrent Sync", "qbittorrent-sync", showInTasksUi: false)]);
 
         Assert.Null(slugs.FindName("qbittorrent-sync"));
     }
@@ -56,6 +55,6 @@ public class ApiTaskSlugsTests
     [Fact]
     public void Constructor_TwoTasksWithTheSameSlug_Throws()
     {
-        Assert.Throws<InvalidOperationException>(() => new ApiTaskSlugs([new FakeTask("Image Cache"), new FakeTask("image-cache")]));
+        Assert.Throws<InvalidOperationException>(() => new ApiTaskSlugs([new FakeTask("Image Cache", "image-cache"), new FakeTask("Picture Cache", "image-cache")]));
     }
 }

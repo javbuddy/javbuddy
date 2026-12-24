@@ -45,6 +45,7 @@ internal static class MovieVersioning
         nameof(Movie.JellyfinCheckedAt),
         nameof(Movie.JellyfinRetryAt),
         nameof(Movie.LocalRootPath),
+        nameof(Movie.LocalGroupFolder),
         nameof(Movie.MediaNfoLastWriteUtc),
         nameof(Movie.MediaImagesSignature),
         nameof(Movie.MediaScannedAt),

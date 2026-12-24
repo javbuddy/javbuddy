@@ -32,7 +32,7 @@ public sealed class McpSystemTools(
     [Description("The scheduled tasks (slug, name, interval, last and next run) and their most recent runs with status and progress. Poll this after run_task.")]
     public async Task<CallToolResult> ListTasks(CancellationToken ct = default)
     {
-        var tasks = ApiMappers.ToTaskList(await overview.GetOverviewAsync(ct));
+        var tasks = ApiMappers.ToTaskList(await overview.GetOverviewAsync(ct), slugs);
         var running = tasks.History.Count(r => r.Status is TaskRunStatus.Queued or TaskRunStatus.Running);
         return McpToolResults.Ok(tasks, $"{tasks.Tasks.Count} tasks, {running} queued or running.");
     }
