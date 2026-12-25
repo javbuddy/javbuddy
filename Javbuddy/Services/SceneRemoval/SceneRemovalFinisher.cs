@@ -4,6 +4,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.LocalLibrary;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Nfo;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Services.VideoRepair;
@@ -70,6 +71,7 @@ public sealed class SceneRemovalFinisher(
     IClipTagSyncService clipTags,
     ClipActorRefreshSignal clipActors,
     IMovieLocalRefreshService localRefresh,
+    INfoSyncService nfoSync,
     MovieChangeNotifier movieChangeNotifier,
     ILogger<SceneRemovalFinisher> logger) : ISceneRemovalFinisher
 {
@@ -132,6 +134,7 @@ public sealed class SceneRemovalFinisher(
         foreach (var id in work.Removed.ApexIds) await apexMedia.DeleteForApexAsync(id, CancellationToken.None);
         await clipTags.RefreshAsync(movieId, CancellationToken.None);
         await RefreshFileAsync(movieId);
+        await UpdateRuntimeAsync(movieId, work.NewDurationSeconds);
         await DeletePendingAsync(pending.Id, CancellationToken.None);
         movieChangeNotifier.NotifyChanged();
         return true;
@@ -253,6 +256,38 @@ public sealed class SceneRemovalFinisher(
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Refreshing movie #{MovieId} after removing scenes threw", movieId);
+        }
+    }
+
+    /// <summary>Gives the movie and its .nfo the runtime of the shortened video, each only when it had one.</summary>
+    private async Task UpdateRuntimeAsync(int movieId, double newDurationSeconds)
+    {
+        var minutes = LocalLibraryMetadataMapper.RuntimeMinutes(newDurationSeconds);
+        await MovieConcurrency.RetryAsync(async () =>
+        {
+            await using var db = await dbFactory.CreateDbContextAsync();
+            if (await db.Movies.FindAsync(movieId) is not { MetaRuntimeMinutes: not null } movie) return;
+            movie.MetaRuntimeMinutes = minutes;
+            await db.SaveChangesAsync();
+        });
+
+        try
+        {
+            if (await nfoSync.SyncRuntimeToNfoAsync(movieId, minutes, CancellationToken.None)) return;
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Writing the new runtime of movie #{MovieId} to its .nfo failed", movieId);
+        }
+
+        // Not written, maybe because the file is read-only: record the difference now, so the user sees it.
+        try
+        {
+            await nfoSync.CheckMovieNfoConflictAsync(movieId, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Checking the .nfo of movie #{MovieId} after removing scenes failed; the next library rescan checks it again", movieId);
         }
     }
 

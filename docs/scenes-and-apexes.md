@@ -190,6 +190,7 @@ Movie Detail > **Tools > Remove scenes…** cuts whole scenes out of the video f
 - **The video isn't re-encoded**, so it can only be cut at certain frames. A few seconds of a removed scene can remain at each cut; they never belong to a scene that stays.
 - **Highlights and apexes** inside a removed part are deleted. A highlight that only reaches into one is shortened. Everything after a cut moves to its new time, and so do the file's chapters.
 - **Subtitles** next to the video as `.srt`, `.vtt`, `.ass` or `.ssa` are adjusted, and those inside the file are cut with it. Other subtitle files (`.sub`, `.sup`, `.smi`) can't be adjusted; the confirmation names them.
+- **The runtime** is set to the new length, in Javbuddy and in the movie's `.nfo`; nothing else in the `.nfo` changes. Where there was no runtime, none is added.
 - **Checks before the original goes:** the new file must have the expected length and streams, it must start with the same frame, and playing across every cut must not leave a gap in the picture. If anything fails, the original stays as it was.
 - **Not possible** for a movie with several versions, a file that isn't MP4, M4V, MOV, MKV or WebM or has more than one video track, and a file whose frame timestamps need **Repair Video** first.
 

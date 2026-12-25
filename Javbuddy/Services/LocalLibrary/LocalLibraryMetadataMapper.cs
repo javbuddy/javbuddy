@@ -34,9 +34,12 @@ public static class LocalLibraryMetadataMapper
     {
         if (metadata.HasNfoMetadata && movie.MetaRuntimeMinutes is null && movie.MediaDurationSeconds is > 0)
         {
-            movie.MetaRuntimeMinutes = Math.Max(1, (int)Math.Round(movie.MediaDurationSeconds.Value / 60));
+            movie.MetaRuntimeMinutes = RuntimeMinutes(movie.MediaDurationSeconds.Value);
         }
     }
+
+    /// <summary>A video's length as a runtime: whole minutes, and at least one.</summary>
+    public static int RuntimeMinutes(double seconds) => Math.Max(1, (int)Math.Round(seconds / 60));
 
     /// <summary>Whether the movie already holds descriptive metadata that a rescan must not replace: any descriptive field
     /// (MetaGenres mirrors the movie's tags), or a source other than "Local"/"Generated". A "Local" or "Generated"
