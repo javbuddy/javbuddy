@@ -10,30 +10,7 @@ namespace Javbuddy.Tests.Services.Images;
 
 public class LocalImageCacheServiceTests : IDisposable
 {
-    private sealed class TempCache : ILocalImageCache, IDisposable
-    {
-        public string RootPath { get; } = Path.Combine(Path.GetTempPath(), "javbuddy-localcache-tests-" + Guid.NewGuid().ToString("N"));
-        public int QualityFull => 90;
-        public int QualityThumb => 75;
-        public ImageCacheSettings Settings { get; set; } = ImageCacheSettings.Default;
-
-        public TempCache() => Directory.CreateDirectory(RootPath);
-
-        public string GetStoragePath(Guid storageId) => Path.Combine(RootPath, storageId.ToString("N") + ".webp");
-
-        public void Dispose()
-        {
-            try
-            {
-                if (Directory.Exists(RootPath)) Directory.Delete(RootPath, recursive: true);
-            }
-            catch (IOException)
-            {
-            }
-        }
-    }
-
-    private readonly TempCache cache = new();
+    private readonly TempImageCache cache = new() { FlatLayout = true };
 
     public void Dispose()
     {

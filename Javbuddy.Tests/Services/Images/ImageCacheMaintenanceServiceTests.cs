@@ -11,39 +11,6 @@ namespace Javbuddy.Tests.Services.Images;
 
 public class ImageCacheMaintenanceServiceTests
 {
-    private sealed class TempCacheRoot : ILocalImageCache, IDisposable
-    {
-        public string RootPath { get; } = Path.Combine(Path.GetTempPath(), "javbuddy-tests-cache-" + Guid.NewGuid().ToString("N"));
-
-        public int QualityFull => ImageConverter.WebPQualityFull;
-
-        public int QualityThumb => ImageConverter.WebPQualityThumb;
-
-        public ImageCacheSettings Settings { get; init; } = ImageCacheSettings.Default;
-
-        public TempCacheRoot() => Directory.CreateDirectory(RootPath);
-
-        // The real sharded layout: cache maintenance only walks the root's two-hex shard folders. The shard folder is
-        // created here so a test can write straight to the returned path.
-        public string GetStoragePath(Guid storageId)
-        {
-            var path = ILocalImageCache.ShardedPath(RootPath, storageId);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            return path;
-        }
-
-        public void Dispose()
-        {
-            try
-            {
-                Directory.Delete(RootPath, recursive: true);
-            }
-            catch (IOException)
-            {
-            }
-        }
-    }
-
     /// <summary>What a conversion and then the background worker do.</summary>
     private static async Task ReportAndEvictAsync(ImageCacheMaintenanceService service, long addedBytes)
     {
@@ -61,7 +28,7 @@ public class ImageCacheMaintenanceServiceTests
     public async Task GetStatsAsync_CountsRowsAndOnDiskFiles()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
 
         var movieImageId = Guid.NewGuid();
         var actorImageId = Guid.NewGuid();
@@ -85,7 +52,7 @@ public class ImageCacheMaintenanceServiceTests
     {
         // Scene/highlight hover previews are .webm files in the same cache.
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         ILocalImageCache imageCache = cache;
 
         await File.WriteAllTextAsync(imageCache.GetStoragePath(Guid.NewGuid()), "abcdefghij"); // 10 bytes
@@ -103,7 +70,7 @@ public class ImageCacheMaintenanceServiceTests
         // The .webm previews are reported apart from the .webp stills, so
         // are the .jpg DeoVR timeline mosaics.
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         ILocalImageCache imageCache = cache;
 
         await File.WriteAllTextAsync(imageCache.GetStoragePath(Guid.NewGuid()), "abcdefghij"); // 10 bytes
@@ -127,7 +94,7 @@ public class ImageCacheMaintenanceServiceTests
     public async Task PurgeAsync_RemovesTimelineMosaics()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         ILocalImageCache imageCache = cache;
         var path = imageCache.GetStoragePath(Guid.NewGuid(), DeoVrTimeline.CacheVariant);
         await File.WriteAllTextAsync(path, "mosaic");
@@ -142,7 +109,7 @@ public class ImageCacheMaintenanceServiceTests
     {
         // Regression for #265: Purge cache only deletes the cache's own files, never another .jpg/.webp under its root.
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         var cached = cache.GetStoragePath(Guid.NewGuid());
         await File.WriteAllTextAsync(cached, "cached");
         var name = Guid.NewGuid().ToString("N");
@@ -169,7 +136,7 @@ public class ImageCacheMaintenanceServiceTests
     public async Task PurgeAsync_RemovesCacheFilesButRetainsActorImageMetadata()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
 
         var movieImageId = Guid.NewGuid();
         var actorImageId = Guid.NewGuid();
@@ -206,7 +173,7 @@ public class ImageCacheMaintenanceServiceTests
     public async Task Eviction_EvictsOldestFileAndItsRow()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { MaxSizeBytes = 10 } };
+        using var cache = new TempImageCache { CreatesShardFolders = true, Settings = ImageCacheSettings.Default with { MaxSizeBytes = 10 } };
         var oldStorageId = Guid.NewGuid();
         var newStorageId = Guid.NewGuid();
         await factory.AddRangeAsync(
@@ -230,7 +197,7 @@ public class ImageCacheMaintenanceServiceTests
     public async Task Eviction_EvictsOldestFilesDownToTargetRatio()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { MaxSizeBytes = 100 } };
+        using var cache = new TempImageCache { CreatesShardFolders = true, Settings = ImageCacheSettings.Default with { MaxSizeBytes = 100 } };
         var storageIds = Enumerable.Range(0, 6).Select(_ => Guid.NewGuid()).ToList();
         for (var i = 0; i < storageIds.Count; i++)
         {
@@ -253,7 +220,7 @@ public class ImageCacheMaintenanceServiceTests
     public async Task Eviction_EvictsTheRowsOfEveryEvictedFile_AcrossBatches()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { MaxSizeBytes = 100 } };
+        using var cache = new TempImageCache { CreatesShardFolders = true, Settings = ImageCacheSettings.Default with { MaxSizeBytes = 100 } };
         var storageIds = Enumerable.Range(0, 1100).Select(_ => Guid.NewGuid()).ToList();
         using (var db = factory.CreateDbContext())
         {
@@ -280,7 +247,7 @@ public class ImageCacheMaintenanceServiceTests
     public async Task Eviction_UnderTrackedLimit_DoesNotRescanDirectory()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { MaxSizeBytes = 100 } };
+        using var cache = new TempImageCache { CreatesShardFolders = true, Settings = ImageCacheSettings.Default with { MaxSizeBytes = 100 } };
         var service = TestServices.ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker());
         await ReportAndEvictAsync(service, 0); // first call scans the (empty) directory for a baseline
 
@@ -300,7 +267,7 @@ public class ImageCacheMaintenanceServiceTests
     public async Task GetStatsAsync_RebasesTrackedSizeFromItsScan()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { MaxSizeBytes = 100 } };
+        using var cache = new TempImageCache { CreatesShardFolders = true, Settings = ImageCacheSettings.Default with { MaxSizeBytes = 100 } };
         var service = TestServices.ImageCacheMaintenanceService(cache, factory, new ImageCacheSizeTracker());
         await ReportAndEvictAsync(service, 0);
 
@@ -319,7 +286,7 @@ public class ImageCacheMaintenanceServiceTests
     {
         // Regression for #300: eviction went by write time, so a poster shown every day was evicted first for being old.
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { MaxSizeBytes = 10 } };
+        using var cache = new TempImageCache { CreatesShardFolders = true, Settings = ImageCacheSettings.Default with { MaxSizeBytes = 10 } };
         ILocalImageCache imageCache = cache;
         var served = cache.GetStoragePath(Guid.NewGuid());
         var unused = cache.GetStoragePath(Guid.NewGuid());
@@ -338,7 +305,7 @@ public class ImageCacheMaintenanceServiceTests
     [Fact]
     public async Task MarkServed_SetsOnlyTheAccessTime_AndOnlyOfTheCachesOwnFiles()
     {
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         ILocalImageCache imageCache = cache;
         var old = new DateTime(2026, 1, 2, 3, 4, 5, 678, DateTimeKind.Utc);
         var cached = cache.GetStoragePath(Guid.NewGuid());
@@ -360,7 +327,7 @@ public class ImageCacheMaintenanceServiceTests
     {
         // Regression for #300: the image request that crossed the limit used to walk the cache and evict before answering.
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { MaxSizeBytes = 10 } };
+        using var cache = new TempImageCache { CreatesShardFolders = true, Settings = ImageCacheSettings.Default with { MaxSizeBytes = 10 } };
         var path = cache.GetStoragePath(Guid.NewGuid());
         await File.WriteAllTextAsync(path, new string('x', 20));
         var tracker = new ImageCacheSizeTracker();
@@ -389,7 +356,7 @@ public class ImageCacheMaintenanceServiceTests
         // A cropped cover saved under its existing storage id may exist nowhere but in the cache.
         var rewrite = new BeforeDeleteInterceptor("CachedImages");
         using var factory = new TestDbContextFactory(rewrite);
-        using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { MaxSizeBytes = 10 } };
+        using var cache = new TempImageCache { CreatesShardFolders = true, Settings = ImageCacheSettings.Default with { MaxSizeBytes = 10 } };
         var image = new CachedImage { Code = "ABC-123", Role = "poster", Variant = "thumb", StorageId = Guid.NewGuid(), UpdatedAt = DateTime.UtcNow.AddDays(-1) };
         await factory.AddAsync(image);
         var path = cache.GetStoragePath(image.StorageId);

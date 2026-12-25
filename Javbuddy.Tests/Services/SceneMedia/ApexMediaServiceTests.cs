@@ -12,23 +12,9 @@ namespace Javbuddy.Tests.Services.SceneMedia;
 
 public sealed class ApexMediaServiceTests : IDisposable
 {
-    private sealed class FakeImageCache(string root) : ILocalImageCache
-    {
-        public string RootPath { get; } = root;
-        public int QualityFull => 90;
-        public int QualityThumb => 80;
-        public ImageCacheSettings Settings { get; set; } = ImageCacheSettings.Default;
-
-        public string GetStoragePath(Guid storageId)
-        {
-            var name = storageId.ToString("N");
-            return Path.Combine(RootPath, name[..2], name + ".webp");
-        }
-    }
-
     private readonly TestDbContextFactory factory = new();
     private readonly string root = Path.Combine(Path.GetTempPath(), "javbuddy-tests-" + Guid.NewGuid().ToString("N"));
-    private readonly FakeImageCache imageCache;
+    private readonly TempImageCache imageCache;
     private readonly ITestLocalLibrary localLibrary = Substitute.For<ITestLocalLibrary>();
     private readonly IFfmpegClient ffmpeg = Substitute.For<IFfmpegClient>();
     private readonly IImageCacheMaintenanceService maintenance = Substitute.For<IImageCacheMaintenanceService>();
@@ -42,7 +28,7 @@ public sealed class ApexMediaServiceTests : IDisposable
         Directory.CreateDirectory(folder);
         videoPath = Path.Combine(folder, "ABC-123.mp4");
         File.WriteAllText(videoPath, "");
-        imageCache = new FakeImageCache(Path.Combine(root, "cache"));
+        imageCache = new TempImageCache(Path.Combine(root, "cache"));
         localLibrary.ResolveMovieFolderPathAsync("ABC-123", Arg.Any<CancellationToken>()).Returns(folder);
         ffmpeg.ProbeAsync(videoPath, Arg.Any<CancellationToken>())
             .Returns(new FfprobeMediaInfo { DurationSeconds = 3600, Width = 1920, Height = 1080 });

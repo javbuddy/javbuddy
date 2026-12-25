@@ -10,23 +10,9 @@ namespace Javbuddy.Tests.Services.DeoVr;
 
 public sealed class DeoVrThumbnailServiceTests : IDisposable
 {
-    private sealed class FakeImageCache(string root) : ILocalImageCache
-    {
-        public string RootPath { get; } = root;
-        public int QualityFull => 90;
-        public int QualityThumb => 80;
-        public ImageCacheSettings Settings { get; set; } = ImageCacheSettings.Default;
-
-        public string GetStoragePath(Guid storageId)
-        {
-            var name = storageId.ToString("N");
-            return Path.Combine(RootPath, name[..2], name + ".webp");
-        }
-    }
-
     private readonly TestDbContextFactory dbFactory = new();
     private readonly string libraryDir = Path.Combine(Path.GetTempPath(), "javbuddy-tests-" + Guid.NewGuid().ToString("N"));
-    private readonly FakeImageCache imageCache = new(Path.Combine(Path.GetTempPath(), "javbuddy-tests-" + Guid.NewGuid().ToString("N")));
+    private readonly TempImageCache imageCache = new(Path.Combine(Path.GetTempPath(), "javbuddy-tests-" + Guid.NewGuid().ToString("N")));
     private readonly ILocalImageCacheService imageCacheService = Substitute.For<ILocalImageCacheService>();
     private readonly IImageCacheMaintenanceService maintenance = Substitute.For<IImageCacheMaintenanceService>();
 

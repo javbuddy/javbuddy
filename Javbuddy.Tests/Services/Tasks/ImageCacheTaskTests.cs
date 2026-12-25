@@ -12,39 +12,6 @@ namespace Javbuddy.Tests.Services.Tasks;
 
 public class ImageCacheTaskTests
 {
-    private sealed class TempCacheRoot : ILocalImageCache, IDisposable
-    {
-        public string RootPath { get; } = Path.Combine(Path.GetTempPath(), "javbuddy-tests-cache-" + Guid.NewGuid().ToString("N"));
-
-        public int QualityFull => ImageConverter.WebPQualityFull;
-
-        public int QualityThumb => ImageConverter.WebPQualityThumb;
-
-        public ImageCacheSettings Settings { get; init; } = ImageCacheSettings.Default;
-
-        public TempCacheRoot() => Directory.CreateDirectory(RootPath);
-
-        // The real sharded layout: cache maintenance only walks the root's two-hex shard folders. The shard folder is
-        // created here so a test can write straight to the returned path.
-        public string GetStoragePath(Guid storageId)
-        {
-            var path = ILocalImageCache.ShardedPath(RootPath, storageId);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            return path;
-        }
-
-        public void Dispose()
-        {
-            try
-            {
-                Directory.Delete(RootPath, recursive: true);
-            }
-            catch (IOException)
-            {
-            }
-        }
-    }
-
     /// <summary>Writes a cache file that predates the run by more than the sweep's margin.</summary>
     private static async Task WriteOldFileAsync(string path, string content)
     {
@@ -77,7 +44,7 @@ public class ImageCacheTaskTests
     // one particular code) done before calling this helper.
     private static ImageCacheTask CreateTask(
         TestDbContextFactory factory,
-        TempCacheRoot cache,
+        TempImageCache cache,
         ILocalImageCacheService? movieImageCacheService = null,
         IActorImageCacheService? actorImageCacheService = null,
         ITestLocalLibrary? localLibraryClient = null,
@@ -125,7 +92,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_CachesEveryTrackedMovieAndActor()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         await factory.AddRangeAsync(new Movie { Code = "ABC-123" }, new Actor { FirstName = "Someone" });
 
         var movieService = Substitute.For<ILocalImageCacheService>();
@@ -144,7 +111,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_ComputesThePlaceholderBlurHashOfThumbnailsCachedWithoutOne()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         var readable = Guid.NewGuid();
         var missing = Guid.NewGuid();
         var corrupt = Guid.NewGuid();
@@ -213,7 +180,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_WhileDeoVrIsEnabled_PregeneratesEachMoviesDeoVrThumbnail()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         await factory.AddAsync(new Movie { Code = "ABC-123" });
 
         var thumbnails = Substitute.For<IDeoVrThumbnailService>();
@@ -230,7 +197,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_WhileDeoVrIsOff_SkipsDeoVrThumbnails()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         await factory.AddAsync(new Movie { Code = "ABC-123" });
 
         var thumbnails = Substitute.For<IDeoVrThumbnailService>();
@@ -245,7 +212,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_DeoVrThumbnailFailure_IsCountedAndTheRunContinues()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         await factory.AddRangeAsync(new Movie { Code = "ABC-123" }, new Movie { Code = "DEF-456" });
 
         var thumbnails = Substitute.For<IDeoVrThumbnailService>();
@@ -263,7 +230,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_WhileDeoVrIsEnabled_PregeneratesEachMoviesDeoVrTimeline()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         await factory.AddRangeAsync(new Movie { Code = "ABC-123" }, new Movie { Code = "DEF-456" });
 
         var timelines = Substitute.For<IDeoVrTimelineService>();
@@ -282,7 +249,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_WhileDeoVrIsOff_SkipsDeoVrTimelines_AndKeepsTheirCache()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         var row = new CachedImage { Code = "ABC-123", Role = DeoVrTimeline.CacheRole, Variant = DeoVrTimeline.CacheVariant, StorageId = Guid.NewGuid() };
         await factory.AddRangeAsync(new Movie { Code = "ABC-123" }, row);
         var path = ((ILocalImageCache)cache).GetStoragePath(row);
@@ -303,7 +270,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_DeoVrTimelineOfAMovieWithoutATrickplaySet_IsPruned()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         var row = new CachedImage
         {
             Code = "ABC-123",
@@ -331,7 +298,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_DeoVrTimelineCachedDuringTheRun_IsNotPruned()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         await factory.AddAsync(new Movie { Code = "ABC-123" });
 
         // The movie pass finds no trickplay set, then a DeoVR request caches a mosaic from one saved just after.
@@ -362,7 +329,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_WithTheCacheDisabled_KeepsDeoVrTimelineRows()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot { Settings = ImageCacheSettings.Default with { Mode = ImageCacheMode.Disabled } };
+        using var cache = new TempImageCache { CreatesShardFolders = true, Settings = ImageCacheSettings.Default with { Mode = ImageCacheMode.Disabled } };
         await factory.AddRangeAsync(
             new Movie { Code = "ABC-123" },
             new CachedImage { Code = "ABC-123", Role = DeoVrTimeline.CacheRole, Variant = DeoVrTimeline.CacheVariant, StorageId = Guid.NewGuid() });
@@ -381,7 +348,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_CachesEveryActorPhoto()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         int photoId;
         using (var db = factory.CreateDbContext())
         {
@@ -410,7 +377,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_ActorPhotoFailure_SkipsPhotoAndReportsFailure()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         int photoId;
         using (var db = factory.CreateDbContext())
         {
@@ -438,7 +405,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_ActorImageDecodeFailure_SkipsThatActorAndContinuesWithTheRest()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         var bad = new Actor { FirstName = "Bad" };
         var good = new Actor { FirstName = "Good" };
         await factory.AddRangeAsync(bad, good);
@@ -464,7 +431,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_MovieImageDecodeFailure_SkipsThatRoleAndContinuesWithTheRest()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         await factory.AddAsync(new Movie { Code = "ABC-123" });
 
         var movieService = Substitute.For<ILocalImageCacheService>();
@@ -485,7 +452,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_PrunesCachedImagesForAMovieNoLongerTracked()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         var storageId = Guid.NewGuid();
         await factory.AddAsync(new CachedImage { Code = "GONE-001", Role = "poster", Variant = "thumb", StorageId = storageId });
 
@@ -501,7 +468,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_PrunesActorImagesForAnActorNoLongerTracked()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         await factory.AddAsync(new ActorImage { ActorId = 999, SourceMovieCode = "ABC-123", Variant = "thumb", StorageId = Guid.NewGuid() });
 
         var task = CreateTask(factory, cache);
@@ -516,7 +483,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_PrunesBothKindsInOnePass_WithACombinedRowCount()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         await factory.AddRangeAsync(
             new CachedImage { Code = "GONE-001", Role = "poster", Variant = "thumb", StorageId = Guid.NewGuid() },
             new ActorImage { ActorId = 999, SourceMovieCode = "ABC-123", Variant = "thumb", StorageId = Guid.NewGuid() });
@@ -537,7 +504,7 @@ public class ImageCacheTaskTests
         // live StorageIds at once, instead of two separate sweeps each having to separately query
         // the other task's table to avoid deleting its files.
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
 
         var liveMovieImageId = Guid.NewGuid();
         var liveActorImageId = Guid.NewGuid();
@@ -576,7 +543,7 @@ public class ImageCacheTaskTests
         // Regression for #265: the sweep used to delete every unreferenced .webp/.webm/.jpg anywhere under the cache root,
         // including durable files (actor photo originals, trickplay sheets) of a folder nested there.
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         var strayId = Guid.NewGuid();
         await WriteOldFileAsync(cache.GetStoragePath(strayId), "orphaned bytes");
         var name = Guid.NewGuid().ToString("N");
@@ -605,7 +572,7 @@ public class ImageCacheTaskTests
         // ClipMediaGenerator writes <id>.tmp.webm and only moves it into place on success: a cancelled ffmpeg run or a
         // killed process leaves it behind, and nothing but the sweep cleans it up.
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         ILocalImageCache imageCache = cache;
         var leftover = ILocalImageCache.TempPath(imageCache.GetStoragePath(Guid.NewGuid(), "preview"));
         Directory.CreateDirectory(Path.GetDirectoryName(leftover)!);
@@ -622,7 +589,7 @@ public class ImageCacheTaskTests
         // A preview row now expects a .webm under its storage id, so the animated WebP
         // written there before is stale even though its storage id is still referenced.
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         ILocalImageCache imageCache = cache;
 
         var preview = new CachedImage { Code = "ABC-123", Role = "scene", Index = 1, Variant = "preview", StorageId = Guid.NewGuid() };
@@ -661,7 +628,7 @@ public class ImageCacheTaskTests
         // The movie itself is still tracked, but its poster.jpg was deleted on disk — the stale
         // CachedImages row/file must be pruned even though the code stays live.
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         var storageId = Guid.NewGuid();
         await factory.AddRangeAsync(
             new Movie { Code = "ABC-123" },
@@ -687,7 +654,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_DeoVrThumbnailOfAMovieWhoseFanartIsGone_IsPruned()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         var row = new CachedImage { Code = "ABC-123", Role = DeoVrThumbnailService.CacheRole, Variant = DeoVrThumbnailService.CacheVariant, StorageId = Guid.NewGuid() };
         await factory.AddRangeAsync(new Movie { Code = "ABC-123" }, row);
         var path = ((ILocalImageCache)cache).GetStoragePath(row);
@@ -706,7 +673,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_ExtrafanartBeyondCurrentLiveCount_IsPruned()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         await factory.AddRangeAsync(
             new Movie { Code = "ABC-123" },
             new CachedImage { Code = "ABC-123", Role = LocalImageCacheService.RoleExtraFanart, Index = 0, Variant = "thumb", StorageId = Guid.NewGuid() },
@@ -729,7 +696,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_SceneHighlightAndApexRowsOfDeletedItems_ArePruned_AndLiveOnesKept()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         int liveScene, liveHighlight, liveApex;
         using (var db = factory.CreateDbContext())
         {
@@ -763,7 +730,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_ExtrafanartFolderIsListedOncePerMovie_NotOncePerImage()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         await factory.AddAsync(new Movie { Code = "ABC-123" });
 
         var localLibraryClient = CreateLocalLibraryClient();
@@ -786,7 +753,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_PrunesMoreOrphanedRowsThanOneDeleteBatch()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         using (var db = factory.CreateDbContext())
         {
             db.Movies.Add(new Movie { Code = "KEEP-001" });
@@ -811,7 +778,7 @@ public class ImageCacheTaskTests
         // A Missing movie with a remote or custom cropped poster has SourceUrl set.
         // It has no local source file, but must NEVER be pruned as sourceless by ImageCacheTask.
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         var storageId = Guid.NewGuid();
         await factory.AddRangeAsync(
             new Movie { Code = "MISSING-001", Status = MovieStatus.Missing },
@@ -845,7 +812,7 @@ public class ImageCacheTaskTests
     {
         // When configured media library roots are unmounted/offline, sourceless images must not be wiped.
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         var storageId = Guid.NewGuid();
         await factory.AddRangeAsync(
             new Movie { Code = "ABC-123" },
@@ -881,7 +848,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_DriveInAGroupFolderIsOffline_KeepsOnlyItsMoviesImages()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         var kept = new HashSet<Guid>();
         using (var db = factory.CreateDbContext())
         {
@@ -921,7 +888,7 @@ public class ImageCacheTaskTests
         // Regression for #300: an image converted, or a preview still being encoded, while the cleanup runs isn't among the rows
         // it read, and used to be deleted as unreferenced.
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         ILocalImageCache imageCache = cache;
         await factory.AddAsync(new Movie { Code = "ABC-123" });
         var converted = cache.GetStoragePath(Guid.NewGuid());
@@ -945,7 +912,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_KeepsTheImagesOfAnActorAndAMovieAddedDuringTheRun()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         await factory.AddRangeAsync(new Movie { Code = "ABC-123" }, new Actor { FirstName = "First" });
         var actorImages = Substitute.For<IActorImageCacheService>();
         actorImages.GetOrCreateBothAsync(default, default).ReturnsForAnyArgs(_ =>
@@ -976,7 +943,7 @@ public class ImageCacheTaskTests
     {
         // More rows than one cleanup batch, alternating live and orphaned: each is judged, and only the live ones' files stay.
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         var rows = Enumerable.Range(0, 2300)
             .Select(i => new CachedImage { Code = i % 2 == 0 ? "ABC-123" : "GONE-001", Role = "poster", Index = i, Variant = "full", StorageId = Guid.NewGuid() })
             .ToList();
@@ -1003,7 +970,7 @@ public class ImageCacheTaskTests
     {
         var merge = new BeforeDeleteInterceptor("ActorImages");
         using var factory = new TestDbContextFactory(merge);
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         var target = new Actor { FirstName = "Target" };
         var moved = new ActorImage { ActorId = 9999, SourceMovieCode = "custom", Variant = "thumb", StorageId = Guid.NewGuid(), SourceStorageId = Guid.NewGuid(), SourceExtension = ".jpg" };
         var orphan = new ActorImage { ActorId = 9998, SourceMovieCode = "custom", Variant = "thumb", StorageId = Guid.NewGuid(), SourceStorageId = Guid.NewGuid(), SourceExtension = ".jpg" };
@@ -1032,7 +999,7 @@ public class ImageCacheTaskTests
     {
         var reconvert = new BeforeDeleteInterceptor("CachedImages");
         using var factory = new TestDbContextFactory(reconvert);
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         var image = new CachedImage { Code = "GONE-001", Role = "poster", Variant = "thumb", StorageId = Guid.NewGuid(), UpdatedAt = DateTime.UtcNow.AddDays(-1) };
         await factory.AddAsync(image);
         var path = cache.GetStoragePath(image.StorageId);
@@ -1056,7 +1023,7 @@ public class ImageCacheTaskTests
     public async Task RunAsync_CancelledDuringTheFileSweep_EndsAsCancelled_NotAsFinished()
     {
         using var factory = new TestDbContextFactory();
-        using var cache = new TempCacheRoot();
+        using var cache = new TempImageCache { CreatesShardFolders = true };
         using var cts = new CancellationTokenSource();
         var stray = cache.GetStoragePath(Guid.NewGuid());
         await WriteOldFileAsync(stray, "stray");

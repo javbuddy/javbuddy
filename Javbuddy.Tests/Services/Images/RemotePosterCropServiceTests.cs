@@ -13,17 +13,7 @@ public class RemotePosterCropServiceTests : IDisposable
 {
     private const string CoverUrl = "https://example.test/cover.jpg";
 
-    private sealed class TempCache : ILocalImageCache
-    {
-        public string RootPath { get; } = Path.Combine(Path.GetTempPath(), "javbuddy-posterCrop-tests-" + Guid.NewGuid().ToString("N"));
-        public int QualityFull => 90;
-        public int QualityThumb => 75;
-        public ImageCacheSettings Settings { get; set; } = ImageCacheSettings.Default;
-
-        public string GetStoragePath(Guid storageId) => Path.Combine(RootPath, storageId.ToString("N") + ".webp");
-    }
-
-    private readonly TempCache cache = new();
+    private readonly TempImageCache cache = new(Path.Combine(Path.GetTempPath(), "javbuddy-posterCrop-tests-" + Guid.NewGuid().ToString("N"))) { FlatLayout = true };
     private readonly MemoryCache memoryCache = new(new MemoryCacheOptions());
     private readonly TestDbContextFactory factory = new();
     private readonly IImageCacheMaintenanceService maintenance = Substitute.For<IImageCacheMaintenanceService>();
@@ -32,7 +22,7 @@ public class RemotePosterCropServiceTests : IDisposable
     {
         factory.Dispose();
         memoryCache.Dispose();
-        if (Directory.Exists(cache.RootPath)) Directory.Delete(cache.RootPath, recursive: true);
+        cache.Dispose();
         GC.SuppressFinalize(this);
     }
 
