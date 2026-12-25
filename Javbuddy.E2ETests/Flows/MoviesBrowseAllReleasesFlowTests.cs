@@ -115,7 +115,7 @@ public class MoviesBrowseAllReleasesFlowTests
         await historyRow.GetByRole(AriaRole.Button, new() { Name = "Purge history for HIST-901" }).ClickAsync();
         await page.GetByRole(AriaRole.Dialog).GetByRole(AriaRole.Button, new() { Name = "Delete", Exact = true }).ClickAsync();
         await Expect(page.GetByText("No deleted movies recorded.")).ToBeVisibleAsync();
-        await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+        await page.AssertNoBlazorErrorAsync();
         Assert.Empty(errors);
     }
 
@@ -163,7 +163,7 @@ public class MoviesBrowseAllReleasesFlowTests
         await Expect(page.Locator(".movies-grid")).ToBeVisibleAsync();
         await Expect(page.Locator(".movies-grid .poster-card")).ToHaveCountAsync(2);
         await Expect(page.Locator(".missing-poster-card")).ToHaveCountAsync(0);
-        await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 
     [Fact]
@@ -197,7 +197,7 @@ public class MoviesBrowseAllReleasesFlowTests
         await Expect(page.Locator(".movies-grid")).ToBeHiddenAsync();
         await page.GotoInteractiveAsync("/");
         await Expect(page.Locator(".missing-poster-card")).ToHaveCountAsync(3);
-        await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 
     /// <summary>Seeds one owned movie, the r18.dev enabled flag and a small dump under a code

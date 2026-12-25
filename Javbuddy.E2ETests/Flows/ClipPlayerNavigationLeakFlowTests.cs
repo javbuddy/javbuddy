@@ -51,6 +51,6 @@ public class ClipPlayerNavigationLeakFlowTests(E2EFixture fixture)
         await page.Keyboard.PressAsync("f");
 
         await page.WaitForFunctionAsync("() => document.fullscreenElement !== null");
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 }

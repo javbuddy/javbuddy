@@ -43,7 +43,7 @@ public class ActorPhotoGalleryLoadMoreFlowTests(E2EFixture fixture)
             await page.Locator(".actor-photo-gallery-sentinel").ScrollIntoViewIfNeededAsync();
             await Expect(tiles).ToHaveCountAsync(600);
 
-            await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+            await page.AssertNoBlazorErrorAsync();
             Assert.Empty(errors);
         }
         finally

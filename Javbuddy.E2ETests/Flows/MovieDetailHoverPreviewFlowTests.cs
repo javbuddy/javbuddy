@@ -113,7 +113,7 @@ public class MovieDetailHoverPreviewFlowTests(E2EFixture fixture)
         await page.Mouse.MoveAsync(5, 5);
 
         await Expect(page.Locator(".movie-scenes video")).ToHaveCountAsync(0);
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 
     [Fact]
@@ -137,7 +137,7 @@ public class MovieDetailHoverPreviewFlowTests(E2EFixture fixture)
         await page.Mouse.MoveAsync(5, 5);
 
         await Expect(page.Locator(".movie-scenes video")).ToHaveCountAsync(0);
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 
     [Fact]
@@ -167,6 +167,6 @@ public class MovieDetailHoverPreviewFlowTests(E2EFixture fixture)
 
         await Expect(card).ToBeHiddenAsync();
         await Expect(page.Locator(".movie-scenes-timeline-apex-popover video")).ToHaveCountAsync(0);
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 }

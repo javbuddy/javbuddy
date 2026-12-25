@@ -94,7 +94,7 @@ public class GalleryLightboxZoomFlowTests(E2EFixture fixture)
             await Expect(image).Not.ToHaveClassAsync(IsZoomed);
             Assert.Equal(1, await ScaleAsync(image));
             await Expect(zoomOut).ToBeDisabledAsync();
-            await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {

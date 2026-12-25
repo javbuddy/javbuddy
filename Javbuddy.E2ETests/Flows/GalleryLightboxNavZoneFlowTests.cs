@@ -63,7 +63,7 @@ public class GalleryLightboxNavZoneFlowTests(E2EFixture fixture)
             // Below the image is still backdrop — dismisses the lightbox.
             await page.Mouse.ClickAsync(box.X + box.Width / 2, box.Y + box.Height + 20);
             await Expect(page.Locator(".gallery-lightbox")).ToHaveCountAsync(0);
-            await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {

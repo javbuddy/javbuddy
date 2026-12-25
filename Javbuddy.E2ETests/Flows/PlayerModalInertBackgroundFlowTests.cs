@@ -67,7 +67,7 @@ public class PlayerModalInertBackgroundFlowTests
         await Expect(page.Locator("[inert]")).ToHaveCountAsync(0);
         await play.FocusAsync();
         await Expect(play).ToBeFocusedAsync();
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 
     // Edit in the clip player swaps it for the editor's player in one render: the clip player's
@@ -90,7 +90,7 @@ public class PlayerModalInertBackgroundFlowTests
         var sceneCard = page.Locator(".movie-scenes-card button.movie-scenes-play");
         await sceneCard.EvaluateAsync("b => b.focus()");
         await Expect(sceneCard).Not.ToBeFocusedAsync();
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 
     // Space plays and pauses the editor's player even after a click on one of its buttons, rather than
@@ -113,7 +113,7 @@ public class PlayerModalInertBackgroundFlowTests
         await page.WaitForFunctionAsync($"() => document.querySelector('video.video-player-video').paused === {(!paused).ToString().ToLowerInvariant()}");
         await page.WaitForTimeoutAsync(300);
         await Expect(favorite).ToHaveAttributeAsync("aria-pressed", "true");
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 
     private async Task<Movie> SeedMovieWithSceneAsync(string code)

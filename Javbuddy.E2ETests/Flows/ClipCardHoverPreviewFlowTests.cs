@@ -182,7 +182,7 @@ public class ClipCardHoverPreviewFlowTests(E2EFixture fixture)
         await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex(@"/movies/tags$"));
         await page.WaitForTimeoutAsync(1000);
 
-        await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+        await page.AssertNoBlazorErrorAsync();
         Assert.Equal(0, await page.Locator("[data-hover-bound]").CountAsync());
     }
 }

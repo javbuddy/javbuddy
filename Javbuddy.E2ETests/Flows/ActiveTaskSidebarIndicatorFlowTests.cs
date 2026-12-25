@@ -58,7 +58,7 @@ public class ActiveTaskSidebarIndicatorFlowTests
                 Assert.InRange(Math.Abs(buttonBounds.Y + buttonBounds.Height - height), 0, 1);
             }
 
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
 
             lookupGate.SetResult();
             await Expect(indicator).ToBeHiddenAsync(new() { Timeout = 30_000 });

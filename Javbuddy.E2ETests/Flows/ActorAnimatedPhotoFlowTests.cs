@@ -83,7 +83,7 @@ public class ActorAnimatedPhotoFlowTests
             var ranged = await page.APIRequest.GetAsync(src!, new() { Headers = new Dictionary<string, string> { ["Range"] = "bytes=0-99" } });
             Assert.Equal(206, ranged.Status);
             Assert.Equal("video/webm", ranged.Headers["content-type"]);
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
 
             // The Photos page's tiles play the same way.
             await page.GotoInteractiveAsync("/actors/photos");
@@ -92,7 +92,7 @@ public class ActorAnimatedPhotoFlowTests
             await photosVideoTile.HoverAsync();
             await page.WaitForFunctionAsync(
                 "() => { const v = document.querySelector('.animated-photo-live video'); return v && !v.error && v.readyState >= 2 && !v.paused; }");
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {

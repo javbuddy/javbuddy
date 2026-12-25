@@ -78,7 +78,7 @@ public class CoverCropStraightenFlowTests
             // Reset restores the unrotated layout.
             await modal.Locator(".cropper-toolbar > .btn-tool", new() { HasTextString = "Reset" }).ClickAsync();
             await Expect(image).ToHaveCSSAsync("transform", "none");
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {
@@ -158,7 +158,7 @@ public class CoverCropStraightenFlowTests
             await zoom.FillAsync("1.5");
             await modal.Locator(".crop-save-btn").ClickAsync();
             await Expect(modal).Not.ToBeVisibleAsync();
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {

@@ -41,7 +41,7 @@ public class LocalTrickplayFlowTests
 
             await page.WaitForFunctionAsync(
                 $"() => document.querySelector('.scrub-bar-thumb').dataset.sheet === '{tileUrl}'");
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {

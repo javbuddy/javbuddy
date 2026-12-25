@@ -277,7 +277,7 @@ public class ActorPhotosLoadingTests(E2EFixture fixture)
 
             await test(page, actor.FirstName!, photoRequests);
 
-            await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+            await page.AssertNoBlazorErrorAsync();
             Assert.Empty(errors);
         }
         finally

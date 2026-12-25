@@ -60,7 +60,7 @@ public class PlayerChromeOverlayFlowTests
             Assert.Equal(0, fsArea.Y, 1);
             Assert.Equal(viewport.Height, fsArea.Y + fsArea.Height, 1);
             Assert.True(fsScrub.Y >= fsArea.Y && fsScrub.Y + fsScrub.Height <= fsArea.Y + fsArea.Height + 1, "scrub bar overlays the fullscreen video");
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {

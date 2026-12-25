@@ -77,4 +77,9 @@ public static class PlaywrightExtensions
             await Task.Delay(50);
         }
     }
+
+    /// <summary>Checks that Blazor's error bar isn't showing, i.e. that no unhandled exception has broken the page's
+    /// circuit.</summary>
+    public static Task AssertNoBlazorErrorAsync(this IPage page) =>
+        Assertions.Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
 }

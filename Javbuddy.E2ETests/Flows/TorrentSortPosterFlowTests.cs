@@ -70,7 +70,7 @@ public class TorrentSortPosterFlowTests(E2EFixture fixture)
             var previewPoster = page.Locator(".sort-preview-thumb");
             await Expect(previewPoster).ToHaveCSSAsync("object-fit", expectedFit);
             await page.WaitForFunctionAsync("() => document.querySelector('.sort-preview-thumb')?.naturalWidth === 600");
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
             Assert.Empty(pageErrors);
         }
         finally

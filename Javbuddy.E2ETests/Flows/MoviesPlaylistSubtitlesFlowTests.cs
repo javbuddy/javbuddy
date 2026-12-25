@@ -92,7 +92,7 @@ public class MoviesPlaylistSubtitlesFlowTests
                 await page.Locator(".video-player-modal-backdrop").PressAsync(step < 2 ? "n" : "p");
                 await Expect(page.Locator(".video-player-modal-code")).Not.ToHaveTextAsync(code);
             }
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {

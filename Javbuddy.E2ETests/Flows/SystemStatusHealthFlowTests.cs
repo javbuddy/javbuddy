@@ -70,6 +70,6 @@ public class SystemStatusHealthFlowTests
         var first = await uptime.TextContentAsync();
 
         await Expect(uptime).Not.ToHaveTextAsync(first!);
-        await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+        await page.AssertNoBlazorErrorAsync();
     }
 }

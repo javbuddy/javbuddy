@@ -61,7 +61,7 @@ public class MovieDetailActionsFlowTests
             await filterBtn.ClickAsync();
             var genreFilterDropdownBtn = page.GetByRole(AriaRole.Button, new() { Name = "Genre (1)" });
             await Expect(genreFilterDropdownBtn).ToBeVisibleAsync();
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {
@@ -167,7 +167,7 @@ public class MovieDetailActionsFlowTests
             await filterBtn.ClickAsync();
             var studioFilterDropdownBtn = page.GetByRole(AriaRole.Button, new() { Name = "Studio (1)" });
             await Expect(studioFilterDropdownBtn).ToBeVisibleAsync();
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {
@@ -224,7 +224,7 @@ public class MovieDetailActionsFlowTests
             await applyBtn.ClickAsync();
 
             await Expect(page.Locator(".modal-shell-backdrop")).ToHaveCountAsync(0);
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
 
             await using var db = await fixture.DbFactory.CreateDbContextAsync();
             var reloaded = await db.Movies.SingleAsync(m => m.Id == movie.Id);
@@ -291,7 +291,7 @@ public class MovieDetailActionsFlowTests
             await cover.ClickAsync();
             await Expect(page.Locator(".image-lightbox-backdrop")).ToBeVisibleAsync();
 
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {

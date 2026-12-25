@@ -62,7 +62,7 @@ public class TrickplaySheetSwitchFlowTests
 
             releaseSheet1.TrySetResult();
             await page.WaitForFunctionAsync($"() => document.querySelector('.scrub-bar-thumb').dataset.sheet?.endsWith('/{identity}/1.webp')");
-            await Expect(page.Locator("#blazor-error-ui")).ToBeHiddenAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {

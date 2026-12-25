@@ -115,7 +115,7 @@ public class MovieCleanupFlowTests
             await Expect(page.Locator(".cleanup-stat-reviewed .cleanup-stat-value")).ToHaveTextAsync("1");
             await Expect(page.Locator(".cleanup-summary-kept .cleanup-summary-item")).ToHaveCountAsync(1);
             await Expect(page.Locator(".cleanup-summary-kept")).ToContainTextAsync(skippedCode!.Trim());
-            await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+            await page.AssertNoBlazorErrorAsync();
 
             await page.Locator(".cleanup-finish-btn").ClickAsync();
 
@@ -163,7 +163,7 @@ public class MovieCleanupFlowTests
             await Expect(page.Locator(".cleanup-scope")).ToContainTextAsync(actor.DisplayName);
             await Expect(page.Locator(".cleanup-eligible-pill")).ToHaveTextAsync("2 eligible");
             await Expect(page.Locator(".cleanup-code")).ToHaveTextAsync(new Regex("^E2E-SCOPE-[12]$"));
-            await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+            await page.AssertNoBlazorErrorAsync();
 
             await page.Locator(".cleanup-scope-clear").WaitForInteractiveAsync();
             await page.Locator(".cleanup-scope-clear").ClickAsync();
@@ -216,7 +216,7 @@ public class MovieCleanupFlowTests
 
             await Expect(page.Locator("h1.cleanup-page-title")).ToHaveTextAsync("Review");
             await Expect(page.Locator(".cleanup-delete-btn")).ToHaveCountAsync(0);
-            await Expect(page.Locator("#blazor-error-ui")).Not.ToBeVisibleAsync();
+            await page.AssertNoBlazorErrorAsync();
         }
         finally
         {
