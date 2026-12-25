@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+### Changed
+
+- **Import actors names its source as text.** The **Source** dropdown had a single entry, Local Library, so it is now shown as plain text. Scanning and importing work as before.
+
 ## [0.19.1] - 2026-12-25
 
 **Updating from 0.19.0** needs no changes, and the database stays as it is. Coming from 0.18.0 or earlier, read the [0.19.0 note](#0190---2026-12-25) first. If you removed scenes from a movie on 0.19.0, its runtime is still the old one; see below for how to correct it.

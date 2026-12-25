@@ -95,7 +95,7 @@ public class UserJobLauncherTests
     [InlineData(true)]
     public async Task CancelAndShutdown_BothStopTheJob_AndKeepTheCandidates(bool shutdown)
     {
-        actors.ScanAsync(Arg.Any<ActorDiscoverySource>(), Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
+        actors.ScanFromMoviesAsync(Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
             .Returns(new ActorScanResult(1, 0, [DiscoveredActorCandidate.FromName("Araki Noa", "SIVR-505")]));
         actors.ImportCandidatesAsync(Arg.Any<IReadOnlyList<DiscoveredActorCandidate>>(), Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
             .Returns(async call =>
@@ -104,7 +104,7 @@ public class UserJobLauncherTests
                 return new ActorImportResult(0, 0, [], []);
             });
         var scanned = Ended(import);
-        import.TryScan(ActorDiscoverySource.LocalLibrary);
+        import.TryScan();
         await scanned;
         // Only Candidates holds them, so an imported one's thumbnail isn't kept.
         Assert.Equal(1, import.ScanResult!.TotalFound);
@@ -125,7 +125,7 @@ public class UserJobLauncherTests
         // Once the application is stopping the runner drops the job, which must not leave the launcher busy.
         if (!shutdown) return;
         var dropped = Ended(import);
-        Assert.True(import.TryScan(ActorDiscoverySource.LocalLibrary));
+        Assert.True(import.TryScan());
         await dropped;
         Assert.False(import.IsRunning);
     }

@@ -34,7 +34,7 @@ public class ActorImportTests : BunitContext
         var scan = new TaskCompletionSource<ActorScanResult>();
         var import = new TaskCompletionSource<ActorImportResult>();
         var tokens = new List<CancellationToken>();
-        discoveryService.ScanAsync(ActorDiscoverySource.LocalLibrary, Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
+        discoveryService.ScanFromMoviesAsync(Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
             .Returns(call => { tokens.Add(call.Arg<CancellationToken>()); return scan.Task; });
         discoveryService.ImportCandidatesAsync(Arg.Any<IReadOnlyList<DiscoveredActorCandidate>>(), Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
             .Returns(call => { tokens.Add(call.Arg<CancellationToken>()); return import.Task; });
@@ -73,9 +73,7 @@ public class ActorImportTests : BunitContext
         var cut = Render<ActorImport>();
 
         Assert.Contains("Import actors from your movies", cut.Markup);
-        var sourceSelect = cut.Find("select#import-source-select");
-        Assert.NotNull(sourceSelect);
-        Assert.Contains("Local Library (.nfo / filesystem)", sourceSelect.TextContent);
+        Assert.Contains("Local Library (.nfo / filesystem)", cut.Find("#import-source").TextContent);
 
         var button = cut.Find("button.import-btn");
         Assert.Contains("Scan Local Library for Actors", button.TextContent);
@@ -95,7 +93,7 @@ public class ActorImportTests : BunitContext
         candidate2.Source = "Local (cast)";
 
         var discoveryService = Substitute.For<IActorDiscoveryService>();
-        discoveryService.ScanAsync(ActorDiscoverySource.LocalLibrary, Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
+        discoveryService.ScanFromMoviesAsync(Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
             .Returns(new ActorScanResult(
                 TotalFound: 5,
                 AlreadyTracked: 3,
@@ -108,7 +106,7 @@ public class ActorImportTests : BunitContext
         await cut.InvokeAsync(() => scanButton.Click());
         cut.WaitForElement("table.candidate-table");
 
-        await discoveryService.Received(1).ScanAsync(ActorDiscoverySource.LocalLibrary, Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>());
+        await discoveryService.Received(1).ScanFromMoviesAsync(Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>());
 
         Assert.Contains("5 actors", cut.Markup);
         Assert.Contains("3 already tracked", cut.Markup);
@@ -138,7 +136,7 @@ public class ActorImportTests : BunitContext
         var candidate2 = DiscoveredActorCandidate.FromName("Mikami Yua", "ABP-123");
 
         var discoveryService = Substitute.For<IActorDiscoveryService>();
-        discoveryService.ScanAsync(ActorDiscoverySource.LocalLibrary, Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
+        discoveryService.ScanFromMoviesAsync(Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
             .Returns(new ActorScanResult(
                 TotalFound: 2,
                 AlreadyTracked: 0,
@@ -180,7 +178,7 @@ public class ActorImportTests : BunitContext
         var candidate2 = DiscoveredActorCandidate.FromName("Mikami Yua", "ABP-123");
 
         var discoveryService = Substitute.For<IActorDiscoveryService>();
-        discoveryService.ScanAsync(ActorDiscoverySource.LocalLibrary, Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
+        discoveryService.ScanFromMoviesAsync(Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
             .Returns(new ActorScanResult(
                 TotalFound: 2,
                 AlreadyTracked: 0,
@@ -214,7 +212,7 @@ public class ActorImportTests : BunitContext
     {
         var candidate = DiscoveredActorCandidate.FromName("Duplicate Actor", "ABC-123");
         var discoveryService = Substitute.For<IActorDiscoveryService>();
-        discoveryService.ScanAsync(ActorDiscoverySource.LocalLibrary, Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
+        discoveryService.ScanFromMoviesAsync(Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
             .Returns(new ActorScanResult(1, 0, [candidate]));
         discoveryService.ImportCandidatesAsync(Arg.Any<IReadOnlyList<DiscoveredActorCandidate>>(), Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
             .Returns(new ActorImportResult(
@@ -238,7 +236,7 @@ public class ActorImportTests : BunitContext
     public async Task EachNotice_ClosesOnItsOwn_AndStaysClosedOnARevisit()
     {
         var discoveryService = Substitute.For<IActorDiscoveryService>();
-        discoveryService.ScanAsync(ActorDiscoverySource.LocalLibrary, Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
+        discoveryService.ScanFromMoviesAsync(Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
             .Returns(new ActorScanResult(1, 0, [DiscoveredActorCandidate.FromName("Duplicate Actor", "ABC-123")]));
         discoveryService.ImportCandidatesAsync(Arg.Any<IReadOnlyList<DiscoveredActorCandidate>>(), Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
             .Returns(new ActorImportResult(0, 0, [], [new ActorImportFailure("Duplicate Actor", "Already exists.")]));
@@ -269,7 +267,7 @@ public class ActorImportTests : BunitContext
         candidate.ThumbnailDataUrl = "data:image/webp;base64,UklGRk...";
 
         var discoveryService = Substitute.For<IActorDiscoveryService>();
-        discoveryService.ScanAsync(ActorDiscoverySource.LocalLibrary, Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
+        discoveryService.ScanFromMoviesAsync(Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
             .Returns(new ActorScanResult(
                 TotalFound: 1,
                 AlreadyTracked: 0,
@@ -293,7 +291,7 @@ public class ActorImportTests : BunitContext
         var candidate = DiscoveredActorCandidate.FromName("Mikami Yua", "ABP-123");
 
         var discoveryService = Substitute.For<IActorDiscoveryService>();
-        discoveryService.ScanAsync(ActorDiscoverySource.LocalLibrary, Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
+        discoveryService.ScanFromMoviesAsync(Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
             .Returns(new ActorScanResult(
                 TotalFound: 1,
                 AlreadyTracked: 0,
@@ -315,7 +313,7 @@ public class ActorImportTests : BunitContext
     {
         var tcs = new TaskCompletionSource<ActorScanResult>();
         var discoveryService = Substitute.For<IActorDiscoveryService>();
-        discoveryService.ScanAsync(ActorDiscoverySource.LocalLibrary, Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
+        discoveryService.ScanFromMoviesAsync(Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
             .Returns(async callInfo =>
             {
                 var ct = callInfo.Arg<CancellationToken>();
@@ -345,7 +343,7 @@ public class ActorImportTests : BunitContext
     {
         var candidate = DiscoveredActorCandidate.FromName("Araki Noa", "SIVR-505");
         var discoveryService = Substitute.For<IActorDiscoveryService>();
-        discoveryService.ScanAsync(ActorDiscoverySource.LocalLibrary, Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
+        discoveryService.ScanFromMoviesAsync(Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
             .Returns(new ActorScanResult(1, 0, [candidate]));
 
         var tcs = new TaskCompletionSource<ActorImportResult>();
@@ -382,7 +380,7 @@ public class ActorImportTests : BunitContext
         var candidate1 = DiscoveredActorCandidate.FromName("Araki Noa", "SIVR-505");
         var candidate2 = DiscoveredActorCandidate.FromName("Mikami Yua", "ABP-123");
         var discoveryService = Substitute.For<IActorDiscoveryService>();
-        discoveryService.ScanAsync(ActorDiscoverySource.LocalLibrary, Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
+        discoveryService.ScanFromMoviesAsync(Arg.Any<IProgress<TaskProgress>>(), Arg.Any<CancellationToken>())
             .Returns(new ActorScanResult(2, 0, [candidate1, candidate2]));
 
         var tcs = new TaskCompletionSource<ActorImportResult>();

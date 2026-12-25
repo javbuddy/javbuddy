@@ -13,7 +13,7 @@ namespace Javbuddy.Tests.Services.Actors;
 public class ActorDiscoveryServiceTests
 {
     [Fact]
-    public async Task DiscoverFromMoviesAsync_DiscoversNewActorsWithJapaneseKanjiAndDownloadsRemoteImageAtImportTime()
+    public async Task ScanThenImport_DiscoversNewActorsWithJapaneseKanjiAndDownloadsRemoteImageAtImportTime()
     {
         using var factory = new TestDbContextFactory();
         await using (var db = await factory.CreateDbContextAsync())
@@ -42,13 +42,14 @@ public class ActorDiscoveryServiceTests
             .Returns(("/cache/thumb.webp", "/cache/full.webp"));
 
         var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
-        var result = await service.DiscoverFromMoviesAsync();
+        var scan = await service.ScanFromMoviesAsync();
+        var result = await service.ImportCandidatesAsync(scan.Candidates);
 
-        Assert.Equal(1, result.Found);
-        Assert.Equal(0, result.AlreadyTracked);
-        Assert.Equal(1, result.Added);
-        Assert.Equal(1, result.ImagesFound);
-        Assert.Equal(["Araki Noa"], result.DiscoveredNames);
+        Assert.Equal(1, scan.TotalFound);
+        Assert.Equal(0, scan.AlreadyTracked);
+        Assert.Equal(1, result.ImportedCount);
+        Assert.Equal(1, result.ImagesCached);
+        Assert.Equal(["Araki Noa"], result.ImportedNames);
 
         await using var verifyDb = await factory.CreateDbContextAsync();
         var actor = await verifyDb.Actors.Include(a => a.MovieActors).SingleAsync();
@@ -63,7 +64,7 @@ public class ActorDiscoveryServiceTests
     }
 
     [Fact]
-    public async Task DiscoverFromMoviesAsync_DoesNotDuplicateExistingActorMatchedByJapaneseName_AndEnrichesMissingMetadata()
+    public async Task ScanFromMoviesAsync_DoesNotDuplicateExistingActorMatchedByJapaneseName_AndEnrichesMissingMetadata()
     {
         using var factory = new TestDbContextFactory();
         await using (var db = await factory.CreateDbContextAsync())
@@ -91,11 +92,11 @@ public class ActorDiscoveryServiceTests
             .Returns(((string?)null, (string?)null));
 
         var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
-        var result = await service.DiscoverFromMoviesAsync();
+        var scan = await service.ScanFromMoviesAsync();
 
-        Assert.Equal(1, result.Found);
-        Assert.Equal(1, result.AlreadyTracked);
-        Assert.Equal(0, result.Added);
+        Assert.Equal(1, scan.TotalFound);
+        Assert.Equal(1, scan.AlreadyTracked);
+        Assert.Empty(scan.Candidates);
 
         await using var verifyDb = await factory.CreateDbContextAsync();
         var actor = await verifyDb.Actors.Include(a => a.MovieActors).SingleAsync();
@@ -106,7 +107,7 @@ public class ActorDiscoveryServiceTests
     }
 
     [Fact]
-    public async Task DiscoverFromMoviesAsync_DoesNotDownloadRemoteImage_WhenLocalActorImageFileExists()
+    public async Task ScanThenImport_DoesNotDownloadRemoteImage_WhenLocalActorImageFileExists()
     {
         using var factory = new TestDbContextFactory();
         await using (var db = await factory.CreateDbContextAsync())
@@ -133,17 +134,18 @@ public class ActorDiscoveryServiceTests
             .Returns(("/cache/thumb.webp", "/cache/full.webp"));
 
         var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
-        var result = await service.DiscoverFromMoviesAsync();
+        var scan = await service.ScanFromMoviesAsync();
+        var result = await service.ImportCandidatesAsync(scan.Candidates);
 
-        Assert.Equal(1, result.Added);
-        Assert.Equal(1, result.ImagesFound);
+        Assert.Equal(1, result.ImportedCount);
+        Assert.Equal(1, result.ImagesCached);
 
         // Remote download should NOT be called when local image exists
         await imageCacheService.DidNotReceive().DownloadAndCacheRemoteImageAsync(Arg.Any<int>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
-    public async Task DiscoverFromMoviesAsync_MatchesExistingActorByAlias_DoesNotCreateDuplicate()
+    public async Task ScanFromMoviesAsync_MatchesExistingActorByAlias_DoesNotCreateDuplicate()
     {
         using var factory = new TestDbContextFactory();
         await using (var db = await factory.CreateDbContextAsync())
@@ -166,10 +168,10 @@ public class ActorDiscoveryServiceTests
             .Returns(((string?)null, (string?)null));
 
         var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
-        var result = await service.DiscoverFromMoviesAsync();
+        var scan = await service.ScanFromMoviesAsync();
 
-        Assert.Equal(1, result.AlreadyTracked);
-        Assert.Equal(0, result.Added);
+        Assert.Equal(1, scan.AlreadyTracked);
+        Assert.Empty(scan.Candidates);
 
         await using var verifyDb = await factory.CreateDbContextAsync();
         var actors = await verifyDb.Actors.ToListAsync();
@@ -383,7 +385,7 @@ public class ActorDiscoveryServiceTests
     }
 
     [Fact]
-    public async Task ScanAsync_WithLocalLibrarySource_ReturnsLocalLibraryCandidates()
+    public async Task ScanFromMoviesAsync_CastNameWithoutNfoEntry_ReturnsACastCandidate()
     {
         using var factory = new TestDbContextFactory();
         await using (var db = await factory.CreateDbContextAsync())
@@ -401,7 +403,7 @@ public class ActorDiscoveryServiceTests
         var imageCacheService = Substitute.For<IActorImageCacheService>();
         var service = TestServices.ActorDiscoveryService(factory, localLibraryClient, localLibraryClient, imageCacheService);
 
-        var scan = await service.ScanAsync(ActorDiscoverySource.LocalLibrary);
+        var scan = await service.ScanFromMoviesAsync();
 
         Assert.Equal(1, scan.TotalFound);
         var candidate = Assert.Single(scan.Candidates);

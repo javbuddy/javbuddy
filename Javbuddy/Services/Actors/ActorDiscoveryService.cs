@@ -9,14 +9,6 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Javbuddy.Services.Actors;
 
-public record ActorDiscoveryResult(
-    int Found,
-    int AlreadyTracked,
-    int Added,
-    int ActorsScanned,
-    int ImagesFound,
-    IReadOnlyList<string> DiscoveredNames);
-
 public record ActorScanResult(
     int TotalFound,
     int AlreadyTracked,
@@ -33,30 +25,16 @@ public record ActorImportFailure(string ActorName, string Reason);
 
 public record ActorImageImportFailure(string ActorName, string ImagePath, string Reason);
 
-public enum ActorDiscoverySource
-{
-    LocalLibrary
-}
-
 public interface IActorDiscoveryService
 {
     Task<ActorScanResult> ScanFromMoviesAsync(IProgress<TaskProgress>? progress = null, CancellationToken ct = default);
-    Task<ActorScanResult> ScanFromMoviesAsync(CancellationToken ct) => ScanFromMoviesAsync(null, ct);
-
-    Task<ActorScanResult> ScanAsync(ActorDiscoverySource source = ActorDiscoverySource.LocalLibrary, IProgress<TaskProgress>? progress = null, CancellationToken ct = default)
-        => source == ActorDiscoverySource.LocalLibrary ? ScanFromMoviesAsync(progress, ct) : throw new NotSupportedException($"Discovery source '{source}' is not supported yet.");
-    Task<ActorScanResult> ScanAsync(ActorDiscoverySource source, CancellationToken ct) => ScanAsync(source, null, ct);
 
     Task<ActorImportResult> ImportCandidatesAsync(IReadOnlyList<DiscoveredActorCandidate> candidates, IProgress<TaskProgress>? progress = null, CancellationToken ct = default);
-    Task<ActorImportResult> ImportCandidatesAsync(IReadOnlyList<DiscoveredActorCandidate> candidates, CancellationToken ct) => ImportCandidatesAsync(candidates, null, ct);
 
     /// <summary>Tracks one name from a movie's cast text as a new actor, named exactly as the cast text has it. The
     /// movie's .nfo entry for them, if any, adds their Japanese name and remote photo; a local .actors headshot is
     /// imported too. Fails when the name isn't in the movie's cast or an existing actor already matches it.</summary>
     Task<ActorOperationResult> ImportCastMemberAsync(int movieId, string castName, CancellationToken ct = default);
-
-    Task<ActorDiscoveryResult> DiscoverFromMoviesAsync(IProgress<TaskProgress>? progress = null, CancellationToken ct = default);
-    Task<ActorDiscoveryResult> DiscoverFromMoviesAsync(CancellationToken ct) => DiscoverFromMoviesAsync(null, ct);
 }
 
 public class DiscoveredActorCandidate
@@ -190,20 +168,7 @@ public class ActorDiscoveryService(
     IActorImageCacheService imageCacheService,
     ILogger<ActorDiscoveryService> logger) : IActorDiscoveryService
 {
-    public Task<ActorScanResult> ScanAsync(ActorDiscoverySource source, CancellationToken ct) => ScanAsync(source, null, ct);
-
-    public Task<ActorScanResult> ScanAsync(ActorDiscoverySource source = ActorDiscoverySource.LocalLibrary, IProgress<TaskProgress>? progress = null, CancellationToken ct = default)
-    {
-        return source switch
-        {
-            ActorDiscoverySource.LocalLibrary => ScanFromMoviesAsync(progress, ct),
-            _ => throw new NotSupportedException($"Discovery source '{source}' is not supported yet.")
-        };
-    }
-
     private const int NfoReadConcurrency = 4;
-
-    public Task<ActorScanResult> ScanFromMoviesAsync(CancellationToken ct) => ScanFromMoviesAsync(null, ct);
 
     public async Task<ActorScanResult> ScanFromMoviesAsync(IProgress<TaskProgress>? progress = null, CancellationToken ct = default)
     {
@@ -362,10 +327,6 @@ public class ActorDiscoveryService(
             alreadyTracked,
             pendingCandidates);
     }
-
-    public Task<ActorImportResult> ImportCandidatesAsync(
-        IReadOnlyList<DiscoveredActorCandidate> candidates,
-        CancellationToken ct) => ImportCandidatesAsync(candidates, null, ct);
 
     public async Task<ActorImportResult> ImportCandidatesAsync(
         IReadOnlyList<DiscoveredActorCandidate> candidates,
@@ -545,27 +506,6 @@ public class ActorDiscoveryService(
         var actor = await verifyDb.Actors.AsNoTracking()
             .FirstOrDefaultAsync(a => a.FirstName == candidate.FirstName && a.LastName == candidate.LastName && a.PlaceholderMovieId == null, ct);
         return actor is null ? ActorOperationResult.Fail($"Could not add \"{name}\" as an actor.") : ActorOperationResult.Ok(actor);
-    }
-
-    public Task<ActorDiscoveryResult> DiscoverFromMoviesAsync(CancellationToken ct) => DiscoverFromMoviesAsync(null, ct);
-
-    public async Task<ActorDiscoveryResult> DiscoverFromMoviesAsync(
-        IProgress<TaskProgress>? progress = null,
-        CancellationToken ct = default)
-    {
-        var scanResult = await ScanFromMoviesAsync(progress, ct);
-        var importResult = await ImportCandidatesAsync(scanResult.Candidates, progress, ct);
-
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var allActorsCount = await db.Actors.CountAsync(a => a.PlaceholderMovieId == null, ct);
-
-        return new ActorDiscoveryResult(
-            scanResult.TotalFound,
-            scanResult.AlreadyTracked,
-            importResult.ImportedCount,
-            allActorsCount,
-            importResult.ImagesCached,
-            importResult.ImportedNames);
     }
 
     private async Task<(bool Found, string? MovieCode, string? LocalFilePath)> FindLocalActorImageAsync(DiscoveredActorCandidate candidate, string actorName, CancellationToken ct)

@@ -13,15 +13,10 @@
         <h2 class="import-tips-title">Import Source</h2>
         <div class="row g-3 align-items-center mb-2">
             <div class="col-sm-auto">
-                <label for="import-source-select" class="col-form-label fw-semibold">Source:</label>
+                <span class="col-form-label d-inline-block fw-semibold">Source:</span>
             </div>
             <div class="col-sm-6 col-md-5">
-                <select id="import-source-select"
-                        class="form-select"
-                        @bind="selectedSource"
-                        disabled="@Launcher.IsRunning">
-                    <option value="@ActorDiscoverySource.LocalLibrary">Local Library (.nfo / filesystem)</option>
-                </select>
+                <span id="import-source">Local Library (.nfo / filesystem)</span>
             </div>
             <div class="col-sm-auto d-flex align-items-center gap-2">
                 <button class="btn btn-primary import-btn" @onclick="Scan" disabled="@Launcher.IsRunning">
@@ -284,7 +279,6 @@
 }
 
 @code {
-    private ActorDiscoverySource selectedSource = ActorDiscoverySource.LocalLibrary;
     private readonly SelectionSet<string> selectedKeys = new();
     private ActorScanResult? seenScan;
     private bool disposed;
@@ -316,7 +310,7 @@
         }, Logger, "Refreshing the actor import");
     }
 
-    private void Scan() => Launcher.TryScan(selectedSource);
+    private void Scan() => Launcher.TryScan();
 
     private void ToggleSelectAll(ChangeEventArgs e) =>
         selectedKeys.SetAll(Launcher.Candidates.Select(c => c.Key), e.Value as bool? ?? false);
