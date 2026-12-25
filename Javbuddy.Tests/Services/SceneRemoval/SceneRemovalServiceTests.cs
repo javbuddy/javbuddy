@@ -3,6 +3,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.Common;
 using Javbuddy.Services.Ffmpeg;
 using Javbuddy.Services.Movies;
+using Javbuddy.Services.Nfo;
 using Javbuddy.Services.SceneMedia;
 using Javbuddy.Services.SceneRemoval;
 using Javbuddy.Services.Scenes;
@@ -24,6 +25,7 @@ public sealed class SceneRemovalServiceTests : IDisposable
     private readonly string folder = Directory.CreateTempSubdirectory("javbuddy-tests-").FullName;
     private readonly ITestLocalLibrary localLibrary = Substitute.For<ITestLocalLibrary>();
     private readonly IFfmpegClient ffmpeg = Substitute.For<IFfmpegClient>();
+    private readonly INfoSyncService nfoSync = Substitute.For<INfoSyncService>();
     private readonly ISceneMediaService sceneMedia = StandIns.SceneMedia();
     private readonly VideoRepairJobTracker tracker;
     private readonly string videoPath;
@@ -79,7 +81,7 @@ public sealed class SceneRemovalServiceTests : IDisposable
 
     private SceneRemovalFinisher CreateFinisher() => new(
         factory, localLibrary, StandIns.DefaultApexWindow(), sceneMedia, StandIns.HighlightMedia(), Substitute.For<IApexMediaService>(),
-        Substitute.For<IClipTagSyncService>(), new ClipActorRefreshSignal(), localLibrary, TestServices.MovieChangeNotifier(),
+        Substitute.For<IClipTagSyncService>(), new ClipActorRefreshSignal(), localLibrary, nfoSync, TestServices.MovieChangeNotifier(),
         NullLogger<SceneRemovalFinisher>.Instance);
 
     private SceneRemovalService CreateService() => new(
@@ -222,6 +224,41 @@ public sealed class SceneRemovalServiceTests : IDisposable
         Assert.Equal([subtitle, videoPath], Directory.GetFiles(folder).Order());
         await localLibrary.Received(1).RefreshMediaInfoOnlyAsync(movieId, Arg.Any<CancellationToken>());
         await sceneMedia.Received(1).DeleteForSceneAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Remove_GivesTheMovieAndItsNfoTheNewRuntime()
+    {
+        var movieId = await SeedAsync(m => m.MetaRuntimeMinutes = 17);
+
+        Assert.True((await RemoveAsync(movieId, "Three")).Success);
+
+        // 1000 s without the 385 s between the cut at 205 and the keyframe at 590.
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(10, (await db.Movies.SingleAsync()).MetaRuntimeMinutes);
+        await nfoSync.Received(1).SyncRuntimeToNfoAsync(movieId, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Remove_NfoCantBeWritten_StillFinishes()
+    {
+        var movieId = await SeedAsync(m => m.MetaRuntimeMinutes = 17);
+        nfoSync.SyncRuntimeToNfoAsync(movieId, Arg.Any<CancellationToken>()).Returns<bool>(_ => throw new IOException("share is gone"));
+
+        Assert.True((await RemoveAsync(movieId, "Three")).Success);
+
+        Assert.Equal(0, (await StateAsync(movieId)).Pending);
+    }
+
+    [Fact]
+    public async Task Remove_MovieWithoutARuntime_GetsNone()
+    {
+        var movieId = await SeedAsync();
+
+        Assert.True((await RemoveAsync(movieId, "Three")).Success);
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Null((await db.Movies.SingleAsync()).MetaRuntimeMinutes);
     }
 
     [Fact]

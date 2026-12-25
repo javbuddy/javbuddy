@@ -35,11 +35,15 @@ public static class NfoFieldSync
                 ? null
                 : movie.MetaReleaseDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             ["releasedate", "premiered"], ["plot", "originaltitle", "title"]);
-        changed |= UpdateOrCreateElement(root,
-            disk.RuntimeMinutes == movie.MetaRuntimeMinutes ? null : movie.MetaRuntimeMinutes?.ToString(CultureInfo.InvariantCulture),
-            ["runtime"], ["releasedate", "premiered", "plot", "title"]);
+        changed |= ApplyRuntime(movie, root);
         return changed;
     }
+
+    /// <summary>The runtime part of <see cref="ApplyFieldUpdates"/> on its own.</summary>
+    public static bool ApplyRuntime(Movie movie, XElement root) =>
+        UpdateOrCreateElement(root,
+            NfoDriftDetector.ReadNfo(root).RuntimeMinutes == movie.MetaRuntimeMinutes ? null : movie.MetaRuntimeMinutes?.ToString(CultureInfo.InvariantCulture),
+            ["runtime"], ["releasedate", "premiered", "plot", "title"]);
 
     /// <summary>Writes a scalar field onto the first of <paramref name="names"/> (the dialects an .nfo may use, e.g.
     /// studio/maker) that has a value. A file with none of them filled gets it: an empty element is filled in

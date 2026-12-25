@@ -1,4 +1,5 @@
 using Javbuddy.Services.Ffmpeg;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Tests.TestSupport;
 using NSubstitute;
 
@@ -415,13 +416,29 @@ public class FfmpegClientTests
     }
 
     [Fact]
-    public void KeptDuration_LastStretchLeftOpen_CountsOnlyToTheEndOfTheFile()
+    public async Task CutAsync_ProgressCountsTheWholeInput_NotOnlyWhatIsKept()
     {
-        var info = new FfprobeMediaInfo { DurationSeconds = 7200 };
+        if (OperatingSystem.IsWindows()) return;
+        var dir = Directory.CreateTempSubdirectory("javbuddy-tests-").FullName;
+        try
+        {
+            var ffmpeg = Path.Combine(dir, "ffmpeg");
+            await File.WriteAllTextAsync(ffmpeg, "#!/bin/sh\necho 'frame=1 time=00:01:00.00 bitrate=1' >&2\n");
+            File.SetUnixFileMode(ffmpeg, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            var binaryResolver = Substitute.For<IFfmpegBinaryResolver>();
+            binaryResolver.FfmpegPath.Returns(ffmpeg);
+            var reported = new List<FfmpegProgress>();
+            var request = new FfmpegCutRequest("in.mp4", new FfprobeMediaInfo { DurationSeconds = 200 }, [(0, 20), (170, 1_000_000)], null, Path.Combine(dir, "out.mp4"));
 
-        var kept = FfmpegClient.KeptDuration(new FfmpegCutRequest("in.mp4", info, [(0, 100), (200, 1000000)], null, "out.mp4"));
+            var result = await TestServices.FfmpegClient(binaryResolver).CutAsync(request, new ImmediateProgress<FfmpegProgress>(reported.Add));
 
-        Assert.Equal(TimeSpan.FromSeconds(7100), kept);
+            Assert.True(result.Success, result.ErrorMessage);
+            Assert.Equal([(30, false), (100, true)], reported.Select(p => (p.PercentComplete, p.Finishing)));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
     }
 
     [Fact]

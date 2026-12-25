@@ -146,6 +146,10 @@ public interface INfoSyncService
     /// actually written.</summary>
     Task<bool> SyncMovieMetadataToNfoAsync(int movieId, CancellationToken ct = default);
 
+    /// <summary><see cref="SyncMovieMetadataToNfoAsync"/> for the runtime only, after the video itself got shorter: every
+    /// other difference between Javbuddy and the file stays for the user to decide.</summary>
+    Task<bool> SyncRuntimeToNfoAsync(int movieId, CancellationToken ct = default);
+
     /// <summary>The Movies page's "Write Javbuddy metadata to .nfo" bulk action: for each
     /// movie whose stored drift is JavbuddyChanged — or ExternalEdit/BothChanged too, when
     /// <paramref name="includeExternal"/> — applies the same changes as GenerateProposedNfoAsync,
@@ -703,7 +707,13 @@ public class NfoSyncService(
         return await XDocument.LoadAsync(stream, options, ct);
     }
 
-    public async Task<bool> SyncMovieMetadataToNfoAsync(int movieId, CancellationToken ct = default)
+    public Task<bool> SyncMovieMetadataToNfoAsync(int movieId, CancellationToken ct = default) =>
+        WriteToNfoAsync(movieId, ApplyFieldUpdates, ct);
+
+    public Task<bool> SyncRuntimeToNfoAsync(int movieId, CancellationToken ct = default) =>
+        WriteToNfoAsync(movieId, NfoFieldSync.ApplyRuntime, ct);
+
+    private async Task<bool> WriteToNfoAsync(int movieId, Func<Movie, XElement, bool> apply, CancellationToken ct)
     {
         using var access = maintenanceGate.EnterSharedOrThrow();
         await using var db = await dbFactory.CreateDbContextAsync(ct);
@@ -743,10 +753,10 @@ public class NfoSyncService(
             return false;
         }
 
-        // Re-check remaining drift either way: rating and actor differences are not written by ApplyFieldUpdates and
-        // are real drift the user should still see.
+        // Re-check remaining drift either way: what apply doesn't write (rating and actor differences, for one) is
+        // real drift the user should still see.
         var preWrite = NfoDriftDetector.ReadNfo(root);
-        var changed = ApplyFieldUpdates(movie, root);
+        var changed = apply(movie, root);
         if (changed)
         {
             var written = await NfoFileWriter.WriteXmlAsync(nfoPath, doc, ct);
