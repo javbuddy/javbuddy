@@ -5,6 +5,7 @@ using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Movies;
@@ -968,7 +969,7 @@ public class MovieCleanupServiceTests
     [Fact]
     public void SessionTracker_AdvanceSession_SnapshotsTheMovieAtDecisionTime()
     {
-        var clock = new StepClock(new DateTimeOffset(2026, 9, 20, 12, 0, 0, TimeSpan.Zero));
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 9, 20, 12, 0, 0, TimeSpan.Zero));
         var tracker = new MovieCleanupSessionTracker(clock);
         var movie = new Movie
         {
@@ -980,36 +981,29 @@ public class MovieCleanupServiceTests
             HasBrokenBFrames = true
         };
         tracker.StartSession([movie.Id], CleanupOrder.Random);
-        clock.Now = clock.Now.AddSeconds(30);
+        clock.Advance(TimeSpan.FromSeconds(30));
 
         tracker.AdvanceSession(movie, CleanupOutcome.Deleted);
 
         var decision = Assert.Single(tracker.ActiveSession!.Decisions);
-        Assert.Equal(new CleanupDecision(7, "SNAP-7", "Snapshot Movie", true, 5_000, true, CleanupOutcome.Deleted, clock.Now), decision);
+        Assert.Equal(new CleanupDecision(7, "SNAP-7", "Snapshot Movie", true, 5_000, true, CleanupOutcome.Deleted, clock.GetUtcNow()), decision);
     }
 
     [Fact]
     public void SessionTracker_EndSession_KeepsTheFirstEndTime()
     {
-        var clock = new StepClock(new DateTimeOffset(2026, 9, 20, 12, 0, 0, TimeSpan.Zero));
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 9, 20, 12, 0, 0, TimeSpan.Zero));
         var tracker = new MovieCleanupSessionTracker(clock);
         tracker.StartSession([], CleanupOrder.Random);
 
-        clock.Now = clock.Now.AddMinutes(2);
+        clock.Advance(TimeSpan.FromMinutes(2));
         tracker.EndSession();
         var firstEnd = tracker.ActiveSession!.EndedAt;
-        clock.Now = clock.Now.AddMinutes(5);
+        clock.Advance(TimeSpan.FromMinutes(5));
         tracker.EndSession();
 
-        Assert.Equal(clock.Now.AddMinutes(-5), firstEnd);
+        Assert.Equal(clock.GetUtcNow().AddMinutes(-5), firstEnd);
         Assert.Equal(firstEnd, tracker.ActiveSession!.EndedAt);
-    }
-
-    private sealed class StepClock(DateTimeOffset start) : TimeProvider
-    {
-        public DateTimeOffset Now { get; set; } = start;
-
-        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     [Fact]

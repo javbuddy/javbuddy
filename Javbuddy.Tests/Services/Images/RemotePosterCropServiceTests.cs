@@ -26,13 +26,7 @@ public class RemotePosterCropServiceTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private static byte[] LandscapeCover()
-    {
-        using var bitmap = new SKBitmap(800, 538);
-        bitmap.Erase(SKColors.SteelBlue);
-        using var image = SKImage.FromBitmap(bitmap);
-        return image.Encode(SKEncodedImageFormat.Png, 100).ToArray();
-    }
+    private static byte[] LandscapeCover() => TestImages.Png(800, 538, SKColors.SteelBlue);
 
     private RemotePosterCropService Create(FakeHttpMessageHandler handler) =>
         new(new FakeHttpClientFactory(handler), cache, factory, maintenance, new InFlightImageConversions(), memoryCache);

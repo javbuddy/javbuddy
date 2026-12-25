@@ -12,18 +12,6 @@ namespace Javbuddy.Tests.Services.Movies;
 
 public class MovieCoverCropServiceTests
 {
-    private static byte[] CreateSampleImageBytes(int width, int height, SKColor color)
-    {
-        using var bitmap = new SKBitmap(width, height);
-        using (var canvas = new SKCanvas(bitmap))
-        {
-            canvas.Clear(color);
-        }
-        using var image = SKImage.FromBitmap(bitmap);
-        using var data = image.Encode(SKEncodedImageFormat.Jpeg, 90);
-        return data.ToArray();
-    }
-
     [Fact]
     public async Task GetCropSourcesAsync_WithLocalAndRemoteSources_ReturnsExpectedList()
     {
@@ -96,7 +84,7 @@ public class MovieCoverCropServiceTests
         try
         {
             var fanartFile = Path.Combine(tempDir, "fanart.jpg");
-            var originalFanartBytes = CreateSampleImageBytes(1200, 800, SKColors.DarkBlue);
+            var originalFanartBytes = TestImages.Jpeg(1200, 800, SKColors.DarkBlue, 90);
             await File.WriteAllBytesAsync(fanartFile, originalFanartBytes);
 
             using var factory = new TestDbContextFactory();
@@ -126,7 +114,7 @@ public class MovieCoverCropServiceTests
                 var service = TestServices.MovieCoverCropService(factory, client, client, client, cache, maintenance, httpFactory);
 
                 // Crop right half (e.g. 0.5 to 1.0)
-                var sourceBytes = CreateSampleImageBytes(1000, 700, SKColors.Purple);
+                var sourceBytes = TestImages.Jpeg(1000, 700, SKColors.Purple, 90);
                 var cropRect = new NormalizedCropRect(0.5, 0.0, 0.5, 1.0);
 
                 var opResult = await service.SaveCroppedCoverAsync("IPX-535", sourceBytes, cropRect);
@@ -198,7 +186,7 @@ public class MovieCoverCropServiceTests
         }
 
         public Task<MovieCoverCropSaveResult> SaveAsync() =>
-            Service.SaveCroppedCoverAsync("IPX-535", CreateSampleImageBytes(1000, 700, SKColors.Purple), new NormalizedCropRect(0.5, 0.0, 0.5, 1.0));
+            Service.SaveCroppedCoverAsync("IPX-535", TestImages.Jpeg(1000, 700, SKColors.Purple, 90), new NormalizedCropRect(0.5, 0.0, 0.5, 1.0));
 
         public void Dispose()
         {
@@ -212,7 +200,7 @@ public class MovieCoverCropServiceTests
     public async Task SaveCroppedCoverAsync_LocalMovieWithOtherPosterFiles_StandardizesOnPosterJpg()
     {
         using var fx = new LocalSaveFixture();
-        var fanart = CreateSampleImageBytes(1200, 800, SKColors.DarkBlue);
+        var fanart = TestImages.Jpeg(1200, 800, SKColors.DarkBlue, 90);
         await File.WriteAllBytesAsync(Path.Combine(fx.MovieDir, "fanart.jpg"), fanart);
         await File.WriteAllBytesAsync(Path.Combine(fx.MovieDir, "folder.jpg"), [1, 2, 3]);
         await File.WriteAllBytesAsync(Path.Combine(fx.MovieDir, "poster.png"), [4, 5, 6]);
@@ -236,7 +224,7 @@ public class MovieCoverCropServiceTests
         // A 90° rotation turns a 1000 x 700 source into a 700 x 1000 frame; the full-frame crop is that size.
         var result = await fx.Service.SaveCroppedCoverAsync(
             "IPX-535",
-            CreateSampleImageBytes(1000, 700, SKColors.Purple),
+            TestImages.Jpeg(1000, 700, SKColors.Purple, 90),
             new NormalizedCropRect(0, 0, 1, 1),
             straightenDegrees: 90);
 
@@ -255,7 +243,7 @@ public class MovieCoverCropServiceTests
         // 400 x 300 at 12° has a ~454 x 377 frame; the central 40% box (≈181 x 151) fits well inside the image.
         var result = await fx.Service.SaveCroppedCoverAsync(
             "IPX-535",
-            CreateSampleImageBytes(400, 300, SKColors.Yellow),
+            TestImages.Jpeg(400, 300, SKColors.Yellow, 90),
             new NormalizedCropRect(0.3, 0.3, 0.4, 0.4),
             degrees);
 
@@ -279,7 +267,7 @@ public class MovieCoverCropServiceTests
 
         var result = await fx.Service.SaveCroppedCoverAsync(
             "IPX-535",
-            CreateSampleImageBytes(1000, 700, SKColors.Purple),
+            TestImages.Jpeg(1000, 700, SKColors.Purple, 90),
             new NormalizedCropRect(0, 0, 1, 1));
 
         Assert.True(result.Success, result.ErrorMessage);
@@ -374,7 +362,7 @@ public class MovieCoverCropServiceTests
 
             var service = TestServices.MovieCoverCropService(factory, client, client, client, cache, maintenance, httpFactory);
 
-            var sourceBytes = CreateSampleImageBytes(1200, 800, SKColors.Crimson);
+            var sourceBytes = TestImages.Jpeg(1200, 800, SKColors.Crimson, 90);
             var cropRect = new NormalizedCropRect(0.52, 0.0, 0.48, 1.0);
 
             var opResult = await service.SaveCroppedCoverAsync("IPX-999", sourceBytes, cropRect);

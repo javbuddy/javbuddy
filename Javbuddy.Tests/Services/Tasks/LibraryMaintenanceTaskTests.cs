@@ -29,7 +29,7 @@ public class LibraryMaintenanceTaskTests
         var keys = new Dictionary<Guid, string>();
         foreach (var id in new[] { imageSourceId, photoSourceId, oldOrphanId, newOrphanId })
         {
-            await dataStore.WriteAsync(id, CreatePngBytes());
+            await dataStore.WriteAsync(id, TestImages.Png(1, 1, SKColors.Transparent));
             keys[id] = Assert.Single(objects.Keys, k => k.Contains(id.ToString("N"), StringComparison.Ordinal));
         }
         var twoDaysAgo = DateTimeOffset.UtcNow.AddDays(-2);
@@ -114,12 +114,4 @@ public class LibraryMaintenanceTaskTests
 
     private static LibraryMaintenanceTask CreateTask(TestDbContextFactory factory, InMemoryObjectStoreProvider stores, ActorImageDataStore dataStore, string tempPath) =>
         new(factory, dataStore, new MovieCoverStore(stores), new TempFolders(null, tempPath), NullLogger<LibraryMaintenanceTask>.Instance);
-
-    private static byte[] CreatePngBytes()
-    {
-        using var bitmap = new SKBitmap(1, 1);
-        using var image = SKImage.FromBitmap(bitmap);
-        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
-        return data.ToArray();
-    }
 }

@@ -6,13 +6,19 @@ namespace Javbuddy.Tests.TestSupport;
 
 public static class TestImages
 {
-    /// <summary>A real, one-colour PNG of this size.</summary>
-    public static byte[] Png(int width = 4, int height = 3)
+    /// <summary>A real, one-colour PNG of this size, cornflower blue unless <paramref name="color"/> says otherwise.</summary>
+    public static byte[] Png(int width = 4, int height = 3, SKColor? color = null) =>
+        Solid(width, height, color ?? SKColors.CornflowerBlue, SKEncodedImageFormat.Png, 100);
+
+    /// <summary>A real, one-colour JPEG of this size.</summary>
+    public static byte[] Jpeg(int width, int height, SKColor color, int quality = 85) =>
+        Solid(width, height, color, SKEncodedImageFormat.Jpeg, quality);
+
+    private static byte[] Solid(int width, int height, SKColor color, SKEncodedImageFormat format, int quality)
     {
         using var bitmap = new SKBitmap(width, height);
-        bitmap.Erase(SKColors.CornflowerBlue);
-        using var image = SKImage.FromBitmap(bitmap);
-        using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+        bitmap.Erase(color);
+        using var encoded = bitmap.Encode(format, quality);
         return encoded.ToArray();
     }
 

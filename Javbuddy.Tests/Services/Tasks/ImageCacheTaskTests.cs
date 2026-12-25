@@ -116,9 +116,9 @@ public class ImageCacheTaskTests
         var missing = Guid.NewGuid();
         var corrupt = Guid.NewGuid();
         var alreadyColored = Guid.NewGuid();
-        File.WriteAllBytes(cache.GetStoragePath(readable), ImageConverter.ConvertBytesToBothWebP(SolidPng(SKColors.Red)).ThumbBytes);
+        File.WriteAllBytes(cache.GetStoragePath(readable), ImageConverter.ConvertBytesToBothWebP(TestImages.Png(40, 60, SKColors.Red)).ThumbBytes);
         File.WriteAllBytes(cache.GetStoragePath(corrupt), [1, 2, 3]);
-        File.WriteAllBytes(cache.GetStoragePath(alreadyColored), ImageConverter.ConvertBytesToBothWebP(SolidPng(SKColors.Blue)).ThumbBytes);
+        File.WriteAllBytes(cache.GetStoragePath(alreadyColored), ImageConverter.ConvertBytesToBothWebP(TestImages.Png(40, 60, SKColors.Blue)).ThumbBytes);
         using (var db = factory.CreateDbContext())
         {
             string[] codes = ["ABC-123", "ABC-124", "ABC-125", "ABC-126"];
@@ -167,14 +167,6 @@ public class ImageCacheTaskTests
         StorageId = storageId,
         BlurHash = color,
     };
-
-    private static byte[] SolidPng(SKColor color)
-    {
-        using var bitmap = new SKBitmap(40, 60);
-        using (var canvas = new SKCanvas(bitmap)) canvas.Clear(color);
-        using var image = SKImage.FromBitmap(bitmap);
-        return image.Encode(SKEncodedImageFormat.Png, 100).ToArray();
-    }
 
     [Fact]
     public async Task RunAsync_WhileDeoVrIsEnabled_PregeneratesEachMoviesDeoVrThumbnail()

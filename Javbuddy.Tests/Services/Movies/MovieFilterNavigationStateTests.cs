@@ -1,18 +1,13 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Javbuddy.Tests.Services.Movies;
 
 public class MovieFilterNavigationStateTests
 {
-    private sealed class SettableTimeProvider : TimeProvider
-    {
-        public DateTimeOffset CurrentTime { get; set; } = new(2026, 9, 8, 12, 0, 0, TimeSpan.Zero);
-        public override DateTimeOffset GetUtcNow() => CurrentTime;
-    }
-
-    private readonly SettableTimeProvider clock = new();
+    private readonly FakeTimeProvider clock = new(new DateTimeOffset(2026, 9, 8, 12, 0, 0, TimeSpan.Zero));
     private readonly MovieFilterNavigationState state;
 
     public MovieFilterNavigationStateTests() => state = new MovieFilterNavigationState(clock);
@@ -58,10 +53,10 @@ public class MovieFilterNavigationStateTests
     {
         var id = Id(state.SetPendingFilter(studio: "Attackers"));
 
-        clock.CurrentTime = clock.CurrentTime.AddSeconds(29);
+        clock.Advance(TimeSpan.FromSeconds(29));
         Assert.NotNull(state.PeekPendingFilter(id));
 
-        clock.CurrentTime = clock.CurrentTime.AddSeconds(2);
+        clock.Advance(TimeSpan.FromSeconds(2));
         Assert.Null(state.PeekPendingFilter(id));
         Assert.Null(state.ConsumePendingFilter(id));
     }

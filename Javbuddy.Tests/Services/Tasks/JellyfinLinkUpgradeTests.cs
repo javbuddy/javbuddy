@@ -40,7 +40,7 @@ public sealed class JellyfinLinkUpgradeTests : IDisposable
     [PostgresFact]
     public async Task Postgres_Upgrade_ClearsTheOldLinksOnce()
     {
-        var (factory, location, _) = CreatePostgres(MigrationBefore(OpenPostgres(TestPostgres.ServerConnectionString!)));
+        var (factory, location, _) = CreatePostgres(MigrationBefore(TestPostgres.Open(TestPostgres.ServerConnectionString!)));
         await SeedOldLinksAsync(schema => schema.OpenPostgres(location.ConnectionString));
 
         await UpgradeAndSyncAsync(factory, location, time);
@@ -215,20 +215,13 @@ public sealed class JellyfinLinkUpgradeTests : IDisposable
         databases.Add(connectionString);
         if (migration is not null)
         {
-            using var db = OpenPostgres(connectionString);
+            using var db = TestPostgres.Open(connectionString);
             db.GetService<IMigrator>().Migrate(migration);
         }
         var location = new BackupLocation(Path.Combine(root.FullName, "backups"), "", connectionString, DatabaseProvider.Postgres);
         var factory = new PostgresFactory(connectionString);
         var settings = new BackupSettingsService(factory, TestConfig.Empty);
         return (factory, location, TestServices.BackupService(location, settings, time, NullLogger<BackupService>.Instance));
-    }
-
-    private static PostgresAppDbContext OpenPostgres(string connectionString)
-    {
-        var options = new DbContextOptionsBuilder<PostgresAppDbContext>();
-        JavbuddyDatabase.Configure(options, DatabaseProvider.Postgres, connectionString);
-        return new PostgresAppDbContext(options.Options);
     }
 
     public void Dispose()
@@ -238,10 +231,5 @@ public sealed class JellyfinLinkUpgradeTests : IDisposable
             TestPostgres.Drop(database);
         }
         root.Delete(recursive: true);
-    }
-
-    private sealed class PostgresFactory(string connectionString) : IDbContextFactory<AppDbContext>
-    {
-        public AppDbContext CreateDbContext() => OpenPostgres(connectionString);
     }
 }

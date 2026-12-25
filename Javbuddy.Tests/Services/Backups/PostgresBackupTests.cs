@@ -258,14 +258,4 @@ public sealed class PostgresBackupTests : IDisposable
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         root.Delete(recursive: true);
     }
-
-    private sealed class PostgresFactory(string connectionString) : IDbContextFactory<AppDbContext>
-    {
-        public AppDbContext CreateDbContext()
-        {
-            var options = new DbContextOptionsBuilder<PostgresAppDbContext>();
-            JavbuddyDatabase.Configure(options, DatabaseProvider.Postgres, connectionString);
-            return new PostgresAppDbContext(options.Options);
-        }
-    }
 }

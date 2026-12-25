@@ -118,11 +118,7 @@ public class ActorPhotoServiceTests : IDisposable
         using var factory = new TestDbContextFactory();
         var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" })).Id;
 
-        using var bitmap = new SKBitmap(2, 2);
-        bitmap.Erase(SKColors.CornflowerBlue);
-        using var skImage = SKImage.FromBitmap(bitmap);
-        using var encoded = skImage.Encode(SKEncodedImageFormat.Png, 100);
-        var image = encoded.ToArray();
+        var image = TestImages.Png(2, 2);
         var dataStore = new InMemoryDataStore();
         var service = CreateService(factory, dataStore);
 
@@ -208,11 +204,7 @@ public class ActorPhotoServiceTests : IDisposable
         using var factory = new TestDbContextFactory();
         var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" })).Id;
 
-        using var bitmap = new SKBitmap(2, 2);
-        bitmap.Erase(SKColors.CornflowerBlue);
-        using var skImage = SKImage.FromBitmap(bitmap);
-        using var encoded = skImage.Encode(SKEncodedImageFormat.Png, 100);
-        var imageBytes = encoded.ToArray();
+        var imageBytes = TestImages.Png(2, 2);
 
         var reportedProgress = new List<int>();
         var progress = new ImmediateProgress<int>(reportedProgress.Add);
@@ -243,9 +235,7 @@ public class ActorPhotoServiceTests : IDisposable
         // Each image is as wide as its page number, so the stored aspect ratio says which file a row came from.
         static ActorPhotoUploadItem Page(int number)
         {
-            using var bitmap = new SKBitmap(number, 1);
-            using var skImage = SKImage.FromBitmap(bitmap);
-            var bytes = skImage.Encode(SKEncodedImageFormat.Png, 100).ToArray();
+            var bytes = TestImages.Png(number, 1, SKColors.Transparent);
             return new ActorPhotoUploadItem(() => new MemoryStream(bytes), bytes.LongLength, $"{number}.png");
         }
 
@@ -287,11 +277,7 @@ public class ActorPhotoServiceTests : IDisposable
         using var factory = new TestDbContextFactory();
         var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" })).Id;
 
-        using var bitmap = new SKBitmap(2, 2);
-        bitmap.Erase(SKColors.CornflowerBlue);
-        using var skImage = SKImage.FromBitmap(bitmap);
-        using var encoded = skImage.Encode(SKEncodedImageFormat.Png, 100);
-        var imageBytes = encoded.ToArray();
+        var imageBytes = TestImages.Png(2, 2);
 
         using var cts = new CancellationTokenSource();
         var dataStore = new InMemoryDataStore();
@@ -526,11 +512,7 @@ public class ActorPhotoServiceTests : IDisposable
         using var factory = new TestDbContextFactory();
         var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" })).Id;
 
-        using var bitmap = new SKBitmap(300, 200);
-        bitmap.Erase(SKColors.CornflowerBlue);
-        using var skImage = SKImage.FromBitmap(bitmap);
-        using var encoded = skImage.Encode(SKEncodedImageFormat.Png, 100);
-        var imageBytes = encoded.ToArray();
+        var imageBytes = TestImages.Png(300, 200);
 
         var service = CreateService(factory);
         var result = await service.UploadAsync(actorId, [imageBytes], albumId: null);
@@ -623,11 +605,7 @@ public class ActorPhotoServiceTests : IDisposable
             photoId = photo.Id;
         }
 
-        using var bitmap = new SKBitmap(400, 200);
-        bitmap.Erase(SKColors.Red);
-        using var image = SKImage.FromBitmap(bitmap);
-        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
-        await dataStore.WriteAsync(sourceId, data.ToArray());
+        await dataStore.WriteAsync(sourceId, TestImages.Png(400, 200, SKColors.Red));
 
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
         var service = CreateService(factory, dataStore, cacheMaintenance: maintenance);
@@ -957,11 +935,7 @@ public class ActorPhotoServiceTests : IDisposable
     /// <summary>An ffmpeg whose frame extraction writes a 4x2 PNG poster to the requested output path.</summary>
     private static IFfmpegClient PosterFfmpeg()
     {
-        using var bitmap = new SKBitmap(4, 2);
-        bitmap.Erase(SKColors.CornflowerBlue);
-        using var image = SKImage.FromBitmap(bitmap);
-        using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
-        var poster = encoded.ToArray();
+        var poster = TestImages.Png(4, 2);
 
         var ffmpeg = Substitute.For<IFfmpegClient>();
         ffmpeg.ExtractFrameWebpAsync(Arg.Any<string>(), Arg.Any<double>(), Arg.Any<bool>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
@@ -1063,9 +1037,9 @@ public class ActorPhotoServiceTests : IDisposable
         var service = CreateService(factory);
         var (_, album) = await service.CreateAlbumAsync(mine.Id, "Events");
         await service.CreateAlbumAsync(mine.Id, "Another");
-        var earlier = await service.UploadAsync(mine.Id, [Png(20, 10)], null);
+        var earlier = await service.UploadAsync(mine.Id, [TestImages.Png(20, 10)], null);
 
-        var added = await service.UploadAsync(mine.Id, [Png(20, 10), Png(10, 20)], album!.Id);
+        var added = await service.UploadAsync(mine.Id, [TestImages.Png(20, 10), TestImages.Png(10, 20)], album!.Id);
 
         Assert.True(added.Success);
         Assert.Equal(2, added.PhotoIds.Distinct().Count());
@@ -1081,14 +1055,5 @@ public class ActorPhotoServiceTests : IDisposable
         Assert.False(await service.OwnsAlbumAsync(other.Id, album.Id));
         Assert.Empty(await service.GetPhotosAsync(other.Id, added.PhotoIds));
         Assert.Empty((await service.UploadAsync(mine.Id, Array.Empty<byte[]>(), null)).PhotoIds);
-    }
-
-    private static byte[] Png(int width, int height)
-    {
-        using var bitmap = new SKBitmap(width, height);
-        bitmap.Erase(SKColors.CornflowerBlue);
-        using var image = SKImage.FromBitmap(bitmap);
-        using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
-        return encoded.ToArray();
     }
 }

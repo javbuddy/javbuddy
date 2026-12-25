@@ -176,18 +176,6 @@ public class ActorImageCacheServiceTests
         Assert.Contains("あらきのあ", capturedCandidates);
     }
 
-    private static byte[] CreateSampleImageBytes(int width, int height)
-    {
-        using var bitmap = new SkiaSharp.SKBitmap(width, height);
-        using (var canvas = new SkiaSharp.SKCanvas(bitmap))
-        {
-            canvas.Clear(SkiaSharp.SKColors.LimeGreen);
-        }
-        using var image = SkiaSharp.SKImage.FromBitmap(bitmap);
-        using var data = image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
-        return data.ToArray();
-    }
-
     [Fact]
     public async Task SaveCustomImageAsync_WithoutCrop_SavesThumbAndFullCustomImages()
     {
@@ -199,7 +187,7 @@ public class ActorImageCacheServiceTests
         var actorId = (await factory.AddAsync(new Actor { FirstName = "Yua", LastName = "Mikami" })).Id;
 
         var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance);
-        var sampleBytes = CreateSampleImageBytes(400, 400);
+        var sampleBytes = TestImages.Png(400, 400, SkiaSharp.SKColors.LimeGreen);
 
         var (thumbPath, fullPath) = await service.SaveCustomImageAsync(actorId, sampleBytes);
 
@@ -230,7 +218,7 @@ public class ActorImageCacheServiceTests
         var actorId = (await factory.AddAsync(new Actor { FirstName = "Karen", LastName = "Kaede" })).Id;
 
         var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance);
-        var sampleBytes = CreateSampleImageBytes(600, 400);
+        var sampleBytes = TestImages.Png(600, 400, SkiaSharp.SKColors.LimeGreen);
         var crop = new NormalizedCropRect(0.1, 0.1, 0.5, 0.5);
 
         var (thumbPath, fullPath) = await service.SaveCustomImageAsync(actorId, sampleBytes, crop);
@@ -269,7 +257,7 @@ public class ActorImageCacheServiceTests
         }
 
         var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance);
-        var sampleBytes = CreateSampleImageBytes(300, 300);
+        var sampleBytes = TestImages.Png(300, 300, SkiaSharp.SKColors.LimeGreen);
         var (savedThumb, savedFull) = await service.SaveCustomImageAsync(actorId, sampleBytes);
 
         // Call GetOrCreateBothAsync: should return the saved custom images directly
@@ -291,7 +279,7 @@ public class ActorImageCacheServiceTests
         var actorId = (await factory.AddAsync(new Actor { FirstName = "Rion" })).Id;
 
         var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance);
-        var sampleBytes = CreateSampleImageBytes(200, 200);
+        var sampleBytes = TestImages.Png(200, 200, SkiaSharp.SKColors.LimeGreen);
         var (thumbPath, fullPath) = await service.SaveCustomImageAsync(actorId, sampleBytes);
 
         Assert.True(File.Exists(thumbPath));
@@ -327,7 +315,7 @@ public class ActorImageCacheServiceTests
         var targetId = target.Id;
 
         var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance);
-        var sampleBytes = CreateSampleImageBytes(200, 200);
+        var sampleBytes = TestImages.Png(200, 200, SkiaSharp.SKColors.LimeGreen);
         var (thumbPath, fullPath) = await service.SaveCustomImageAsync(sourceId, sampleBytes);
 
         Assert.True(File.Exists(thumbPath));
@@ -357,7 +345,7 @@ public class ActorImageCacheServiceTests
         await factory.AddAsync(actor);
         var actorId = actor.Id;
 
-        var sampleBytes = CreateSampleImageBytes(300, 300);
+        var sampleBytes = TestImages.Png(300, 300, SkiaSharp.SKColors.LimeGreen);
         var requestCount = 0;
         var handler = new FakeHttpMessageHandler((req, _) =>
         {
@@ -438,7 +426,7 @@ public class ActorImageCacheServiceTests
         await factory.AddAsync(actor);
         var actorId = actor.Id;
 
-        var sampleBytes = CreateSampleImageBytes(300, 300);
+        var sampleBytes = TestImages.Png(300, 300, SkiaSharp.SKColors.LimeGreen);
         var requestCount = 0;
         var handler = new FakeHttpMessageHandler((_, _) =>
         {
@@ -482,7 +470,7 @@ public class ActorImageCacheServiceTests
     private static FakeHttpClientFactory ServingASampleImage() =>
         new(new FakeHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
         {
-            Content = new ByteArrayContent(CreateSampleImageBytes(300, 300)),
+            Content = new ByteArrayContent(TestImages.Png(300, 300, SkiaSharp.SKColors.LimeGreen)),
         })));
 
     [Theory]
@@ -660,7 +648,7 @@ public class ActorImageCacheServiceTests
         var localDir = Path.Combine(cache.RootPath, "local-actors");
         Directory.CreateDirectory(localDir);
         var localHeadshot = Path.Combine(localDir, "Noa Araki.jpg");
-        File.WriteAllBytes(localHeadshot, CreateSampleImageBytes(400, 400));
+        File.WriteAllBytes(localHeadshot, TestImages.Png(400, 400, SkiaSharp.SKColors.LimeGreen));
 
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -754,7 +742,7 @@ public class ActorImageCacheServiceTests
         var sourceId = source.Id;
         var targetId = target.Id;
 
-        var sampleBytes = CreateSampleImageBytes(200, 200);
+        var sampleBytes = TestImages.Png(200, 200, SkiaSharp.SKColors.LimeGreen);
         var handler = new FakeHttpMessageHandler((_, _) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(sampleBytes) }));
         var httpFactory = new FakeHttpClientFactory(handler);
@@ -995,7 +983,7 @@ public class ActorImageCacheServiceTests
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
-        var samplePng = CreateSampleImageBytes(200, 200);
+        var samplePng = TestImages.Png(200, 200, SkiaSharp.SKColors.LimeGreen);
         var handler = new FakeHttpMessageHandler((_, _) =>
         {
             var msg = new HttpResponseMessage(HttpStatusCode.OK)
@@ -1024,10 +1012,7 @@ public class ActorImageCacheServiceTests
         var cache = Substitute.For<ILocalImageCache>();
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
 
-        using var bitmap = new SkiaSharp.SKBitmap(150, 150);
-        using var image = SkiaSharp.SKImage.FromBitmap(bitmap);
-        using var data = image.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 90);
-        var sampleJpeg = data.ToArray();
+        var sampleJpeg = TestImages.Jpeg(150, 150, SkiaSharp.SKColors.Transparent, 90);
 
         var handler = new FakeHttpMessageHandler((_, _) =>
         {
@@ -1188,7 +1173,7 @@ public class ActorImageCacheServiceTests
 
         var service = TestServices.ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory,
             Substitute.For<IImageCacheMaintenanceService>(), dataStore: dataStore);
-        await service.SaveCustomImageAsync(actorId, CreateSampleImageBytes(400, 400));
+        await service.SaveCustomImageAsync(actorId, TestImages.Png(400, 400, SkiaSharp.SKColors.LimeGreen));
 
         await dataStore.Received(1).DeleteAsync(previousSourceId, ".png", Arg.Any<CancellationToken>());
     }
@@ -1203,7 +1188,7 @@ public class ActorImageCacheServiceTests
 
         var service = TestServices.ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory,
             Substitute.For<IImageCacheMaintenanceService>(), dataStore: new ActorImageDataStore(stores, Path.Combine(Path.GetTempPath(), $"javbuddy-test-staging-{Guid.NewGuid():N}")));
-        await service.SaveCustomImageAsync(actorId, CreateSampleImageBytes(400, 400));
+        await service.SaveCustomImageAsync(actorId, TestImages.Png(400, 400, SkiaSharp.SKColors.LimeGreen));
 
         await using (var db = await factory.CreateDbContextAsync())
         {
@@ -1230,7 +1215,7 @@ public class ActorImageCacheServiceTests
         using var cache = new TempImageCache { FlatLayout = true };
         var dataStore = Substitute.For<IActorImageDataStore>();
         var (actorId, previousSourceId) = await SeedActorWithSourcedImageAsync(factory, previousSourceCode);
-        var sampleBytes = CreateSampleImageBytes(300, 300);
+        var sampleBytes = TestImages.Png(300, 300, SkiaSharp.SKColors.LimeGreen);
         var httpFactory = new FakeHttpClientFactory(new FakeHttpMessageHandler((_, _) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(sampleBytes) })));
 
@@ -1251,7 +1236,7 @@ public class ActorImageCacheServiceTests
         var maintenance = Substitute.For<IImageCacheMaintenanceService>();
         var (actorId, sourceStorageId) = await SeedActorWithSourcedImageAsync(factory, ActorImageCacheService.SourceMovieCodeCustom);
         var dataStore = Substitute.For<IActorImageDataStore>();
-        dataStore.ReadAsync(sourceStorageId, ".png", Arg.Any<CancellationToken>()).Returns(CreateSampleImageBytes(300, 300));
+        dataStore.ReadAsync(sourceStorageId, ".png", Arg.Any<CancellationToken>()).Returns(TestImages.Png(300, 300, SkiaSharp.SKColors.LimeGreen));
         var service = TestServices.ActorImageCacheService(client, cache, factory, maintenance, dataStore: dataStore);
 
         var (thumb, full) = await service.GetOrCreateBothAsync(actorId);
@@ -1270,7 +1255,7 @@ public class ActorImageCacheServiceTests
         using var cache = new TempImageCache { FlatLayout = true, Settings = new(ImageCacheMode.Thumbnails, null, null) };
         using var library = new TempImageCache();
         var sourcePath = Path.Combine(library.RootPath, "Yui Hatano.jpg");
-        await File.WriteAllBytesAsync(sourcePath, JpegBytes(1480, 2200));
+        await File.WriteAllBytesAsync(sourcePath, TestImages.Jpeg(1480, 2200, SkiaSharp.SKColors.SteelBlue));
         await factory.AddAsync(new MovieActor { Actor = new Actor { FirstName = "Yui", LastName = "Hatano" }, Movie = new Movie { Code = "FGAN-188" } });
         var client = Substitute.For<ITestLocalLibrary>();
         client.ResolveActorImagePathAsync("FGAN-188", Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>()).Returns(sourcePath);
@@ -1292,7 +1277,7 @@ public class ActorImageCacheServiceTests
         using var factory = new TestDbContextFactory();
         using var cache = new TempImageCache { FlatLayout = true, Settings = new(ImageCacheMode.Thumbnails, null, null) };
         await factory.AddAsync(new Actor { FirstName = "Noa", LastName = "Araki" });
-        var bytes = JpegBytes(1480, 2200);
+        var bytes = TestImages.Jpeg(1480, 2200, SkiaSharp.SKColors.SteelBlue);
         var service = TestServices.ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory, Substitute.For<IImageCacheMaintenanceService>(),
             new FakeHttpClientFactory(Responding(() => new ByteArrayContent(bytes))));
 
@@ -1314,7 +1299,7 @@ public class ActorImageCacheServiceTests
         using var cache = new TempImageCache { FlatLayout = true, Settings = new(ImageCacheMode.Thumbnails, null, null) };
         using var library = new TempImageCache();
         var sourcePath = Path.Combine(library.RootPath, "Yui Hatano.jpg");
-        await File.WriteAllBytesAsync(sourcePath, JpegBytes(1480, 2200));
+        await File.WriteAllBytesAsync(sourcePath, TestImages.Jpeg(1480, 2200, SkiaSharp.SKColors.SteelBlue));
         var actorId = await SeedActorWithUndeletableFullImageAsync(factory, cache, "FGAN-188");
         await factory.AddAsync(new MovieActor { ActorId = actorId, Movie = new Movie { Code = "FGAN-188" } });
         var client = Substitute.For<ITestLocalLibrary>();
@@ -1333,7 +1318,7 @@ public class ActorImageCacheServiceTests
         using var factory = new TestDbContextFactory();
         using var cache = new TempImageCache { FlatLayout = true, Settings = new(ImageCacheMode.Thumbnails, null, null) };
         var actorId = await SeedActorWithUndeletableFullImageAsync(factory, cache, ActorImageCacheService.SourceMovieCodeRemote);
-        var bytes = JpegBytes(1480, 2200);
+        var bytes = TestImages.Jpeg(1480, 2200, SkiaSharp.SKColors.SteelBlue);
         var service = TestServices.ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), cache, factory, Substitute.For<IImageCacheMaintenanceService>(),
             new FakeHttpClientFactory(Responding(() => new ByteArrayContent(bytes))));
 
@@ -1364,14 +1349,6 @@ public class ActorImageCacheServiceTests
         using (var thumb = SkiaSharp.SKBitmap.Decode(thumbPath)) Assert.Equal(ImageConverter.ThumbMaxEdge, thumb.Height);
         await using var db = await factory.CreateDbContextAsync();
         Assert.Equal(ActorImageCacheService.VariantThumb, Assert.Single(await db.ActorImages.ToListAsync()).Variant);
-    }
-
-    private static byte[] JpegBytes(int width, int height)
-    {
-        using var bitmap = new SkiaSharp.SKBitmap(width, height);
-        bitmap.Erase(SkiaSharp.SKColors.SteelBlue);
-        using var data = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 85);
-        return data.ToArray();
     }
 
     private static async Task<(int ActorId, Guid SourceStorageId)> SeedActorWithSourcedImageAsync(TestDbContextFactory factory, string sourceMovieCode)
@@ -1406,18 +1383,10 @@ public class ActorImageCacheServiceTests
     private static FakeHttpMessageHandler Responding(Func<HttpContent> content) =>
         new((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content() }));
 
-    private static byte[] PngBytes()
-    {
-        using var bitmap = new SkiaSharp.SKBitmap(4, 4);
-        bitmap.Erase(SkiaSharp.SKColors.Red);
-        using var data = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
-        return data.ToArray();
-    }
-
     [Fact]
     public async Task DownloadImageFromUrlAsync_ValidImageWithoutContentLength_Succeeds()
     {
-        var png = PngBytes();
+        var png = TestImages.Png(4, 4, SkiaSharp.SKColors.Red);
         var service = DownloadService(Responding(() => new StreamContent(new ControlledStream(png))));
 
         var result = await service.DownloadImageFromUrlAsync("https://example.com/photo.png");
@@ -1531,7 +1500,7 @@ public class ActorImageCacheServiceTests
         using var factory = new TestDbContextFactory();
         using var cache = new TempImageCache { FlatLayout = true };
         var actorId = (await factory.AddAsync(new Actor { FirstName = "Noa", LastName = "Araki" })).Id;
-        var sampleBytes = CreateSampleImageBytes(300, 300);
+        var sampleBytes = TestImages.Png(300, 300, SkiaSharp.SKColors.LimeGreen);
         var http = Substitute.For<IHttpClientFactory>();
         http.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(new FakeHttpMessageHandler((_, _) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(sampleBytes) }))));

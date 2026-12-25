@@ -27,7 +27,7 @@ public class ActorImageDataStoreTests : IDisposable
     {
         var store = CreateStore();
         var storageId = Guid.NewGuid();
-        var bytes = CreateValidPngBytes();
+        var bytes = TestImages.Png(2, 2, SKColors.Red);
 
         var extension = await store.StageAsync(storageId, bytes);
 
@@ -44,7 +44,7 @@ public class ActorImageDataStoreTests : IDisposable
     {
         var store = CreateStore();
         var storageId = Guid.NewGuid();
-        var bytes = CreateValidPngBytes();
+        var bytes = TestImages.Png(2, 2, SKColors.Red);
 
         var extension = await store.StageAsync(storageId, bytes);
         await store.CommitAsync(storageId);
@@ -63,7 +63,7 @@ public class ActorImageDataStoreTests : IDisposable
     {
         var store = CreateStore();
         var storageId = Guid.NewGuid();
-        var bytes = CreateValidPngBytes();
+        var bytes = TestImages.Png(2, 2, SKColors.Red);
 
         await store.StageAsync(storageId, bytes);
         store.DeleteStaged(storageId);
@@ -91,7 +91,7 @@ public class ActorImageDataStoreTests : IDisposable
         var stores = new ObjectStoreProvider(new FileSystemObjectStore(testDir), testDir);
         using var first = new ActorImageDataStore(stores);
         var storageId = Guid.NewGuid();
-        var bytes = CreateValidPngBytes();
+        var bytes = TestImages.Png(2, 2, SKColors.Red);
         var extension = await first.StageAsync(storageId, bytes);
 
         using (new ActorImageDataStore(stores))
@@ -108,7 +108,7 @@ public class ActorImageDataStoreTests : IDisposable
         // A file moved in from the old actor images folder keeps its extension.
         var storageId = Guid.NewGuid();
         var name = storageId.ToString("N");
-        var bytes = CreateValidPngBytes();
+        var bytes = TestImages.Png(2, 2, SKColors.Red);
         Directory.CreateDirectory(Path.Combine(testDir, "actor-images", name[..2]));
         await File.WriteAllBytesAsync(Path.Combine(testDir, "actor-images", name[..2], name + ".jpg"), bytes);
         var store = CreateStore();
@@ -127,7 +127,7 @@ public class ActorImageDataStoreTests : IDisposable
         var store = new ActorImageDataStore(stores, stagingDir);
         var storageId = Guid.NewGuid();
         var name = storageId.ToString("N");
-        var bytes = CreateValidPngBytes();
+        var bytes = TestImages.Png(2, 2, SKColors.Red);
 
         var extension = await store.WriteAsync(storageId, bytes);
 
@@ -151,7 +151,7 @@ public class ActorImageDataStoreTests : IDisposable
         var objects = stores.Get(ObjectStoreArea.ActorImages);
         var store = new ActorImageDataStore(stores, stagingDir);
         var storageId = Guid.NewGuid();
-        var bytes = CreateValidPngBytes();
+        var bytes = TestImages.Png(2, 2, SKColors.Red);
         var extension = await store.WriteAsync(storageId, bytes);
 
         Assert.True(await store.ExistsAsync(storageId, extension));
@@ -174,7 +174,7 @@ public class ActorImageDataStoreTests : IDisposable
         var objects = stores.Get(ObjectStoreArea.ActorImages);
         var store = new ActorImageDataStore(stores, stagingDir);
         var storageId = Guid.NewGuid();
-        var bytes = CreateValidPngBytes();
+        var bytes = TestImages.Png(2, 2, SKColors.Red);
         await store.WriteAsync(storageId, bytes);
 
         Assert.True(await store.ExistsAsync(storageId, extension: null));
@@ -199,13 +199,4 @@ public class ActorImageDataStoreTests : IDisposable
 
     private ActorImageDataStore CreateStore() =>
         new(new ObjectStoreProvider(new FileSystemObjectStore(testDir), testDir), stagingDir);
-
-    private static byte[] CreateValidPngBytes()
-    {
-        using var bitmap = new SKBitmap(2, 2);
-        bitmap.Erase(SKColors.Red);
-        using var image = SKImage.FromBitmap(bitmap);
-        using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
-        return encoded.ToArray();
-    }
 }

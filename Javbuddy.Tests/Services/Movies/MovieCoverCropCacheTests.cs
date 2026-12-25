@@ -152,13 +152,7 @@ public sealed class MovieCoverCropCacheTests : IDisposable
         Assert.Empty(cache.Files);
     }
 
-    private static byte[] Jpeg(SKColor color)
-    {
-        using var bitmap = new SKBitmap(600, 850);
-        bitmap.Erase(color);
-        using var data = bitmap.Encode(SKEncodedImageFormat.Jpeg, 92);
-        return data.ToArray();
-    }
+    private static byte[] Jpeg(SKColor color) => TestImages.Jpeg(600, 850, color, 92);
 
     private static void AssertColor(SKColor expected, string? path)
     {
