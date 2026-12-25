@@ -11,17 +11,17 @@
                          AllFieldsLocked="form.AllLocked"
                          Settings="form.Settings"
                          FormName="flaresolverr-settings"
-                         OnSave="Save"
-                         OnTest="TestConnection"
-                         Testing="testing"
-                         TestResult="TestResultTuple"
-                         Saved="saved"
+                         OnSave="connection.SaveAsync"
+                         OnTest="connection.TestAsync"
+                         Testing="connection.Testing"
+                         TestResult="connection.TestSummary"
+                         Saved="connection.Saved"
                          Error="@form.UrlError">
     <TestResultDetails>
-        @if (!string.IsNullOrWhiteSpace(testResult?.Version))
+        @if (!string.IsNullOrWhiteSpace(connection.TestResult?.Version))
         {
             <div class="mt-2 pt-2 border-top border-success-subtle small">
-                <div><strong>Server version:</strong> @testResult.Version</div>
+                <div><strong>Server version:</strong> @connection.TestResult.Version</div>
             </div>
         }
     </TestResultDetails>
@@ -47,42 +47,15 @@
 
 @code {
     private EnvFieldForm<FlareSolverrSettings> form = null!;
-    private ConnectionTestResult? testResult;
-    private bool testing;
-    private bool saved;
-
-    private (bool Success, string Message)? TestResultTuple => testResult is null ? null : (testResult.Success, testResult.Message);
+    private ConnectionSettingsForm<FlareSolverrSettings, ConnectionTestResult> connection = null!;
 
     protected override async Task OnInitializedAsync()
     {
         form = new EnvFieldForm<FlareSolverrSettings>(ChallengeSolverEnvConfig.Fields, Configuration, null, [new UrlField<FlareSolverrSettings>(nameof(FlareSolverrSettings.BaseUrl), "Base URL", x => x.BaseUrl)]);
-        form.Load(await ConnectionSettingsSaveService.GetFlareSolverrAsync());
-    }
-
-    private async Task<bool> Save()
-    {
-        saved = false;
-        testResult = null;
-        saved = await form.SaveAsync(() => ConnectionSettingsSaveService.GetFlareSolverrAsync(), row => ConnectionSettingsSaveService.SaveFlareSolverrAsync(row));
-        return saved;
-    }
-
-    private async Task TestConnection()
-    {
-        testing = true;
-        testResult = null;
-        try
-        {
-            // Save what's editable first; environment values are never written to the database.
-            if (!form.AllLocked && !await Save())
-            {
-                return;
-            }
-            testResult = await ChallengeSolver.TestConnectionAsync();
-        }
-        finally
-        {
-            testing = false;
-        }
+        connection = new ConnectionSettingsForm<FlareSolverrSettings, ConnectionTestResult>(form,
+            () => ConnectionSettingsSaveService.GetFlareSolverrAsync(),
+            row => ConnectionSettingsSaveService.SaveFlareSolverrAsync(row),
+            () => ChallengeSolver.TestConnectionAsync());
+        await connection.LoadAsync();
     }
 }

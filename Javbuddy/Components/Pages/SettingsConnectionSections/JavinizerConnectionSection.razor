@@ -12,21 +12,21 @@
                          AllFieldsLocked="form.AllLocked"
                          Settings="form.Settings"
                          FormName="javinizer-settings"
-                         OnSave="Save"
-                         OnTest="TestConnection"
-                         Testing="testing"
-                         TestResult="TestResultTuple"
-                         Saved="saved"
+                         OnSave="connection.SaveAsync"
+                         OnTest="connection.TestAsync"
+                         Testing="connection.Testing"
+                         TestResult="connection.TestSummary"
+                         Saved="connection.Saved"
                          Error="@form.UrlError"
                          IsFirst="true">
     <TestResultDetails>
-        @if (!string.IsNullOrWhiteSpace(testResult?.Version))
+        @if (!string.IsNullOrWhiteSpace(connection.TestResult?.Version))
         {
             <div class="mt-2 pt-2 border-top border-success-subtle small">
-                <div><strong>Server version:</strong> @testResult.Version</div>
+                <div><strong>Server version:</strong> @connection.TestResult.Version</div>
             </div>
         }
-        @if (testResult?.Success == true)
+        @if (connection.TestResult?.Success == true)
         {
             <JavinizerDestinationAccessWarning ShowCheckError="true" />
             <JavinizerLayoutSetup />
@@ -53,42 +53,15 @@
 
 @code {
     private EnvFieldForm<JavinizerSettings> form = null!;
-    private ConnectionTestResult? testResult;
-    private bool testing;
-    private bool saved;
-
-    private (bool Success, string Message)? TestResultTuple => testResult is null ? null : (testResult.Success, testResult.Message);
+    private ConnectionSettingsForm<JavinizerSettings, ConnectionTestResult> connection = null!;
 
     protected override async Task OnInitializedAsync()
     {
         form = new EnvFieldForm<JavinizerSettings>(JavinizerEnvConfig.Fields, Configuration, new SecretField<JavinizerSettings>(nameof(JavinizerSettings.ApiToken), x => x.ApiToken, (x, v) => x.ApiToken = v), [new UrlField<JavinizerSettings>(nameof(JavinizerSettings.BaseUrl), "Base URL", x => x.BaseUrl), new UrlField<JavinizerSettings>(nameof(JavinizerSettings.ExternalUrl), "External URL", x => x.ExternalUrl)]);
-        form.Load(await ConnectionSettingsSaveService.GetJavinizerAsync());
-    }
-
-    private async Task<bool> Save()
-    {
-        saved = false;
-        testResult = null;
-        saved = await form.SaveAsync(() => ConnectionSettingsSaveService.GetJavinizerAsync(), row => ConnectionSettingsSaveService.SaveJavinizerAsync(row));
-        return saved;
-    }
-
-    private async Task TestConnection()
-    {
-        testing = true;
-        testResult = null;
-        try
-        {
-            // Save what's editable first; environment values are never written to the database.
-            if (!form.AllLocked && !await Save())
-            {
-                return;
-            }
-            testResult = await JavinizerClient.TestConnectionAsync();
-        }
-        finally
-        {
-            testing = false;
-        }
+        connection = new ConnectionSettingsForm<JavinizerSettings, ConnectionTestResult>(form,
+            () => ConnectionSettingsSaveService.GetJavinizerAsync(),
+            row => ConnectionSettingsSaveService.SaveJavinizerAsync(row),
+            () => JavinizerClient.TestConnectionAsync());
+        await connection.LoadAsync();
     }
 }

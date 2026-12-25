@@ -13,23 +13,23 @@
                          AllFieldsLocked="form.AllLocked"
                          Settings="form.Settings"
                          FormName="jellyfin-settings"
-                         OnSave="Save"
-                         OnTest="TestConnection"
-                         Testing="testing"
-                         TestResult="TestResultTuple"
-                         Saved="saved"
+                         OnSave="connection.SaveAsync"
+                         OnTest="connection.TestAsync"
+                         Testing="connection.Testing"
+                         TestResult="connection.TestSummary"
+                         Saved="connection.Saved"
                          Error="@form.UrlError">
     <TestResultDetails>
-        @if (!string.IsNullOrWhiteSpace(testResult?.Version) || !string.IsNullOrWhiteSpace(testResult?.ServerId))
+        @if (!string.IsNullOrWhiteSpace(connection.TestResult?.Version) || !string.IsNullOrWhiteSpace(connection.TestResult?.ServerId))
         {
             <div class="mt-2 pt-2 border-top border-success-subtle small">
-                @if (!string.IsNullOrWhiteSpace(testResult?.Version))
+                @if (!string.IsNullOrWhiteSpace(connection.TestResult?.Version))
                 {
-                    <div><strong>Server version:</strong> @testResult.Version</div>
+                    <div><strong>Server version:</strong> @connection.TestResult.Version</div>
                 }
-                @if (!string.IsNullOrWhiteSpace(testResult?.ServerId))
+                @if (!string.IsNullOrWhiteSpace(connection.TestResult?.ServerId))
                 {
-                    <div><strong>Server ID:</strong> <code>@testResult.ServerId</code></div>
+                    <div><strong>Server ID:</strong> <code>@connection.TestResult.ServerId</code></div>
                 }
             </div>
         }
@@ -87,53 +87,25 @@
 
 @code {
     private EnvFieldForm<JellyfinSettings> form = null!;
-    private MediaServerTestResult? testResult;
-    private bool testing;
-    private bool saved;
+    private ConnectionSettingsForm<JellyfinSettings, MediaServerTestResult> connection = null!;
     private double linkSyncIntervalHours = 6;
     private DateTime? lastLinkSyncAt;
     private int lastLinkSyncChecked;
     private int lastLinkSyncMatched;
 
-    private (bool Success, string Message)? TestResultTuple => testResult is null ? null : (testResult.Success, testResult.Message);
-
     protected override async Task OnInitializedAsync()
     {
         form = new EnvFieldForm<JellyfinSettings>(JellyfinEnvConfig.Fields, Configuration, new SecretField<JellyfinSettings>(nameof(JellyfinSettings.ApiKey), x => x.ApiKey, (x, v) => x.ApiKey = v), [new UrlField<JellyfinSettings>(nameof(JellyfinSettings.BaseUrl), "Base URL", x => x.BaseUrl), new UrlField<JellyfinSettings>(nameof(JellyfinSettings.ExternalUrl), "External URL", x => x.ExternalUrl)]);
-        var stored = await ConnectionSettingsSaveService.GetJellyfinAsync();
-        form.Load(stored);
+        connection = new ConnectionSettingsForm<JellyfinSettings, MediaServerTestResult>(form,
+            () => ConnectionSettingsSaveService.GetJellyfinAsync(),
+            row => ConnectionSettingsSaveService.SaveJellyfinConnectionAsync(row),
+            () => JellyfinClient.TestConnectionAsync());
+        var stored = await connection.LoadAsync();
 
         linkSyncIntervalHours = JellyfinLinkSyncTask.ReadInterval(Configuration).TotalHours;
 
         lastLinkSyncAt = stored.LastLinkSyncAt;
         lastLinkSyncChecked = stored.LastLinkSyncChecked ?? 0;
         lastLinkSyncMatched = stored.LastLinkSyncMatched ?? 0;
-    }
-
-    private async Task<bool> Save()
-    {
-        saved = false;
-        testResult = null;
-        saved = await form.SaveAsync(() => ConnectionSettingsSaveService.GetJellyfinAsync(), row => ConnectionSettingsSaveService.SaveJellyfinConnectionAsync(row));
-        return saved;
-    }
-
-    private async Task TestConnection()
-    {
-        testing = true;
-        testResult = null;
-        try
-        {
-            // Save what's editable first; environment values are never written to the database.
-            if (!form.AllLocked && !await Save())
-            {
-                return;
-            }
-            testResult = await JellyfinClient.TestConnectionAsync();
-        }
-        finally
-        {
-            testing = false;
-        }
     }
 }

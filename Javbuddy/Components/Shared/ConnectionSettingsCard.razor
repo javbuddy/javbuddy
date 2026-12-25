@@ -92,7 +92,7 @@
 @code {
     /// <summary>The single-row settings upsert + env-override-banner + Save/Test-connection card
     /// shared by every integration on Settings &gt; Connections. Each page-specific section
-    /// component owns its own state (Settings/Testing/Saved/etc.) and Save/Test callbacks — this
+    /// component owns its own state and Save/Test callbacks (a ConnectionSettingsForm) — this
     /// component only renders the common shell, since the form fields themselves, descriptions,
     /// and env-banner text genuinely differ per integration.</summary>
     private const int LoadingFieldCount = 2;

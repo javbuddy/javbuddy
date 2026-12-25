@@ -113,6 +113,7 @@ One row per product area.
 | `ClipFormHeader.razor` | The title row of the scene, highlight and apex edit forms | `ClipFormHeaderTests.cs` |
 | `InheritedTagChips.razor` | The tags a scene, highlight or apex inherits, with a way to opt out of each | `InheritedTagChipsTests.cs` |
 | `CropWorkspace.razor` | The layout around `CropperViewport` in the crop dialogs | `CropWorkspaceTests.cs` |
+| `ConnectionSettingsForm.cs` | Loads, saves and tests one integration's connection settings, with the state `ConnectionSettingsCard` shows | `ConnectionSettingsFormTests.cs` |
 | `EnvFieldForm.cs` / `SecretInput.razor` | Connection settings form fields that an environment variable can override; the masked secret input | via `SectionSmokeTests.cs` |
 | `JavinizerDestinationAccessWarning.razor` | Warns when javinizer-go may not write to a destination folder (Settings, TorrentSort) | `JavinizerDestinationAccessWarningTests.cs` |
 | `InfoTip.razor` | Info icon with a tooltip | `InfoTipTests.cs` |

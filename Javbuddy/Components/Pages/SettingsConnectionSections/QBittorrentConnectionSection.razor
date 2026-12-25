@@ -13,11 +13,11 @@
                          Settings="form.Settings"
                          FormName="qbittorrent-settings"
                          ShowValidator="false"
-                         OnSave="Save"
-                         OnTest="TestConnection"
-                         Testing="testing"
-                         TestResult="TestResultTuple"
-                         Saved="saved"
+                         OnSave="connection.SaveAsync"
+                         OnTest="connection.TestAsync"
+                         Testing="connection.Testing"
+                         TestResult="connection.TestSummary"
+                         Saved="connection.Saved"
                          Error="@form.UrlError">
     <Description>
         Download client used to grab releases found via Prowlarr search, and tracked on the
@@ -54,42 +54,15 @@
 
 @code {
     private EnvFieldForm<QBittorrentSettings> form = null!;
-    private ConnectionTestResult? testResult;
-    private bool testing;
-    private bool saved;
-
-    private (bool Success, string Message)? TestResultTuple => testResult is null ? null : (testResult.Success, testResult.Message);
+    private ConnectionSettingsForm<QBittorrentSettings, ConnectionTestResult> connection = null!;
 
     protected override async Task OnInitializedAsync()
     {
         form = new EnvFieldForm<QBittorrentSettings>(QBittorrentEnvConfig.Fields, Configuration, new SecretField<QBittorrentSettings>(nameof(QBittorrentSettings.ApiKey), x => x.ApiKey, (x, v) => x.ApiKey = v), [new UrlField<QBittorrentSettings>(nameof(QBittorrentSettings.BaseUrl), "Base URL", x => x.BaseUrl), new UrlField<QBittorrentSettings>(nameof(QBittorrentSettings.ExternalUrl), "External URL", x => x.ExternalUrl)]);
-        form.Load(await ConnectionSettingsSaveService.GetQBittorrentAsync());
-    }
-
-    private async Task<bool> Save()
-    {
-        saved = false;
-        testResult = null;
-        saved = await form.SaveAsync(() => ConnectionSettingsSaveService.GetQBittorrentAsync(), row => ConnectionSettingsSaveService.SaveQBittorrentAsync(row));
-        return saved;
-    }
-
-    private async Task TestConnection()
-    {
-        testing = true;
-        testResult = null;
-        try
-        {
-            // Save what's editable first; environment values are never written to the database.
-            if (!form.AllLocked && !await Save())
-            {
-                return;
-            }
-            testResult = await QBittorrentClient.TestConnectionAsync();
-        }
-        finally
-        {
-            testing = false;
-        }
+        connection = new ConnectionSettingsForm<QBittorrentSettings, ConnectionTestResult>(form,
+            () => ConnectionSettingsSaveService.GetQBittorrentAsync(),
+            row => ConnectionSettingsSaveService.SaveQBittorrentAsync(row),
+            () => QBittorrentClient.TestConnectionAsync());
+        await connection.LoadAsync();
     }
 }
