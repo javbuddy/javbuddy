@@ -1,6 +1,7 @@
 @using Javbuddy.Models
 @inject IMovieGridQueryService GridQueries
 @inject NfoDriftPushLauncher PushLauncher
+@inject ILogger<NfoDriftPushModal> Logger
 
 @* The Movies page's "Write Javbuddy metadata to .nfo" confirmation: per-direction counts
    for the current filter, Javbuddy-changed movies selected by default and outside edits opt-in,
@@ -8,8 +9,9 @@
 <ModalShell Themed="true" Title="Write Javbuddy metadata to .nfo" OnClose="OnClose" MaxWidth="520px">
     <ChildContent>
         @* The counts load when the dialog opens: the text and checkboxes render at once, with a slot for each count
-           until it's in, never a count of 0 (docs/ui-guidelines.md, "Loading states"). *@
-        <div class="nfo-push-modal-content" aria-busy="@(counts is null ? "true" : null)">
+           until it's in, never a count of 0 (docs/ui-guidelines.md, "Loading states"). When they can't be loaded, a dash
+           takes the slots' place and nothing can be written: reopening the dialog tries again. *@
+        <div class="nfo-push-modal-content" aria-busy="@(counts is null && !countsFailed ? "true" : null)">
             <p class="mb-0">
                 Writes Javbuddy's metadata into the .nfo files of the drifting movies matching the current filter.
                 Each file's previous version is kept in its history (Edit .nfo &gt; History).
@@ -52,21 +54,23 @@
     [Parameter] public EventCallback OnClose { get; set; }
 
     private Dictionary<NfoDriftKind, int>? counts;
+    private bool countsFailed;
     private bool includeJavbuddyChanged = true;
     private bool includeExternal;
     private bool queueing;
     private string? error;
 
     protected override async Task OnInitializedAsync() =>
-        counts = await GridQueries.GetNfoDriftCountsAsync(Filter);
+        countsFailed = !await UiGuard.RunAsync(async () => counts = await GridQueries.GetNfoDriftCountsAsync(Filter),
+            Logger, e => error = e, "Could not count the movies");
 
     private int Count(NfoDriftKind kind) => counts?.GetValueOrDefault(kind) ?? 0;
 
     private RenderFragment CountText(NfoDriftKind kind) => CountText(Count(kind));
 
-    // A count once the counts are in, a slot the width of a short number until then.
+    // A count once the counts are in, a slot the width of a short number until then, a dash when they can't be loaded.
     private RenderFragment CountText(int count) =>
-        @<text>@if (counts is null) { <Skeleton Width="1.5ch" /> } else { @count }</text>;
+        @<text>@if (countsFailed) { @("–") } else if (counts is null) { <Skeleton Width="1.5ch" /> } else { @count }</text>;
 
     private List<NfoDriftKind> SelectedKinds =>
     [
@@ -79,8 +83,7 @@
     private async Task ConfirmAsync()
     {
         queueing = true;
-        error = null;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             // Snapshot of the target set now, so the job acts on exactly what was confirmed even
             // if the filter or the drift state changes while it runs.
@@ -91,11 +94,8 @@
                 return;
             }
             await OnClose.InvokeAsync();
-        }
-        finally
-        {
-            queueing = false;
-        }
+        }, Logger, e => error = e, "Could not start writing the .nfo files");
+        queueing = false;
     }
 
     private Task Close() => OnClose.InvokeAsync();

@@ -5,6 +5,7 @@ using Javbuddy.Services.Tags;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Pages.MovieDetailSections;
 
@@ -102,5 +103,31 @@ public class ActorTagPillsTests : BunitContext
         cut.Find("button[aria-label='Remove Blonde from Mei']").Click();
 
         Assert.Equal([Tattoo], SavedIds());
+    }
+
+    [Fact]
+    public async Task ASaveThatThrows_ShowsTheError_AndLeavesThePillsUsable()
+    {
+        service.SetAsync(Arg.Any<ActorTagLevel>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("database is locked"));
+        var cut = RenderPills(true, Own(Blonde), Own(Tattoo));
+
+        await cut.Find("button[aria-label='Remove Blonde from Mei']").ClickAsync();
+
+        Assert.Equal("Could not change the actor's tags: database is locked", cut.Find(".actor-pills-error").TextContent);
+        Assert.False(cut.Find("button[aria-label='Remove Blonde from Mei']").HasAttribute("disabled"));
+        Assert.Empty(changes);
+    }
+
+    [Fact]
+    public async Task PageThatFailsToReload_ShowsThatError_NotThatTheChangeFailed()
+    {
+        var cut = RenderPills(true, Own(Blonde), Own(Tattoo));
+        cut.Render(p => p.Add(x => x.OnChanged, (ActorTagResult _) => throw new InvalidOperationException("database is locked")));
+
+        await cut.Find("button[aria-label='Remove Blonde from Mei']").ClickAsync();
+
+        Assert.Equal("The actor's tags were changed, but they could not be reloaded: database is locked", cut.Find(".actor-pills-error").TextContent);
+        Assert.False(cut.Find("button[aria-label='Remove Blonde from Mei']").HasAttribute("disabled"));
     }
 }

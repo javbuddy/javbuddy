@@ -77,6 +77,25 @@ public class TagRuleServiceTests
     }
 
     [Fact]
+    public async Task AutoIgnoreNonLatin_TwoFirstChangesAtOnce_ShareOneRow_AndTheLaterOneCounts()
+    {
+        var before = new BeforeNextSave();
+        using var factory = TestDbContextFactory.WithConnectionPerContext(before);
+        Task? second = null;
+        before.Do(async () =>
+        {
+            second = TestServices.TagRuleService(factory).SetAutoIgnoreNonLatinAsync(false);
+            await Task.WhenAny(second, Task.Delay(TimeSpan.FromSeconds(1)));
+        });
+
+        await TestServices.TagRuleService(factory).SetAutoIgnoreNonLatinAsync(true);
+        await second!;
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.False((await db.TagSettings.SingleAsync()).AutoIgnoreNonLatinTags);
+    }
+
+    [Fact]
     public async Task IgnoredTags_AddDuplicateRejected_AndRemoveDeletesIt()
     {
         using var factory = new TestDbContextFactory();

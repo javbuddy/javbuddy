@@ -416,7 +416,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
     }
 
     /// <summary>The refusal for a name another writer took between the check and the save, naming that tag.</summary>
-    private static async Task<TagOperationResult> DuplicateNameAsync(AppDbContext db, string name, int? exceptTagId, CancellationToken ct)
+    internal static async Task<TagOperationResult> DuplicateNameAsync(AppDbContext db, string name, int? exceptTagId, CancellationToken ct)
     {
         var error = $"A tag named \"{name}\" already exists.";
         return await FindNamedAsync(db, name, exceptTagId, ct) is { } existingId
@@ -426,7 +426,7 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
 
     /// <summary>The id of the tag already named <paramref name="name"/> (other than <paramref name="exceptTagId"/>), or
     /// null.</summary>
-    private static Task<int?> FindNamedAsync(AppDbContext db, string name, int? exceptTagId, CancellationToken ct) =>
+    internal static Task<int?> FindNamedAsync(AppDbContext db, string name, int? exceptTagId, CancellationToken ct) =>
         db.Tags
             .Where(t => t.Name == name && (exceptTagId == null || t.Id != exceptTagId))
             .Select(t => (int?)t.Id)
@@ -528,18 +528,25 @@ public class TagService(IDbContextFactory<AppDbContext> dbFactory, INfoSyncServi
         // TagReplacementRule.TargetTagId cascade-deletes when its target Tag is removed — without
         // this, any rule that pointed at the now-merged-away source would silently vanish instead
         // of following it to the new canonical target.
-        var rulesTargetingSource = await db.TagReplacementRules.Where(r => r.TargetTagId == source.Id).ToListAsync(ct);
-        foreach (var rule in rulesTargetingSource)
-        {
-            var alreadyCoveredByTarget = await db.TagReplacementRules.AnyAsync(r =>
-                r.Id != rule.Id && r.TargetTagId == target.Id && r.MatchMode == rule.MatchMode && DbText.NoCase(r.SourceValue) == rule.SourceValue, ct);
-            if (alreadyCoveredByTarget)
+        // The database decides which ones the target already covers, so that case folds as it does everywhere else there.
+        var rulesTargetingSource = await db.TagReplacementRules
+            .Where(r => r.TargetTagId == source.Id)
+            .Select(r => new
             {
-                db.TagReplacementRules.Remove(rule);
+                Rule = r,
+                CoveredByTarget = db.TagReplacementRules.Any(t =>
+                    t.TargetTagId == target.Id && t.MatchMode == r.MatchMode && DbText.NoCase(t.SourceValue) == DbText.NoCase(r.SourceValue))
+            })
+            .ToListAsync(ct);
+        foreach (var found in rulesTargetingSource)
+        {
+            if (found.CoveredByTarget)
+            {
+                db.TagReplacementRules.Remove(found.Rule);
             }
             else
             {
-                rule.TargetTagId = target.Id;
+                found.Rule.TargetTagId = target.Id;
             }
         }
 

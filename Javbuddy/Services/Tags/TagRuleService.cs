@@ -1,6 +1,7 @@
 using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Common;
+using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Scenes;
 using Microsoft.EntityFrameworkCore;
 
@@ -29,6 +30,9 @@ public interface ITagRuleService
 /// stored-actor refresh after a library pass marked every movie stale.</summary>
 public class TagRuleService(IDbContextFactory<AppDbContext> dbFactory, ClipActorRefreshSignal clipActors) : ITagRuleService
 {
+    private readonly SingleRowSettingsRepository<TagSettings> settingsRepository = new(dbFactory, db => db.TagSettings, x => x.Id,
+        (existing, changed) => existing.AutoIgnoreNonLatinTags = changed.AutoIgnoreNonLatinTags);
+
     public async Task<IReadOnlyList<TagReplacementRuleItem>> GetReplacementRulesAsync(CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
@@ -159,20 +163,8 @@ public class TagRuleService(IDbContextFactory<AppDbContext> dbFactory, ClipActor
         return settings?.AutoIgnoreNonLatinTags ?? false;
     }
 
-    public async Task SetAutoIgnoreNonLatinAsync(bool enabled, CancellationToken ct = default)
-    {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var settings = await db.TagSettings.OrderBy(s => s.Id).FirstOrDefaultAsync(ct);
-        if (settings is null)
-        {
-            db.TagSettings.Add(new TagSettings { AutoIgnoreNonLatinTags = enabled });
-        }
-        else
-        {
-            settings.AutoIgnoreNonLatinTags = enabled;
-        }
-        await db.SaveChangesAsync(ct);
-    }
+    public Task SetAutoIgnoreNonLatinAsync(bool enabled, CancellationToken ct = default) =>
+        settingsRepository.SaveAsync(new TagSettings { AutoIgnoreNonLatinTags = enabled }, ct);
 
     public Task<int> RunDiscoveryAsync(CancellationToken ct = default) => ApplyToLibraryAsync(ct);
 

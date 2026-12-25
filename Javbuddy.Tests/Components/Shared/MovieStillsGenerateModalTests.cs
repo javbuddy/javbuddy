@@ -4,6 +4,7 @@ using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -275,5 +276,78 @@ public class MovieStillsGenerateModalTests : BunitContext
         // Ids restart with every generation, so a stale cached URL must not survive a regenerate.
         cut.FindAll("button").First(b => b.TextContent.Contains("Regenerate")).Click();
         Assert.Equal("data:image/webp;base64,BAUG", cut.Find(".stills-tile img").GetAttribute("src"));
+    }
+
+    private static AngleSharp.Dom.IElement Button(IRenderedComponent<MovieStillsGenerateModal> cut, string text) =>
+        cut.FindAll("button").First(b => b.TextContent.Contains(text));
+
+    [Fact]
+    public async Task GeneratingThatThrows_ShowsTheError_AndDropsTheStillsThatHadArrived()
+    {
+        service.PreviewAsync(7, 10, ExtraFanartStillsMode.Append, false, Arg.Any<Action<ExtraFanartStill>?>(), Arg.Any<CancellationToken>())
+            .Returns<ExtraFanartStillsPreviewResult>(ci =>
+            {
+                ci.Arg<Action<ExtraFanartStill>?>()!(new ExtraFanartStill(1, 90, [1, 2, 3]));
+                throw new InvalidOperationException("database is locked");
+            });
+        var cut = RenderModal();
+
+        await Button(cut, "Generate previews").ClickAsync();
+
+        Assert.Equal("Could not generate the stills: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.Empty(cut.FindAll(".stills-tile"));
+        Assert.False(Button(cut, "Generate previews").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task SavingThatThrows_ShowsTheError_AndKeepsTheSelection()
+    {
+        service.PreviewAsync(7, 10, ExtraFanartStillsMode.Append, false, Arg.Any<Action<ExtraFanartStill>?>(), Arg.Any<CancellationToken>()).Returns(new ExtraFanartStillsPreviewResult(Preview()));
+        service.SaveAsync(7, Arg.Any<ExtraFanartStillsPreview>(), Arg.Any<IReadOnlyCollection<int>>(), 92, ExtraFanartStillsMode.Append, Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("database is locked"));
+        var cut = RenderModal();
+        await Button(cut, "Generate previews").ClickAsync();
+
+        await Button(cut, "Save 2 selected").ClickAsync();
+
+        Assert.Equal("Could not save the stills: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.False(Button(cut, "Save 2 selected").HasAttribute("disabled"));
+        Assert.Equal(0, closedCount);
+    }
+
+    private IRenderedComponent<MovieStillsGenerateModal> RenderWithAHostThatFailsToReload() =>
+        Render<MovieStillsGenerateModal>(p => p
+            .Add(m => m.Show, true).Add(m => m.MovieId, 7).Add(m => m.MinSavingMilliseconds, 0)
+            .Add(m => m.OnSaved, () => throw new InvalidOperationException("database is locked"))
+            .Add(m => m.OnClose, () => closedCount++));
+
+    [Fact]
+    public async Task HostThatFailsToReload_ShowsThatError_NotThatTheSaveFailed_AndLeavesNothingToSaveAgain()
+    {
+        service.PreviewAsync(7, 10, ExtraFanartStillsMode.Append, false, Arg.Any<Action<ExtraFanartStill>?>(), Arg.Any<CancellationToken>()).Returns(new ExtraFanartStillsPreviewResult(Preview()));
+        service.SaveAsync(7, Arg.Any<ExtraFanartStillsPreview>(), Arg.Any<IReadOnlyCollection<int>>(), 92, ExtraFanartStillsMode.Append, Arg.Any<CancellationToken>()).Returns(ExtraFanartResult.Ok(2));
+        var cut = RenderWithAHostThatFailsToReload();
+        await Button(cut, "Generate previews").ClickAsync();
+
+        await Button(cut, "Save 2 selected").ClickAsync();
+
+        Assert.Equal("The stills were saved, but the gallery could not be reloaded: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.Empty(cut.FindAll(".stills-tile"));
+        Assert.DoesNotContain(cut.FindAll("button"), b => b.TextContent.Contains("Save"));
+        Assert.Equal(0, closedCount);
+    }
+
+    [Fact]
+    public async Task FailedReplaceAll_KeepsItsReason_WhenTheHostFailsToReloadToo()
+    {
+        service.PreviewAsync(7, 10, ExtraFanartStillsMode.ReplaceAll, false, Arg.Any<Action<ExtraFanartStill>?>(), Arg.Any<CancellationToken>()).Returns(new ExtraFanartStillsPreviewResult(Preview()));
+        service.SaveAsync(7, Arg.Any<ExtraFanartStillsPreview>(), Arg.Any<IReadOnlyCollection<int>>(), 92, ExtraFanartStillsMode.ReplaceAll, Arg.Any<CancellationToken>()).Returns(ExtraFanartResult.Fail("The disk is full."));
+        var cut = RenderWithAHostThatFailsToReload();
+        cut.Find("select").Change(nameof(ExtraFanartStillsMode.ReplaceAll));
+        await Button(cut, "Generate previews").ClickAsync();
+
+        await Button(cut, "Save 2 selected").ClickAsync();
+
+        Assert.Equal("The disk is full.", cut.Find(".alert-danger").TextContent);
     }
 }

@@ -306,4 +306,19 @@ public class SceneRemovalModalTests : BunitContext
         Assert.NotNull(cut.Find(".scene-removal-progress"));
         jobTracker.Received(1).Cancel(1);
     }
+
+    [Fact]
+    public async Task StartThatThrows_ShowsTheError_AndKeepsTheSelection()
+    {
+        sceneRemoval.StartAsync(1, Arg.Any<IReadOnlyList<SceneRemovalPart>>()).ThrowsAsync(new TimeoutException("database is locked"));
+        var cut = Open();
+        await cut.FindAll(".scene-removal-segment")[2].ClickAsync();
+        await cut.Find(".btn-danger").ClickAsync();
+
+        await cut.Find(".delete-confirm-confirm-btn").ClickAsync();
+
+        Assert.Equal("Could not start removing the scenes: database is locked", cut.Find(".alert-danger").TextContent.Trim());
+        Assert.Equal("Remove 1 part…", cut.Find(".btn-danger").TextContent.Trim());
+        Assert.False(cut.Find(".btn-danger").HasAttribute("disabled"));
+    }
 }

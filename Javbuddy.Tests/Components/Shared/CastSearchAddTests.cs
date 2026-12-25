@@ -4,6 +4,7 @@ using Javbuddy.Services.Actors;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -116,5 +117,17 @@ public class CastSearchAddTests : BunitContext
 
         actorService.Received(1).SearchActorsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
         actorService.Received(1).SearchActorsAsync("hat", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SearchThatThrows_ShowsTheError()
+    {
+        var actorService = SetUpActorService();
+        actorService.SearchActorsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        var cut = RenderComponent();
+
+        await cut.Find("input.cast-search-input").InputAsync("yu");
+
+        Assert.Equal("Could not search: database is locked", cut.Find("[role=alert]").TextContent);
     }
 }

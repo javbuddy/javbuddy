@@ -20,6 +20,12 @@
     padding: 0.35rem 0.6rem;
 }
 
+.search-add-error {
+    margin-top: 0.25rem;
+    color: #fa5252;
+    font-size: 0.75rem;
+}
+
 .search-add-results {
     position: absolute;
     top: calc(100% + 0.25rem);

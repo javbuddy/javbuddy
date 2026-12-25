@@ -3,6 +3,7 @@
    or by dropping them on the drop zone (the full-size InputFile accepts drops natively), or one
    image by URL. Shown by Movie Detail's Images section. *@
 @inject IMovieExtraFanartService ExtraFanartService
+@inject ILogger<MovieImageUploadModal> Logger
 
 @if (Show)
 {
@@ -102,8 +103,8 @@
     {
         uploading = true;
         uploadIndex = 0;
-        errorMessage = null;
-        try
+        ExtraFanartResult? result = null;
+        await UiGuard.RunAsync(async () =>
         {
             var items = files.Select(file => new ExtraFanartUploadItem(() => file.OpenReadStream(UploadSettings.MaxSizeBytes), file.Size)).ToList();
             var progress = new Progress<int>(count =>
@@ -111,17 +112,10 @@
                 uploadIndex = count;
                 _ = InvokeAsync(StateHasChanged);
             });
-            var result = await ExtraFanartService.AddAsync(MovieId, items, progress);
-            if (await HandleResultAsync(result)) files.Clear();
-        }
-        catch (DatabaseMaintenanceException ex)
-        {
-            errorMessage = ex.Message;
-        }
-        finally
-        {
-            uploading = false;
-        }
+            result = await ExtraFanartService.AddAsync(MovieId, items, progress);
+        }, Logger, e => errorMessage = e, "Could not add the images");
+        if (result is not null && await HandleResultAsync(result)) files.Clear();
+        uploading = false;
     }
 
     private async Task FetchFromUrlAsync()
@@ -129,20 +123,11 @@
         if (Busy || string.IsNullOrWhiteSpace(imageUrl)) return;
 
         fetchingUrl = true;
-        errorMessage = null;
-        try
-        {
-            var result = await ExtraFanartService.AddFromUrlAsync(MovieId, imageUrl);
-            if (await HandleResultAsync(result)) imageUrl = string.Empty;
-        }
-        catch (DatabaseMaintenanceException ex)
-        {
-            errorMessage = ex.Message;
-        }
-        finally
-        {
-            fetchingUrl = false;
-        }
+        ExtraFanartResult? result = null;
+        await UiGuard.RunAsync(async () => result = await ExtraFanartService.AddFromUrlAsync(MovieId, imageUrl),
+            Logger, e => errorMessage = e, "Could not add the image");
+        if (result is not null && await HandleResultAsync(result)) imageUrl = string.Empty;
+        fetchingUrl = false;
     }
 
     private async Task<bool> HandleResultAsync(ExtraFanartResult result)
@@ -154,7 +139,9 @@
         }
 
         addedCount += result.AddedCount;
-        await OnUploaded.InvokeAsync();
+        // The images are saved by now, so a host that fails to reload gets a message of its own.
+        await UiGuard.RunAsync(() => OnUploaded.InvokeAsync(), Logger, e => errorMessage = e,
+            $"{(result.AddedCount == 1 ? "The image was" : "The images were")} saved, but the gallery could not be reloaded");
         return true;
     }
 

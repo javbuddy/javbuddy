@@ -80,10 +80,13 @@ public sealed record MovieMetadataFetchResult(bool Success, string? ErrorMessage
 /// edit). Each returns whether anything changed.</summary>
 public static class MovieFlags
 {
+    /// <summary>A changed status also ends the Jellyfin link sync's back-off, so a movie that becomes Got is looked up at
+    /// the next run; an unchanged one keeps it.</summary>
     public static bool SetStatus(Movie movie, MovieStatus status)
     {
         if (movie.Status == status) return false;
         movie.Status = status;
+        movie.JellyfinRetryAt = null;
         return true;
     }
 
@@ -295,8 +298,7 @@ public class MovieService(
         var tracked = await db.Movies.FindAsync([movieId], ct);
         if (tracked is not null)
         {
-            tracked.Status = tracked.Status == MovieStatus.Missing ? MovieStatus.Got : MovieStatus.Missing;
-            tracked.JellyfinRetryAt = null;
+            MovieFlags.SetStatus(tracked, tracked.Status == MovieStatus.Missing ? MovieStatus.Got : MovieStatus.Missing);
             await db.SaveChangesAsync(ct);
             movieChangeNotifier.NotifyChanged();
         }

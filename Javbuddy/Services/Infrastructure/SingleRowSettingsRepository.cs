@@ -7,13 +7,18 @@ namespace Javbuddy.Services.Infrastructure;
 /// <summary>Collapses the "single-row settings table" upsert used by every Settings page: load
 /// the one existing row (ordered by Id for determinism, matching every hand-written version of
 /// this pattern), copy the form model's fields onto it, or insert the form model as the first
-/// row if the table is still empty.</summary>
+/// row if the table is still empty. Nothing in the database stops a second row, which no reader would
+/// ever see, so every write of a settings row goes through here, one at a time per settings type.</summary>
 public sealed class SingleRowSettingsRepository<TSettings>(
     IDbContextFactory<AppDbContext> dbFactory,
     Func<AppDbContext, DbSet<TSettings>> selectDbSet,
     Expression<Func<TSettings, int>> idSelector,
     Action<TSettings, TSettings> copyFields) where TSettings : class
 {
+    // So that two writes can't both find the table empty and each insert a row. Static, since every circuit and
+    // task has its own repository; each TSettings has its own lock.
+    private static readonly SemaphoreSlim WriteLock = new(1, 1);
+
     /// <summary>The single settings row (untracked), or <paramref name="createDefault"/>'s unsaved
     /// defaults if the table is still empty.</summary>
     public async Task<TSettings> GetAsync(Func<TSettings> createDefault, CancellationToken ct = default)
@@ -27,18 +32,26 @@ public sealed class SingleRowSettingsRepository<TSettings>(
     /// formModel itself as the first row if the table is empty.</summary>
     public async Task SaveAsync(TSettings formModel, CancellationToken ct = default)
     {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var dbSet = selectDbSet(db);
-        var existing = await dbSet.OrderBy(idSelector).FirstOrDefaultAsync(ct);
-        if (existing is null)
+        await WriteLock.WaitAsync(ct);
+        try
         {
-            dbSet.Add(formModel);
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
+            var dbSet = selectDbSet(db);
+            var existing = await dbSet.OrderBy(idSelector).FirstOrDefaultAsync(ct);
+            if (existing is null)
+            {
+                dbSet.Add(formModel);
+            }
+            else
+            {
+                copyFields(existing, formModel);
+            }
+            await db.SaveChangesAsync(ct);
         }
-        else
+        finally
         {
-            copyFields(existing, formModel);
+            WriteLock.Release();
         }
-        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>Applies <paramref name="apply"/> to the single settings row (inserting
@@ -47,15 +60,23 @@ public sealed class SingleRowSettingsRepository<TSettings>(
     /// settings a user edited while it ran.</summary>
     public async Task UpdateAsync(Func<TSettings> createIfMissing, Action<TSettings> apply, CancellationToken ct = default)
     {
-        await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var dbSet = selectDbSet(db);
-        var row = await dbSet.OrderBy(idSelector).FirstOrDefaultAsync(ct);
-        if (row is null)
+        await WriteLock.WaitAsync(ct);
+        try
         {
-            row = createIfMissing();
-            dbSet.Add(row);
+            await using var db = await dbFactory.CreateDbContextAsync(ct);
+            var dbSet = selectDbSet(db);
+            var row = await dbSet.OrderBy(idSelector).FirstOrDefaultAsync(ct);
+            if (row is null)
+            {
+                row = createIfMissing();
+                dbSet.Add(row);
+            }
+            apply(row);
+            await db.SaveChangesAsync(ct);
         }
-        apply(row);
-        await db.SaveChangesAsync(ct);
+        finally
+        {
+            WriteLock.Release();
+        }
     }
 }

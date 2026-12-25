@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject IActorService ActorService
 @inject IActorMergeService ActorMergeService
+@inject ILogger<ActorMergeModal> Logger
 
 @if (Show && SourceActor is not null)
 {
@@ -269,7 +270,8 @@
     {
         if (Show && SourceActor is not null && loadedForActorId != SourceActor.Id)
         {
-            loadedForActorId = SourceActor.Id;
+            var actorId = SourceActor.Id;
+            loadedForActorId = actorId;
             searchDebouncer.Cancel();
             searchQuery = "";
             selectedTarget = null;
@@ -278,17 +280,32 @@
             candidates = [];
             candidatesLoaded = false;
 
-            if (SourceHasImage is true)
+            var version = loadVersion;
+            await UiGuard.RunAsync(async () =>
             {
-                sourceHasImage = true;
-            }
-            else
-            {
-                sourceHasImage = null;
-                sourceHasImage = await ActorService.HasImageAsync(SourceActor.Id);
-            }
+                if (SourceHasImage is true)
+                {
+                    sourceHasImage = true;
+                }
+                else
+                {
+                    sourceHasImage = null;
+                    sourceHasImage = await ActorService.HasImageAsync(actorId);
+                }
 
-            await LoadCandidatesAsync();
+                version = loadVersion + 1;
+                await LoadCandidatesAsync();
+            }, Logger, e =>
+            {
+                // Not when the dialog has moved on to another actor meanwhile.
+                if (e is null || loadedForActorId != actorId) return;
+                // No slots that never fill: the initials, and an empty list. Searching loads the list again.
+                sourceHasImage ??= false;
+                // A search started meanwhile owns the list and the error.
+                if (version != loadVersion) return;
+                errorMessage = e;
+                candidatesLoaded = true;
+            }, "Could not load the actors");
         }
         else if (Show && SourceActor is not null && SourceHasImage.HasValue && sourceHasImage != SourceHasImage.Value)
         {
@@ -331,7 +348,8 @@
     {
         searchQuery = e.Value?.ToString() ?? "";
         // Debounced, so a lookup doesn't run per keystroke.
-        await searchDebouncer.RunAsync(LoadCandidatesAsync);
+        await searchDebouncer.RunAsync(ct => UiGuard.RunAsync(() => LoadCandidatesAsync(ct), Logger,
+            e => { if (!ct.IsCancellationRequested) errorMessage = e; }, "Could not search the actors"));
     }
 
     public void Dispose() => searchDebouncer.Dispose();
@@ -347,19 +365,15 @@
         if (SourceActor is null || selectedTarget is null || isMerging) return;
 
         isMerging = true;
-        errorMessage = null;
 
-        ActorOperationResult result;
-        try
-        {
-            result = await ActorMergeService.MergeAsync(SourceActor.Id, selectedTarget.Id, updateNfoOnDisk && !SourceActor.IsPlaceholder);
-        }
-        finally
-        {
-            isMerging = false;
-        }
+        ActorOperationResult? result = null;
+        var completed = await UiGuard.RunAsync(
+            async () => result = await ActorMergeService.MergeAsync(SourceActor.Id, selectedTarget.Id, updateNfoOnDisk && !SourceActor.IsPlaceholder),
+            Logger, e => errorMessage = e, "Could not merge the actor");
+        isMerging = false;
+        if (!completed) return;
 
-        if (!result.Success || result.Actor is null)
+        if (!result!.Success || result.Actor is null)
         {
             errorMessage = result.ErrorMessage ?? "Failed to merge actor.";
             return;

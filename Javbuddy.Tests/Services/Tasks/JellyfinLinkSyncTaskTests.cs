@@ -66,6 +66,27 @@ public class JellyfinLinkSyncTaskTests
     }
 
     [Fact]
+    public async Task RunAsync_ConnectionFirstSavedWhileTheStatsAre_KeepsBothInOneRow()
+    {
+        var before = new BeforeNextSave();
+        using var factory = TestDbContextFactory.WithConnectionPerContext(before);
+        Task? save = null;
+        before.Do(async () =>
+        {
+            save = TestServices.ConnectionSettingsSaveService(factory).SaveJellyfinConnectionAsync(new JellyfinSettings { BaseUrl = "http://jellyfin.test" });
+            await Task.WhenAny(save, Task.Delay(TimeSpan.FromSeconds(1)));
+        });
+
+        await RunAsync(ReachableJellyfin(), factory);
+        await save!;
+
+        await using var db = await factory.CreateDbContextAsync();
+        var row = await db.JellyfinSettings.SingleAsync();
+        Assert.Equal("http://jellyfin.test", row.BaseUrl);
+        Assert.NotNull(row.LastLinkSyncAt);
+    }
+
+    [Fact]
     public async Task RunAsync_JellyfinDisabled_ReturnsSkippedSummary()
     {
         using var factory = new TestDbContextFactory();

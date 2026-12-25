@@ -247,6 +247,50 @@ public class MovieServiceTests
         Assert.Equal(2, notifications);
     }
 
+    [Theory]
+    [InlineData("toggle", MovieStatus.Missing, MovieStatus.Got)]
+    [InlineData("toggle", MovieStatus.Got, MovieStatus.Missing)]
+    [InlineData("set", MovieStatus.Missing, MovieStatus.Got)]
+    [InlineData("set", MovieStatus.Got, MovieStatus.Missing)]
+    [InlineData("bulk", MovieStatus.Missing, MovieStatus.Got)]
+    [InlineData("bulk", MovieStatus.Got, MovieStatus.Missing)]
+    public async Task ChangingTheStatus_EndsTheJellyfinBackOff_HoweverItIsChanged(string path, MovieStatus from, MovieStatus to)
+    {
+        using var factory = new TestDbContextFactory();
+        var checkedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var movieId = await SeedMovieAsync(factory, new Movie { Code = "ABC-123", Status = from, JellyfinCheckedAt = checkedAt, JellyfinRetryAt = checkedAt.AddDays(7) });
+        var notifier = TestServices.MovieChangeNotifier();
+        var notifications = 0;
+        notifier.Changed += () => notifications++;
+        var service = TestServices.MovieService(factory, notifier);
+        var bulk = TestServices.MovieBulkEditService(factory, TestServices.TagService(factory, Substitute.For<INfoSyncService>()), notifier);
+
+        await (path switch
+        {
+            "toggle" => service.ToggleStatusAsync(movieId),
+            "set" => service.SetStatusAsync(movieId, to),
+            _ => bulk.ApplyAsync([movieId], new MovieBulkEdit(Status: to)),
+        });
+
+        await using var db = await factory.CreateDbContextAsync();
+        var movie = await db.Movies.SingleAsync(m => m.Id == movieId);
+        Assert.Equal((to, checkedAt, (DateTime?)null), (movie.Status, movie.JellyfinCheckedAt, movie.JellyfinRetryAt));
+        Assert.Equal(1, notifications);
+    }
+
+    [Fact]
+    public async Task SettingTheStatusAMovieAlreadyHas_KeepsTheJellyfinBackOff()
+    {
+        using var factory = new TestDbContextFactory();
+        var retryAt = new DateTime(2026, 1, 8, 0, 0, 0, DateTimeKind.Utc);
+        var movieId = await SeedMovieAsync(factory, new Movie { Code = "ABC-123", Status = MovieStatus.Got, JellyfinRetryAt = retryAt });
+
+        await TestServices.MovieService(factory).SetStatusAsync(movieId, MovieStatus.Got);
+
+        await using var db = await factory.CreateDbContextAsync();
+        Assert.Equal(retryAt, (await db.Movies.SingleAsync(m => m.Id == movieId)).JellyfinRetryAt);
+    }
+
     [Fact]
     public async Task SetFavoriteAsync_FavoritingAFavorite_KeepsItsFavoritedAt_AndDoesNotNotify()
     {

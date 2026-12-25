@@ -5,6 +5,7 @@
 @inject IActorService ActorService
 @inject IActorDiscoveryService ActorDiscoveryService
 @inject IJSRuntime JS
+@inject ILogger<MovieCastSection> Logger
 @implements IAsyncDisposable
 
 <DetailSection Title="Cast" ActionText="@(editingCast ? "Done" : "Edit Cast")" ActionClass="movie-detail-edit-cast-btn" OnAction="ToggleCastEdit">
@@ -250,7 +251,7 @@
     }
 
     private Task AddCastActorAsync(int actorId) =>
-        ApplyAsync(MovieService.AddActorToMovieAsync(Movie.Id, actorId));
+        ApplyAsync(() => MovieService.AddActorToMovieAsync(Movie.Id, actorId), "Could not add the actor");
 
     // Removing a real actor only unlinks them, which can be undone. An unidentified performer exists only on this movie,
     // so removing them deletes them with their tags and photo, and that asks first.
@@ -259,7 +260,7 @@
 
     private Task RemoveCastActorAsync(MovieCastEntry entry)
     {
-        if (!entry.IsPlaceholder) return ApplyAsync(MovieService.RemoveActorFromMovieAsync(Movie.Id, entry.ActorId!.Value));
+        if (!entry.IsPlaceholder) return ApplyAsync(() => MovieService.RemoveActorFromMovieAsync(Movie.Id, entry.ActorId!.Value), "Could not remove the actor");
         placeholderPendingDelete = entry;
         return Task.CompletedTask;
     }
@@ -268,16 +269,20 @@
     {
         if (placeholderPendingDelete?.ActorId is not { } actorId) return;
         deletingPlaceholder = true;
-        try
+        await ApplyAsync(async () =>
         {
-            await ActorService.DeleteAsync(actorId);
-            placeholderPendingDelete = null;
-            await ApplyAsync(OperationResult.Ok());
-        }
-        finally
-        {
-            deletingPlaceholder = false;
-        }
+            try
+            {
+                await ActorService.DeleteAsync(actorId);
+                return OperationResult.Ok();
+            }
+            finally
+            {
+                // Also after a failure, which shows in the section behind the dialog.
+                placeholderPendingDelete = null;
+            }
+        }, "Could not delete the performer");
+        deletingPlaceholder = false;
     }
 
     private bool addingPlaceholder;
@@ -287,16 +292,13 @@
         // A double click or Enter then click would otherwise start two adds that pick the same name.
         if (addingPlaceholder) return;
         addingPlaceholder = true;
-        try
+        await ApplyAsync(async () =>
         {
             var result = await ActorService.CreatePlaceholderAsync(Movie.Id, placeholderLabel);
             if (result.Success) placeholderLabel = null;
-            await ApplyAsync(result.Success ? OperationResult.Ok() : OperationResult.Fail(result.ErrorMessage ?? "Could not add the performer."));
-        }
-        finally
-        {
-            addingPlaceholder = false;
-        }
+            return result.Success ? OperationResult.Ok() : OperationResult.Fail(result.ErrorMessage ?? "Could not add the performer.");
+        }, "Could not add the performer");
+        addingPlaceholder = false;
     }
 
     // The untracked cast member being added as an actor, if any: one at a time, so a double click adds them once.
@@ -306,25 +308,24 @@
     {
         if (trackingName is not null) return;
         trackingName = name;
-        try
+        await ApplyAsync(async () =>
         {
             var result = await ActorDiscoveryService.ImportCastMemberAsync(Movie.Id, name);
-            await ApplyAsync(result.Success ? OperationResult.Ok() : OperationResult.Fail(result.ErrorMessage ?? "Could not add the actor."));
-        }
-        finally
-        {
-            trackingName = null;
-        }
+            return result.Success ? OperationResult.Ok() : OperationResult.Fail(result.ErrorMessage ?? "Could not add the actor.");
+        }, "Could not add the actor");
+        trackingName = null;
     }
 
     private Task RemoveCastActorByNameAsync(string actorName) =>
-        ApplyAsync(MovieService.RemoveActorFromMovieAsync(Movie.Id, actorName));
+        ApplyAsync(() => MovieService.RemoveActorFromMovieAsync(Movie.Id, actorName), "Could not remove the actor");
 
-    private async Task ApplyAsync(Task<OperationResult> change) => await ApplyAsync(await change);
-
-    private async Task ApplyAsync(OperationResult result)
+    private async Task ApplyAsync(Func<Task<OperationResult>> change, string failureMessage)
     {
-        castEditError = result.Success ? null : result.ErrorMessage;
-        await OnChanged.InvokeAsync();
+        OperationResult? result = null;
+        if (!await UiGuard.RunAsync(async () => result = await change(), Logger, e => castEditError = e, failureMessage)) return;
+
+        castEditError = result!.Success ? null : result.ErrorMessage;
+        // The change is saved by now, so a page that fails to reload gets a message of its own.
+        await UiGuard.RunAsync(() => OnChanged.InvokeAsync(), Logger, e => castEditError = e ?? castEditError, "Could not reload the movie");
     }
 }

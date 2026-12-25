@@ -101,7 +101,7 @@ public class TorrentTakeoverService(
         await using (var db = await dbFactory.CreateDbContextAsync(ct))
         {
             var existingId = await db.TorrentDownloads
-                .Where(d => d.RemovedFromClientAt == null && d.Hash != null && d.Hash.ToLower() == hash.ToLower())
+                .Where(d => d.RemovedFromClientAt == null && d.Hash != null && DbText.NoCase(d.Hash) == hash)
                 .OrderByDescending(d => d.Id)
                 .Select(d => (int?)d.Id)
                 .FirstOrDefaultAsync(ct);
@@ -121,7 +121,7 @@ public class TorrentTakeoverService(
             {
                 var normalized = CodeNormalization.Normalize(code);
                 movie = await db.Movies.AsNoTracking()
-                    .Where(m => m.Code != null && m.Code.Replace("-", "").Replace(" ", "").ToUpper() == normalized)
+                    .Where(m => m.Code != null && DbText.NoCase(m.Code.Replace("-", "").Replace(" ", "")) == normalized)
                     .OrderBy(m => m.Id)
                     .FirstOrDefaultAsync(ct);
             }

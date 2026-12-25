@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Layout;
 
@@ -200,5 +201,37 @@ public class SearchBoxTests : BunitContext
 
         cut.WaitForAssertion(() => catalog.Received().SuggestAsync("SSIS", Arg.Any<int>(), Arg.Any<CancellationToken>()));
         Assert.DoesNotContain("r18.dev Catalog", cut.Markup);
+    }
+
+    [Fact]
+    public async Task SearchThatThrows_ShowsTheError_InsteadOfTheLastResults_UntilASearchWorks()
+    {
+        var search = SetUpServices(new SearchResults([new Movie { Code = "AAA-001" }], []));
+        search.SearchAsync("bad", Arg.Any<int>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        var cut = Render<SearchBox>();
+        await cut.Find("input.search-input").InputAsync("AAA");
+        Assert.Contains("AAA-001", cut.Find(".search-dropdown").TextContent);
+
+        await cut.Find("input.search-input").InputAsync("bad");
+        Assert.Equal("Could not search: database is locked", cut.Find("[role=alert]").TextContent);
+        Assert.DoesNotContain("AAA-001", cut.Find(".search-dropdown").TextContent);
+        Assert.DoesNotContain("Searching…", cut.Find(".search-dropdown").TextContent);
+
+        await cut.Find("input.search-input").InputAsync("AAA");
+        Assert.Empty(cut.FindAll("[role=alert]"));
+        Assert.Contains("AAA-001", cut.Find(".search-dropdown").TextContent);
+    }
+
+    [Fact]
+    public async Task CatalogSearchThatThrows_ShowsTheError_AndKeepsTheLibraryResults()
+    {
+        SetUpServices(new SearchResults([new Movie { Code = "AAA-001" }], []));
+        catalog.SuggestAsync("AAA", Arg.Any<int>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        var cut = Render<SearchBox>();
+
+        await cut.Find("input.search-input").InputAsync("AAA");
+
+        Assert.Equal("Could not search the r18.dev catalog: database is locked", cut.Find("[role=alert]").TextContent);
+        Assert.Contains("AAA-001", cut.Find(".search-dropdown").TextContent);
     }
 }

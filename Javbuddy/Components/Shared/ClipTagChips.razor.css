@@ -28,6 +28,12 @@
     line-height: 1;
 }
 
+.clip-tag-chips-error {
+    margin: 0;
+    color: #fa5252;
+    font-size: 0.8rem;
+}
+
 /* The ↓ "pass down" toggle: faint while off, so a plain tag looks as before; lit while on. */
 .clip-tag-chip-propagate {
     appearance: none;

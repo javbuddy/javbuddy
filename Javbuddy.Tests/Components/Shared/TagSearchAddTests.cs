@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -179,5 +180,17 @@ public class TagSearchAddTests : BunitContext
 
         tagService.Received(1).GetTagsAsync(Arg.Any<string?>(), Arg.Any<TagSortOrder>(), Arg.Any<CancellationToken>());
         tagService.Received(1).GetTagsAsync("sol", Arg.Any<TagSortOrder>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task SearchThatThrows_ShowsTheError()
+    {
+        var tagService = SetUpTagService();
+        tagService.GetTagsAsync(Arg.Any<string?>(), Arg.Any<TagSortOrder>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        var cut = RenderComponent();
+
+        await cut.Find("input.tag-search-input").InputAsync("cos");
+
+        Assert.Equal("Could not search: database is locked", cut.Find("[role=alert]").TextContent);
     }
 }

@@ -29,6 +29,15 @@ public class JellyfinLinkSyncTask(
     /// whole run because the scheduler was a moment early.</summary>
     private static readonly TimeSpan RetrySlack = TimeSpan.FromMinutes(5);
 
+    /// <summary>Writes only this task's stats; the connection fields belong to the Settings form.</summary>
+    private readonly SingleRowSettingsRepository<JellyfinSettings> syncStats = new(dbFactory, db => db.JellyfinSettings, x => x.Id,
+        (existing, run) =>
+        {
+            existing.LastLinkSyncAt = run.LastLinkSyncAt;
+            existing.LastLinkSyncChecked = run.LastLinkSyncChecked;
+            existing.LastLinkSyncMatched = run.LastLinkSyncMatched;
+        });
+
     public string Name => "Jellyfin Link Sync";
 
     public string Slug => "jellyfin-link-sync";
@@ -247,19 +256,12 @@ public class JellyfinLinkSyncTask(
 
         // Domain-specific stats shown on the Connections page's Jellyfin card, in addition to
         // the generic ScheduledTaskRun history this task also gets from ScheduledTaskRunner.
-        await using (var db = await dbFactory.CreateDbContextAsync(ct))
+        await syncStats.SaveAsync(new JellyfinSettings
         {
-            var settings = await db.JellyfinSettings.OrderBy(s => s.Id).FirstOrDefaultAsync(ct);
-            if (settings is null)
-            {
-                settings = new JellyfinSettings();
-                db.JellyfinSettings.Add(settings);
-            }
-            settings.LastLinkSyncAt = DateTime.UtcNow;
-            settings.LastLinkSyncChecked = checkedCount + actorCheckedCount;
-            settings.LastLinkSyncMatched = matched + actorMatched;
-            await db.SaveChangesAsync(ct);
-        }
+            LastLinkSyncAt = DateTime.UtcNow,
+            LastLinkSyncChecked = checkedCount + actorCheckedCount,
+            LastLinkSyncMatched = matched + actorMatched
+        }, ct);
 
         if (actorCheckedCount > 0)
         {

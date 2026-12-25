@@ -307,6 +307,56 @@ public class TagServiceTests
     }
 
     [Fact]
+    public async Task MergeAsync_SelectCountDoesNotGrowWithTheNumberOfRules()
+    {
+        var few = await MergeWithRulesAsync(ruleCount: 1);
+        var many = await MergeWithRulesAsync(ruleCount: 12);
+
+        Assert.Equal(few, many);
+    }
+
+    /// <summary>Merges a source with <paramref name="ruleCount"/> rules of its own, a case variant of a rule the target
+    /// has, and one that differs from a target rule in match mode only. Asserts which rules are left and returns how many
+    /// SELECTs the merge issued.</summary>
+    private static async Task<int> MergeWithRulesAsync(int ruleCount)
+    {
+        var counter = new SelectCommandCounter();
+        using var factory = new TestDbContextFactory(counter);
+        int sourceId, targetId;
+        await using (var db = await factory.CreateDbContextAsync())
+        {
+            var source = new Tag { Name = "Solowork" };
+            var target = new Tag { Name = "Solo" };
+            db.Tags.AddRange(source, target);
+            await db.SaveChangesAsync();
+            (sourceId, targetId) = (source.Id, target.Id);
+
+            db.TagReplacementRules.AddRange(
+                new TagReplacementRule { SourceValue = "alias", MatchMode = TagMatchMode.CaseInsensitive, TargetTagId = targetId },
+                new TagReplacementRule { SourceValue = "ALIAS", MatchMode = TagMatchMode.CaseInsensitive, TargetTagId = sourceId },
+                new TagReplacementRule { SourceValue = "Alias", MatchMode = TagMatchMode.Exact, TargetTagId = sourceId });
+            db.TagReplacementRules.AddRange(Enumerable.Range(0, ruleCount)
+                .Select(i => new TagReplacementRule { SourceValue = $"Unique {i:00}", MatchMode = TagMatchMode.CaseInsensitive, TargetTagId = sourceId }));
+            await db.SaveChangesAsync();
+        }
+
+        var service = CreateService(factory);
+        counter.Reset();
+        var result = await service.MergeAsync(sourceId, targetId);
+        var selectCount = counter.Count;
+        Assert.True(result.Success);
+
+        await using var verifyDb = await factory.CreateDbContextAsync();
+        var rules = await verifyDb.TagReplacementRules.ToListAsync();
+        Assert.All(rules, r => Assert.Equal(targetId, r.TargetTagId));
+        Assert.Equal(
+            ["Alias", .. Enumerable.Range(0, ruleCount).Select(i => $"Unique {i:00}"), "alias"],
+            rules.Select(r => r.SourceValue).Order(StringComparer.Ordinal));
+
+        return selectCount;
+    }
+
+    [Fact]
     public async Task MergeManyAsync_RejectsWhenNoSourcesRemainAfterExcludingTarget()
     {
         using var factory = new TestDbContextFactory();

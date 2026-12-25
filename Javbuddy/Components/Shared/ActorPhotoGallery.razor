@@ -496,7 +496,7 @@
         if (result.Success) await ReloadAsync();
     }, Logger, e => errorMessage = e, "Could not delete the photo");
 
-    private async Task OpenPortraitEditorAsync(int photoId)
+    private Task OpenPortraitEditorAsync(int photoId) => UiGuard.RunAsync(async () =>
     {
         var imageBytes = await PhotoService.GetPhotoBytesAsync(ActorId, photoId);
         if (imageBytes is null)
@@ -504,9 +504,8 @@
             errorMessage = "Photo file not found.";
             return;
         }
-        errorMessage = null;
         await OnPortraitEditorRequested.InvokeAsync(imageBytes);
-    }
+    }, Logger, e => errorMessage = e, "Could not open the photo");
 
     private static string PhotoUrl(int photoId, string variant) => $"/actor-photo/{photoId}/{variant}";
 

@@ -291,12 +291,12 @@
     private void OnTrickplayGenerationChanged(TrickplayTarget target)
     {
         if (target != new TrickplayTarget(Movie.Id)) return;
-        _ = InvokeAsync(async () =>
+        UiGuard.Dispatch(InvokeAsync, async () =>
         {
             if (disposed || !Show || !ready || trickplay is not null) return;
             await LoadTrickplayAsync();
             StateHasChanged();
-        });
+        }, Logger, "Refreshing the timeline's trickplay");
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -399,20 +399,20 @@
     private async Task StartAsync()
     {
         starting = true;
-        errorMessage = null;
-        try
+        await UiGuard.RunAsync(async () =>
         {
-            Follow(await SceneRemoval.StartAsync(Movie.Id, [.. Selected]));
-        }
-        catch (InvalidOperationException ex)
-        {
-            errorMessage = ex.Message;
-        }
-        finally
-        {
-            starting = false;
-            confirming = false;
-        }
+            try
+            {
+                Follow(await SceneRemoval.StartAsync(Movie.Id, [.. Selected]));
+            }
+            catch (InvalidOperationException ex)
+            {
+                // The service's own refusal, worded for the user.
+                errorMessage = ex.Message;
+            }
+        }, Logger, e => errorMessage = e, "Could not start removing the scenes");
+        starting = false;
+        confirming = false;
     }
 
     private void Follow(VideoRepairJob job)

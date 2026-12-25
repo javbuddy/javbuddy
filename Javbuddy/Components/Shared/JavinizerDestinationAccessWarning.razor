@@ -1,15 +1,14 @@
 @using Javbuddy.Services.Javinizer
 @inject IJavinizerDestinationAccessService DestinationAccessService
+@inject ILogger<JavinizerDestinationAccessWarning> Logger
 
 @* Warns when a configured destination alias, or the javinizer-go side of a path mapping, lies
    outside javinizer-go's allowed directories (or inside a denied one), which javinizer-go would only
    reject at the Scan or Preview step, and offers an explicit button to add a missing folder to its
    allowed directories. *@
-@if (report is { CheckError: { } checkError } && ShowCheckError)
+@if (checkError is not null && ShowCheckError)
 {
-    <div class="alert alert-secondary small dest-access" role="status">
-        Couldn't check javinizer-go's allowed directories: @checkError
-    </div>
+    <div class="alert alert-secondary small dest-access" role="status">@checkError</div>
 }
 @foreach (var issue in report?.Issues ?? [])
 {
@@ -39,7 +38,7 @@
 }
 @if (allowError is not null)
 {
-    <div class="alert alert-danger small dest-access" role="alert">Couldn't update javinizer-go: @allowError</div>
+    <div class="alert alert-danger small dest-access" role="alert">@allowError</div>
 }
 
 @code {
@@ -47,32 +46,39 @@
     /// the connection was just tested); the sort wizard leaves it out.</summary>
     [Parameter] public bool ShowCheckError { get; set; }
 
+    private const string CheckFailure = "Couldn't check javinizer-go's allowed directories";
+    private const string AllowFailure = "Couldn't update javinizer-go";
+
     private DestinationAccessReport? report;
+    private string? checkError;
     private string? allowing;
     private string? allowError;
 
     private static string Consequence(DestinationAccessPathKind kind) =>
         kind == DestinationAccessPathKind.Destination ? "sorting to it" : "scanning downloads there";
 
-    protected override async Task OnInitializedAsync() => report = await DestinationAccessService.CheckAsync();
+    protected override Task OnInitializedAsync() => UiGuard.RunAsync(CheckAsync, Logger, e => checkError = e, CheckFailure);
+
+    private async Task CheckAsync()
+    {
+        report = await DestinationAccessService.CheckAsync();
+        checkError = report.CheckError is { } error ? $"{CheckFailure}: {error}" : null;
+    }
 
     private async Task AllowAsync(string path)
     {
         allowing = path;
-        allowError = null;
-        try
+        OperationResult? result = null;
+        await UiGuard.RunAsync(async () => result = await DestinationAccessService.AllowDirectoryAsync(path), Logger, e => allowError = e, AllowFailure);
+        if (result is { Success: true })
         {
-            var result = await DestinationAccessService.AllowDirectoryAsync(path);
-            if (!result.Success)
-            {
-                allowError = result.ErrorMessage;
-                return;
-            }
-            report = await DestinationAccessService.CheckAsync();
+            // The folder is added by now, so a failed check gets a message of its own.
+            await UiGuard.RunAsync(CheckAsync, Logger, e => allowError = e, "The folder was added, but javinizer-go's allowed directories could not be checked again");
         }
-        finally
+        else if (result is not null)
         {
-            allowing = null;
+            allowError = $"{AllowFailure}: {result.ErrorMessage}";
         }
+        allowing = null;
     }
 }
