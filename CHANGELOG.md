@@ -14,6 +14,7 @@ Conventions:
 ### Fixed
 
 - **A preview that finishes generating while you hover its apex, scene or highlight now starts playing (#536).** Only its still picture appeared until you moved the pointer away and back.
+- **The last movies of a filtered list no longer go missing behind an empty placeholder row.** When a list was slightly longer than the first 60 entries, such as 61 movies in seven columns, the rest never loaded and an empty card stood below the last row. The same fix applies to the other card grids.
 
 ## [0.19.0] - 2026-12-25
 
