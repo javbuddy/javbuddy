@@ -49,7 +49,7 @@ public class TorrentChangeNotifier
 }
 ```
 
-A component that wants to react subscribes in `OnInitialized`/`OnInitializedAsync`, marshals back onto its own circuit with `InvokeAsync`, and unsubscribes in `Dispose`:
+A component that wants to react subscribes in `OnInitialized`/`OnInitializedAsync`, marshals back onto its own circuit with `UiGuard.Dispatch` (which wraps `InvokeAsync`), and unsubscribes in `Dispose`:
 
 ```csharp
 protected override void OnInitialized()
@@ -57,10 +57,16 @@ protected override void OnInitialized()
     ChangeNotifier.Changed += OnChanged;
 }
 
-private void OnChanged() => InvokeAsync(StateHasChanged);
+private void OnChanged() => UiGuard.Dispatch(InvokeAsync, async () =>
+{
+    await LoadAsync();
+    StateHasChanged();
+}, Logger, "Refreshing the queue");
 
 public void Dispose() => ChangeNotifier.Changed -= OnChanged;
 ```
+
+Don't call `InvokeAsync` bare here: nothing awaits its task, so a failed reload would go unobserved. `UiGuard.Dispatch` (`Components/Shared/UiGuard.cs`) logs it instead, and the next notification tries again. `Logger` is the component's injected `ILogger<T>`.
 
 The publishing side just calls `ChangeNotifier.NotifyChanged()` after the mutation (see `TorrentGrabService` calling it after a grab; `ActivityQueue.razor` subscribes). Register the notifier as a singleton in `Startup/ServiceRegistration.cs`, not scoped — a scoped instance would be per-circuit and defeat the point.
 
