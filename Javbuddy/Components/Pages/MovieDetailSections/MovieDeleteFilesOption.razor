@@ -12,7 +12,7 @@
     <span>Delete files from disk</span>
 </label>
 
-@if (Checked)
+@if (Checked || lookupFailed)
 {
     <MovieDeleteFileList Preview="preview" />
 }
@@ -33,17 +33,29 @@
     // there are no files to delete. A folder that can't be listed, or is refused, still shows the option
     // so the user sees why.
     private bool hasFolder;
+    // The lookup when the dialog opened threw: the reason is shown, unchecked too, until the option is changed.
+    private bool lookupFailed;
 
-    protected override async Task OnInitializedAsync()
+    private const string ListFailure = "Could not list the movie's files";
+
+    protected override Task OnInitializedAsync() => UiGuard.RunAsync(async () =>
     {
         var initial = await MovieService.GetFolderDeletePreviewAsync(MovieId);
         hasFolder = initial.ErrorMessage is not null || initial.Files.Count > 0;
-    }
+    }, Logger, error =>
+    {
+        if (error is null) return;
+        hasFolder = lookupFailed = true;
+        ShowFailure(error);
+    }, ListFailure);
+
+    private void ShowFailure(string error) => preview = new MovieFolderDeletePreview(null, [], 0, error);
 
     private async Task OnToggledAsync(ChangeEventArgs e)
     {
         var isChecked = e.Value is true;
         preview = null;
+        lookupFailed = false;
         await CheckedChanged.InvokeAsync(isChecked);
         // Re-listed on every check rather than cached, so the list reflects the folder as it is now.
         if (isChecked) await ListFilesAsync();
@@ -58,8 +70,8 @@
         await UiGuard.RunAsync(
             async () => preview = await MovieService.GetFolderDeletePreviewAsync(MovieId),
             Logger,
-            error => preview = error is null ? null : new MovieFolderDeletePreview(null, [], 0, error),
-            "Could not list the movie's files");
+            error => { if (error is not null) ShowFailure(error); },
+            ListFailure);
         StateHasChanged();
     }
 }

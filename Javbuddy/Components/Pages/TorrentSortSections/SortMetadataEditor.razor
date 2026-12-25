@@ -304,6 +304,8 @@
     private bool showCrop;
     private string? error;
 
+    private const string LookupFailure = "Could not look up the cast and genres";
+
     /// <summary>Tracked actors already in the cast, hidden from the search results.</summary>
     private IReadOnlyCollection<int> TrackedActorIds => actorMatches.OfType<TrackedActorMatch>().Select(m => m.ActorId).ToHashSet();
 
@@ -312,8 +314,14 @@
         // Not awaited: javinizer-go can be slow or hung, and the local lookups (headshots, genre
         // markers, the first preview) mustn't wait on it. The badges fill in when it answers.
         _ = Editor.LoadSourcesAsync(Result);
-        palette = await Lookup.GetTopTagsAsync(15);
-        await RefreshLookupsAsync();
+        // Without them the metadata can still be edited: only the headshots, genre markers and suggested tags are missing.
+        if (await UiGuard.RunAsync(async () =>
+        {
+            palette = await Lookup.GetTopTagsAsync(15);
+            await RefreshLookupsAsync();
+        }, Logger, e => error = e, LookupFailure)) return;
+        // The preview needs none of them.
+        _ = Editor.SchedulePreviewAsync();
     }
 
     private void OnFieldChanged()
@@ -340,7 +348,7 @@
     /// <summary>RefreshLookupsAsync after a change to the chips, which stays when the lookups fail.</summary>
     private async Task RefreshLookupsAfterEditAsync()
     {
-        if (await UiGuard.RunAsync(RefreshLookupsAsync, Logger, e => error = e, "Could not look up the cast and genres")) return;
+        if (await UiGuard.RunAsync(RefreshLookupsAsync, Logger, e => error = e, LookupFailure)) return;
         // They go by position in the cast, which may have changed: better no headshot than someone else's.
         actorMatches = [];
     }

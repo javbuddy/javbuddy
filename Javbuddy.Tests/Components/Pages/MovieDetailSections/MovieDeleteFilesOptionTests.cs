@@ -55,4 +55,22 @@ public class MovieDeleteFilesOptionTests : BunitContext
 
         Assert.Equal("Could not list the movie's files: database is locked", cut.Find(".movie-delete-files-error").TextContent);
     }
+
+    [Fact]
+    public async Task OpeningThatThrows_ShowsTheError_AndTickingTheOptionTriesAgain()
+    {
+        movieService.GetFolderDeletePreviewAsync(7, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        var cut = Render<MovieDeleteFilesOption>(p => p.Add(x => x.MovieId, 7));
+
+        Assert.Equal("Could not list the movie's files: database is locked", cut.Find(".movie-delete-files-error").TextContent);
+        Assert.False(cut.Find("input[type=checkbox]").HasAttribute("checked"));
+
+        movieService.GetFolderDeletePreviewAsync(7, Arg.Any<CancellationToken>())
+            .Returns(new MovieFolderDeletePreview("/media/ABC-123", [new MovieFolderFile("ABC-123.mp4", 10)], 10));
+        await cut.Find("input[type=checkbox]").ChangeAsync(true);
+        cut.Render(p => p.Add(x => x.Checked, true));
+
+        Assert.Empty(cut.FindAll(".movie-delete-files-error"));
+        Assert.Contains("ABC-123.mp4", cut.Find(".movie-delete-files-list").TextContent);
+    }
 }

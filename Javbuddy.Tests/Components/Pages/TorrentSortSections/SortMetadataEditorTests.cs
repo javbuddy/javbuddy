@@ -481,4 +481,26 @@ public class SortMetadataEditorTests : BunitContext
         Assert.Equal("Could not re-scrape: database is locked", cut.Find(".sme-error").TextContent);
         Assert.False(cut.Find(".sme-rescrape-btn").HasAttribute("disabled"));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OpeningThatThrows_ShowsTheError_AndTheMetadataCanStillBeSaved(bool tagsFail)
+    {
+        var state = Open(new MovieViewDto { Id = "A", Title = "Old", Actresses = [new() { FirstName = "Noa" }], Genres = [new() { Name = "Fresh" }] });
+        if (tagsFail) lookup.GetTopTagsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        else lookup.MatchTrackedActorsAsync(Arg.Any<IReadOnlyList<ActressViewDto>>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+
+        var cut = Render<SortMetadataEditor>(p => p.Add(x => x.Editor, state));
+
+        Assert.Equal("Could not look up the cast and genres: database is locked", cut.Find(".sme-error").TextContent);
+        Assert.Single(cut.FindAll(".sme-cast-chip"));
+        Assert.Single(cut.FindAll(".sme-genre-chip"));
+        // The output preview runs after its usual half second, without the lookups.
+        SpinWait.SpinUntil(() => sortService.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(ITorrentSortService.PreviewWithEditsAsync)), TimeSpan.FromSeconds(10));
+        await sortService.ReceivedWithAnyArgs(1).PreviewWithEditsAsync(default, default!, default!, default!, default);
+
+        await cut.Find(".sme-save").ClickAsync();
+        await sortService.ReceivedWithAnyArgs(1).UpdateResultAsync(default, default!, default!);
+    }
 }
