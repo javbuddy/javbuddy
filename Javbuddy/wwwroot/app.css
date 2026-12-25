@@ -727,3 +727,11 @@ h1:focus {
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
     box-sizing: content-box;
 }
+
+/* One turn, for the components' small spinners. CSS isolation renames only the keyframes a .razor.css defines itself, so
+   a scoped `animation: jb-spin …` finds this one. */
+@keyframes jb-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}

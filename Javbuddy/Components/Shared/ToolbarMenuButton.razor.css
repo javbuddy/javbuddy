@@ -50,11 +50,5 @@
     border: 2px solid rgba(207, 211, 222, 0.35);
     border-top-color: var(--jb-info);
     border-radius: 50%;
-    animation: toolbar-menu-spin 0.8s linear infinite;
-}
-
-@keyframes toolbar-menu-spin {
-    to {
-        transform: rotate(360deg);
-    }
+    animation: jb-spin 0.8s linear infinite;
 }
