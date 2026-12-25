@@ -1,6 +1,5 @@
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Tests.TestSupport;
-using Microsoft.Extensions.Configuration;
 
 namespace Javbuddy.Tests.Services.Infrastructure;
 

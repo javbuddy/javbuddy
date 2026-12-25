@@ -2,7 +2,6 @@ using Javbuddy.Models;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Jellyfin;
 using Javbuddy.Tests.TestSupport;
-using Microsoft.Extensions.Configuration;
 
 namespace Javbuddy.Tests.Services.Infrastructure;
 

@@ -6,7 +6,6 @@ using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Services.Tasks;
-using Javbuddy.Tests.Startup;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;

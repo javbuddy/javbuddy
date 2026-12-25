@@ -10,7 +10,6 @@ using Javbuddy.Services.Settings;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Monitoring;

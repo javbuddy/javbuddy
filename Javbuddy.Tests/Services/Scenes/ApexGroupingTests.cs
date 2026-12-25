@@ -2,7 +2,6 @@ using Javbuddy.Models;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 
 namespace Javbuddy.Tests.Services.Scenes;
 

@@ -3,7 +3,6 @@ using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.Configuration;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Monitoring;

@@ -2,7 +2,6 @@ using System.Net;
 using Javbuddy.Models;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Tests.TestSupport;
-using Microsoft.Extensions.Configuration;
 
 namespace Javbuddy.Tests.Services.Javinizer;
 

@@ -4,7 +4,6 @@ using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Tags;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 

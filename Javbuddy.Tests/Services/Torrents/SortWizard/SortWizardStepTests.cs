@@ -3,7 +3,6 @@ using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Torrents;
 using Javbuddy.Services.Torrents.SortWizard;
 using Javbuddy.Tests.TestSupport;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;

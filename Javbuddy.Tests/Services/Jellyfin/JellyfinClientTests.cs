@@ -1,7 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.Jellyfin;
 using Javbuddy.Tests.TestSupport;
-using Microsoft.Extensions.Configuration;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Jellyfin;

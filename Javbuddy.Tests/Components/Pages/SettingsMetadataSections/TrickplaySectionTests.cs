@@ -4,7 +4,6 @@ using Javbuddy.Components.Pages.SettingsMetadataSections;
 using Javbuddy.Models;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Javbuddy.Tests.Components.Pages.SettingsMetadataSections;
