@@ -18,6 +18,7 @@ Conventions:
 - **With `ImageCache:Mode` set to `Thumbnails`, an old full-size file that can't be deleted no longer breaks images.** The new thumbnail was already saved, but the image still failed to load the first time, and the Image Cache task counted it as failed. The leftover file is now skipped, and the Image Cache task removes it once it can be deleted.
 - **Importing an actor from minnano-av.com finds the one you already have when their Japanese name has full-width capital letters.** With SQLite, a name such as "ＲＩＯ" never matched, not even itself, so the import could add the same actor a second time under another reading of the name.
 - **Settings saved for the first time from two places at once are no longer lost.** When two tabs, or a tab and a background task, first saved the same settings at the same moment, one of the two was silently ignored. Now both are applied, one after the other.
+- **Changing a movie's status through the API or an MCP assistant now makes Jellyfin Link Sync look for it at its next run.** The button on Movie Detail already did that. A movie set to Got the other ways could wait up to 7 days for its **Open in Jellyfin** link if an earlier lookup had found nothing.
 
 ## [0.19.1] - 2026-12-25
 
