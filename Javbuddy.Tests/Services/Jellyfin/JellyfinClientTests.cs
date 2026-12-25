@@ -328,9 +328,8 @@ public class JellyfinClientTests
         Assert.Null(result.ServerId);
     }
 
-    private static async Task<JellyfinClient> CreateLookupClientAsync(FakeHttpMessageHandler handler)
+    private static async Task<JellyfinClient> CreateLookupClientAsync(TestDbContextFactory factory, FakeHttpMessageHandler handler)
     {
-        var factory = new TestDbContextFactory();
         await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "testkey", Enabled = true });
         return new JellyfinClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
     }
@@ -349,7 +348,8 @@ public class JellyfinClientTests
             Assert.StartsWith("MediaBrowser Token=", req.Headers.GetValues("Authorization").Single());
             return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(ItemsJson(2)) });
         });
-        var client = await CreateLookupClientAsync(handler);
+        using var factory = new TestDbContextFactory();
+        var client = await CreateLookupClientAsync(factory, handler);
 
         var result = await client.LookupMovieAsync("ABC-123");
 
@@ -372,7 +372,8 @@ public class JellyfinClientTests
     public async Task LookupMovieAsync_ReportsAFailedRequest()
     {
         var handler = FakeHttpMessageHandler.ReturningStatus(System.Net.HttpStatusCode.InternalServerError);
-        var client = await CreateLookupClientAsync(handler);
+        using var factory = new TestDbContextFactory();
+        var client = await CreateLookupClientAsync(factory, handler);
 
         var result = await client.LookupMovieAsync("ABC-123");
 
@@ -402,7 +403,8 @@ public class JellyfinClientTests
             req.RequestUri!.AbsolutePath.StartsWith("/Persons/")
                 ? new HttpResponseMessage(System.Net.HttpStatusCode.NotFound)
                 : new HttpResponseMessage(searchStatus) { Content = new StringContent("{\"Items\":[]}") }));
-        var client = await CreateLookupClientAsync(handler);
+        using var factory = new TestDbContextFactory();
+        var client = await CreateLookupClientAsync(factory, handler);
 
         var result = await client.LookupPersonAsync("Yua Mikami", (await client.GetLookupSettingsAsync())!);
 

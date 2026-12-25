@@ -958,7 +958,7 @@ public class ActorDetailTests : InteractiveBunitContext
         Assert.Contains("(300)", cut.Find(".actor-detail-movies-count").TextContent);
     }
 
-    private (IActorDetailQueryService Query, TaskCompletionSource<List<Movie>> AllMovies) SetUpHandoverPage(int windowStart = 0, string? windowCookie = null)
+    private (TestDbContextFactory Factory, IActorDetailQueryService Query, TaskCompletionSource<List<Movie>> AllMovies) SetUpHandoverPage(int windowStart = 0, string? windowCookie = null)
     {
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(_ => factory);
@@ -980,7 +980,7 @@ public class ActorDetailTests : InteractiveBunitContext
             http.Request.Headers.Cookie = windowCookie;
             Services.AddSingleton<Microsoft.AspNetCore.Http.IHttpContextAccessor>(new Microsoft.AspNetCore.Http.HttpContextAccessor { HttpContext = http });
         }
-        return (query, allMovies);
+        return (factory, query, allMovies);
     }
 
     // bUnit doesn't supply [PersistentState] values, so the component starts with them.
@@ -1002,7 +1002,8 @@ public class ActorDetailTests : InteractiveBunitContext
     public async Task ThePrerender_LoadsAndHandsOverOnlyTheWindowTheUserLeft()
     {
         Interactive = false;
-        var (query, _) = SetUpHandoverPage(windowStart: 120, windowCookie: "javbuddy-actor-movies-window-start=120:Mikami%20Yua");
+        var (factory, query, _) = SetUpHandoverPage(windowStart: 120, windowCookie: "javbuddy-actor-movies-window-start=120:Mikami%20Yua");
+        using var _factory = factory;
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -1020,7 +1021,7 @@ public class ActorDetailTests : InteractiveBunitContext
     public void AnotherActorsSavedWindow_IsNotUsed()
     {
         Interactive = false;
-        SetUpHandoverPage(windowStart: 0, windowCookie: "javbuddy-actor-movies-window-start=120:Araki%20Noa");
+        using var factory = SetUpHandoverPage(windowStart: 0, windowCookie: "javbuddy-actor-movies-window-start=120:Araki%20Noa").Factory;
 
         var cut = Render<ActorDetail>(parameters => parameters.Add(p => p.RouteName, "Mikami Yua"));
 
@@ -1031,7 +1032,8 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public async Task TheHandedOverWindow_ShowsUntilTheFilmographyIsLoaded_ThenGivesWayToTheRangeTheGridAskedFor()
     {
-        var (query, allMovies) = SetUpHandoverPage();
+        var (factory, query, allMovies) = SetUpHandoverPage();
+        using var _factory = factory;
         var window = new ActorFilmographyWindow(Filmography(2), 0, new MovieStatusCounts(300, 100, 200));
 
         var cut = RenderHandedOver(PersistedFilmography.From("Mikami Yua", window, new HashSet<string> { "AAA-002" }).ToBytes()!);
@@ -1054,7 +1056,8 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void AFilmographyThatLoadsAtOnce_StillStartsAtTheHandedOverWindow()
     {
-        var (_, allMovies) = SetUpHandoverPage();
+        var (factory, _, allMovies) = SetUpHandoverPage();
+        using var _factory = factory;
         allMovies.SetResult(Filmography(300));
 
         var cut = RenderHandedOver(PersistedFilmography.From(
@@ -1067,7 +1070,7 @@ public class ActorDetailTests : InteractiveBunitContext
     [Fact]
     public void UnreadableHandedOverMovies_OnlyLeaveThePlaceholder()
     {
-        SetUpHandoverPage();
+        using var factory = SetUpHandoverPage().Factory;
 
         var cut = RenderHandedOver([1, 2, 3]);
 

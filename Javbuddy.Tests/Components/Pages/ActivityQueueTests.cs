@@ -68,7 +68,7 @@ public class ActivityQueueTests : InteractiveBunitContext
     [Fact]
     public void UntilTheQueueLoads_TheTableStandsWithSlots_NotQueueIsEmpty()
     {
-        SetUpServices();
+        using var factory = SetUpServices();
         var pending = new TaskCompletionSource<List<TorrentDownload>>();
         var queue = Substitute.For<ITorrentQueueService>();
         queue.GetActiveAsync(Arg.Any<CancellationToken>()).Returns(pending.Task);
@@ -93,7 +93,7 @@ public class ActivityQueueTests : InteractiveBunitContext
     public void ThePrerender_HandsOverTheRows_WithOnlyWhatTheTableAndLivePollUse()
     {
         Interactive = false;
-        var factory = SetUpServices();
+        using var factory = SetUpServices();
         qbittorrent.GetExternalUrlAsync(Arg.Any<CancellationToken>()).Returns("http://qbit.local:8080");
         var seeded = SeedTorrent(factory, TorrentDownloadStatus.Downloading, hash: "abc");
         using (var db = factory.CreateDbContext())

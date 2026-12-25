@@ -27,10 +27,17 @@ public class SystemTasksTests : InteractiveBunitContext
 
     private readonly ScheduledTaskCancellationRegistry registry = new();
 
-    private (TestDbContextFactory Factory, ScheduledTaskChangeNotifier Notifier) SetUpServices(params IScheduledTask[] tasks)
+    // "Run now" starts a real job that writes its run while the page reloads the tables.
+    private readonly TestDbContextFactory factory = TestDbContextFactory.ForComponentsWithConnectionPerContext();
+
+    protected override void Dispose(bool disposing)
     {
-        // "Run now" starts a real job that writes its run while the page reloads the tables.
-        var factory = TestDbContextFactory.ForComponentsWithConnectionPerContext();
+        if (disposing) factory.Dispose();
+        base.Dispose(disposing);
+    }
+
+    private ScheduledTaskChangeNotifier SetUpServices(params IScheduledTask[] tasks)
+    {
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
 
         var notifier = TestServices.ScheduledTaskChangeNotifier();
@@ -62,7 +69,7 @@ public class SystemTasksTests : InteractiveBunitContext
             }
         }
 
-        return (factory, notifier);
+        return notifier;
     }
 
     [Fact]
@@ -93,7 +100,7 @@ public class SystemTasksTests : InteractiveBunitContext
     public async Task ThePrerender_HandsOverTheTables_WithoutTheRunsResultAndErrorText()
     {
         Interactive = false;
-        var (factory, _) = SetUpServices();
+        SetUpServices();
         await factory.AddAsync(new ScheduledTaskRun
         {
             TaskName = "Image Cache",
@@ -121,7 +128,7 @@ public class SystemTasksTests : InteractiveBunitContext
     [Fact]
     public async Task QueueTable_RunningTask_RendersDismissButton()
     {
-        var (factory, _) = SetUpServices();
+        SetUpServices();
         await factory.AddAsync(new ScheduledTaskRun
         {
             TaskName = "Image Cache",
@@ -141,7 +148,7 @@ public class SystemTasksTests : InteractiveBunitContext
     [Fact]
     public async Task QueueTable_CompletedTask_DoesNotRenderDismissButton()
     {
-        var (factory, _) = SetUpServices();
+        SetUpServices();
         await factory.AddAsync(new ScheduledTaskRun
         {
             TaskName = "Image Cache",
@@ -160,7 +167,7 @@ public class SystemTasksTests : InteractiveBunitContext
     [Fact]
     public async Task QueueTable_ClickingDismiss_InvokesRunnerAndMarksRunFailed()
     {
-        var (factory, _) = SetUpServices();
+        SetUpServices();
         var runId = (await factory.AddAsync(new ScheduledTaskRun
         {
             TaskName = "Image Cache",
@@ -220,7 +227,7 @@ public class SystemTasksTests : InteractiveBunitContext
     [Fact]
     public async Task ScheduledTasksChangedElsewhere_RefreshesQueue()
     {
-        var (factory, notifier) = SetUpServices();
+        var notifier = SetUpServices();
         var cut = Render<SystemTasks>();
 
         Assert.Contains("No task runs yet.", cut.Markup);
@@ -246,7 +253,7 @@ public class SystemTasksTests : InteractiveBunitContext
     [Fact]
     public async Task AProgressUpdate_ChangesTheRunsRowInPlace_WithoutReReadingTheRuns()
     {
-        var (factory, notifier) = SetUpServices();
+        var notifier = SetUpServices();
         var runId = (await factory.AddAsync(new ScheduledTaskRun { TaskName = "Image Cache", QueuedAt = DateTime.UtcNow, StartedAt = DateTime.UtcNow, ProgressCurrent = 1, ProgressTotal = 10 })).Id;
         var cut = Render<SystemTasks>();
         cut.WaitForAssertion(() => Assert.Contains("1 / 10", cut.Find(".tasks-progress-cell").TextContent));
@@ -270,7 +277,7 @@ public class SystemTasksTests : InteractiveBunitContext
     [Fact]
     public async Task QueueTable_ActiveRun_ClickingCancelSignalsTokenAndShowsCancelling()
     {
-        var (factory, _) = SetUpServices();
+        SetUpServices();
         var run = new ScheduledTaskRun
         {
             TaskName = "Image Cache",
@@ -322,7 +329,7 @@ public class SystemTasksTests : InteractiveBunitContext
     [Fact]
     public async Task ALastRunCutOffByARestart_IsShownAsInterrupted_NotAsANormalCompletion()
     {
-        var (factory, _) = SetUpServices();
+        SetUpServices();
         await factory.AddAsync(new ScheduledTaskRun
         {
             TaskName = "Image Cache",
@@ -347,7 +354,7 @@ public class SystemTasksTests : InteractiveBunitContext
     [Fact]
     public async Task ASucceededLastRun_ShowsNoOutcomeLabel()
     {
-        var (factory, _) = SetUpServices();
+        SetUpServices();
         await factory.AddAsync(new ScheduledTaskRun
         {
             TaskName = "Image Cache",

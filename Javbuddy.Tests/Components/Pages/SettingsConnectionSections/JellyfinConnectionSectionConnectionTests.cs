@@ -16,9 +16,16 @@ namespace Javbuddy.Tests.Components.Pages.SettingsConnectionSections;
 
 public class JellyfinConnectionSectionConnectionTests : BunitContext
 {
+    private readonly TestDbContextFactory dbFactory = TestDbContextFactory.ForComponents();
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) dbFactory.Dispose();
+        base.Dispose(disposing);
+    }
+
     private IJellyfinClient SetUpServices(IConfiguration? configuration = null)
     {
-        var dbFactory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
         Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
         var trickplaySettings = Substitute.For<ITrickplaySettingsService>();

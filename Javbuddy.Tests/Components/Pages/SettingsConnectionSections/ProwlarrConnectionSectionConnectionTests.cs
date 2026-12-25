@@ -13,9 +13,16 @@ namespace Javbuddy.Tests.Components.Pages.SettingsConnectionSections;
 
 public class ProwlarrConnectionSectionConnectionTests : BunitContext
 {
+    private readonly TestDbContextFactory dbFactory = TestDbContextFactory.ForComponents();
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) dbFactory.Dispose();
+        base.Dispose(disposing);
+    }
+
     private IProwlarrClient SetUpServices(IConfiguration? configuration = null)
     {
-        var dbFactory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
         Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
         Services.AddSingleton(configuration ?? TestConfig.Empty);
@@ -86,7 +93,6 @@ public class ProwlarrConnectionSectionConnectionTests : BunitContext
     [Fact]
     public async Task WhenEnvConfigured_TestConnection_DoesNotPersistTheEnvValuesToTheDatabase()
     {
-        var dbFactory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
         Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
         Services.AddSingleton<IConfiguration>(TestConfig.Of(
@@ -110,7 +116,6 @@ public class ProwlarrConnectionSectionConnectionTests : BunitContext
     [Fact]
     public async Task WhenOnlyTheApiKeyComesFromTheEnvironment_TheUrlIsSavedAndTheKeyIsNot()
     {
-        var dbFactory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
         Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
         Services.AddSingleton<IConfiguration>(TestConfig.Of(("Prowlarr:ApiKey", "env-secret")));

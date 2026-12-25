@@ -1639,10 +1639,19 @@ public class MovieDetailTests : InteractiveBunitContext
         Assert.True(lightbox.Instance.Show);
     }
 
+    // The database of the helpers that return only the rendered page.
+    private TestDbContextFactory? pageFactory;
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) pageFactory?.Dispose();
+        base.Dispose(disposing);
+    }
+
     private IRenderedComponent<MovieDetail> RenderMovieWithMetadata()
     {
-        var factory = SetUpServices();
-        factory.Add(new Movie { Code = "ABC-123", MetaSourceName = "javinizer", Status = MovieStatus.Got });
+        pageFactory = SetUpServices();
+        pageFactory.Add(new Movie { Code = "ABC-123", MetaSourceName = "javinizer", Status = MovieStatus.Got });
 
         return Render<MovieDetail>(p => p.Add(x => x.RouteCode, "ABC-123"));
     }
@@ -1714,8 +1723,8 @@ public class MovieDetailTests : InteractiveBunitContext
 
     private IRenderedComponent<MovieDetail> RenderWithExtraFanart(List<string> files, bool hasLocalFolder)
     {
-        var factory = SetUpServices();
-        factory.Add(new Movie { Code = "IPX-535", Status = MovieStatus.Got });
+        pageFactory = SetUpServices();
+        pageFactory.Add(new Movie { Code = "IPX-535", Status = MovieStatus.Got });
         localLibraryClient.ListExtraFanartFileNamesAsync("IPX-535", Arg.Any<CancellationToken>()).Returns(_ => files.ToList());
         localLibraryClient.ResolveMovieFolderPathAsync("IPX-535", Arg.Any<CancellationToken>())
             .Returns(hasLocalFolder ? "/library/IPX-535" : null);

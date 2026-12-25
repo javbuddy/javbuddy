@@ -26,10 +26,17 @@ namespace Javbuddy.Tests.Components.Pages;
 /// actually pinged via TestConnectionAsync and its result rendered.</summary>
 public class SystemStatusTests : InteractiveBunitContext
 {
-    private (TestDbContextFactory Factory, IJavinizerClient Javinizer, IProwlarrClient Prowlarr, IQBittorrentClient QBittorrent, IJellyfinClient Jellyfin) SetUpServices(
+    private readonly TestDbContextFactory factory = TestDbContextFactory.ForComponents();
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) factory.Dispose();
+        base.Dispose(disposing);
+    }
+
+    private (IJavinizerClient Javinizer, IProwlarrClient Prowlarr, IQBittorrentClient QBittorrent, IJellyfinClient Jellyfin) SetUpServices(
         string? connectionString = null, string contentRootPath = "", ImageCacheSettings? imageCacheSettings = null)
     {
-        var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         JSInterop.SetupModule("./Components/Shared/UptimeClock.razor.js").Mode = JSRuntimeMode.Loose;
 
@@ -75,13 +82,13 @@ public class SystemStatusTests : InteractiveBunitContext
         env.ContentRootPath.Returns(contentRootPath);
         Services.AddSingleton(env);
 
-        return (factory, javinizer, prowlarr, qbittorrent, jellyfin);
+        return (javinizer, prowlarr, qbittorrent, jellyfin);
     }
 
     [Fact]
     public void AllServicesUnconfigured_ShowsNoSubServicesConfigured_AndNeverCallsTestConnection()
     {
-        var (_, javinizer, prowlarr, qbittorrent, jellyfin) = SetUpServices();
+        var (javinizer, prowlarr, qbittorrent, jellyfin) = SetUpServices();
 
         var cut = Render<SystemStatus>();
 
@@ -178,7 +185,7 @@ public class SystemStatusTests : InteractiveBunitContext
     [Fact]
     public void HealthyConfiguredService_LinksToItsExternalUrl_WithoutTheRedundantSuccessMessage()
     {
-        var (factory, javinizer, _, _, _) = SetUpServices();
+        var (javinizer, _, _, _) = SetUpServices();
         factory.Add(new JavinizerSettings { BaseUrl = "http://127.0.0.1:50730", ApiToken = "jv_test" });
         javinizer.TestConnectionAsync(Arg.Any<CancellationToken>())
             .Returns(new JavinizerTestResult(true, "Connected successfully."));
@@ -197,7 +204,7 @@ public class SystemStatusTests : InteractiveBunitContext
     [Fact]
     public void HealthyConfiguredServices_RendersVersions_WhenAvailable()
     {
-        var (factory, javinizer, prowlarr, qbittorrent, jellyfin) = SetUpServices();
+        var (javinizer, prowlarr, qbittorrent, jellyfin) = SetUpServices();
         factory.AddRange(
             new JavinizerSettings { BaseUrl = "http://127.0.0.1:50730", ApiToken = "jv_test" },
             new ProwlarrSettings { BaseUrl = "http://127.0.0.1:9696", ApiKey = "prowlarr_key" },
@@ -232,7 +239,7 @@ public class SystemStatusTests : InteractiveBunitContext
     [Fact]
     public void HealthyConfiguredService_OmitsVersion_WhenVersionIsNull()
     {
-        var (factory, javinizer, _, qbittorrent, _) = SetUpServices();
+        var (javinizer, _, qbittorrent, _) = SetUpServices();
         factory.AddRange(
             new JavinizerSettings { BaseUrl = "http://127.0.0.1:50730", ApiToken = "jv_test" },
             new QBittorrentSettings { BaseUrl = "http://127.0.0.1:8080", ApiKey = "qbt_key" });
@@ -252,7 +259,7 @@ public class SystemStatusTests : InteractiveBunitContext
     [Fact]
     public void UnconfiguredService_IsOmittedFromSubServicesList_WhenOthersAreConfigured()
     {
-        var (factory, javinizer, _, _, _) = SetUpServices();
+        var (javinizer, _, _, _) = SetUpServices();
         factory.Add(new JavinizerSettings { BaseUrl = "http://127.0.0.1:50730", ApiToken = "jv_test" });
         javinizer.TestConnectionAsync(Arg.Any<CancellationToken>())
             .Returns(new JavinizerTestResult(true, "Connected successfully."));
@@ -307,7 +314,7 @@ public class SystemStatusTests : InteractiveBunitContext
     [Fact]
     public async Task ClickingRefresh_ReRunsTheChecks()
     {
-        var (factory, javinizer, _, _, _) = SetUpServices();
+        var (javinizer, _, _, _) = SetUpServices();
         await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://127.0.0.1:50730", ApiToken = "jv_test" });
         javinizer.TestConnectionAsync(Arg.Any<CancellationToken>())
             .Returns(new JavinizerTestResult(true, "Connected successfully."));

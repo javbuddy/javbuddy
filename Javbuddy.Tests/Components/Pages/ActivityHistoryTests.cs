@@ -56,7 +56,7 @@ public class ActivityHistoryTests : InteractiveBunitContext
     [Fact]
     public void UntilTheHistoryLoads_TheTableStandsWithSlots_NotNoHistoryYet()
     {
-        SetUpServices();
+        using var factory = SetUpServices();
         var pending = new TaskCompletionSource<TorrentHistoryPage>();
         var history = Substitute.For<ITorrentHistoryService>();
         history.GetPageAsync(1, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(pending.Task);
@@ -79,7 +79,7 @@ public class ActivityHistoryTests : InteractiveBunitContext
     public void ThePrerender_HandsOverThePage_WithOnlyTheTablesColumns()
     {
         Interactive = false;
-        var factory = SetUpServices();
+        using var factory = SetUpServices();
         var seeded = SeedTorrent(factory, TorrentDownloadStatus.Completed, removedFromClientAt: DateTime.UtcNow);
         using (var db = factory.CreateDbContext())
         {
@@ -104,7 +104,7 @@ public class ActivityHistoryTests : InteractiveBunitContext
     [Fact]
     public void UntilTheDeletedMoviesLoad_TheTableStandsWithSlots_NotNoDeletedMoviesRecorded()
     {
-        SetUpServices();
+        using var factory = SetUpServices();
         var pending = new TaskCompletionSource<DeletedMoviePage>();
         var deleted = Substitute.For<IDeletedMovieService>();
         deleted.GetPageAsync(0, Arg.Any<CancellationToken>()).Returns(pending.Task);

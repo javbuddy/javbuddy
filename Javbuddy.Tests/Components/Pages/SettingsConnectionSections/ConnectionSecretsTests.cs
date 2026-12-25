@@ -207,7 +207,7 @@ public class ConnectionSecretsTests : BunitContext
     [Fact]
     public async Task Javinizer_QBittorrent_Jellyfin_NeverRenderStoredOrEnvSecrets()
     {
-        var dbFactory = TestDbContextFactory.ForComponents();
+        using var dbFactory = TestDbContextFactory.ForComponents();
         await dbFactory.AddRangeAsync(
             new JavinizerSettings { BaseUrl = "http://j:1", ApiToken = "jav-stored" },
             new QBittorrentSettings { BaseUrl = "http://q:1", ApiKey = "qb-stored" },

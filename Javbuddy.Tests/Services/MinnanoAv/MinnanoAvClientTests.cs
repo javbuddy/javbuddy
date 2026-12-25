@@ -88,7 +88,8 @@ public class MinnanoAvClientTests
                 RequestMessage = new HttpRequestMessage(HttpMethod.Get, "https://www.minnano-av.com/actress148426.html")
             });
         });
-        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(handler), new TestDbContextFactory());
+        using var dbFactory = new TestDbContextFactory();
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(handler), dbFactory);
 
         var match = Assert.Single(await client.SearchPerformersAsync("通野未帆"));
         var detail = await client.GetPerformerDetailAsync(match.PathOrUrl);
@@ -113,7 +114,8 @@ public class MinnanoAvClientTests
                 Content = new StringContent(SampleDetailHtml),
                 RequestMessage = request
             }));
-        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(handler), new TestDbContextFactory());
+        using var dbFactory = new TestDbContextFactory();
+        var client = TestServices.MinnanoAvClient(new FakeHttpClientFactory(handler), dbFactory);
 
         var results = await client.SearchPerformersAsync(query);
 

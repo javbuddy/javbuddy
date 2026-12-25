@@ -1376,8 +1376,8 @@ public class ActorImageCacheServiceTests
         return (actor.Id, sourceStorageId);
     }
 
-    private static ActorImageCacheService DownloadService(HttpMessageHandler handler, ImageUploadSettings? uploadSettings = null) =>
-        TestServices.ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), Substitute.For<ILocalImageCache>(), new TestDbContextFactory(),
+    private static ActorImageCacheService DownloadService(TestDbContextFactory factory, HttpMessageHandler handler, ImageUploadSettings? uploadSettings = null) =>
+        TestServices.ActorImageCacheService(Substitute.For<ITestLocalLibrary>(), Substitute.For<ILocalImageCache>(), factory,
             Substitute.For<IImageCacheMaintenanceService>(), new FakeHttpClientFactory(handler), uploadSettings: uploadSettings);
 
     private static FakeHttpMessageHandler Responding(Func<HttpContent> content) =>
@@ -1387,7 +1387,8 @@ public class ActorImageCacheServiceTests
     public async Task DownloadImageFromUrlAsync_ValidImageWithoutContentLength_Succeeds()
     {
         var png = TestImages.Png(4, 4, SkiaSharp.SKColors.Red);
-        var service = DownloadService(Responding(() => new StreamContent(new ControlledStream(png))));
+        using var factory = new TestDbContextFactory();
+        var service = DownloadService(factory, Responding(() => new StreamContent(new ControlledStream(png))));
 
         var result = await service.DownloadImageFromUrlAsync("https://example.com/photo.png");
 
@@ -1399,7 +1400,8 @@ public class ActorImageCacheServiceTests
     [Fact]
     public async Task DownloadImageFromUrlAsync_MalformedImage_ReturnsCorruptedError()
     {
-        var service = DownloadService(Responding(() => new ByteArrayContent("not an image"u8.ToArray())));
+        using var factory = new TestDbContextFactory();
+        var service = DownloadService(factory, Responding(() => new ByteArrayContent("not an image"u8.ToArray())));
 
         var result = await service.DownloadImageFromUrlAsync("https://example.com/photo.png");
 
@@ -1410,7 +1412,8 @@ public class ActorImageCacheServiceTests
     [Fact]
     public async Task DownloadImageFromUrlAsync_EmptyBody_ReturnsEmptyError()
     {
-        var service = DownloadService(Responding(() => new ByteArrayContent([])));
+        using var factory = new TestDbContextFactory();
+        var service = DownloadService(factory, Responding(() => new ByteArrayContent([])));
 
         var result = await service.DownloadImageFromUrlAsync("https://example.com/photo.png");
 
@@ -1420,7 +1423,8 @@ public class ActorImageCacheServiceTests
     [Fact]
     public async Task DownloadImageFromUrlAsync_DeclaredOversize_ReturnsSizeError()
     {
-        var service = DownloadService(Responding(() => new ByteArrayContent(new byte[1024 * 1024 + 1])), new ImageUploadSettings(MaxSizeMb: 1));
+        using var factory = new TestDbContextFactory();
+        var service = DownloadService(factory, Responding(() => new ByteArrayContent(new byte[1024 * 1024 + 1])), new ImageUploadSettings(MaxSizeMb: 1));
 
         var result = await service.DownloadImageFromUrlAsync("https://example.com/photo.png");
 
@@ -1430,7 +1434,8 @@ public class ActorImageCacheServiceTests
     [Fact]
     public async Task DownloadImageFromUrlAsync_ChunkedOversize_ReturnsSizeError()
     {
-        var service = DownloadService(Responding(() => new StreamContent(new ControlledStream(new byte[1024 * 1024 + 1]))), new ImageUploadSettings(MaxSizeMb: 1));
+        using var factory = new TestDbContextFactory();
+        var service = DownloadService(factory, Responding(() => new StreamContent(new ControlledStream(new byte[1024 * 1024 + 1]))), new ImageUploadSettings(MaxSizeMb: 1));
 
         var result = await service.DownloadImageFromUrlAsync("https://example.com/photo.png");
 
@@ -1440,7 +1445,8 @@ public class ActorImageCacheServiceTests
     [Fact]
     public async Task DownloadImageFromUrlAsync_Timeout_ReturnsTimeoutError()
     {
-        var service = DownloadService(FakeHttpMessageHandler.Throwing(new TaskCanceledException("timed out")));
+        using var factory = new TestDbContextFactory();
+        var service = DownloadService(factory, FakeHttpMessageHandler.Throwing(new TaskCanceledException("timed out")));
 
         var result = await service.DownloadImageFromUrlAsync("https://example.com/photo.png");
 
@@ -1450,7 +1456,8 @@ public class ActorImageCacheServiceTests
     [Fact]
     public async Task DownloadImageFromUrlAsync_MidStreamFailure_ReturnsReadError()
     {
-        var service = DownloadService(Responding(() => new StreamContent(new ControlledStream(new byte[10], ControlledStream.AfterData.Throw))));
+        using var factory = new TestDbContextFactory();
+        var service = DownloadService(factory, Responding(() => new StreamContent(new ControlledStream(new byte[10], ControlledStream.AfterData.Throw))));
 
         var result = await service.DownloadImageFromUrlAsync("https://example.com/photo.png");
 
@@ -1460,7 +1467,8 @@ public class ActorImageCacheServiceTests
     [Fact]
     public async Task DownloadImageFromUrlAsync_CallerCancelledMidStream_Propagates()
     {
-        var service = DownloadService(Responding(() => new StreamContent(new ControlledStream(new byte[10], ControlledStream.AfterData.BlockUntilCancelled))));
+        using var factory = new TestDbContextFactory();
+        var service = DownloadService(factory, Responding(() => new StreamContent(new ControlledStream(new byte[10], ControlledStream.AfterData.BlockUntilCancelled))));
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.DownloadImageFromUrlAsync("https://example.com/photo.png", cts.Token));
@@ -1469,7 +1477,8 @@ public class ActorImageCacheServiceTests
     [Fact]
     public async Task DownloadImageFromUrlAsync_CallerCancelledBeforeResponse_Propagates()
     {
-        var service = DownloadService(new FakeHttpMessageHandler(async (_, token) =>
+        using var factory = new TestDbContextFactory();
+        var service = DownloadService(factory, new FakeHttpMessageHandler(async (_, token) =>
         {
             await Task.Delay(Timeout.Infinite, token);
             return new HttpResponseMessage(HttpStatusCode.OK);

@@ -126,6 +126,10 @@ public class R18DevSettingsServiceTests
     }
 
     [Fact]
-    public void AnEnabledValueThatIsNotABool_DoesNotCountAsSet() =>
-        Assert.False(Service(new TestDbContextFactory(), "maybe").IsEnabledSetByEnvironment);
+    public void AnEnabledValueThatIsNotABool_DoesNotCountAsSet()
+    {
+        using var factory = new TestDbContextFactory();
+
+        Assert.False(Service(factory, "maybe").IsEnabledSetByEnvironment);
+    }
 }

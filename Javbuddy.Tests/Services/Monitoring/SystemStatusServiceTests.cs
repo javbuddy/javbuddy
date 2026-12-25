@@ -15,7 +15,7 @@ using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Monitoring;
 
-public class SystemStatusServiceTests
+public sealed class SystemStatusServiceTests : IDisposable
 {
     private readonly TestDbContextFactory factory = new();
     private readonly IJavinizerClient javinizer = Substitute.For<IJavinizerClient>();
@@ -23,6 +23,8 @@ public class SystemStatusServiceTests
     private readonly IQBittorrentClient qbittorrent = Substitute.For<IQBittorrentClient>();
     private readonly IJellyfinClient jellyfin = Substitute.For<IJellyfinClient>();
     private readonly IChallengeSolverClient challengeSolver = Substitute.For<IChallengeSolverClient>();
+
+    public void Dispose() => factory.Dispose();
 
     private SystemStatusService CreateService()
     {

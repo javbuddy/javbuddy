@@ -401,8 +401,8 @@ public class MovieCoverCropServiceTests
         Assert.Contains("defunct", result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static MovieCoverCropService DownloadService(HttpMessageHandler handler, ImageUploadSettings? uploadSettings = null) =>
-        TestServices.MovieCoverCropService(new TestDbContextFactory(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ILocalImageCache>(),
+    private static MovieCoverCropService DownloadService(TestDbContextFactory factory, HttpMessageHandler handler, ImageUploadSettings? uploadSettings = null) =>
+        TestServices.MovieCoverCropService(factory, Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ILocalImageCache>(),
             Substitute.For<IImageCacheMaintenanceService>(), new FakeHttpClientFactory(handler), uploadSettings);
 
     private static FakeHttpMessageHandler Responding(Func<HttpContent> content) =>
@@ -417,7 +417,8 @@ public class MovieCoverCropServiceTests
             content.Headers.ContentType = new("image/webp");
             return content;
         });
-        var service = DownloadService(handler);
+        using var factory = new TestDbContextFactory();
+        var service = DownloadService(factory, handler);
 
         var result = await service.DownloadImageFromUrlAsync("https://example.com/cover.webp");
 
@@ -430,7 +431,8 @@ public class MovieCoverCropServiceTests
     [Fact]
     public async Task DownloadImageFromUrlAsync_NoContentTypeOrLength_DefaultsToJpeg()
     {
-        var service = DownloadService(Responding(() => new StreamContent(new ControlledStream([1, 2, 3]))));
+        using var factory = new TestDbContextFactory();
+        var service = DownloadService(factory, Responding(() => new StreamContent(new ControlledStream([1, 2, 3]))));
 
         var result = await service.DownloadImageFromUrlAsync("https://example.com/cover");
 
@@ -441,7 +443,8 @@ public class MovieCoverCropServiceTests
     [Fact]
     public async Task DownloadImageFromUrlAsync_EmptyBody_ReturnsEmptyError()
     {
-        var service = DownloadService(Responding(() => new ByteArrayContent([])));
+        using var factory = new TestDbContextFactory();
+        var service = DownloadService(factory, Responding(() => new ByteArrayContent([])));
 
         var result = await service.DownloadImageFromUrlAsync("https://example.com/cover.jpg");
 
@@ -451,7 +454,8 @@ public class MovieCoverCropServiceTests
     [Fact]
     public async Task DownloadImageFromUrlAsync_DeclaredOversize_ReportsDeclaredSize()
     {
-        var service = DownloadService(Responding(() => new ByteArrayContent(new byte[3 * 1024 * 1024])), new ImageUploadSettings(MaxSizeMb: 1));
+        using var factory = new TestDbContextFactory();
+        var service = DownloadService(factory, Responding(() => new ByteArrayContent(new byte[3 * 1024 * 1024])), new ImageUploadSettings(MaxSizeMb: 1));
 
         var result = await service.DownloadImageFromUrlAsync("https://example.com/cover.jpg");
 
@@ -461,7 +465,8 @@ public class MovieCoverCropServiceTests
     [Fact]
     public async Task DownloadImageFromUrlAsync_ChunkedOversize_ReturnsSizeError()
     {
-        var service = DownloadService(Responding(() => new StreamContent(new ControlledStream(new byte[1024 * 1024 + 1]))), new ImageUploadSettings(MaxSizeMb: 1));
+        using var factory = new TestDbContextFactory();
+        var service = DownloadService(factory, Responding(() => new StreamContent(new ControlledStream(new byte[1024 * 1024 + 1]))), new ImageUploadSettings(MaxSizeMb: 1));
 
         var result = await service.DownloadImageFromUrlAsync("https://example.com/cover.jpg");
 
@@ -471,7 +476,8 @@ public class MovieCoverCropServiceTests
     [Fact]
     public async Task DownloadImageFromUrlAsync_NetworkError_ReturnsNetworkMessage()
     {
-        var service = DownloadService(FakeHttpMessageHandler.Throwing(new HttpRequestException("connection refused")));
+        using var factory = new TestDbContextFactory();
+        var service = DownloadService(factory, FakeHttpMessageHandler.Throwing(new HttpRequestException("connection refused")));
 
         var result = await service.DownloadImageFromUrlAsync("https://example.com/cover.jpg");
 
@@ -481,7 +487,8 @@ public class MovieCoverCropServiceTests
     [Fact]
     public async Task DownloadImageFromUrlAsync_Timeout_ReturnsTimeoutMessage()
     {
-        var service = DownloadService(FakeHttpMessageHandler.Throwing(new TaskCanceledException("timed out")));
+        using var factory = new TestDbContextFactory();
+        var service = DownloadService(factory, FakeHttpMessageHandler.Throwing(new TaskCanceledException("timed out")));
 
         var result = await service.DownloadImageFromUrlAsync("https://example.com/cover.jpg");
 
@@ -491,7 +498,8 @@ public class MovieCoverCropServiceTests
     [Fact]
     public async Task DownloadImageFromUrlAsync_CallerCancelledMidStream_Propagates()
     {
-        var service = DownloadService(Responding(() => new StreamContent(new ControlledStream(new byte[10], ControlledStream.AfterData.BlockUntilCancelled))));
+        using var factory = new TestDbContextFactory();
+        var service = DownloadService(factory, Responding(() => new StreamContent(new ControlledStream(new byte[10], ControlledStream.AfterData.BlockUntilCancelled))));
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => service.DownloadImageFromUrlAsync("https://example.com/cover.jpg", cts.Token));
@@ -502,7 +510,8 @@ public class MovieCoverCropServiceTests
     {
         var http = Substitute.For<IHttpClientFactory>();
         http.CreateClient(Arg.Any<string>()).Returns(_ => new HttpClient(Responding(() => new ByteArrayContent([1, 2, 3]))));
-        var service = TestServices.MovieCoverCropService(new TestDbContextFactory(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ILocalImageCache>(),
+        using var factory = new TestDbContextFactory();
+        var service = TestServices.MovieCoverCropService(factory, Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ITestLocalLibrary>(), Substitute.For<ILocalImageCache>(),
             Substitute.For<IImageCacheMaintenanceService>(), http);
 
         await service.DownloadImageFromUrlAsync("https://example.com/cover.jpg");

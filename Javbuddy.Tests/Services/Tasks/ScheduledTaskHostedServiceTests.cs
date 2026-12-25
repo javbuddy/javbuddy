@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Javbuddy.Tests.Services.Tasks;
 
-public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
+public sealed class ScheduledTaskHostedServiceTests : IAsyncLifetime
 {
     private static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan Failsafe = TimeSpan.FromSeconds(30);
@@ -54,7 +54,9 @@ public sealed class ScheduledTaskHostedServiceTests : IAsyncDisposable
     private ServiceProvider? provider;
     private ScheduledTaskHostedService? service;
 
-    public async ValueTask DisposeAsync()
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync()
     {
         if (service is not null) await service.StopAsync(CancellationToken.None);
         if (provider is not null) await provider.DisposeAsync();
