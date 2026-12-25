@@ -102,7 +102,7 @@ public class TorrentGrabServiceTests
         });
         var services = new ServiceCollection();
         services.AddLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(logs));
-        services.AddJavbuddyHttpClients(TestConfig.Empty);
+        services.AddJavbuddyHttpClients();
         services.AddHttpClient("NoRedirect").ConfigurePrimaryHttpMessageHandler(() => handler);
         services.AddHttpClient("logged").ConfigurePrimaryHttpMessageHandler(() => handler);
         await using var provider = services.BuildServiceProvider();
@@ -130,7 +130,7 @@ public class TorrentGrabServiceTests
         var spans = new SpanCollector();
         using var tracing = Sdk.CreateTracerProviderBuilder().AddHttpClientInstrumentation().AddProcessor(spans).Build();
         var services = new ServiceCollection();
-        services.AddJavbuddyHttpClients(TestConfig.Empty);
+        services.AddJavbuddyHttpClients();
         await using var provider = services.BuildServiceProvider();
         var clients = provider.GetRequiredService<IHttpClientFactory>();
         using var metrics = TestServices.JavbuddyMetrics();
