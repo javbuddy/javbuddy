@@ -621,3 +621,80 @@ h1:focus {
     flex-wrap: wrap;
     gap: 0.35rem;
 }
+
+/* The Torrent Sort wizard's pieces used by several of its steps (Components/Pages/TorrentSortSections/Sort*Step): a
+   labelled path field with its hint, the scrolling file list, the progress bar and the status badges. What only one step
+   uses, or a step's variation (Review's .sort-quality-badge), stays in that step's .razor.css, which wins on
+   specificity. */
+.sort-label {
+    display: block;
+    font-weight: 600;
+    margin-bottom: 0.3rem;
+}
+
+.sort-input {
+    margin-bottom: 0.4rem;
+    max-width: 640px;
+}
+
+.sort-hint {
+    font-size: 0.85rem;
+    margin-bottom: 0.75rem;
+    max-width: 640px;
+}
+
+.sort-file-list {
+    margin-top: 0.5rem;
+    max-height: 400px;
+    overflow-y: auto;
+    border: 1px solid var(--jb-border);
+    border-radius: 4px;
+    padding: 0.25rem 0.5rem;
+}
+
+:root[data-theme="dark"] .sort-file-list {
+    border-color: var(--jb-dark-border);
+}
+
+.sort-file-row-unselected {
+    opacity: 0.5;
+}
+
+.sort-progress {
+    margin: 0.5rem 0;
+    width: 100%;
+    max-width: 400px;
+    height: 8px;
+    border-radius: 4px;
+    background-color: #e9ecef;
+    overflow: hidden;
+}
+
+:root[data-theme="dark"] .sort-progress {
+    background-color: var(--jb-dark-border);
+}
+
+.sort-progress-bar {
+    height: 100%;
+    background-color: var(--jb-info);
+    transition: width 0.3s ease;
+}
+
+.sort-badge {
+    display: inline-block;
+    padding: 0.15rem 0.5rem;
+    border-radius: 10px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #ffffff;
+    white-space: nowrap;
+    background-color: var(--jb-muted);
+}
+
+.sort-badge-matched {
+    background-color: var(--jb-status-got);
+}
+
+.sort-badge-unmatched {
+    background-color: var(--jb-danger);
+}
