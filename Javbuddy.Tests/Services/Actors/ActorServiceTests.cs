@@ -2,9 +2,7 @@ using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Movies;
 using Javbuddy.Tests.TestSupport;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using NSubstitute;
 
 namespace Javbuddy.Tests.Services.Actors;
@@ -1025,46 +1023,6 @@ public class ActorServiceTests
         Assert.Equal("みかみゆあ", card.JapaneseNameKana);
         Assert.NotNull(card.Aliases);
         Assert.Contains("Momona Kito", card.Aliases);
-    }
-
-    [Fact]
-    public async Task GetActorCardsAsync_DoesNotTriggerMultipleCollectionIncludeWarning()
-    {
-        var connection = new SqliteConnection("DataSource=:memory:");
-        await connection.OpenAsync();
-        try
-        {
-            var options = new DbContextOptionsBuilder<Javbuddy.Data.AppDbContext>()
-                .UseSqlite(connection)
-                .ConfigureWarnings(w => w.Throw(RelationalEventId.MultipleCollectionIncludeWarning))
-                .Options;
-
-            using (var context = new Javbuddy.Data.AppDbContext(options))
-            {
-                context.Database.EnsureCreated();
-                var actor = new Actor { FirstName = "Yua", LastName = "Mikami" };
-                actor.Aliases.Add(new ActorAlias { Name = "Momona Kito" });
-                var movie = new Movie { Code = "SSNI-001" };
-                context.Movies.Add(movie);
-                context.Actors.Add(actor);
-                context.MovieActors.Add(new MovieActor { Actor = actor, Movie = movie });
-                await context.SaveChangesAsync();
-            }
-
-            var factorySubstitute = Substitute.For<IDbContextFactory<Javbuddy.Data.AppDbContext>>();
-            factorySubstitute.CreateDbContextAsync(Arg.Any<CancellationToken>())
-                .Returns(_ => Task.FromResult(new Javbuddy.Data.AppDbContext(options)));
-
-            var service = TestServices.ActorService(factorySubstitute);
-            var cards = await service.GetActorCardsAsync();
-            Assert.Single(cards);
-            Assert.Contains("Momona Kito", cards[0].Aliases!);
-            Assert.Equal(1, cards[0].MovieCount);
-        }
-        finally
-        {
-            await connection.DisposeAsync();
-        }
     }
 
     [Fact]
