@@ -203,15 +203,6 @@
     display: flex;
 }
 
-.scrub-bar-thumb {
-    background-color: #000;
-    overflow: hidden;
-    border: 2px solid #fff;
-    border-radius: 4px;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
-    box-sizing: content-box;
-}
-
 .scrub-bar-time {
     font-size: 0.75rem;
     font-weight: 600;

@@ -187,6 +187,7 @@ The exception is chrome that many components render identically: the sort/filter
 - **Data-table pages** (System Tasks/Status, Activity Queue/History, Missing, Library Import) — `.data-page-title`, `.data-table-header`, `.data-table-row` (grid base + divider; the page's scoped class sets `grid-template-columns` and any padding/gap difference), `.data-table-stack` (phone layout: header hidden, tighter rows; the page's scoped media rule sets the single column), `.data-table-link`, `.status-icon` + `-warning`/`-ok` (mask-image icons), and the `.activity-badge-*` download-status badges. Pages keep their old class names beside the global ones (tests select them); the global classes carry the style.
 - **Torrent Sort steps** (`Components/Pages/TorrentSortSections/Sort*Step`) — `.sort-label` / `.sort-input` / `.sort-hint` (a path field), `.sort-file-list` and `.sort-file-row-unselected`, `.sort-progress` and `.sort-progress-bar`, and `.sort-badge` with `-matched` / `-unmatched`. A step's own rows, cards and variations stay in its `.razor.css`.
 - **Chip remove button** — one rule for `.clip-tag-chip-remove`, `.inherited-chip-button` and `.movie-tags-chip-remove`, the bare × in a tag chip. A new chip with the same button adds its class to that selector list.
+- **Trickplay thumbnail** — one rule for `.scrub-bar-thumb`, `.clip-controls-thumb`, `.movie-scenes-timeline-thumb` and `.scene-removal-thumb`, the framed preview over a hovered timeline.
 
 New pages with the same chrome should use these instead of copying the rules.
 

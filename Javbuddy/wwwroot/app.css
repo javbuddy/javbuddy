@@ -713,3 +713,17 @@ h1:focus {
     font-size: 0.85rem;
     line-height: 1;
 }
+
+/* The trickplay thumbnail shown over a timeline while hovering it (ScrubBar, ClipControls, Movie Detail's scenes timeline
+   and the Remove scenes dialog). Its size and image are set by each one's script. */
+.scrub-bar-thumb,
+.clip-controls-thumb,
+.movie-scenes-timeline-thumb,
+.scene-removal-thumb {
+    background-color: #000;
+    overflow: hidden;
+    border: 2px solid #fff;
+    border-radius: 4px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+    box-sizing: content-box;
+}
