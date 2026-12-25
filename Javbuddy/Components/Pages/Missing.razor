@@ -104,7 +104,7 @@
     // The loaded window: the movies from windowStart on, in the current sort.
     private int windowStart;
     private IReadOnlyList<Movie> movies = [];
-    // Bumped by every reload, so a window still loading for the old sort is dropped when it lands.
+    // Bumped when the sort changes, so a window still loading for the old sort is dropped when it lands.
     private int windowGeneration;
     private VirtualizedGrid? grid;
     private bool sortDescending = true;
@@ -142,7 +142,7 @@
             }
         }
 
-        await LoadWindowAsync(0, InitialWindowSize);
+        await LoadWindowAsync(0, InitialWindowSize, sortDescending);
     }
 
     private const string PersistStateKey = "missing-view-state";
@@ -165,19 +165,25 @@
         count = Math.Min(Math.Clamp(count, 1, MaxWindowItems), total - start);
         if (start >= windowStart && start + count <= windowStart + movies.Count) return;
 
-        if (await LoadWindowAsync(start, count))
+        if (await LoadWindowAsync(start, count, sortDescending))
         {
             StateHasChanged();
         }
     }
 
-    /// <summary>Replaces the window with the movies at [skip, skip + take). Returns false when a reload
-    /// started meanwhile, leaving the newer window alone.</summary>
-    private async Task<bool> LoadWindowAsync(int skip, int take)
+    /// <summary>Replaces the window with the movies at [skip, skip + take) in the given sort, which becomes the page's sort
+    /// only now that they are here: a failed load leaves the header and the list in the sort they had. Returns false when
+    /// the sort changed meanwhile, leaving the newer window alone.</summary>
+    private async Task<bool> LoadWindowAsync(int skip, int take, bool descending)
     {
         var generation = windowGeneration;
-        var page = await MovieQuery.GetMissingPageAsync(sortDescending, skip, take);
+        var page = await MovieQuery.GetMissingPageAsync(descending, skip, take);
         if (generation != windowGeneration) return false;
+        if (descending != sortDescending)
+        {
+            sortDescending = descending;
+            windowGeneration++;
+        }
         total = page.TotalCount;
         movies = page.Movies;
         windowStart = skip;
@@ -197,11 +203,8 @@
 
     private Task ToggleSort() => UiGuard.RunAsync(async () =>
     {
-        sortDescending = !sortDescending;
+        if (!await LoadWindowAsync(0, InitialWindowSize, !sortDescending)) return;
         await SaveViewStateAsync();
-
-        windowGeneration++;
-        await LoadWindowAsync(0, InitialWindowSize);
         if (grid is not null) await grid.ScrollToTopAsync();
     }, Logger, e => sortError = e, "Could not sort the movies");
 
