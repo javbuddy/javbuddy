@@ -21,7 +21,6 @@ public class MovieScenesTests : BunitContext
     private readonly ISceneMediaService media = Substitute.For<ISceneMediaService>();
     private readonly IHighlightMediaService highlightMedia = Substitute.For<IHighlightMediaService>();
     private readonly IApexMediaService apexMedia = Substitute.For<IApexMediaService>();
-    private readonly BunitJSModuleInterop module;
     private readonly BunitJSModuleInterop clipCardModule;
 
     private static SceneWallCard Card(int id, string code, long? thumb = 111, long? preview = 222) =>
@@ -63,15 +62,13 @@ public class MovieScenesTests : BunitContext
         apexMedia.ServesVariant(Arg.Any<string>()).Returns(true);
         media.ServesVariant(Arg.Any<string>()).Returns(true);
         highlightMedia.ServesVariant(Arg.Any<string>()).Returns(true);
-        module = JSInterop.SetupModule("./Components/Pages/MovieScenes.razor.js");
-        module.Mode = JSRuntimeMode.Loose;
         clipCardModule = JSInterop.SetupModule("./Components/Shared/ClipCard.razor.js");
         clipCardModule.Mode = JSRuntimeMode.Loose;
         // The clip player's own modules (clip controls, seek keys) once a card plays.
         JSInterop.Mode = JSRuntimeMode.Loose;
     }
 
-    private void RememberedState(string json) => module.Setup<string?>("getCookie", "javbuddy-scenes-view").SetResult(json);
+    private void RememberedState(string json) => JSInterop.Setup<string?>("lsJsonCookie.get", "javbuddy-scenes-view").SetResult(json);
 
     private static void ClickButton(IRenderedComponent<MovieScenes> cut, string textStart) =>
         cut.FindAll("button").First(b => b.TextContent.Trim().StartsWith(textStart, StringComparison.Ordinal)).Click();

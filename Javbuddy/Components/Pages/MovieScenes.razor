@@ -274,7 +274,6 @@
     // A backfill raises Generated once per clip asset, often several a second for one movie: those reloads of the
     // loaded window are folded into at most one a second.
     private readonly RefreshCoalescer mediaReload = new(TimeSpan.FromSeconds(1));
-    private readonly JsModule jsModule = new("./Components/Pages/MovieScenes.razor.js");
     private readonly JsModule clipCardModule = new("./Components/Shared/ClipCard.razor.js");
     private IJSObjectReference? hoverPreviews;
     private ElementReference wallRef;
@@ -455,8 +454,7 @@
             await clipCard.InvokeVoidAsync("preventPlainCardClicks", wallRef);
             await clipCard.InvokeVoidAsync("measureTagOverflow", wallRef);
             hoverPreviews = await clipCard.InvokeAsync<IJSObjectReference>("bindHoverPreviews", wallRef);
-            var module = await jsModule.ImportAsync(JS);
-            var json = await module.InvokeAsync<string?>("getCookie", ViewStateCookieName);
+            var json = await JS.InvokeAsync<string?>("lsJsonCookie.get", ViewStateCookieName);
             await ApplyViewStateAsync(json);
         }
         catch (JSDisconnectedException)
@@ -881,7 +879,6 @@
                 await hoverPreviews.DisposeAsync();
             }
             await clipCardModule.DisposeAsync();
-            await jsModule.DisposeAsync();
         }
         catch (JSDisconnectedException)
         {
