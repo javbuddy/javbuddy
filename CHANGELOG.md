@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-25
+
+**Updating from 0.18.0** needs no steps. Coming from 0.17.1 or earlier, read the [0.18.0 list](#0180---2026-12-24) first. The database is upgraded at the first start, after Javbuddy has written a pre-upgrade backup.
+
 ### Added
 
 - **Remove whole scenes from a movie's video to save disk space.** Movie Detail > **Tools > Remove scenes…** shows the movie on a timeline with trickplay previews. Pick the scenes to drop, or the footage outside them, or let **Keep only** select every scene without a certain actor, tag, favorite or highlight for you; then see roughly how much space that frees, and confirm. The video isn't re-encoded, so nothing loses quality and a few seconds can remain at each cut. Scenes, highlights, apexes, the file's chapters and text subtitles next to it move along. **This can't be undone:** the original file is deleted once the shortened one has been checked. Movies with several versions aren't supported yet.
@@ -1229,7 +1233,8 @@ First release.
 - System pages: status and health checks, scheduled background tasks, and library statistics.
 - Docker image with FFmpeg and MediaInfo bundled, configured through the UI or environment variables.
 
-[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/javbuddy/javbuddy/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/javbuddy/javbuddy/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/javbuddy/javbuddy/compare/v0.17.1...v0.18.0
 [0.17.1]: https://github.com/javbuddy/javbuddy/compare/v0.17.0...v0.17.1
 [0.17.0]: https://github.com/javbuddy/javbuddy/compare/v0.16.1...v0.17.0
