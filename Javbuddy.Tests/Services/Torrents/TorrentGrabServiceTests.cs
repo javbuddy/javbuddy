@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Javbuddy.Models;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Metrics;
 using Javbuddy.Services.Prowlarr;
@@ -48,7 +49,7 @@ public class TorrentGrabServiceTests
         using var factory = new TestDbContextFactory();
         var qBittorrentClient = Substitute.For<IQBittorrentClient>();
         qBittorrentClient.AddMagnetAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(new QBittorrentAddResult(true, null));
+            .Returns(new OperationResult(true, null));
 
         var movie = new Movie { Code = "ABC-123" };
         await factory.AddAsync(movie);
@@ -73,7 +74,7 @@ public class TorrentGrabServiceTests
             .Returns(_ =>
             {
                 cts.Cancel(); // the client aborts right after qBittorrent took the torrent
-                return new QBittorrentAddResult(true, null);
+                return new OperationResult(true, null);
             });
         var movie = new Movie { Code = "ABC-124" };
         await factory.AddAsync(movie);

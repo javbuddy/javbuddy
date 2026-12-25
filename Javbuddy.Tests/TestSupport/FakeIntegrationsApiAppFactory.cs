@@ -1,4 +1,5 @@
 using Javbuddy.Services.ActorEnrichment;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Javinizer;
 using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Prowlarr;
@@ -50,7 +51,7 @@ public class FakeIntegrationsApiAppFactory : ApiAppFactory
         QBittorrent.GetTorrentsAsync(Arg.Any<CancellationToken>()).Returns(QBittorrentTorrentsResult.Failure("qBittorrent is not configured."));
         QBittorrent.GetAllTorrentsAsync(Arg.Any<CancellationToken>()).Returns(QBittorrentTorrentsResult.Failure("qBittorrent is not configured."));
         QBittorrent.GetTorrentsByHashAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(QBittorrentTorrentsResult.Failure("qBittorrent is not configured."));
-        QBittorrent.AddMagnetAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentAddResult(false, "qBittorrent is not configured."));
+        QBittorrent.AddMagnetAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new OperationResult(false, "qBittorrent is not configured."));
         QBittorrent.DeleteTorrentAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentDeleteResult(false));
     }
 

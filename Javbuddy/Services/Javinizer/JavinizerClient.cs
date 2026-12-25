@@ -18,9 +18,6 @@ public record JavinizerBatchScrapeResult(bool Success, BatchScrapeResponseDto? D
 public record JavinizerBatchJobResult(bool Success, BatchJobResponseDto? Data, string? ErrorMessage, bool NotFound = false);
 public record JavinizerJobOperationsResult(bool Success, JobOperationsResponseDto? Data, string? ErrorMessage);
 public record JavinizerOrganizePreviewResult(bool Success, OrganizePreviewResponseDto? Data, string? ErrorMessage);
-public record JavinizerExcludeResult(bool Success, string? ErrorMessage);
-public record JavinizerUpdateResult(bool Success, string? ErrorMessage);
-public record JavinizerPosterFromUrlResult(bool Success, string? ErrorMessage);
 public record JavinizerSourcesResult(bool Success, List<ScraperSourceResultDto>? Results, string? ErrorMessage);
 public record JavinizerFieldOverrideResult(bool Success, FieldOverrideResponseDto? Data, string? ErrorMessage);
 public record JavinizerScrapersResult(bool Success, List<ScraperInfoDto>? Scrapers, string? ErrorMessage);
@@ -76,9 +73,9 @@ public interface IJavinizerClient
     Task<JavinizerOrganizePreviewResult> PreviewOrganizeAsync(string jobId, string resultId, OrganizePreviewRequestDto request, CancellationToken ct = default);
     Task<OperationResult> OrganizeAsync(string jobId, OrganizePreviewRequestDto request, CancellationToken ct = default);
     Task<OperationResult> RescrapeAsync(string jobId, string resultId, BatchRescrapeRequestDto request, CancellationToken ct = default);
-    Task<JavinizerExcludeResult> ExcludeResultAsync(string jobId, string resultId, CancellationToken ct = default);
-    Task<JavinizerUpdateResult> UpdateResultAsync(string jobId, string resultId, MovieViewDto movie, CancellationToken ct = default, IReadOnlyDictionary<string, ulong>? expectedResultRevisions = null);
-    Task<JavinizerPosterFromUrlResult> SetPosterFromUrlAsync(string jobId, string resultId, string url, CancellationToken ct = default);
+    Task<OperationResult> ExcludeResultAsync(string jobId, string resultId, CancellationToken ct = default);
+    Task<OperationResult> UpdateResultAsync(string jobId, string resultId, MovieViewDto movie, CancellationToken ct = default, IReadOnlyDictionary<string, ulong>? expectedResultRevisions = null);
+    Task<OperationResult> SetPosterFromUrlAsync(string jobId, string resultId, string url, CancellationToken ct = default);
     Task<JavinizerSourcesResult> GetResultSourcesAsync(string jobId, string resultId, CancellationToken ct = default);
     Task<JavinizerFieldOverrideResult> OverrideFieldAsync(string jobId, string resultId, string field, string source, CancellationToken ct = default);
     Task<JavinizerScrapersResult> GetScrapersAsync(CancellationToken ct = default);
@@ -250,27 +247,27 @@ public class JavinizerClient(IHttpClientFactory httpClientFactory, IDbContextFac
         return new OperationResult(success, error);
     }
 
-    public async Task<JavinizerExcludeResult> ExcludeResultAsync(string jobId, string resultId, CancellationToken ct = default)
+    public async Task<OperationResult> ExcludeResultAsync(string jobId, string resultId, CancellationToken ct = default)
     {
         var path = $"/api/v1/batch/{Uri.EscapeDataString(jobId)}/results/{Uri.EscapeDataString(resultId)}/exclude";
         var (success, _, error) = await SendAsync<JsonElement>(HttpMethod.Post, path, null, ct);
-        return new JavinizerExcludeResult(success, error);
+        return new OperationResult(success, error);
     }
 
-    public async Task<JavinizerUpdateResult> UpdateResultAsync(string jobId, string resultId, MovieViewDto movie, CancellationToken ct = default, IReadOnlyDictionary<string, ulong>? expectedResultRevisions = null)
+    public async Task<OperationResult> UpdateResultAsync(string jobId, string resultId, MovieViewDto movie, CancellationToken ct = default, IReadOnlyDictionary<string, ulong>? expectedResultRevisions = null)
     {
         var path = $"/api/v1/batch/{Uri.EscapeDataString(jobId)}/results/{Uri.EscapeDataString(resultId)}";
         var request = new UpdateMovieRequestDto { Movie = movie, ExpectedResultRevisions = expectedResultRevisions };
         var (success, _, error) = await SendAsync<JsonElement>(HttpMethod.Patch, path, request, ct);
-        return new JavinizerUpdateResult(success, error);
+        return new OperationResult(success, error);
     }
 
-    public async Task<JavinizerPosterFromUrlResult> SetPosterFromUrlAsync(string jobId, string resultId, string url, CancellationToken ct = default)
+    public async Task<OperationResult> SetPosterFromUrlAsync(string jobId, string resultId, string url, CancellationToken ct = default)
     {
         var path = $"/api/v1/batch/{Uri.EscapeDataString(jobId)}/results/{Uri.EscapeDataString(resultId)}/poster-from-url";
         var request = new PosterFromUrlRequestDto { Url = url };
         var (success, _, error) = await SendAsync<JsonElement>(HttpMethod.Post, path, request, ct);
-        return new JavinizerPosterFromUrlResult(success, error);
+        return new OperationResult(success, error);
     }
 
     public async Task<JavinizerSourcesResult> GetResultSourcesAsync(string jobId, string resultId, CancellationToken ct = default)

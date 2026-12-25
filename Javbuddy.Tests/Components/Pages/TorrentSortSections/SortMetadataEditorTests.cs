@@ -262,7 +262,7 @@ public class SortMetadataEditorTests : BunitContext
         var result = new BatchFileResultDto { ResultId = "res-1", Movie = new MovieViewDto { Id = "A", CoverUrl = "cover.jpg" } };
         session.JobData = new BatchJobResponseDto { Results = new() { ["/in/a.mp4"] = result } };
         var state = Open(new MovieViewDto { Id = "A" }, session);
-        sortService.SetPosterFromUrlAsync(default, default!, default!, default).ReturnsForAnyArgs(new JavinizerPosterFromUrlResult(false, "javinizer-go returned 500: disk full"));
+        sortService.SetPosterFromUrlAsync(default, default!, default!, default).ReturnsForAnyArgs(new OperationResult(false, "javinizer-go returned 500: disk full"));
         var review = new ReviewStep(session, sortService);
         var cut = Render<SortMetadataEditor>(p => p.Add(x => x.Editor, state).Add(x => x.Result, result).Add(x => x.Review, review));
         Assert.Empty(cut.FindAll(".sme-media-error"));
@@ -382,7 +382,7 @@ public class SortMetadataEditorTests : BunitContext
     public async Task FullCoverButton_SetsCoverAsPoster()
     {
         var state = Open(new MovieViewDto { Id = "A" });
-        sortService.SetPosterFromUrlAsync(default, default!, default!, default).ReturnsForAnyArgs(new JavinizerPosterFromUrlResult(true, null));
+        sortService.SetPosterFromUrlAsync(default, default!, default!, default).ReturnsForAnyArgs(new OperationResult(true, null));
         sortService.PollJobAsync(default, default, default).ReturnsForAnyArgs(new JavinizerBatchJobResult(true, new BatchJobResponseDto(), null));
         var result = new BatchFileResultDto { ResultId = "res-1", Movie = new MovieViewDto { Id = "A", CoverUrl = "cover.jpg" } };
         var session = new WizardSession(TestServices.TaskActivityTracker()) { JobData = new BatchJobResponseDto { Results = new() { ["/in/a.mp4"] = result } } };

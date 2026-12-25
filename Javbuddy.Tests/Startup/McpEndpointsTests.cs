@@ -6,6 +6,7 @@ using Javbuddy.Data;
 using Javbuddy.Models;
 using Javbuddy.Services.Actors;
 using Javbuddy.Services.Api;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Images;
 using Javbuddy.Services.Mcp;
 using Javbuddy.Services.Prowlarr;
@@ -1349,7 +1350,7 @@ public sealed class McpAllowDestructiveEndpointsTests : IClassFixture<McpAllowDe
         factory.QBittorrent.GetBaseUrlAsync(Arg.Any<CancellationToken>()).Returns("http://qbittorrent.test");
         factory.Prowlarr.SearchAsync("MCPGRAB-1", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true,
             [new ReleaseResourceDto { Title = "MCPGRAB-1 1080p", Indexer = "Nyaa", Seeders = 9, MagnetUrl = "magnet:?xt=urn:btih:mcpgrab1" }], null));
-        factory.QBittorrent.AddMagnetAsync("MCPGRAB-1", "magnet:?xt=urn:btih:mcpgrab1", Arg.Any<CancellationToken>()).Returns(new QBittorrentAddResult(true, null));
+        factory.QBittorrent.AddMagnetAsync("MCPGRAB-1", "magnet:?xt=urn:btih:mcpgrab1", Arg.Any<CancellationToken>()).Returns(new OperationResult(true, null));
         await using var client = await ConnectAsync();
 
         var search = Structured(await CallAsync(client, "search_releases", new() { ["code"] = "mcpgrab001" }));

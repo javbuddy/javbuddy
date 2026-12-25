@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Javbuddy.Data;
 using Javbuddy.Models;
+using Javbuddy.Services.Common;
 using Javbuddy.Services.Prowlarr;
 using Javbuddy.Services.QBittorrent;
 using Javbuddy.Services.R18Dev;
@@ -81,7 +82,7 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         QBittorrentConfigured();
         factory.Prowlarr.SearchAsync("APIREL-1", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true, [Release("low", 1), Release("high", 30)], null));
         factory.Prowlarr.GetDisabledIndexersAsync(Arg.Any<CancellationToken>()).Returns([new ProwlarrDisabledIndexer(9, "Off")]);
-        factory.QBittorrent.AddMagnetAsync("APIREL-1", "magnet:?xt=urn:btih:high", Arg.Any<CancellationToken>()).Returns(new QBittorrentAddResult(true, null));
+        factory.QBittorrent.AddMagnetAsync("APIREL-1", "magnet:?xt=urn:btih:high", Arg.Any<CancellationToken>()).Returns(new OperationResult(true, null));
         var client = factory.CreateApiClient();
 
         var search = await (await client.PostAsync($"/api/v1/movies/{movie.Id}/releases/search", content: null)).JsonAsync();
@@ -124,7 +125,7 @@ public sealed class DownloadApiEndpointsTests : IClassFixture<FakeIntegrationsAp
         ProwlarrConfigured();
         QBittorrentConfigured();
         factory.Prowlarr.SearchAsync("APIREL-4", Arg.Any<CancellationToken>()).Returns(new ProwlarrSearchResult(true, [Release("r", 3)], null));
-        factory.QBittorrent.AddMagnetAsync("APIREL-4", Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new QBittorrentAddResult(false, "qBittorrent said no."));
+        factory.QBittorrent.AddMagnetAsync("APIREL-4", Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(new OperationResult(false, "qBittorrent said no."));
         var client = factory.CreateApiClient();
         var releaseId = (await (await client.PostAsync($"/api/v1/movies/{movie.Id}/releases/search", content: null)).JsonAsync()).GetProperty("releases")[0].GetProperty("releaseId").GetString();
 
