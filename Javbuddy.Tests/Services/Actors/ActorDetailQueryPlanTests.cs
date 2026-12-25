@@ -11,12 +11,12 @@ public sealed class ActorDetailQueryPlanTests : IDisposable
     private readonly SqliteSelectRecorder recorder = new();
     private readonly TestDbContextFactory factory;
 
-    // SQLite also when the tests run on Postgres: the plans are SQLite's.
+    // Always SQLite: the plans are SQLite's, so the tests are skipped when the suite runs on Postgres.
     public ActorDetailQueryPlanTests() => factory = TestDbContextFactory.ForComponents(recorder);
 
     public void Dispose() => factory.Dispose();
 
-    [Fact]
+    [SqliteFact]
     public async Task Window_ReadsNoWholeTable()
     {
         await using var db = await factory.CreateDbContextAsync();
@@ -28,7 +28,7 @@ public sealed class ActorDetailQueryPlanTests : IDisposable
         await recorder.AssertNoWholeTableReadAsync(db, "Movies", "MovieActors");
     }
 
-    [Fact]
+    [SqliteFact]
     public async Task WholeFilmography_ReadsNoWholeTable()
     {
         await using var db = await factory.CreateDbContextAsync();
