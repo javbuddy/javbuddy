@@ -57,10 +57,10 @@ public static class LocalLibraryMetadataMapper
             && movie.MetaSourceName is not (LocalSourceName or GeneratedSourceName));
 
     /// <summary>Just the javinizer-go-adjacent Meta* fields (title, plot, actresses, ...) — split
-    /// out so RefreshLocalMetadataIfNfoChangedAsync can re-apply an edited .nfo's descriptive
-    /// content without touching LocalFileSizeBytes/MediaHasSubtitleFile/the Media* probe block,
-    /// which it doesn't have fresh values for (unlike the full local scan Apply above runs as part
-    /// of, this is called on its own, independent of any video/subtitle probing that run).</summary>
+    /// out so RefreshFolderStateAsync's .nfo step can apply an .nfo's descriptive content without touching
+    /// LocalFileSizeBytes/MediaHasSubtitleFile/the Media* probe block: that step has no fresh values for
+    /// them (the subtitle flag is set by its own step, and nothing is probed, unlike in the full local scan
+    /// that Apply above runs as part of).</summary>
     public static void ApplyDescriptiveMetadata(Movie movie, LocalMovieMetadata metadata)
     {
         // A folder without an .nfo has nothing to say: never let it blank out metadata that came from elsewhere

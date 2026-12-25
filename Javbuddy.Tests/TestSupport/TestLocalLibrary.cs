@@ -85,9 +85,6 @@ public sealed class TestLocalLibrary : ITestLocalLibrary
 
     public Task<OperationResult> RefreshLocalMetadataAsync(int movieId, CancellationToken ct = default) => refresh.RefreshLocalMetadataAsync(movieId, ct);
     public Task<OperationResult> RefreshMediaInfoOnlyAsync(int movieId, CancellationToken ct = default) => refresh.RefreshMediaInfoOnlyAsync(movieId, ct);
-    public Task<OperationResult> RefreshSubtitleFlagOnlyAsync(int movieId, CancellationToken ct = default) => refresh.RefreshSubtitleFlagOnlyAsync(movieId, ct);
-    public Task<OperationResult> RefreshTrailerFlagOnlyAsync(int movieId, CancellationToken ct = default) => refresh.RefreshTrailerFlagOnlyAsync(movieId, ct);
-    public Task<OperationResult> RefreshLocalMetadataIfNfoChangedAsync(int movieId, CancellationToken ct = default) => refresh.RefreshLocalMetadataIfNfoChangedAsync(movieId, ct);
     public Task<OperationResult> SyncImagesSignatureAsync(int movieId, CancellationToken ct = default) => refresh.SyncImagesSignatureAsync(movieId, ct);
     public Task<OperationResult> RefreshFolderStateAsync(int movieId, CancellationToken ct = default) => refresh.RefreshFolderStateAsync(movieId, ct);
 }

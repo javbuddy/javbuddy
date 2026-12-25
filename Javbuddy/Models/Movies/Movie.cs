@@ -121,7 +121,7 @@ public class Movie : IMediaTechnicalInfo
     // the expensive work (native MediaInfo probe, full .nfo re-parse) unless something actually
     // changed. Null means "never recorded" — the first observation after this field was
     // introduced establishes the baseline without treating it as a change (see
-    // MovieLocalRefreshService.RefreshMediaInfoOnlyAsync / RefreshLocalMetadataIfNfoChangedAsync /
+    // MovieLocalRefreshService.RefreshMediaInfoOnlyAsync / RefreshFolderStateAsync /
     // SyncImagesSignatureAsync), so rolling this out to an existing library can't mass-fire "this
     // changed" for every movie that was merely never tracked before.
     public DateTime? MediaVideoFileLastWriteUtc { get; set; }

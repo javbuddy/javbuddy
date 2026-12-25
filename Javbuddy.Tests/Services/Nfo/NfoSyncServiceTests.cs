@@ -335,8 +335,8 @@ public class NfoSyncServiceTests
             Assert.Equal(File.GetLastWriteTimeUtc(nfoPath), dbMovie.MediaNfoLastWriteUtc.Value);
         }
 
-        // Verify RefreshLocalMetadataIfNfoChangedAsync sees no external conflict
-        var refreshResult = await client.RefreshLocalMetadataIfNfoChangedAsync(movieId);
+        // Verify RefreshFolderStateAsync sees no external conflict
+        var refreshResult = await client.RefreshFolderStateAsync(movieId);
         Assert.True(refreshResult.Success);
     }
 
@@ -1123,8 +1123,8 @@ public class NfoSyncServiceTests
         await Task.Delay(10);
         File.SetLastWriteTimeUtc(nfoPath, DateTime.UtcNow);
 
-        // 2. Rescan: RefreshLocalMetadataIfNfoChangedAsync must NOT overwrite Javbuddy's MetaActresses
-        var refreshResult = await client.RefreshLocalMetadataIfNfoChangedAsync(movieId);
+        // 2. Rescan: RefreshFolderStateAsync must NOT overwrite Javbuddy's MetaActresses
+        var refreshResult = await client.RefreshFolderStateAsync(movieId);
         Assert.True(refreshResult.Success);
 
         using (var db = factory.CreateDbContext())

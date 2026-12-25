@@ -792,7 +792,7 @@ public class LocalLibraryClientTests
     }
 
     [Fact]
-    public async Task RefreshSubtitleFlagOnlyAsync_SidecarSubtitleFile_SetsMediaHasSubtitleFile()
+    public async Task RefreshFolderStateAsync_SidecarSubtitleFile_SetsMediaHasSubtitleFile()
     {
         // Unlike RefreshMediaInfoOnlyAsync above, this never touches MediaInfoProber at all — it's
         // meant to be cheap enough to rerun for the whole library on every scheduled scan.
@@ -813,7 +813,7 @@ public class LocalLibraryClientTests
 
         var client = CreateClientFor(factory, root);
 
-        var result = await client.RefreshSubtitleFlagOnlyAsync(movieId);
+        var result = await client.RefreshFolderStateAsync(movieId);
 
         Assert.True(result.Success);
         using var verifyDb = factory.CreateDbContext();
@@ -821,9 +821,9 @@ public class LocalLibraryClientTests
     }
 
     [Fact]
-    public async Task RefreshSubtitleFlagOnlyAsync_AlreadyScannedMovieGetsANewSubtitleFile_FlagStillUpdates()
+    public async Task RefreshFolderStateAsync_AlreadyScannedMovieGetsANewSubtitleFile_FlagStillUpdates()
     {
-        // The exact bug this method was added to fix: a movie whose MediaInfo probe already
+        // The exact bug this check was added to fix: a movie whose MediaInfo probe already
         // succeeded (MediaScannedAt set, no error) used to never get its subtitle flag rechecked,
         // because that only happened inside RefreshMediaInfoOnlyAsync, which LibraryRescanTask only
         // calls for movies still eligible for a MediaInfo retry.
@@ -844,14 +844,14 @@ public class LocalLibraryClientTests
 
         var client = CreateClientFor(factory, root);
 
-        await client.RefreshSubtitleFlagOnlyAsync(movieId);
+        await client.RefreshFolderStateAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();
         Assert.True(verifyDb.Movies.Single(m => m.Id == movieId).MediaHasSubtitleFile);
     }
 
     [Fact]
-    public async Task RefreshSubtitleFlagOnlyAsync_NoLocalFolder_ReturnsFailureAndLeavesFlagUntouched()
+    public async Task RefreshFolderStateAsync_NoLocalFolder_ReturnsFailureAndLeavesSubtitleFlagUntouched()
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
@@ -867,7 +867,7 @@ public class LocalLibraryClientTests
 
         var client = CreateClientFor(factory, root);
 
-        var result = await client.RefreshSubtitleFlagOnlyAsync(movieId);
+        var result = await client.RefreshFolderStateAsync(movieId);
 
         Assert.False(result.Success);
         using var verifyDb = factory.CreateDbContext();
@@ -1572,7 +1572,7 @@ public class LocalLibraryClientTests
     }
 
     [Fact]
-    public async Task RefreshSubtitleFlagOnlyAsync_FlagFlipsToTrue_SetsFlag()
+    public async Task RefreshFolderStateAsync_SubtitleFlagFlipsToTrue_SetsFlag()
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
@@ -1589,14 +1589,14 @@ public class LocalLibraryClientTests
         }
 
         var client = CreateClientFor(factory, root);
-        await client.RefreshSubtitleFlagOnlyAsync(movieId);
+        await client.RefreshFolderStateAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();
         Assert.True(verifyDb.Movies.Single(m => m.Id == movieId).MediaHasSubtitleFile);
     }
 
     [Fact]
-    public async Task RefreshSubtitleFlagOnlyAsync_FlagFlipsToFalse_ClearsFlag()
+    public async Task RefreshFolderStateAsync_SubtitleFlagFlipsToFalse_ClearsFlag()
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
@@ -1612,7 +1612,7 @@ public class LocalLibraryClientTests
         }
 
         var client = CreateClientFor(factory, root);
-        await client.RefreshSubtitleFlagOnlyAsync(movieId);
+        await client.RefreshFolderStateAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();
         Assert.False(verifyDb.Movies.Single(m => m.Id == movieId).MediaHasSubtitleFile);
@@ -1734,26 +1734,7 @@ public class LocalLibraryClientTests
     }
 
     [Fact]
-    public async Task RefreshFolderStateAsync_NoLocalFolder_Fails()
-    {
-        using var factory = new TestDbContextFactory();
-        using var root = new TempRoot();
-        int movieId;
-        using (var db = factory.CreateDbContext())
-        {
-            var movie = new Movie { Code = "ABC-123" };
-            db.Movies.Add(movie);
-            db.SaveChanges();
-            movieId = movie.Id;
-        }
-
-        var result = await CreateClientFor(factory, root).RefreshFolderStateAsync(movieId);
-
-        Assert.False(result.Success);
-    }
-
-    [Fact]
-    public async Task RefreshTrailerFlagOnlyAsync_FlagFlipsToTrue_SetsFlag()
+    public async Task RefreshFolderStateAsync_TrailerFlagFlipsToTrue_SetsFlag()
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
@@ -1770,14 +1751,14 @@ public class LocalLibraryClientTests
         }
 
         var client = CreateClientFor(factory, root);
-        await client.RefreshTrailerFlagOnlyAsync(movieId);
+        await client.RefreshFolderStateAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();
         Assert.True(verifyDb.Movies.Single(m => m.Id == movieId).MediaHasTrailerFile);
     }
 
     [Fact]
-    public async Task RefreshTrailerFlagOnlyAsync_FlagFlipsToFalse_ClearsFlag()
+    public async Task RefreshFolderStateAsync_TrailerFlagFlipsToFalse_ClearsFlag()
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
@@ -1793,7 +1774,7 @@ public class LocalLibraryClientTests
         }
 
         var client = CreateClientFor(factory, root);
-        await client.RefreshTrailerFlagOnlyAsync(movieId);
+        await client.RefreshFolderStateAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();
         Assert.False(verifyDb.Movies.Single(m => m.Id == movieId).MediaHasTrailerFile);
@@ -1802,7 +1783,7 @@ public class LocalLibraryClientTests
     private const string SampleNfo = "<movie><title>{0}</title></movie>";
 
     [Fact]
-    public async Task RefreshLocalMetadataIfNfoChangedAsync_FirstObservation_EstablishesBaselineWithoutApplying()
+    public async Task RefreshFolderStateAsync_FirstNfoObservation_EstablishesBaselineWithoutApplying()
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
@@ -1820,7 +1801,7 @@ public class LocalLibraryClientTests
         }
 
         var client = CreateClientFor(factory, root);
-        await client.RefreshLocalMetadataIfNfoChangedAsync(movieId);
+        await client.RefreshFolderStateAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();
         var movie2 = verifyDb.Movies.Single(m => m.Id == movieId);
@@ -1829,7 +1810,7 @@ public class LocalLibraryClientTests
     }
 
     [Fact]
-    public async Task RefreshLocalMetadataIfNfoChangedAsync_NfoEditedSinceBaseline_PreservesAuthoritativeJavbuddyMetadata()
+    public async Task RefreshFolderStateAsync_NfoEditedSinceBaseline_PreservesAuthoritativeJavbuddyMetadata()
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
@@ -1851,7 +1832,7 @@ public class LocalLibraryClientTests
         await File.WriteAllTextAsync(nfoPath, string.Format(SampleNfo, "Edited Title On Disk"));
 
         var client = CreateClientFor(factory, root);
-        await client.RefreshLocalMetadataIfNfoChangedAsync(movieId);
+        await client.RefreshFolderStateAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();
         var updated = verifyDb.Movies.Single(m => m.Id == movieId);
@@ -1861,7 +1842,7 @@ public class LocalLibraryClientTests
     }
 
     [Fact]
-    public async Task RefreshLocalMetadataIfNfoChangedAsync_UnpopulatedMovie_PopulatesMetadataFromNfo()
+    public async Task RefreshFolderStateAsync_UnpopulatedMovie_PopulatesMetadataFromNfo()
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
@@ -1879,7 +1860,7 @@ public class LocalLibraryClientTests
         }
 
         var client = CreateClientFor(factory, root);
-        await client.RefreshLocalMetadataIfNfoChangedAsync(movieId);
+        await client.RefreshFolderStateAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();
         var updated = verifyDb.Movies.Single(m => m.Id == movieId);
@@ -1889,7 +1870,7 @@ public class LocalLibraryClientTests
     [Theory]
     [InlineData("Generated")]
     [InlineData("Local")] // what a folder without an .nfo was imported as before "Generated" existed
-    public async Task RefreshLocalMetadataIfNfoChangedAsync_PlaceholderMovie_TakesANfoDroppedInLaterOnFirstSight(string source)
+    public async Task RefreshFolderStateAsync_PlaceholderMovie_TakesANfoDroppedInLaterOnFirstSight(string source)
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
@@ -1906,7 +1887,7 @@ public class LocalLibraryClientTests
             movieId = movie.Id;
         }
 
-        await CreateClientFor(factory, root).RefreshLocalMetadataIfNfoChangedAsync(movieId);
+        await CreateClientFor(factory, root).RefreshFolderStateAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();
         var updated = verifyDb.Movies.Single(m => m.Id == movieId);
@@ -1945,7 +1926,7 @@ public class LocalLibraryClientTests
     }
 
     [Fact]
-    public async Task RefreshLocalMetadataIfNfoChangedAsync_Unchanged_NoOp()
+    public async Task RefreshFolderStateAsync_UnchangedNfo_NoOp()
     {
         using var factory = new TestDbContextFactory();
         using var root = new TempRoot();
@@ -1964,7 +1945,7 @@ public class LocalLibraryClientTests
         }
 
         var client = CreateClientFor(factory, root);
-        await client.RefreshLocalMetadataIfNfoChangedAsync(movieId);
+        await client.RefreshFolderStateAsync(movieId);
 
         using var verifyDb = factory.CreateDbContext();
         var movie2 = verifyDb.Movies.Single(m => m.Id == movieId);
