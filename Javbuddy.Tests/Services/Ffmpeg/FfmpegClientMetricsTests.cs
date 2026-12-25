@@ -496,6 +496,58 @@ public sealed class FfmpegClientMetricsTests : IDisposable
     }
 
     [Fact]
+    public async Task CancellingAChapterRemux_KillsIt_AndDeletesTheMetadataFile()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var pathFile = Path.Combine(dir.FullName, "metadata-path");
+        // The seventh argument is the metadata input. Moved into place, so the test never reads half of it.
+        var client = Client(Script("ffmpeg", $"printf '%s' \"$7\" > '{pathFile}.tmp'; mv '{pathFile}.tmp' '{pathFile}'; exec sleep 30"));
+        using var cts = new CancellationTokenSource();
+
+        var run = client.RemuxWithChaptersAsync("in.mp4", ";FFMETADATA1\n", "out.mp4", TimeSpan.FromSeconds(90), null, cts.Token);
+        await Poll.UntilAsync(() => File.Exists(pathFile), intervalMs: 20, description: "ffmpeg to start");
+        var metadataPath = await File.ReadAllTextAsync(pathFile);
+        Assert.True(File.Exists(metadataPath));
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+
+        Assert.Equal("remux_chapters", Assert.Single(Of("javbuddy_ffmpeg_kills_total")).Tags["operation"]);
+        Assert.False(File.Exists(metadataPath));
+    }
+
+    [Fact]
+    public async Task TrickplayClip_PastItsDeadline_IsKilled_AndFails()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var resolver = Substitute.For<IFfmpegBinaryResolver>();
+        resolver.FfmpegPath.Returns(Script("ffmpeg", "exec sleep 30"));
+        var client = TestServices.FfmpegClient(resolver, metrics: metrics, timeouts: new FfmpegTimeouts(TimeSpan.FromMinutes(1), TimeSpan.FromMilliseconds(300)));
+        var request = new FfmpegTrickplayRequest(2, 320, 180, 5, 5, false, false, StartSeconds: 30, LengthSeconds: 0);
+
+        var result = await client.GenerateTrickplayAsync("in.mp4", request, dir.FullName, TimeSpan.FromHours(1), null).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.False(result.Success);
+        Assert.Equal("ffmpeg timed out and was killed.", result.ErrorMessage);
+        Assert.Equal("trickplay", Assert.Single(Of("javbuddy_ffmpeg_kills_total")).Tags["operation"]);
+        Assert.Equal("timeout", Assert.Single(Of("javbuddy_ffmpeg_failures_total")).Tags["reason"]);
+    }
+
+    [Fact]
+    public async Task FailedRun_SaysWhatItWasDoing()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var client = Client(Script("ffmpeg", "exit 3"));
+
+        var repair = await client.RemuxDts2PtsAsync("in.mp4", OneVideo, "out.mp4", TimeSpan.FromSeconds(90), null);
+        var chapters = await client.RemuxWithChaptersAsync("in.mp4", ";FFMETADATA1\n", "out.mp4", TimeSpan.FromSeconds(90), null);
+        var cut = await client.CutAsync(new FfmpegCutRequest("in.mp4", OneVideo, [(0, 5)], null, "out.mp4"), null);
+
+        Assert.Equal("ffmpeg exited with code 3.", repair.ErrorMessage);
+        Assert.Equal("ffmpeg exited with code 3 while writing chapters.", chapters.ErrorMessage);
+        Assert.Equal("ffmpeg exited with code 3 while cutting the file.", cut.ErrorMessage);
+    }
+
+    [Fact]
     public async Task Still_FailedRun_RecordsAFailedSpanWithTheFailureReason_AndNoWaitWhileASlotIsFree()
     {
         if (OperatingSystem.IsWindows()) return;
