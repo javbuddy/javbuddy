@@ -1,13 +1,10 @@
 using Javbuddy.Services.Mcp;
-using Microsoft.Extensions.Configuration;
+using Javbuddy.Tests.TestSupport;
 
 namespace Javbuddy.Tests.Services.Mcp;
 
 public sealed class McpEnvConfigTests
 {
-    private static IConfiguration Config(params (string Key, string? Value)[] values) =>
-        new ConfigurationBuilder().AddInMemoryCollection(values.Select(v => new KeyValuePair<string, string?>(v.Key, v.Value))).Build();
-
     [Theory]
     [InlineData(null, null, false)]
     [InlineData(" ", null, false)]
@@ -17,7 +14,7 @@ public sealed class McpEnvConfigTests
     [InlineData("key", "False", false)]
     [InlineData("key", "nonsense", true)]
     public void IsEnabled_RunsOnTheApiKey_AndDefaultsOn(string? apiKey, string? enabled, bool expected) =>
-        Assert.Equal(expected, McpEnvConfig.IsEnabled(Config(("Api:Key", apiKey), ("Mcp:Enabled", enabled))));
+        Assert.Equal(expected, McpEnvConfig.IsEnabled(TestConfig.Of(("Api:Key", apiKey), ("Mcp:Enabled", enabled))));
 
     [Theory]
     [InlineData(null, null, null, false)]
@@ -27,7 +24,7 @@ public sealed class McpEnvConfigTests
     [InlineData("api-key", "mcp-key", null, true)]
     [InlineData(null, " ", null, false)]
     public void IsEnabled_RunsOnTheMcpKeyAlone(string? apiKey, string? mcpKey, string? enabled, bool expected) =>
-        Assert.Equal(expected, McpEnvConfig.IsEnabled(Config(("Api:Key", apiKey), ("Mcp:Key", mcpKey), ("Mcp:Enabled", enabled))));
+        Assert.Equal(expected, McpEnvConfig.IsEnabled(TestConfig.Of(("Api:Key", apiKey), ("Mcp:Key", mcpKey), ("Mcp:Enabled", enabled))));
 
     [Theory]
     [InlineData(null, null, null)]
@@ -36,7 +33,7 @@ public sealed class McpEnvConfigTests
     [InlineData("api-key", " mcp-key ", "mcp-key")]
     [InlineData(null, "mcp-key", "mcp-key")]
     public void GetEffectiveKey_IsTheMcpKey_ElseTheApiKey(string? apiKey, string? mcpKey, string? expected) =>
-        Assert.Equal(expected, McpEnvConfig.GetEffectiveKey(Config(("Api:Key", apiKey), ("Mcp:Key", mcpKey))));
+        Assert.Equal(expected, McpEnvConfig.GetEffectiveKey(TestConfig.Of(("Api:Key", apiKey), ("Mcp:Key", mcpKey))));
 
     [Theory]
     [InlineData("same-key", "same-key", true)]
@@ -46,7 +43,7 @@ public sealed class McpEnvConfigTests
     [InlineData("api-key", null, false)]
     public void FindKeyProblems_WarnsWhenTheMcpKeyIsTheApiKey_WithoutNamingIt(string? apiKey, string? mcpKey, bool warns)
     {
-        var problems = McpEnvConfig.FindKeyProblems(Config(("Api:Key", apiKey), ("Mcp:Key", mcpKey)));
+        var problems = McpEnvConfig.FindKeyProblems(TestConfig.Of(("Api:Key", apiKey), ("Mcp:Key", mcpKey)));
 
         if (warns)
         {
@@ -68,5 +65,5 @@ public sealed class McpEnvConfigTests
     [InlineData("yes", true)]
     [InlineData("maybe", false)]
     public void AllowDestructive_DefaultsOff(string? value, bool expected) =>
-        Assert.Equal(expected, McpEnvConfig.AllowDestructive(Config(("Mcp:AllowDestructive", value))));
+        Assert.Equal(expected, McpEnvConfig.AllowDestructive(TestConfig.Of(("Mcp:AllowDestructive", value))));
 }

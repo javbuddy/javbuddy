@@ -18,9 +18,6 @@ namespace Javbuddy.Tests.Startup;
 /// any other address is ignored.</summary>
 public sealed class ForwardedHeadersTests
 {
-    private static IConfiguration Config(params (string Key, string Value)[] values) =>
-        new ConfigurationBuilder().AddInMemoryCollection(values.ToDictionary(v => v.Key, v => (string?)v.Value)).Build();
-
     /// <summary>Runs the real middleware, configured from <paramref name="configuration"/>, for a request from
     /// <paramref name="remote"/> carrying the given headers, and returns the resulting scheme and host.</summary>
     private static async Task<(string Scheme, string Host, bool IsHttps)> RunAsync(
@@ -49,7 +46,7 @@ public sealed class ForwardedHeadersTests
     [InlineData("::ffff:172.17.0.1")]
     public async Task ByDefault_AProxyOnALoopbackOrPrivateAddress_IsBelieved(string remote)
     {
-        var result = await RunAsync(Config(), remote, "https", "jav.example.com");
+        var result = await RunAsync(TestConfig.Empty, remote, "https", "jav.example.com");
 
         Assert.Equal(("https", "jav.example.com", true), result);
     }
@@ -60,7 +57,7 @@ public sealed class ForwardedHeadersTests
     [InlineData("2001:db8::1")]
     public async Task ByDefault_APublicAddress_IsIgnored(string remote)
     {
-        var result = await RunAsync(Config(), remote, "https", "evil.example");
+        var result = await RunAsync(TestConfig.Empty, remote, "https", "evil.example");
 
         Assert.Equal(("http", "jb.lan:8080", false), result);
     }
@@ -68,7 +65,7 @@ public sealed class ForwardedHeadersTests
     [Fact]
     public async Task ConfiguredProxies_ReplaceTheDefaults()
     {
-        var config = Config(("ForwardedHeaders:KnownProxies", "192.168.1.5, 10.0.0.9"));
+        var config = TestConfig.Of(("ForwardedHeaders:KnownProxies", "192.168.1.5, 10.0.0.9"));
 
         Assert.Equal("https", (await RunAsync(config, "10.0.0.9", "https")).Scheme);
         Assert.Equal("http", (await RunAsync(config, "10.0.0.10", "https")).Scheme);
@@ -78,7 +75,7 @@ public sealed class ForwardedHeadersTests
     [Fact]
     public async Task ConfiguredNetworks_ReplaceTheDefaults()
     {
-        var config = Config(("ForwardedHeaders:KnownNetworks", "100.64.0.0/10"));
+        var config = TestConfig.Of(("ForwardedHeaders:KnownNetworks", "100.64.0.0/10"));
 
         Assert.Equal("https", (await RunAsync(config, "100.100.1.1", "https")).Scheme);
         Assert.Equal("http", (await RunAsync(config, "192.168.1.1", "https")).Scheme);
@@ -87,7 +84,7 @@ public sealed class ForwardedHeadersTests
     [Fact]
     public async Task OnlyUnparsableEntries_FallBackToTheDefaults_NotToTrustingEveryone()
     {
-        var config = Config(("ForwardedHeaders:KnownNetworks", "not-a-network"));
+        var config = TestConfig.Of(("ForwardedHeaders:KnownNetworks", "not-a-network"));
 
         Assert.Equal("http", (await RunAsync(config, "8.8.8.8", "https")).Scheme);
         Assert.Equal("https", (await RunAsync(config, "10.0.0.1", "https")).Scheme);
@@ -98,7 +95,7 @@ public sealed class ForwardedHeadersTests
     [InlineData("false", false)]
     [InlineData("true", true)]
     public void Enabled_DefaultsToOn(string? value, bool expected) =>
-        Assert.Equal(expected, ForwardedHeadersSetup.IsEnabled(value is null ? Config() : Config(("ForwardedHeaders:Enabled", value))));
+        Assert.Equal(expected, ForwardedHeadersSetup.IsEnabled(value is null ? TestConfig.Empty : TestConfig.Of(("ForwardedHeaders:Enabled", value))));
 
     /// <summary>The app wired for real, with the connection's remote address taken from a test header (TestServer has none).</summary>
     private sealed class ProxiedAppFactory(string? knownProxies = null, bool frameworkFlag = false) : ApiAppFactory
@@ -183,7 +180,7 @@ public sealed class ForwardedHeadersTests
     [Fact]
     public async Task ConfiguredProxies_BindFromIndexedEnvironmentKeys()
     {
-        var config = Config(("ForwardedHeaders:KnownProxies:0", "10.0.0.9"), ("ForwardedHeaders:KnownProxies:1", "10.0.0.10"));
+        var config = TestConfig.Of(("ForwardedHeaders:KnownProxies:0", "10.0.0.9"), ("ForwardedHeaders:KnownProxies:1", "10.0.0.10"));
 
         Assert.Equal("https", (await RunAsync(config, "10.0.0.10", "https")).Scheme);
         Assert.Equal("http", (await RunAsync(config, "192.168.1.1", "https")).Scheme);

@@ -9,7 +9,6 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
@@ -132,7 +131,7 @@ public sealed class JellyfinLinkUpgradeTests : IDisposable
             .Returns(new MediaServerLookupResult(true, [Item("1234"), Item("123")], null));
         client.LookupMovieAsync("ABP-200", Arg.Any<JellyfinSettings>(), Arg.Any<CancellationToken>())
             .Returns(new MediaServerLookupResult(true, [Item("200")], null));
-        return await TestServices.JellyfinLinkSyncTask(client, factory, new ConfigurationBuilder().Build())
+        return await TestServices.JellyfinLinkSyncTask(client, factory, TestConfig.Empty)
             .RunAsync(CancellationToken.None, new Progress<TaskProgress>());
 
         static MediaServerItemDto Item(string number) => new() { Id = $"item-{number}", ServerId = "srv", Name = $"ABP-{number} Title" };
@@ -221,7 +220,7 @@ public sealed class JellyfinLinkUpgradeTests : IDisposable
         }
         var location = new BackupLocation(Path.Combine(root.FullName, "backups"), "", connectionString, DatabaseProvider.Postgres);
         var factory = new PostgresFactory(connectionString);
-        var settings = new BackupSettingsService(factory, new ConfigurationBuilder().Build());
+        var settings = new BackupSettingsService(factory, TestConfig.Empty);
         return (factory, location, TestServices.BackupService(location, settings, time, NullLogger<BackupService>.Instance));
     }
 

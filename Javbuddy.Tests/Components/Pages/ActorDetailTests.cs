@@ -80,7 +80,7 @@ public class ActorDetailTests : InteractiveBunitContext
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton(query ?? TestServices.ActorDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
+        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, TestConfig.Empty));
         actorService.GetByRouteNameAsync(actor.DisplayName, Arg.Any<CancellationToken>()).Returns(actor);
         Services.AddSingleton(actorService);
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());
@@ -962,7 +962,7 @@ public class ActorDetailTests : InteractiveBunitContext
     {
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(_ => factory);
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
+        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, TestConfig.Empty));
         actorService.GetByRouteNameAsync("Mikami Yua", Arg.Any<CancellationToken>()).Returns(new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" });
         Services.AddSingleton(actorService);
         Services.AddSingleton(Substitute.For<Javbuddy.Services.Images.IActorImageCacheService>());

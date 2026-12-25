@@ -270,7 +270,7 @@ public sealed class TorrentDownloadSourceUrlMigrationTests : IDisposable
         var location = new BackupLocation(Path.Combine(root.FullName, "backups"), "", connectionString, DatabaseProvider.Postgres);
         var factory = new PostgresFactory(connectionString);
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 11, 1, 4, 0, 0, TimeSpan.Zero));
-        var settings = new BackupSettingsService(factory, new ConfigurationBuilder().Build());
+        var settings = new BackupSettingsService(factory, TestConfig.Empty);
         return (location, TestServices.BackupService(location, settings, time, NullLogger<BackupService>.Instance), factory, time);
     }
 

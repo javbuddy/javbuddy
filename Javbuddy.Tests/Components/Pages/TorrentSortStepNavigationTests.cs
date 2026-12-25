@@ -29,7 +29,7 @@ public class TorrentSortStepNavigationTests : BunitContext
         pathMapping.TranslateAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call => call.Arg<string>());
         var state = TestServices.TorrentSortWizardState(
             Substitute.For<ITorrentSortService>(), pathMapping, Substitute.For<ITestLocalLibrary>(), factory,
-            new ConfigurationBuilder().Build(), Substitute.For<IVrMergeService>(), Substitute.For<IVrMergeJobTracker>(),
+            TestConfig.Empty, Substitute.For<IVrMergeService>(), Substitute.For<IVrMergeJobTracker>(),
             Substitute.For<IFfmpegBinaryResolver>());
         Services.AddSingleton(state);
         var destinationAccess = Substitute.For<IJavinizerDestinationAccessService>();

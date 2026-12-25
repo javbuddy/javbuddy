@@ -9,7 +9,6 @@ using Javbuddy.Services.Nfo;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -92,7 +91,7 @@ public sealed class MovieRescanJellyfinLinkTests : IDisposable
         library.TryGetMetadataAsync(Arg.Any<string>(), Arg.Any<CancellationToken>(), false).Returns(new LocalLookupResult(false, null, null, null));
         library.AnyRootReachableAsync(Arg.Any<CancellationToken>()).Returns(false);
         library.SetUnreachableFolders(offlineRoots);
-        var jellyfin = new JellyfinClient(new FakeHttpClientFactory(new FakeHttpMessageHandler(server.RespondAsync)), factory, new ConfigurationBuilder().Build());
+        var jellyfin = new JellyfinClient(new FakeHttpClientFactory(new FakeHttpMessageHandler(server.RespondAsync)), factory, TestConfig.Empty);
         var service = new MovieRescanService(factory, library, library, library, library, Substitute.For<IJavinizerClient>(), jellyfin,
             Substitute.For<INfoSyncService>(), Substitute.For<ITrickplayTrigger>(), TestServices.MovieChangeNotifier(),
             NullLogger<MovieRescanService>.Instance, TestServices.TaskActivityTracker());

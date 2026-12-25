@@ -2,7 +2,6 @@ using Javbuddy.Models;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
@@ -24,15 +23,10 @@ public class R18DevDumpServiceTests : IDisposable
     public R18DevDumpServiceTests()
     {
         factory = new TestDbContextFactory(before);
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:Default"] = $"Data Source={Path.Combine(tempDir, "Test.db")}"
-            })
-            .Build();
+        var configuration = TestConfig.Of(("ConnectionStrings:Default", $"Data Source={Path.Combine(tempDir, "Test.db")}"));
         dumpPath = R18DevDumpPaths.GetDbPath(configuration);
         store = new R18DevDumpStore(configuration);
-        settingsService = new R18DevSettingsService(factory, new ConfigurationBuilder().Build());
+        settingsService = new R18DevSettingsService(factory, TestConfig.Empty);
         service = new R18DevDumpService(store, settingsService, NullLogger<R18DevDumpService>.Instance);
     }
 

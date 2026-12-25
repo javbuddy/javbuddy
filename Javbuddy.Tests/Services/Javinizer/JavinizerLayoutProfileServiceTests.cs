@@ -110,7 +110,7 @@ public class JavinizerLayoutProfileServiceTests
             if (req.Method == HttpMethod.Put) putBody = JsonNode.Parse(await req.Content!.ReadAsStringAsync(ct));
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(profileJson) };
         });
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
 
         var profile = (await client.GetProfileAsync("javbuddy")).Profile!;
         await client.UpdateProfileAsync(profile);

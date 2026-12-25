@@ -1,4 +1,5 @@
 using Javbuddy.Services.Images;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Configuration;
 
 namespace Javbuddy.Tests.Services.Images;
@@ -12,14 +13,12 @@ public sealed class ImageCachePathGuardTests : IDisposable
     private string ContentRoot => Path.Combine(baseDir, "app");
 
     private IConfiguration Config(string? cache = null, string? objects = null, string? backups = null, string? database = null, string? keys = null) =>
-        new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["ImageCache:Path"] = cache,
-            ["ObjectStore:Path"] = objects ?? Path.Combine(baseDir, "objects"),
-            ["Backup:Path"] = backups ?? Path.Combine(baseDir, "backups"),
-            ["ConnectionStrings:Default"] = $"Data Source={database ?? Path.Combine(baseDir, "data", "Javbuddy.db")}",
-            ["DataProtection:KeysPath"] = keys,
-        }).Build();
+        TestConfig.Of(
+            ("ImageCache:Path", cache),
+            ("ObjectStore:Path", objects ?? Path.Combine(baseDir, "objects")),
+            ("Backup:Path", backups ?? Path.Combine(baseDir, "backups")),
+            ("ConnectionStrings:Default", $"Data Source={database ?? Path.Combine(baseDir, "data", "Javbuddy.db")}"),
+            ("DataProtection:KeysPath", keys));
 
     public void Dispose()
     {

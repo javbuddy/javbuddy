@@ -22,7 +22,7 @@ public class TorrentSortLoadingTests : BunitContext
     {
         var state = TestServices.TorrentSortWizardState(
             torrentSortService, Substitute.For<IPathMappingService>(), Substitute.For<ITestLocalLibrary>(), factory,
-            new ConfigurationBuilder().Build(), Substitute.For<IVrMergeService>(), TestServices.VrMergeJobTracker(TestServices.JavbuddyMetrics()),
+            TestConfig.Empty, Substitute.For<IVrMergeService>(), TestServices.VrMergeJobTracker(TestServices.JavbuddyMetrics()),
             Substitute.For<IFfmpegBinaryResolver>());
         Services.AddSingleton(state);
     }

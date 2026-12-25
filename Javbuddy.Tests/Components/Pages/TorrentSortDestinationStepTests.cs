@@ -49,7 +49,7 @@ public class TorrentSortDestinationStepTests : BunitContext
 
         var state = TestServices.TorrentSortWizardState(
             torrentSortService, pathMappingService, localLibraryClient, factory,
-            config ?? new ConfigurationBuilder().Build(), vrMergeService, vrMergeJobTracker, ffmpegResolver);
+            config ?? TestConfig.Empty, vrMergeService, vrMergeJobTracker, ffmpegResolver);
         Services.AddSingleton(state);
         var destinationAccess = Substitute.For<IJavinizerDestinationAccessService>();
         destinationAccess.CheckAsync(Arg.Any<CancellationToken>()).Returns(DestinationAccessReport.None);
@@ -58,13 +58,11 @@ public class TorrentSortDestinationStepTests : BunitContext
         return (factory, torrentDownloadId);
     }
 
-    private static IConfiguration TwoAliasesConfig() => new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-    {
-        ["Javinizer:DestinationAliases:0:Name"] = "jav",
-        ["Javinizer:DestinationAliases:0:Path"] = "/media/jav",
-        ["Javinizer:DestinationAliases:1:Name"] = "vr",
-        ["Javinizer:DestinationAliases:1:Path"] = "/media/vr"
-    }).Build();
+    private static IConfiguration TwoAliasesConfig() => TestConfig.Of(
+        ("Javinizer:DestinationAliases:0:Name", "jav"),
+        ("Javinizer:DestinationAliases:0:Path", "/media/jav"),
+        ("Javinizer:DestinationAliases:1:Name", "vr"),
+        ("Javinizer:DestinationAliases:1:Path", "/media/vr"));
 
     private async Task<IRenderedComponent<TorrentSort>> RenderAtDestinationStepAsync(int torrentDownloadId)
     {

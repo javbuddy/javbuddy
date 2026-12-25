@@ -18,7 +18,7 @@ public class JavinizerClientTests
             ["Javinizer:DestinationAliases:1:Name"] = "vr",
             ["Javinizer:DestinationAliases:1:Path"] = "/media/vr"
         };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var config = TestConfig.Of(inMemory);
 
         var aliases = JavinizerEnvConfig.GetDestinationAliases(config);
 
@@ -39,7 +39,7 @@ public class JavinizerClientTests
             ["Javinizer:DestinationAliases:2:Name"] = "no-path",
             ["Javinizer:DestinationAliases:2:Path"] = ""
         };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var config = TestConfig.Of(inMemory);
 
         var aliases = JavinizerEnvConfig.GetDestinationAliases(config);
 
@@ -50,7 +50,7 @@ public class JavinizerClientTests
     [Fact]
     public void JavinizerEnvConfig_GetDestinationAliases_EmptyReturnsEmptyList()
     {
-        var config = new ConfigurationBuilder().Build();
+        var config = TestConfig.Empty;
 
         var aliases = JavinizerEnvConfig.GetDestinationAliases(config);
 
@@ -74,7 +74,7 @@ public class JavinizerClientTests
             });
         });
 
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
         var result = await client.TestConnectionAsync();
 
         Assert.True(result.Success);
@@ -89,7 +89,7 @@ public class JavinizerClientTests
         await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
 
         var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, "{\"version\":\"1.5.0\"}");
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
         var result = await client.TestConnectionAsync();
 
         Assert.True(result.Success);
@@ -104,7 +104,7 @@ public class JavinizerClientTests
         await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
 
         var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, "[1,2]");
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
         var result = await client.TestConnectionAsync();
 
         Assert.True(result.Success);
@@ -122,7 +122,7 @@ public class JavinizerClientTests
         {
             Content = new StringContent("<html>login</html>", System.Text.Encoding.UTF8, "text/html")
         }));
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
         var result = await client.TestConnectionAsync();
 
         Assert.False(result.Success);
@@ -136,7 +136,7 @@ public class JavinizerClientTests
         await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
 
         var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK, "{}");
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
         var result = await client.TestConnectionAsync();
 
         Assert.True(result.Success);
@@ -151,7 +151,7 @@ public class JavinizerClientTests
         await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "badtoken" });
 
         var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.Unauthorized);
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
         var result = await client.TestConnectionAsync();
 
         Assert.False(result.Success);
@@ -163,7 +163,7 @@ public class JavinizerClientTests
     public async Task TestConnectionAsync_ReturnsFailure_WhenNotConfigured()
     {
         using var factory = new TestDbContextFactory();
-        var client = new JavinizerClient(new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK)), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.OK)), factory, TestConfig.Empty);
         var result = await client.TestConnectionAsync();
 
         Assert.False(result.Success);
@@ -179,7 +179,7 @@ public class JavinizerClientTests
 
         var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.BadRequest,
             """{"error":"Invalid request","code":"INVALID_REQUEST","errors":["path is required","bad flag"]}""");
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
         var result = await client.ScanAsync("", recursive: false);
 
         Assert.False(result.Success);
@@ -205,7 +205,7 @@ public class JavinizerClientTests
         await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
 
         var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.InternalServerError, "{\"error\":\"Internal error\"}");
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
         var result = await client.TestConnectionAsync();
 
         Assert.False(result.Success);
@@ -236,7 +236,7 @@ public class JavinizerClientTests
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
         });
 
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
         var result = await client.TestConnectionAsync();
 
         Assert.True(result.Success);
@@ -267,7 +267,7 @@ public class JavinizerClientTests
             Assert.Equal("http://localhost:8765/api/v1/batch/job%201/results/r1/sources", req.RequestUri!.AbsoluteUri);
             return Task.FromResult(Json("""{"results":[{"source":"dmm","maker":"S1","release_date":"2020-01-02T00:00:00Z","runtime":120,"genres":["VR"],"actresses":[{"dmm_id":3,"first_name":"Yua"}]}]}"""));
         });
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
 
         var result = await client.GetResultSourcesAsync("job 1", "r1");
 
@@ -288,7 +288,7 @@ public class JavinizerClientTests
             body = await req.Content!.ReadAsStringAsync(ct);
             return Json("""{"movie":{"maker":"S1"},"field_sources":{"maker":"dmm"}}""");
         });
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
 
         var result = await client.OverrideFieldAsync("j", "r", "maker", "dmm");
 
@@ -304,7 +304,7 @@ public class JavinizerClientTests
     {
         using var factory = await SeededFactoryAsync();
         var handler = FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.Conflict, """{"error":"job busy"}""");
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
 
         var result = await client.OverrideFieldAsync("j", "r", "maker", "dmm");
 
@@ -321,7 +321,7 @@ public class JavinizerClientTests
             Assert.Equal("http://localhost:8765/api/v1/scrapers", req.RequestUri!.AbsoluteUri);
             return Task.FromResult(Json("""{"scrapers":[{"name":"dmm","display_title":"DMM","enabled":true},{"name":"javdb","display_title":"JavDB","enabled":false}]}"""));
         });
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
 
         var result = await client.GetScrapersAsync();
 
@@ -343,7 +343,7 @@ public class JavinizerClientTests
             content.Headers.ContentType = new("image/jpeg");
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
         });
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
 
         var result = await client.GetTempPosterAsync("j", "ABC-123", fullSize: true);
 
@@ -356,7 +356,7 @@ public class JavinizerClientTests
     public async Task GetTempPosterAsync_NotFound_ReturnsError()
     {
         using var factory = await SeededFactoryAsync();
-        var client = new JavinizerClient(new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.NotFound)), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(HttpStatusCode.NotFound)), factory, TestConfig.Empty);
 
         var result = await client.GetTempPosterAsync("j", "ABC-123", fullSize: true);
 
@@ -374,7 +374,7 @@ public class JavinizerClientTests
             Assert.Equal("http://localhost:8765/api/v1/temp/posters/j/ABC-123.jpg", req.RequestUri!.AbsoluteUri);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([4]) });
         });
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
 
         var result = await client.GetTempPosterAsync("j", "ABC-123", fullSize: false);
 
@@ -393,7 +393,7 @@ public class JavinizerClientTests
             body = await req.Content!.ReadAsStringAsync(ct);
             return Json("""{"cropped_poster_url":"/api/v1/temp/posters/j/ABC-123.jpg?v=1","should_crop_poster":false}""");
         });
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
 
         var result = await client.CropPosterAsync("j", "r", new PosterCropRequestDto { X = 1, Y = 2, Width = 3, Height = 4 });
 
@@ -412,7 +412,7 @@ public class JavinizerClientTests
             body = await req.Content!.ReadAsStringAsync(ct);
             return Json("{}");
         });
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
 
         await client.UpdateResultAsync("j", "r", new MovieViewDto { CastVersion = "cv1" }, expectedResultRevisions: new Dictionary<string, ulong> { ["r"] = 7, ["r2"] = 8 });
 
@@ -434,7 +434,7 @@ public class JavinizerClientTests
             body = await req.Content!.ReadAsStringAsync(ct);
             return Json("{}");
         });
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
 
         await client.UpdateResultAsync("j", "r", new MovieViewDto());
 
@@ -461,7 +461,7 @@ public class JavinizerClientTests
             }
             return Json(getJson);
         });
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
 
         var movie = System.Text.Json.JsonSerializer.Deserialize<ScrapeResponseDto>(getJson)!.Movie!;
         await client.UpdateResultAsync("j", "r", movie);
@@ -489,7 +489,7 @@ public class JavinizerClientTests
                 "new_path":"/media/ABC-123/ABC-123.mp4","operation_type":"move","revert_status":"reverted","in_place_renamed":false,"created_at":"2026-04-12T10:05:00Z"}],"total":1}
                 """));
         });
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
 
         var result = await client.GetJobOperationsAsync("job-1");
 
@@ -508,7 +508,7 @@ public class JavinizerClientTests
         using var factory = new TestDbContextFactory();
         await factory.AddAsync(new JavinizerSettings { BaseUrl = "http://localhost:8765", ApiToken = "testtoken" });
         var handler = FakeHttpMessageHandler.ReturningStatus(status, """{"error":"Job not found","code":"JOB_NOT_FOUND"}""");
-        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JavinizerClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
 
         var result = await client.GetBatchJobAsync("job-1", includeData: false);
 

@@ -10,9 +10,6 @@ namespace Javbuddy.Tests.Services.Infrastructure;
 
 public class SettingsResolverTests
 {
-    private static IConfiguration Config(params (string Key, string? Value)[] values) =>
-        new ConfigurationBuilder().AddInMemoryCollection(values.Select(v => new KeyValuePair<string, string?>(v.Key, v.Value))).Build();
-
     private static EffectiveSettingsResolver<JavinizerSettings> CreateResolver(
         TestDbContextFactory factory, IConfiguration configuration, Func<AppDbContext, CancellationToken, Task<JavinizerSettings?>>? query = null) =>
         new(
@@ -34,7 +31,7 @@ public class SettingsResolverTests
     {
         using var factory = new TestDbContextFactory();
         var queried = false;
-        var configuration = Config(("Javinizer:BaseUrl", "http://env.test"), ("Javinizer:ExternalUrl", "https://ext.test"), ("Javinizer:ApiKey", "env-key"));
+        var configuration = TestConfig.Of(("Javinizer:BaseUrl", "http://env.test"), ("Javinizer:ExternalUrl", "https://ext.test"), ("Javinizer:ApiKey", "env-key"));
 
         var result = await CreateResolver(factory, configuration, (db, ct) => { queried = true; return db.JavinizerSettings.FirstOrDefaultAsync(ct); })
             .ResolveAsync(CancellationToken.None);
@@ -49,7 +46,7 @@ public class SettingsResolverTests
         using var factory = new TestDbContextFactory();
         await SaveRowAsync(factory, new JavinizerSettings { BaseUrl = "http://db.test", ExternalUrl = "https://db-ext.test", ApiToken = null });
 
-        var result = await CreateResolver(factory, Config(("Javinizer:ApiKey", "env-key"))).ResolveAsync(CancellationToken.None);
+        var result = await CreateResolver(factory, TestConfig.Of(("Javinizer:ApiKey", "env-key"))).ResolveAsync(CancellationToken.None);
 
         Assert.Equal(("http://db.test", "https://db-ext.test", "env-key"), (result!.BaseUrl, result.ExternalUrl, result.ApiToken));
     }
@@ -60,7 +57,7 @@ public class SettingsResolverTests
         using var factory = new TestDbContextFactory();
         await SaveRowAsync(factory, new JavinizerSettings { BaseUrl = "http://db.test", ExternalUrl = "https://db-ext.test", ApiToken = "db-token" });
 
-        var result = await CreateResolver(factory, Config(("Javinizer:ExternalUrl", "https://env-ext.test"))).ResolveAsync(CancellationToken.None);
+        var result = await CreateResolver(factory, TestConfig.Of(("Javinizer:ExternalUrl", "https://env-ext.test"))).ResolveAsync(CancellationToken.None);
 
         Assert.Equal(("http://db.test", "https://env-ext.test", "db-token"), (result!.BaseUrl, result.ExternalUrl, result.ApiToken));
     }
@@ -70,7 +67,7 @@ public class SettingsResolverTests
     {
         using var factory = new TestDbContextFactory();
 
-        Assert.Null(await CreateResolver(factory, Config(("Javinizer:BaseUrl", "http://env.test"))).ResolveAsync(CancellationToken.None));
+        Assert.Null(await CreateResolver(factory, TestConfig.Of(("Javinizer:BaseUrl", "http://env.test"))).ResolveAsync(CancellationToken.None));
     }
 
     [Fact]
@@ -79,7 +76,7 @@ public class SettingsResolverTests
         using var factory = new TestDbContextFactory();
         await SaveRowAsync(factory, new JavinizerSettings { BaseUrl = "http://db.test", ApiToken = "db-token" });
 
-        var result = await CreateResolver(factory, Config(("Javinizer:BaseUrl", " "), ("Javinizer:ApiKey", ""))).ResolveAsync(CancellationToken.None);
+        var result = await CreateResolver(factory, TestConfig.Of(("Javinizer:BaseUrl", " "), ("Javinizer:ApiKey", ""))).ResolveAsync(CancellationToken.None);
 
         Assert.Equal(("http://db.test", "db-token"), (result!.BaseUrl, result.ApiToken));
     }
@@ -89,7 +86,7 @@ public class SettingsResolverTests
     {
         using var factory = new TestDbContextFactory();
 
-        Assert.Null(await CreateResolver(factory, Config()).ResolveAsync(CancellationToken.None));
+        Assert.Null(await CreateResolver(factory, TestConfig.Empty).ResolveAsync(CancellationToken.None));
     }
 
     [Fact]
@@ -98,7 +95,7 @@ public class SettingsResolverTests
         using var factory = new TestDbContextFactory();
         await SaveRowAsync(factory, new JavinizerSettings { BaseUrl = "http://db.test", ApiToken = null });
 
-        Assert.Null(await CreateResolver(factory, Config()).ResolveAsync(CancellationToken.None));
+        Assert.Null(await CreateResolver(factory, TestConfig.Empty).ResolveAsync(CancellationToken.None));
     }
 
     [Fact]
@@ -106,7 +103,7 @@ public class SettingsResolverTests
     {
         using var factory = new TestDbContextFactory();
 
-        var merged = await CreateResolver(factory, Config(("Javinizer:BaseUrl", "http://env.test"))).ResolveMergedAsync(CancellationToken.None);
+        var merged = await CreateResolver(factory, TestConfig.Of(("Javinizer:BaseUrl", "http://env.test"))).ResolveMergedAsync(CancellationToken.None);
 
         Assert.Equal(("http://env.test", null), (merged.BaseUrl, merged.ApiToken));
     }
@@ -116,9 +113,9 @@ public class SettingsResolverTests
     {
         using var factory = new TestDbContextFactory();
 
-        var old = await CreateResolver(factory, Config(("Javinizer:BaseUrl", "http://env.test"), ("Javinizer:ApiToken", "old-token")))
+        var old = await CreateResolver(factory, TestConfig.Of(("Javinizer:BaseUrl", "http://env.test"), ("Javinizer:ApiToken", "old-token")))
             .ResolveAsync(CancellationToken.None);
-        var both = await CreateResolver(factory, Config(("Javinizer:BaseUrl", "http://env.test"), ("Javinizer:ApiToken", "old-token"), ("Javinizer:ApiKey", "new-key")))
+        var both = await CreateResolver(factory, TestConfig.Of(("Javinizer:BaseUrl", "http://env.test"), ("Javinizer:ApiToken", "old-token"), ("Javinizer:ApiKey", "new-key")))
             .ResolveAsync(CancellationToken.None);
 
         Assert.Equal("old-token", old!.ApiToken);
@@ -132,7 +129,7 @@ public class SettingsResolverTests
         using var cts = new CancellationTokenSource();
         CancellationToken observed = default;
 
-        await CreateResolver(factory, Config(), (db, ct) => { observed = ct; return db.JavinizerSettings.FirstOrDefaultAsync(ct); })
+        await CreateResolver(factory, TestConfig.Empty, (db, ct) => { observed = ct; return db.JavinizerSettings.FirstOrDefaultAsync(ct); })
             .ResolveAsync(cts.Token);
 
         Assert.Equal(cts.Token, observed);
@@ -143,7 +140,7 @@ public class SettingsResolverTests
     {
         using var factory = new TestDbContextFactory();
         using var cts = new CancellationTokenSource();
-        var resolver = CreateResolver(factory, Config(), (db, ct) =>
+        var resolver = CreateResolver(factory, TestConfig.Empty, (db, ct) =>
         {
             cts.Cancel();
             return db.JavinizerSettings.FirstOrDefaultAsync(ct);

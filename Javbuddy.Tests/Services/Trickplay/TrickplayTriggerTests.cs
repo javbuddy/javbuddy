@@ -4,7 +4,6 @@ using Javbuddy.Services.Infrastructure;
 using Javbuddy.Services.Monitoring;
 using Javbuddy.Services.Trickplay;
 using Javbuddy.Tests.TestSupport;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -31,9 +30,7 @@ public class TrickplayTriggerTests : IDisposable
     // The queue isn't started, so whatever is enqueued just stays counted.
     private TrickplayTrigger Trigger(Dictionary<string, string?>? env = null, TrickplayQueue? queue = null)
     {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(env ?? [])
-            .Build();
+        var configuration = TestConfig.Of(env ?? []);
         return new TrickplayTrigger(dbFactory, new TrickplaySettingsService(dbFactory, configuration),
             new TrickplayStore(dbFactory, stores), queue ?? this.queue);
     }

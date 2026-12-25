@@ -28,7 +28,7 @@ public class SystemStatusServiceTests
     {
         var pathMappings = Substitute.For<IPathMappingService>();
         pathMappings.GetAllAsync(Arg.Any<CancellationToken>()).Returns([]);
-        var connectionStatus = new ConnectionStatusService(factory, new ConfigurationBuilder().Build(), pathMappings);
+        var connectionStatus = new ConnectionStatusService(factory, TestConfig.Empty, pathMappings);
         return new SystemStatusService(factory, connectionStatus, javinizer, prowlarr, qbittorrent, jellyfin, challengeSolver);
     }
 

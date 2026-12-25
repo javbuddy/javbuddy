@@ -1,4 +1,5 @@
 using Javbuddy.Startup;
+using Javbuddy.Tests.TestSupport;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
@@ -6,13 +7,10 @@ namespace Javbuddy.Tests.Startup;
 
 public class ConfigurationDiagnosticsTests
 {
-    private static IConfiguration Config(params (string Key, string? Value)[] values) =>
-        new ConfigurationBuilder().AddInMemoryCollection(values.Select(v => new KeyValuePair<string, string?>(v.Key, v.Value))).Build();
-
     [Fact]
     public void AMalformedValue_GetsOneWarningNamingTheVariableAndWhatItAccepts()
     {
-        var problems = ConfigurationDiagnostics.FindProblems(Config(
+        var problems = ConfigurationDiagnostics.FindProblems(TestConfig.Of(
             ("DeoVr:Enabled", "enabled"),
             ("ImageCache:Mode", "localmovie"),
             ("ImageCache:TtlHours", "1,5")));
@@ -27,7 +25,7 @@ public class ConfigurationDiagnosticsTests
     [Fact]
     public void WellFormedUnsetAndBlankValues_GetNoWarning()
     {
-        var problems = ConfigurationDiagnostics.FindProblems(Config(
+        var problems = ConfigurationDiagnostics.FindProblems(TestConfig.Of(
             ("DeoVr:Enabled", "on"),
             ("Backup:Enabled", "0"),
             ("Backup:RetentionDays", "30"),
@@ -47,7 +45,7 @@ public class ConfigurationDiagnosticsTests
     [InlineData("Jellyfin:LinkSyncIntervalHours", "six")]
     [InlineData("ApexPlayback:LeadInSeconds", "abc")]
     public void AValueItsReaderRejects_IsReported(string key, string value) =>
-        Assert.Single(ConfigurationDiagnostics.FindProblems(Config((key, value))));
+        Assert.Single(ConfigurationDiagnostics.FindProblems(TestConfig.Of((key, value))));
 
     [Fact]
     public void EveryTypedSetting_IsListedOnce() =>
@@ -58,7 +56,7 @@ public class ConfigurationDiagnosticsTests
     [Fact]
     public void DeprecatedNames_AreListedOldToNew()
     {
-        var renamed = ConfigurationDiagnostics.FindDeprecatedNames(Config(
+        var renamed = ConfigurationDiagnostics.FindDeprecatedNames(TestConfig.Of(
             ("Javinizer:ApiToken", "jvz_old"),
             ("FlareSolverr:BaseUrl", "http://flaresolverr:8191"),
             ("FlareSolverr:MaxTimeoutMs", "")));
@@ -71,7 +69,7 @@ public class ConfigurationDiagnosticsTests
     {
         var logger = new ListLogger();
 
-        ConfigurationDiagnostics.LogProblems(Config(("Javinizer:ApiToken", "jvz_old"), ("FlareSolverr:BaseUrl", "http://flaresolverr:8191")), logger);
+        ConfigurationDiagnostics.LogProblems(TestConfig.Of(("Javinizer:ApiToken", "jvz_old"), ("FlareSolverr:BaseUrl", "http://flaresolverr:8191")), logger);
 
         var warning = Assert.Single(logger.Messages);
         Assert.Contains("Javinizer__ApiToken → Javinizer__ApiKey", warning, StringComparison.Ordinal);
@@ -83,7 +81,7 @@ public class ConfigurationDiagnosticsTests
     {
         var logger = new ListLogger();
 
-        ConfigurationDiagnostics.LogProblems(Config(("Javinizer:ApiKey", "jvz_new"), ("ChallengeSolver:BaseUrl", "http://solver:8191")), logger);
+        ConfigurationDiagnostics.LogProblems(TestConfig.Of(("Javinizer:ApiKey", "jvz_new"), ("ChallengeSolver:BaseUrl", "http://solver:8191")), logger);
 
         Assert.Empty(logger.Messages);
     }
@@ -93,7 +91,7 @@ public class ConfigurationDiagnosticsTests
     {
         var logger = new ListLogger();
 
-        ConfigurationDiagnostics.LogProblems(Config(("Api:Key", "shared-secret"), ("Mcp:Key", "shared-secret")), logger);
+        ConfigurationDiagnostics.LogProblems(TestConfig.Of(("Api:Key", "shared-secret"), ("Mcp:Key", "shared-secret")), logger);
 
         var warning = Assert.Single(logger.Messages);
         Assert.Contains("Mcp__Key is the same as Api__Key", warning, StringComparison.Ordinal);
@@ -105,7 +103,7 @@ public class ConfigurationDiagnosticsTests
     {
         var logger = new ListLogger();
 
-        ConfigurationDiagnostics.LogProblems(Config(("Api:Key", "api-secret"), ("Mcp:Key", "mcp-secret")), logger);
+        ConfigurationDiagnostics.LogProblems(TestConfig.Of(("Api:Key", "api-secret"), ("Mcp:Key", "mcp-secret")), logger);
 
         Assert.Empty(logger.Messages);
     }

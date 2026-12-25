@@ -22,13 +22,9 @@ public class R18DevDumpStoreCatalogTests : IDisposable
     public R18DevDumpStoreCatalogTests()
     {
         tempDir = Directory.CreateTempSubdirectory("r18devcatalogtest").FullName;
-        configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:Default"] = $"Data Source={Path.Combine(tempDir, "Test.db")}",
-                ["R18Dev:DumpSourceOverride"] = Path.Combine(tempDir, "dump.sql"),
-            })
-            .Build();
+        configuration = TestConfig.Of(
+            ("ConnectionStrings:Default", $"Data Source={Path.Combine(tempDir, "Test.db")}"),
+            ("R18Dev:DumpSourceOverride", Path.Combine(tempDir, "dump.sql")));
     }
 
     public void Dispose()

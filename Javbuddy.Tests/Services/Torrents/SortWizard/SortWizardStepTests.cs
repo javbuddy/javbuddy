@@ -77,7 +77,7 @@ public class SortWizardStepTests
         sortService.PollJobAsync(7, Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(ci => new JavinizerBatchJobResult(true, new BatchJobResponseDto { Status = JavinizerJobStatus.Completed }, null));
         var session = new WizardSession(TestServices.TaskActivityTracker()) { TorrentDownloadId = 7 };
-        var scrape = new ScrapeStep(session, sortService, new ConfigurationBuilder().Build(), time);
+        var scrape = new ScrapeStep(session, sortService, TestConfig.Empty, time);
 
         var reviewing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         session.Changed += () =>

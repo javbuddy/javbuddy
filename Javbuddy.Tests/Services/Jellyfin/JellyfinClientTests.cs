@@ -19,7 +19,7 @@ public class JellyfinClientTests
     {
         var inMemory = new Dictionary<string, string?>();
         if (value is not null) inMemory["Jellyfin:Enabled"] = value;
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var config = TestConfig.Of(inMemory);
 
         var result = JellyfinEnvConfig.GetEnabled(config);
         Assert.Equal(expected, result);
@@ -31,7 +31,7 @@ public class JellyfinClientTests
         using var factory = new TestDbContextFactory();
         await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost", ApiKey = "k", Enabled = false });
 
-        var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, new ConfigurationBuilder().Build());
+        var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, TestConfig.Empty);
         Assert.False(await client.IsEnabledAsync());
     }
 
@@ -41,10 +41,7 @@ public class JellyfinClientTests
         using var factory = new TestDbContextFactory();
         await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost", ApiKey = "k", Enabled = true });
 
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Jellyfin:Enabled"] = "false"
-        }).Build();
+        var config = TestConfig.Of(("Jellyfin:Enabled", "false"));
         var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, config);
         Assert.False(await client.IsEnabledAsync());
     }
@@ -55,7 +52,7 @@ public class JellyfinClientTests
         using var factory = new TestDbContextFactory();
         await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost", ApiKey = "k", Enabled = true });
 
-        var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, new ConfigurationBuilder().Build());
+        var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, TestConfig.Empty);
         Assert.True(await client.IsEnabledAsync());
     }
 
@@ -71,11 +68,9 @@ public class JellyfinClientTests
             db.JellyfinSettings.Add(new JellyfinSettings { Enabled = enabled });
             await db.SaveChangesAsync();
         }
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Jellyfin:BaseUrl"] = "http://jellyfin:8096",
-            ["Jellyfin:ApiKey"] = "env-key",
-        }).Build();
+        var config = TestConfig.Of(
+            ("Jellyfin:BaseUrl", "http://jellyfin:8096"),
+            ("Jellyfin:ApiKey", "env-key"));
 
         var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, config);
 
@@ -87,7 +82,7 @@ public class JellyfinClientTests
     {
         using var factory = new TestDbContextFactory();
         await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://jellyfin:8096", ApiKey = null, Enabled = true });
-        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Jellyfin:ApiKey"] = "env-key" }).Build();
+        var config = TestConfig.Of(("Jellyfin:ApiKey", "env-key"));
 
         var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, config);
 
@@ -101,7 +96,7 @@ public class JellyfinClientTests
         using var factory = new TestDbContextFactory();
         await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost", ApiKey = "k", Enabled = false });
 
-        var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, new ConfigurationBuilder().Build());
+        var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, TestConfig.Empty);
 
         var lookup = await client.LookupMovieAsync("test");
         Assert.True(lookup.Success);
@@ -129,7 +124,7 @@ public class JellyfinClientTests
             });
         });
 
-        var client = new JellyfinClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JellyfinClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
 
         var first = await client.GetServerIdAsync();
         var second = await client.GetServerIdAsync();
@@ -146,7 +141,7 @@ public class JellyfinClientTests
         await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "testkey", Enabled = true });
 
         var handler = FakeHttpMessageHandler.ReturningStatus(System.Net.HttpStatusCode.InternalServerError);
-        var client = new JellyfinClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JellyfinClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
 
         var serverId = await client.GetServerIdAsync();
 
@@ -165,7 +160,7 @@ public class JellyfinClientTests
             calls++;
             return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK));
         });
-        var client = new JellyfinClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JellyfinClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
 
         Assert.Null(await client.GetWebUrlAsync("person-abc"));
         Assert.Null(await client.GetWebUrlAsync("person-abc", "  "));
@@ -183,7 +178,7 @@ public class JellyfinClientTests
             Enabled = true
         });
 
-        var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, new ConfigurationBuilder().Build());
+        var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, TestConfig.Empty);
 
         var url = await client.GetWebUrlAsync("item-abc", "server-explicit-123");
 
@@ -196,7 +191,7 @@ public class JellyfinClientTests
         using var factory = new TestDbContextFactory();
         await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost", ApiKey = "k", Enabled = false });
 
-        var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, new ConfigurationBuilder().Build());
+        var client = new JellyfinClient(Substitute.For<IHttpClientFactory>(), factory, TestConfig.Empty);
         var webUrl = await client.GetWebUrlAsync("item-1");
         Assert.Null(webUrl);
     }
@@ -217,7 +212,7 @@ public class JellyfinClientTests
             });
         });
 
-        var client = new JellyfinClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JellyfinClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
         var person = (await client.LookupPersonAsync("Yua Mikami", (await client.GetLookupSettingsAsync())!)).Person;
 
         Assert.NotNull(person);
@@ -245,7 +240,7 @@ public class JellyfinClientTests
             });
         });
 
-        var client = new JellyfinClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JellyfinClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
         var person = (await client.LookupPersonAsync("Yua Mikami", (await client.GetLookupSettingsAsync())!)).Person;
 
         Assert.NotNull(person);
@@ -271,7 +266,7 @@ public class JellyfinClientTests
             });
         });
 
-        var client = new JellyfinClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JellyfinClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
         var result = await client.TestConnectionAsync();
 
         Assert.True(result.Success);
@@ -297,7 +292,7 @@ public class JellyfinClientTests
         {
             Content = new StringContent(body, System.Text.Encoding.UTF8, contentType)
         }));
-        var client = new JellyfinClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JellyfinClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
         var result = await client.TestConnectionAsync();
 
         Assert.Equal(expectSuccess, result.Success);
@@ -311,7 +306,7 @@ public class JellyfinClientTests
         await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "badkey", Enabled = true });
 
         var handler = FakeHttpMessageHandler.ReturningStatus(System.Net.HttpStatusCode.Unauthorized);
-        var client = new JellyfinClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JellyfinClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
         var result = await client.TestConnectionAsync();
 
         Assert.False(result.Success);
@@ -324,7 +319,7 @@ public class JellyfinClientTests
     public async Task TestConnectionAsync_ReturnsFailure_WhenNotConfigured()
     {
         using var factory = new TestDbContextFactory();
-        var client = new JellyfinClient(new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(System.Net.HttpStatusCode.OK)), factory, new ConfigurationBuilder().Build());
+        var client = new JellyfinClient(new FakeHttpClientFactory(FakeHttpMessageHandler.ReturningStatus(System.Net.HttpStatusCode.OK)), factory, TestConfig.Empty);
         var result = await client.TestConnectionAsync();
 
         Assert.False(result.Success);
@@ -337,7 +332,7 @@ public class JellyfinClientTests
     {
         var factory = new TestDbContextFactory();
         await factory.AddAsync(new JellyfinSettings { BaseUrl = "http://localhost:8096", ApiKey = "testkey", Enabled = true });
-        return new JellyfinClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        return new JellyfinClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
     }
 
     private static string ItemsJson(int count) =>
@@ -390,7 +385,7 @@ public class JellyfinClientTests
     {
         using var factory = new TestDbContextFactory();
         var handler = new FakeHttpMessageHandler((_, _) => throw new InvalidOperationException("must not be called"));
-        var client = new JellyfinClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new JellyfinClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
 
         var result = await client.LookupMovieAsync("ABC-123");
 

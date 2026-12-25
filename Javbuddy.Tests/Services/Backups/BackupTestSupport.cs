@@ -21,13 +21,11 @@ public sealed class BackupTestEnvironment : IDisposable
     /// <param name="migrateTo">Leaves the database at this migration, as an older build left it; null for the current schema.</param>
     public BackupTestEnvironment(Dictionary<string, string?>? settings = null, string? migrateTo = null)
     {
-        Location = BackupLocation.Resolve(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["ConnectionStrings:Default"] = $"Data Source={Path.Combine(root.FullName, "data", "Javbuddy.db")}",
-        }).Build());
+        Location = BackupLocation.Resolve(TestConfig.Of(
+            ("ConnectionStrings:Default", $"Data Source={Path.Combine(root.FullName, "data", "Javbuddy.db")}")));
         Directory.CreateDirectory(Path.GetDirectoryName(Location.DatabasePath)!);
 
-        Configuration = new ConfigurationBuilder().AddInMemoryCollection(settings ?? []).Build();
+        Configuration = TestConfig.Of(settings ?? []);
         Factory = new FileDbFactory(Location.ConnectionString);
         using var db = Factory.CreateDbContext();
         if (migrateTo is null)

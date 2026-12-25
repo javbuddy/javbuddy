@@ -1,7 +1,6 @@
 using Javbuddy.Models;
 using Javbuddy.Services.DeoVr;
 using Javbuddy.Tests.TestSupport;
-using Microsoft.Extensions.Configuration;
 
 namespace Javbuddy.Tests.Services.DeoVr;
 
@@ -12,7 +11,7 @@ public class DeoVrSettingsServiceTests : IDisposable
     public void Dispose() => dbFactory.Dispose();
 
     private DeoVrSettingsService Service(Dictionary<string, string?>? env = null) =>
-        new(dbFactory, new ConfigurationBuilder().AddInMemoryCollection(env ?? []).Build());
+        new(dbFactory, TestConfig.Of(env ?? []));
 
     [Fact]
     public async Task WithNothingSaved_IsOff() =>

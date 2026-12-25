@@ -377,7 +377,7 @@ public static class TestServices
             dbFactory,
             logger ?? NullLogger<MinnanoAvClient>.Instance,
             challengeSolver ?? Substitute.For<IChallengeSolverClient>(),
-            configuration ?? new ConfigurationBuilder().Build(),
+            configuration ?? TestConfig.Empty,
             throttle ?? new ScrapeThrottle(TimeProvider.System));
 
     public static MovieApexService MovieApexService(

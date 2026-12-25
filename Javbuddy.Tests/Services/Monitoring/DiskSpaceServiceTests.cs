@@ -35,9 +35,7 @@ public class DiskSpaceServiceTests
     {
         var imageCache = Substitute.For<ILocalImageCache>();
         imageCache.RootPath.Returns(imageCacheRoot);
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(connectionString is null ? [] : [new("ConnectionStrings:Default", connectionString)])
-            .Build();
+        var configuration = connectionString is null ? TestConfig.Empty : TestConfig.Of(("ConnectionStrings:Default", connectionString));
         var environment = Substitute.For<IWebHostEnvironment>();
         environment.ContentRootPath.Returns(contentRootPath);
         return new DiskSpaceService(localLibraryClient, objectStores, imageCache, configuration, environment);
@@ -154,9 +152,7 @@ public class DiskSpaceServiceTests
     public void ResolveDataDirectory_TakesARelativeDirectoryFromTheContentRoot()
     {
         var contentRoot = OperatingSystem.IsWindows() ? @"C:pp" : "/app";
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection([new("ConnectionStrings:Default", "Data Source=data/Javbuddy.db")])
-            .Build();
+        var configuration = TestConfig.Of(("ConnectionStrings:Default", "Data Source=data/Javbuddy.db"));
 
         Assert.Equal(System.IO.Path.Combine(contentRoot, "data"), DiskSpaceService.ResolveDataDirectory(configuration, contentRoot));
     }
@@ -166,6 +162,6 @@ public class DiskSpaceServiceTests
     {
         var contentRoot = OperatingSystem.IsWindows() ? @"C:pp" : "/app";
 
-        Assert.Equal(contentRoot, DiskSpaceService.ResolveDataDirectory(new ConfigurationBuilder().Build(), contentRoot));
+        Assert.Equal(contentRoot, DiskSpaceService.ResolveDataDirectory(TestConfig.Empty, contentRoot));
     }
 }

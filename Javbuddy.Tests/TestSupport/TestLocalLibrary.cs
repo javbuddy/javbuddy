@@ -69,9 +69,7 @@ public sealed class TestLocalLibrary : ITestLocalLibrary
         IDbContextFactory<AppDbContext> dbFactory, IReadOnlyList<string> roots, IMediaInfoProber? mediaInfoProber = null,
         ITrickplayTrigger? trickplayTrigger = null, IMainVideoChangeHandler? mainVideoChanged = null)
     {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(roots.Select((root, i) => KeyValuePair.Create($"LocalLibrary:RootPaths:{i}", (string?)root)))
-            .Build();
+        var configuration = TestConfig.Of(roots.Select((root, i) => KeyValuePair.Create($"LocalLibrary:RootPaths:{i}", (string?)root)));
         return new TestLocalLibrary(
             dbFactory, configuration, TestServices.LibraryFolderIndexCache(), mediaInfoProber ?? Substitute.For<IMediaInfoProber>(),
             trickplayTrigger, mainVideoChanged);

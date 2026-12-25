@@ -14,7 +14,7 @@ public class ConnectionStatusServiceTests
         List<PathMapping>? pathMappings = null)
     {
         var db = new TestDbContextFactory();
-        var config = new ConfigurationBuilder().AddInMemoryCollection(envOverrides ?? []).Build();
+        var config = TestConfig.Of(envOverrides ?? []);
         var pathMappingService = Substitute.For<IPathMappingService>();
         pathMappingService.GetAllAsync(Arg.Any<CancellationToken>()).Returns(pathMappings ?? []);
         return (db, config, pathMappingService);

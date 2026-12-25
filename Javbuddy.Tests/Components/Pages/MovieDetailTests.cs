@@ -47,7 +47,7 @@ public class MovieDetailTests : InteractiveBunitContext
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton(imageServing ?? Substitute.For<IImageServingService>());
         Services.AddSingleton<IMovieDetailQueryService>(TestServices.MovieDetailQueryService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
+        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, TestConfig.Empty));
         Services.AddSingleton<IMovieSceneService>(TestServices.MovieSceneService(factory));
         Services.AddSingleton<IMovieHighlightService>(TestServices.MovieHighlightService(factory));
         Services.AddSingleton<IMovieApexService>(TestServices.MovieApexService(factory));
@@ -78,7 +78,7 @@ public class MovieDetailTests : InteractiveBunitContext
         Services.AddSingleton(new TrickplayGenerationTracker());
         var dumpStore = r18DevDumpStore ?? Substitute.For<IR18DevDumpStore>();
         Services.AddSingleton(dumpStore);
-        Services.AddSingleton<IR18DevReleaseBrowseService>(new R18DevReleaseBrowseService(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()), dumpStore, TestServices.R18DevLibrarySnapshotCache(factory, TimeProvider.System), TimeProvider.System));
+        Services.AddSingleton<IR18DevReleaseBrowseService>(new R18DevReleaseBrowseService(new R18DevSettingsService(factory, TestConfig.Empty), dumpStore, TestServices.R18DevLibrarySnapshotCache(factory, TimeProvider.System), TimeProvider.System));
         Services.AddSingleton(Substitute.For<IMovieAddService>());
         var nfoSync = Substitute.For<INfoSyncService>();
         nfoSync.CheckMovieNfoConflictAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())

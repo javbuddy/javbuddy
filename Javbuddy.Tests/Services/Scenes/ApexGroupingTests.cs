@@ -86,7 +86,7 @@ public class ApexGroupingTests
     {
         using var factory = new TestDbContextFactory();
         var (movieId, _, _, _, _) = await SeedMovieWithCastAndTagsAsync(factory);
-        var config = new ConfigurationBuilder().Build();
+        var config = TestConfig.Empty;
         var settings = new ApexPlaybackSettingsService(factory, config);
         var service = TestServices.MovieApexService(factory, playbackSettings: settings);
 
@@ -119,9 +119,7 @@ public class ApexGroupingTests
         Assert.Equal(a1, (await service.GetApexesAsync(movieId)).Single(a => a.Id == a2).GroupLeaderId);
 
         // As at startup with ApexPlayback__LeadInSeconds / __TailSeconds now set to 2 s.
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["ApexPlayback:LeadInSeconds"] = "2", ["ApexPlayback:TailSeconds"] = "2" })
-            .Build();
+        var config = TestConfig.Of(("ApexPlayback:LeadInSeconds", "2"), ("ApexPlayback:TailSeconds", "2"));
         await new ApexPlaybackSettingsService(factory, config).RecomputeApexGroupsAsync();
 
         Assert.All(await service.GetApexesAsync(movieId), a => Assert.Null(a.GroupLeaderId));

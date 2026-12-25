@@ -26,13 +26,9 @@ public class R18DevCatalogPagingTests : IDisposable
     public R18DevCatalogPagingTests()
     {
         tempDir = Directory.CreateTempSubdirectory("r18devpagingtest").FullName;
-        configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:Default"] = $"Data Source={Path.Combine(tempDir, "Test.db")}",
-                ["R18Dev:DumpSourceOverride"] = Path.Combine(tempDir, "dump.sql"),
-            })
-            .Build();
+        configuration = TestConfig.Of(
+            ("ConnectionStrings:Default", $"Data Source={Path.Combine(tempDir, "Test.db")}"),
+            ("R18Dev:DumpSourceOverride", Path.Combine(tempDir, "dump.sql")));
     }
 
     public void Dispose()
@@ -64,7 +60,7 @@ public class R18DevCatalogPagingTests : IDisposable
         Assert.True(result.Success, result.ErrorMessage);
 
         await dbFactory.AddRangeAsync(new R18DevSettings { Enabled = true }, new Movie { Code = "ABC-100", Status = MovieStatus.Got });
-        return new R18DevReleaseBrowseService(new R18DevSettingsService(dbFactory, new ConfigurationBuilder().Build()), new R18DevDumpStore(configuration), TestServices.R18DevLibrarySnapshotCache(dbFactory, TimeProvider.System), TimeProvider.System);
+        return new R18DevReleaseBrowseService(new R18DevSettingsService(dbFactory, TestConfig.Empty), new R18DevDumpStore(configuration), TestServices.R18DevLibrarySnapshotCache(dbFactory, TimeProvider.System), TimeProvider.System);
     }
 
     private static async Task<List<R18DevReleaseRow>> BrowseEveryPageAsync(R18DevReleaseBrowseService service, R18DevCatalogFilter filter)

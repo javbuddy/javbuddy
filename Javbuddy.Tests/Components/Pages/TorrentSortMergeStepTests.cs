@@ -80,7 +80,7 @@ public class TorrentSortMergeStepTests : BunitContext
         // Built directly and registered as an instance so the test keeps a handle on it.
         var state = TestServices.TorrentSortWizardState(
             torrentSortService, pathMappingService, localLibraryClient, factory,
-            new ConfigurationBuilder().Build(), vrMergeService, vrMergeJobTracker, ffmpegResolver);
+            TestConfig.Empty, vrMergeService, vrMergeJobTracker, ffmpegResolver);
         Services.AddSingleton(state);
 
         return (factory, torrentDownloadId, vrMergeService);

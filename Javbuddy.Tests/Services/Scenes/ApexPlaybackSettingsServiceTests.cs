@@ -2,7 +2,6 @@ using Javbuddy.Models;
 using Javbuddy.Services.Scenes;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 
 namespace Javbuddy.Tests.Services.Scenes;
 
@@ -13,7 +12,7 @@ public class ApexPlaybackSettingsServiceTests : IDisposable
     public void Dispose() => dbFactory.Dispose();
 
     private ApexPlaybackSettingsService Service(Dictionary<string, string?>? env = null) =>
-        new(dbFactory, new ConfigurationBuilder().AddInMemoryCollection(env ?? []).Build());
+        new(dbFactory, TestConfig.Of(env ?? []));
 
     [Fact]
     public async Task WithNothingSaved_PlaysFiveSecondsEitherSide()
@@ -42,7 +41,7 @@ public class ApexPlaybackSettingsServiceTests : IDisposable
         using var factory = new TestDbContextFactory(before);
         var movie = new Movie { Code = "APEX-001", MediaDurationSeconds = 900 };
         await factory.AddAsync(movie);
-        var settings = new ApexPlaybackSettingsService(factory, new ConfigurationBuilder().Build());
+        var settings = new ApexPlaybackSettingsService(factory, TestConfig.Empty);
         var apexes = TestServices.MovieApexService(factory, playbackSettings: settings);
         await apexes.AddApexAsync(movie.Id, 100, []);
         var second = (await apexes.AddApexAsync(movie.Id, 104, [], groupWithPrevious: true)).ApexId!.Value;

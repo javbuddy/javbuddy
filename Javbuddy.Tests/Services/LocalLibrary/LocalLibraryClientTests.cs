@@ -22,7 +22,7 @@ public class LocalLibraryClientTests
             ["LocalLibrary:RootPaths:1"] = "/media/jav2",
             ["LocalLibrary:RootPaths:2"] = "  /media/jav3  "
         };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var config = TestConfig.Of(inMemory);
 
         var paths = LocalLibraryEnvConfig.GetRootPaths(config);
 
@@ -40,7 +40,7 @@ public class LocalLibraryClientTests
         {
             ["LocalLibrary:RootPaths"] = "[\"/media/movies1\", \"/media/movies2\"]"
         };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var config = TestConfig.Of(inMemory);
 
         var paths = LocalLibraryEnvConfig.GetRootPaths(config);
 
@@ -57,7 +57,7 @@ public class LocalLibraryClientTests
         {
             ["LocalLibrary:RootPaths"] = "D:\\media\\jav, D:\\media\\vr"
         };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var config = TestConfig.Of(inMemory);
 
         var paths = LocalLibraryEnvConfig.GetRootPaths(config);
 
@@ -74,7 +74,7 @@ public class LocalLibraryClientTests
         {
             ["LocalLibrary:RootPaths"] = "D:\\media\\jav\nD:\\media\\vr\r\nD:\\media\\extra"
         };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var config = TestConfig.Of(inMemory);
 
         var paths = LocalLibraryEnvConfig.GetRootPaths(config);
 
@@ -92,7 +92,7 @@ public class LocalLibraryClientTests
         {
             ["LocalLibrary:RootPaths"] = ""
         };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var config = TestConfig.Of(inMemory);
 
         var paths = LocalLibraryEnvConfig.GetRootPaths(config);
 
@@ -111,7 +111,7 @@ public class LocalLibraryClientTests
             ["LocalLibrary:RootPaths:0"] = "/env/path1",
             ["LocalLibrary:RootPaths:1"] = "/env/path2"
         };
-        var config = new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build();
+        var config = TestConfig.Of(inMemory);
 
         var client = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
         var paths = await client.GetRootPathsAsync();
@@ -249,7 +249,7 @@ public class LocalLibraryClientTests
         using var factory = new TestDbContextFactory();
         await factory.AddAsync(new LocalLibrarySettings { RootPaths = "/db/path1\n/db/path2" });
 
-        var config = new ConfigurationBuilder().Build();
+        var config = TestConfig.Empty;
         var client = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(), Substitute.For<IMediaInfoProber>());
         var paths = await client.GetRootPathsAsync();
 
@@ -439,9 +439,7 @@ public class LocalLibraryClientTests
         using var factory = new TestDbContextFactory();
         using var root = new TempDirectory();
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["LocalLibrary:RootPaths:0"] = root.Path })
-            .Build();
+        var config = TestConfig.Of(("LocalLibrary:RootPaths:0", root.Path));
         var client = new TestLocalLibrary(factory, config, TestServices.LibraryFolderIndexCache(time), Substitute.For<IMediaInfoProber>());
 
         using (client.HoldFolderIndexes())

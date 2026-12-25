@@ -82,7 +82,7 @@ public class TorrentSortReviewScreenshotActionsTests : BunitContext
 
         var state = TestServices.TorrentSortWizardState(
             torrentSortService, pathMappingService, localLibraryClient, factory,
-            new ConfigurationBuilder().Build(), vrMergeService, vrMergeJobTracker, ffmpegResolver,
+            TestConfig.Empty, vrMergeService, vrMergeJobTracker, ffmpegResolver,
             sortEditorLookup: lookup);
 
         // Seed JobData/Step directly (mirrors TorrentSortWizardStateTests' reflection-based

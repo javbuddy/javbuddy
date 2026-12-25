@@ -21,7 +21,7 @@ public class FlareSolverrConnectionSectionTests : BunitContext
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
         Services.AddSingleton(solver);
         Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
-        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        Services.AddSingleton<IConfiguration>(TestConfig.Empty);
     }
 
     protected override void Dispose(bool disposing)
@@ -71,8 +71,7 @@ public class FlareSolverrConnectionSectionTests : BunitContext
     [Fact]
     public void TheEnvironmentAddress_LocksOnlyTheAddress()
     {
-        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["ChallengeSolver:BaseUrl"] = "http://env:8191" }).Build());
+        Services.AddSingleton<IConfiguration>(TestConfig.Of(("ChallengeSolver:BaseUrl", "http://env:8191")));
 
         var cut = Render<FlareSolverrConnectionSection>();
 
@@ -86,8 +85,7 @@ public class FlareSolverrConnectionSectionTests : BunitContext
     [Fact]
     public void TheDeprecatedFlareSolverrName_StillLocksTheAddress()
     {
-        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["FlareSolverr:BaseUrl"] = "http://env:8191" }).Build());
+        Services.AddSingleton<IConfiguration>(TestConfig.Of(("FlareSolverr:BaseUrl", "http://env:8191")));
 
         var cut = Render<FlareSolverrConnectionSection>();
 

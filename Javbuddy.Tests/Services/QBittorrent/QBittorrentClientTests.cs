@@ -79,7 +79,7 @@ public class QBittorrentClientTests
     }
 
     private static QBittorrentClient CreateClient(FakeQBittorrent server, TestDbContextFactory factory, IConfiguration? configuration = null) =>
-        new(new FakeHttpClientFactory(server.Handler), factory, configuration ?? new ConfigurationBuilder().Build());
+        new(new FakeHttpClientFactory(server.Handler), factory, configuration ?? TestConfig.Empty);
 
     [Fact]
     public async Task EveryCall_SendsTheBearerKey_AndNeverCallsAuthEndpoints()
@@ -174,7 +174,7 @@ public class QBittorrentClientTests
     {
         using var factory = await SeededFactoryAsync();
         var handler = new FakeHttpMessageHandler((_, _) => throw new HttpRequestException("Connection refused (localhost:8080)"));
-        var client = new QBittorrentClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new QBittorrentClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
 
         Assert.Equal(new QBittorrentDeleteResult(false, "Could not reach qBittorrent.", Unreachable: true), await client.DeleteTorrentAsync("abc"));
     }
@@ -194,11 +194,9 @@ public class QBittorrentClientTests
     {
         using var factory = new TestDbContextFactory();
         var server = new FakeQBittorrent();
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["QBittorrent:BaseUrl"] = "http://qbittorrent:8080",
-            ["QBittorrent:ApiKey"] = ApiKey,
-        }).Build();
+        var configuration = TestConfig.Of(
+            ("QBittorrent:BaseUrl", "http://qbittorrent:8080"),
+            ("QBittorrent:ApiKey", ApiKey));
 
         Assert.True(QBittorrentEnvConfig.IsSet(configuration));
         Assert.True((await CreateClient(server, factory, configuration).TestConnectionAsync()).Success);
@@ -208,10 +206,7 @@ public class QBittorrentClientTests
     [Fact]
     public void EnvConfig_BaseUrlWithoutApiKey_LocksOnlyTheBaseUrl()
     {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["QBittorrent:BaseUrl"] = "http://qbittorrent:8080",
-        }).Build();
+        var configuration = TestConfig.Of(("QBittorrent:BaseUrl", "http://qbittorrent:8080"));
 
         Assert.True(QBittorrentEnvConfig.IsSet(configuration));
         Assert.True(QBittorrentEnvConfig.Fields.IsSet(configuration, nameof(QBittorrentSettings.BaseUrl)));
@@ -275,7 +270,7 @@ public class QBittorrentClientTests
     {
         using var factory = await SeededFactoryAsync();
         var handler = new FakeHttpMessageHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)));
-        var client = new QBittorrentClient(new FakeHttpClientFactory(handler), factory, new ConfigurationBuilder().Build());
+        var client = new QBittorrentClient(new FakeHttpClientFactory(handler), factory, TestConfig.Empty);
 
         var result = await client.TestConnectionAsync();
 
@@ -300,10 +295,7 @@ public class QBittorrentClientTests
     {
         using var factory = await SeededFactoryAsync(category: "saved");
         var server = new FakeQBittorrent();
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["QBittorrent:Category"] = "jav"
-        }).Build();
+        var configuration = TestConfig.Of(("QBittorrent:Category", "jav"));
 
         await CreateClient(server, factory, configuration).GetTorrentsAsync();
 
@@ -315,11 +307,9 @@ public class QBittorrentClientTests
     {
         using var factory = await SeededFactoryAsync(apiKey: null, category: "saved");
         var server = new FakeQBittorrent();
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["QBittorrent:BaseUrl"] = "http://qbittorrent:8080",
-            ["QBittorrent:ApiKey"] = ApiKey,
-        }).Build();
+        var configuration = TestConfig.Of(
+            ("QBittorrent:BaseUrl", "http://qbittorrent:8080"),
+            ("QBittorrent:ApiKey", ApiKey));
 
         await CreateClient(server, factory, configuration).GetTorrentsAsync();
 
@@ -331,10 +321,7 @@ public class QBittorrentClientTests
     {
         using var factory = await SeededFactoryAsync(apiKey: null);
         var server = new FakeQBittorrent();
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["QBittorrent:ApiKey"] = ApiKey,
-        }).Build();
+        var configuration = TestConfig.Of(("QBittorrent:ApiKey", ApiKey));
 
         Assert.True((await CreateClient(server, factory, configuration).TestConnectionAsync()).Success);
         Assert.Equal($"Bearer {ApiKey}", Assert.Single(server.Requests).Authorization);

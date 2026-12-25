@@ -2,7 +2,6 @@ using Javbuddy.Models;
 using Javbuddy.Services.R18Dev;
 using Javbuddy.Tests.TestSupport;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 
 namespace Javbuddy.Tests.Services.R18Dev;
 
@@ -13,7 +12,7 @@ public class R18DevSettingsServiceTests
     {
         using var factory = new TestDbContextFactory();
 
-        var settings = await new R18DevSettingsService(factory, new ConfigurationBuilder().Build()).GetStoredAsync();
+        var settings = await new R18DevSettingsService(factory, TestConfig.Empty).GetStoredAsync();
 
         Assert.Equal(0, settings.Id);
         Assert.False(settings.Enabled);
@@ -25,7 +24,7 @@ public class R18DevSettingsServiceTests
     public async Task SaveAsync_FirstSaveInserts_AndAssignsIdToTheModel()
     {
         using var factory = new TestDbContextFactory();
-        var service = new R18DevSettingsService(factory, new ConfigurationBuilder().Build());
+        var service = new R18DevSettingsService(factory, TestConfig.Empty);
         var settings = new R18DevSettings { Enabled = true, DumpSourceOverride = "/dumps/x.sql" };
 
         await service.SaveAsync(settings);
@@ -40,7 +39,7 @@ public class R18DevSettingsServiceTests
     public async Task SaveAsync_AFormOpenedBeforeAnImport_WritesItsSettingsAndKeepsTheImportsBookkeeping()
     {
         using var factory = new TestDbContextFactory();
-        var service = new R18DevSettingsService(factory, new ConfigurationBuilder().Build());
+        var service = new R18DevSettingsService(factory, TestConfig.Empty);
         await service.SaveAsync(new R18DevSettings { Enabled = true, LastImportSummary = "old", LastImportError = "boom" });
         var form = await service.GetStoredAsync();
 
@@ -92,7 +91,7 @@ public class R18DevSettingsServiceTests
     }
 
     private static R18DevSettingsService Service(TestDbContextFactory factory, string? enabledEnv = null) =>
-        new(factory, new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["R18Dev:Enabled"] = enabledEnv }).Build());
+        new(factory, TestConfig.Of(("R18Dev:Enabled", enabledEnv)));
 
     [Fact]
     public async Task TheEnabledEnvironmentVariable_OverridesTheSavedValue_WithoutChangingTheStoredRow()

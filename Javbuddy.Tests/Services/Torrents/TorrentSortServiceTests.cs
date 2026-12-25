@@ -48,7 +48,7 @@ public sealed class TorrentSortServiceTests : IDisposable
             localLibraryClient,
             new PathMappingService(
                 factory,
-                new ConfigurationBuilder().AddInMemoryCollection(pathMapping.Select(p => KeyValuePair.Create(p.Key, (string?)p.Value))).Build(),
+                TestConfig.Of(pathMapping.Select(p => KeyValuePair.Create(p.Key, (string?)p.Value))),
                 qBittorrentClient ??= Substitute.For<IQBittorrentClient>()),
             qBittorrentClient,
             factory,

@@ -18,7 +18,7 @@ public class ProwlarrConnectionSectionConnectionTests : BunitContext
         var dbFactory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
         Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
-        Services.AddSingleton(configuration ?? new ConfigurationBuilder().Build());
+        Services.AddSingleton(configuration ?? TestConfig.Empty);
 
         var prowlarrClient = Substitute.For<IProwlarrClient>();
         Services.AddSingleton(prowlarrClient);
@@ -89,11 +89,9 @@ public class ProwlarrConnectionSectionConnectionTests : BunitContext
         var dbFactory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
         Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
-        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Prowlarr:BaseUrl"] = "http://env:9696",
-            ["Prowlarr:ApiKey"] = "env-secret",
-        }).Build());
+        Services.AddSingleton<IConfiguration>(TestConfig.Of(
+            ("Prowlarr:BaseUrl", "http://env:9696"),
+            ("Prowlarr:ApiKey", "env-secret")));
         var prowlarrClient = Substitute.For<IProwlarrClient>();
         prowlarrClient.TestConnectionAsync(Arg.Any<CancellationToken>()).Returns(new ProwlarrTestResult(true, "Connected successfully.", "1.0"));
         Services.AddSingleton(prowlarrClient);
@@ -115,10 +113,7 @@ public class ProwlarrConnectionSectionConnectionTests : BunitContext
         var dbFactory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(dbFactory);
         Services.AddSingleton<IConnectionSettingsSaveService>(TestServices.ConnectionSettingsSaveService(dbFactory));
-        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-        {
-            ["Prowlarr:ApiKey"] = "env-secret",
-        }).Build());
+        Services.AddSingleton<IConfiguration>(TestConfig.Of(("Prowlarr:ApiKey", "env-secret")));
         Services.AddSingleton(Substitute.For<IProwlarrClient>());
 
         var cut = Render<ProwlarrConnectionSection>();

@@ -32,7 +32,7 @@ public class ActorMissingTests : InteractiveBunitContext
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton<IActorService>(TestServices.ActorService(factory));
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
+        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, TestConfig.Empty));
         Services.AddSingleton(dumpStore ?? Substitute.For<IR18DevDumpStore>());
         Services.AddSingleton(Substitute.For<IProwlarrClient>());
         Services.AddSingleton(Substitute.For<ITorrentGrabService>());

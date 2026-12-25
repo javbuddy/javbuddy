@@ -149,7 +149,7 @@ public class SortLayoutCheckTests : IDisposable
 
         using var factory = new TestDbContextFactory();
         var resolver = new LibraryFolderResolver(factory,
-            new ConfigurationBuilder().AddInMemoryCollection([new("LocalLibrary:RootPaths:0", root)]).Build(),
+            TestConfig.Of(("LocalLibrary:RootPaths:0", root)),
             new LibraryFolderIndexCache(TimeProvider.System), new LocalLibraryRootPathsCache());
 
         Assert.Equal(readable, await resolver.ResolveMovieFolderPathAsync(code) == dir);

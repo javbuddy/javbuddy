@@ -65,7 +65,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
     /// </summary>
     private TestDbContextFactory SetUpPage(IConfiguration? configuration = null, IR18DevDumpStore? store = null)
     {
-        configuration ??= new ConfigurationBuilder().Build();
+        configuration ??= TestConfig.Empty;
         var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton(store ?? Substitute.For<IR18DevDumpStore>());
@@ -82,7 +82,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
     [Fact]
     public void R18DevEnabledEnvironmentVariable_ShowsTheTileEnabledAndLocksTheCheckbox()
     {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["R18Dev:Enabled"] = "true" }).Build();
+        var configuration = TestConfig.Of(("R18Dev:Enabled", "true"));
         using var factory = SetUpPage(configuration);
 
         var cut = Render<SettingsMetadata>();
@@ -103,7 +103,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
         using var factory = TestDbContextFactory.ForComponents();
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton(Substitute.For<IR18DevDumpStore>());
-        var configuration = new ConfigurationBuilder().Build();
+        var configuration = TestConfig.Empty;
         Services.AddSingleton<IConfiguration>(configuration);
         var pending = new TaskCompletionSource<R18DevSettings>();
         var r18Dev = Substitute.For<IR18DevSettingsService>();
@@ -218,8 +218,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
     [InlineData("true", true, true)]
     public void MinnanoAvDrawer_ChallengeSolverCheckbox_DefaultsOnAndIsLockedByEnv(string? env, bool expectedChecked, bool expectedLocked)
     {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(env is null ? [] : new Dictionary<string, string?> { ["MinnanoAv:UseChallengeSolver"] = env }).Build();
+        var configuration = TestConfig.Of(env is null ? [] : new Dictionary<string, string?> { ["MinnanoAv:UseChallengeSolver"] = env });
         using var factory = SetUpPage(configuration);
 
         var cut = Render<SettingsMetadata>();
@@ -233,8 +232,7 @@ public class SettingsMetadataTests : InteractiveBunitContext
     [Fact]
     public async Task MinnanoAvDrawer_Save_DoesNotPersistTheEnvChallengeSolverOverride()
     {
-        var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["MinnanoAv:UseChallengeSolver"] = "false" }).Build();
+        var configuration = TestConfig.Of(("MinnanoAv:UseChallengeSolver", "false"));
         using var factory = SetUpPage(configuration);
         await factory.AddAsync(new MinnanoAvSettings { Enabled = true, UseChallengeSolver = true });
 
@@ -258,8 +256,8 @@ public class SettingsMetadataTests : InteractiveBunitContext
 
         Services.AddSingleton<IDbContextFactory<AppDbContext>>(factory);
         Services.AddSingleton(Substitute.For<IR18DevDumpStore>());
-        Services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, new ConfigurationBuilder().Build()));
+        Services.AddSingleton<IConfiguration>(TestConfig.Empty);
+        Services.AddSingleton<IR18DevSettingsService>(new R18DevSettingsService(factory, TestConfig.Empty));
         Services.AddSingleton<IR18DevDumpService, R18DevDumpService>();
         Services.AddSingleton<IDiscoverySettingsService>(TestServices.DiscoverySettingsService(TwoSources(), factory));
         Services.AddSingleton<IMediaInfoSettingsService>(new MediaInfoSettingsService(factory));

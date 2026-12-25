@@ -23,7 +23,7 @@ public class NewMovieArtworkSectionTests : BunitContext
 
     private INewMovieArtworkSettingsService UseSettings(Dictionary<string, string?>? env = null)
     {
-        var service = new NewMovieArtworkSettingsService(dbFactory, new ConfigurationBuilder().AddInMemoryCollection(env ?? []).Build());
+        var service = new NewMovieArtworkSettingsService(dbFactory, TestConfig.Of(env ?? []));
         Services.AddSingleton<INewMovieArtworkSettingsService>(service);
         return service;
     }

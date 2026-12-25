@@ -35,7 +35,7 @@ public class JellyfinLinkSyncTaskTests
     private static async Task<string?> RunAsync(IJellyfinClient client, TestDbContextFactory factory) =>
         await TestServices.JellyfinLinkSyncTask(client, factory, EmptyConfiguration()).RunAsync(CancellationToken.None, new RecordingProgress());
 
-    private static IConfiguration EmptyConfiguration() => new ConfigurationBuilder().Build();
+    private static IConfiguration EmptyConfiguration() => TestConfig.Empty;
 
     [Fact]
     public async Task RunAsync_ReportsProgressForEachMovieChecked()

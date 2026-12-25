@@ -238,7 +238,7 @@ public sealed class PostgresBackupTests : IDisposable
         databases.Add(connectionString);
         var location = new BackupLocation(Path.Combine(root.FullName, $"backups-{databases.Count}"), "", connectionString, DatabaseProvider.Postgres);
         var factory = new PostgresFactory(connectionString);
-        var settings = new BackupSettingsService(factory, new ConfigurationBuilder().Build());
+        var settings = new BackupSettingsService(factory, TestConfig.Empty);
         return (location, TestServices.BackupService(location, settings, time, NullLogger<BackupService>.Instance), factory);
     }
 
