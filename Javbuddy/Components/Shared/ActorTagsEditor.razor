@@ -5,6 +5,7 @@
    inherits again. Tags are picked from the actor-tag library with the same search box the movie's tags use; new ones
    are created on the Tags page. Changes apply at once, through IActorTagService. *@
 @inject IActorTagService ActorTagService
+@inject ILogger<ActorTagsEditor> Logger
 
 <div class="actor-tags" role="group" aria-label="Actor tags">
     @if (Actors.Count == 0)
@@ -83,10 +84,9 @@
     private static IEnumerable<int> OwnTagIds(List<EffectiveActorTag> current) =>
         current.Where(t => !t.IsRolledUp).Select(t => t.TagId);
 
-    private async Task SetAsync(int actorId, IEnumerable<int> tagIds)
+    private Task SetAsync(int actorId, IEnumerable<int> tagIds) => UiGuard.RunAsync(async () =>
     {
         busy = true;
-        error = null;
         try
         {
             var result = await ActorTagService.SetAsync(Level, OwnerId, actorId, [.. tagIds.Distinct()]);
@@ -98,5 +98,5 @@
         {
             busy = false;
         }
-    }
+    }, Logger, e => error = e, "Could not change the actor's tags");
 }

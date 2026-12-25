@@ -6,6 +6,7 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -250,7 +251,7 @@ public class ActorMergeModalTests : BunitContext
     }
 
     [Fact]
-    public async Task SearchThatThrows_ClearsTheSearchingSpinner()
+    public async Task SearchThatThrows_ClearsTheSearchingSpinner_AndShowsTheError()
     {
         var actorService = Substitute.For<IActorService>();
         var mergeService = Substitute.For<IActorMergeService>();
@@ -264,9 +265,10 @@ public class ActorMergeModalTests : BunitContext
             .Add(x => x.Show, true)
             .Add(x => x.SourceActor, new Actor { Id = 1, FirstName = "Yua", LastName = "Mikami" }));
 
-        await Record.ExceptionAsync(() => cut.Find("input[type=text]").InputAsync(new ChangeEventArgs { Value = "yui" }));
+        await cut.Find("input[type=text]").InputAsync(new ChangeEventArgs { Value = "yui" });
 
         Assert.DoesNotContain("Loading", cut.Find(".candidate-list").TextContent);
+        Assert.Equal("Could not search the actors: search failed", cut.Find(".alert-danger").TextContent);
         Assert.Contains("No candidate actors found.", cut.Find(".candidate-list").TextContent);
     }
 
@@ -334,5 +336,27 @@ public class ActorMergeModalTests : BunitContext
         Assert.Empty(cut.FindAll(".skeleton"));
         Assert.Contains("Mikami Yua", cut.Find(".target-card").TextContent);
         Assert.False(cut.Find(".btn-danger").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task MergeThatThrows_ShowsTheError_AndLeavesTheMergeButtonUsable()
+    {
+        var mergeService = Substitute.For<IActorMergeService>();
+        mergeService.GetMergeCandidatesAsync(1, Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns([new ActorMergeCandidate(2, "Target Canonical", null, null, 3, false, true)]);
+        mergeService.MergeAsync(1, 2, Arg.Any<bool>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        Services.AddSingleton(Substitute.For<IActorService>());
+        Services.AddSingleton(mergeService);
+        var merged = false;
+        var cut = Render<ActorMergeModal>(p => p
+            .Add(x => x.Show, true)
+            .Add(x => x.SourceActor, new Actor { Id = 1, FirstName = "Duplicate", LastName = "Actor" })
+            .Add(x => x.OnMerged, (Actor _) => merged = true));
+
+        await cut.Find(".btn-danger").ClickAsync();
+
+        Assert.Equal("Could not merge the actor: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.False(cut.Find(".btn-danger").HasAttribute("disabled"));
+        Assert.False(merged);
     }
 }

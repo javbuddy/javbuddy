@@ -4,6 +4,7 @@ using Javbuddy.Services.Common;
 using Javbuddy.Services.Javinizer;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -87,5 +88,18 @@ public class JavinizerDestinationAccessWarningTests : BunitContext
 
         Assert.Empty(Render<JavinizerDestinationAccessWarning>().FindAll(".alert"));
         Assert.Contains("boom", Render<JavinizerDestinationAccessWarning>(p => p.Add(x => x.ShowCheckError, true)).Find(".alert").TextContent);
+    }
+
+    [Fact]
+    public async Task AllowThatThrows_ShowsTheError_AndLeavesTheButtonUsable()
+    {
+        var service = Register(new DestinationAccessReport([new DestinationAccessIssue(Vr, DestinationAccessProblem.NotAllowed)], null));
+        service.AllowDirectoryAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("connection reset"));
+        var cut = Render<JavinizerDestinationAccessWarning>();
+
+        await cut.Find(".alert-warning button").ClickAsync();
+
+        Assert.Equal("Couldn't update javinizer-go: connection reset", cut.Find(".alert-danger").TextContent);
+        Assert.False(cut.Find(".alert-warning button").HasAttribute("disabled"));
     }
 }

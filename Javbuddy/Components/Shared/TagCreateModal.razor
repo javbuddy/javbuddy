@@ -1,5 +1,6 @@
 @using Javbuddy.Models
 @inject ITagService TagService
+@inject ILogger<TagCreateModal> Logger
 
 @if (Show)
 {
@@ -210,23 +211,18 @@
         }
 
         isCreating = true;
-        errorMessage = null;
 
-        TagOperationResult result;
-        try
-        {
-            result = CreateTag is not null
+        TagOperationResult? result = null;
+        var completed = await UiGuard.RunAsync(async () => result = CreateTag is not null
                 ? await CreateTag(tagName, selectedParentId)
                 : selectedParentId.HasValue
                     ? await TagService.CreateTagAsync(tagName, selectedParentId.Value)
-                    : await TagService.CreateTagAsync(tagName);
-        }
-        finally
-        {
-            isCreating = false;
-        }
+                    : await TagService.CreateTagAsync(tagName),
+            Logger, e => errorMessage = e, "Could not create the tag");
+        isCreating = false;
+        if (!completed) return;
 
-        if (result.Success && result.Tag is not null)
+        if (result!.Success && result.Tag is not null)
         {
             var createdTag = result.Tag;
             tagName = "";

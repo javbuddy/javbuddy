@@ -1,4 +1,5 @@
 @inject ITagService TagService
+@inject ILogger<ClipTagChips> Logger
 
 @* A scene, highlight or apex form's tags: removable chips (own tags that rolled-up tags repeat marked
    redundant, rolled-up ones grayed beside them), an optional slot for extras (the apex form's suggestions)
@@ -50,6 +51,10 @@
 }
 @ChildContent
 <TagSearchAdd ExcludedTagIds="@items.Select(t => t.TagId).ToHashSet()" OnAdd="AddAsync" />
+@if (error is not null)
+{
+    <p class="clip-tag-chips-error" role="alert">@error</p>
+}
 
 @code {
     /// <summary>The tags shown, when saved through <see cref="OnAdd"/> / <see cref="OnRemove"/>.</summary>
@@ -96,6 +101,8 @@
     /// <summary>Rendered between the chips and the add box.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
+    private string? error;
+
     private async Task AddAsync(int tagId)
     {
         if (FormTags is null)
@@ -104,9 +111,12 @@
             return;
         }
         if (FormTags.Any(t => t.TagId == tagId)) return;
-        if (await TagService.GetByIdAsync(tagId) is not { } tag) return;
-        FormTags.Add(new SceneTagItem(tag.Id, tag.Name, tag.ParentTag?.Name));
-        await OnChanged.InvokeAsync();
+        await UiGuard.RunAsync(async () =>
+        {
+            if (await TagService.GetByIdAsync(tagId) is not { } tag) return;
+            FormTags.Add(new SceneTagItem(tag.Id, tag.Name, tag.ParentTag?.Name));
+            await OnChanged.InvokeAsync();
+        }, Logger, e => error = e, "Could not add the tag");
     }
 
     private async Task TogglePropagateAsync(SceneTagItem tag)

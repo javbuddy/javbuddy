@@ -1,5 +1,6 @@
 @using Javbuddy.Services.Javinizer
 @inject IJavinizerDestinationAccessService DestinationAccessService
+@inject ILogger<JavinizerDestinationAccessWarning> Logger
 
 @* Warns when a configured destination alias, or the javinizer-go side of a path mapping, lies
    outside javinizer-go's allowed directories (or inside a denied one), which javinizer-go would only
@@ -39,13 +40,15 @@
 }
 @if (allowError is not null)
 {
-    <div class="alert alert-danger small dest-access" role="alert">Couldn't update javinizer-go: @allowError</div>
+    <div class="alert alert-danger small dest-access" role="alert">@allowError</div>
 }
 
 @code {
     /// <summary>Show a note when javinizer-go's rules couldn't be read (e.g. on the settings page, where
     /// the connection was just tested); the sort wizard leaves it out.</summary>
     [Parameter] public bool ShowCheckError { get; set; }
+
+    private const string AllowFailure = "Couldn't update javinizer-go";
 
     private DestinationAccessReport? report;
     private string? allowing;
@@ -59,20 +62,16 @@
     private async Task AllowAsync(string path)
     {
         allowing = path;
-        allowError = null;
-        try
+        await UiGuard.RunAsync(async () =>
         {
             var result = await DestinationAccessService.AllowDirectoryAsync(path);
             if (!result.Success)
             {
-                allowError = result.ErrorMessage;
+                allowError = $"{AllowFailure}: {result.ErrorMessage}";
                 return;
             }
             report = await DestinationAccessService.CheckAsync();
-        }
-        finally
-        {
-            allowing = null;
-        }
+        }, Logger, e => allowError = e, AllowFailure);
+        allowing = null;
     }
 }

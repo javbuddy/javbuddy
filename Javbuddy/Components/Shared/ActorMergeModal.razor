@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject IActorService ActorService
 @inject IActorMergeService ActorMergeService
+@inject ILogger<ActorMergeModal> Logger
 
 @if (Show && SourceActor is not null)
 {
@@ -331,7 +332,8 @@
     {
         searchQuery = e.Value?.ToString() ?? "";
         // Debounced, so a lookup doesn't run per keystroke.
-        await searchDebouncer.RunAsync(LoadCandidatesAsync);
+        await searchDebouncer.RunAsync(ct => UiGuard.RunAsync(() => LoadCandidatesAsync(ct), Logger,
+            e => { if (!ct.IsCancellationRequested) errorMessage = e; }, "Could not search the actors"));
     }
 
     public void Dispose() => searchDebouncer.Dispose();
@@ -347,19 +349,15 @@
         if (SourceActor is null || selectedTarget is null || isMerging) return;
 
         isMerging = true;
-        errorMessage = null;
 
-        ActorOperationResult result;
-        try
-        {
-            result = await ActorMergeService.MergeAsync(SourceActor.Id, selectedTarget.Id, updateNfoOnDisk && !SourceActor.IsPlaceholder);
-        }
-        finally
-        {
-            isMerging = false;
-        }
+        ActorOperationResult? result = null;
+        var completed = await UiGuard.RunAsync(
+            async () => result = await ActorMergeService.MergeAsync(SourceActor.Id, selectedTarget.Id, updateNfoOnDisk && !SourceActor.IsPlaceholder),
+            Logger, e => errorMessage = e, "Could not merge the actor");
+        isMerging = false;
+        if (!completed) return;
 
-        if (!result.Success || result.Actor is null)
+        if (!result!.Success || result.Actor is null)
         {
             errorMessage = result.ErrorMessage ?? "Failed to merge actor.";
             return;

@@ -1,6 +1,7 @@
 @inject IMovieService MovieService
 @inject IMovieDetailQueryService MovieDetailQuery
 @inject IActorTagService ActorTagService
+@inject ILogger<MovieActorsEditor> Logger
 
 @* The movie's cast, a collapsed section of the ClipEditor panel so an actor can be
    added or removed while watching, without leaving the player for Movie Detail's Edit Cast. A scene's
@@ -105,7 +106,7 @@
     private async Task ToggleAsync()
     {
         expanded = !expanded;
-        if (expanded && !loaded) await LoadAsync();
+        if (expanded && !loaded) await UiGuard.RunAsync(LoadAsync, Logger, e => error = e, "Could not load the cast");
     }
 
     private async Task LoadAsync()
@@ -124,12 +125,12 @@
         loaded = true;
     }
 
-    private Task AddAsync(int actorId) => ApplyAsync(MovieService.AddActorToMovieAsync(MovieId, actorId));
+    private Task AddAsync(int actorId) => ApplyAsync(() => MovieService.AddActorToMovieAsync(MovieId, actorId), "Could not add the actor");
 
     // An unmatched cast name has no tracked actor to remove by ID; it is removed from the cast text by name.
-    private Task RemoveAsync(MovieCastEntry entry) => ApplyAsync(entry.ActorId is { } actorId
+    private Task RemoveAsync(MovieCastEntry entry) => ApplyAsync(() => entry.ActorId is { } actorId
         ? MovieService.RemoveActorFromMovieAsync(MovieId, actorId)
-        : MovieService.RemoveActorFromMovieAsync(MovieId, entry.Name));
+        : MovieService.RemoveActorFromMovieAsync(MovieId, entry.Name), "Could not remove the actor");
 
     private async Task ActorTagsChangedAsync(ActorTagResult result)
     {
@@ -139,11 +140,11 @@
         if (result.Success) await OnChanged.InvokeAsync();
     }
 
-    private async Task ApplyAsync(Task<OperationResult> edit)
+    private Task ApplyAsync(Func<Task<OperationResult>> edit, string failureMessage) => UiGuard.RunAsync(async () =>
     {
-        var result = await edit;
+        var result = await edit();
         error = result.Success ? null : result.ErrorMessage;
         await LoadAsync();
         if (result.Success) await OnChanged.InvokeAsync();
-    }
+    }, Logger, e => error = e, failureMessage);
 }

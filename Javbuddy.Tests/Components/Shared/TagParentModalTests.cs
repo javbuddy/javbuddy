@@ -6,6 +6,7 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -122,5 +123,25 @@ public class TagParentModalTests : BunitContext
         Assert.Equal(2, options.Count);
         Assert.Contains("Cosplay", options[1].TextContent);
         Assert.DoesNotContain("DiscoveredCategory", cut.Markup);
+    }
+
+    [Fact]
+    public async Task SaveThatThrows_ShowsTheError_AndLeavesTheSaveButtonUsable()
+    {
+        var tagService = Substitute.For<ITagService>();
+        tagService.GetTagsAsync().Returns([]);
+        tagService.SetParentAsync(1, null, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        Services.AddSingleton(tagService);
+        var updated = false;
+        var cut = Render<TagParentModal>(p => p
+            .Add(x => x.Show, true)
+            .Add(x => x.Tag, new TagListItem(1, "ram", 1, false, DateTime.UtcNow, null, null, 0))
+            .Add(x => x.OnUpdated, () => updated = true));
+
+        await cut.Find(".btn-primary").ClickAsync(new MouseEventArgs());
+
+        Assert.Equal("Could not update the parent: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.False(cut.Find(".btn-primary").HasAttribute("disabled"));
+        Assert.False(updated);
     }
 }

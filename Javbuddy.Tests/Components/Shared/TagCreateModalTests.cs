@@ -6,6 +6,7 @@ using Javbuddy.Tests.TestSupport;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -268,5 +269,21 @@ public class TagCreateModalTests : BunitContext
             Assert.Contains("Cosplay", items[0].TextContent);
             Assert.DoesNotContain("Costume", cut.Markup);
         });
+    }
+
+    [Fact]
+    public async Task CreateThatThrows_ShowsTheError_AndKeepsTheNameForAnotherTry()
+    {
+        var tagService = Substitute.For<ITagService>();
+        tagService.CreateTagAsync("Cosplay", Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        Services.AddSingleton(tagService);
+        var cut = Render<TagCreateModal>(p => p.Add(x => x.Show, true));
+        cut.Find("#new-tag-name").Input("Cosplay");
+
+        await cut.Find(".btn-primary").ClickAsync(new MouseEventArgs());
+
+        Assert.Equal("Could not create the tag: database is locked", cut.Find(".alert-danger").TextContent);
+        Assert.Equal("Cosplay", cut.Find("#new-tag-name").GetAttribute("value"));
+        Assert.False(cut.Find(".btn-primary").HasAttribute("disabled"));
     }
 }

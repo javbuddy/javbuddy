@@ -6,6 +6,7 @@ using Javbuddy.Services.Tags;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -176,5 +177,19 @@ public class ClipTagChipsTests : BunitContext
         var cut = RenderChips(p => p.Add(x => x.Inherited, [new InheritedTag(Beta, ["the movie"], IsExcluded: true)]));
 
         Assert.Empty(cut.FindAll(".apex-editor-chips"));
+    }
+
+    [Fact]
+    public async Task FormMode_LookupThatThrows_ShowsTheError_AndLeavesTheTagsAlone()
+    {
+        tagService.GetByIdAsync(3, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database is locked"));
+        List<SceneTagItem> tags = [Alpha];
+        var cut = RenderChips(p => p.Add(x => x.FormTags, tags));
+
+        await cut.Find("input.tag-search-input").InputAsync("Gam");
+        await cut.Find(".tag-search-candidate").ClickAsync();
+
+        Assert.Equal("Could not add the tag: database is locked", cut.Find(".clip-tag-chips-error").TextContent);
+        Assert.Equal([Alpha], tags);
     }
 }

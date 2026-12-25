@@ -5,6 +5,7 @@ using Javbuddy.Services.Tags;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Javbuddy.Tests.Components.Shared;
 
@@ -111,5 +112,19 @@ public class ActorTagsEditorTests : BunitContext
         await cut.Find("button[aria-label='Remove Blonde from Mei']").ClickAsync();
 
         Assert.Equal("Actor is not in the movie's cast.", cut.Find(".actor-tags-error").TextContent);
+    }
+
+    [Fact]
+    public async Task ASaveThatThrows_ShowsTheError_AndLeavesTheChipsUsable()
+    {
+        service.SetAsync(Arg.Any<ActorTagLevel>(), Arg.Any<int>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("database is locked"));
+        var cut = RenderEditor(new EffectiveActorTag(Mei, Blonde, false, null));
+
+        await cut.Find("button[aria-label='Remove Blonde from Mei']").ClickAsync();
+
+        Assert.Equal("Could not change the actor's tags: database is locked", cut.Find(".actor-tags-error").TextContent);
+        Assert.False(cut.Find("button[aria-label='Remove Blonde from Mei']").HasAttribute("disabled"));
+        Assert.Empty(changes);
     }
 }

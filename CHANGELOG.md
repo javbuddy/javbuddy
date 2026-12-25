@@ -11,6 +11,10 @@ Conventions:
 
 ## [Unreleased]
 
+### Fixed
+
+- **A failed save in a dialog or editor shows the error instead of breaking the page.** Adding an alias, merging or creating tags, merging actors, setting a tag's parent, editing a movie's cast or actor tags, and the actor and tag search boxes now say what went wrong, for example while the database is busy with maintenance, so you can try again without reloading.
+
 ## [0.19.1] - 2026-12-25
 
 **Updating from 0.19.0** needs no changes, and the database stays as it is. Coming from 0.18.0 or earlier, read the [0.19.0 note](#0190---2026-12-25) first. If you removed scenes from a movie on 0.19.0, its runtime is still the old one; see below for how to correct it.
