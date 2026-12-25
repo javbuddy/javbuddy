@@ -13,7 +13,7 @@ Conventions:
 
 ### Fixed
 
-- **A preview that finishes generating while you hover its apex, scene or highlight now starts playing.** Only its still picture appeared until you moved the pointer away and back.
+- **A preview that finishes generating while you hover its apex, scene or highlight now starts playing (#536).** Only its still picture appeared until you moved the pointer away and back.
 
 ## [0.19.0] - 2026-12-25
 
