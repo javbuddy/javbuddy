@@ -540,7 +540,7 @@ public class ActorPhotoServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task GetActorsWithPhotosAsync_And_GetTotalPhotoCountAsync_WorkAccurately()
+    public async Task GetActorsWithPhotosAsync_CountsEachActorsPhotos_AndLeavesOutActorsWithNone()
     {
         using var factory = new TestDbContextFactory();
         await using (var db = await factory.CreateDbContextAsync())
@@ -567,9 +567,6 @@ public class ActorPhotoServiceTests : IDisposable
         Assert.Equal(1, actors[0].PhotoCount);
         Assert.Equal("Mikami Yua", actors[1].DisplayName);
         Assert.Equal(2, actors[1].PhotoCount);
-
-        var totalCount = await service.GetTotalPhotoCountAsync();
-        Assert.Equal(3, totalCount);
     }
 
     [Fact]

@@ -1118,7 +1118,6 @@ public class MovieCleanupServiceTests
     public void SessionTracker_DirectUsage_PreservesStateThreadSafely()
     {
         var tracker = TestServices.MovieCleanupSessionTracker();
-        Assert.False(tracker.HasActiveSession);
         Assert.Null(tracker.ActiveSession);
 
         var movies = new List<Movie>
@@ -1128,7 +1127,6 @@ public class MovieCleanupServiceTests
         };
 
         var session = tracker.StartSession([.. movies.Select(m => m.Id)], CleanupOrder.OldestAdded);
-        Assert.True(tracker.HasActiveSession);
         Assert.Same(session, tracker.ActiveSession);
         Assert.Equal(CleanupOrder.OldestAdded, session.Order);
 
@@ -1137,7 +1135,6 @@ public class MovieCleanupServiceTests
         Assert.Equal(1, tracker.ActiveSession!.ReviewedCount);
 
         tracker.ClearSession();
-        Assert.False(tracker.HasActiveSession);
         Assert.Null(tracker.ActiveSession);
     }
 

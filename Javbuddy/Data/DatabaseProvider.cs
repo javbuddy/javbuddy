@@ -39,11 +39,6 @@ public static class JavbuddyDatabase
                     "Database:Provider is Postgres but ConnectionStrings:Default is not set (e.g. "
                     + "ConnectionStrings__Default=\"Host=db;Database=javbuddy;Username=javbuddy;Password=...\").");
 
-    /// <summary>The context type that carries the provider's model and migrations: <see cref="AppDbContext"/> for SQLite,
-    /// <see cref="PostgresAppDbContext"/> for Postgres. Everything else asks for <see cref="AppDbContext"/>.</summary>
-    public static Type ContextType(DatabaseProvider provider) =>
-        provider == DatabaseProvider.Postgres ? typeof(PostgresAppDbContext) : typeof(AppDbContext);
-
     /// <summary>Points <paramref name="options"/> at the database. Split queries on both engines: the movie and actor detail
     /// queries include several collections, which a single query would multiply into a cartesian product.</summary>
     public static DbContextOptionsBuilder Configure(DbContextOptionsBuilder options, DatabaseProvider provider, string connectionString)
